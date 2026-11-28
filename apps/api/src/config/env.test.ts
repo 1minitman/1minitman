@@ -66,3 +66,25 @@ describe('R2 settings (storage port)', () => {
     expect(() => loadEnv({ ...base, R2_ENDPOINT: 'not a url' })).toThrow(/R2_ENDPOINT/);
   });
 });
+
+describe('Sentry settings (MOD-00-API-09)', () => {
+  test('are off by default, with a trace sample rate of 0.1', () => {
+    const env = loadEnv(base);
+    expect(env.SENTRY_DSN_API).toBeUndefined();
+    expect(env.SENTRY_TRACES_SAMPLE_RATE).toBe(0.1);
+    expect(
+      loadEnv({ ...base, SENTRY_DSN_API: ' ', SENTRY_TRACES_SAMPLE_RATE: '' }).SENTRY_DSN_API,
+    ).toBeUndefined();
+    expect(loadEnv({ ...base, SENTRY_TRACES_SAMPLE_RATE: '' }).SENTRY_TRACES_SAMPLE_RATE).toBe(0.1);
+  });
+
+  test('take a rate between 0 and 1 and refuse anything else', () => {
+    expect(loadEnv({ ...base, SENTRY_TRACES_SAMPLE_RATE: '1' }).SENTRY_TRACES_SAMPLE_RATE).toBe(1);
+    for (const value of ['1.5', '-0.1', 'often']) {
+      expect(() => loadEnv({ ...base, SENTRY_TRACES_SAMPLE_RATE: value })).toThrow(
+        /SENTRY_TRACES_SAMPLE_RATE/,
+      );
+    }
+    expect(() => loadEnv({ ...base, SENTRY_DSN_API: 'not a url' })).toThrow(/SENTRY_DSN_API/);
+  });
+});

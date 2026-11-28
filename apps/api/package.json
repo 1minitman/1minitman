@@ -19,6 +19,7 @@
     "@1minitman/i18n": "workspace:*",
     "@hono/zod-openapi": "catalog:",
     "@scalar/hono-api-reference": "^0.12.24",
+    "@sentry/bun": "^11.16.0",
     "hono": "catalog:",
     "zod": "catalog:"
   },

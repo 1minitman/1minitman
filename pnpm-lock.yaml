@@ -181,6 +181,9 @@ importers:
       '@scalar/hono-api-reference':
         specifier: ^0.12.24
         version: 0.12.24(hono@4.13.21)
+      '@sentry/bun':
+        specifier: ^11.16.0
+        version: 11.16.0
       hono:
         specifier: 'catalog:'
         version: 4.13.21

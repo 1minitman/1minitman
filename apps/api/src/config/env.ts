@@ -14,6 +14,9 @@ const csv = z
 /** `openssl rand -hex 32` gives 64; anything under 32 characters is too easy to guess. */
 const ORIGIN_SECRET_MIN_LENGTH = 32;
 
+/** **Recommendation** (GAP-MOD00-39): a low rate, as GAP-MOD00-12 asks, within the free plan. */
+const DEFAULT_TRACES_SAMPLE_RATE = 0.1;
+
 /** Everything the API reads from the environment, validated once at start-up. */
 const EnvSchema = z
   .object({
@@ -50,6 +53,22 @@ const EnvSchema = z
     R2_BUCKET_VARIANTS: z.string().min(1).default('media-variants'),
     R2_BUCKET_EXPORTS: z.string().min(1).default('exports'),
     R2_BUCKET_BACKUPS: z.string().min(1).default('backups'),
+    /** Sentry project of the API (DEC-003). Empty turns tracing and error reporting off. */
+    SENTRY_DSN_API: z
+      .string()
+      .optional()
+      .transform((value) => (value?.trim() ? value.trim() : undefined))
+      .pipe(z.url().optional()),
+    /**
+     * Share of requests traced when the caller sent no sampling decision. No source gives the
+     * rate; "low" is the recommendation of GAP-MOD00-12, and 0.1 the **Recommendation** of
+     * GAP-MOD00-39 (a staging deploy may set 1 to prove the trace).
+     */
+    SENTRY_TRACES_SAMPLE_RATE: z
+      .string()
+      .optional()
+      .transform((value) => (value?.trim() ? Number(value.trim()) : DEFAULT_TRACES_SAMPLE_RATE))
+      .pipe(z.number().min(0).max(1)),
   })
   .superRefine((env, ctx) => {
     if (env.APP_ENV !== 'local' && env.ORIGIN_SHARED_SECRET.length < ORIGIN_SECRET_MIN_LENGTH) {

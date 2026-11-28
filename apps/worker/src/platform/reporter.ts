@@ -32,7 +32,8 @@ export interface SentryReporterOptions {
 /**
  * Nothing but the error and its stack leaves the worker: no user fields, headers, bodies, query
  * parameters, database values, queue arguments or local variables [TR §14]. The tags above are
- * the only context attached.
+ * the only context attached. The API uses the same set (`DATA_COLLECTION` in
+ * `apps/api/src/platform/observability/telemetry.ts`); change both together.
  */
 export const DATA_COLLECTION: NonNullable<Sentry.BunOptions['dataCollection']> = {
   userInfo: false,
@@ -48,7 +49,10 @@ export const DATA_COLLECTION: NonNullable<Sentry.BunOptions['dataCollection']> =
   stackFrameVariables: false,
 };
 
-/** Sentry for the worker [TR §14], DEC-003. Tracing is not enabled here (GAP-MOD00-12). */
+/**
+ * Sentry for the worker [TR §14], DEC-003. Tracing is not enabled here: traces go to Sentry from
+ * the API (TRX-097, MOD-00-API-09); job spans are left for later (GAP-MOD00-12).
+ */
 export const createSentryReporter = (options: SentryReporterOptions): ErrorReporter => {
   if (!options.dsn) return noopReporter;
   Sentry.init({

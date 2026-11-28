@@ -9,6 +9,13 @@ import { requestContext } from './platform/http/middleware';
 import { errorHandler, notFoundHandler } from './platform/http/problem';
 import { createRouter } from './platform/http/router';
 import type { Logger } from './platform/logger';
+import {
+  noopRequestMetrics,
+  noopTelemetry,
+  observe,
+  TRACE_HEADERS,
+  type ObserveOptions,
+} from './platform/observability';
 import { originLock } from './platform/origin';
 import { createSurfaceRouter, createWebhooksRouter, type SurfaceDeps } from './surfaces';
 
@@ -17,6 +24,11 @@ export interface AppDeps {
   logger: Logger;
   checkReadiness: CheckReadiness;
   surfaces: SurfaceDeps;
+  /**
+   * Request rollups, tracing and error reporting (MOD-00-API-09). The composition root passes
+   * the flushed metrics and Sentry; left out (tests), nothing is measured or traced.
+   */
+  observability?: ObserveOptions;
 }
 
 const SERVICE = '1minitman-api';
@@ -45,8 +57,13 @@ export const createApp = (deps: AppDeps) => {
   const surfaceDeps = deps.surfaces;
 
   app.use('*', requestContext(deps.logger));
+  // The request span, error report and rollup entry; before the origin lock, so refusals count.
+  app.use(
+    '*',
+    observe(deps.observability ?? { metrics: noopRequestMetrics, telemetry: noopTelemetry }),
+  );
   // Rule 9: outside local only Cloudflare traffic is served, and the client IP comes from
-  // CF-Connecting-IP alone (MOD-00-API-05). First after the request id, so a refusal is logged.
+  // CF-Connecting-IP alone (MOD-00-API-05). Right after the request id, so a refusal is logged.
   app.use('*', originLock({ appEnv: deps.env.APP_ENV, secret: deps.env.ORIGIN_SHARED_SECRET }));
   app.use('*', secureHeaders());
   app.use(
@@ -60,6 +77,8 @@ export const createApp = (deps: AppDeps) => {
         'Idempotency-Key',
         'If-Match',
         'X-Request-Id',
+        // The caller's trace (TRX-097), so a console or web span joins the API's.
+        ...TRACE_HEADERS,
       ],
       exposeHeaders: ['X-Request-Id', 'ETag'],
       maxAge: 600,
