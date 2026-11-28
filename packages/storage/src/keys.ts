@@ -22,3 +22,13 @@ export const assertObjectKey = (key: string) => {
     segments.every((segment) => segment.length > 0 && segment !== '.' && segment !== '..');
   if (!valid) throw new Error('invalid object key');
 };
+
+/**
+ * The endpoint without trailing slashes. A loop, not `/\/+$/`: that pattern backtracks on long
+ * runs of `/` (CodeQL js/polynomial-redos).
+ */
+export const trimTrailingSlashes = (value: string) => {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 0x2f) end -= 1;
+  return value.slice(0, end);
+};

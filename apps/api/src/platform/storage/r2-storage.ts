@@ -15,6 +15,7 @@ import {
   presignUrl,
   SIGV4_MAX_EXPIRES_SECONDS,
   signRequest,
+  trimTrailingSlashes,
   type SigningCredentials,
 } from '@1minitman/storage';
 
@@ -43,7 +44,7 @@ const PROVIDER = 'r2';
 
 /** The storage port on R2 through the S3 API (path-style URLs, SigV4). */
 export const createR2Storage = (config: R2StorageConfig): ObjectStorage => {
-  const endpoint = config.endpoint.replace(/\/+$/, '');
+  const endpoint = trimTrailingSlashes(config.endpoint);
   const credentials: SigningCredentials = {
     accessKeyId: config.accessKeyId,
     secretAccessKey: config.secretAccessKey,

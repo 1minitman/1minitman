@@ -1,4 +1,4 @@
-export { assertObjectKey } from './keys';
+export { assertObjectKey, trimTrailingSlashes } from './keys';
 export {
   headObject,
   MAX_SINGLE_PUT_BYTES,

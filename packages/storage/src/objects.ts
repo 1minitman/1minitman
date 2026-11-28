@@ -1,4 +1,4 @@
-import { assertObjectKey } from './keys';
+import { assertObjectKey, trimTrailingSlashes } from './keys';
 import { objectPath, signRequest, type SigningCredentials } from './sigv4';
 
 /**
@@ -34,7 +34,7 @@ export class ObjectStoreError extends Error {
 
 const urlOf = (target: ObjectTarget, key: string) => {
   assertObjectKey(key);
-  return new URL(objectPath(target.bucket, key), `${target.endpoint.replace(/\/+$/, '')}/`);
+  return new URL(objectPath(target.bucket, key), `${trimTrailingSlashes(target.endpoint)}/`);
 };
 
 /** The object's size and ETag, or `null` when there is none. */
