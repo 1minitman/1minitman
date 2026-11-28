@@ -1,7 +1,9 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 /**
- * AWS Signature Version 4 for the S3 API, which R2 speaks [TR §4.3]. Written here instead of using
+ * AWS Signature Version 4 for the S3 API, which R2 speaks [TR §4.3], and for the other AWS APIs
+ * the platform calls (KMS for backup data keys, TRX-011). Shared by the API's storage port and the
+ * worker's backup job, so there is one signer. Written here instead of using
  * `Bun.S3Client` because Bun's `presign()` signs the `host` header only (its `type` option becomes
  * `response-content-type`, which shapes a download, not an upload), so a URL it presigns would
  * accept any type and any size. Signing `content-type` and `content-length` as signed headers
@@ -17,13 +19,15 @@ export interface SigningCredentials {
   secretAccessKey: string;
   /** `auto` for R2. */
   region: string;
+  /** The signing service name: `s3` (the default) or, for example, `kms`. */
+  service?: string;
 }
 
 export const SIGV4_ALGORITHM = 'AWS4-HMAC-SHA256';
 export const UNSIGNED_PAYLOAD = 'UNSIGNED-PAYLOAD';
 /** The longest validity SigV4 allows a presigned URL: seven days. */
 export const SIGV4_MAX_EXPIRES_SECONDS = 604_800;
-const SERVICE = 's3';
+const DEFAULT_SERVICE = 's3';
 
 export const sha256Hex = (data: string | Uint8Array) =>
   createHash('sha256').update(data).digest('hex');
@@ -51,8 +55,8 @@ export const amzDates = (now: Date) => {
   return { amzDate, dateStamp: amzDate.slice(0, 8) };
 };
 
-const scopeOf = (dateStamp: string, region: string) =>
-  `${dateStamp}/${region}/${SERVICE}/aws4_request`;
+const scopeOf = (dateStamp: string, credentials: SigningCredentials) =>
+  `${dateStamp}/${credentials.region}/${credentials.service ?? DEFAULT_SERVICE}/aws4_request`;
 
 const canonicalQuery = (params: Record<string, string>) =>
   Object.keys(params)
@@ -105,11 +109,14 @@ export const signatureFor = (
   const stringToSign = [
     SIGV4_ALGORITHM,
     amzDate,
-    scopeOf(dateStamp, credentials.region),
+    scopeOf(dateStamp, credentials),
     sha256Hex(canonical),
   ].join('\n');
   const signingKey = hmac(
-    hmac(hmac(hmac(`AWS4${credentials.secretAccessKey}`, dateStamp), credentials.region), SERVICE),
+    hmac(
+      hmac(hmac(`AWS4${credentials.secretAccessKey}`, dateStamp), credentials.region),
+      credentials.service ?? DEFAULT_SERVICE,
+    ),
     'aws4_request',
   );
   return createHmac('sha256', signingKey).update(stringToSign).digest('hex');
@@ -135,7 +142,7 @@ export const presignUrl = (credentials: SigningCredentials, input: PresignInput)
   const signedHeaderNames = canonicalHeaders(headers).signed;
   const query: Record<string, string> = {
     'X-Amz-Algorithm': SIGV4_ALGORITHM,
-    'X-Amz-Credential': `${credentials.accessKeyId}/${scopeOf(dateStamp, credentials.region)}`,
+    'X-Amz-Credential': `${credentials.accessKeyId}/${scopeOf(dateStamp, credentials)}`,
     'X-Amz-Date': amzDate,
     'X-Amz-Expires': String(input.expiresInSeconds),
     'X-Amz-SignedHeaders': signedHeaderNames,
@@ -153,11 +160,15 @@ export const presignUrl = (credentials: SigningCredentials, input: PresignInput)
 };
 
 export interface SignedRequestInput {
-  method: 'HEAD' | 'GET' | 'PUT' | 'DELETE';
+  method: 'HEAD' | 'GET' | 'PUT' | 'POST' | 'DELETE';
   url: URL;
-  /** Extra headers to sign and send (`x-amz-copy-source`, ...). */
+  /** Extra headers to sign and send (`x-amz-copy-source`, `content-type`, ...). */
   headers?: Record<string, string>;
-  /** The body is empty for every call the port makes server-side. */
+  /**
+   * Hex SHA-256 of the body. Absent means an empty body (every call the storage port makes). A
+   * signed hash lets the store refuse a body that changed on the way.
+   */
+  payloadHash?: string;
   now: Date;
 }
 
@@ -167,7 +178,7 @@ export interface SignedRequestInput {
  */
 export const signRequest = (credentials: SigningCredentials, input: SignedRequestInput) => {
   const { amzDate, dateStamp } = amzDates(input.now);
-  const payloadHash = sha256Hex('');
+  const payloadHash = input.payloadHash ?? sha256Hex('');
   const sent: Record<string, string> = {
     ...input.headers,
     'x-amz-content-sha256': payloadHash,
@@ -183,7 +194,7 @@ export const signRequest = (credentials: SigningCredentials, input: SignedReques
   const signature = signatureFor(credentials, amzDate, text);
   return {
     ...sent,
-    authorization: `${SIGV4_ALGORITHM} Credential=${credentials.accessKeyId}/${scopeOf(dateStamp, credentials.region)}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
+    authorization: `${SIGV4_ALGORITHM} Credential=${credentials.accessKeyId}/${scopeOf(dateStamp, credentials)}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
   };
 };
 

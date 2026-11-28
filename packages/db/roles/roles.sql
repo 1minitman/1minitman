@@ -10,6 +10,8 @@
 --   app_worker     background jobs: read/write rows, bypasses RLS
 --   app_queue      pg-boss: owns the `pgboss` schema and can touch nothing else
 --   app_readonly   analytics: aggregates only, no personal data
+--   app_backup     the nightly dump (backups.dump): reads every table, writes nothing. Its login
+--                  needs BYPASSRLS too, so pg_dump sees every row (1MM-DB-05 section 13.1)
 DO $$
 DECLARE
   spec record;
@@ -17,7 +19,7 @@ BEGIN
   FOR spec IN
     SELECT * FROM (VALUES
       ('app_migrator', false), ('app_api', false), ('app_admin_api', true),
-      ('app_worker', true), ('app_queue', false), ('app_readonly', false)
+      ('app_worker', true), ('app_queue', false), ('app_readonly', false), ('app_backup', true)
     ) AS t(name, bypass_rls)
   LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = spec.name) THEN
@@ -44,8 +46,10 @@ REVOKE ALL ON admin_recovery_codes, vendor_settings, offer_codes, offer_claims, 
 -- The migration ledger belongs to the migration role alone.
 REVOKE ALL ON schema_migrations FROM app_api, app_admin_api, app_worker;
 
--- The one DDL action the worker may perform, through a SECURITY DEFINER function (migration 0006).
+-- The two DDL actions the worker may perform, through SECURITY DEFINER functions: creating
+-- partitions (migration 0006) and dropping expired ones (migration 0008, TRX-055).
 GRANT EXECUTE ON FUNCTION ensure_monthly_partitions(text, date, int) TO app_worker;
+GRANT EXECUTE ON FUNCTION detach_monthly_partition(text, date) TO app_worker;
 
 -- Migration 0007 revoked EXECUTE from PUBLIC on the functions below; these are the only callers.
 -- is_blocked_pair() is called by the profiles_read policy, so every role that reads profiles needs it.
@@ -61,6 +65,25 @@ GRANT EXECUTE ON FUNCTION unmatch(uuid, uuid) TO app_api, app_worker;
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;
 GRANT SELECT ON mv_admin_daily_kpis_by_country, mv_active_users_daily, store_installs_daily, api_request_ip_rollups TO app_readonly;
+
+-- ---------------------------------------------------------------- backups (read-only, all schemas)
+-- pg_dump reads every table, the migration ledger included, in every schema but the queue's
+-- (the dump leaves pgboss out). Extension schemas (topology, tiger in the local image) are
+-- listed from the catalogue, so a schema added later is covered by the next run of this file.
+DO $$
+DECLARE
+  item record;
+BEGIN
+  FOR item IN SELECT nspname FROM pg_namespace
+              WHERE nspname NOT LIKE 'pg\_%' AND nspname NOT IN ('information_schema', 'pgboss')
+  LOOP
+    EXECUTE format('GRANT USAGE ON SCHEMA %I TO app_backup', item.nspname);
+    EXECUTE format('GRANT SELECT ON ALL TABLES IN SCHEMA %I TO app_backup', item.nspname);
+    EXECUTE format('GRANT SELECT ON ALL SEQUENCES IN SCHEMA %I TO app_backup', item.nspname);
+  END LOOP;
+END $$;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO app_backup;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON SEQUENCES TO app_backup;
 
 -- ---------------------------------------------------------------- job queue (pgboss)
 -- pg-boss keeps its tables in its own schema. Its role owns that schema and has no privileges

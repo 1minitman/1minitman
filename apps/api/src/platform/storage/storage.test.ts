@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import { ProblemError } from '../errors';
 import { OutboundTimeoutError } from '../outbound';
-import { startLocalS3 } from './local-s3';
+import { startLocalS3 } from '@1minitman/storage/testing';
 import {
   DEFAULT_DOWNLOAD_URL_SECONDS,
   DEFAULT_UPLOAD_URL_SECONDS,

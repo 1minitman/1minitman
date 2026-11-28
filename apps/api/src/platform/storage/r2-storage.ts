@@ -16,7 +16,7 @@ import {
   SIGV4_MAX_EXPIRES_SECONDS,
   signRequest,
   type SigningCredentials,
-} from './sigv4';
+} from '@1minitman/storage';
 
 /**
  * **Recommendation** (GAP-MOD00-38): the timeout of a server-side storage call, until a

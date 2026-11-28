@@ -8,7 +8,8 @@ BEGIN
   FOR spec IN
     SELECT * FROM (VALUES
       ('minitman_api', 'app_api', false), ('minitman_admin', 'app_admin_api', true),
-      ('minitman_worker', 'app_worker', true), ('minitman_queue', 'app_queue', false)
+      ('minitman_worker', 'app_worker', true), ('minitman_queue', 'app_queue', false),
+      ('minitman_backup', 'app_backup', true)
     ) AS t(login, grp, bypass_rls)
   LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = spec.login) THEN

@@ -397,7 +397,8 @@ describe.skipIf(!ready)('change set 0007 · tables, indexes and seeds', () => {
                       'group_invites.expire', 'partitions.ensure')
        ORDER BY name`;
     expect([...rows]).toEqual([
-      { name: 'backups.dump', cron: null },
+      // 0007 left it NULL for MOD-00 to choose (R20); migration 0008 seeds it (MOD-00-WRK-02).
+      { name: 'backups.dump', cron: '0 2 * * *' },
       { name: 'cases.release_stale', cron: '*/5 * * * *' },
       { name: 'group_invites.expire', cron: '0 * * * *' },
       { name: 'messages.purge', cron: '0 * * * *' },

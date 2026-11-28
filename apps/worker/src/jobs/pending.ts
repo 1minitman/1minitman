@@ -7,8 +7,6 @@ import type { PendingJob } from '../platform/catalogue';
  * test fails while a job is in both, or in neither.
  */
 export const pendingJobs: readonly PendingJob[] = [
-  { name: 'backups.dump', owner: 'MOD-00', task: 'MOD-00-WRK-02' },
-  { name: 'partitions.retain', owner: 'MOD-00', task: 'MOD-00-WRK-02' },
   { name: 'approvals.expire', owner: 'MOD-01' },
   { name: 'audit.verify_chain', owner: 'MOD-01' },
   { name: 'exports.admin.build', owner: 'MOD-01' },

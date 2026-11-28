@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { startLocalS3 } from './local-s3';
+import { startLocalS3 } from './testing/local-s3';
 import { canonicalRequest, objectPath, presignUrl, signatureFor, uriEncode } from './sigv4';
 
 // The signer is checked against two references it shares no code with: Bun's own S3 presigner

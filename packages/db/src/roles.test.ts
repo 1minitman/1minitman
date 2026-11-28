@@ -9,6 +9,7 @@ const urls = {
   queue: process.env.QUEUE_DATABASE_URL,
 };
 const ready = databaseReady(urls);
+const backupReady = databaseReady({ backup: process.env.BACKUP_DATABASE_URL });
 const connect = (url: string | undefined) => postgres(url ?? '', { max: 1, onnotice: () => {} });
 const api = connect(urls.api);
 const worker = connect(urls.worker);
@@ -44,6 +45,8 @@ describe.skipIf(!ready)('database roles', () => {
       await worker`SELECT ensure_monthly_partitions('messages', current_date, 1) AS made`;
     expect(row?.made).toBeGreaterThanOrEqual(0);
     await denied(api`SELECT ensure_monthly_partitions('messages', current_date, 1)`);
+    // Dropping expired partitions is the worker's alone too (migration 0008, TRX-055).
+    await denied(api`SELECT detach_monthly_partition('api_request_samples', '2025-01-01')`);
   });
 
   test('the queue role owns pgboss and cannot read member data', async () => {
@@ -51,5 +54,25 @@ describe.skipIf(!ready)('database roles', () => {
     await queue`DROP TABLE pgboss.role_probe`;
     await denied(queue`SELECT 1 FROM users`);
     await denied(queue`SELECT 1 FROM remote_config`);
+  });
+});
+
+describe.skipIf(!ready || !backupReady)('the backup login (app_backup)', () => {
+  const backup = connect(process.env.BACKUP_DATABASE_URL);
+  afterAll(() => backup.end());
+
+  test('reads every table, the migration ledger included, and sees rows behind RLS', async () => {
+    const [ledger] = await backup`SELECT count(*)::int AS n FROM schema_migrations`;
+    expect(ledger?.n).toBeGreaterThan(0);
+    const [row] = await backup`SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user`;
+    expect(row?.rolbypassrls).toBe(true);
+  });
+
+  test('writes nothing and runs no DDL or partition function', async () => {
+    await denied(backup`UPDATE remote_config SET key = key WHERE false`);
+    await denied(backup`DELETE FROM worker_jobs WHERE false`);
+    await denied(backup`CREATE TABLE should_not_exist (id int)`);
+    await denied(backup`SELECT detach_monthly_partition('api_request_samples', '2025-01-01')`);
+    await denied(backup`SELECT 1 FROM pgboss.job`);
   });
 });

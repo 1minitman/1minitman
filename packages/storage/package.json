@@ -1,0 +1,20 @@
+{
+  "name": "@1minitman/storage",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Object storage plumbing shared by the API and the worker: the SigV4 signer (S3 on R2, KMS), key rules, server-side object calls, and the local R2 stand-in for tests.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/local-s3.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "bun": "catalog:",
+    "typescript": "catalog:"
+  }
+}

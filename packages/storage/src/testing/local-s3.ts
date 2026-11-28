@@ -3,23 +3,26 @@ import {
   canonicalRequest,
   SIGV4_ALGORITHM,
   signatureFor,
+  sha256Hex,
   signaturesEqual,
   SIGV4_MAX_EXPIRES_SECONDS,
   UNSIGNED_PAYLOAD,
   type SigningCredentials,
-} from './sigv4';
+} from '../sigv4';
 
 /**
- * The local stand-in for R2, for tests only (MOD-00 plan task 12; 1MM-STD-01 section 3.1: vendor
- * adapters run against a local fake HTTP server, never a live vendor). A `Bun.serve` on
- * `127.0.0.1` that keeps objects in memory and speaks the slice of the S3 API the port uses:
+ * The local stand-in for R2, for tests only (MOD-00 plan tasks 12 and 17; 1MM-STD-01 section
+ * 3.1: vendor adapters run against a local fake HTTP server, never a live vendor). A `Bun.serve`
+ * on `127.0.0.1` that keeps objects in memory and speaks the slice of the S3 API the port and the
+ * backup job use:
  * PUT (presigned or signed), PUT with `x-amz-copy-source`, HEAD, GET and DELETE, path style.
  *
  * It checks SigV4 the way an S3 store does: it rebuilds the canonical request from the headers
  * the caller actually sent, for every name in `SignedHeaders`, and refuses with 403 when the
  * signature differs or the URL has expired. That is what makes a presigned PUT with a different
- * `Content-Type` or `Content-Length` fail. Signature arithmetic is shared with the signer, so it
- * is checked separately against Bun's presigner and the AWS example (`sigv4.test.ts`).
+ * `Content-Type` or `Content-Length` fail. A signed PUT whose body differs from its signed
+ * SHA-256 is refused too. Signature arithmetic is shared with the signer, so it is checked
+ * separately against Bun's presigner and the AWS example (`sigv4.test.ts`).
  */
 
 export interface LocalObject {
@@ -169,6 +172,11 @@ export const startLocalS3 = (
             );
           }
           const body = new Uint8Array(await req.arrayBuffer());
+          // A signed body hash must match the body, as S3 checks it (UNSIGNED-PAYLOAD skips it).
+          const declared = req.headers.get('x-amz-content-sha256') ?? UNSIGNED_PAYLOAD;
+          if (declared !== UNSIGNED_PAYLOAD && declared !== sha256Hex(body)) {
+            return xmlError(400, 'XAmzContentSHA256Mismatch');
+          }
           const etag = etagOf(body);
           objects.set(id, {
             body,

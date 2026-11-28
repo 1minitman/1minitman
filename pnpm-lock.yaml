@@ -175,6 +175,9 @@ importers:
       '@1minitman/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
+      '@1minitman/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@hono/zod-openapi':
         specifier: 'catalog:'
         version: 1.6.3(hono@4.13.21)(zod@4.6.7)
@@ -389,6 +392,9 @@ importers:
       '@1minitman/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@1minitman/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@sentry/bun':
         specifier: ^11.16.0
         version: 11.16.0
@@ -472,6 +478,18 @@ importers:
         version: 6.0.3
 
   packages/i18n:
+    devDependencies:
+      '@types/bun':
+        specifier: 'catalog:'
+        version: 1.4.5
+      bun:
+        specifier: 'catalog:'
+        version: 1.4.5
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+
+  packages/storage:
     devDependencies:
       '@types/bun':
         specifier: 'catalog:'

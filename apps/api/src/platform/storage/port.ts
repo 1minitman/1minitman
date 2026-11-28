@@ -1,3 +1,4 @@
+import { assertObjectKey } from '@1minitman/storage';
 import { ProblemError } from '../errors';
 
 /**
@@ -5,7 +6,8 @@ import { ProblemError } from '../errors';
  * presigned PUT with type and size limits into `media-quarantine`, short-lived presigned GET,
  * server-side copy and delete. Every bucket is private; the app never holds cloud keys
  * [TR §5.3]. R2 is the adapter (`r2-storage.ts`); tests use the same adapter against the local
- * stand-in (`local-s3.ts`).
+ * stand-in. The SigV4 signer, the key rules and the stand-in live in `@1minitman/storage`, shared
+ * with the worker's backup job, so there is one signer.
  *
  * The port knows no media kinds, plans or per-kind type lists: those are the caller's
  * (`POST /v1/media/upload-url` in MOD-04, `/public/v1/uploads` in MOD-14), which pass the declared
@@ -29,8 +31,6 @@ export const DEFAULT_DOWNLOAD_URL_SECONDS = 300;
 
 /** `type/subtype`, lower case, no parameters: the form `media_assets.mime_type` checks [SQL]. */
 const MIME_TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/;
-/** S3 and R2 keys are at most 1024 bytes of UTF-8. */
-const MAX_KEY_BYTES = 1024;
 
 export interface UploadDeclaration {
   /** The object key in `media-quarantine`; the caller chooses it (MOD-04 owns the layout). */
@@ -86,27 +86,7 @@ export interface ObjectStorage {
   delete(ref: ObjectRef): Promise<void>;
 }
 
-const hasControlOrBackslash = (key: string) =>
-  [...key].some((char) => {
-    const code = char.charCodeAt(0);
-    return code < 0x20 || code === 0x7f || char === '\\';
-  });
-
-/**
- * Refuses an empty key, a leading slash, `.` or `..` segments, control characters, `\` and text
- * that is not well-formed UTF-16.
- */
-export const assertObjectKey = (key: string) => {
-  const segments = key.split('/');
-  const valid =
-    key.length > 0 &&
-    // A lone surrogate has no UTF-8 form; `encodeURIComponent` would throw on it while signing.
-    !/\p{Surrogate}/u.test(key) &&
-    new TextEncoder().encode(key).length <= MAX_KEY_BYTES &&
-    !hasControlOrBackslash(key) &&
-    segments.every((segment) => segment.length > 0 && segment !== '.' && segment !== '..');
-  if (!valid) throw new Error('invalid object key');
-};
+export { assertObjectKey };
 
 export const assertExpiry = (seconds: number, max: number) => {
   if (!Number.isInteger(seconds) || seconds <= 0 || seconds > max) {
