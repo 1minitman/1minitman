@@ -21,6 +21,12 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
 export const ENVELOPE_MAGIC = new TextEncoder().encode('1MMDUMP1');
 export const DEFAULT_CHUNK_BYTES = 64 * 1024;
+/**
+ * The largest chunk either side accepts. The chunk size is read from the header before anything
+ * is authenticated, so without a bound an altered header could make a restore buffer the whole
+ * file (up to 4 GiB per chunk) before the first tag check fails.
+ */
+export const MAX_CHUNK_BYTES = 16 * 1024 * 1024;
 const PREFIX_BYTES = 7;
 const TAG_BYTES = 16;
 const MAX_CHUNKS = 2 ** 32;
@@ -70,6 +76,9 @@ export async function* encryptStream(
   chunkBytes = DEFAULT_CHUNK_BYTES,
 ): AsyncGenerator<Uint8Array> {
   if (key.byteLength !== 32) throw new EnvelopeError('data key must be 32 bytes');
+  if (!Number.isInteger(chunkBytes) || chunkBytes < 1 || chunkBytes > MAX_CHUNK_BYTES) {
+    throw new EnvelopeError(`chunk size must be 1 to ${MAX_CHUNK_BYTES} bytes`);
+  }
   const aad = header(wrapped, randomBytes(PREFIX_BYTES), chunkBytes);
   const prefix = aad.subarray(aad.byteLength - 4 - PREFIX_BYTES, aad.byteLength - 4);
   yield aad;
@@ -110,7 +119,9 @@ const readHeader = async (iterator: AsyncIterator<Uint8Array>) => {
   );
   const prefix = aad.subarray(total - 4 - PREFIX_BYTES, total - 4);
   const chunkBytes = aad.readUInt32BE(total - 4);
-  if (chunkBytes === 0) throw new EnvelopeError('not a dump envelope: chunk size is zero');
+  if (chunkBytes === 0 || chunkBytes > MAX_CHUNK_BYTES) {
+    throw new EnvelopeError('not a dump envelope: chunk size out of range');
+  }
   return { aad, wrapped, prefix, chunkBytes, rest: buffer.subarray(total) };
 };
 

@@ -32,10 +32,11 @@ export const dumpEncrypted = async (options: {
 }): Promise<EncryptedDump> => {
   const env = childEnv(connectionEnv(options.databaseUrl));
   const { key, wrapped } = await options.dataKeys.generate();
-  const file = await open(options.path, 'wx', 0o600);
   const hash = createHash('sha256');
   let bytes = 0;
+  let file: Awaited<ReturnType<typeof open>> | undefined;
   try {
+    file = await open(options.path, 'wx', 0o600);
     const child = spawnTool(options.pgDump, PG_DUMP_ARGS, env, { signal: options.signal });
     const done = finished(options.pgDump, child, env);
     // Awaited below; marked handled now, so an early exit is not an unhandled rejection.
@@ -53,7 +54,7 @@ export const dumpEncrypted = async (options: {
     await file.sync();
   } finally {
     key.fill(0);
-    await file.close();
+    await file?.close();
   }
   return { sha256: hash.digest('hex'), bytes };
 };

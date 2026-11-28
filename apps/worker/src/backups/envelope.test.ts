@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { randomBytes } from 'node:crypto';
-import { decryptStream, ENVELOPE_MAGIC, EnvelopeError, encryptStream } from './envelope';
+import {
+  decryptStream,
+  ENVELOPE_MAGIC,
+  EnvelopeError,
+  encryptStream,
+  MAX_CHUNK_BYTES,
+} from './envelope';
 
 const key = new Uint8Array(randomBytes(32));
 const wrapped = new Uint8Array(randomBytes(40));
@@ -85,5 +91,24 @@ describe('dump envelope', () => {
     await expect(
       collect(encryptStream(from(new Uint8Array(1)), new Uint8Array(16), wrapped)),
     ).rejects.toThrow('32 bytes');
+  });
+
+  test('a chunk size out of range is refused on both sides, before any key is unwrapped', async () => {
+    await expect(collect(encryptStream(from(new Uint8Array(1)), key, wrapped, 0))).rejects.toThrow(
+      'chunk size',
+    );
+    await expect(
+      collect(encryptStream(from(new Uint8Array(1)), key, wrapped, MAX_CHUNK_BYTES + 1)),
+    ).rejects.toThrow('chunk size');
+    // An altered header naming a 4 GiB chunk must not make the restore buffer the whole file.
+    const sealed = Buffer.from(await seal(new Uint8Array(randomBytes(CHUNK * 2))));
+    sealed.writeUInt32BE(0xffffffff, headerBytes - 4);
+    let unwrapped = false;
+    const spy = () => {
+      unwrapped = true;
+      return unwrap();
+    };
+    await expect(collect(decryptStream(from(sealed), spy))).rejects.toThrow('out of range');
+    expect(unwrapped).toBe(false);
   });
 });
