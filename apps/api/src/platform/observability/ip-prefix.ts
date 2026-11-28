@@ -36,6 +36,12 @@ export const ipPrefix = (address: string | undefined): string | null => {
   if (family === 6) {
     const groups = ipv6Groups(address);
     if (!groups) return null;
+    // An IPv4-mapped address (`::ffff:192.0.2.1`) is an IPv4 client: its /24, not a /48 that
+    // every mapped client would share.
+    if (groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff) {
+      const [hi = 0, lo = 0] = groups.slice(6);
+      return `${hi >> 8}.${hi & 0xff}.${lo >> 8}.0/24`;
+    }
     return `${groups
       .slice(0, 3)
       .map((g) => g.toString(16))

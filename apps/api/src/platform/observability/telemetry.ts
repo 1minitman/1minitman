@@ -130,6 +130,8 @@ export interface SentryTelemetryOptions {
   tracesSampleRate: number;
   /** Replaces the network transport (tests). */
   transport?: Sentry.BunOptions['transport'];
+  /** Uniform in [0, 1) for the sampling decision; replaced in tests. */
+  random?: () => number;
 }
 
 /**
@@ -150,12 +152,20 @@ const integrations = () => [
 /** Sentry for the API [TR §14], DEC-003 (free plan, EU region), traces per TRX-097. */
 export const createSentryTelemetry = (options: SentryTelemetryOptions): Telemetry => {
   if (!options.dsn) return noopTelemetry;
+  const random = options.random ?? Math.random;
   Sentry.initWithoutDefaultIntegrations({
     dsn: options.dsn,
     environment: options.environment,
     release: options.release,
     integrations: integrations(),
     tracesSampleRate: options.tracesSampleRate,
+    // The API is public, so `sentry-trace` and `baggage` come from anyone. A caller's `-1` flag or
+    // `sentry-sample_rand` must not force every request into the span quota: the decision is the
+    // API's own roll, returned as a boolean so no inherited sample rand is compared with it. The
+    // trace id is still continued, so a sampled caller span joins a sampled API span.
+    tracesSampler: () => random() < options.tracesSampleRate,
+    // Outbound calls go to vendors: they get no trace headers (trace id, release, public key).
+    tracePropagationTargets: [],
     dataCollection: DATA_COLLECTION,
     beforeSend: (event) => scrubEvent(event),
     beforeBreadcrumb: (breadcrumb) => scrubEvent(breadcrumb),

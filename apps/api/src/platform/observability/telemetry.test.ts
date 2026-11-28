@@ -62,12 +62,15 @@ test('no DSN means no telemetry', async () => {
 
 describe('Sentry in the API with an in-memory transport', () => {
   const sent = memoryTransport();
+  // The sampling roll; under the rate (0.5) unless a test says otherwise.
+  let roll = 0;
   const telemetry = createSentryTelemetry({
     dsn: FAKE_DSN,
     environment: 'staging',
     release: '1.2.3',
-    tracesSampleRate: 1,
+    tracesSampleRate: 0.5,
     transport: sent.transport,
+    random: () => roll,
   });
   afterAll(() => Sentry.close(100));
 
@@ -95,6 +98,25 @@ describe('Sentry in the API with an in-memory transport', () => {
     const raw = sent.raw();
     for (const secret of [EMAIL, 'secret-token', 'abc.def.ghi', 'secret-cookie']) {
       expect(raw).not.toContain(secret);
+    }
+  });
+
+  test('a caller cannot force sampling with the sentry-trace flag or baggage', async () => {
+    roll = 0.9;
+    try {
+      const app = buildTestApp({ metrics: noopRequestMetrics, telemetry });
+      const traceId = '1bf7651916cd43dd8448eb211c80319d';
+      const res = await app.request('/health', {
+        headers: {
+          'sentry-trace': `${traceId}-b7ad6b7169203331-1`,
+          baggage: `sentry-trace_id=${traceId},sentry-sampled=true,sentry-sample_rate=1,sentry-sample_rand=0.000001`,
+        },
+      });
+      expect(res.status).toBe(200);
+      expect(await telemetry.flush(2_000)).toBe(true);
+      expect(sentSpans(sent.items()).some((s) => s.trace_id === traceId)).toBe(false);
+    } finally {
+      roll = 0;
     }
   });
 
