@@ -42,7 +42,10 @@ export const dumpEncrypted = async (options: {
     // Awaited below; marked handled now, so an early exit is not an unhandled rejection.
     done.catch(handledLater);
     try {
-      for await (const sealed of encryptStream(child.stdout, key, wrapped)) {
+      for await (const sealed of encryptStream(child.stdout, key, {
+        mode: options.dataKeys.mode,
+        bytes: wrapped,
+      })) {
         hash.update(sealed);
         bytes += sealed.byteLength;
         await file.write(sealed);

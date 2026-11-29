@@ -1,7 +1,10 @@
 import { expect, test } from 'bun:test';
-import { backupSettingsFromEnv, backupSettingsFromProcess } from './settings';
+import { loadEnv } from '../config/env';
+import { generateKeyPairText } from './data-keys';
+import { backupKeyMode, backupSettingsFromEnv, backupSettingsFromProcess } from './settings';
 
 const full = {
+  BACKUP_ENCRYPTION: 'kms' as const,
   BACKUP_DATABASE_URL: 'postgres://backup@localhost:5432/db',
   R2_ACCOUNT_ID: 'account',
   R2_BACKUPS_ACCESS_KEY_ID: 'key-id',
@@ -13,7 +16,10 @@ const full = {
 };
 
 test('names every missing setting, never a value', () => {
-  const settings = backupSettingsFromEnv({ R2_BACKUPS_SECRET_ACCESS_KEY: 'only-this' });
+  const settings = backupSettingsFromEnv({
+    BACKUP_ENCRYPTION: 'kms',
+    R2_BACKUPS_SECRET_ACCESS_KEY: 'only-this',
+  });
   expect(settings).toEqual({
     ok: false,
     missing: [
@@ -66,4 +72,95 @@ test('reads the validated process environment (here an explicit one)', () => {
     AWS_KMS_KEY_ID: '  ',
   });
   expect(settings).toEqual({ ok: false, missing: ['AWS_KMS_KEY_ID'] });
+});
+
+const keyPair = generateKeyPairText();
+const storage = {
+  BACKUP_DATABASE_URL: full.BACKUP_DATABASE_URL,
+  R2_ACCOUNT_ID: full.R2_ACCOUNT_ID,
+  R2_BACKUPS_ACCESS_KEY_ID: full.R2_BACKUPS_ACCESS_KEY_ID,
+  R2_BACKUPS_SECRET_ACCESS_KEY: full.R2_BACKUPS_SECRET_ACCESS_KEY,
+};
+
+test('outside production the key pair is the default and needs no AWS setting', async () => {
+  for (const APP_ENV of [undefined, 'local', 'staging'] as const) {
+    expect(backupSettingsFromEnv({ APP_ENV, ...storage })).toEqual({
+      ok: false,
+      missing: ['BACKUP_PUBLIC_KEY'],
+    });
+    const settings = backupSettingsFromEnv({
+      APP_ENV,
+      ...storage,
+      BACKUP_PUBLIC_KEY: keyPair.publicKey,
+    });
+    if (!settings.ok) throw new Error('expected settings');
+    expect(settings.runtime.dataKeys.mode).toBe('keypair');
+    // The worker is given the public key only: it can seal, never open.
+    const { wrapped } = await settings.runtime.dataKeys.generate();
+    await expect(settings.runtime.dataKeys.unwrap(wrapped)).rejects.toThrow('BACKUP_PRIVATE_KEY');
+  }
+  const kms = backupSettingsFromEnv({ ...full, APP_ENV: 'staging' });
+  if (!kms.ok) throw new Error('expected settings');
+  expect(kms.runtime.dataKeys.mode).toBe('kms');
+});
+
+test('production accepts kms only, and kms is its default', () => {
+  expect(backupKeyMode('production', undefined)).toEqual({ ok: true, mode: 'kms' });
+  expect(backupKeyMode('production', 'kms')).toEqual({ ok: true, mode: 'kms' });
+  expect(backupKeyMode('staging', undefined)).toEqual({ ok: true, mode: 'keypair' });
+  const refused = backupSettingsFromEnv({
+    ...storage,
+    APP_ENV: 'production',
+    BACKUP_ENCRYPTION: 'keypair',
+    BACKUP_PUBLIC_KEY: keyPair.publicKey,
+  });
+  expect(refused).toEqual({
+    ok: false,
+    refused:
+      'BACKUP_ENCRYPTION must be kms in production: production backups use a KMS data key (TRX-011)',
+  });
+  expect(JSON.stringify(refused)).not.toContain(keyPair.publicKey);
+  // Empty in production means kms, so the AWS settings are what is missing.
+  expect(
+    backupSettingsFromEnv({
+      ...storage,
+      APP_ENV: 'production',
+      BACKUP_PUBLIC_KEY: keyPair.publicKey,
+    }),
+  ).toEqual({
+    ok: false,
+    missing: ['AWS_REGION', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_KMS_KEY_ID'],
+  });
+  const accepted = backupSettingsFromEnv({ ...full, APP_ENV: 'production' });
+  if (!accepted.ok) throw new Error('expected settings');
+  expect(accepted.runtime.dataKeys.mode).toBe('kms');
+});
+
+test('a public key that does not parse is refused without echoing it', () => {
+  const settings = backupSettingsFromEnv({ ...storage, BACKUP_PUBLIC_KEY: 'bm90LWEta2V5' });
+  expect(settings).toEqual({
+    ok: false,
+    refused: 'BACKUP_PUBLIC_KEY is not an X25519 key (base64 of 32 bytes, or PEM)',
+  });
+});
+
+test('the worker refuses to start in production with the key pair or a private key', () => {
+  const base = {
+    WORKER_DATABASE_URL: 'postgres://worker@localhost:5432/db',
+    QUEUE_DATABASE_URL: 'postgres://queue@localhost:5432/db',
+  };
+  expect(() => loadEnv({ ...base, APP_ENV: 'production', BACKUP_ENCRYPTION: 'keypair' })).toThrow(
+    'BACKUP_ENCRYPTION: production backups use a KMS data key',
+  );
+  expect(() => loadEnv({ ...base, APP_ENV: 'staging', BACKUP_PRIVATE_KEY: 'anything' })).toThrow(
+    'BACKUP_PRIVATE_KEY: never set on a worker host',
+  );
+  expect(() => loadEnv({ ...base, BACKUP_ENCRYPTION: 'aws' })).toThrow('BACKUP_ENCRYPTION');
+  expect(
+    loadEnv({ ...base, APP_ENV: 'production', BACKUP_ENCRYPTION: 'kms' }).BACKUP_ENCRYPTION,
+  ).toBe('kms');
+  expect(
+    loadEnv({ ...base, APP_ENV: 'production', BACKUP_ENCRYPTION: ' ' }).BACKUP_ENCRYPTION,
+  ).toBe(undefined);
+  expect(loadEnv({ ...base, BACKUP_PRIVATE_KEY: 'local-throwaway' }).APP_ENV).toBe('local');
 });

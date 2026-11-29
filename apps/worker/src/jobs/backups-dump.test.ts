@@ -1,7 +1,12 @@
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import { readFile, rm } from 'node:fs/promises';
 import { startLocalS3 } from '@1minitman/storage/testing';
-import { decryptStream, ENVELOPE_MAGIC } from '../backups/envelope';
+import {
+  createKeyPairDataKeys,
+  generateKeyPairText,
+  PrivateKeyMissingError,
+} from '../backups/data-keys';
+import { decryptStream, ENVELOPE_MAGIC, unwrapWith } from '../backups/envelope';
 import type { BackupSettings } from '../backups/settings';
 import { fakePgDump, localDataKeys, versionOnlyDatabase } from '../backups/test-support';
 import type { JobContext } from '../platform/job';
@@ -45,6 +50,11 @@ const context = (): JobContext & { logger: ReturnType<typeof recordingLogger> } 
 const run = (settings: BackupSettings, now: string, appEnv = 'staging', ctx = context()) =>
   createBackupsDump({ settings: () => settings, appEnv, now: () => new Date(now) }).handle({}, ctx);
 const stored = (key: string) => s3.objects.get(`backups/${key}`);
+const collect = async (source: AsyncIterable<Uint8Array>) => {
+  const out: Uint8Array[] = [];
+  for await (const part of source) out.push(part);
+  return Buffer.concat(out);
+};
 
 describe('backups.dump', () => {
   test('stores an encrypted daily dump and, first in the month, the monthly copy', async () => {
@@ -56,8 +66,7 @@ describe('backups.dump', () => {
     expect(Buffer.from(daily!.body.subarray(0, 8))).toEqual(Buffer.from(ENVELOPE_MAGIC));
     expect(Buffer.from(daily!.body).includes(Buffer.from('PGDMP'))).toBe(false);
     const plain: Uint8Array[] = [];
-    for await (const part of decryptStream([daily!.body], (w) => dataKeys.unwrap(w)))
-      plain.push(part);
+    for await (const part of decryptStream([daily!.body], unwrapWith(dataKeys))) plain.push(part);
     expect(Buffer.concat(plain).toString()).toBe('PGDMP nightly');
 
     // pg_dump got the connection from its environment: the password is never an argument.
@@ -132,5 +141,31 @@ describe('backups.dump', () => {
       'backups.dump is not configured: set BACKUP_DATABASE_URL, AWS_KMS_KEY_ID',
     );
     expect(s3.objects.size).toBe(0);
+  });
+
+  test('refused settings fail the job in every environment, local included', async () => {
+    const refused: BackupSettings = { ok: false, refused: 'BACKUP_ENCRYPTION must be kms' };
+    for (const appEnv of ['local', 'staging', 'production']) {
+      await expect(run(refused, '2026-12-01T02:00:00Z', appEnv)).rejects.toThrow(
+        'backups.dump is refused: BACKUP_ENCRYPTION must be kms',
+      );
+    }
+    expect(s3.objects.size).toBe(0);
+  });
+
+  test('in keypair mode the worker seals with the public key; only the private key opens it', async () => {
+    const { settings } = await setup({ body: 'PGDMP sealed to a key pair' });
+    if (!settings.ok) throw new Error('expected settings');
+    const pair = generateKeyPairText();
+    settings.runtime.dataKeys = createKeyPairDataKeys({ publicKey: pair.publicKey });
+    await run(settings, '2026-12-01T02:00:00Z');
+    const daily = stored('daily/2026-12-01.pgdump.enc')!.body;
+    await expect(
+      collect(decryptStream([daily], unwrapWith(settings.runtime.dataKeys))),
+    ).rejects.toBeInstanceOf(PrivateKeyMissingError);
+    const restore = createKeyPairDataKeys({ privateKey: pair.privateKey });
+    expect((await collect(decryptStream([daily], unwrapWith(restore)))).toString()).toBe(
+      'PGDMP sealed to a key pair',
+    );
   });
 });

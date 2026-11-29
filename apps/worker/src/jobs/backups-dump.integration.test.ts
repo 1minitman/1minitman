@@ -3,7 +3,7 @@ import { createDatabase, type Database } from '@1minitman/db';
 import { startLocalS3 } from '@1minitman/storage/testing';
 import postgres from 'postgres';
 import { restoreDump } from '../backups/restore';
-import { localDataKeys } from '../backups/test-support';
+import { createKeyPairDataKeys, generateKeyPairText } from '../backups/data-keys';
 import { backupTestsReady, backupUrl, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import { createBackupsDump } from './backups-dump';
@@ -11,7 +11,8 @@ import { createBackupsDump } from './backups-dump';
 // The definition of done of MOD-00-WRK-02, locally: a real pg_dump of the test database, as the
 // backup login, lands encrypted in the `backups` stand-in and restores with pg_restore into a
 // fresh empty database (created and dropped here, on the local container) with the same row
-// counts. Staging repeats it against R2 and KMS after MOD-00-OPS-02.
+// counts. Staging repeats it against R2 with the staging key pair after MOD-00-OPS-02; production
+// uses KMS (1MM-ADR-0082).
 const restoreName = `restore_test_${crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`;
 const urlFor = (database: string) => {
   const url = new URL(migrationUrl ?? 'postgres://unset@localhost/unset');
@@ -40,7 +41,9 @@ const countRows = async (sql: postgres.Sql) => {
 
 describe.skipIf(!backupTestsReady)('backups.dump end to end', () => {
   const s3 = startLocalS3();
-  const dataKeys = localDataKeys();
+  // The pre-production mode: the job holds the public key, the restore the private key.
+  const pair = generateKeyPairText();
+  const dataKeys = createKeyPairDataKeys({ publicKey: pair.publicKey });
   let worker: Database;
   let admin: postgres.Sql;
   beforeAll(() => {
@@ -82,7 +85,7 @@ describe.skipIf(!backupTestsReady)('backups.dump end to end', () => {
     await admin.unsafe(`CREATE DATABASE ${restoreName}`);
     await restoreDump({
       source: [daily!.body],
-      dataKeys,
+      dataKeys: createKeyPairDataKeys({ privateKey: pair.privateKey }),
       pgRestore: 'pg_restore',
       databaseUrl: urlFor(restoreName),
     });
