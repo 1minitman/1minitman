@@ -11,4 +11,9 @@ resource "neon_project" "this" {
   branch {
     name = "main"
   }
+
+  # Holds data: a plan that would destroy it fails instead. Remove this deliberately to retire it.
+  lifecycle {
+    prevent_destroy = true
+  }
 }

@@ -6,4 +6,9 @@ resource "upstash_redis_database" "this" {
   primary_region = var.primary_region
   tls            = true
   eviction       = false
+
+  # Holds data: a plan that would destroy it fails instead. Remove this deliberately to retire it.
+  lifecycle {
+    prevent_destroy = true
+  }
 }

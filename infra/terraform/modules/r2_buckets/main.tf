@@ -65,6 +65,11 @@ resource "cloudflare_r2_bucket" "this" {
   account_id   = var.account_id
   name         = "${var.name_prefix}${each.value}"
   jurisdiction = var.jurisdiction
+
+  # Holds data: a plan that would destroy it fails instead. Remove this deliberately to retire it.
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "cloudflare_r2_bucket_lifecycle" "this" {

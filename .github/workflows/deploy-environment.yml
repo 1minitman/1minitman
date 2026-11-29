@@ -49,7 +49,7 @@ jobs:
       - name: Migration URL is set
         run: |
           if [ -z "$DATABASE_MIGRATION_URL" ]; then
-            echo "::error::Secret DATABASE_MIGRATION_URL is missing in the '${{ inputs.environment }}' environment."
+            echo "::error::Secret DATABASE_MIGRATION_URL is missing in the '${APP_ENV}' environment."
             exit 1
           fi
       # The db scripts load .env.development (bun --env-file). An empty file means only this job's
@@ -79,10 +79,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Expressions reach scripts through env only, never pasted into the script text.
       - name: Project token is set
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
         run: |
           if [ -z "$RAILWAY_TOKEN" ]; then
-            echo "::error::Secret RAILWAY_PROJECT_TOKEN is missing in the '${{ inputs.environment }}' environment."
+            echo "::error::Secret RAILWAY_PROJECT_TOKEN is missing in the '${ENVIRONMENT}' environment."
             exit 1
           fi
       # The release binary, checked against a pinned hash, as for gitleaks in ci.yml.
@@ -181,11 +184,12 @@ jobs:
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_PAGES_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+          ENVIRONMENT: ${{ inputs.environment }}
         run: |
           missing=0
           for name in VITE_API_URL PUBLIC_API_URL PUBLIC_SITE_URL CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_PAGES_API_TOKEN; do
             if [ -z "${!name}" ]; then
-              echo "::error::${name} is missing in the '${{ inputs.environment }}' environment."
+              echo "::error::${name} is missing in the '${ENVIRONMENT}' environment."
               missing=1
             fi
           done

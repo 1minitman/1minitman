@@ -353,7 +353,8 @@ Staging and production never share a database, Redis, bucket or key.
 ### Provisioning staging with Terraform (owner, locally)
 
 Agents and CI never run `plan` or `apply`. The layout, credentials and the one-time state bucket
-are in [infra/README.md](../infra/README.md).
+are in [infra/README.md](../infra/README.md); the whole setup, in order (accounts, tokens,
+GitHub environments, Terraform, bootstrap, the switch), is its "Owner setup checklist".
 
 ```sh
 cd infra/terraform/envs/edge        # once per zone, then envs/staging
