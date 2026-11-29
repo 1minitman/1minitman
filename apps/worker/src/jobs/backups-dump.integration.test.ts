@@ -103,7 +103,13 @@ describe.skipIf(!backupTestsReady)('backups.dump end to end', () => {
       'public.rate_limit_policies',
       'public.remote_config',
     ]) {
-      expect(restored.get(table)).toBe(before.get(table)!);
+      // A concurrent test file can add and remove its own rows here (worker_jobs, remote_config)
+      // between the two counts: the dump holds the count of its own snapshot, which lies between
+      // them. When nothing moved, the `stable` loop above has already required an exact match.
+      const low = Math.min(before.get(table)!, after.get(table)!);
+      const high = Math.max(before.get(table)!, after.get(table)!);
+      expect(restored.get(table)).toBeGreaterThanOrEqual(low);
+      expect(restored.get(table)).toBeLessThanOrEqual(high);
       expect(restored.get(table)).toBeGreaterThan(0);
     }
   }, 180_000);
