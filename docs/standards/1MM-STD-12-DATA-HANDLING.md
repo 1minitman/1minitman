@@ -3,7 +3,7 @@
 |              |                                                                                                                                                                                                                                                                                                                  |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Document** | 1MM-STD-12                                                                                                                                                                                                                                                                                                       |
-| **Status**   | Approved baseline · v1.0 · 24 Nov 2026                                                                                                                                                                                                                                                                           |
+| **Status**   | Approved baseline · v1.1 · 29 Nov 2026                                                                                                                                                                                                                                                                           |
 | **Audience** | Engineers and coding agents                                                                                                                                                                                                                                                                                      |
 | **Owner**    | Engineering lead (code owners); interim DPO for retention and residency                                                                                                                                                                                                                                          |
 | **Sources**  | [TR §4.1–§4.4], [TR §5.1], [TR §5.3], [TR §6.2], [TR §7.1], [TR §8.1], [TR §10.2], [TR §10.3], [TR §13], [TR §14], [TR §16], [DD Conventions], [DD §1–§14], [SQL], [ADM §1.1–§1.5], [ADM A01], [ADM A03], [ADM A04], [WEB §3.1], [WEB §3.8], [WEB §3.10–§3.12], [OD-06], [OD-10], [OD-11]                        |
@@ -288,10 +288,14 @@ worker to Neon, Upstash, R2 and vendors; the API and worker talk over Railway's 
 
 **At rest:** Neon is encrypted at rest [TR §4.3]. The Technical Reference states "KMS at rest"
 [TR §13.1]; envelope encryption keys are in AWS KMS, one key set per environment [TR §13.4],
-[TR §4.4].
+[TR §4.4]. **Amended 29 Nov 2026** (owner decision, TRX-057 amended, [1MM-ADR-0083](../adrs/1MM-ADR-0083-FIELD-ENCRYPTION-LOCAL-MASTER-KEY-BEFORE-PRODUCTION-AWS-AT-GO-LIVE.md)): KMS is mandatory in
+production only. Before production the data keys are wrapped by a free local master key held as a
+host secret, never committed, one per environment (**Recommendation:** `FIELD_ENCRYPTION_KEY`, 32
+random bytes in base64); the helper refuses it in production.
 
 **Field-level encryption** (columns ending `_enc`, type `bytea`, encrypted by the application with a
-KMS data key before the write; found by grep of [SQL]):
+KMS data key before the write, or before production a data key wrapped by the local master key; found
+by grep of [SQL]):
 
 | Column                                   | What it protects                                         | Lookup companion                   |
 | ---------------------------------------- | -------------------------------------------------------- | ---------------------------------- |
@@ -383,7 +387,8 @@ public surface's code and tests. No service connects as
 | production  | Real                                                        | Live                                            | Live                                 | [TR §4.4]          |
 
 - Staging and production are fully separate: Railway environments, Neon projects, Upstash databases,
-  R2 buckets and KMS keys [TR §4.4].
+  R2 buckets and KMS keys [TR §4.4]. Amended 29 Nov 2026 ([1MM-ADR-0083](../adrs/1MM-ADR-0083-FIELD-ENCRYPTION-LOCAL-MASTER-KEY-BEFORE-PRODUCTION-AWS-AT-GO-LIVE.md)): staging has no KMS key; its own
+  local master key and backup key pair are never shared with production.
 - No production data in lower environments: no dump, no "anonymised" copy, no screenshot of a real
   member in a fixture or a test. Fixtures are written by hand or generated.
 - Sandbox payments are marked `transactions.environment = 'sandbox'` and stay out of revenue
@@ -470,7 +475,7 @@ Rules:
 | An admin session                              | `admin_sessions` (hash); browser: HttpOnly cookie                      | 30 min idle, 8 h absolute                         | SameSite=Strict; IP allow list                                                      |
 | A photo, clip or voice note                   | R2 through `POST /v1/media/upload-url`; `media_assets` row             | Account; soft delete 30 days                      | Quarantine → process → private variants; signed reads                               |
 | A file from a website visitor                 | R2 quarantine prefix through `POST /public/v1/uploads`; `web_uploads`  | 24 h unattached; else with the parent row         | Type and virus scan; opens only when `clean`                                        |
-| An e-mail or phone of a non-member            | `_enc` column + `_hash` companion                                      | The parent row's rule                             | KMS envelope encryption                                                             |
+| An e-mail or phone of a non-member            | `_enc` column + `_hash` companion                                      | The parent row's rule                             | Envelope encryption (KMS in production, local master key before, 1MM-ADR-0083)      |
 | A vendor secret or API key                    | Railway sealed variable; `vendor_settings.secret_ref` points to it     | Until rotated                                     | Never in a table, the repo, a log or a client bundle                                |
 | A tunable limit, timer or label set           | `remote_config` / a catalogue / `i18n_strings`                         | Permanent, versioned by audit                     | Permissioned edit; approval in production                                           |
 | A location                                    | `profiles.location` (coarse) or `safety_checkins.last_coarse_location` | Account / 30 days after the meet-up               | Coarse point only; never an exact fix; never sent to other members as coordinates   |
@@ -511,6 +516,7 @@ follow-ups).
 
 ## Change log
 
-| Version | Date        | Change                                                                                              |
-| ------- | ----------- | --------------------------------------------------------------------------------------------------- |
-| v1.0    | 24 Nov 2026 | First issue: client and server storage rules, Redis keyspace, encryption inventory, decision table. |
+| Version | Date        | Change                                                                                                                                                                                                                                                  |
+| ------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v1.1    | 29 Nov 2026 | §7 at rest and field-level encryption, §9 environments and the §12 decision table amended by the owner decision of 29 Nov 2026 (TRX-057, 1MM-ADR-0083): local master key per environment before production, KMS in production only. Original text kept. |
+| v1.0    | 24 Nov 2026 | First issue: client and server storage rules, Redis keyspace, encryption inventory, decision table.                                                                                                                                                     |

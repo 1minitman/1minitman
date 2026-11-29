@@ -3,7 +3,7 @@
 |              |                                                                                                                                                                                                                           |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Document** | 1MM-PLANNER                                                                                                                                                                                                               |
-| **Status**   | Approved baseline · v1.0 · 25 Nov 2026                                                                                                                                                                                    |
+| **Status**   | Approved baseline · v1.2 · 29 Nov 2026                                                                                                                                                                                    |
 | **Audience** | The engineer leading the build                                                                                                                                                                                            |
 | **Related**  | [1MM-INDEX](1MM-INDEX.md), [1MM-EXE-00](execution/1MM-EXE-00-MASTER-PLAN.md), [1MM-LOG-04](1MM-LOG-04-OPEN-DECISIONS-AND-FOLLOW-UPS.md), [1MM-STD-02](standards/1MM-STD-02-AGENTIC-OPERATIONS.md), [AGENTS](../AGENTS.md) |
 
@@ -100,8 +100,10 @@ first; the 18 marked "Blocks a client task" are needed only when that screen is 
 
 ### Step 6 · Provision the accounts MOD-00 needs
 
-The first task, `MOD-00-OPS-01`, needs owner accounts: Cloudflare, Neon, Upstash, Railway, AWS
-(KMS and Rekognition only), Resend, Termii and Expo. [USAGE](USAGE.md) says where each key comes
+The first task, `MOD-00-OPS-01`, needs owner accounts: Cloudflare, Neon, Upstash, Railway,
+Resend, Termii and Expo. AWS (KMS and Rekognition only) is no longer needed here: since the owner
+decision of 29 Nov 2026 ([1MM-ADR-0083](adrs/1MM-ADR-0083-FIELD-ENCRYPTION-LOCAL-MASTER-KEY-BEFORE-PRODUCTION-AWS-AT-GO-LIVE.md))
+it is opened only at production go-live (`MOD-19-OPS-01`). [USAGE](USAGE.md) says where each key comes
 from. Keep secrets out of the repository; agents never hold production secrets.
 
 ### Step 7 · Start stage 1 with agents
@@ -180,7 +182,8 @@ Agents write code, tests, documents and pull requests. These stay with you:
 
 ## Change log
 
-| Version | Date        | Change                                                                        |
-| ------- | ----------- | ----------------------------------------------------------------------------- |
-| v1.1    | 26 Nov 2026 | Step 3 notes that the start decisions are answered; link to the deferred list |
-| v1.0    | 25 Nov 2026 | First version                                                                 |
+| Version | Date        | Change                                                                                   |
+| ------- | ----------- | ---------------------------------------------------------------------------------------- |
+| v1.2    | 29 Nov 2026 | Step 6: AWS is opened only at production go-live, not for `MOD-00-OPS-01` (1MM-ADR-0083) |
+| v1.1    | 26 Nov 2026 | Step 3 notes that the start decisions are answered; link to the deferred list            |
+| v1.0    | 25 Nov 2026 | First version                                                                            |

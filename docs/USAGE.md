@@ -233,27 +233,27 @@ the feature that uses it.
 
 All chosen for near-zero fixed cost (owner decisions OD-06 and OD-11). "When" says when you need it.
 
-| Service             | Used for                                             | Cost to start             | Where                                                  | When                     |
-| ------------------- | ---------------------------------------------------- | ------------------------- | ------------------------------------------------------ | ------------------------ |
-| Docker Desktop      | Local database and Redis                             | Free                      | docker.com                                             | Now                      |
-| Expo / EAS          | Building and updating the app                        | Free tier                 | expo.dev (account `minitnetwork`, project `1minitman`) | App builds               |
-| GitHub              | Code, reviews, CI                                    | Free (public repo)        | github.com/1minitman/1minitman                         | Now                      |
-| Neon                | Hosted PostgreSQL + PostGIS (Frankfurt)              | Free tier                 | console.neon.tech                                      | First hosted environment |
-| Upstash             | Hosted Redis (Frankfurt)                             | Free tier                 | console.upstash.com                                    | First hosted environment |
-| Railway             | Runs the API and worker (EU West)                    | Small usage-based fee     | railway.com                                            | First hosted environment |
-| Cloudflare          | DNS, CDN, WAF, Pages (admin, web, website), R2 media | Free plan                 | dash.cloudflare.com                                    | First hosted environment |
-| Resend              | Email                                                | Free tier                 | resend.com                                             | Sign-up codes by email   |
-| Termii              | SMS / WhatsApp codes (Nigeria)                       | Pay as you go             | accounts.termii.com                                    | Phone verification       |
-| Twilio Verify       | Fallback for codes                                   | Pay as you go             | console.twilio.com                                     | Phone verification       |
-| AWS                 | Face liveness checks, encryption keys                | Pay per check             | console.aws.amazon.com                                 | Black Badge              |
-| RevenueCat          | App Store and Google Play purchases                  | Free tier                 | app.revenuecat.com                                     | Paid plans in the app    |
-| Flutterwave         | Web payments                                         | Per transaction           | dashboard.flutterwave.com                              | Web billing              |
-| Apple Developer     | iOS builds, Sign in with Apple                       | USD 99 a year             | developer.apple.com                                    | iOS builds               |
-| Google Play Console | Android releases                                     | USD 25 once               | play.google.com/console                                | Android releases         |
-| Google Cloud        | Google sign-in, Places                               | Free tier / pay as you go | console.cloud.google.com                               | Google sign-in, meet-ups |
-| Sentry              | Crash and error reports                              | Free tier                 | sentry.io                                              | Before beta              |
-| PostHog (EU)        | Product analytics, after consent                     | Free tier                 | eu.posthog.com                                         | Before beta              |
-| daily.co            | Gold calls                                           | Free minutes              | dashboard.daily.co                                     | After public launch      |
+| Service             | Used for                                             | Cost to start             | Where                                                  | When                                                                                    |
+| ------------------- | ---------------------------------------------------- | ------------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| Docker Desktop      | Local database and Redis                             | Free                      | docker.com                                             | Now                                                                                     |
+| Expo / EAS          | Building and updating the app                        | Free tier                 | expo.dev (account `minitnetwork`, project `1minitman`) | App builds                                                                              |
+| GitHub              | Code, reviews, CI                                    | Free (public repo)        | github.com/1minitman/1minitman                         | Now                                                                                     |
+| Neon                | Hosted PostgreSQL + PostGIS (Frankfurt)              | Free tier                 | console.neon.tech                                      | First hosted environment                                                                |
+| Upstash             | Hosted Redis (Frankfurt)                             | Free tier                 | console.upstash.com                                    | First hosted environment                                                                |
+| Railway             | Runs the API and worker (EU West)                    | Small usage-based fee     | railway.com                                            | First hosted environment                                                                |
+| Cloudflare          | DNS, CDN, WAF, Pages (admin, web, website), R2 media | Free plan                 | dash.cloudflare.com                                    | First hosted environment                                                                |
+| Resend              | Email                                                | Free tier                 | resend.com                                             | Sign-up codes by email                                                                  |
+| Termii              | SMS / WhatsApp codes (Nigeria)                       | Pay as you go             | accounts.termii.com                                    | Phone verification                                                                      |
+| Twilio Verify       | Fallback for codes                                   | Pay as you go             | console.twilio.com                                     | Phone verification                                                                      |
+| AWS                 | Face liveness checks, encryption keys                | Pay per check             | console.aws.amazon.com                                 | Production go-live only (KMS, Rekognition with Black Badge; 1MM-ADR-0082, 1MM-ADR-0083) |
+| RevenueCat          | App Store and Google Play purchases                  | Free tier                 | app.revenuecat.com                                     | Paid plans in the app                                                                   |
+| Flutterwave         | Web payments                                         | Per transaction           | dashboard.flutterwave.com                              | Web billing                                                                             |
+| Apple Developer     | iOS builds, Sign in with Apple                       | USD 99 a year             | developer.apple.com                                    | iOS builds                                                                              |
+| Google Play Console | Android releases                                     | USD 25 once               | play.google.com/console                                | Android releases                                                                        |
+| Google Cloud        | Google sign-in, Places                               | Free tier / pay as you go | console.cloud.google.com                               | Google sign-in, meet-ups                                                                |
+| Sentry              | Crash and error reports                              | Free tier                 | sentry.io                                              | Before beta                                                                             |
+| PostHog (EU)        | Product analytics, after consent                     | Free tier                 | eu.posthog.com                                         | Before beta                                                                             |
+| daily.co            | Gold calls                                           | Free minutes              | dashboard.daily.co                                     | After public launch                                                                     |
 
 The exact screen to click through for each key is written next to its variable in `.env.example`.
 

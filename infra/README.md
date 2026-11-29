@@ -10,5 +10,8 @@ worker (EU West), Neon PostgreSQL + PostGIS and Upstash Redis (Frankfurt), Cloud
 
 Not here yet, on purpose: Terraform for Cloudflare, Neon, Upstash and the small AWS footprint. It is
 added when the staging environment is created, so nothing describes infrastructure that does not exist.
+The staging Terraform has no AWS resource: the KMS key and the Rekognition role are created only at
+production go-live (`MOD-19-OPS-01`, Rekognition with Black Badge), per 1MM-ADR-0083 (amended 29 Nov
+2026; before that the AWS footprint was planned for staging too).
 
 The local equivalents (PostgreSQL 16 + PostGIS, Redis) are in `docker-compose.yml` at the repo root.

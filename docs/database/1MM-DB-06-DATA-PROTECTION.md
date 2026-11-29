@@ -3,7 +3,7 @@
 |              |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Document** | 1MM-DB-06                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| **Status**   | Approved baseline · v1.0 · 24 Nov 2026                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| **Status**   | Approved baseline · v1.1 · 29 Nov 2026                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | **Audience** | Engineers and coding agents; interim DPO                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | **Owner**    | Engineering lead (code owners); interim DPO for retention, requests and residency                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | **Sources**  | [SQL] (`packages/db/migrations/0001_baseline_v3_4.sql`), `packages/db/SCHEMA_DATA_DICTIONARY.md` ([DD Conventions], [DD §1–§13B]), `packages/db/roles/roles.sql`, `.env.example`, [TR §4.3], [TR §4.4], [TR §7.1], [TR §10.3], [TR §11], [TR §13.1], [TR §13.2], [TR §13.4], [TR §14], [TR §16.1], [TR §16.2], [ADM §1.3], [ADM A10], [ADM A36], [OD-06], [OD-10], [OD-11], [OD-38]                                                                                                                                                                               |
@@ -110,14 +110,14 @@ Rules that follow from the sources:
 
 ### 3.1 At rest and in transit
 
-| Layer               | Fact                                                                                      | Source                                                   |
-| ------------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| Database at rest    | Neon encrypts at rest (provider-managed)                                                  | [TR §4.3]                                                |
-| Database in transit | TLS only; per-environment credentials                                                     | [TR §4.3], [TR §13.1]; client enforcement is GAP-DB05-06 |
-| Redis               | TLS                                                                                       | [TR §4.3]                                                |
-| Media and exports   | R2, private buckets, short-lived presigned URLs; admin export files are encrypted objects | [TR §4.3], [SQL comment on `admin_exports`]              |
-| Database dumps      | Nightly `pg_dump` to the R2 `backups` bucket. Encryption before upload is not stated      | [TR §10.3]; GAP-STD11-09                                 |
-| Field level         | Envelope encryption: data keys under a key in AWS KMS                                     | [TR §13.4], [OD-11]                                      |
+| Layer               | Fact                                                                                                                                                        | Source                                                                                                                                   |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Database at rest    | Neon encrypts at rest (provider-managed)                                                                                                                    | [TR §4.3]                                                                                                                                |
+| Database in transit | TLS only; per-environment credentials                                                                                                                       | [TR §4.3], [TR §13.1]; client enforcement is GAP-DB05-06                                                                                 |
+| Redis               | TLS                                                                                                                                                         | [TR §4.3]                                                                                                                                |
+| Media and exports   | R2, private buckets, short-lived presigned URLs; admin export files are encrypted objects                                                                   | [TR §4.3], [SQL comment on `admin_exports`]                                                                                              |
+| Database dumps      | Nightly `pg_dump` to the R2 `backups` bucket. Encryption before upload is not stated                                                                        | [TR §10.3]; GAP-STD11-09                                                                                                                 |
+| Field level         | Envelope encryption: data keys under a key in AWS KMS in production; before production under a local master key held as a host secret (amended 29 Nov 2026) | [TR §13.4], [OD-11], TRX-057, [1MM-ADR-0083](../adrs/1MM-ADR-0083-FIELD-ENCRYPTION-LOCAL-MASTER-KEY-BEFORE-PRODUCTION-AWS-AT-GO-LIVE.md) |
 
 ### 3.2 Encrypted columns
 
@@ -177,6 +177,14 @@ What the sources state: envelope encryption keys in AWS KMS [TR §13.4], [OD-11]
 environment (staging and production have separate KMS keys [TR §4.4]); `.env.example` carries
 `AWS_KMS_KEY_ID` and an IAM user limited to Rekognition Face Liveness and one KMS key; Terraform
 manages the KMS key [TR §4.3].
+
+**Amended 29 Nov 2026** (owner decision, TRX-057 amended, [1MM-ADR-0083](../adrs/1MM-ADR-0083-FIELD-ENCRYPTION-LOCAL-MASTER-KEY-BEFORE-PRODUCTION-AWS-AT-GO-LIVE.md)): KMS is mandatory in production
+only. Before production the data keys are wrapped by a free local master key held as a host secret,
+never committed, one per environment (**Recommendation:** `FIELD_ENCRYPTION_KEY`, 32 random bytes in
+base64). Staging has no KMS key; the production KMS key is created at go-live (`MOD-19-OPS-01`). The
+column comments in the applied migration `0001` still say "KMS"; they describe production and are
+not edited. In the rules below, "KMS" reads "the environment's wrapping key" before production, and
+the helper refuses the local master key in production.
 
 Rules (**Recommendations** until GAP-DB06-02 is answered):
 
@@ -480,7 +488,9 @@ another region or with another provider without an ADR and an update to
 1. No production data in lower environments [TR §4.4], [TR §13.1]: no dump, no "anonymised" copy,
    no row pasted into a fixture or a test.
 2. Staging is a separate Neon project, never a branch of production [TR §4.3]. Staging and
-   production have separate credentials, buckets and KMS keys [TR §4.4].
+   production have separate credentials, buckets and KMS keys [TR §4.4]. Amended 29 Nov 2026
+   ([1MM-ADR-0083](../adrs/1MM-ADR-0083-FIELD-ENCRYPTION-LOCAL-MASTER-KEY-BEFORE-PRODUCTION-AWS-AT-GO-LIVE.md)): staging has no KMS key; its wrapping keys (a local field master key, a backup key pair)
+   are its own and never shared with production.
 3. The baseline seeds reference data only, no member data [SQL section 24]. Fixtures are written by
    hand or generated, with obviously fake names, reserved example domains and non-routable numbers.
 4. Before the [OD-10] steps are done, no environment holds real personal data, including the
@@ -581,6 +591,7 @@ transfer mechanism (section 11); notification duties (section 13).
 
 ## Change log
 
-| Version | Date        | Change                                                                                                                                                                                                         |
-| ------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| v1.0    | 24 Nov 2026 | First issue: classification by domain, special-category data, encryption inventory, retention schedule with jobs, erasure and tombstone design, requests, holds, backups, residency, breach queries, checklist |
+| Version | Date        | Change                                                                                                                                                                                                                 |
+| ------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v1.1    | 29 Nov 2026 | §3.1, §3.5 and §12 amended by the owner decision of 29 Nov 2026 (TRX-057, 1MM-ADR-0083): a local master key per environment before production, KMS mandatory in production, no KMS key in staging. Original text kept. |
+| v1.0    | 24 Nov 2026 | First issue: classification by domain, special-category data, encryption inventory, retention schedule with jobs, erasure and tombstone design, requests, holds, backups, residency, breach queries, checklist         |
