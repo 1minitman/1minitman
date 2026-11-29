@@ -32,6 +32,7 @@
     "check:client-bundles": "node scripts/check-client-bundles.mjs",
     "audit:deps": "pnpm audit --audit-level=high",
     "preflight": "node scripts/preflight.mjs",
+    "smoke:staging": "pnpm --filter @1minitman/api smoke:staging",
     "prepare": "husky || true"
   },
   "devDependencies": {

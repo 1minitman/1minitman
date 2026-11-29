@@ -13,12 +13,6 @@ variable "api_hostname" {
   type        = string
 }
 
-variable "api_origin_target" {
-  description = "CNAME target Railway gives the staging api service's custom domain (OPS-02). Null until it exists; the record is then not created."
-  type        = string
-  default     = null
-}
-
 variable "bucket_prefix" {
   description = "Prefix of the staging R2 bucket names. Recommendation (GAP-MOD00-41 (a))."
   type        = string
@@ -27,6 +21,42 @@ variable "bucket_prefix" {
 
 variable "neon_org_id" {
   description = "Neon organisation id when the API key belongs to an organisation; null for a personal account. Owner input."
+  type        = string
+  default     = null
+}
+
+variable "railway_workspace_id" {
+  description = "Railway workspace id; needed only when RAILWAY_TOKEN reaches several workspaces. Owner input."
+  type        = string
+  default     = null
+}
+
+variable "railway_region" {
+  description = "Railway region of the api and worker services: EU West (Amsterdam) [OD-11]. Recommendation (GAP-MOD00-42 (b))."
+  type        = string
+  default     = "europe-west4-drams3a"
+}
+
+variable "origin_check_subdomain" {
+  description = "Subdomain of the api service's own Railway domain (<subdomain>.up.railway.app), used only by the smoke check. Railway subdomains are global, so the owner may need another. Recommendation (GAP-MOD00-42 (c))."
+  type        = string
+  default     = "minitman-staging-origin"
+}
+
+variable "railway_domain_verification" {
+  description = "Create the TXT record Railway asks for to verify the api custom domain."
+  type        = bool
+  default     = true
+}
+
+variable "cors_allowed_origins" {
+  description = "Browser origins allowed to call the staging API (admin console, web app, website), set once MOD-00-OPS-04 creates the Pages projects. Owner input."
+  type        = list(string)
+  default     = []
+}
+
+variable "backup_public_key" {
+  description = "Staging X25519 public key for backups.dump (pnpm --filter @1minitman/worker backup:keygen); public, so it may live in terraform.tfvars. The private key stays in the password manager (1MM-ADR-0082)."
   type        = string
   default     = null
 }

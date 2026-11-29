@@ -6,8 +6,6 @@
     "buildArgs": { "SERVICE": "api" }
   },
   "deploy": {
-    "healthcheckPath": "/health",
-    "healthcheckTimeout": 30,
     "restartPolicyType": "ON_FAILURE",
     "restartPolicyMaxRetries": 5
   }

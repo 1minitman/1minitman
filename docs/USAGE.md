@@ -364,11 +364,32 @@ terraform init -backend-config=backend.hcl
 terraform plan    # read it; then terraform apply
 ```
 
-`envs/staging` also needs `TF_VAR_cloudflare_account_id`, `NEON_API_KEY`, `UPSTASH_EMAIL` and
-`UPSTASH_API_KEY`; `envs/edge` needs `TF_VAR_origin_secrets`. To change a provider version, edit
+`envs/staging` also needs `TF_VAR_cloudflare_account_id`, `NEON_API_KEY`, `UPSTASH_EMAIL`,
+`UPSTASH_API_KEY` and `RAILWAY_TOKEN` (a Railway account or workspace token); `envs/edge` needs
+`TF_VAR_origin_secrets`. To change a provider version, edit
 `versions.tf`, run `terraform init -upgrade` and
 `terraform providers lock -platform=linux_amd64 -platform=darwin_arm64 -platform=darwin_amd64`,
 and commit the lock file.
+
+### Staging on Railway
+
+Staging is the only hosted environment before production; there is no hosted dev environment.
+Terraform creates the Railway project with the `api` and `worker` services in EU West and sets
+their plain variables; the owner adds every secret by hand as a **sealed** variable. The variable
+table (each `.env.example` name, which service needs it and where its value comes from), the
+one-time bootstrap (extensions through `pnpm db:migrate`, roles, logins, first deploy) and why
+Railway's own health check is turned off are in [infra/README.md](../infra/README.md).
+
+After a deploy, check staging from a shell that holds the staging values (never a file):
+
+```sh
+STAGING_API_URL=https://<staging api host> STAGING_ORIGIN_URL=<terraform output api_origin_url> \
+R2_ACCOUNT_ID=… R2_ENDPOINT=… R2_ACCESS_KEY_ID=… R2_SECRET_ACCESS_KEY=… \
+R2_BUCKET_QUARANTINE=staging-media-quarantine pnpm smoke:staging
+```
+
+It passes when `/ready` is 200 through Cloudflare, the origin answers 404 to direct calls, and
+staging R2 refuses a presigned upload with another type, another size or after expiry.
 
 ## 10. When something goes wrong
 

@@ -27,3 +27,31 @@ output "redis_port" {
   description = "Redis port."
   value       = module.redis.port
 }
+
+output "r2_endpoint" {
+  description = "S3 endpoint of the staging buckets (R2_ENDPOINT, set on Railway by Terraform)."
+  value       = module.r2.s3_endpoint
+}
+
+output "railway_project_id" {
+  description = "Railway project id; CI deploys to it (MOD-00-OPS-03)."
+  value       = module.railway.project_id
+}
+
+output "railway_environment_id" {
+  description = "Railway environment id."
+  value       = module.railway.environment_id
+}
+
+output "railway_service_ids" {
+  description = "Railway service ids of api and worker."
+  value = {
+    api    = module.railway.api_service_id
+    worker = module.railway.worker_service_id
+  }
+}
+
+output "api_origin_url" {
+  description = "Direct address of the api origin, for the smoke check (STAGING_ORIGIN_URL). Every request there must get 404."
+  value       = "https://${module.railway.api_origin_domain}"
+}
