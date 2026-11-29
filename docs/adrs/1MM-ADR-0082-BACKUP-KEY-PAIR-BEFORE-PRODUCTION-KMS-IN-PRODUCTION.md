@@ -1,12 +1,12 @@
 # 1MM-ADR-0082 · Backup data keys: a key pair before production, KMS in production
 
-|                  |                                                                                                                                                                              |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Status**       | Accepted                                                                                                                                                                     |
-| **Date decided** | 29 Nov 2026                                                                                                                                                                  |
-| **Decided by**   | Owner decision of 29 Nov 2026 (zero cost before production; AWS only as a production go-live requirement), which amends TRX-011 and item (d) of GAP-MOD00-40                 |
-| **Sources**      | TRX-011, [TR §10.3], [TR §4.3], [TR §4.4], GAP-MOD00-40, 1MM-ADR-0022, `apps/worker/src/backups/`, RFC 7748 (X25519), RFC 5869 (HKDF), RFC 9180 (HPKE, the pattern followed) |
-| **Affects**      | `apps/worker` (`backups.dump`, the restore runbook, `backup:keygen`), `.env.example`, MOD-00-OPS-01, MOD-00-OPS-02, MOD-19-OPS-01                                            |
+|                  |                                                                                                                                                                                                                                                                             |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Status**       | Proposed                                                                                                                                                                                                                                                                    |
+| **Date decided** | 29 Nov 2026 (proposed)                                                                                                                                                                                                                                                      |
+| **Decided by**   | Owner decision of 29 Nov 2026 (zero cost before production; AWS only as a production go-live requirement), which amends TRX-011 and item (d) of GAP-MOD00-40. The mechanism is an engineering recommendation; accepted on a code owner's approving review (1MM-STD-02 §6.2) |
+| **Sources**      | TRX-011, [TR §10.3], [TR §4.3], [TR §4.4], GAP-MOD00-40, 1MM-ADR-0022, `apps/worker/src/backups/`, RFC 7748 (X25519), RFC 5869 (HKDF), RFC 9180 (HPKE, the pattern followed)                                                                                                |
+| **Affects**      | `apps/worker` (`backups.dump`, the restore runbook, `backup:keygen`), `.env.example`, MOD-00-OPS-01, MOD-00-OPS-02, MOD-19-OPS-01                                                                                                                                           |
 
 ## Context
 
@@ -51,6 +51,14 @@ encrypted, restorable dumps, so the restore runbook can be proven on staging (MO
 - Production go-live needs the AWS account, the KMS key and its grants (listed in
   1MM-DEFERRED-GO-LIVE-DECISIONS §5).
 - Two code paths to keep tested; the mode byte keeps them apart.
+- A key-pair dump proves secrecy, not origin: anyone holding the public key and write access to
+  the `backups` bucket could place a dump that restores. KMS mode limits that to principals
+  allowed `kms:GenerateDataKey`. Before production this is accepted (synthetic data, bucket
+  credentials scoped to backups only, 1MM-DB-05 §13.1); production uses KMS. Analysis.
+- A private key pasted into `BACKUP_PUBLIC_KEY` as raw base64 cannot be told from a public key,
+  and would seal dumps to a key nobody holds. `backups.dump` therefore logs the key id with each
+  dump; OPS-02 compares it with the id `backup:keygen` printed, and the staging restore drill
+  proves the pair.
 
 ## How it is applied
 

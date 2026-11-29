@@ -129,9 +129,9 @@ This is the list of every architecture decision record. Open it to find the deci
 
 ## Decisions made on 29 Nov 2026
 
-| No.                                                                         | Decision                                                          | Status   | Decided     | Decided by                                     |
-| --------------------------------------------------------------------------- | ----------------------------------------------------------------- | -------- | ----------- | ---------------------------------------------- |
-| [0082](1MM-ADR-0082-BACKUP-KEY-PAIR-BEFORE-PRODUCTION-KMS-IN-PRODUCTION.md) | Backup data keys: a key pair before production, KMS in production | Accepted | 29 Nov 2026 | Owner decision of 29 Nov 2026 (amends TRX-011) |
+| No.                                                                         | Decision                                                          | Status   | Decided                | Decided by                                                                               |
+| --------------------------------------------------------------------------- | ----------------------------------------------------------------- | -------- | ---------------------- | ---------------------------------------------------------------------------------------- |
+| [0082](1MM-ADR-0082-BACKUP-KEY-PAIR-BEFORE-PRODUCTION-KMS-IN-PRODUCTION.md) | Backup data keys: a key pair before production, KMS in production | Proposed | 29 Nov 2026 (proposed) | Owner decision of 29 Nov 2026 (amends TRX-011); awaiting a code owner's approving review |
 
 ## Change log
 

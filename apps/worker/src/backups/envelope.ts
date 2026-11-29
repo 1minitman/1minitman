@@ -69,7 +69,7 @@ const header = ({ mode, bytes: wrapped }: WrappedKey, prefix: Uint8Array, chunkB
   if (wrapped.byteLength === 0 || wrapped.byteLength > 0xffff) {
     throw new EnvelopeError('wrapped key must be 1 to 65535 bytes');
   }
-  const code = MODE_CODES[mode];
+  const code = Object.hasOwn(MODE_CODES, mode) ? MODE_CODES[mode] : undefined;
   if (!code) throw new EnvelopeError('unknown key mode');
   const out = Buffer.alloc(ENVELOPE_MODE_BYTES + 2 + wrapped.byteLength + PREFIX_BYTES + 4);
   let at = 0;

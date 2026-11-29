@@ -153,6 +153,15 @@ describe('dump envelope', () => {
         }),
       ),
     ).rejects.toThrow('unknown key mode');
+    // A name inherited from Object.prototype is not a mode either.
+    await expect(
+      collect(
+        encryptStream(from(new Uint8Array(1)), key, {
+          mode: 'toString' as 'kms',
+          bytes: wrapped.bytes,
+        }),
+      ),
+    ).rejects.toThrow('unknown key mode');
   });
 
   test('unwrapWith refuses a dump of the other mode before the data keys see it', async () => {

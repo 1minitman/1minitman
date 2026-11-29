@@ -158,7 +158,13 @@ describe('backups.dump', () => {
     if (!settings.ok) throw new Error('expected settings');
     const pair = generateKeyPairText();
     settings.runtime.dataKeys = createKeyPairDataKeys({ publicKey: pair.publicKey });
-    await run(settings, '2026-12-01T02:00:00Z');
+    const ctx = context();
+    await run(settings, '2026-12-01T02:00:00Z', 'staging', ctx);
+    // The log names the key pair (public), so a wrong BACKUP_PUBLIC_KEY shows before a restore.
+    const line = ctx.logger.lines.find((l) => l.message === 'database dump stored');
+    expect(line?.fields).toMatchObject({ keyMode: 'keypair', keyId: pair.keyId });
+    expect(JSON.stringify(ctx.logger.lines)).not.toContain(pair.publicKey);
+    expect(JSON.stringify(ctx.logger.lines)).not.toContain(pair.privateKey);
     const daily = stored('daily/2026-12-01.pgdump.enc')!.body;
     await expect(
       collect(decryptStream([daily], unwrapWith(settings.runtime.dataKeys))),

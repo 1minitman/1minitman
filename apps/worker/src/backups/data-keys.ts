@@ -27,6 +27,11 @@ export type KeyMode = (typeof KEY_MODES)[number];
 export interface DataKeys {
   /** Written into the envelope header; a restore refuses a dump of the other mode. */
   readonly mode: KeyMode;
+  /**
+   * `keypair` mode: the hex key id of the public key dumps are sealed to (`backup:keygen` prints
+   * it), logged with each dump so a wrong `BACKUP_PUBLIC_KEY` is seen before a restore needs it.
+   */
+  readonly keyId?: string;
   /** A new 32-byte key and its wrapped form. The caller zeroes `key` after use. */
   generate(): Promise<{ key: Uint8Array; wrapped: Uint8Array }>;
   /** The key inside a wrapped form (KMS Decrypt, or the private key of the pair). */
@@ -122,8 +127,13 @@ export const createKmsDataKeys = (config: KmsConfig): DataKeys => {
         EncryptionContext: BACKUP_ENCRYPTION_CONTEXT,
       });
       if (!out.CiphertextBlob || !out.Plaintext) throw new KmsError('KMS GenerateDataKey: no key');
-      const key = new Uint8Array(Buffer.from(out.Plaintext, 'base64'));
-      if (key.byteLength !== 32) throw new KmsError('KMS GenerateDataKey: key is not 32 bytes');
+      const decoded = Buffer.from(out.Plaintext, 'base64');
+      const key = new Uint8Array(decoded);
+      decoded.fill(0);
+      if (key.byteLength !== 32) {
+        key.fill(0);
+        throw new KmsError('KMS GenerateDataKey: key is not 32 bytes');
+      }
       return { key, wrapped: new Uint8Array(Buffer.from(out.CiphertextBlob, 'base64')) };
     },
     async unwrap(wrapped) {
@@ -133,7 +143,10 @@ export const createKmsDataKeys = (config: KmsConfig): DataKeys => {
         EncryptionContext: BACKUP_ENCRYPTION_CONTEXT,
       });
       if (!out.Plaintext) throw new KmsError('KMS Decrypt: no key');
-      return new Uint8Array(Buffer.from(out.Plaintext, 'base64'));
+      const decoded = Buffer.from(out.Plaintext, 'base64');
+      const key = new Uint8Array(decoded);
+      decoded.fill(0);
+      return key;
     },
   };
 };
@@ -281,8 +294,11 @@ export const createKeyPairDataKeys = (config: {
 
   return {
     mode: 'keypair',
+    keyId: keyId.toString('hex'),
     generate() {
-      const key = new Uint8Array(randomBytes(DATA_KEY_BYTES));
+      const random = randomBytes(DATA_KEY_BYTES);
+      const key = new Uint8Array(random);
+      random.fill(0);
       const ephemeral = generateKeyPairSync('x25519');
       const ephemeralRaw = rawPublic(ephemeral.publicKey);
       const kek = keyEncryptionKey(
@@ -290,13 +306,22 @@ export const createKeyPairDataKeys = (config: {
         ephemeralRaw,
         recipient,
       );
-      const nonce = randomBytes(WRAP_NONCE_BYTES);
-      const aad = Buffer.concat([Buffer.from([KEYPAIR_WRAP_VERSION]), keyId, ephemeralRaw]);
-      const cipher = createCipheriv('aes-256-gcm', kek, nonce);
-      cipher.setAAD(aad);
-      const sealed = Buffer.concat([cipher.update(key), cipher.final(), cipher.getAuthTag()]);
-      kek.fill(0);
-      return Promise.resolve({ key, wrapped: new Uint8Array(Buffer.concat([aad, nonce, sealed])) });
+      try {
+        const nonce = randomBytes(WRAP_NONCE_BYTES);
+        const aad = Buffer.concat([Buffer.from([KEYPAIR_WRAP_VERSION]), keyId, ephemeralRaw]);
+        const cipher = createCipheriv('aes-256-gcm', kek, nonce);
+        cipher.setAAD(aad);
+        const sealed = Buffer.concat([cipher.update(key), cipher.final(), cipher.getAuthTag()]);
+        return Promise.resolve({
+          key,
+          wrapped: new Uint8Array(Buffer.concat([aad, nonce, sealed])),
+        });
+      } catch (error) {
+        key.fill(0);
+        throw error;
+      } finally {
+        kek.fill(0);
+      }
     },
     unwrap(wrapped) {
       if (!privateKey) {
@@ -338,11 +363,15 @@ export const createKeyPairDataKeys = (config: {
         const decipher = createDecipheriv('aes-256-gcm', kek, nonce);
         decipher.setAAD(aad);
         decipher.setAuthTag(sealed.subarray(DATA_KEY_BYTES));
-        const key = Buffer.concat([
-          decipher.update(sealed.subarray(0, DATA_KEY_BYTES)),
-          decipher.final(),
-        ]);
-        return Promise.resolve(new Uint8Array(key));
+        // The plaintext is released only after the tag checks; the buffers it passed through
+        // are zeroed, so only the returned copy (zeroed by the caller) holds the key.
+        const opened = decipher.update(sealed.subarray(0, DATA_KEY_BYTES));
+        try {
+          decipher.final();
+          return Promise.resolve(new Uint8Array(opened));
+        } finally {
+          opened.fill(0);
+        }
       } catch {
         return Promise.reject(
           new KeyPairError(

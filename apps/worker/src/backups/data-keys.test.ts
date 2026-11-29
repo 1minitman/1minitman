@@ -143,6 +143,9 @@ describe('key-pair data keys', () => {
 
   test('a key sealed to the public key opens with the private key, never reusing a wrap', async () => {
     expect(sealer.mode).toBe('keypair');
+    // Both halves name the same pair by the key id `backup:keygen` prints.
+    expect(sealer.keyId).toBe(pair.keyId);
+    expect(opener.keyId).toBe(pair.keyId);
     const first = await sealer.generate();
     const second = await sealer.generate();
     expect(first.key.byteLength).toBe(32);

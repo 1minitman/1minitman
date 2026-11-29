@@ -76,6 +76,9 @@ export const createBackupsDump = (deps: BackupsDumpDeps) =>
         logger.info('database dump stored', {
           key,
           bytes: dump.bytes,
+          keyMode: runtime.dataKeys.mode,
+          // Public: names the key pair, so a wrong BACKUP_PUBLIC_KEY shows before a restore.
+          ...(runtime.dataKeys.keyId ? { keyId: runtime.dataKeys.keyId } : {}),
           monthlyCopy: kept ? null : monthly,
         });
       } finally {
