@@ -344,7 +344,7 @@ terms, the full schema on PostgreSQL 16 + PostGIS, generated-client check, type-
 | Part                | Goes to                     | How                                                                            |
 | ------------------- | --------------------------- | ------------------------------------------------------------------------------ |
 | API, worker         | Railway                     | `infra/docker/service.Dockerfile` with `infra/railway/*.json`                  |
-| Database            | Neon                        | `DATABASE_MIGRATION_URL=<direct url> pnpm db:migrate` as a gated release step  |
+| Database            | Neon                        | `pnpm db:migrate` then `pnpm db:roles`, the gated first job of the deploy      |
 | Admin, web, website | Cloudflare Pages            | Build command `pnpm --filter @1minitman/<app> build`, output `apps/<app>/dist` |
 | Member app          | EAS Build / Submit / Update | `eas build`, `eas submit`, `eas update`                                        |
 
@@ -390,6 +390,17 @@ R2_BUCKET_QUARANTINE=staging-media-quarantine pnpm smoke:staging
 
 It passes when `/ready` is 200 through Cloudflare, the origin answers 404 to direct calls, and
 staging R2 refuses a presigned upload with another type, another size or after expiry.
+
+### Continuous deployment
+
+Merging a pull request into `develop` deploys staging with no manual step
+(`.github/workflows/deploy.yml`): migrations and roles first, then `railway up` of the `api` and
+`worker` services, then a wait for `/health` to report the merged commit and `pnpm smoke:staging`.
+A failed migration stops the run before anything is deployed. Pull requests never deploy. The
+`production` job is written but skipped until the owner creates the protected GitHub
+`production` environment and sets the repository variable `PRODUCTION_DEPLOY_ENABLED`. The
+secrets and variables it reads, and why it deploys with the Railway CLI, are in
+[infra/README.md](../infra/README.md), "Continuous deployment".
 
 ## 10. When something goes wrong
 

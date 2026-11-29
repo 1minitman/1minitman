@@ -93,8 +93,8 @@ The origin lock refuses every request without `X-Origin-Secret` and `CF-Connecti
 path is exempt (GAP-MOD00-37 (e)). Railway's health check calls the container directly from
 Railway's network and takes only a path, so it cannot go through Cloudflare: it would get 404 and
 fail every deploy. `api.json` therefore sets no `healthcheckPath`. Readiness is checked through
-Cloudflare instead: `pnpm smoke:staging` after each deploy (by hand now, by CD in
-`MOD-00-OPS-03`) and the uptime monitor of `MOD-00-OPS-06`. The cost: Railway switches traffic
+Cloudflare instead: `pnpm smoke:staging` after each deploy (run by CD, below)
+and the uptime monitor of `MOD-00-OPS-06`. The cost: Railway switches traffic
 to a new deploy once the container starts, not once `/ready` answers; a failed smoke check means
 redeploying the previous deployment.
 
@@ -109,7 +109,7 @@ Seal); a sealed value can never be read back, not by the dashboard, the API or T
 | `APP_ENV`                                                     | yes | yes    | TF     | `staging`                                                                                         |
 | `LOG_LEVEL`                                                   | yes | yes    | TF     | `info`                                                                                            |
 | `API_PORT`                                                    | yes |        | TF     | `4000`; both Railway domains route to it                                                          |
-| `APP_VERSION`                                                 | yes | yes    | CD     | Set by the deploy (`MOD-00-OPS-03`); default `0.1.0` until then                                   |
+| `APP_VERSION`                                                 | yes | yes    | CD     | The deployed commit, set by CD before each `railway up`                                           |
 | `CORS_ALLOWED_ORIGINS`                                        | yes |        | TF     | `cors_allowed_origins`: the staging Pages origins, once `MOD-00-OPS-04` exists (owner input)      |
 | `R2_ACCOUNT_ID`                                               | yes | yes    | TF     | `TF_VAR_cloudflare_account_id`                                                                    |
 | `R2_ENDPOINT`                                                 | yes | yes    | TF     | `module.r2.s3_endpoint`: the EU jurisdiction endpoint (GAP-MOD00-38 (e))                          |
@@ -154,10 +154,11 @@ small, and the pooler can wait until connections run short.
    `app_admin_api` (BYPASSRLS), `app_worker` (BYPASSRLS), `app_queue` and `app_backup`
    (BYPASSRLS). If Neon refuses BYPASSRLS, stop and record it in GAP-MOD00-42 (g).
 5. Add the sealed variables of the table to each service.
-6. First deploy, until `MOD-00-OPS-03` deploys from CI: `railway up --service api` and
-   `--service worker` from a clean checkout of `develop`. No repository is connected to the
-   services, so nothing deploys without the gated migration step.
-7. Run the smoke check.
+6. Add the GitHub `staging` secrets and variables of "Continuous deployment" below. The first
+   merge into `develop` then migrates, deploys and runs the smoke check. No repository is
+   connected to the services, so nothing deploys without the gated migration step.
+7. If CD is not set up yet: `railway up --service api` and `--service worker` from a clean
+   checkout of `develop`, then run the smoke check by hand.
 
 ### Smoke check
 
@@ -170,5 +171,58 @@ upload that shows the token works. It deletes its objects under `smoke/` in quar
 from the shell only: `STAGING_API_URL`, `STAGING_ORIGIN_URL`, `R2_ACCOUNT_ID`, `R2_ENDPOINT`,
 `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_QUARANTINE`. It exits 1 when a check fails.
 Agents never run it: it calls hosted services.
+
+## Continuous deployment (`MOD-00-OPS-03`)
+
+`.github/workflows/deploy.yml` runs on a push to `develop` (staging) or `production`, that is on a
+merged pull request; never on a pull request and never by hand. It calls
+`deploy-environment.yml`, whose three jobs each enter the GitHub environment of the same name:
+
+1. **migrate**: `pnpm db:migrate`, then `pnpm db:roles`, with `DATABASE_MIGRATION_URL` and
+   `APP_ENV` set to the environment (so the local throwaway logins are never created). If it
+   fails, nothing is deployed.
+2. **deploy**: the Railway CLI (5.74.0, release binary checked against a pinned SHA-256) sets
+   `APP_VERSION` to the commit on both services with `--skip-deploys`, then
+   `railway up --service api --ci` and `railway up --service worker --ci`. Railway builds each
+   service from the checkout with `infra/railway/<service>.json`.
+3. **smoke** (staging only): waits until `/health` through Cloudflare reports the commit (at most
+   10 minutes), then `pnpm smoke:staging`.
+
+**Why the CLI and not Railway's GitHub trigger.** A connected repository makes Railway build on
+every push by itself, in parallel with any migration step, so a new build could start before its
+migration or after a failed one. With no repository connected (MOD-00-OPS-02) the workflow is
+the only way code reaches Railway, and `needs:` orders the jobs. Railway still builds the image,
+so there is no registry to pay for or secure.
+
+Safeguards: actions pinned by commit hash, `permissions: contents: read`, checkouts without
+persisted credentials (`railway up` uploads the working directory), and one deploy per branch at
+a time (`concurrency`, never cancelled mid-migration). Migrations stay expand-then-contract
+(1MM-DB-02): the old code keeps running against the new schema until the new deploy is live. A
+failed deploy or smoke check fails the run; redeploy the previous deployment in the Railway
+dashboard. Sentry's release is `APP_VERSION`; no source maps are uploaded (GAP-MOD00-43 (f)).
+
+GitHub `staging` environment (owner, once; names only, values never in the repository):
+
+| Kind     | Name                                       | Value                                                                         |
+| -------- | ------------------------------------------ | ----------------------------------------------------------------------------- |
+| Secret   | `DATABASE_MIGRATION_URL`                   | Neon owner's direct URL, the bootstrap login (GAP-MOD00-43 (c))               |
+| Secret   | `RAILWAY_PROJECT_TOKEN`                    | Railway project token for the staging environment (project, Settings, Tokens) |
+| Secret   | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | The staging media and exports R2 token (the smoke check writes to quarantine) |
+| Secret   | `CLOUDFLARE_ACCOUNT_ID`                    | Exists; read as `R2_ACCOUNT_ID`                                               |
+| Variable | `STAGING_API_URL`                          | `https://<staging api host>`                                                  |
+| Variable | `STAGING_ORIGIN_URL`                       | Terraform output `api_origin_url`                                             |
+| Variable | `R2_ENDPOINT`                              | Terraform output `r2_endpoint`                                                |
+| Variable | `R2_BUCKET_QUARANTINE`                     | `module.r2.bucket_names` quarantine bucket (Terraform output `r2_buckets`)    |
+| Rule     | Deployment branches                        | `develop` only                                                                |
+
+The Railway project token is not Terraform's `RAILWAY_TOKEN` (an account or workspace token):
+CI can deploy to staging and nothing else.
+
+**Production is written but switched off** (GAP-MOD00-43 (g)). The `production` job runs only when
+the repository variable `PRODUCTION_DEPLOY_ENABLED` is `true`. Before setting it, the owner
+creates the GitHub `production` environment with required reviewers and deployment branch
+`production` only, and adds its own `DATABASE_MIGRATION_URL` and `RAILWAY_PROJECT_TOKEN`. Setting
+the variable first would let a run create the environment without protection. Production has no
+smoke check yet; it comes with production go-live.
 
 The local equivalents (PostgreSQL 16 + PostGIS, Redis) are in `docker-compose.yml` at the repo root.
