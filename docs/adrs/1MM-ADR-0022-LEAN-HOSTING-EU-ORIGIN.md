@@ -52,7 +52,10 @@ region, so the origin sits in the EU and Cloudflare serves Lagos from its local 
 
 - `infra/railway/api.json`, `infra/railway/worker.json`, `infra/docker/service.Dockerfile`.
   Terraform for Cloudflare, Neon, Upstash and the small AWS footprint [TR §4.3] is added when the
-  staging environment is created (`infra/README.md`).
+  staging environment is created (`infra/README.md`). **Amended 29 Nov 2026**
+  ([1MM-ADR-0083](1MM-ADR-0083-FIELD-ENCRYPTION-LOCAL-MASTER-KEY-BEFORE-PRODUCTION-AWS-AT-GO-LIVE.md),
+  owner decision): the AWS footprint (KMS key, Rekognition role) is production only, created at
+  go-live (`MOD-19-OPS-01`, Rekognition with Black Badge); the staging Terraform has none.
 - Provisioning tasks (`OPS`) are in [MOD-00](../execution/1MM-EXE-MOD-00-FOUNDATIONS.md); the
   paid-tier move is a gate in [MOD-19](../execution/1MM-EXE-MOD-19-HARDENING-AND-LAUNCH.md).
 - Checks: a request to the Railway origin that bypasses Cloudflare is refused; no AWS SDK use

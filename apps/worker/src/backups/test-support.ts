@@ -11,6 +11,7 @@ import type { DataKeys } from './data-keys';
 export const localDataKeys = (): DataKeys & { generated: number } => {
   const master = randomBytes(32);
   const keys = {
+    mode: 'kms' as const,
     generated: 0,
     generate: () => {
       keys.generated += 1;

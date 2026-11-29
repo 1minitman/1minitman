@@ -1,5 +1,5 @@
 import type { DataKeys } from './data-keys';
-import { decryptStream } from './envelope';
+import { decryptStream, unwrapWith } from './envelope';
 import { childEnv, connectionEnv, finished, spawnTool } from './postgres-tools';
 
 /** Options a restore may add to `pg_restore` (the runbook picks them per target). */
@@ -11,7 +11,9 @@ const ignore = () => undefined;
 
 /**
  * Decrypts an encrypted dump and streams it into `pg_restore` on `databaseUrl` (an empty
- * database). The plaintext dump goes from memory to the child's standard input and never to disk.
+ * database). `dataKeys` must be of the mode recorded in the dump's header (KMS for a production
+ * dump, the key pair's private key before production); the other mode is refused before any key
+ * is unwrapped and before `pg_restore` sees a byte. The plaintext dump goes from memory to the child's standard input and never to disk.
  * Used by the restore test and by `src/cli/restore-dump.ts` (the restore runbook).
  */
 export const restoreDump = async (options: {
@@ -37,9 +39,7 @@ export const restoreDump = async (options: {
   const stdin = child.stdin;
   if (!stdin || typeof stdin === 'number') throw new Error('pg_restore has no standard input');
   try {
-    for await (const plain of decryptStream(options.source, (wrapped) =>
-      options.dataKeys.unwrap(wrapped),
-    )) {
+    for await (const plain of decryptStream(options.source, unwrapWith(options.dataKeys))) {
       stdin.write(plain);
       await stdin.flush();
     }

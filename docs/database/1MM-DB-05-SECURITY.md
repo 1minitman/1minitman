@@ -576,7 +576,10 @@ including those no application role may read, so:
    and the job had no seeded catalogue row (GAP-MOD00-01, resolved). **Recommendation:** a dedicated
    read-only dump login, used by that job only, not the migration login. Built in `MOD-00-WRK-02`
    as group `app_backup` (SELECT on every schema but `pgboss`; BYPASSRLS on the login) and
-   `BACKUP_DATABASE_URL`; dumps are encrypted client-side with a KMS data key (TRX-011).
+   `BACKUP_DATABASE_URL`; dumps are encrypted client-side (TRX-011), the data key sealed to an
+   X25519 key pair before production (the worker holds only the public key; the private key is
+   kept offline for the restore runbook) and wrapped by KMS in production, where nothing else is
+   accepted ([1MM-ADR-0082](../adrs/1MM-ADR-0082-BACKUP-KEY-PAIR-BEFORE-PRODUCTION-KMS-IN-PRODUCTION.md)).
 3. A restore goes into an isolated environment with production-grade access control, never staging
    ([1MM-STD-12](../standards/1MM-STD-12-DATA-HANDLING.md) §7.8).
 4. Point-in-time restore and branching are console actions on the Neon project. Access to the
@@ -671,3 +674,4 @@ GAP-DB02-01 and GAP-DB04-04 (non-transactional migrations, one change).
 | v1.0    | 24 Nov 2026 | First issue: role model, connection map, the 14 policies and four findings, definer functions, ledgers, connection rules, monitoring, checklist                                                                                                                                                                                         |
 | v1.1    | 24 Nov 2026 | Migration `0007`: findings 1 and 2 marked fixed (matching functions as definer with an actor guard; `profiles_read` denies without a member context; `is_blocked_pair()` hardened); six definer functions; rule 6 extended; `change-set-0007.test.ts` added to the test section. Per-module row-level security (GAP-DB05-01) still open |
 | v1.2    | 26 Nov 2026 | `MOD-00-DB-01`: `ADMIN_DATABASE_URL` wired, `withMemberTx`, `withAdminTx`, `withWorkerTx` and the `app.env` connection setting in place (sections 3, 4.1, 11)                                                                                                                                                                           |
+| v1.3    | 29 Nov 2026 | Section 13.1 item 2: dump data keys sealed to a key pair before production and wrapped by KMS in production (TRX-011 amended, 1MM-ADR-0082).                                                                                                                                                                                            |

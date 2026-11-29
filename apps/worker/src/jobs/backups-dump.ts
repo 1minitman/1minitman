@@ -32,13 +32,18 @@ export interface BackupsDumpDeps {
  * `backups.dump` (TRX-049; [TR §10.3], [TR §4.3], TRX-011): `pg_dump` in custom format, streamed
  * through client-side encryption to a temporary file and uploaded to the `backups` bucket, then
  * kept as the month's copy if it is the first of the month. Schedule: `worker_jobs.cron`
- * (migration 0008). Without settings it is skipped in `local` and fails elsewhere.
+ * (migration 0008). Without settings it is skipped in `local` and fails elsewhere; settings that
+ * are refused (production without KMS, a key that does not parse) fail it everywhere.
  */
 export const createBackupsDump = (deps: BackupsDumpDeps) =>
   defineJob({
     name: 'backups.dump',
     async handle(_payload, { database, logger, signal }) {
       const settings = deps.settings();
+      // Settings that were given but are not acceptable fail in every environment.
+      if (!settings.ok && 'refused' in settings) {
+        throw new Error(`backups.dump is refused: ${settings.refused}`);
+      }
       if (!settings.ok) {
         if (deps.appEnv === 'local') {
           logger.warn('backups.dump skipped: not configured', { missing: settings.missing });
@@ -71,6 +76,9 @@ export const createBackupsDump = (deps: BackupsDumpDeps) =>
         logger.info('database dump stored', {
           key,
           bytes: dump.bytes,
+          keyMode: runtime.dataKeys.mode,
+          // Public: names the key pair, so a wrong BACKUP_PUBLIC_KEY shows before a restore.
+          ...(runtime.dataKeys.keyId ? { keyId: runtime.dataKeys.keyId } : {}),
           monthlyCopy: kept ? null : monthly,
         });
       } finally {

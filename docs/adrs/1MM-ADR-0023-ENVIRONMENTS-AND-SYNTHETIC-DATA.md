@@ -31,7 +31,10 @@ waiting. The Technical Reference turns this into an environment table [TR §4.4]
 2. **No production data in lower environments** [TR §4.4], [TR §13.1].
 3. Staging and production are fully separate: separate Railway environments, Neon projects,
    Upstash databases, R2 buckets and KMS keys. Staging is a separate Neon project, never a branch
-   of production [TR §4.3], [TR §4.4].
+   of production [TR §4.3], [TR §4.4]. **Amended 29 Nov 2026** ([1MM-ADR-0083](1MM-ADR-0083-FIELD-ENCRYPTION-LOCAL-MASTER-KEY-BEFORE-PRODUCTION-AWS-AT-GO-LIVE.md),
+   owner decision): staging has no KMS key; it keeps its own encryption keys, a local field
+   master key and a backup key pair ([1MM-ADR-0082](1MM-ADR-0082-BACKUP-KEY-PAIR-BEFORE-PRODUCTION-KMS-IN-PRODUCTION.md)),
+   never shared with production. The KMS key exists in production only.
 4. Payments below production use Flutterwave test mode and store sandboxes; OTP and e-mail use
    test numbers, a console sink or allow-listed numbers [TR §4.4].
 5. Usability research builds use test accounts and dummy data only [OD-26].

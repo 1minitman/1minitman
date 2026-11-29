@@ -1,5 +1,6 @@
 import { EnvironmentSchema } from '@1minitman/contracts';
 import { z } from 'zod';
+import { KEY_MODES } from '../backups/data-keys';
 
 /** An optional setting: blank means unset. */
 const optional = z
@@ -7,38 +8,71 @@ const optional = z
   .optional()
   .transform((value) => (value?.trim() ? value.trim() : undefined));
 
-const EnvSchema = z.object({
-  APP_ENV: EnvironmentSchema.default('local'),
-  APP_VERSION: z.string().default('0.1.0'),
-  /** Business data, as the app_worker role (no schema changes). */
-  WORKER_DATABASE_URL: z.url(),
-  /** pg-boss queue, as the app_queue role: owns the pgboss schema and nothing else. Direct connection. */
-  QUEUE_DATABASE_URL: z.url(),
-  LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
-  /** Sentry project of the worker. Empty turns error reporting off (local development). */
-  SENTRY_DSN_WORKER: z
-    .string()
-    .optional()
-    .transform((value) => (value?.trim() ? value.trim() : undefined))
-    .pipe(z.url().optional()),
-  // ---- backups.dump (MOD-00-WRK-02). All optional here: the job names what is missing when it
-  // runs, and outside `local` a missing setting fails the job (src/backups/settings.ts).
-  /** The read-only dump login (`app_backup`, BYPASSRLS), never the migration login. */
-  BACKUP_DATABASE_URL: optional,
-  /** `pg_dump` of the server's major version; found on PATH unless set. */
-  PG_DUMP_PATH: optional,
-  R2_ACCOUNT_ID: optional,
-  R2_ENDPOINT: optional,
-  R2_BUCKET_BACKUPS: optional,
-  /** Credentials for the `backups` bucket only, apart from the media ones (1MM-DB-05 13.1). */
-  R2_BACKUPS_ACCESS_KEY_ID: optional,
-  R2_BACKUPS_SECRET_ACCESS_KEY: optional,
-  AWS_REGION: optional,
-  AWS_ACCESS_KEY_ID: optional,
-  AWS_SECRET_ACCESS_KEY: optional,
-  /** The KMS key that wraps each dump's data key (TRX-011). */
-  AWS_KMS_KEY_ID: optional,
-});
+const EnvSchema = z
+  .object({
+    APP_ENV: EnvironmentSchema.default('local'),
+    APP_VERSION: z.string().default('0.1.0'),
+    /** Business data, as the app_worker role (no schema changes). */
+    WORKER_DATABASE_URL: z.url(),
+    /** pg-boss queue, as the app_queue role: owns the pgboss schema and nothing else. Direct connection. */
+    QUEUE_DATABASE_URL: z.url(),
+    LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+    /** Sentry project of the worker. Empty turns error reporting off (local development). */
+    SENTRY_DSN_WORKER: z
+      .string()
+      .optional()
+      .transform((value) => (value?.trim() ? value.trim() : undefined))
+      .pipe(z.url().optional()),
+    // ---- backups.dump (MOD-00-WRK-02). All optional here: the job names what is missing when it
+    // runs, and outside `local` a missing setting fails the job (src/backups/settings.ts).
+    /** The read-only dump login (`app_backup`, BYPASSRLS), never the migration login. */
+    BACKUP_DATABASE_URL: optional,
+    /** `pg_dump` of the server's major version; found on PATH unless set. */
+    PG_DUMP_PATH: optional,
+    R2_ACCOUNT_ID: optional,
+    R2_ENDPOINT: optional,
+    R2_BUCKET_BACKUPS: optional,
+    /** Credentials for the `backups` bucket only, apart from the media ones (1MM-DB-05 13.1). */
+    R2_BACKUPS_ACCESS_KEY_ID: optional,
+    R2_BACKUPS_SECRET_ACCESS_KEY: optional,
+    AWS_REGION: optional,
+    AWS_ACCESS_KEY_ID: optional,
+    AWS_SECRET_ACCESS_KEY: optional,
+    /** The KMS key that wraps each dump's data key in `kms` mode (TRX-011). */
+    AWS_KMS_KEY_ID: optional,
+    /**
+     * How each dump's data key is wrapped (TRX-011 as amended 29 Nov 2026, 1MM-ADR-0082): `keypair`
+     * by default outside production, `kms` in production, which accepts nothing else.
+     */
+    BACKUP_ENCRYPTION: z
+      .string()
+      .optional()
+      .transform((value) => (value?.trim() ? value.trim() : undefined))
+      .pipe(z.enum(KEY_MODES).optional()),
+    /** `keypair` mode: the X25519 public key each dump's data key is sealed to. */
+    BACKUP_PUBLIC_KEY: optional,
+    /**
+     * Read only to refuse it: the private key belongs to the restore runbook, never to a worker
+     * host. Tolerated in `local` only, where every key is a throwaway.
+     */
+    BACKUP_PRIVATE_KEY: optional,
+  })
+  .superRefine((env, ctx) => {
+    if (env.APP_ENV === 'production' && env.BACKUP_ENCRYPTION === 'keypair') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['BACKUP_ENCRYPTION'],
+        message: 'production backups use a KMS data key (TRX-011): set kms or leave it empty',
+      });
+    }
+    if (env.APP_ENV !== 'local' && env.BACKUP_PRIVATE_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['BACKUP_PRIVATE_KEY'],
+        message: 'never set on a worker host; only the restore runbook uses it',
+      });
+    }
+  });
 
 export type WorkerEnv = z.infer<typeof EnvSchema>;
 
