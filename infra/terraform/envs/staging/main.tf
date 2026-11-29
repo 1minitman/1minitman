@@ -1,15 +1,32 @@
 # Staging [TR §4.4]: shares no database, Redis, bucket or key with any other environment
 # (MOD-00 §4.3 rule 13). No AWS resource (1MM-ADR-0083). There is no hosted dev environment
-# (MOD-00-OPS-02 Recommendation): local development uses docker-compose. Pages projects and their DNS records
-# belong to MOD-00-OPS-04; zone-wide settings and rulesets to envs/edge.
+# (MOD-00-OPS-02 Recommendation): local development uses docker-compose. Zone-wide settings and
+# rulesets belong to envs/edge.
 
 locals {
   env = "staging"
+
+  # The static apps on Cloudflare Pages (MOD-00-OPS-04). CI derives the same project names from
+  # the environment name (1minitman-<env>-<app>), so the names are fixed here, not inputs.
+  pages_apps = ["site", "admin", "web"]
+  pages_zone_names = toset([
+    for app, host in var.pages_hosts : coalesce(host.zone_name, var.zone_name)
+  ])
 }
 
 data "cloudflare_zone" "this" {
   filter = {
     name = var.zone_name
+  }
+}
+
+# A Pages host may sit in another zone than the API (the console is on its own domain,
+# 1MM-ADR-0028), so each host names its zone; the default is zone_name.
+data "cloudflare_zone" "pages" {
+  for_each = local.pages_zone_names
+
+  filter = {
+    name = each.key
   }
 }
 
@@ -58,7 +75,8 @@ module "railway" {
       R2_BUCKET_EXPORTS    = module.r2.bucket_names["exports"]
       R2_BUCKET_BACKUPS    = module.r2.bucket_names["backups"]
     },
-    length(var.cors_allowed_origins) > 0 ? { CORS_ALLOWED_ORIGINS = join(",", var.cors_allowed_origins) } : {},
+    # The three Pages origins, then any extra origin the owner lists.
+    { CORS_ALLOWED_ORIGINS = join(",", distinct(concat(flatten(values(module.pages.origins)), var.cors_allowed_origins))) },
   )
 
   worker_variables = merge(
@@ -104,4 +122,43 @@ resource "cloudflare_dns_record" "api_verification" {
   proxied = false
   ttl     = 1
   comment = "Railway custom domain verification, ${local.env} API, managed by Terraform"
+}
+
+# Direct Upload projects for the website, the admin console and the billing web app
+# (MOD-00-OPS-04, GAP-MOD00-44 (a), (b)). Uploads from `develop` are staging's live deployments;
+# pull requests upload previews of admin and web under the branch pr-<number>.
+module "pages" {
+  source = "../../modules/pages_projects"
+
+  account_id        = var.cloudflare_account_id
+  production_branch = "develop"
+
+  projects = {
+    for app in local.pages_apps : app => {
+      name     = "1minitman-${local.env}-${app}"
+      hostname = try(var.pages_hosts[app].hostname, null)
+      zone_id = (
+        contains(keys(var.pages_hosts), app)
+        ? data.cloudflare_zone.pages[coalesce(var.pages_hosts[app].zone_name, var.zone_name)].zone_id
+        : null
+      )
+    }
+  }
+}
+
+# Staging protection [WEB §7], GAP-MOD00-44 (e): nothing of staging's three apps is public. Access
+# covers each custom host, each project's pages.dev host and every preview under it. The API host
+# stays outside Access: the member app, the smoke check and the origin lock need it.
+module "access" {
+  source = "../../modules/access_app"
+
+  account_id = var.cloudflare_account_id
+  name       = "1minitman ${local.env}"
+  destinations = concat(
+    [for app, host in var.pages_hosts : host.hostname],
+    flatten([for app, subdomain in module.pages.subdomains : [subdomain, "*.${subdomain}"]]),
+  )
+  allowed_emails        = var.access_allowed_emails
+  allowed_email_domains = var.access_allowed_email_domains
+  session_duration      = var.access_session_duration
 }

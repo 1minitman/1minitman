@@ -7,7 +7,18 @@ api_hostname = ""
 # railway_workspace_id   = ""
 # railway_region         = "europe-west4-drams3a"
 # origin_check_subdomain = "minitman-staging-origin"
-# cors_allowed_origins   = []   # set once MOD-00-OPS-04 creates the Pages projects
+# cors_allowed_origins   = []   # extras only: the three Pages origins are added by Terraform
 # backup_public_key      = ""   # public half from `pnpm --filter @1minitman/worker backup:keygen`
 
 # neon_org_id = ""
+
+# Cloudflare Pages and Access (MOD-00-OPS-04). Hosts are optional; addresses are personal data,
+# so they live only in your copy of this file.
+# pages_hosts = {
+#   site  = { hostname = "" }
+#   admin = { hostname = "", zone_name = "" }   # zone_name when the host is in another zone
+#   web   = { hostname = "" }
+# }
+access_allowed_emails = []
+# access_allowed_email_domains = []
+# access_session_duration      = "24h"

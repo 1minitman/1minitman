@@ -50,7 +50,7 @@ variable "railway_domain_verification" {
 }
 
 variable "cors_allowed_origins" {
-  description = "Browser origins allowed to call the staging API (admin console, web app, website), set once MOD-00-OPS-04 creates the Pages projects. Owner input."
+  description = "Extra browser origins allowed to call the staging API. The Pages origins of site, admin and web (custom host and pages.dev host) are added by Terraform (MOD-00-OPS-04)."
   type        = list(string)
   default     = []
 }
@@ -59,4 +59,36 @@ variable "backup_public_key" {
   description = "Staging X25519 public key for backups.dump (pnpm --filter @1minitman/worker backup:keygen); public, so it may live in terraform.tfvars. The private key stays in the password manager (1MM-ADR-0082)."
   type        = string
   default     = null
+}
+
+variable "pages_hosts" {
+  description = "Custom host per Pages app (site, admin, web), each a full name in zone_name or in the zone named by zone_name inside the entry. Owner input (GAP-MOD00-13, GAP-MOD00-44 (c)); an app left out answers on its pages.dev host only."
+  type = map(object({
+    hostname  = string
+    zone_name = optional(string)
+  }))
+  default = {}
+
+  validation {
+    condition     = alltrue([for app in keys(var.pages_hosts) : contains(["site", "admin", "web"], app)])
+    error_message = "pages_hosts keys are site, admin and web."
+  }
+}
+
+variable "access_allowed_emails" {
+  description = "E-mail addresses let through Cloudflare Access on staging. Personal data: terraform.tfvars only, never committed. Owner input (GAP-MOD00-44 (e))."
+  type        = list(string)
+  default     = []
+}
+
+variable "access_allowed_email_domains" {
+  description = "E-mail domains let through Cloudflare Access on staging. Owner input (GAP-MOD00-44 (e))."
+  type        = list(string)
+  default     = []
+}
+
+variable "access_session_duration" {
+  description = "How long a staging Access sign-in lasts. Recommendation (GAP-MOD00-44 (e))."
+  type        = string
+  default     = "24h"
 }

@@ -15,6 +15,10 @@ on:
         description: Run pnpm smoke:staging after the deploy.
         type: boolean
         default: false
+      pages:
+        description: Build site, admin and web and upload them to the environment's Pages projects.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -144,3 +148,84 @@ jobs:
           exit 1
       - name: Staging smoke check
         run: pnpm smoke:staging
+
+  # The static apps (MOD-00-OPS-04), after the API they call is deployed and, on staging, has
+  # passed its smoke check (API first). Cloudflare builds nothing: this job builds with the
+  # environment's settings and uploads each dist/ to the Direct Upload project
+  # 1minitman-<environment>-<app> that Terraform created (GAP-MOD00-44 (a)).
+  pages:
+    name: pages
+    if: >-
+      inputs.pages && !cancelled() && needs.deploy.result == 'success' &&
+      (needs.smoke.result == 'success' || needs.smoke.result == 'skipped')
+    needs: [deploy, smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ inputs.environment }}
+    env:
+      HUSKY: '0'
+      # Build-time settings, the .env.example names: they end up in public bundles, never a secret.
+      VITE_API_URL: ${{ vars.VITE_API_URL }}
+      PUBLIC_API_URL: ${{ vars.PUBLIC_API_URL }}
+      PUBLIC_SITE_URL: ${{ vars.PUBLIC_SITE_URL }}
+      WRANGLER_VERSION: 4.160.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Settings are set
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_PAGES_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+        run: |
+          missing=0
+          for name in VITE_API_URL PUBLIC_API_URL PUBLIC_SITE_URL CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_PAGES_API_TOKEN; do
+            if [ -z "${!name}" ]; then
+              echo "::error::${name} is missing in the '${{ inputs.environment }}' environment."
+              missing=1
+            fi
+          done
+          exit "$missing"
+      - run: pnpm install --frozen-lockfile
+      # The build scripts load .env.development (dotenv -e). An empty file means only this job's
+      # environment applies.
+      - name: Empty settings file
+        run: ': > .env.development'
+      - name: Build site, admin and web
+        run: pnpm turbo run build --filter=@1minitman/site --filter=@1minitman/admin --filter=@1minitman/web
+      - name: No server-only settings in client bundles
+        run: pnpm check:client-bundles
+      # [WEB §7]: the staging site is noindex. Pages merges this rule with any _headers the app
+      # ships. Production never gets it.
+      - name: Mark staging noindex
+        if: inputs.environment != 'production'
+        run: |
+          for app in site admin web; do
+            printf '\n/*\n  X-Robots-Tag: noindex\n' >> "apps/${app}/dist/_headers"
+          done
+      - name: Upload to Cloudflare Pages
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          echo "### Cloudflare Pages, ${ENVIRONMENT}" >> "$GITHUB_STEP_SUMMARY"
+          for app in site admin web; do
+            out="$RUNNER_TEMP/wrangler-${app}.ndjson"
+            # The production branch of each project is the branch deployed here, so the upload
+            # becomes the live deployment. Run inside the app so its functions/ folder, when one
+            # exists, is uploaded with it.
+            (cd "apps/${app}" && WRANGLER_OUTPUT_FILE_PATH="$out" npx --yes "wrangler@${WRANGLER_VERSION}" pages deploy dist \
+              --project-name "1minitman-${ENVIRONMENT}-${app}" \
+              --branch "${GITHUB_REF_NAME}" \
+              --commit-hash "${GITHUB_SHA}" \
+              --commit-message "${GITHUB_SHA}" \
+              --commit-dirty=true)
+            url=$(jq -r 'select(.type == "pages-deploy-detailed") | .url' "$out" | tail -n 1)
+            echo "- ${app}: ${url}" >> "$GITHUB_STEP_SUMMARY"
+          done

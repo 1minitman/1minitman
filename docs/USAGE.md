@@ -341,12 +341,12 @@ terms, the full schema on PostgreSQL 16 + PostGIS, generated-client check, type-
 
 ## 9. Deploying (when the first hosted environment is set up)
 
-| Part                | Goes to                     | How                                                                            |
-| ------------------- | --------------------------- | ------------------------------------------------------------------------------ |
-| API, worker         | Railway                     | `infra/docker/service.Dockerfile` with `infra/railway/*.json`                  |
-| Database            | Neon                        | `pnpm db:migrate` then `pnpm db:roles`, the gated first job of the deploy      |
-| Admin, web, website | Cloudflare Pages            | Build command `pnpm --filter @1minitman/<app> build`, output `apps/<app>/dist` |
-| Member app          | EAS Build / Submit / Update | `eas build`, `eas submit`, `eas update`                                        |
+| Part                | Goes to                     | How                                                                       |
+| ------------------- | --------------------------- | ------------------------------------------------------------------------- |
+| API, worker         | Railway                     | `infra/docker/service.Dockerfile` with `infra/railway/*.json`             |
+| Database            | Neon                        | `pnpm db:migrate` then `pnpm db:roles`, the gated first job of the deploy |
+| Admin, web, website | Cloudflare Pages            | Built in GitHub Actions, `dist/` uploaded with `wrangler pages deploy`    |
+| Member app          | EAS Build / Submit / Update | `eas build`, `eas submit`, `eas update`                                   |
 
 Staging and production never share a database, Redis, bucket or key.
 
@@ -393,14 +393,47 @@ staging R2 refuses a presigned upload with another type, another size or after e
 
 ### Continuous deployment
 
-Merging a pull request into `develop` deploys staging with no manual step
+Once the staging switch is on (below), merging a pull request into `develop` deploys staging with no manual step
 (`.github/workflows/deploy.yml`): migrations and roles first, then `railway up` of the `api` and
-`worker` services, then a wait for `/health` to report the merged commit and `pnpm smoke:staging`.
-A failed migration stops the run before anything is deployed. Pull requests never deploy. The
+`worker` services, then a wait for `/health` to report the merged commit and `pnpm smoke:staging`,
+then the three Pages apps.
+A failed migration stops the run before anything is deployed. Pull requests never deploy to
+staging; they get previews only. The
 `production` job is written but skipped until the owner creates the protected GitHub
 `production` environment and sets the repository variable `PRODUCTION_DEPLOY_ENABLED`. The
 secrets and variables it reads, and why it deploys with the Railway CLI, are in
 [infra/README.md](../infra/README.md), "Continuous deployment".
+
+### Deploy switches
+
+Nothing deploys until the owner turns it on with a repository variable: `STAGING_DEPLOY_ENABLED`
+= `true` turns on the staging deploy and the pull request previews, `PRODUCTION_DEPLOY_ENABLED`
+= `true` the production deploy. Unset means skipped, not failed. Set the staging switch only
+after Terraform is applied and the GitHub `staging` and `preview` environments hold their
+secrets and variables.
+
+### Website, console and web app on Cloudflare Pages
+
+Terraform creates one Direct Upload project per app (`1minitman-staging-site`, `-admin`,
+`-web`); Cloudflare builds nothing. After the API deploy and smoke check, the staging run builds
+the three apps with the `staging` environment's `VITE_API_URL`, `PUBLIC_API_URL` and
+`PUBLIC_SITE_URL`, checks the bundles and uploads them. Every pull request that touches the
+console, the web app or a package gets preview links for both in a comment
+(`.github/workflows/preview.yml`); fork pull requests get none. Everything on staging, previews
+included, is behind Cloudflare Access: sign in with a one-time code sent to an allowed address.
+
+Owner inputs for this step (names only; the steps are in [infra/README.md](../infra/README.md),
+"Cloudflare Pages and staging protection"):
+
+- Cloudflare: Zero Trust organisation on the Free plan; Terraform's token extended with Pages
+  Edit and Access Apps and Policies Edit; a separate CI token with Pages Edit only.
+- `envs/staging/terraform.tfvars`: `access_allowed_emails` or `access_allowed_email_domains`;
+  optionally `pages_hosts` (GAP-MOD00-13).
+- GitHub `staging`: secret `CLOUDFLARE_PAGES_API_TOKEN`; variables `VITE_API_URL`,
+  `PUBLIC_API_URL`, `PUBLIC_SITE_URL`.
+- GitHub `preview` environment: secrets `CLOUDFLARE_PAGES_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`;
+  variable `VITE_API_URL`.
+- Repository variable `STAGING_DEPLOY_ENABLED` = `true`, last.
 
 ## 10. When something goes wrong
 

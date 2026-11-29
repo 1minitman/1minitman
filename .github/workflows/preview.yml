@@ -1,0 +1,132 @@
+name: Preview
+
+# Preview deployments of the admin console and the billing web app for each pull request
+# [TR §4.4] (MOD-00-OPS-04, GAP-MOD00-44 (d)). Each upload goes to the staging Pages project as a
+# preview (branch pr-<number>), behind the same Cloudflare Access policy as staging, built against
+# the staging API.
+#
+# Safety:
+#   - `pull_request` only, never `pull_request_target`: the code under review never runs with
+#     the base branch's token or secrets.
+#   - Nothing runs for a pull request from a fork or from Dependabot (GitHub gives neither the
+#     `preview` secrets anyway), and nothing runs until the repository variable
+#     STAGING_DEPLOY_ENABLED is `true` (skipped, not failed).
+#   - The upload job holds the Pages token and can only read the code. The comment job has
+#     `pull-requests: write` and nothing else: it checks out nothing and runs no pull request code.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - apps/admin/**
+      - apps/web/**
+      - packages/**
+      - pnpm-lock.yaml
+      - .github/workflows/preview.yml
+
+# One preview per pull request at a time; a newer push replaces a running upload.
+concurrency:
+  group: preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    name: upload
+    if: >-
+      vars.STAGING_DEPLOY_ENABLED == 'true' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Holds the Pages token and the staging build settings; no branch rule, since pull request
+    # branches have any name. It is not the `staging` environment, which accepts `develop` only.
+    environment: preview
+    outputs:
+      admin: ${{ steps.upload.outputs.admin }}
+      web: ${{ steps.upload.outputs.web }}
+    env:
+      HUSKY: '0'
+      VITE_API_URL: ${{ vars.VITE_API_URL }}
+      WRANGLER_VERSION: 4.160.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Settings are set
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_PAGES_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+        run: |
+          missing=0
+          for name in VITE_API_URL CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_PAGES_API_TOKEN; do
+            if [ -z "${!name}" ]; then
+              echo "::error::${name} is missing in the 'preview' environment."
+              missing=1
+            fi
+          done
+          exit "$missing"
+      - run: pnpm install --frozen-lockfile
+      - name: Empty settings file
+        run: ': > .env.development'
+      - name: Build admin and web
+        run: pnpm turbo run build --filter=@1minitman/admin --filter=@1minitman/web
+      # The pull request's own CI (`verify`) runs the client-bundle check over all three apps.
+      - name: Upload previews
+        id: upload
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          echo "### Preview deployments" >> "$GITHUB_STEP_SUMMARY"
+          for app in admin web; do
+            out="$RUNNER_TEMP/wrangler-${app}.ndjson"
+            # Any branch other than the project's production branch (`develop`) is a preview. The
+            # alias pr-<number>.<project>.pages.dev stays the same across pushes.
+            (cd "apps/${app}" && WRANGLER_OUTPUT_FILE_PATH="$out" npx --yes "wrangler@${WRANGLER_VERSION}" pages deploy dist \
+              --project-name "1minitman-staging-${app}" \
+              --branch "pr-${PR_NUMBER}" \
+              --commit-hash "${HEAD_SHA}" \
+              --commit-message "${HEAD_SHA}" \
+              --commit-dirty=true)
+            url=$(jq -r 'select(.type == "pages-deploy-detailed") | (.alias // .url)' "$out" | tail -n 1)
+            echo "${app}=${url}" >> "$GITHUB_OUTPUT"
+            echo "- ${app}: ${url}" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+  # One comment per pull request, edited on each push, so the links are on the pull request page.
+  comment:
+    name: comment
+    needs: upload
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      ADMIN_URL: ${{ needs.upload.outputs.admin }}
+      WEB_URL: ${{ needs.upload.outputs.web }}
+    steps:
+      - name: Post or update the preview links
+        run: |
+          marker='<!-- pages-preview -->'
+          body=$(printf '%s\n**Preview deployments** for %s (behind Cloudflare Access)\n\n| App | Link |\n| --- | --- |\n| Admin console | %s |\n| Billing web app | %s |\n' \
+            "$marker" "$HEAD_SHA" "$ADMIN_URL" "$WEB_URL")
+          id=$(gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"${marker}\"))) | .id" | head -n 1)
+          if [ -n "$id" ]; then
+            gh api --method PATCH "repos/${REPO}/issues/comments/${id}" -f body="$body" >/dev/null
+          else
+            gh api --method POST "repos/${REPO}/issues/${PR_NUMBER}/comments" -f body="$body" >/dev/null
+          fi

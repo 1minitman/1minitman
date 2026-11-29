@@ -55,3 +55,18 @@ output "api_origin_url" {
   description = "Direct address of the api origin, for the smoke check (STAGING_ORIGIN_URL). Every request there must get 404."
   value       = "https://${module.railway.api_origin_domain}"
 }
+
+output "pages_projects" {
+  description = "Pages project name per app; CI deploys to 1minitman-<env>-<app>, the same names."
+  value       = module.pages.names
+}
+
+output "pages_origins" {
+  description = "Browser origins per app (custom host and pages.dev host); PUBLIC_SITE_URL is the site's first entry."
+  value       = module.pages.origins
+}
+
+output "access_application_aud" {
+  description = "Audience tag of the staging Access application."
+  value       = module.access.aud
+}

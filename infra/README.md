@@ -22,10 +22,12 @@ resource: the KMS key and the Rekognition role are created only at production go
 | `terraform/modules/cloudflare_edge` | Zone-wide: zone settings, WAF custom rules (none yet), the rule that sets `X-Origin-Secret` per API host                    |
 | `terraform/envs/edge`               | Root applied once per zone (Cloudflare keeps one entry-point ruleset per phase per zone)                                    |
 | `terraform/modules/railway_app`     | Railway project, `api` and `worker` services (EU West), the API's custom and origin-check domains, plain variables (OPS-02) |
-| `terraform/envs/staging`            | Root for staging: buckets, Neon, Upstash, Railway, the proxied API record. Production becomes `envs/production`             |
+| `terraform/modules/pages_projects`  | Cloudflare Pages Direct Upload projects, optional custom host per project with its proxied record (OPS-04)                  |
+| `terraform/modules/access_app`      | One Cloudflare Access application and its allow-list policy (one-time PIN sign-in), for non-public hosts (OPS-04)           |
+| `terraform/envs/staging`            | Root for staging: buckets, Neon, Upstash, Railway, the API record, Pages, Access. Production becomes `envs/production`      |
 
-Cloudflare Pages projects and their records belong to `MOD-00-OPS-04`; IP Access Rules to MOD-17
-(`ip_rules.sync`). Open choices and owner inputs are GAP-MOD00-41 in the MOD-00 plan.
+IP Access Rules belong to MOD-17 (`ip_rules.sync`). Open choices and owner inputs are
+GAP-MOD00-41 (and, for Pages and Access, GAP-MOD00-44) in the MOD-00 plan.
 
 Providers are pinned exactly in each root's `versions.tf`, and each root commits its
 `.terraform.lock.hcl` (hashes for linux_amd64, darwin_arm64, darwin_amd64). CI (job `terraform`)
@@ -110,7 +112,7 @@ Seal); a sealed value can never be read back, not by the dashboard, the API or T
 | `LOG_LEVEL`                                                   | yes | yes    | TF     | `info`                                                                                            |
 | `API_PORT`                                                    | yes |        | TF     | `4000`; both Railway domains route to it                                                          |
 | `APP_VERSION`                                                 | yes | yes    | CD     | The deployed commit, set by CD before each `railway up`                                           |
-| `CORS_ALLOWED_ORIGINS`                                        | yes |        | TF     | `cors_allowed_origins`: the staging Pages origins, once `MOD-00-OPS-04` exists (owner input)      |
+| `CORS_ALLOWED_ORIGINS`                                        | yes |        | TF     | The staging Pages origins from `module.pages`, plus any extra in `cors_allowed_origins`           |
 | `R2_ACCOUNT_ID`                                               | yes | yes    | TF     | `TF_VAR_cloudflare_account_id`                                                                    |
 | `R2_ENDPOINT`                                                 | yes | yes    | TF     | `module.r2.s3_endpoint`: the EU jurisdiction endpoint (GAP-MOD00-38 (e))                          |
 | `R2_BUCKET_QUARANTINE`, `_ORIGINALS`, `_VARIANTS`, `_EXPORTS` | yes |        | TF     | `module.r2.bucket_names` (`staging-` prefix)                                                      |
@@ -176,7 +178,9 @@ Agents never run it: it calls hosted services.
 
 `.github/workflows/deploy.yml` runs on a push to `develop` (staging) or `production`, that is on a
 merged pull request; never on a pull request and never by hand. It calls
-`deploy-environment.yml`, whose three jobs each enter the GitHub environment of the same name:
+`deploy-environment.yml`, whose jobs each enter the GitHub environment of the same name. The
+`staging` job runs only when the repository variable `STAGING_DEPLOY_ENABLED` is `true` ("Deploy
+switches" below).
 
 1. **migrate**: `pnpm db:migrate`, then `pnpm db:roles`, with `DATABASE_MIGRATION_URL` and
    `APP_ENV` set to the environment (so the local throwaway logins are never created). If it
@@ -187,6 +191,8 @@ merged pull request; never on a pull request and never by hand. It calls
    service from the checkout with `infra/railway/<service>.json`.
 3. **smoke** (staging only): waits until `/health` through Cloudflare reports the commit (at most
    10 minutes), then `pnpm smoke:staging`.
+4. **pages** (staging only for now): builds site, admin and web and uploads them to Cloudflare
+   Pages ("Cloudflare Pages and staging protection" below).
 
 **Why the CLI and not Railway's GitHub trigger.** A connected repository makes Railway build on
 every push by itself, in parallel with any migration step, so a new build could start before its
@@ -224,5 +230,88 @@ creates the GitHub `production` environment with required reviewers and deployme
 `production` only, and adds its own `DATABASE_MIGRATION_URL` and `RAILWAY_PROJECT_TOKEN`. Setting
 the variable first would let a run create the environment without protection. Production has no
 smoke check yet; it comes with production go-live.
+
+## Deploy switches
+
+Every workflow that reaches a hosted account is off until the owner turns it on, so merging
+these workflows before the hosted resources and secrets exist runs nothing. Each switch is a
+**repository variable** (Settings, Secrets and variables, Actions, Variables). Unset or any value
+other than `true` means the job is skipped, not failed.
+
+| Variable                    | Turns on                                                                                      | Set it after                                                                                                |
+| --------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `STAGING_DEPLOY_ENABLED`    | `deploy.yml` job `staging` (migrate, Railway, smoke, Pages) and `preview.yml` (pull requests) | `envs/edge` and `envs/staging` applied, the bootstrap done, the `staging` and `preview` environments filled |
+| `PRODUCTION_DEPLOY_ENABLED` | `deploy.yml` job `production`                                                                 | The protected `production` environment exists (below)                                                       |
+
+To pause staging deploys, set `STAGING_DEPLOY_ENABLED` to `false`; nothing else changes.
+
+## Cloudflare Pages and staging protection (`MOD-00-OPS-04`)
+
+**Projects.** Terraform (`envs/staging`, module `pages_projects`) creates three Direct Upload
+projects, `1minitman-staging-site`, `1minitman-staging-admin` and `1minitman-staging-web`, with
+production branch `develop`. A host in `pages_hosts` gets its Pages custom domain and a proxied
+CNAME to `<project>.pages.dev`; a host may live in another zone (the console's own domain,
+1MM-ADR-0028) by naming `zone_name`. That zone's settings come from its own `envs/edge` apply
+(one root per zone). The three origins are added to the API's `CORS_ALLOWED_ORIGINS`.
+
+**Why Direct Upload and not Cloudflare's Git integration** (GAP-MOD00-44 (a)). CI builds the
+apps exactly as `verify` tested them, with the pinned Node and lock file and the settings of
+one GitHub environment; the client-bundle check runs on the very files uploaded; the API is
+deployed before its clients; fork pull requests never build with a Cloudflare credential; and
+Cloudflare needs no GitHub app with read access to the repository. The cost: Direct Upload
+projects have no deploy hooks and cannot be switched to Git later, so the website's CMS rebuild
+(`site.publish`) is decided in `MOD-15-OPS-01`.
+
+**Uploads.** `wrangler pages deploy` (Wrangler 4.160.1, run with `npx`) from the app's folder,
+so a `functions/` folder is uploaded with it:
+
+- Staging: `deploy-environment.yml` job `pages`, after `deploy` and `smoke`, builds site, admin
+  and web, runs `pnpm check:client-bundles`, adds `X-Robots-Tag: noindex` to every file of
+  staging ([WEB §7]) and uploads each `dist/` as branch `develop` (the live deployment).
+- Pull requests: `preview.yml` builds admin and web against the staging API and uploads each as
+  branch `pr-<number>`, a preview at `pr-<number>.<project>.pages.dev` [TR §4.4]. It runs on
+  `pull_request` only, never for a fork or Dependabot, and only when a file under `apps/admin`,
+  `apps/web`, `packages/`, the lock file or the workflow changed. A second job with
+  `pull-requests: write` alone, which checks out nothing, posts the two links as one comment and
+  edits it on each push. Previews call the staging API, whose CORS list holds exact origins only,
+  so API calls from a preview are refused until GAP-MOD00-44 (d) is settled.
+
+**Staging protection** (GAP-MOD00-44 (e)). Module `access_app` puts one Cloudflare Access
+application in front of every staging Pages host: each custom host, each `<project>.pages.dev`
+and every preview under `*.<project>.pages.dev`. Zero Trust Free (up to 50 users, no cost). Sign-in
+is Cloudflare's one-time PIN by e-mail, so no identity provider is configured. Only the
+addresses in `access_allowed_emails` or the domains in `access_allowed_email_domains` get in;
+both live in the uncommitted `terraform.tfvars`, and `plan` fails while both are empty. The API
+host is not behind Access (the member app, the smoke check and the origin lock need it).
+
+Owner, once:
+
+1. Cloudflare dashboard, Zero Trust: create the organisation (team name) on the **Free** plan.
+2. Extend Terraform's `CLOUDFLARE_API_TOKEN` with **Account, Cloudflare Pages, Edit** and
+   **Account, Access: Apps and Policies, Edit** (it already has DNS Edit); add the zone of any
+   host outside `zone_name` to the token's zones.
+3. Create CI's own token, **Account, Cloudflare Pages, Edit** and nothing else. It is account
+   wide (Cloudflare cannot limit it to one project), so anyone who can change a workflow on a
+   branch of this repository can upload to a staging project; every such change is reviewed.
+4. In `envs/staging/terraform.tfvars`: `pages_hosts` (optional) and `access_allowed_emails` or
+   `access_allowed_email_domains`; then `plan` and `apply`.
+5. GitHub environments (names only; values never in the repository):
+
+| Environment | Kind     | Name                         | Value                                                             |
+| ----------- | -------- | ---------------------------- | ----------------------------------------------------------------- |
+| `staging`   | Secret   | `CLOUDFLARE_PAGES_API_TOKEN` | CI's Pages token (step 3)                                         |
+| `staging`   | Variable | `VITE_API_URL`               | `https://<staging api host>` (same as `STAGING_API_URL`)          |
+| `staging`   | Variable | `PUBLIC_API_URL`             | The same value                                                    |
+| `staging`   | Variable | `PUBLIC_SITE_URL`            | The site's first entry of the Terraform output `pages_origins`    |
+| `preview`   | Secret   | `CLOUDFLARE_PAGES_API_TOKEN` | The same token                                                    |
+| `preview`   | Secret   | `CLOUDFLARE_ACCOUNT_ID`      | The account id                                                    |
+| `preview`   | Variable | `VITE_API_URL`               | `https://<staging api host>`                                      |
+| `preview`   | Rule     | Deployment branches          | None (pull request branches have any name); no required reviewers |
+
+6. Repository variable `STAGING_DEPLOY_ENABLED` = `true` (above).
+
+If Cloudflare refuses an Access destination on `pages.dev` at `apply`, remove those entries
+and turn on the project's own "Enable access policy" for previews in the Pages dashboard
+instead (GAP-MOD00-44 (e)).
 
 The local equivalents (PostgreSQL 16 + PostGIS, Redis) are in `docker-compose.yml` at the repo root.
