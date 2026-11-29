@@ -1,0 +1,9 @@
+# Copy to terraform.tfvars (never committed) and fill in. Credentials never go in this file;
+# they come from the environment (see providers.tf) and TF_VAR_cloudflare_account_id.
+zone_name    = ""
+api_hostname = ""
+
+# Set after OPS-02 creates the Railway custom domain.
+# api_origin_target = ""
+
+# neon_org_id = ""

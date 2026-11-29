@@ -350,6 +350,26 @@ terms, the full schema on PostgreSQL 16 + PostGIS, generated-client check, type-
 
 Staging and production never share a database, Redis, bucket or key.
 
+### Provisioning staging with Terraform (owner, locally)
+
+Agents and CI never run `plan` or `apply`. The layout, credentials and the one-time state bucket
+are in [infra/README.md](../infra/README.md).
+
+```sh
+cd infra/terraform/envs/edge        # once per zone, then envs/staging
+cp backend.hcl.example backend.hcl  # fill in; never committed
+cp terraform.tfvars.example terraform.tfvars
+export CLOUDFLARE_API_TOKEN=… AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=…
+terraform init -backend-config=backend.hcl
+terraform plan    # read it; then terraform apply
+```
+
+`envs/staging` also needs `TF_VAR_cloudflare_account_id`, `NEON_API_KEY`, `UPSTASH_EMAIL` and
+`UPSTASH_API_KEY`; `envs/edge` needs `TF_VAR_origin_secrets`. To change a provider version, edit
+`versions.tf`, run `terraform init -upgrade` and
+`terraform providers lock -platform=linux_amd64 -platform=darwin_arm64 -platform=darwin_amd64`,
+and commit the lock file.
+
 ## 10. When something goes wrong
 
 | Symptom                                        | Fix                                                                             |
