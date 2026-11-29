@@ -1,4 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createDatabase, type Database } from '@1minitman/db';
 import { startLocalS3 } from '@1minitman/storage/testing';
 import postgres from 'postgres';
@@ -22,8 +25,28 @@ const urlFor = (database: string) => {
 
 const quote = (identifier: string) => `"${identifier.replaceAll('"', '""')}"`;
 
+/**
+ * A `pg_dump` that reads the snapshot `snapshot` (exported by the test) instead of taking its
+ * own, so the row counts the test takes in that snapshot are exactly what the dump holds, however
+ * other test files write meanwhile. `--version` is passed through as is (pg_dump wants it first).
+ */
+const snapshotPgDump = async (dir: string, snapshot: string) => {
+  const path = join(dir, 'pg_dump');
+  await writeFile(
+    path,
+    [
+      '#!/bin/sh',
+      'if [ "$1" = "--version" ]; then exec pg_dump "$@"; fi',
+      `exec pg_dump --snapshot=${snapshot} "$@"`,
+      '',
+    ].join('\n'),
+  );
+  await chmod(path, 0o700);
+  return path;
+};
+
 /** Exact row counts of every table and partition outside the system and queue schemas. */
-const countRows = async (sql: postgres.Sql) => {
+const countRows = async (sql: postgres.Sql | postgres.ReservedSql) => {
   const tables = await sql<{ schema: string; name: string }[]>`
     SELECT n.nspname AS schema, c.relname AS name
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -56,25 +79,39 @@ describe.skipIf(!backupTestsReady)('backups.dump end to end', () => {
   });
 
   test('a dump of the test database is stored encrypted and restores into an empty database', async () => {
-    const before = await countRows(admin);
-    await createBackupsDump({
-      settings: () => ({
-        ok: true,
-        runtime: {
-          databaseUrl: backupUrl ?? '',
-          pgDump: 'pg_dump',
-          target: {
-            endpoint: s3.endpoint,
-            credentials: { ...s3.credentials, region: 'auto' },
-            bucket: 'backups',
+    // Concurrent test files insert and delete rows while this runs, so counts taken before or
+    // after the dump need not match it. The test exports a snapshot, counts in it, and has the
+    // job's pg_dump read that same snapshot: every table must then restore exactly.
+    const dir = await mkdtemp(join(tmpdir(), 'backups-e2e-'));
+    const snap = await admin.reserve();
+    let expected: Map<string, number>;
+    try {
+      await snap.unsafe('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      const [exported] = await snap.unsafe<{ id: string }[]>('SELECT pg_export_snapshot() AS id');
+      expected = await countRows(snap);
+      const pgDump = await snapshotPgDump(dir, exported!.id);
+      await createBackupsDump({
+        settings: () => ({
+          ok: true,
+          runtime: {
+            databaseUrl: backupUrl ?? '',
+            pgDump,
+            target: {
+              endpoint: s3.endpoint,
+              credentials: { ...s3.credentials, region: 'auto' },
+              bucket: 'backups',
+            },
+            dataKeys,
           },
-          dataKeys,
-        },
-      }),
-      appEnv: 'local',
-      now: () => new Date('2026-12-01T02:00:00Z'),
-    }).handle({}, { database: worker, logger: recordingLogger() });
-    const after = await countRows(admin);
+        }),
+        appEnv: 'local',
+        now: () => new Date('2026-12-01T02:00:00Z'),
+      }).handle({}, { database: worker, logger: recordingLogger() });
+    } finally {
+      await snap.unsafe('COMMIT').catch(() => undefined);
+      snap.release();
+      await rm(dir, { recursive: true, force: true });
+    }
 
     const daily = s3.objects.get('backups/daily/2026-12-01.pgdump.enc');
     expect(daily?.body.byteLength).toBeGreaterThan(10_000);
@@ -92,24 +129,14 @@ describe.skipIf(!backupTestsReady)('backups.dump end to end', () => {
 
     const restoredSql = postgres(urlFor(restoreName), { max: 1, onnotice: () => {} });
     const restored = await countRows(restoredSql).finally(() => restoredSql.end());
-    // Other test files may write while this one runs; a table whose count moved during the
-    // dump is not comparable, every other one must match exactly.
-    const stable = [...before].filter(([table, n]) => after.get(table) === n);
-    expect(stable.length).toBeGreaterThan(200);
-    for (const [table, n] of stable) expect([table, restored.get(table)]).toEqual([table, n]);
+    expect(expected.size).toBeGreaterThan(200);
+    expect(Object.fromEntries(restored)).toEqual(Object.fromEntries(expected));
     for (const table of [
       'public.schema_migrations',
       'public.worker_jobs',
       'public.rate_limit_policies',
       'public.remote_config',
     ]) {
-      // A concurrent test file can add and remove its own rows here (worker_jobs, remote_config)
-      // between the two counts: the dump holds the count of its own snapshot, which lies between
-      // them. When nothing moved, the `stable` loop above has already required an exact match.
-      const low = Math.min(before.get(table)!, after.get(table)!);
-      const high = Math.max(before.get(table)!, after.get(table)!);
-      expect(restored.get(table)).toBeGreaterThanOrEqual(low);
-      expect(restored.get(table)).toBeLessThanOrEqual(high);
       expect(restored.get(table)).toBeGreaterThan(0);
     }
   }, 180_000);
