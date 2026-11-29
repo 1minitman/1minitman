@@ -79,6 +79,20 @@ jobs:
         if: github.event_name == 'pull_request'
         run: node scripts/check-contract-breaking.mjs "origin/${{ github.base_ref }}"
       - run: pnpm typecheck
+      # The backup tests (MOD-00-WRK-02) run the real pg_dump and pg_restore and fail in CI
+      # without them. The client must have the server's major version (16, the service above),
+      # so the PostgreSQL 16 client goes first on PATH whatever the runner image's default is.
+      - name: PostgreSQL 16 client (pg_dump, pg_restore)
+        run: |
+          if [ ! -x /usr/lib/postgresql/16/bin/pg_dump ]; then
+            # The runner's default sources may not carry version 16: add PostgreSQL's own (PGDG).
+            sudo apt-get install -y -qq postgresql-common
+            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+            sudo apt-get install -y -qq postgresql-client-16
+          fi
+          echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
+          /usr/lib/postgresql/16/bin/pg_dump --version
+          /usr/lib/postgresql/16/bin/pg_restore --version
       # The database behaviour tests (parallel connections on the PostgreSQL service above) fail
       # instead of skipping when CI is set and a connection URL is missing (GAP-STD01-09).
       - run: pnpm test

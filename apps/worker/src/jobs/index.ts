@@ -1,5 +1,8 @@
+import { backupSettingsFromProcess } from '../backups/settings';
 import type { JobDefinition } from '../platform/job';
+import { createBackupsDump } from './backups-dump';
 import { partitionsEnsure } from './partitions-ensure';
+import { partitionsRetain } from './partitions-retain';
 
 export { pendingJobs } from './pending';
 
@@ -8,4 +11,12 @@ export { pendingJobs } from './pending';
  * this list and remove its name from `./pending.ts`. The schedule and the on/off switch live in
  * `worker_jobs` (A31), not here. Nothing else changes (the runner is closed to modification).
  */
-export const jobs: JobDefinition[] = [partitionsEnsure];
+export const jobs: JobDefinition[] = [
+  partitionsEnsure,
+  partitionsRetain,
+  // Settings are read when the job runs, so a worker without them still starts.
+  createBackupsDump({
+    settings: backupSettingsFromProcess,
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
+];

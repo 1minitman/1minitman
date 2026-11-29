@@ -10,6 +10,22 @@ if (ci && !databaseTestsReady) {
   throw new Error('Worker database tests need WORKER_DATABASE_URL and QUEUE_DATABASE_URL in CI');
 }
 
+/**
+ * The backup tests (MOD-00-WRK-02) also need the dump login, the migration login (to create and
+ * drop the restore database) and the PostgreSQL client programs on PATH. Same rule: skipped away
+ * from CI when something is missing, a failure in CI.
+ */
+export const backupUrl = process.env.BACKUP_DATABASE_URL;
+export const migrationUrl = process.env.DATABASE_MIGRATION_URL;
+const clientTools = Boolean(Bun.which('pg_dump') && Bun.which('pg_restore'));
+export const backupTestsReady =
+  databaseTestsReady && Boolean(backupUrl && migrationUrl) && clientTools;
+if (ci && !backupTestsReady) {
+  throw new Error(
+    'Backup tests need BACKUP_DATABASE_URL, DATABASE_MIGRATION_URL, pg_dump and pg_restore in CI',
+  );
+}
+
 /** Prefix reserved for catalogue rows that tests insert and delete again. No seed uses it. */
 export const TEST_JOB_PREFIX = 'test_wrk_';
 

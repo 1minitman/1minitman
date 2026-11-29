@@ -19,7 +19,7 @@ try {
   if (isLocal) {
     await sql.unsafe(readFileSync(join(dir, 'local-logins.sql'), 'utf8')).simple();
     console.log(
-      'local login users ready (minitman_api, minitman_admin, minitman_worker, minitman_queue)',
+      'local login users ready (minitman_api, minitman_admin, minitman_worker, minitman_queue, minitman_backup)',
     );
   }
 } finally {

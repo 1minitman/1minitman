@@ -54,4 +54,22 @@ describe.skipIf(!databaseTestsReady)('job catalogue against worker_jobs', () => 
     });
     expect(await catalogue.get('no_such.job')).toBeUndefined();
   });
+
+  test('the MOD-00 jobs of WRK-02 carry their cron (migration 0008) and their run-now rule', async () => {
+    const catalogue = postgresCatalogue(database);
+    expect(await catalogue.get('backups.dump')).toEqual({
+      name: 'backups.dump',
+      cron: '0 2 * * *',
+      isActive: true,
+      runNowAllowed: true,
+      isDestructive: false,
+    });
+    expect(await catalogue.get('partitions.retain')).toEqual({
+      name: 'partitions.retain',
+      cron: '0 4 1 * *',
+      isActive: true,
+      runNowAllowed: false,
+      isDestructive: true,
+    });
+  });
 });

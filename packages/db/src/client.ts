@@ -24,6 +24,11 @@ export interface DatabaseOptions {
   max?: number;
   /** Shown in pg_stat_activity, e.g. "api" or "worker". */
   applicationName?: string;
+  /**
+   * Wraps the raw client before Drizzle sees it, so every query of the pool passes through it.
+   * The API passes its tracer here (MOD-00-API-09): each query becomes a span of the request.
+   */
+  instrument?: (sql: postgres.Sql) => postgres.Sql;
 }
 
 /**
@@ -36,9 +41,10 @@ export const createDatabase = ({
   appEnv,
   max = 10,
   applicationName = '1minitman',
+  instrument,
 }: DatabaseOptions) => {
   if (!appEnv) throw new Error('createDatabase: appEnv is required (APP_ENV)');
-  const sql = postgres(url, {
+  const raw = postgres(url, {
     max,
     // Startup parameters. `app.env` is deliberately not one: it is a per-login role setting
     // (TRX-056), and transaction-mode poolers refuse custom startup parameters.
@@ -46,6 +52,7 @@ export const createDatabase = ({
     // Schema NOTICEs are noise at runtime.
     onnotice: () => {},
   });
+  const sql = instrument ? instrument(raw) : raw;
   return {
     db: drizzle(sql),
     sql,

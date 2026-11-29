@@ -50,6 +50,7 @@ Seven packages. Packages are shared; each exposes only what its `exports` declar
 | `packages/db`           | The schema (v3.4 baseline), forward-only SQL migrations, the migration runner, least-privilege database roles, the Drizzle client | API, worker                                                                     |
 | `packages/contracts`    | zod schemas, route definitions, one OpenAPI document per API surface, generated typed clients                                     | API and every client                                                            |
 | `packages/entitlements` | Roles, plans, entitlement keys and the pure rules over them                                                                       | API, member app                                                                 |
+| `packages/storage`      | The SigV4 signer (R2's S3 API, AWS KMS), object key rules, server-side object calls and the local R2 stand-in for tests           | API, worker                                                                     |
 | `packages/i18n`         | The `en`, `pcm` and `fr` catalogues                                                                                               | API, website, member app today; every client as its text moves to the catalogue |
 | `packages/tokens`       | Brand tokens, built to CSS, TypeScript and a NativeWind preset                                                                    | Website, member app and both UI packages                                        |
 | `packages/ui-web`       | shadcn-style components on the tokens                                                                                             | Admin console, web app                                                          |
@@ -190,6 +191,7 @@ packages/
   contracts/     zod schemas, routes, OpenAPI, generated clients
   entitlements/  roles, plans, entitlement keys, rules
   i18n/          en / pcm / fr catalogues
+  storage/       SigV4 signer, object calls, local R2 stand-in
   tokens/        brand tokens → CSS, TypeScript, NativeWind preset
   ui-web/        web components on the tokens
   ui-native/     native components on the tokens

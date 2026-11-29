@@ -573,8 +573,10 @@ including those no application role may read, so:
    worker's dump job and the restore procedure only (**Recommendation**; GAP-STD11-09 asks the
    Technical Reference to state it together with client-side encryption of dumps).
 2. The dump needs a login that can read everything. `app_worker` cannot read `schema_migrations`,
-   and the job has no seeded catalogue row (GAP-MOD00-01). **Recommendation:** a dedicated
-   read-only dump login, used by that job only, not the migration login.
+   and the job had no seeded catalogue row (GAP-MOD00-01, resolved). **Recommendation:** a dedicated
+   read-only dump login, used by that job only, not the migration login. Built in `MOD-00-WRK-02`
+   as group `app_backup` (SELECT on every schema but `pgboss`; BYPASSRLS on the login) and
+   `BACKUP_DATABASE_URL`; dumps are encrypted client-side with a KMS data key (TRX-011).
 3. A restore goes into an isolated environment with production-grade access control, never staging
    ([1MM-STD-12](../standards/1MM-STD-12-DATA-HANDLING.md) §7.8).
 4. Point-in-time restore and branching are console actions on the Neon project. Access to the

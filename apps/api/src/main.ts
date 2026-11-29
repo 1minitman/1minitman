@@ -3,6 +3,7 @@ import { RedisClient } from 'bun';
 import { createApp } from './app';
 import { loadEnv } from './config/env';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
+import { MAX_BODY_BYTES } from './platform/body-limit';
 import {
   createAdminGuards,
   createMemberGuards,
@@ -12,6 +13,12 @@ import {
 } from './platform/auth';
 import { createRedisIdempotencyStore } from './platform/idempotency';
 import { createLogger } from './platform/logger';
+import {
+  createRequestMetrics,
+  createSentryTelemetry,
+  postgresMetricsSink,
+  startMetricsFlusher,
+} from './platform/observability';
 import {
   createAdminStreamHub,
   createRedisConnectionRegistry,
@@ -34,12 +41,21 @@ import {
 // Composition root: the only place that knows concrete infrastructure.
 const env = loadEnv();
 const logger = createLogger(env.LOG_LEVEL, { service: 'api', env: env.APP_ENV });
+// Sentry before anything else (MOD-00-API-09, DEC-003): tracing wraps the pools below, so one
+// trace joins a request to its queries (TRX-097). No DSN, no telemetry.
+const telemetry = createSentryTelemetry({
+  dsn: env.SENTRY_DSN_API,
+  environment: env.APP_ENV,
+  release: env.APP_VERSION,
+  tracesSampleRate: env.SENTRY_TRACES_SAMPLE_RATE,
+});
 
 const database = createDatabase({
   url: env.DATABASE_URL,
   surface: 'member',
   appEnv: env.APP_ENV,
   applicationName: 'api',
+  instrument: telemetry.instrumentSql,
 });
 // The admin surface has its own pool and login; admin modules take it through withAdminTx.
 const adminDatabase = createDatabase({
@@ -48,6 +64,7 @@ const adminDatabase = createDatabase({
   appEnv: env.APP_ENV,
   max: 5,
   applicationName: 'api-admin',
+  instrument: telemetry.instrumentSql,
 });
 // TRX-056: in production each login must carry app.env = 'production' as a role setting.
 await Promise.all([assertAppEnv(database), assertAppEnv(adminDatabase)]);
@@ -94,9 +111,19 @@ const webhooks = createWebhookIntake({
   logger,
 });
 
+// Request rollups (MOD-00 behaviour 15): measured in memory, flushed each minute to
+// api_request_rollups and api_request_samples on the member pool, off the request path.
+const metrics = createRequestMetrics();
+const metricsFlusher = startMetricsFlusher({
+  metrics,
+  sink: postgresMetricsSink(database),
+  logger,
+});
+
 const app = createApp({
   env,
   logger,
+  observability: { metrics, telemetry },
   checkReadiness: createCheckReadiness({
     database: postgresProbe(database),
     redis: redisProbe(redis),
@@ -117,6 +144,8 @@ const app = createApp({
 // `fetch` passes the server on, so the WebSocket route can upgrade the request.
 const server = Bun.serve({
   port: env.API_PORT,
+  // The server's own cap, behind the per-surface limits of bodyLimits() (MOD-00-API-05).
+  maxRequestBodySize: MAX_BODY_BYTES,
   fetch: (request, bunServer) => app.fetch(request, bunServer),
   websocket: gateway.websocket,
 });
@@ -130,6 +159,9 @@ const shutdown = async (signal: string) => {
   await gateway.close();
   await server.stop();
   await stopPolicyReload().catch(() => {});
+  // The last partial minute is written before the pool closes; queued Sentry data is sent.
+  await metricsFlusher.stop().catch(() => {});
+  await telemetry.flush(2_000).catch(() => false);
   redisSubscriber.close();
   realtimeSubscriber.close();
   redis.close();

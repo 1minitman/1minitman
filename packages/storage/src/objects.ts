@@ -1,0 +1,100 @@
+import { assertObjectKey, trimTrailingSlashes } from './keys';
+import { objectPath, signRequest, type SigningCredentials } from './sigv4';
+
+/**
+ * Server-side object calls signed in the `Authorization` header, for callers that hold the bytes
+ * themselves (the worker's backup job). The API's storage port keeps its own HTTP-facing adapter
+ * (`apps/api/src/platform/storage/r2-storage.ts`) on the same signer. Errors carry the operation
+ * and the status only, never a URL, a header or a credential.
+ */
+
+export interface ObjectTarget {
+  /** `https://<account-id>.r2.cloudflarestorage.com`, or the local stand-in's address. */
+  endpoint: string;
+  credentials: SigningCredentials;
+  /** The real bucket name. */
+  bucket: string;
+  /** Injected for tests. */
+  now?: () => Date;
+  fetch?: typeof fetch;
+}
+
+/** The largest single PUT R2 accepts (5 GiB less 5 MiB); larger objects need a multipart upload. */
+export const MAX_SINGLE_PUT_BYTES = 5 * 1024 ** 3 - 5 * 1024 ** 2;
+
+export class ObjectStoreError extends Error {
+  override readonly name = 'ObjectStoreError';
+  constructor(
+    readonly operation: 'head' | 'put',
+    readonly status: number,
+  ) {
+    super(`object store ${operation} answered ${status}`);
+  }
+}
+
+const urlOf = (target: ObjectTarget, key: string) => {
+  assertObjectKey(key);
+  return new URL(objectPath(target.bucket, key), `${trimTrailingSlashes(target.endpoint)}/`);
+};
+
+/** The object's size and ETag, or `null` when there is none. */
+export const headObject = async (
+  target: ObjectTarget,
+  key: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<{ bytes: number; etag: string } | null> => {
+  const url = urlOf(target, key);
+  const headers = signRequest(target.credentials, {
+    method: 'HEAD',
+    url,
+    now: (target.now ?? (() => new Date()))(),
+  });
+  const res = await (target.fetch ?? fetch)(url, {
+    method: 'HEAD',
+    headers,
+    signal: options.signal,
+  });
+  if (res.status === 404) return null;
+  const length = res.headers.get('content-length') ?? '';
+  if (!res.ok || !/^\d+$/.test(length)) throw new ObjectStoreError('head', res.status);
+  return { bytes: Number(length), etag: res.headers.get('etag') ?? '' };
+};
+
+export interface PutBody {
+  /** Streamed from disk by `fetch`; never read into memory here. */
+  file: Blob;
+  /** Hex SHA-256 of the file, computed while it was written. Signed, so the store checks it. */
+  sha256: string;
+  contentType: string;
+}
+
+/** One signed PUT of a file, streamed. The store refuses it when the body's hash differs. */
+export const putObject = async (
+  target: ObjectTarget,
+  key: string,
+  body: PutBody,
+  options: { signal?: AbortSignal } = {},
+): Promise<{ etag: string }> => {
+  if (!/^[0-9a-f]{64}$/.test(body.sha256)) throw new Error('sha256 must be 64 hex characters');
+  if (body.file.size > MAX_SINGLE_PUT_BYTES) {
+    throw new Error(`object of ${body.file.size} bytes is above the single-PUT limit`);
+  }
+  const url = urlOf(target, key);
+  const headers = signRequest(target.credentials, {
+    method: 'PUT',
+    url,
+    headers: { 'content-type': body.contentType },
+    payloadHash: body.sha256,
+    now: (target.now ?? (() => new Date()))(),
+  });
+  const res = await (target.fetch ?? fetch)(url, {
+    method: 'PUT',
+    headers: { ...headers, 'content-length': String(body.file.size) },
+    body: body.file,
+    signal: options.signal,
+  });
+  // Drain the answer so the connection is released; S3 error documents are small.
+  const text = await res.text();
+  if (!res.ok || text.includes('<Error>')) throw new ObjectStoreError('put', res.status);
+  return { etag: res.headers.get('etag') ?? '' };
+};
