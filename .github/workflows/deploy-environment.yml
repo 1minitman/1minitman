@@ -61,7 +61,7 @@ jobs:
       - name: Apply database roles and grants
         run: pnpm db:roles
 
-  # Railway builds each service from this checkout with infra/railway/<service>.json. No
+  # Railway builds each service from this checkout with infra/docker/service.Dockerfile. No
   # repository is connected to the services (MOD-00-OPS-02), so this job is the only way code
   # reaches them, and it runs only after the migration gate.
   deploy:

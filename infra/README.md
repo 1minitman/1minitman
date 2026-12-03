@@ -3,10 +3,9 @@
 Hosting decisions are fixed (OD-06, OD-11): Cloudflare free plan at the edge, Railway for the API and
 worker (EU West), Neon PostgreSQL + PostGIS and Upstash Redis (Frankfurt), Cloudflare R2 for media.
 
-| Path                                      | What it is                                                                                                               |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `docker/service.Dockerfile`               | Image for the API and the worker (`--build-arg SERVICE=api` or `worker`); the worker image adds the PostgreSQL 16 client |
-| `railway/api.json`, `railway/worker.json` | Railway config-as-code: build and deploy settings. Terraform points each service at its file (`config_path`)             |
+| Path                        | What it is                                                                                                               |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `docker/service.Dockerfile` | Image for the API and the worker (`--build-arg SERVICE=api` or `worker`); the worker image adds the PostgreSQL 16 client |
 
 ## Owner setup checklist
 
@@ -186,10 +185,12 @@ from 2024 to 0.6.3 in October 2026) and pinned exactly like the other providers,
 the committed lock file. It creates the project, the two services in EU West, the API's custom
 domain and the plain variables, so the Cloudflare record takes Railway's CNAME target and the
 `R2_*` variables take the bucket outputs directly: no value is copied by hand from one console to
-another. Build and deploy settings stay in `railway/*.json` (one source; the services only point
-at them). Two limits: the provider is community-maintained, and it cannot mark a variable sealed,
+another. Build and deploy settings are set by Terraform too: Railway refuses Config as Code
+(`railway.json`) on new services (deprecated; files stop being read on 2027-01-01), so the module
+sets `RAILWAY_DOCKERFILE_PATH` and the build argument `SERVICE` as service variables and the restart
+policy on each service. Two limits: the provider is community-maintained, and it cannot mark a variable sealed,
 so **secrets never go through Terraform** and are added by hand as sealed variables (below). If the
-provider stops working, delete `module.railway` from state and keep the JSON files with the same
+provider stops working, delete `module.railway` from state and keep the same
 settings by hand (GAP-MOD00-42 (a)).
 
 ### Health check: turned off
@@ -197,7 +198,7 @@ settings by hand (GAP-MOD00-42 (a)).
 The origin lock refuses every request without `X-Origin-Secret` and `CF-Connecting-IP`, and no
 path is exempt (GAP-MOD00-37 (e)). Railway's health check calls the container directly from
 Railway's network and takes only a path, so it cannot go through Cloudflare: it would get 404 and
-fail every deploy. `api.json` therefore sets no `healthcheckPath`. Readiness is checked through
+fail every deploy. The `api` service therefore has no health check path. Readiness is checked through
 Cloudflare instead: `pnpm smoke:staging` after each deploy (run by CD, below)
 and the uptime monitor of `MOD-00-OPS-06`. The cost: Railway switches traffic
 to a new deploy once the container starts, not once `/ready` answers; a failed smoke check means
@@ -295,7 +296,7 @@ switches" below).
 2. **deploy**: the Railway CLI (5.74.0, release binary checked against a pinned SHA-256) sets
    `APP_VERSION` to the commit on both services with `--skip-deploys`, then
    `railway up --service api --ci` and `railway up --service worker --ci`. Railway builds each
-   service from the checkout with `infra/railway/<service>.json`.
+   service from the checkout with `infra/docker/service.Dockerfile` (`RAILWAY_DOCKERFILE_PATH`).
 3. **smoke** (staging only): waits until `/health` through Cloudflare reports the commit (at most
    10 minutes), then `pnpm smoke:staging`.
 4. **pages** (staging only for now): builds site, admin and web and uploads them to Cloudflare

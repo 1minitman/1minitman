@@ -1,6 +1,8 @@
-# The api and worker services on Railway (MOD-00-OPS-02, [OD-11]). Build and deploy settings live
-# in the config files infra/railway/*.json; this module only creates the project, the services,
-# the domains and the plain variables. Secrets are never written here: Terraform state is not
+# The api and worker services on Railway (MOD-00-OPS-02, [OD-11]). This module creates the project,
+# the services with their build and deploy settings, the domains and the plain variables. Railway no
+# longer lets a new service use Config as Code (railway.json), so the settings live here: the
+# Dockerfile through RAILWAY_DOCKERFILE_PATH, the image's SERVICE build argument through a service
+# variable of the same name (the Dockerfile declares `ARG SERVICE`), restart policy on the service. Secrets are never written here: Terraform state is not
 # the place for them and the provider cannot mark a variable sealed, so the owner sets each one
 # by hand as a sealed variable (infra/README.md, "Railway").
 #
@@ -22,20 +24,28 @@ resource "railway_project" "this" {
 locals {
   environment_id = railway_project.this.default_environment.id
   regions        = [{ region = var.region, num_replicas = 1 }]
+
+  # Build settings, one Dockerfile for both services. Railway passes service variables to the build
+  # as arguments the Dockerfile declares with ARG.
+  dockerfile_path = "infra/docker/service.Dockerfile"
+  api_build       = { RAILWAY_DOCKERFILE_PATH = local.dockerfile_path, SERVICE = "api" }
+  worker_build    = { RAILWAY_DOCKERFILE_PATH = local.dockerfile_path, SERVICE = "worker" }
 }
 
 resource "railway_service" "api" {
-  name        = "api"
-  project_id  = railway_project.this.id
-  config_path = "infra/railway/api.json"
-  regions     = local.regions
+  name                       = "api"
+  project_id                 = railway_project.this.id
+  regions                    = local.regions
+  restart_policy_type        = "ON_FAILURE"
+  restart_policy_max_retries = 5
 }
 
 resource "railway_service" "worker" {
-  name        = "worker"
-  project_id  = railway_project.this.id
-  config_path = "infra/railway/worker.json"
-  regions     = local.regions
+  name                       = "worker"
+  project_id                 = railway_project.this.id
+  regions                    = local.regions
+  restart_policy_type        = "ON_FAILURE"
+  restart_policy_max_retries = 5
 }
 
 # The host name members and clients use; Cloudflare proxies it and adds X-Origin-Secret.
@@ -56,7 +66,7 @@ resource "railway_service_domain" "api_origin" {
 }
 
 resource "railway_variable" "api" {
-  for_each = var.api_variables
+  for_each = merge(var.api_variables, local.api_build)
 
   environment_id = local.environment_id
   service_id     = railway_service.api.id
@@ -65,7 +75,7 @@ resource "railway_variable" "api" {
 }
 
 resource "railway_variable" "worker" {
-  for_each = var.worker_variables
+  for_each = merge(var.worker_variables, local.worker_build)
 
   environment_id = local.environment_id
   service_id     = railway_service.worker.id
