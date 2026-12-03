@@ -1,0 +1,94 @@
+variable "cloudflare_account_id" {
+  description = "Cloudflare account id (GitHub secret CLOUDFLARE_ACCOUNT_ID). Set through TF_VAR_cloudflare_account_id."
+  type        = string
+}
+
+variable "zone_name" {
+  description = "Domain of the Cloudflare zone that holds the staging host names. Owner input."
+  type        = string
+}
+
+variable "api_hostname" {
+  description = "Staging API host name, a full name inside zone_name. Owner input (GAP-MOD00-13)."
+  type        = string
+}
+
+variable "bucket_prefix" {
+  description = "Prefix of the staging R2 bucket names. Recommendation (GAP-MOD00-41 (a))."
+  type        = string
+  default     = "staging-"
+}
+
+variable "neon_org_id" {
+  description = "Neon organisation id when the API key belongs to an organisation; null for a personal account. Owner input."
+  type        = string
+  default     = null
+}
+
+variable "railway_workspace_id" {
+  description = "Railway workspace id; needed only when RAILWAY_TOKEN reaches several workspaces. Owner input."
+  type        = string
+  default     = null
+}
+
+variable "railway_region" {
+  description = "Railway region of the api and worker services: EU West (Amsterdam) [OD-11]. Recommendation (GAP-MOD00-42 (b))."
+  type        = string
+  default     = "europe-west4-drams3a"
+}
+
+variable "origin_check_subdomain" {
+  description = "Subdomain of the api service's own Railway domain (<subdomain>.up.railway.app), used only by the smoke check. Railway subdomains are global, so the owner may need another. Recommendation (GAP-MOD00-42 (c))."
+  type        = string
+  default     = "minitman-staging-origin"
+}
+
+variable "railway_domain_verification" {
+  description = "Create the TXT record Railway asks for to verify the api custom domain."
+  type        = bool
+  default     = true
+}
+
+variable "cors_allowed_origins" {
+  description = "Extra browser origins allowed to call the staging API. The Pages origins of site, admin and web (custom host and pages.dev host) are added by Terraform (MOD-00-OPS-04)."
+  type        = list(string)
+  default     = []
+}
+
+variable "backup_public_key" {
+  description = "Staging X25519 public key for backups.dump (pnpm --filter @1minitman/worker backup:keygen); public, so it may live in terraform.tfvars. The private key stays in the password manager (1MM-ADR-0082)."
+  type        = string
+  default     = null
+}
+
+variable "pages_hosts" {
+  description = "Custom host per Pages app (site, admin, web), each a full name in zone_name or in the zone named by zone_name inside the entry. Owner input (GAP-MOD00-13, GAP-MOD00-44 (c)); an app left out answers on its pages.dev host only."
+  type = map(object({
+    hostname  = string
+    zone_name = optional(string)
+  }))
+  default = {}
+
+  validation {
+    condition     = alltrue([for app in keys(var.pages_hosts) : contains(["site", "admin", "web"], app)])
+    error_message = "pages_hosts keys are site, admin and web."
+  }
+}
+
+variable "access_allowed_emails" {
+  description = "E-mail addresses let through Cloudflare Access on staging. Personal data: terraform.tfvars only, never committed. Owner input (GAP-MOD00-44 (e))."
+  type        = list(string)
+  default     = []
+}
+
+variable "access_allowed_email_domains" {
+  description = "E-mail domains let through Cloudflare Access on staging. Owner input (GAP-MOD00-44 (e))."
+  type        = list(string)
+  default     = []
+}
+
+variable "access_session_duration" {
+  description = "How long a staging Access sign-in lasts. Recommendation (GAP-MOD00-44 (e))."
+  type        = string
+  default     = "24h"
+}

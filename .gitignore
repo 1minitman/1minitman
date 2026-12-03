@@ -30,6 +30,15 @@ GoogleService-Info.plist
 packages/tokens/dist/
 infra/**/.terraform/
 infra/**/*.tfstate*
+infra/**/*.tfplan
+
+# Terraform inputs: only the committed *.example files carry no values.
+infra/**/*.tfvars
+infra/**/*.tfvars.json
+!infra/**/*.tfvars.example
+infra/**/backend.hcl
+infra/**/.terraformrc
+infra/**/terraform.rc
 
 # Reference output of `pnpm db:pull`
 packages/db/.introspected/

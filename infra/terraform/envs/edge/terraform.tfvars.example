@@ -1,0 +1,7 @@
+# Copy to terraform.tfvars (never committed) and fill in. Secrets never go in this file:
+# export TF_VAR_origin_secrets='{ staging = "<ORIGIN_SHARED_SECRET of staging>" }'
+zone_name = ""
+
+origin_hosts = {
+  staging = ""
+}

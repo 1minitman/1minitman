@@ -3,15 +3,425 @@
 Hosting decisions are fixed (OD-06, OD-11): Cloudflare free plan at the edge, Railway for the API and
 worker (EU West), Neon PostgreSQL + PostGIS and Upstash Redis (Frankfurt), Cloudflare R2 for media.
 
-| Path                                      | What it is                                                                                   |
-| ----------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `docker/service.Dockerfile`               | Image for the API and the worker (`--build-arg SERVICE=api                                   | worker`). |
-| `railway/api.json`, `railway/worker.json` | Railway config-as-code. In each Railway service set "Config file path" to the matching file. |
+| Path                        | What it is                                                                                                               |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `docker/service.Dockerfile` | Image for the API and the worker (`--build-arg SERVICE=api` or `worker`); the worker image adds the PostgreSQL 16 client |
 
-Not here yet, on purpose: Terraform for Cloudflare, Neon, Upstash and the small AWS footprint. It is
-added when the staging environment is created, so nothing describes infrastructure that does not exist.
-The staging Terraform has no AWS resource: the KMS key and the Rekognition role are created only at
-production go-live (`MOD-19-OPS-01`, Rekognition with Black Badge), per 1MM-ADR-0083 (amended 29 Nov
-2026; before that the AWS footprint was planned for staging too).
+## Owner setup checklist
+
+Everything the owner does once, in order, to bring staging up. Names only; no value is ever
+written into the repository. Agents and CI do none of it. Each step points to the section with
+the detail.
+
+**1. Accounts** (each on its free plan unless noted)
+
+- [ ] Cloudflare: the zone (`zone_name`) on the Free plan, R2 enabled, and a Zero Trust
+      organisation on the **Free** plan ("Cloudflare Pages and staging protection").
+- [ ] Neon (note the organisation id if the account belongs to one: `neon_org_id`).
+- [ ] Upstash (note the account e-mail: `UPSTASH_EMAIL`).
+- [ ] Railway (note the workspace id if the token reaches several: `railway_workspace_id`).
+- [ ] Sentry, optional (`SENTRY_DSN_API`, `SENTRY_DSN_WORKER`).
+
+**2. Values to generate** (password manager)
+
+- [ ] `ORIGIN_SHARED_SECRET`: `openssl rand -hex 32`.
+- [ ] Staging backup key pair: `pnpm --filter @1minitman/worker backup:keygen`; the public half
+      becomes `backup_public_key`, the private half never leaves the password manager.
+- [ ] Five login passwords (`openssl rand -hex 24`), for the logins of bootstrap step 4.
+
+**3. Tokens needed before Terraform** (password manager; where each is set)
+
+| Token                                                                                                                                                                                                  | Set as                                       | Where                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- | ------------------------------ |
+| Cloudflare, Terraform's: Zone Read, DNS Edit, Zone Settings Edit, Zone WAF Edit, Transform Rules Edit, Workers R2 Storage Edit, Cloudflare Pages Edit, Access: Apps and Policies Edit (all zones used) | `CLOUDFLARE_API_TOKEN`                       | Owner's shell only             |
+| Cloudflare, CI's: Account, Cloudflare Pages, Edit and nothing else                                                                                                                                     | `CLOUDFLARE_PAGES_API_TOKEN`                 | GitHub `staging` and `preview` |
+| R2 state bucket token, Object Read & Write on that bucket only ("Terraform state")                                                                                                                     | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Owner's shell only             |
+| Neon API key                                                                                                                                                                                           | `NEON_API_KEY`                               | Owner's shell only             |
+| Upstash management API key                                                                                                                                                                             | `UPSTASH_EMAIL`, `UPSTASH_API_KEY`           | Owner's shell only             |
+| Railway account or workspace token                                                                                                                                                                     | `RAILWAY_TOKEN`                              | Owner's shell only             |
+
+**4. GitHub environments, before any secret goes in** (Settings, Environments)
+
+- [ ] `staging`: Deployment branches and tags, **Selected branches**, `develop` only. Without
+      this rule a job on any branch of this repository can enter `staging` and read its secrets.
+- [ ] `staging`: delete the secrets CI never reads: `CLOUDFLARE_API_TOKEN`, `NEON_API_KEY`,
+      `RAILWAY_TOKEN`, `UPSTASH_API_KEY`, `SENTRY_AUTH_TOKEN` (Terraform's credentials live in
+      the password manager, step 3). Keep `CLOUDFLARE_ACCOUNT_ID`.
+- [ ] `preview`: create it with no branch rule and no reviewers (pull request branches have any
+      name). It holds only the Pages upload token and the staging API address.
+- [ ] `production`: not yet. It is created with required reviewers and the `production` branch
+      only, before `PRODUCTION_DEPLOY_ENABLED` is ever set ("Continuous deployment").
+
+**5. Terraform state** ("Terraform state"): create the private EU state bucket and its token,
+then in `envs/staging` and `envs/edge` copy `backend.hcl.example` to `backend.hcl` and fill it.
+
+**6. Terraform, `envs/staging` first** (from `infra/terraform/envs/staging`)
+
+- [ ] `cp terraform.tfvars.example terraform.tfvars`; set `zone_name`, `api_hostname`,
+      `backup_public_key`, `access_allowed_emails` (or `access_allowed_email_domains`) and,
+      optionally, `pages_hosts`, `neon_org_id`, `railway_workspace_id`.
+- [ ] Export the step 3 shell names and `TF_VAR_cloudflare_account_id`.
+- [ ] `terraform init -backend-config=backend.hcl`, `terraform plan` (read it), `terraform apply`.
+      Then `terraform output` gives `neon_host`, `redis_endpoint`, `redis_port`, `r2_endpoint`,
+      `r2_buckets`, `api_origin_url` and `pages_origins` for the steps below.
+
+**7. Terraform, `envs/edge`** (from `infra/terraform/envs/edge`)
+
+- [ ] `terraform.tfvars`: `zone_name` and `origin_hosts = { staging = "<api_hostname>" }`, the
+      same host as step 6.
+- [ ] `export TF_VAR_origin_secrets='{ staging = "<ORIGIN_SHARED_SECRET>" }'`, then `init`,
+      `plan`, `apply`. A Pages host in another zone needs that zone's own `envs/edge` apply.
+
+**8. Tokens that need the resources** (password manager)
+
+- [ ] R2 media token: Object Read & Write on the staging media and exports buckets.
+- [ ] R2 backups token: Object Read & Write on `staging-backups` only.
+- [ ] Railway project token for the staging environment (project, Settings, Tokens).
+
+**9. Database bootstrap** ("One-time bootstrap (owner)", steps 3 and 4): `export APP_ENV=staging
+DATABASE_MIGRATION_URL=<Neon owner direct URL>`, `pnpm db:migrate`, `pnpm db:roles`, then the
+five logins.
+
+**10. Railway sealed variables**: every **Sealed** row of "Variables, staging", on each service.
+
+**11. GitHub `staging` environment**
+
+| Kind     | Name                                                                                                                                                 |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Secret   | `DATABASE_MIGRATION_URL`, `RAILWAY_PROJECT_TOKEN`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_PAGES_API_TOKEN` |
+| Variable | `STAGING_API_URL`, `STAGING_ORIGIN_URL`, `R2_ENDPOINT`, `R2_BUCKET_QUARANTINE`, `VITE_API_URL`, `PUBLIC_API_URL`, `PUBLIC_SITE_URL`                  |
+
+**12. GitHub `preview` environment**: secrets `CLOUDFLARE_PAGES_API_TOKEN`,
+`CLOUDFLARE_ACCOUNT_ID`; variable `VITE_API_URL`.
+
+**13. First deploy by hand, optional**: from a clean checkout of `develop`,
+`railway up --service api` and `--service worker`, then `pnpm smoke:staging` ("Smoke check").
+
+**14. The switch, last**: repository variable `STAGING_DEPLOY_ENABLED` = `true` ("Deploy
+switches"). The next merge into `develop` migrates, deploys, runs the smoke check and uploads
+the Pages apps; pull requests get previews. Then add the CI job `terraform` to the required
+checks of `develop` (repository setting).
+
+## Terraform (`MOD-00-OPS-01`)
+
+`terraform/` describes the Cloudflare, Neon and Upstash resources [TR §4.3]. There is no AWS
+resource: the KMS key and the Rekognition role are created only at production go-live
+(`MOD-19-OPS-01`, Rekognition with Black Badge), per 1MM-ADR-0083.
+
+| Path                                | What it is                                                                                                                  |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `terraform/modules/r2_buckets`      | The five private buckets (EU jurisdiction) with a name prefix; `exports` 7 days, `backups` `daily/` 30 days, `monthly/` 365 |
+| `terraform/modules/neon_project`    | One Neon project, PostgreSQL 16, aws-eu-central-1. Extensions come from migration 0001, roles from `pnpm db:roles`          |
+| `terraform/modules/upstash_redis`   | One Upstash Redis database, primary region eu-central-1, TLS                                                                |
+| `terraform/modules/cloudflare_edge` | Zone-wide: zone settings, WAF custom rules (none yet), the rule that sets `X-Origin-Secret` per API host                    |
+| `terraform/envs/edge`               | Root applied once per zone (Cloudflare keeps one entry-point ruleset per phase per zone)                                    |
+| `terraform/modules/railway_app`     | Railway project, `api` and `worker` services (EU West), the API's custom and origin-check domains, plain variables (OPS-02) |
+| `terraform/modules/pages_projects`  | Cloudflare Pages Direct Upload projects, optional custom host per project with its proxied record (OPS-04)                  |
+| `terraform/modules/access_app`      | One Cloudflare Access application and its allow-list policy (one-time PIN sign-in), for non-public hosts (OPS-04)           |
+| `terraform/envs/staging`            | Root for staging: buckets, Neon, Upstash, Railway, the API record, Pages, Access. Production becomes `envs/production`      |
+
+IP Access Rules belong to MOD-17 (`ip_rules.sync`). Open choices and owner inputs are
+GAP-MOD00-41 (and, for Pages and Access, GAP-MOD00-44) in the MOD-00 plan.
+
+Providers are pinned exactly in each root's `versions.tf`, and each root commits its
+`.terraform.lock.hcl` (hashes for linux_amd64, darwin_arm64, darwin_amd64). CI (job `terraform`)
+runs `fmt -check`, `init -backend=false -lockfile=readonly` and `validate`; it never plans or
+applies and holds no credentials.
+
+### Credentials
+
+Only from the environment, never in a file:
+
+| Name                                         | Used by                       | Source (password manager, exported in the owner's shell)          |
+| -------------------------------------------- | ----------------------------- | ----------------------------------------------------------------- |
+| `CLOUDFLARE_API_TOKEN`                       | Cloudflare provider           | Terraform's Cloudflare token (permissions in the checklist)       |
+| `TF_VAR_cloudflare_account_id`               | `envs/staging`                | The Cloudflare account id                                         |
+| `NEON_API_KEY`                               | Neon provider                 | A Neon API key                                                    |
+| `RAILWAY_TOKEN`                              | Railway provider              | A Railway account or workspace token (not CI's project token)     |
+| `UPSTASH_EMAIL`, `UPSTASH_API_KEY`           | Upstash provider              | The Upstash account e-mail and a management API key               |
+| `TF_VAR_origin_secrets`                      | `envs/edge`                   | `{ staging = "<ORIGIN_SHARED_SECRET>" }`, the value Railway holds |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | S3 backend (the state bucket) | An R2 API token limited to the state bucket                       |
+
+CI never reads these: Terraform runs only in the owner's shell. GitHub cannot give a secret's
+value back, so a copy in a GitHub environment is no source for that shell, and any job that
+enters the environment could read it. Keep them out of GitHub (checklist step 4).
+
+Non-secret inputs (zone, host names) go in a local `terraform.tfvars`, copied from
+`terraform.tfvars.example`. `*.tfvars`, `backend.hcl`, `.terraform/` and `*.tfstate*` are ignored.
+
+### Terraform state
+
+**Recommendation** (zero cost, GAP-MOD00-41 (h)): an R2 bucket created by hand, reached through
+the S3 backend. One-time bootstrap by the owner:
+
+1. In the Cloudflare dashboard, R2: create a private bucket for state (EU jurisdiction), for
+   example `terraform-state`. Terraform never manages its own state bucket.
+2. R2, Manage API tokens: create a token with Object Read & Write on that bucket only. Keep its
+   access key id and secret in the password manager.
+3. In each root, copy `backend.hcl.example` to `backend.hcl` and fill `bucket` and the endpoint
+   (`https://<account id>.eu.r2.cloudflarestorage.com` for the EU jurisdiction).
+4. `export AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=…`, then
+   `terraform init -backend-config=backend.hcl`.
+
+The resources that hold data (the Neon project, the Upstash database, the five R2 buckets) carry
+`prevent_destroy`: a plan that would delete one fails. To retire one on purpose, remove that
+`lifecycle` block in a reviewed pull request first.
+
+Each root has its own key (`edge/terraform.tfstate`, `staging/terraform.tfstate`); `use_lockfile`
+stops two applies at once. R2 keeps no object versions, so save `terraform state pull` (outside
+the repo) before each apply. State holds secrets (the origin secret, database and Redis
+passwords): never copy it into the repository.
+
+## Staging on Railway (`MOD-00-OPS-02`)
+
+Staging is the only hosted environment before production. There is **no hosted dev environment**
+(Recommendation, GAP-MOD00-42 (i)): local development runs on `docker-compose.yml`, so a second
+hosted copy would cost money and add a set of secrets without testing anything staging does not.
+
+### Why Terraform for Railway
+
+`terraform-community-providers/railway` is the only Railway provider. It is maintained (releases
+from 2024 to 0.6.3 in October 2026) and pinned exactly like the other providers, with hashes in
+the committed lock file. It creates the project, the two services in EU West, the API's custom
+domain and the plain variables, so the Cloudflare record takes Railway's CNAME target and the
+`R2_*` variables take the bucket outputs directly: no value is copied by hand from one console to
+another. Build and deploy settings are set by Terraform too: Railway refuses Config as Code
+(`railway.json`) on new services (deprecated; files stop being read on 2027-01-01), so the module
+sets `RAILWAY_DOCKERFILE_PATH` and the build argument `SERVICE` as service variables and the restart
+policy on each service. Two limits: the provider is community-maintained, and it cannot mark a variable sealed,
+so **secrets never go through Terraform** and are added by hand as sealed variables (below). If the
+provider stops working, delete `module.railway` from state and keep the same
+settings by hand (GAP-MOD00-42 (a)).
+
+### Health check: turned off
+
+The origin lock refuses every request without `X-Origin-Secret` and `CF-Connecting-IP`, and no
+path is exempt (GAP-MOD00-37 (e)). Railway's health check calls the container directly from
+Railway's network and takes only a path, so it cannot go through Cloudflare: it would get 404 and
+fail every deploy. The `api` service therefore has no health check path. Readiness is checked through
+Cloudflare instead: `pnpm smoke:staging` after each deploy (run by CD, below)
+and the uptime monitor of `MOD-00-OPS-06`. The cost: Railway switches traffic
+to a new deploy once the container starts, not once `/ready` answers; a failed smoke check means
+redeploying the previous deployment.
+
+### Variables, staging
+
+Names only, from `.env.example`. **TF** = set by Terraform as a plain variable. **Sealed** = added
+by the owner in the Railway dashboard (service, Variables, New variable, then the variable's menu,
+Seal); a sealed value can never be read back, not by the dashboard, the API or Terraform.
+
+| Name                                                          | api | worker | How    | Value comes from                                                                                  |
+| ------------------------------------------------------------- | --- | ------ | ------ | ------------------------------------------------------------------------------------------------- |
+| `APP_ENV`                                                     | yes | yes    | TF     | `staging`                                                                                         |
+| `LOG_LEVEL`                                                   | yes | yes    | TF     | `info`                                                                                            |
+| `API_PORT`                                                    | yes |        | TF     | `4000`; both Railway domains route to it                                                          |
+| `APP_VERSION`                                                 | yes | yes    | CD     | The deployed commit, set by CD before each `railway up`                                           |
+| `CORS_ALLOWED_ORIGINS`                                        | yes |        | TF     | The staging Pages origins from `module.pages`, plus any extra in `cors_allowed_origins`           |
+| `R2_ACCOUNT_ID`                                               | yes | yes    | TF     | `TF_VAR_cloudflare_account_id`                                                                    |
+| `R2_ENDPOINT`                                                 | yes | yes    | TF     | `module.r2.s3_endpoint`: the EU jurisdiction endpoint (GAP-MOD00-38 (e))                          |
+| `R2_BUCKET_QUARANTINE`, `_ORIGINALS`, `_VARIANTS`, `_EXPORTS` | yes |        | TF     | `module.r2.bucket_names` (`staging-` prefix)                                                      |
+| `R2_BUCKET_BACKUPS`                                           | yes | yes    | TF     | `module.r2.bucket_names`                                                                          |
+| `BACKUP_ENCRYPTION`                                           |     | yes    | TF     | `keypair` (1MM-ADR-0082)                                                                          |
+| `BACKUP_PUBLIC_KEY`                                           |     | yes    | TF     | `backup_public_key`: public half of `pnpm --filter @1minitman/worker backup:keygen` (owner input) |
+| `DATABASE_URL`                                                | yes |        | Sealed | Neon direct host (`neon_host`), login in `app_api`                                                |
+| `ADMIN_DATABASE_URL`                                          | yes |        | Sealed | Neon direct host, login in `app_admin_api` with BYPASSRLS                                         |
+| `REDIS_URL`                                                   | yes |        | Sealed | `rediss://default:<password>@<redis_endpoint>:<redis_port>`; password from the Upstash console    |
+| `ORIGIN_SHARED_SECRET`                                        | yes |        | Sealed | `openssl rand -hex 32`; the same value goes in `TF_VAR_origin_secrets` for `envs/edge`            |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`                    | yes |        | Sealed | R2 token, Object Read & Write on the four staging media and exports buckets                       |
+| `SENTRY_DSN_API`                                              | yes |        | Sealed | Sentry project of the API (optional; empty turns Sentry off)                                      |
+| `WORKER_DATABASE_URL`                                         |     | yes    | Sealed | Neon direct host, login in `app_worker` with BYPASSRLS                                            |
+| `QUEUE_DATABASE_URL`                                          |     | yes    | Sealed | Neon direct host (never the pooler), login in `app_queue`                                         |
+| `BACKUP_DATABASE_URL`                                         |     | yes    | Sealed | Neon direct host, login in `app_backup` with BYPASSRLS                                            |
+| `R2_BACKUPS_ACCESS_KEY_ID`, `R2_BACKUPS_SECRET_ACCESS_KEY`    |     | yes    | Sealed | R2 token, Object Read & Write on `staging-backups` only                                           |
+| `SENTRY_DSN_WORKER`                                           |     | yes    | Sealed | Sentry project of the worker (optional)                                                           |
+
+Not set on Railway: `DATABASE_MIGRATION_URL` (the Neon owner's direct URL: a GitHub `staging`
+secret for `MOD-00-OPS-03`, and the owner's shell for the bootstrap), `PG_DUMP_PATH` (the worker
+image puts `pg_dump` 16 on `PATH`), `SENTRY_TRACES_SAMPLE_RATE` (default 0.1; set 1 for a while to
+prove a trace), `BACKUP_PRIVATE_KEY` (never on a host; the worker refuses to start with it), every
+`AWS_*` name (no AWS before production, 1MM-ADR-0083), and the settings of features not built yet.
+All database URLs use the direct host (Recommendation, GAP-MOD00-42 (f)): staging traffic is
+small, and the pooler can wait until connections run short.
+
+### One-time bootstrap (owner)
+
+1. Generate and keep in the password manager: `ORIGIN_SHARED_SECRET` (`openssl rand -hex 32`),
+   the staging backup key pair (`pnpm --filter @1minitman/worker backup:keygen`; only the public
+   key goes on a host), and two R2 tokens (media and exports buckets; backups bucket).
+2. `terraform apply` in `envs/staging` (adds `RAILWAY_TOKEN` to the credentials above), then in
+   `envs/edge` with `origin_hosts = { staging = "<api host>" }` and `TF_VAR_origin_secrets`.
+3. Extensions and roles, in one shell that sets both names for both commands:
+   `export APP_ENV=staging DATABASE_MIGRATION_URL=<Neon owner direct URL>`, then
+   `pnpm db:migrate` and `pnpm db:roles`. `APP_ENV=staging` is required: the scripts also load
+   `.env.development`, whose `APP_ENV=local` would otherwise ask for the throwaway local logins,
+   and `pnpm db:roles` refuses that against any database not on this machine. Migration 0001
+   creates PostGIS, citext and pgcrypto
+   (`CREATE EXTENSION IF NOT EXISTS`); Neon allows all three for its owner role, so no separate
+   step is needed.
+4. Logins, as the Neon owner, one generated password each (`openssl rand -hex 24`), in the shape of
+   `packages/db/roles/local-logins.sql`:
+   `CREATE ROLE <login> LOGIN PASSWORD '<generated>' [BYPASSRLS] IN ROLE <group>;` for `app_api`,
+   `app_admin_api` (BYPASSRLS), `app_worker` (BYPASSRLS), `app_queue` and `app_backup`
+   (BYPASSRLS). If Neon refuses BYPASSRLS, stop and record it in GAP-MOD00-42 (g).
+5. Add the sealed variables of the table to each service.
+6. Add the GitHub `staging` secrets and variables of "Continuous deployment" below. The first
+   merge into `develop` then migrates, deploys and runs the smoke check. No repository is
+   connected to the services, so nothing deploys without the gated migration step.
+7. If CD is not set up yet: `railway up --service api` and `--service worker` from a clean
+   checkout of `develop`, then run the smoke check by hand.
+
+### Smoke check
+
+`pnpm smoke:staging` (`apps/api/src/cli/staging-smoke.ts`) checks that `/ready` is 200 through
+Cloudflare even when the caller sends its own `X-Origin-Secret`; that `/ready`, `/health` and a
+request with forged Cloudflare headers get the origin lock's 404 at the api service's own Railway
+address (Terraform output `api_origin_url`; that domain exists only for this check); and the three
+presign refusals on staging R2 (another type, another size, an expired URL), after one accepted
+upload that shows the token works. It deletes its objects under `smoke/` in quarantine. Inputs
+from the shell only: `STAGING_API_URL`, `STAGING_ORIGIN_URL`, `R2_ACCOUNT_ID`, `R2_ENDPOINT`,
+`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_QUARANTINE`. It exits 1 when a check fails.
+Agents never run it: it calls hosted services.
+
+## Continuous deployment (`MOD-00-OPS-03`)
+
+`.github/workflows/deploy.yml` runs on a push to `develop` (staging) or `production`, that is on a
+merged pull request; never on a pull request and never by hand. It calls
+`deploy-environment.yml`, whose jobs each enter the GitHub environment of the same name. The
+`staging` job runs only when the repository variable `STAGING_DEPLOY_ENABLED` is `true` ("Deploy
+switches" below).
+
+1. **migrate**: `pnpm db:migrate`, then `pnpm db:roles`, with `DATABASE_MIGRATION_URL` and
+   `APP_ENV` set to the environment (so the local throwaway logins are never created). If it
+   fails, nothing is deployed.
+2. **deploy**: the Railway CLI (5.74.0, release binary checked against a pinned SHA-256) sets
+   `APP_VERSION` to the commit on both services with `--skip-deploys`, then
+   `railway up --service api --ci` and `railway up --service worker --ci`. Railway builds each
+   service from the checkout with `infra/docker/service.Dockerfile` (`RAILWAY_DOCKERFILE_PATH`).
+3. **smoke** (staging only): waits until `/health` through Cloudflare reports the commit (at most
+   10 minutes), then `pnpm smoke:staging`.
+4. **pages** (staging only for now): builds site, admin and web and uploads them to Cloudflare
+   Pages ("Cloudflare Pages and staging protection" below).
+
+**Why the CLI and not Railway's GitHub trigger.** A connected repository makes Railway build on
+every push by itself, in parallel with any migration step, so a new build could start before its
+migration or after a failed one. With no repository connected (MOD-00-OPS-02) the workflow is
+the only way code reaches Railway, and `needs:` orders the jobs. Railway still builds the image,
+so there is no registry to pay for or secure.
+
+Safeguards: actions pinned by commit hash, `permissions: contents: read`, checkouts without
+persisted credentials (`railway up` uploads the working directory, minus what `.gitignore`
+lists; the root `.dockerignore` then keeps `.env*`, Terraform files, `.git` and host builds out
+of the image), and one deploy per branch at
+a time (`concurrency`, never cancelled mid-migration). Migrations stay expand-then-contract
+(1MM-DB-02): the old code keeps running against the new schema until the new deploy is live. A
+failed deploy or smoke check fails the run; redeploy the previous deployment in the Railway
+dashboard. Sentry's release is `APP_VERSION`; no source maps are uploaded (GAP-MOD00-43 (f)).
+
+GitHub `staging` environment (owner, once; names only, values never in the repository):
+
+| Kind     | Name                                       | Value                                                                         |
+| -------- | ------------------------------------------ | ----------------------------------------------------------------------------- |
+| Secret   | `DATABASE_MIGRATION_URL`                   | Neon owner's direct URL, the bootstrap login (GAP-MOD00-43 (c))               |
+| Secret   | `RAILWAY_PROJECT_TOKEN`                    | Railway project token for the staging environment (project, Settings, Tokens) |
+| Secret   | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | The staging media and exports R2 token (the smoke check writes to quarantine) |
+| Secret   | `CLOUDFLARE_ACCOUNT_ID`                    | Exists; read as `R2_ACCOUNT_ID`                                               |
+| Variable | `STAGING_API_URL`                          | `https://<staging api host>`                                                  |
+| Variable | `STAGING_ORIGIN_URL`                       | Terraform output `api_origin_url`                                             |
+| Variable | `R2_ENDPOINT`                              | Terraform output `r2_endpoint`                                                |
+| Variable | `R2_BUCKET_QUARANTINE`                     | `module.r2.bucket_names` quarantine bucket (Terraform output `r2_buckets`)    |
+| Rule     | Deployment branches                        | `develop` only                                                                |
+
+The Railway project token is not Terraform's `RAILWAY_TOKEN` (an account or workspace token):
+CI can deploy to staging and nothing else.
+
+**Production is written but switched off** (GAP-MOD00-43 (g)). The `production` job runs only when
+the repository variable `PRODUCTION_DEPLOY_ENABLED` is `true`. Before setting it, the owner
+creates the GitHub `production` environment with required reviewers and deployment branch
+`production` only, and adds its own `DATABASE_MIGRATION_URL` and `RAILWAY_PROJECT_TOKEN`. Setting
+the variable first would let a run create the environment without protection. Production has no
+smoke check yet; it comes with production go-live.
+
+## Deploy switches
+
+Every workflow that reaches a hosted account is off until the owner turns it on, so merging
+these workflows before the hosted resources and secrets exist runs nothing. Each switch is a
+**repository variable** (Settings, Secrets and variables, Actions, Variables). Unset or any value
+other than `true` means the job is skipped, not failed.
+
+| Variable                    | Turns on                                                                                      | Set it after                                                                                                |
+| --------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `STAGING_DEPLOY_ENABLED`    | `deploy.yml` job `staging` (migrate, Railway, smoke, Pages) and `preview.yml` (pull requests) | `envs/edge` and `envs/staging` applied, the bootstrap done, the `staging` and `preview` environments filled |
+| `PRODUCTION_DEPLOY_ENABLED` | `deploy.yml` job `production`                                                                 | The protected `production` environment exists (below)                                                       |
+
+To pause staging deploys, set `STAGING_DEPLOY_ENABLED` to `false`; nothing else changes.
+
+## Cloudflare Pages and staging protection (`MOD-00-OPS-04`)
+
+**Projects.** Terraform (`envs/staging`, module `pages_projects`) creates three Direct Upload
+projects, `1minitman-staging-site`, `1minitman-staging-admin` and `1minitman-staging-web`, with
+production branch `develop`. A host in `pages_hosts` gets its Pages custom domain and a proxied
+CNAME to `<project>.pages.dev`; a host may live in another zone (the console's own domain,
+1MM-ADR-0028) by naming `zone_name`. That zone's settings come from its own `envs/edge` apply
+(one root per zone). The three origins are added to the API's `CORS_ALLOWED_ORIGINS`.
+
+**Why Direct Upload and not Cloudflare's Git integration** (GAP-MOD00-44 (a)). CI builds the
+apps exactly as `verify` tested them, with the pinned Node and lock file and the settings of
+one GitHub environment; the client-bundle check runs on the very files uploaded; the API is
+deployed before its clients; fork pull requests never build with a Cloudflare credential; and
+Cloudflare needs no GitHub app with read access to the repository. The cost: Direct Upload
+projects have no deploy hooks and cannot be switched to Git later, so the website's CMS rebuild
+(`site.publish`) is decided in `MOD-15-OPS-01`.
+
+**Uploads.** `wrangler pages deploy` (Wrangler 4.160.1, run with `npx`) from the app's folder,
+so a `functions/` folder is uploaded with it:
+
+- Staging: `deploy-environment.yml` job `pages`, after `deploy` and `smoke`, builds site, admin
+  and web, runs `pnpm check:client-bundles`, adds `X-Robots-Tag: noindex` to every file of
+  staging ([WEB §7]) and uploads each `dist/` as branch `develop` (the live deployment).
+- Pull requests: `preview.yml` builds admin and web against the staging API and uploads each as
+  branch `pr-<number>`, a preview at `pr-<number>.<project>.pages.dev` [TR §4.4]. It runs on
+  `pull_request` only, never for a fork or Dependabot, and only when a file under `apps/admin`,
+  `apps/web`, `packages/`, the lock file or the workflow changed. A second job with
+  `pull-requests: write` alone, which checks out nothing, posts the two links as one comment and
+  edits it on each push. Previews call the staging API, whose CORS list holds exact origins only,
+  so API calls from a preview are refused until GAP-MOD00-44 (d) is settled.
+
+**Staging protection** (GAP-MOD00-44 (e)). Module `access_app` puts one Cloudflare Access
+application in front of every staging Pages host: each custom host, each `<project>.pages.dev`
+and every preview under `*.<project>.pages.dev`. Zero Trust Free (up to 50 users, no cost). Sign-in
+is Cloudflare's one-time PIN by e-mail, so no identity provider is configured. Only the
+addresses in `access_allowed_emails` or the domains in `access_allowed_email_domains` get in;
+both live in the uncommitted `terraform.tfvars`, and `plan` fails while both are empty. The API
+host is not behind Access (the member app, the smoke check and the origin lock need it).
+
+Owner, once:
+
+1. Cloudflare dashboard, Zero Trust: create the organisation (team name) on the **Free** plan.
+2. Extend Terraform's `CLOUDFLARE_API_TOKEN` with **Account, Cloudflare Pages, Edit** and
+   **Account, Access: Apps and Policies, Edit** (it already has DNS Edit); add the zone of any
+   host outside `zone_name` to the token's zones.
+3. Create CI's own token, **Account, Cloudflare Pages, Edit** and nothing else. It is account
+   wide (Cloudflare cannot limit it to one project), so anyone who can change a workflow on a
+   branch of this repository can upload to a staging project; every such change is reviewed.
+4. In `envs/staging/terraform.tfvars`: `pages_hosts` (optional) and `access_allowed_emails` or
+   `access_allowed_email_domains`; then `plan` and `apply`.
+5. GitHub environments (names only; values never in the repository):
+
+| Environment | Kind     | Name                         | Value                                                             |
+| ----------- | -------- | ---------------------------- | ----------------------------------------------------------------- |
+| `staging`   | Secret   | `CLOUDFLARE_PAGES_API_TOKEN` | CI's Pages token (step 3)                                         |
+| `staging`   | Variable | `VITE_API_URL`               | `https://<staging api host>` (same as `STAGING_API_URL`)          |
+| `staging`   | Variable | `PUBLIC_API_URL`             | The same value                                                    |
+| `staging`   | Variable | `PUBLIC_SITE_URL`            | The site's first entry of the Terraform output `pages_origins`    |
+| `preview`   | Secret   | `CLOUDFLARE_PAGES_API_TOKEN` | The same token                                                    |
+| `preview`   | Secret   | `CLOUDFLARE_ACCOUNT_ID`      | The account id                                                    |
+| `preview`   | Variable | `VITE_API_URL`               | `https://<staging api host>`                                      |
+| `preview`   | Rule     | Deployment branches          | None (pull request branches have any name); no required reviewers |
+
+6. Repository variable `STAGING_DEPLOY_ENABLED` = `true` (above).
+
+If Cloudflare refuses an Access destination on `pages.dev` at `apply`, remove those entries
+and turn on the project's own "Enable access policy" for previews in the Pages dashboard
+instead (GAP-MOD00-44 (e)).
 
 The local equivalents (PostgreSQL 16 + PostGIS, Redis) are in `docker-compose.yml` at the repo root.

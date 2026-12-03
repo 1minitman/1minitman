@@ -9,6 +9,7 @@
     "start": "bun src/main.ts",
     "build": "bun build src/main.ts --target=bun --outdir=dist --minify-syntax",
     "openapi:emit": "bun src/cli/emit-openapi.ts",
+    "smoke:staging": "bun src/cli/staging-smoke.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun --env-file=../../.env.development test"
   },

@@ -341,14 +341,100 @@ terms, the full schema on PostgreSQL 16 + PostGIS, generated-client check, type-
 
 ## 9. Deploying (when the first hosted environment is set up)
 
-| Part                | Goes to                     | How                                                                            |
-| ------------------- | --------------------------- | ------------------------------------------------------------------------------ |
-| API, worker         | Railway                     | `infra/docker/service.Dockerfile` with `infra/railway/*.json`                  |
-| Database            | Neon                        | `DATABASE_MIGRATION_URL=<direct url> pnpm db:migrate` as a gated release step  |
-| Admin, web, website | Cloudflare Pages            | Build command `pnpm --filter @1minitman/<app> build`, output `apps/<app>/dist` |
-| Member app          | EAS Build / Submit / Update | `eas build`, `eas submit`, `eas update`                                        |
+| Part                | Goes to                     | How                                                                       |
+| ------------------- | --------------------------- | ------------------------------------------------------------------------- |
+| API, worker         | Railway                     | `infra/docker/service.Dockerfile` with `infra/railway/*.json`             |
+| Database            | Neon                        | `pnpm db:migrate` then `pnpm db:roles`, the gated first job of the deploy |
+| Admin, web, website | Cloudflare Pages            | Built in GitHub Actions, `dist/` uploaded with `wrangler pages deploy`    |
+| Member app          | EAS Build / Submit / Update | `eas build`, `eas submit`, `eas update`                                   |
 
 Staging and production never share a database, Redis, bucket or key.
+
+### Provisioning staging with Terraform (owner, locally)
+
+Agents and CI never run `plan` or `apply`. The layout, credentials and the one-time state bucket
+are in [infra/README.md](../infra/README.md); the whole setup, in order (accounts, tokens,
+GitHub environments, Terraform, bootstrap, the switch), is its "Owner setup checklist".
+
+```sh
+cd infra/terraform/envs/edge        # once per zone, then envs/staging
+cp backend.hcl.example backend.hcl  # fill in; never committed
+cp terraform.tfvars.example terraform.tfvars
+export CLOUDFLARE_API_TOKEN=… AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=…
+terraform init -backend-config=backend.hcl
+terraform plan    # read it; then terraform apply
+```
+
+`envs/staging` also needs `TF_VAR_cloudflare_account_id`, `NEON_API_KEY`, `UPSTASH_EMAIL`,
+`UPSTASH_API_KEY` and `RAILWAY_TOKEN` (a Railway account or workspace token); `envs/edge` needs
+`TF_VAR_origin_secrets`. To change a provider version, edit
+`versions.tf`, run `terraform init -upgrade` and
+`terraform providers lock -platform=linux_amd64 -platform=darwin_arm64 -platform=darwin_amd64`,
+and commit the lock file.
+
+### Staging on Railway
+
+Staging is the only hosted environment before production; there is no hosted dev environment.
+Terraform creates the Railway project with the `api` and `worker` services in EU West and sets
+their plain variables; the owner adds every secret by hand as a **sealed** variable. The variable
+table (each `.env.example` name, which service needs it and where its value comes from), the
+one-time bootstrap (extensions through `pnpm db:migrate`, roles, logins, first deploy) and why
+Railway's own health check is turned off are in [infra/README.md](../infra/README.md).
+
+After a deploy, check staging from a shell that holds the staging values (never a file):
+
+```sh
+STAGING_API_URL=https://<staging api host> STAGING_ORIGIN_URL=<terraform output api_origin_url> \
+R2_ACCOUNT_ID=… R2_ENDPOINT=… R2_ACCESS_KEY_ID=… R2_SECRET_ACCESS_KEY=… \
+R2_BUCKET_QUARANTINE=staging-media-quarantine pnpm smoke:staging
+```
+
+It passes when `/ready` is 200 through Cloudflare, the origin answers 404 to direct calls, and
+staging R2 refuses a presigned upload with another type, another size or after expiry.
+
+### Continuous deployment
+
+Once the staging switch is on (below), merging a pull request into `develop` deploys staging with no manual step
+(`.github/workflows/deploy.yml`): migrations and roles first, then `railway up` of the `api` and
+`worker` services, then a wait for `/health` to report the merged commit and `pnpm smoke:staging`,
+then the three Pages apps.
+A failed migration stops the run before anything is deployed. Pull requests never deploy to
+staging; they get previews only. The
+`production` job is written but skipped until the owner creates the protected GitHub
+`production` environment and sets the repository variable `PRODUCTION_DEPLOY_ENABLED`. The
+secrets and variables it reads, and why it deploys with the Railway CLI, are in
+[infra/README.md](../infra/README.md), "Continuous deployment".
+
+### Deploy switches
+
+Nothing deploys until the owner turns it on with a repository variable: `STAGING_DEPLOY_ENABLED`
+= `true` turns on the staging deploy and the pull request previews, `PRODUCTION_DEPLOY_ENABLED`
+= `true` the production deploy. Unset means skipped, not failed. Set the staging switch only
+after Terraform is applied and the GitHub `staging` and `preview` environments hold their
+secrets and variables.
+
+### Website, console and web app on Cloudflare Pages
+
+Terraform creates one Direct Upload project per app (`1minitman-staging-site`, `-admin`,
+`-web`); Cloudflare builds nothing. After the API deploy and smoke check, the staging run builds
+the three apps with the `staging` environment's `VITE_API_URL`, `PUBLIC_API_URL` and
+`PUBLIC_SITE_URL`, checks the bundles and uploads them. Every pull request that touches the
+console, the web app or a package gets preview links for both in a comment
+(`.github/workflows/preview.yml`); fork pull requests get none. Everything on staging, previews
+included, is behind Cloudflare Access: sign in with a one-time code sent to an allowed address.
+
+Owner inputs for this step (names only; the steps are in [infra/README.md](../infra/README.md),
+"Cloudflare Pages and staging protection"):
+
+- Cloudflare: Zero Trust organisation on the Free plan; Terraform's token extended with Pages
+  Edit and Access Apps and Policies Edit; a separate CI token with Pages Edit only.
+- `envs/staging/terraform.tfvars`: `access_allowed_emails` or `access_allowed_email_domains`;
+  optionally `pages_hosts` (GAP-MOD00-13).
+- GitHub `staging`: secret `CLOUDFLARE_PAGES_API_TOKEN`; variables `VITE_API_URL`,
+  `PUBLIC_API_URL`, `PUBLIC_SITE_URL`.
+- GitHub `preview` environment: secrets `CLOUDFLARE_PAGES_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`;
+  variable `VITE_API_URL`.
+- Repository variable `STAGING_DEPLOY_ENABLED` = `true`, last.
 
 ## 10. When something goes wrong
 

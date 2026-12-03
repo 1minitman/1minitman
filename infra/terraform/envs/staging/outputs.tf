@@ -1,0 +1,72 @@
+output "r2_buckets" {
+  description = "Bucket name per role, for the R2_BUCKET_* host variables."
+  value       = module.r2.bucket_names
+}
+
+output "neon_project_id" {
+  description = "Neon project id."
+  value       = module.neon.project_id
+}
+
+output "neon_host" {
+  description = "Direct database host, for DATABASE_MIGRATION_URL and the role URLs."
+  value       = module.neon.host
+}
+
+output "neon_pooler_host" {
+  description = "Pooled database host."
+  value       = module.neon.pooler_host
+}
+
+output "redis_endpoint" {
+  description = "Redis host, for REDIS_URL."
+  value       = module.redis.endpoint
+}
+
+output "redis_port" {
+  description = "Redis port."
+  value       = module.redis.port
+}
+
+output "r2_endpoint" {
+  description = "S3 endpoint of the staging buckets (R2_ENDPOINT, set on Railway by Terraform)."
+  value       = module.r2.s3_endpoint
+}
+
+output "railway_project_id" {
+  description = "Railway project id; CI deploys to it (MOD-00-OPS-03)."
+  value       = module.railway.project_id
+}
+
+output "railway_environment_id" {
+  description = "Railway environment id."
+  value       = module.railway.environment_id
+}
+
+output "railway_service_ids" {
+  description = "Railway service ids of api and worker."
+  value = {
+    api    = module.railway.api_service_id
+    worker = module.railway.worker_service_id
+  }
+}
+
+output "api_origin_url" {
+  description = "Direct address of the api origin, for the smoke check (STAGING_ORIGIN_URL). Every request there must get 404."
+  value       = "https://${module.railway.api_origin_domain}"
+}
+
+output "pages_projects" {
+  description = "Pages project name per app; CI deploys to 1minitman-<env>-<app>, the same names."
+  value       = module.pages.names
+}
+
+output "pages_origins" {
+  description = "Browser origins per app (custom host and pages.dev host); PUBLIC_SITE_URL is the site's first entry."
+  value       = module.pages.origins
+}
+
+output "access_application_aud" {
+  description = "Audience tag of the staging Access application."
+  value       = module.access.aud
+}

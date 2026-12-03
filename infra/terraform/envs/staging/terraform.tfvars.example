@@ -1,0 +1,24 @@
+# Copy to terraform.tfvars (never committed) and fill in. Credentials never go in this file;
+# they come from the environment (see providers.tf) and TF_VAR_cloudflare_account_id.
+zone_name    = ""
+api_hostname = ""
+
+# Railway (MOD-00-OPS-02). Credentials: RAILWAY_TOKEN in the environment.
+# railway_workspace_id   = ""
+# railway_region         = "europe-west4-drams3a"
+# origin_check_subdomain = "minitman-staging-origin"
+# cors_allowed_origins   = []   # extras only: the three Pages origins are added by Terraform
+# backup_public_key      = ""   # public half from `pnpm --filter @1minitman/worker backup:keygen`
+
+# neon_org_id = ""
+
+# Cloudflare Pages and Access (MOD-00-OPS-04). Hosts are optional; addresses are personal data,
+# so they live only in your copy of this file.
+# pages_hosts = {
+#   site  = { hostname = "" }
+#   admin = { hostname = "", zone_name = "" }   # zone_name when the host is in another zone
+#   web   = { hostname = "" }
+# }
+access_allowed_emails = []
+# access_allowed_email_domains = []
+# access_session_duration      = "24h"

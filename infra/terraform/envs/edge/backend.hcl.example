@@ -1,0 +1,17 @@
+# Copy to backend.hcl (never committed), fill in, then: terraform init -backend-config=backend.hcl
+# Credentials: AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY from an R2 API token limited to the
+# state bucket (Object Read & Write). See infra/README.md, "Terraform state".
+bucket = ""
+key    = "edge/terraform.tfstate"
+region = "auto"
+endpoints = {
+  # https://<account id>.eu.r2.cloudflarestorage.com for a bucket in the EU jurisdiction
+  s3 = ""
+}
+use_path_style              = true
+use_lockfile                = true
+skip_credentials_validation = true
+skip_region_validation      = true
+skip_requesting_account_id  = true
+skip_metadata_api_check     = true
+skip_s3_checksum            = true

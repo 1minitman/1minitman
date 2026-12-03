@@ -89,6 +89,10 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON SEQUENCES TO app_backu
 -- pg-boss keeps its tables in its own schema. Its role owns that schema and has no privileges
 -- on business tables, so a compromised queue connection cannot read or change member data.
 CREATE SCHEMA IF NOT EXISTS pgboss;
+-- PostgreSQL 16: handing an object to app_queue needs the current user to be able to SET ROLE to
+-- it. A hosted owner (Neon's neondb_owner) is not a superuser: it holds ADMIN on the roles it
+-- created, not SET. SET only, never INHERIT, so the migration role gains none of the queue's rights.
+GRANT app_queue TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
 ALTER SCHEMA pgboss OWNER TO app_queue;
 DO $$
 DECLARE

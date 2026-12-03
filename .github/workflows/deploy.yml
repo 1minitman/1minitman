@@ -1,0 +1,55 @@
+name: Deploy
+
+# Continuous deployment (MOD-00-OPS-03). Runs only on a push to `develop` or `production`, that is
+# on a merged pull request: both branches take changes through reviewed pull requests whose CI
+# (`ci.yml`) must pass first. Never on a pull request, never by hand, never on any other branch.
+#
+# Order per environment, in .github/workflows/deploy-environment.yml:
+#   migrate (pnpm db:migrate, then pnpm db:roles) → deploy (railway up: api, then worker) → smoke
+#   → pages (site, admin and web to Cloudflare Pages, MOD-00-OPS-04): the API first, then clients.
+# A failed migration stops the run before anything is deployed.
+#
+# Both jobs are switched off until the owner turns them on with a repository variable, so the
+# first push to a branch never runs against hosted resources or secrets that do not exist yet.
+# Unset means the job is skipped, not failed (infra/README.md, "Deploy switches").
+on:
+  push:
+    branches: [develop, production]
+
+# One deploy per branch at a time. A running deploy is never cancelled (a migration may be half
+# way); a newer push waits, and a still newer one replaces the waiting run.
+concurrency:
+  group: deploy-${{ github.ref_name }}
+  cancel-in-progress: false
+
+# Least privilege: the token can only read the code. Deploy credentials are environment secrets.
+permissions:
+  contents: read
+
+jobs:
+  # Staging runs only when the repository variable STAGING_DEPLOY_ENABLED is `true`, which the
+  # owner sets once Terraform has been applied and the GitHub `staging` environment holds its
+  # secrets and variables (GAP-MOD00-44 (f)).
+  staging:
+    name: staging
+    if: github.ref == 'refs/heads/develop' && vars.STAGING_DEPLOY_ENABLED == 'true'
+    uses: ./.github/workflows/deploy-environment.yml
+    with:
+      environment: staging
+      smoke: true
+      pages: true
+
+  # Production is written but switched off (GAP-MOD00-43 (g)). It runs only when the repository
+  # variable PRODUCTION_DEPLOY_ENABLED is `true`, which the owner sets once the production hosting
+  # exists and the GitHub `production` environment has required reviewers and accepts the
+  # `production` branch only. Until then the job is skipped, so the environment is never created
+  # by a run (GitHub would create it without protection).
+  production:
+    name: production
+    if: github.ref == 'refs/heads/production' && vars.PRODUCTION_DEPLOY_ENABLED == 'true'
+    uses: ./.github/workflows/deploy-environment.yml
+    with:
+      environment: production
+      smoke: false
+      # No production Pages projects yet: they come with envs/production.
+      pages: false

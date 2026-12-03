@@ -77,7 +77,9 @@ jobs:
         run: pnpm contracts:generate && git diff --exit-code packages/contracts
       - name: No breaking API change
         if: github.event_name == 'pull_request'
-        run: node scripts/check-contract-breaking.mjs "origin/${{ github.base_ref }}"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: node scripts/check-contract-breaking.mjs "origin/${BASE_REF}"
       - run: pnpm typecheck
       # The backup tests (MOD-00-WRK-02) run the real pg_dump and pg_restore and fail in CI
       # without them. The client must have the server's major version (16, the service above),
@@ -99,3 +101,33 @@ jobs:
       - run: pnpm build
       - name: No server-only settings in client bundles
         run: pnpm check:client-bundles
+
+  # Static checks of infra/terraform (MOD-00-OPS-01). Nothing here reaches a hosted account:
+  # no credentials are set, init runs without a backend and only downloads the providers pinned
+  # in each .terraform.lock.hcl (readonly: a changed lock file fails), and plan/apply never run.
+  terraform:
+    name: terraform
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The release binary, checked against a pinned hash, as for gitleaks above.
+      - name: Install Terraform
+        env:
+          TERRAFORM_VERSION: 1.16.5
+          TERRAFORM_SHA256: 2bc2fcfff033265c9e02ca0351f01794eb122f62a9b2a49a3294b9e49eaab5e4
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/terraform.zip" "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
+          echo "${TERRAFORM_SHA256}  $RUNNER_TEMP/terraform.zip" | sha256sum --check
+          unzip -q -o "$RUNNER_TEMP/terraform.zip" terraform -d "$RUNNER_TEMP/terraform-bin"
+          echo "$RUNNER_TEMP/terraform-bin" >> "$GITHUB_PATH"
+      - name: terraform fmt
+        run: terraform -chdir=infra/terraform fmt -check -recursive -diff
+      - name: terraform init and validate (every root in envs/)
+        run: |
+          for dir in infra/terraform/envs/*/; do
+            echo "::group::${dir}"
+            terraform -chdir="$dir" init -backend=false -input=false -lockfile=readonly
+            terraform -chdir="$dir" validate
+            echo "::endgroup::"
+          done

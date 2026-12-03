@@ -23,7 +23,21 @@ RUN pnpm --filter "@1minitman/${SERVICE}" build
 
 FROM oven/bun:${BUN_VERSION}-slim AS run
 ARG SERVICE
-ENV NODE_ENV=production
+# The worker's backups.dump needs pg_dump of the server's major version, and the restore runbook
+# pg_restore (GAP-MOD00-40, MOD-00-OPS-02). Debian ships an older major, so the client comes from
+# the PostgreSQL project's own apt repository (PGDG), whose signing key the postgresql-common
+# package carries. Major version 16 matches Neon and docker-compose; the api image stays without it.
+ARG PG_MAJOR=16
+ENV NODE_ENV=production PATH=/usr/lib/postgresql/${PG_MAJOR}/bin:$PATH
+RUN if [ "$SERVICE" = "worker" ]; then \
+      apt-get update \
+      && apt-get install -y --no-install-recommends ca-certificates postgresql-common \
+      && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
+      && apt-get install -y --no-install-recommends "postgresql-client-${PG_MAJOR}" \
+      && pg_dump --version | grep -q " ${PG_MAJOR}\." \
+      && pg_restore --version | grep -q " ${PG_MAJOR}\." \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi
 WORKDIR /app
 COPY --from=build /repo/apps/${SERVICE}/dist ./dist
 USER bun

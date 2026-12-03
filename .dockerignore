@@ -1,0 +1,21 @@
+# Build context of infra/docker/service.Dockerfile, locally and on Railway (`railway up` uploads
+# the checkout, leaving out what .gitignore lists; Docker then applies this file). Settings,
+# credentials and Terraform files never enter an image, and host installs and builds never
+# replace the ones made inside it.
+.git
+**/node_modules
+**/dist
+**/.turbo
+**/.astro
+**/.expo
+**/.wrangler
+**/coverage
+.env
+.env.*
+!.env.example
+infra/**/.terraform
+infra/**/*.tfstate*
+infra/**/*.tfplan
+infra/**/*.tfvars
+infra/**/*.tfvars.json
+infra/**/backend.hcl

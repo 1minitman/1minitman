@@ -1,0 +1,235 @@
+name: Deploy one environment
+
+# Called by deploy.yml only (MOD-00-OPS-03); it has no trigger of its own. Every job enters the
+# GitHub environment named by `environment`, so it reads that environment's secrets and variables
+# and obeys its protection rules (required reviewers, allowed branches). Names and the reasons
+# for each choice: infra/README.md, "Continuous deployment", and GAP-MOD00-43.
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: GitHub environment to deploy (staging or production).
+        type: string
+        required: true
+      smoke:
+        description: Run pnpm smoke:staging after the deploy.
+        type: boolean
+        default: false
+      pages:
+        description: Build site, admin and web and upload them to the environment's Pages projects.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  # The gate: the schema and the grants are brought up to date before any new code runs. Every
+  # migration is additive first (expand, then contract, 1MM-DB-02), so the code still running
+  # keeps working against the new schema. If this job fails, nothing below runs.
+  migrate:
+    name: migrate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ inputs.environment }}
+    env:
+      # Not `local`: pnpm db:roles creates the throwaway login users only when APP_ENV is local.
+      APP_ENV: ${{ inputs.environment }}
+      DATABASE_MIGRATION_URL: ${{ secrets.DATABASE_MIGRATION_URL }}
+      HUSKY: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: pnpm install --frozen-lockfile
+      - name: Migration URL is set
+        run: |
+          if [ -z "$DATABASE_MIGRATION_URL" ]; then
+            echo "::error::Secret DATABASE_MIGRATION_URL is missing in the '${APP_ENV}' environment."
+            exit 1
+          fi
+      # The db scripts load .env.development (bun --env-file). An empty file means only this job's
+      # environment applies: never the local defaults of .env.example.
+      - name: Empty settings file
+        run: ': > .env.development'
+      - name: Apply migrations
+        run: pnpm db:migrate
+      - name: Apply database roles and grants
+        run: pnpm db:roles
+
+  # Railway builds each service from this checkout with infra/docker/service.Dockerfile. No
+  # repository is connected to the services (MOD-00-OPS-02), so this job is the only way code
+  # reaches them, and it runs only after the migration gate.
+  deploy:
+    name: deploy
+    needs: migrate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.environment }}
+    env:
+      # A Railway project token, limited to this environment's Railway environment. The CLI reads
+      # a project token from RAILWAY_TOKEN; Terraform's account token is never given to CI.
+      RAILWAY_TOKEN: ${{ secrets.RAILWAY_PROJECT_TOKEN }}
+    steps:
+      # No credentials left in .git: railway up uploads the working directory.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Expressions reach scripts through env only, never pasted into the script text.
+      - name: Project token is set
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          if [ -z "$RAILWAY_TOKEN" ]; then
+            echo "::error::Secret RAILWAY_PROJECT_TOKEN is missing in the '${ENVIRONMENT}' environment."
+            exit 1
+          fi
+      # The release binary, checked against a pinned hash, as for gitleaks in ci.yml.
+      - name: Install the Railway CLI
+        env:
+          RAILWAY_CLI_VERSION: 5.74.0
+          RAILWAY_CLI_SHA256: 805a27d269d459898f949a180886686245209594f438888528552ee900355574
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/railway.tar.gz" "https://github.com/railwayapp/cli/releases/download/v${RAILWAY_CLI_VERSION}/railway-v${RAILWAY_CLI_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${RAILWAY_CLI_SHA256}  $RUNNER_TEMP/railway.tar.gz" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/railway-bin"
+          tar -xzf "$RUNNER_TEMP/railway.tar.gz" -C "$RUNNER_TEMP/railway-bin" railway
+          echo "$RUNNER_TEMP/railway-bin" >> "$GITHUB_PATH"
+      # The commit becomes APP_VERSION: /health reports it and Sentry uses it as the release.
+      - name: Set APP_VERSION
+        run: |
+          railway variable set "APP_VERSION=${GITHUB_SHA}" --service api --skip-deploys
+          railway variable set "APP_VERSION=${GITHUB_SHA}" --service worker --skip-deploys
+      # --ci streams the build log and fails the step when the build fails.
+      - name: Deploy api
+        run: railway up --service api --ci --message "${GITHUB_SHA}"
+      - name: Deploy worker
+        run: railway up --service worker --ci --message "${GITHUB_SHA}"
+
+  # Railway's own health check is off (GAP-MOD00-42 (d)), so readiness is proven here, through
+  # Cloudflare: first wait until /health reports this commit, then run the staging smoke check.
+  smoke:
+    name: smoke
+    if: inputs.smoke
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ inputs.environment }}
+    env:
+      STAGING_API_URL: ${{ vars.STAGING_API_URL }}
+      STAGING_ORIGIN_URL: ${{ vars.STAGING_ORIGIN_URL }}
+      R2_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      R2_ENDPOINT: ${{ vars.R2_ENDPOINT }}
+      R2_BUCKET_QUARANTINE: ${{ vars.R2_BUCKET_QUARANTINE }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      HUSKY: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: pnpm install --frozen-lockfile
+      - name: Wait for the new deployment
+        run: |
+          for attempt in $(seq 1 60); do
+            version=$(curl -sS --max-time 10 "${STAGING_API_URL}/health" | jq -r '.version // empty' 2>/dev/null || true)
+            if [ "$version" = "$GITHUB_SHA" ]; then
+              echo "/health reports ${GITHUB_SHA} (attempt ${attempt})"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::/health did not report ${GITHUB_SHA} within 10 minutes (last: '${version}')."
+          exit 1
+      - name: Staging smoke check
+        run: pnpm smoke:staging
+
+  # The static apps (MOD-00-OPS-04), after the API they call is deployed and, on staging, has
+  # passed its smoke check (API first). Cloudflare builds nothing: this job builds with the
+  # environment's settings and uploads each dist/ to the Direct Upload project
+  # 1minitman-<environment>-<app> that Terraform created (GAP-MOD00-44 (a)).
+  pages:
+    name: pages
+    if: >-
+      inputs.pages && !cancelled() && needs.deploy.result == 'success' &&
+      (needs.smoke.result == 'success' || needs.smoke.result == 'skipped')
+    needs: [deploy, smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ inputs.environment }}
+    env:
+      HUSKY: '0'
+      # Build-time settings, the .env.example names: they end up in public bundles, never a secret.
+      VITE_API_URL: ${{ vars.VITE_API_URL }}
+      PUBLIC_API_URL: ${{ vars.PUBLIC_API_URL }}
+      PUBLIC_SITE_URL: ${{ vars.PUBLIC_SITE_URL }}
+      WRANGLER_VERSION: 4.160.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Settings are set
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_PAGES_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          missing=0
+          for name in VITE_API_URL PUBLIC_API_URL PUBLIC_SITE_URL CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_PAGES_API_TOKEN; do
+            if [ -z "${!name}" ]; then
+              echo "::error::${name} is missing in the '${ENVIRONMENT}' environment."
+              missing=1
+            fi
+          done
+          exit "$missing"
+      - run: pnpm install --frozen-lockfile
+      # The build scripts load .env.development (dotenv -e). An empty file means only this job's
+      # environment applies.
+      - name: Empty settings file
+        run: ': > .env.development'
+      - name: Build site, admin and web
+        run: pnpm turbo run build --filter=@1minitman/site --filter=@1minitman/admin --filter=@1minitman/web
+      - name: No server-only settings in client bundles
+        run: pnpm check:client-bundles
+      # [WEB §7]: the staging site is noindex. Pages merges this rule with any _headers the app
+      # ships. Production never gets it.
+      - name: Mark staging noindex
+        if: inputs.environment != 'production'
+        run: |
+          for app in site admin web; do
+            printf '\n/*\n  X-Robots-Tag: noindex\n' >> "apps/${app}/dist/_headers"
+          done
+      - name: Upload to Cloudflare Pages
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          echo "### Cloudflare Pages, ${ENVIRONMENT}" >> "$GITHUB_STEP_SUMMARY"
+          for app in site admin web; do
+            out="$RUNNER_TEMP/wrangler-${app}.ndjson"
+            # The production branch of each project is the branch deployed here, so the upload
+            # becomes the live deployment. Run inside the app so its functions/ folder, when one
+            # exists, is uploaded with it.
+            (cd "apps/${app}" && WRANGLER_OUTPUT_FILE_PATH="$out" npx --yes "wrangler@${WRANGLER_VERSION}" pages deploy dist \
+              --project-name "1minitman-${ENVIRONMENT}-${app}" \
+              --branch "${GITHUB_REF_NAME}" \
+              --commit-hash "${GITHUB_SHA}" \
+              --commit-message "${GITHUB_SHA}" \
+              --commit-dirty=true)
+            url=$(jq -r 'select(.type == "pages-deploy-detailed") | .url' "$out" | tail -n 1)
+            echo "- ${app}: ${url}" >> "$GITHUB_STEP_SUMMARY"
+          done
