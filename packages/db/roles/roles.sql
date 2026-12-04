@@ -97,7 +97,28 @@ ALTER SCHEMA pgboss OWNER TO app_queue;
 DO $$
 DECLARE
   item record;
+  stray text;
 BEGIN
+  -- A queue login that has no `role` setting creates pg-boss objects as itself. A hosted owner
+  -- cannot take them over (it is not the owner and does not inherit the login), so stop here with
+  -- the one-time fix instead of failing on the first ALTER ... OWNER (first staging run, 4 Dec 2026).
+  SELECT string_agg(DISTINCT pg_get_userbyid(o.owner), ', ') INTO stray
+  FROM (
+    SELECT c.relowner AS owner FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'pgboss'
+    UNION ALL
+    SELECT t.typowner FROM pg_type t
+      JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = 'pgboss' AND t.typtype = 'e'
+    UNION ALL
+    SELECT p.proowner FROM pg_proc p
+      JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'pgboss'
+  ) o
+  WHERE o.owner <> 'app_queue'::regrole AND NOT pg_has_role(current_user, o.owner, 'USAGE');
+  IF stray IS NOT NULL THEN
+    RAISE EXCEPTION 'pgboss objects are owned by % and cannot be handed to app_queue from here', stray
+      USING HINT = 'Connect as that login and run: REASSIGN OWNED BY <login> TO app_queue; '
+        'ALTER ROLE <login> SET role = ''app_queue''; (infra/README.md, bootstrap step 4).';
+  END IF;
   -- Hand over anything pg-boss created before this file first ran.
   FOR item IN SELECT c.oid::regclass AS name, c.relkind FROM pg_class c
               JOIN pg_namespace n ON n.oid = c.relnamespace
