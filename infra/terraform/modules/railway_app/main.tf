@@ -1,8 +1,10 @@
 # The api and worker services on Railway (MOD-00-OPS-02, [OD-11]). This module creates the project,
 # the services with their build and deploy settings, the domains and the plain variables. Railway no
 # longer lets a new service use Config as Code (railway.json), so the settings live here: the
-# Dockerfile through RAILWAY_DOCKERFILE_PATH, the image's SERVICE build argument through a service
-# variable of the same name (the Dockerfile declares `ARG SERVICE`), restart policy on the service. Secrets are never written here: Terraform state is not
+# Dockerfile path and restart policy on the service, the image's SERVICE build argument through a
+# service variable of the same name (the Dockerfile declares `ARG SERVICE`). The variable
+# RAILWAY_DOCKERFILE_PATH is not used: on 3 Dec 2026 `railway up` ignored it and looked for
+# ./Dockerfile until the service's own Dockerfile path was set. Secrets are never written here: Terraform state is not
 # the place for them and the provider cannot mark a variable sealed, so the owner sets each one
 # by hand as a sealed variable (infra/README.md, "Railway").
 #
@@ -25,15 +27,16 @@ locals {
   environment_id = railway_project.this.default_environment.id
   regions        = [{ region = var.region, num_replicas = 1 }]
 
-  # Build settings, one Dockerfile for both services. Railway passes service variables to the build
-  # as arguments the Dockerfile declares with ARG.
+  # One Dockerfile for both services. Railway passes service variables to the build as arguments
+  # the Dockerfile declares with ARG.
   dockerfile_path = "infra/docker/service.Dockerfile"
-  api_build       = { RAILWAY_DOCKERFILE_PATH = local.dockerfile_path, SERVICE = "api" }
-  worker_build    = { RAILWAY_DOCKERFILE_PATH = local.dockerfile_path, SERVICE = "worker" }
+  api_build       = { SERVICE = "api" }
+  worker_build    = { SERVICE = "worker" }
 }
 
 resource "railway_service" "api" {
   name                       = "api"
+  dockerfile_path            = local.dockerfile_path
   project_id                 = railway_project.this.id
   regions                    = local.regions
   restart_policy_type        = "ON_FAILURE"
@@ -42,6 +45,7 @@ resource "railway_service" "api" {
 
 resource "railway_service" "worker" {
   name                       = "worker"
+  dockerfile_path            = local.dockerfile_path
   project_id                 = railway_project.this.id
   regions                    = local.regions
   restart_policy_type        = "ON_FAILURE"
