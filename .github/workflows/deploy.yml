@@ -38,6 +38,10 @@ jobs:
       environment: staging
       smoke: true
       pages: true
+    # A called workflow sees no secret, not even those of the environment its job enters, unless
+    # the caller passes them: without this line secrets.* is empty there (first staging run,
+    # 4 Dec 2026). inherit adds only repository secrets, and this repository has none.
+    secrets: inherit
 
   # Production is written but switched off (GAP-MOD00-43 (g)). It runs only when the repository
   # variable PRODUCTION_DEPLOY_ENABLED is `true`, which the owner sets once the production hosting
@@ -53,3 +57,4 @@ jobs:
       smoke: false
       # No production Pages projects yet: they come with envs/production.
       pages: false
+    secrets: inherit
