@@ -119,10 +119,13 @@ BEGIN
       USING HINT = 'Connect as that login and run: REASSIGN OWNED BY <login> TO app_queue; '
         'ALTER ROLE <login> SET role = ''app_queue''; (infra/README.md, bootstrap step 4).';
   END IF;
-  -- Hand over anything pg-boss created before this file first ran.
+  -- Hand over anything pg-boss created before this file first ran. Objects app_queue already owns
+  -- are skipped: ALTER TABLE checks ownership before it looks at the new owner, so a hosted owner
+  -- (SET on app_queue, not INHERIT) cannot even repeat the same owner (staging, 4 Dec 2026).
   FOR item IN SELECT c.oid::regclass AS name, c.relkind FROM pg_class c
               JOIN pg_namespace n ON n.oid = c.relnamespace
               WHERE n.nspname = 'pgboss' AND c.relkind IN ('r', 'p', 'v')
+                AND c.relowner <> 'app_queue'::regrole
   LOOP
     EXECUTE format('ALTER %s %s OWNER TO app_queue',
       CASE item.relkind WHEN 'v' THEN 'VIEW' ELSE 'TABLE' END, item.name);
@@ -131,6 +134,7 @@ BEGIN
   FOR item IN SELECT c.oid::regclass AS name FROM pg_class c
               JOIN pg_namespace n ON n.oid = c.relnamespace
               WHERE n.nspname = 'pgboss' AND c.relkind = 'S'
+                AND c.relowner <> 'app_queue'::regrole
                 AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype IN ('a', 'i'))
   LOOP
     EXECUTE format('ALTER SEQUENCE %s OWNER TO app_queue', item.name);
@@ -138,12 +142,14 @@ BEGIN
   FOR item IN SELECT t.oid::regtype AS name FROM pg_type t
               JOIN pg_namespace n ON n.oid = t.typnamespace
               WHERE n.nspname = 'pgboss' AND t.typtype = 'e'
+                AND t.typowner <> 'app_queue'::regrole
   LOOP
     EXECUTE format('ALTER TYPE %s OWNER TO app_queue', item.name);
   END LOOP;
   FOR item IN SELECT p.oid::regprocedure AS name FROM pg_proc p
               JOIN pg_namespace n ON n.oid = p.pronamespace
               WHERE n.nspname = 'pgboss'
+                AND p.proowner <> 'app_queue'::regrole
   LOOP
     EXECUTE format('ALTER ROUTINE %s OWNER TO app_queue', item.name);
   END LOOP;
