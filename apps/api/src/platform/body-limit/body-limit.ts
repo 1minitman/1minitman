@@ -1,5 +1,5 @@
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
-import type { MiddlewareHandler } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { createMiddleware } from 'hono/factory';
 import type { AppEnv } from '../http/context';
@@ -64,7 +64,9 @@ export const bodyLimits = (
       maxSize,
       bodyLimit({
         maxSize,
-        onError: (c) => problemResponse(c, 'payload_too_large', { limit: maxSize }),
+        // Hono types this context loosely; the middleware runs inside the app's AppEnv.
+        onError: (c) =>
+          problemResponse(c as Context<AppEnv>, 'payload_too_large', { limit: maxSize }),
       }),
     );
   }

@@ -125,5 +125,69 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // Type-checked rules for server code and packages (REP-022, GAP-STD16-03): a promise is
+    // awaited or handled, a switch over a union covers every member, and `any` does not leak.
+    files: ['apps/api/src/**/*.ts', 'apps/worker/src/**/*.ts', 'packages/*/src/**/*.{ts,tsx}'],
+    languageOptions: {
+      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+    },
+    rules: {
+      '@typescript-eslint/no-floating-promises': 'error',
+      '@typescript-eslint/no-misused-promises': 'error',
+      '@typescript-eslint/switch-exhaustiveness-check': [
+        'error',
+        { considerDefaultExhaustiveForUnions: true },
+      ],
+      '@typescript-eslint/no-unsafe-argument': 'error',
+      '@typescript-eslint/no-unsafe-assignment': 'error',
+      '@typescript-eslint/no-unsafe-call': 'error',
+      '@typescript-eslint/no-unsafe-member-access': 'error',
+      '@typescript-eslint/no-unsafe-return': 'error',
+      '@typescript-eslint/no-unsafe-enum-comparison': 'error',
+      '@typescript-eslint/no-unsafe-unary-minus': 'error',
+    },
+  },
+  {
+    // In tests, asymmetric matchers (expect.any, expect.objectContaining) are typed `any` by
+    // bun:test, so passing or assigning them is expected. Every other type-checked rule holds.
+    files: [
+      'apps/api/src/**/*.test.ts',
+      'apps/worker/src/**/*.test.ts',
+      'packages/*/src/**/*.test.ts',
+    ],
+    rules: {
+      '@typescript-eslint/no-unsafe-argument': 'off',
+      '@typescript-eslint/no-unsafe-assignment': 'off',
+    },
+  },
+  {
+    // No string-built SQL (TR §13.1, THR-46, GAP-STD11-02). Queries use tagged templates, which
+    // send every value as a parameter. `unsafe()` (postgres.js) and `sql.raw()` (Drizzle) take
+    // text as SQL, so they are allowed only in the migration and roles tooling of packages/db,
+    // which runs checked-in files, and in tests, which build throwaway fixtures.
+    files: ['apps/**/*.{ts,tsx}', 'packages/**/*.{ts,tsx}'],
+    ignores: [
+      'packages/db/src/migrator.ts',
+      'packages/db/src/cli/**',
+      '**/*.test.ts',
+      '**/test-*.ts',
+    ],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "CallExpression[callee.property.name='unsafe']",
+          message:
+            'No string-built SQL: use a tagged template (sql`... ${value}`) so values are parameters.',
+        },
+        {
+          selector: "CallExpression[callee.object.name='sql'][callee.property.name='raw']",
+          message:
+            'No string-built SQL: sql.raw() runs text as SQL. Use sql`...` or sql.identifier().',
+        },
+      ],
+    },
+  },
   prettier,
 );

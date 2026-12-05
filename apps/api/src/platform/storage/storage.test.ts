@@ -249,8 +249,9 @@ describe('server-side calls', () => {
       buckets,
       now: () => clock,
     });
-    const error = await wrong.head({ bucket: 'quarantine', key: 'a.jpg' }).catch((e) => e);
+    const error = await wrong.head({ bucket: 'quarantine', key: 'a.jpg' }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ProblemError);
+    if (!(error instanceof ProblemError)) return;
     expect(error.code).toBe('provider_error');
     expect(String(error.message)).not.toContain('wrong-secret-value');
   });

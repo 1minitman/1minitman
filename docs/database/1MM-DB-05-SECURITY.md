@@ -422,12 +422,12 @@ exists in `roles.sql`. This is part of GAP-DB05-04.
 
 ## 7. Injection defence
 
-| Control                                                                                                        | State                                                                                                                                   |
-| -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Queries go through Drizzle or the `postgres` tagged template, which send values as bound parameters [TR §13.1] | In place in the scaffold (`packages/db/src/client.ts`, `apps/worker/src/jobs/partitions-ensure.ts`)                                     |
-| No running role can execute DDL, so an injected statement cannot change the schema [TR §13.1]                  | In place, tested                                                                                                                        |
-| "Lint bans string-built SQL" [TR §13.1]                                                                        | **Not in place**: no such rule in `eslint.config.mjs`. GAP-STD11-02 in [1MM-STD-11](../standards/1MM-STD-11-SECURITY-AND-COMPLIANCE.md) |
-| Request input is validated with zod before it reaches a query [TR §13.1]                                       | In place as a pattern (`packages/contracts`)                                                                                            |
+| Control                                                                                                        | State                                                                                                                                                            |
+| -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Queries go through Drizzle or the `postgres` tagged template, which send values as bound parameters [TR §13.1] | In place in the scaffold (`packages/db/src/client.ts`, `apps/worker/src/jobs/partitions-ensure.ts`)                                                              |
+| No running role can execute DDL, so an injected statement cannot change the schema [TR §13.1]                  | In place, tested                                                                                                                                                 |
+| "Lint bans string-built SQL" [TR §13.1]                                                                        | **In place** (6 Dec 2026): `no-restricted-syntax` in `eslint.config.mjs` (GAP-STD11-02 closed, [1MM-STD-11](../standards/1MM-STD-11-SECURITY-AND-COMPLIANCE.md)) |
+| Request input is validated with zod before it reaches a query [TR §13.1]                                       | In place as a pattern (`packages/contracts`)                                                                                                                     |
 
 Rules:
 
@@ -662,7 +662,7 @@ matching functions, `profiles_read` and `is_blocked_pair()` (the review of `spen
 `redeem_beta_invite()` named in GAP-DB05-02 is still open). GAP-DB05-01, the per-module row-level
 security work, and GAP-DB05-04 to GAP-DB05-07 are open.
 
-Gaps owned elsewhere and referenced here: GAP-STD11-02 (lint rule for string-built SQL),
+Gaps owned elsewhere and referenced here: GAP-STD11-02 (lint rule for string-built SQL, closed 6 Dec 2026),
 GAP-STD11-09 (encryption and access for dumps), GAP-STD10-04 (who creates the local logins),
 GAP-MOD00-01 (no catalogue row for the nightly dump), GAP-MOD17-07 (detection thresholds),
 GAP-DB02-01 and GAP-DB04-04 (non-transactional migrations, one change).

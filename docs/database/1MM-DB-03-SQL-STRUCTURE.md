@@ -417,8 +417,8 @@ CONCURRENTLY`.
 Never allowed: concatenating or interpolating a value or an identifier into a SQL string;
 `sql.unsafe()` and `sql.raw()` outside `packages/db` (the migrator and the roles CLI are the only
 users); a dynamic `ORDER BY` built from request input (map the request's sort name to a fixed
-expression in code). The lint rule that [TR §13.1] assumes does not exist yet (GAP-STD11-02,
-GAP-STD16-03); until it does, this is a review item.
+expression in code). `eslint.config.mjs` refuses `unsafe()` and `sql.raw()` outside the migrator, the roles CLI and
+tests (REP-022); a dynamic `ORDER BY` stays a review item.
 
 ### 6.3 Transactions and the RLS context
 

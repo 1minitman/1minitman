@@ -40,7 +40,7 @@ export const restoreDump = async (options: {
   if (!stdin || typeof stdin === 'number') throw new Error('pg_restore has no standard input');
   try {
     for await (const plain of decryptStream(options.source, unwrapWith(options.dataKeys))) {
-      stdin.write(plain);
+      await stdin.write(plain);
       await stdin.flush();
     }
   } catch (error) {

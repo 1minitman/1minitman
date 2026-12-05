@@ -54,7 +54,7 @@ export const createRedisIdempotencyStore = (
   timeoutMs: number = IDEMPOTENCY_STORE_TIMEOUT_MS,
 ): IdempotencyStore => {
   const run = (script: string, key: string, args: string[]) =>
-    withTimeout(redis.send('EVAL', [script, '1', key, ...args]), timeoutMs);
+    withTimeout<unknown>(redis.send('EVAL', [script, '1', key, ...args]), timeoutMs);
   return {
     async begin(key, fingerprint, owner, leaseMs) {
       const lease: IdempotencyRecord = { state: 'in_progress', fingerprint, owner };
