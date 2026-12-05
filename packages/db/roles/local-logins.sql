@@ -19,3 +19,7 @@ BEGIN
     END IF;
   END LOOP;
 END $$;
+
+-- The queue login acts as app_queue from the start of every session, so the tables pg-boss creates
+-- belong to app_queue and `pnpm db:roles` never has to take them from the login.
+ALTER ROLE minitman_queue SET role = 'app_queue';

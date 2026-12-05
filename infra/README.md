@@ -264,7 +264,11 @@ small, and the pooler can wait until connections run short.
    `packages/db/roles/local-logins.sql`:
    `CREATE ROLE <login> LOGIN PASSWORD '<generated>' [BYPASSRLS] IN ROLE <group>;` for `app_api`,
    `app_admin_api` (BYPASSRLS), `app_worker` (BYPASSRLS), `app_queue` and `app_backup`
-   (BYPASSRLS). If Neon refuses BYPASSRLS, stop and record it in GAP-MOD00-42 (g).
+   (BYPASSRLS). If Neon refuses BYPASSRLS, stop and record it in GAP-MOD00-42 (g). Then
+   `ALTER ROLE <queue login> SET role = 'app_queue';`, so every object pg-boss creates belongs to
+   `app_queue`. Without it the worker creates them as the login, and the next `pnpm db:roles` stops
+   with a hint: connect as the queue login and run `REASSIGN OWNED BY <queue login> TO app_queue;`
+   and the `ALTER ROLE` above.
 5. Add the sealed variables of the table to each service.
 6. Add the GitHub `staging` secrets and variables of "Continuous deployment" below. The first
    merge into `develop` then migrates, deploys and runs the smoke check. No repository is
