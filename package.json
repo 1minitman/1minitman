@@ -22,7 +22,7 @@
     "contracts:generate": "turbo run generate --filter @1minitman/contracts",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
-    "lint": "eslint .",
+    "lint": "turbo run build --filter=./packages/* --output-logs=errors-only && eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "turbo run test",

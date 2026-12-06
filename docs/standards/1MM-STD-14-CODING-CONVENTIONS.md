@@ -47,9 +47,8 @@ Rules on top of the compiler:
    `(typeof LIST)[number]`, `keyof typeof MAP`.
 5. Literal unions from `as const` arrays or objects; no TypeScript `enum`
    (`MEMBER_ROLES`, `PLANS`, `ENTITLEMENTS`, `SURFACES`).
-6. Mark promises you do not await with `void` (`void shutdown('SIGINT')`). Type-aware lint for
-   floating promises is not configured (GAP-STD16-03 in
-   [1MM-STD-16](1MM-STD-16-DEFENSIVE-PROGRAMMING.md)).
+6. Mark promises you do not await with `void` (`void shutdown('SIGINT')`). `@typescript-eslint/no-floating-promises`
+   enforces this in `apps/api`, `apps/worker` and `packages/*` (REP-022).
 7. Unused parameters are prefixed `_` (`_payload`, `_deps`).
 
 ### 1.1 The mobile app's compiler settings

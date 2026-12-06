@@ -699,7 +699,7 @@ named; "no task yet" means the coordinator adds one to
 | REP-019 | Test harness                   | Entitlement keys compared with the database seed                              | With the entitlement resolver in MOD-03 (ruling R2); checked at MOD-03's exit                                                | small  |
 | REP-020 | Lint and formatting            | Lint: no raw hex or pixel font sizes; React Native accessibility plugin       | No task yet; add to `MOD-00-ADM-01` (web) and `MOD-00-MOB-01` (native)                                                       | medium |
 | REP-021 | Lint and formatting            | Lint: no direct `fetch` or server route imports in clients                    | No task yet; before the first client feature in MOD-00                                                                       | small  |
-| REP-022 | Lint and formatting            | Lint: type-checked rules and a ban on string-built SQL                        | No task yet; add to MOD-00 before `MOD-00-QA-01`                                                                             | medium |
+| REP-022 | Lint and formatting            | Lint: type-checked rules and a ban on string-built SQL                        | Done (6 Dec 2026), `MOD-00-API-10`                                                                                           | medium |
 | REP-023 | Lint and formatting            | Lint: env access, cross-module imports, worker layering                       | No task yet; add to MOD-00                                                                                                   | small  |
 | REP-024 | Lint and formatting            | Format and lint `.astro` files                                                | No task yet; site milestone M1 (`MOD-00-WEB-01`)                                                                             | small  |
 | REP-025 | Lint and formatting            | Sort Tailwind classes with Prettier                                           | No task; with `MOD-00-ADM-01`                                                                                                | small  |
@@ -962,10 +962,10 @@ named; "no task yet" means the coordinator adds one to
 - **Change:** `eslint.config.mjs`: enable the `typescript-eslint` type-checked rules `switch-exhaustiveness-check`, `no-floating-promises`, `no-misused-promises` and `no-unsafe-*` for `apps/api`, `apps/worker` and `packages/*`; add a rule against `sql.raw` and template-built SQL outside the `packages/db` migration tooling.
 - **Why:** [TR §13.1] says "lint bans string-built SQL"; no such rule exists, and no type-aware rules are on.
 - **Verified:** Confirmed: no type-checked configuration and no SQL rule in `eslint.config.mjs`.
-- **Task:** No task yet; add to MOD-00 before `MOD-00-QA-01`
+- **Task:** `MOD-00-API-10`, before `MOD-00-QA-01`
 - **Size:** medium
 - **Gaps:** GAP-STD11-02, GAP-STD16-03
-- **Status:** Open
+- **Status:** Done (6 Dec 2026, `MOD-00-API-10`): the four rules and the `no-unsafe-*` set are on for `apps/api/src`, `apps/worker/src` and `packages/*/src`; test files keep every rule except `no-unsafe-argument` and `no-unsafe-assignment`, because `bun:test` types its asymmetric matchers as `any`. `unsafe()` and `sql.raw()` are refused outside `packages/db/src/migrator.ts`, `packages/db/src/cli/` and tests. Six findings fixed in code (P-0033)
 
 **REP-023** · Lint: env access, cross-module imports, worker layering
 

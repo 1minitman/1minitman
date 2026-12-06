@@ -70,7 +70,7 @@ const setup = (overrides: Partial<WebSocketGatewayDeps> = {}) => {
       },
       getBufferedAmount: () => buffered,
     };
-    gateway.websocket.open?.(asBun(ws));
+    void gateway.websocket.open?.(asBun(ws));
     const client = {
       ws,
       sent,

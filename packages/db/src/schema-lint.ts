@@ -183,7 +183,7 @@ export const readCatalogue = async (sql: postgres.Sql): Promise<Catalogue> => {
   for (const row of rows) {
     const key = `${row.schema}.${row.table}`;
     let columns = catalogue.get(key);
-    if (!columns) catalogue.set(key, (columns = new Map()));
+    if (!columns) catalogue.set(key, (columns = new Map<string, CatalogueColumn>()));
     columns.set(row.column, {
       type: row.type,
       baseType: row.base_type,
