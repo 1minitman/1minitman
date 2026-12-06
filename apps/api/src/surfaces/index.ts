@@ -1,4 +1,5 @@
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
+import type { Notifications } from '../modules/notifications';
 import type { AdminGuards, MemberGuards } from '../platform/auth';
 import { createRouter, type Router } from '../platform/http/router';
 import type { IdempotencyStore } from '../platform/idempotency';
@@ -48,10 +49,16 @@ export interface SurfaceDeps {
    * Vendor webhooks (MOD-00-API-08). The owning module calls `webhooks.register(vendor)` with its
    * route path, signature check, event parser and the event types it processes; the intake
    * verifies, stores once in `webhook_events`, acknowledges and enqueues [TR §12].
-   * Notifications are written with `writeOutbox(tx, ...)` from `@1minitman/db` in the same
-   * transaction as the change [TR §4.2].
    */
   webhooks: WebhookIntake;
+  /**
+   * Notifications (MOD-11-API-01). A module sends only through
+   * `notifications.outbox.enqueue(tx, { templateCode, recipient, params })`, with the transaction
+   * that makes the change [TR §4.2]: one row per channel of the template, sent by the worker.
+   * `notifications.email` and `notifications.sms` are the direct senders for one-time codes
+   * (MOD-03) and nothing else.
+   */
+  notifications: Notifications;
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {

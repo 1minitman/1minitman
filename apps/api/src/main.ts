@@ -2,6 +2,7 @@ import { assertAppEnv, createDatabase } from '@1minitman/db';
 import { RedisClient } from 'bun';
 import { createApp } from './app';
 import { loadEnv } from './config/env';
+import { createNotifications } from './modules/notifications';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
 import {
@@ -111,6 +112,10 @@ const webhooks = createWebhookIntake({
   logger,
 });
 
+// Notifications (MOD-11-API-01): the enqueue port, the e-mail and SMS senders, and the Resend and
+// Termii webhooks on the intake above.
+const notifications = createNotifications({ env, webhooks, logger });
+
 // Request rollups (MOD-00 behaviour 15): measured in memory, flushed each minute to
 // api_request_rollups and api_request_samples on the member pool, off the request path.
 const metrics = createRequestMetrics();
@@ -138,6 +143,7 @@ const app = createApp({
     idempotency: createRedisIdempotencyStore(redis),
     realtime: { gateway, adminStream },
     webhooks,
+    notifications,
   },
 });
 

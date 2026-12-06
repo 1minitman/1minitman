@@ -176,6 +176,9 @@ importers:
       '@1minitman/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
+      '@1minitman/messaging':
+        specifier: workspace:*
+        version: link:../../packages/messaging
       '@1minitman/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -479,6 +482,18 @@ importers:
         version: 6.0.3
 
   packages/i18n:
+    devDependencies:
+      '@types/bun':
+        specifier: 'catalog:'
+        version: 1.4.5
+      bun:
+        specifier: 'catalog:'
+        version: 1.4.5
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+
+  packages/messaging:
     devDependencies:
       '@types/bun':
         specifier: 'catalog:'

@@ -27,5 +27,7 @@ export type {
   OutboxNotification,
   OutboxWriteResult,
 } from './outbox';
+export { enqueueNotification, UnknownTemplateError } from './notification-outbox';
+export type { EnqueueNotification, EnqueueResult } from './notification-outbox';
 export { recordWebhookEvent } from './webhooks';
 export type { NewWebhookEvent, StoredWebhookEvent } from './webhooks';
