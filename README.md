@@ -43,7 +43,7 @@ Six apps. Apps are deployed; they are never imported by anything else.
 | `apps/site`   | The public website, in English, Naijá (`pcm`) and French. Information only.   | Astro (static)                                         | `http://localhost:4321`          | Cloudflare Pages |
 | `apps/mobile` | The member app for iOS and Android.                                           | Expo, Expo Router, NativeWind, React Native            | Metro on `http://localhost:8081` | EAS              |
 
-Seven packages. Packages are shared; each exposes only what its `exports` declare.
+Nine packages. Packages are shared; each exposes only what its `exports` declare.
 
 | Package                 | What it holds                                                                                                                     | Used by                                                                         |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
@@ -51,6 +51,7 @@ Seven packages. Packages are shared; each exposes only what its `exports` declar
 | `packages/contracts`    | zod schemas, route definitions, one OpenAPI document per API surface, generated typed clients                                     | API and every client                                                            |
 | `packages/entitlements` | Roles, plans, entitlement keys and the pure rules over them                                                                       | API, member app                                                                 |
 | `packages/storage`      | The SigV4 signer (R2's S3 API, AWS KMS), object key rules, server-side object calls and the local R2 stand-in for tests           | API, worker                                                                     |
+| `packages/messaging`    | The `EmailSender` and `SmsSender` ports, the Resend and Termii adapters, the local console sink and the vendor stand-in for tests | API, worker                                                                     |
 | `packages/i18n`         | The `en`, `pcm` and `fr` catalogues                                                                                               | API, website, member app today; every client as its text moves to the catalogue |
 | `packages/tokens`       | Brand tokens, built to CSS, TypeScript and a NativeWind preset                                                                    | Website, member app and both UI packages                                        |
 | `packages/ui-web`       | shadcn-style components on the tokens                                                                                             | Admin console, web app                                                          |
@@ -192,6 +193,7 @@ packages/
   entitlements/  roles, plans, entitlement keys, rules
   i18n/          en / pcm / fr catalogues
   storage/       SigV4 signer, object calls, local R2 stand-in
+  messaging/     e-mail and SMS sender ports, Resend and Termii adapters
   tokens/        brand tokens → CSS, TypeScript, NativeWind preset
   ui-web/        web components on the tokens
   ui-native/     native components on the tokens

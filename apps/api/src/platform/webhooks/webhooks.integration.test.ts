@@ -1,3 +1,4 @@
+import { createTestNotifications } from '../../modules/notifications';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import { createApp } from '../../app';
@@ -58,6 +59,7 @@ describe.skipIf(!url)('webhook intake on PostgreSQL with a fake vendor', () => {
         idempotency: createMemoryIdempotencyStore(),
         realtime: createInMemoryRealtime(logger),
         webhooks,
+        notifications: createTestNotifications().notifications,
       },
     });
   });

@@ -1,3 +1,4 @@
+import { createTestNotifications } from '../../modules/notifications';
 import * as Sentry from '@sentry/bun';
 import { createApp, type AppDeps } from '../../app';
 import { createCheckReadiness } from '../../modules/system';
@@ -45,6 +46,7 @@ export const buildTestApp = (
         queue: pendingRowWebhookQueue,
         logger,
       }),
+      notifications: createTestNotifications().notifications,
     },
     ...(observability ? { observability } : {}),
   });

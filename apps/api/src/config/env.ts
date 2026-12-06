@@ -53,6 +53,27 @@ const EnvSchema = z
     R2_BUCKET_VARIANTS: z.string().min(1).default('media-variants'),
     R2_BUCKET_EXPORTS: z.string().min(1).default('exports'),
     R2_BUCKET_BACKUPS: z.string().min(1).default('backups'),
+    /**
+     * Messaging vendors (MOD-11-API-01, slice A). All optional: without the Resend or Termii
+     * settings the sender prints on `local` and refuses every send elsewhere, and a webhook whose
+     * signing secret is empty has no route. `infra/README.md` ("Messaging vendors") has the steps.
+     */
+    RESEND_API_KEY: z.string().default(''),
+    /** `Name <address@domain>`, on the domain verified at Resend. */
+    EMAIL_FROM: z.string().default(''),
+    /** Signing secret of the Resend webhook endpoint (`whsec_…`). */
+    RESEND_WEBHOOK_SECRET: z
+      .string()
+      .default('')
+      .refine((value) => value === '' || /^whsec_[A-Za-z0-9+/=]+$/.test(value), {
+        message: 'must be a Resend signing secret (whsec_…)',
+      }),
+    TERMII_API_KEY: z.string().default(''),
+    TERMII_SENDER_ID: z.string().default(''),
+    /** The account's own API base URL, from the Termii dashboard. */
+    TERMII_BASE_URL: z.union([z.literal(''), z.url()]).default(''),
+    /** The account's secret key: Termii signs its delivery receipts with it. */
+    TERMII_SECRET_KEY: z.string().default(''),
     /** Sentry project of the API (DEC-003). Empty turns tracing and error reporting off. */
     SENTRY_DSN_API: z
       .string()

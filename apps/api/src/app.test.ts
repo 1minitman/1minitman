@@ -1,3 +1,4 @@
+import { createTestNotifications } from './modules/notifications';
 import { describe, expect, test } from 'bun:test';
 import { isProblemCode, SURFACE_NAMES } from '@1minitman/contracts';
 import { buildOpenApiDocument, createApp, type AppDeps } from './app';
@@ -49,6 +50,7 @@ const deps = (databaseUp = true, env: Partial<AppDeps['env']> = {}): AppDeps => 
       queue: pendingRowWebhookQueue,
       logger: createLogger('error'),
     }),
+    notifications: createTestNotifications().notifications,
   },
 });
 const build = (databaseUp = true) => createApp(deps(databaseUp));

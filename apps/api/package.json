@@ -18,6 +18,7 @@
     "@1minitman/db": "workspace:*",
     "@1minitman/entitlements": "workspace:*",
     "@1minitman/i18n": "workspace:*",
+    "@1minitman/messaging": "workspace:*",
     "@1minitman/storage": "workspace:*",
     "@hono/zod-openapi": "catalog:",
     "@scalar/hono-api-reference": "^0.12.24",
