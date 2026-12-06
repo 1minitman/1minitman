@@ -1,19 +1,19 @@
 # Every change needs an approving review from a code owner who is not the author.
 # A code owner must have write access to the repository for the rule to count.
-* @proffnick @ikape
+* @proffnick @ikape @1minitnetwork-png
 
 # Sensitive areas, listed so they stay owned even if the default line changes.
-/.github/           @proffnick @ikape
-/infra/             @proffnick @ikape
-/packages/db/       @proffnick @ikape
-/apps/api/          @proffnick @ikape
-/.env.example       @proffnick @ikape
+/.github/           @proffnick @ikape @1minitnetwork-png
+/infra/             @proffnick @ikape @1minitnetwork-png
+/packages/db/       @proffnick @ikape @1minitnetwork-png
+/apps/api/          @proffnick @ikape @1minitnetwork-png
+/.env.example       @proffnick @ikape @1minitnetwork-png
 
 # Dependencies and build configuration: a changed lockfile or install setting is a supply-chain change.
-/package.json        @proffnick @ikape
-/pnpm-lock.yaml      @proffnick @ikape
-/pnpm-workspace.yaml @proffnick @ikape
-/turbo.json          @proffnick @ikape
-/scripts/            @proffnick @ikape
-/packages/contracts/ @proffnick @ikape
-/packages/tokens/    @proffnick @ikape
+/package.json        @proffnick @ikape @1minitnetwork-png
+/pnpm-lock.yaml      @proffnick @ikape @1minitnetwork-png
+/pnpm-workspace.yaml @proffnick @ikape @1minitnetwork-png
+/turbo.json          @proffnick @ikape @1minitnetwork-png
+/scripts/            @proffnick @ikape @1minitnetwork-png
+/packages/contracts/ @proffnick @ikape @1minitnetwork-png
+/packages/tokens/    @proffnick @ikape @1minitnetwork-png
