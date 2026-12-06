@@ -1,3 +1,4 @@
+import { createTestNotifications } from '../../modules/notifications';
 import { RedisClient } from 'bun';
 import { afterAll, describe, expect, test } from 'bun:test';
 import { WS_CLOSE_CODES } from '@1minitman/contracts';
@@ -80,6 +81,7 @@ const startInstance = async () => {
         queue: pendingRowWebhookQueue,
         logger,
       }),
+      notifications: createTestNotifications().notifications,
     },
   });
   // Stands in for MOD-01's GET /admin/v1/stream.

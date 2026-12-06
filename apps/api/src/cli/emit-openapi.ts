@@ -1,3 +1,4 @@
+import { createTestNotifications } from '../modules/notifications';
 import { SURFACE_NAMES } from '@1minitman/contracts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -40,6 +41,7 @@ const deps: AppDeps = {
       queue: pendingRowWebhookQueue,
       logger: createLogger('error'),
     }),
+    notifications: createTestNotifications().notifications,
   },
   checkReadiness: () => {
     throw new Error('not available while emitting documents');

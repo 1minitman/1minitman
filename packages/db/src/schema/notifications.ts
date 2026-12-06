@@ -1,5 +1,15 @@
 import { sql } from 'drizzle-orm';
-import { boolean, jsonb, pgEnum, pgTable, smallint, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  smallint,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import { bytea, TIMESTAMPTZ } from './types';
 
 // Notifications [TR §4.2]. Constraints, indexes and foreign keys are owned by the SQL
@@ -68,4 +78,24 @@ export const notifications = pgTable('notifications', {
   recipientHash: bytea('recipient_hash'),
   recipientRefId: uuid('recipient_ref_id'),
   broadcastId: uuid('broadcast_id'),
+});
+
+/**
+ * The template catalogue (`N01`…, `W01`…) [DD §1]: which channels a template uses and whether it
+ * is switched on. The enqueue port reads it to write one outbox row per channel.
+ */
+export const notificationTemplates = pgTable('notification_templates', {
+  code: text().primaryKey(),
+  categoryKey: text('category_key').notNull(),
+  channels: notifChannel().array().notNull(),
+  requiredChannels: notifChannel('required_channels').array().notNull().default([]),
+  titleKey: text('title_key').notNull(),
+  bodyKey: text('body_key').notNull(),
+  deepLink: text('deep_link').notNull(),
+  emailTemplate: text('email_template'),
+  throttleRule: text('throttle_rule').notNull(),
+  bypassQuietHours: boolean('bypass_quiet_hours').notNull().default(false),
+  isActive: boolean('is_active').notNull().default(true),
+  updatedAt: timestamp('updated_at', TIMESTAMPTZ).notNull().defaultNow(),
+  version: integer().notNull().default(1),
 });

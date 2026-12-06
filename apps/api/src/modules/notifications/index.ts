@@ -1,0 +1,86 @@
+// Public face of the module: other code imports from here, never from inner folders.
+// Slice A of MOD-11 (MOD-11-API-01): the enqueue port, the e-mail and SMS senders, and the two
+// vendor webhooks, stored through the intake. Delivery is MOD-11-WRK-01.
+import { enqueueNotification } from '@1minitman/db';
+import { createRecordingSenders, type ConsoleSinkWriter } from '@1minitman/messaging';
+import type { Logger } from '../../platform/logger';
+import type { WebhookIntake } from '../../platform/webhooks';
+import type { EmailSender, NotificationOutbox, SmsSender } from './domain/ports';
+import { createResendWebhookVendor } from './infrastructure/resend-webhook';
+import { sendersFromEnv, type SenderEnv } from './infrastructure/senders';
+import { createTermiiWebhookVendor } from './infrastructure/termii-webhook';
+
+export type { EmailSender, NotificationOutbox, SmsSender } from './domain/ports';
+export type { EnqueueNotification, EnqueueResult } from './domain/ports';
+export {
+  createResendWebhookVendor,
+  RESEND_HANDLED_EVENTS,
+  RESEND_TIMESTAMP_TOLERANCE_SECONDS,
+} from './infrastructure/resend-webhook';
+export { createTermiiWebhookVendor } from './infrastructure/termii-webhook';
+
+/** What other modules receive (`SurfaceDeps.notifications`). */
+export interface Notifications {
+  /** `await notifications.outbox.enqueue(tx, { templateCode, recipient, params })`. */
+  outbox: NotificationOutbox;
+  /**
+   * Direct senders, for the one-time codes of MOD-03 only: every other message goes through
+   * `outbox`. Never log what is passed to them (MOD-11 rule 23).
+   */
+  email: EmailSender;
+  sms: SmsSender;
+}
+
+export interface NotificationsEnv extends SenderEnv {
+  RESEND_WEBHOOK_SECRET: string;
+  TERMII_SECRET_KEY: string;
+}
+
+export interface NotificationsDeps {
+  env: NotificationsEnv;
+  webhooks: WebhookIntake;
+  logger: Logger;
+  /** Where the local console sink writes; default standard output. */
+  consoleOut?: ConsoleSinkWriter;
+}
+
+const notificationOutbox: NotificationOutbox = { enqueue: enqueueNotification };
+
+/**
+ * Builds the module and registers `/webhooks/resend` and `/webhooks/termii`. A vendor whose
+ * signing secret is not set gets no route (404): without the secret nothing can be verified, so
+ * nothing is accepted. The names of what is missing are logged once at start, never a value.
+ */
+export const createNotifications = ({
+  env,
+  webhooks,
+  logger,
+  consoleOut = (line) => void process.stdout.write(`${line}\n`),
+}: NotificationsDeps): Notifications => {
+  const unset: string[] = [];
+  if (env.RESEND_WEBHOOK_SECRET) {
+    webhooks.register(createResendWebhookVendor({ secret: env.RESEND_WEBHOOK_SECRET }));
+  } else {
+    unset.push('RESEND_WEBHOOK_SECRET');
+  }
+  if (env.TERMII_SECRET_KEY) {
+    webhooks.register(createTermiiWebhookVendor({ secretKey: env.TERMII_SECRET_KEY }));
+  } else {
+    unset.push('TERMII_SECRET_KEY');
+  }
+  if (unset.length > 0 && env.APP_ENV !== 'local') {
+    logger.warn('messaging webhooks are off: signing secrets not set', { missing: unset });
+  }
+  return { outbox: notificationOutbox, ...sendersFromEnv(env, consoleOut) };
+};
+
+/** For tests: the real enqueue port with senders that record and send nothing. */
+export const createTestNotifications = () => {
+  const recording = createRecordingSenders();
+  const notifications: Notifications = {
+    outbox: notificationOutbox,
+    email: recording.email,
+    sms: recording.sms,
+  };
+  return { notifications, emails: recording.emails, texts: recording.texts };
+};
