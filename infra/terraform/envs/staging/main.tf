@@ -77,6 +77,11 @@ module "railway" {
     },
     # The three Pages origins, then any extra origin the owner lists.
     { CORS_ALLOWED_ORIGINS = join(",", distinct(concat(flatten(values(module.pages.origins)), var.cors_allowed_origins))) },
+    # Messaging (MOD-11-OPS-01): the plain settings only. The vendor keys and signing secrets
+    # are sealed variables the owner adds by hand (infra/README.md, "Messaging vendors").
+    var.email_from == null ? {} : { EMAIL_FROM = var.email_from },
+    var.termii_sender_id == null ? {} : { TERMII_SENDER_ID = var.termii_sender_id },
+    var.termii_base_url == null ? {} : { TERMII_BASE_URL = var.termii_base_url },
   )
 
   worker_variables = merge(
@@ -122,6 +127,21 @@ resource "cloudflare_dns_record" "api_verification" {
   proxied = false
   ttl     = 1
   comment = "Railway custom domain verification, ${local.env} API, managed by Terraform"
+}
+
+# The sending domain's records for Resend: SPF and the bounce MX on the return-path name, the
+# DKIM key, and DMARC (MOD-11-OPS-01). Never proxied: mail records must answer as they are.
+resource "cloudflare_dns_record" "mail" {
+  for_each = var.mail_dns_records
+
+  zone_id  = data.cloudflare_zone.this.zone_id
+  name     = each.value.name
+  type     = each.value.type
+  content  = each.value.content
+  priority = each.value.priority
+  proxied  = false
+  ttl      = 1
+  comment  = "1minitman ${local.env} mail (${each.key}), managed by Terraform"
 }
 
 # Direct Upload projects for the website, the admin console and the billing web app
