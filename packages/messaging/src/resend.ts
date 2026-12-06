@@ -1,4 +1,4 @@
-import { DEFAULT_SEND_TIMEOUT_MS, isRecord, postJson } from './http';
+import { DEFAULT_SEND_TIMEOUT_MS, isRecord, postJson, trimTrailingSlashes } from './http';
 import { SenderError, type EmailSender } from './ports';
 
 export const RESEND_PROVIDER = 'resend';
@@ -20,7 +20,7 @@ const IDEMPOTENCY_KEY_MAX = 256;
 
 /** `EmailSender` on Resend's `POST /emails` [OD-06]. */
 export const createResendEmailSender = (config: ResendConfig): EmailSender => {
-  const baseUrl = (config.baseUrl ?? RESEND_API_URL).replace(/\/+$/, '');
+  const baseUrl = trimTrailingSlashes(config.baseUrl ?? RESEND_API_URL);
   return {
     provider: RESEND_PROVIDER,
     send: async (message, options = {}) => {

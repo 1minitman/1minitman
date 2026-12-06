@@ -62,3 +62,10 @@ export const postJson = async (call: VendorCall): Promise<unknown> => {
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** A base URL without its trailing slashes. A loop, not a pattern: no backtracking on the input. */
+export const trimTrailingSlashes = (value: string): string => {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === '/') end -= 1;
+  return value.slice(0, end);
+};

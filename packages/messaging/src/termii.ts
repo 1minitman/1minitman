@@ -1,4 +1,4 @@
-import { DEFAULT_SEND_TIMEOUT_MS, isRecord, postJson } from './http';
+import { DEFAULT_SEND_TIMEOUT_MS, isRecord, postJson, trimTrailingSlashes } from './http';
 import { SenderError, type SmsSender } from './ports';
 
 export const TERMII_PROVIDER = 'termii';
@@ -22,7 +22,7 @@ const E164 = /^\+[1-9]\d{6,14}$/;
 
 /** `SmsSender` on Termii's `POST /api/sms/send` [OD-06]. */
 export const createTermiiSmsSender = (config: TermiiConfig): SmsSender => {
-  const baseUrl = config.baseUrl.replace(/\/+$/, '');
+  const baseUrl = trimTrailingSlashes(config.baseUrl);
   return {
     provider: TERMII_PROVIDER,
     send: async (message, options = {}) => {
