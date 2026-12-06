@@ -102,6 +102,9 @@ switches"). The next merge into `develop` migrates, deploys, runs the smoke chec
 the Pages apps; pull requests get previews. Then add the CI job `terraform` to the required
 checks of `develop` (repository setting).
 
+**15. Messaging vendors** ("Messaging vendors"): Resend domain and keys, Termii sender and
+keys, Expo push credentials; then one test e-mail and one test SMS.
+
 ## Terraform (`MOD-00-OPS-01`)
 
 `terraform/` describes the Cloudflare, Neon and Upstash resources [TR §4.3]. There is no AWS
@@ -236,6 +239,10 @@ Seal); a sealed value can never be read back, not by the dashboard, the API or T
 | `BACKUP_DATABASE_URL`                                         |     | yes    | Sealed | Neon direct host, login in `app_backup` with BYPASSRLS                                            |
 | `R2_BACKUPS_ACCESS_KEY_ID`, `R2_BACKUPS_SECRET_ACCESS_KEY`    |     | yes    | Sealed | R2 token, Object Read & Write on `staging-backups` only                                           |
 | `SENTRY_DSN_WORKER`                                           |     | yes    | Sealed | Sentry project of the worker (optional)                                                           |
+| `EMAIL_FROM`, `TERMII_SENDER_ID`, `TERMII_BASE_URL`           | yes |        | TF     | `email_from`, `termii_sender_id`, `termii_base_url` in `terraform.tfvars` ("Messaging vendors")   |
+| `RESEND_API_KEY`                                              | yes |        | Sealed | Resend, API Keys: a key with **Sending access** on the staging domain only                        |
+| `RESEND_WEBHOOK_SECRET`                                       | yes |        | Sealed | Resend, Webhooks, the staging endpoint, Signing secret (`whsec_…`)                                |
+| `TERMII_API_KEY`, `TERMII_SECRET_KEY`                         | yes |        | Sealed | Termii dashboard, Settings, API: the API key and the Secret Key                                   |
 
 Not set on Railway: `DATABASE_MIGRATION_URL` (the Neon owner's direct URL: a GitHub `staging`
 secret for `MOD-00-OPS-03`, and the owner's shell for the bootstrap), `PG_DUMP_PATH` (the worker
@@ -287,6 +294,95 @@ upload that shows the token works. It deletes its objects under `smoke/` in quar
 from the shell only: `STAGING_API_URL`, `STAGING_ORIGIN_URL`, `R2_ACCOUNT_ID`, `R2_ENDPOINT`,
 `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_QUARANTINE`. It exits 1 when a check fails.
 Agents never run it: it calls hosted services.
+
+## Messaging vendors (`MOD-11-OPS-01`)
+
+E-mail leaves through Resend and SMS through Termii [OD-06]; push goes through Expo to APNs and
+FCM. The owner does every step here: an agent holds no vendor account and never sees a key.
+Names only below; every value stays in the password manager and in Railway's sealed variables.
+
+| Vendor | What staging needs                                                           | Where it ends up                                                    |
+| ------ | ---------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Resend | A verified sending domain (SPF, DKIM, DMARC), an API key, a webhook endpoint | DNS by Terraform; `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET` sealed  |
+| Termii | An approved sender ID, the API key, the Secret Key, the account's base URL   | `TERMII_API_KEY`, `TERMII_SECRET_KEY` sealed; the rest by Terraform |
+| Expo   | An APNs key and an FCM service-account key on the EAS project                | Held by EAS; nothing on Railway                                     |
+
+### Resend
+
+1. Sign in at resend.com with the company account. **Domains, Add domain**: a subdomain kept
+   for staging mail (Recommendation: `mail-staging.<zone_name>`, so staging mail can never hurt
+   the reputation of the production domain). Region: EU (Ireland).
+2. Resend shows three DNS records: a TXT (SPF) and an MX on `send.<domain>`, and a TXT (DKIM)
+   on `resend._domainkey.<domain>`. Copy them into `mail_dns_records` in
+   `envs/staging/terraform.tfvars`, with a DMARC record on `_dmarc.<domain>`
+   (`v=DMARC1; p=none;` to start: Recommendation; tighten to `quarantine` before production).
+   Set `email_from` there too. `terraform plan`, read it, `terraform apply`.
+3. Back in Resend press **Verify DNS records** and wait for **Verified** (minutes, sometimes
+   an hour).
+4. **API Keys, Create API key**: permission **Sending access**, domain: the staging domain.
+   Add it to the `api` service on Railway as the sealed variable `RESEND_API_KEY`.
+5. **Webhooks, Add endpoint**: `https://<api_hostname>/webhooks/resend`, events
+   `email.bounced` and `email.complained`. Open the endpoint, copy its **Signing secret**
+   (`whsec_…`) and add it as the sealed variable `RESEND_WEBHOOK_SECRET`.
+
+### Termii
+
+1. Sign in at accounts.termii.com with the company account and complete the business
+   verification it asks for.
+2. **Sender ID, Request sender ID**: the name members will see (at most 11 characters), with
+   the use case "one-time codes and account notices". Approval is by the networks and can
+   take days; nothing can be sent from it before.
+3. **Settings, API**: copy the **API key**, the **Secret Key** and the **Base URL**. On the
+   `api` service add the sealed variables `TERMII_API_KEY` and `TERMII_SECRET_KEY`. Put the
+   base URL (`https://<host>`, no trailing slash) and the approved sender ID in
+   `terraform.tfvars` as `termii_base_url` and `termii_sender_id`, then `terraform apply`.
+4. **Settings, Webhook**: set the event URL to `https://<api_hostname>/webhooks/termii`.
+5. Add a small balance to the wallet: a test SMS cannot leave an empty one.
+
+### Expo push (APNs and FCM)
+
+Expo's push service sends with the credentials stored on the EAS project (`apps/mobile`,
+owner `minitnetwork`). Both are uploaded from `apps/mobile` with `eas credentials`:
+
+- **iOS**: an APNs key (`.p8`) of the Apple Developer account. `eas credentials`, iOS,
+  **Push Notifications: Manage your Apple Push Notifications Key**; EAS can create it once
+  signed in to Apple. It needs the app's bundle identifier, which is set before the first
+  build (`app.config.ts`).
+- **Android**: a Firebase project for the app's package, then Project settings, Service
+  accounts, **Generate new private key**. `eas credentials`, Android, **Google Service
+  Account, Manage your Google Service Account Key for Push Notifications (FCM V1)**, upload
+  the JSON, and delete the downloaded file.
+- Optional, `EXPO_PUSH_ACCESS_TOKEN`: only if "Enhanced security for push notifications" is
+  turned on for the project; then it is a sealed variable of the worker, added with
+  `MOD-11-API-02`.
+
+A test push needs a device with a development build, which does not exist before the mobile
+tasks; the push part of this task's check is carried by `MOD-11-API-02` (GAP-MOD11-10).
+
+### Check: a test message leaves each vendor
+
+From the owner's shell, with the staging values exported there and nowhere else
+(`RESEND_API_KEY`, `EMAIL_FROM`, `TERMII_API_KEY`, `TERMII_SENDER_ID`, `TERMII_BASE_URL`,
+and your own address and number as `TEST_EMAIL`, `TEST_PHONE` in international form
+without the plus sign):
+
+```sh
+curl -sS https://api.resend.com/emails \
+  -H "Authorization: Bearer $RESEND_API_KEY" -H "Content-Type: application/json" \
+  -d "{\"from\":\"$EMAIL_FROM\",\"to\":[\"$TEST_EMAIL\"],\"subject\":\"1minitman staging test\",\"text\":\"Sent through Resend from the staging domain.\"}"
+
+curl -sS "$TERMII_BASE_URL/api/sms/send" -H "Content-Type: application/json" \
+  -d "{\"api_key\":\"$TERMII_API_KEY\",\"to\":\"$TEST_PHONE\",\"from\":\"$TERMII_SENDER_ID\",\"sms\":\"1minitman staging test\",\"type\":\"plain\",\"channel\":\"generic\"}"
+```
+
+- [ ] Resend answers with an `id`; the mail arrives, and its headers show `spf=pass`,
+      `dkim=pass` and `dmarc=pass`.
+- [ ] Termii answers with a `message_id`; the SMS arrives from the sender ID.
+- [ ] Once `MOD-11-API-01` is deployed: Resend, Webhooks, the endpoint, **Send test event**
+      shows a 200 from `/webhooks/resend`, and the Termii receipt of the test SMS shows a 200
+      from `/webhooks/termii` (it also settles the receipt shape, GAP-MOD11-11).
+- [ ] Record the two vendor ids and the date in the progress log. Never paste a key, an
+      address or a number there.
 
 ## Continuous deployment (`MOD-00-OPS-03`)
 

@@ -22,3 +22,16 @@ api_hostname = ""
 access_allowed_emails = []
 # access_allowed_email_domains = []
 # access_session_duration      = "24h"
+
+# Messaging vendors (MOD-11-OPS-01). Nothing here is a secret: the API keys and signing secrets
+# are sealed variables on Railway. Copy each record exactly as the Resend dashboard shows it
+# (Domains, the domain, DNS records); names are full names inside zone_name.
+# mail_dns_records = {
+#   spf   = { name = "send.<domain>", type = "TXT", content = "<value from Resend>" }
+#   mx    = { name = "send.<domain>", type = "MX", content = "<value from Resend>", priority = 10 }
+#   dkim  = { name = "resend._domainkey.<domain>", type = "TXT", content = "<value from Resend>" }
+#   dmarc = { name = "_dmarc.<domain>", type = "TXT", content = "v=DMARC1; p=none;" }
+# }
+# email_from       = "1minitman <no-reply@<domain>>"
+# termii_sender_id = ""
+# termii_base_url  = ""   # https://<host>, from the Termii dashboard, no trailing slash

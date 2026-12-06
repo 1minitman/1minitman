@@ -92,3 +92,47 @@ variable "access_session_duration" {
   type        = string
   default     = "24h"
 }
+
+variable "mail_dns_records" {
+  description = "DNS records of the sending domain, copied from the Resend dashboard (Domains, the domain, DNS records), plus the DMARC record (MOD-11-OPS-01). All public values. Names are full names inside zone_name; the map key is any label. Owner input."
+  type = map(object({
+    name     = string
+    type     = string
+    content  = string
+    priority = optional(number)
+  }))
+  default = {}
+
+  validation {
+    condition     = alltrue([for record in values(var.mail_dns_records) : contains(["TXT", "MX", "CNAME"], record.type)])
+    error_message = "mail_dns_records types are TXT, MX and CNAME."
+  }
+
+  validation {
+    condition     = alltrue([for record in values(var.mail_dns_records) : (record.type == "MX") == (record.priority != null)])
+    error_message = "An MX record needs a priority; no other type takes one."
+  }
+}
+
+variable "email_from" {
+  description = "EMAIL_FROM of the api service: \"Name <address@domain>\" on the domain verified at Resend (MOD-11-OPS-01). Not a secret. Owner input."
+  type        = string
+  default     = null
+}
+
+variable "termii_sender_id" {
+  description = "TERMII_SENDER_ID of the api service: the sender name approved at Termii (MOD-11-OPS-01). Not a secret. Owner input."
+  type        = string
+  default     = null
+}
+
+variable "termii_base_url" {
+  description = "TERMII_BASE_URL of the api service: the account's own API base URL from the Termii dashboard (MOD-11-OPS-01). Not a secret. Owner input."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.termii_base_url == null || can(regex("^https://[^/]+$", var.termii_base_url))
+    error_message = "termii_base_url is https://<host> with no path and no trailing slash."
+  }
+}
