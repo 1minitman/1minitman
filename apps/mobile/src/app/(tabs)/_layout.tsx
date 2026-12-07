@@ -4,11 +4,12 @@ import { PairMark, useThemeColor } from '@1minitman/ui-native';
 import Feather from '@expo/vector-icons/Feather';
 import { Tabs } from 'expo-router';
 import type { ComponentProps } from 'react';
-import { Text } from 'react-native';
+import { Text, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MenuDrawer } from '@/components/menu/menu-drawer';
 import { useHaptic } from '@/lib/haptics';
 import { useTranslate } from '@/lib/i18n';
+import { FONT } from '@/providers/fonts';
 import { useFlag, type ShellFlags } from '@/stores/flags';
 
 type IconName = ComponentProps<typeof Feather>['name'];
@@ -42,6 +43,8 @@ export const TABS: readonly TabSpec[] = [
 const BAR_PADDING_TOP = 6;
 /** Line height of a tab label (design board D1): 12 on 14. */
 const LABEL_LINE = 14;
+/** Text grows to twice its size and no further, as everywhere in the app (brand guide). */
+const MAX_TEXT_SCALE = 2;
 
 /**
  * The tab shell. Labels are in the member's language and change with it; changing tab gives the
@@ -56,6 +59,10 @@ export default function TabsLayout() {
   const insets = useSafeAreaInsets();
   const select = useHaptic('selection');
   const groupsEnabled = useFlag('groups.enabled');
+  // The bar grows by what the label grows when the member has asked the phone for larger text,
+  // so the label is never cut off at the bottom.
+  const textScale = Math.min(Math.max(useWindowDimensions().fontScale, 1), MAX_TEXT_SCALE);
+  const labelGrowth = (textScale - 1) * LABEL_LINE;
   const fg = useThemeColor('fg');
   const fg3 = useThemeColor('fg-3');
   const bg = useThemeColor('bg');
@@ -73,7 +80,7 @@ export default function TabsLayout() {
           tabBarStyle: {
             backgroundColor: bg,
             borderTopColor: border,
-            height: size['tabbar-height'] + insets.bottom,
+            height: size['tabbar-height'] + labelGrowth + insets.bottom,
             paddingTop: BAR_PADDING_TOP,
           },
         }}
@@ -90,15 +97,18 @@ export default function TabsLayout() {
             name={tab.name}
             options={{
               title: t(tab.label),
-              // `href: null` takes the tab out of the bar and out of reach of a link.
+              // `href: null` takes the tab out of the bar, and a hidden tab that is open is
+              // replaced by the first one shown. Both are expo-router's doing (read at 58.0.34,
+              // where the option becomes `hidden`): look again when the router is upgraded.
               ...(shown(tab) ? {} : { href: null }),
               tabBarButtonTestID: tab.testID,
               tabBarLabel: ({ focused, color, children }) => (
                 <Text
                   numberOfLines={1}
+                  maxFontSizeMultiplier={MAX_TEXT_SCALE}
                   style={{
                     color,
-                    fontFamily: focused ? 'Manrope_800ExtraBold' : 'Manrope_600SemiBold',
+                    fontFamily: focused ? FONT.display : FONT.caption,
                     fontSize: fontSizes[0],
                     lineHeight: LABEL_LINE,
                   }}

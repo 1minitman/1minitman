@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import * as Haptics from 'expo-haptics';
+import { useMenuStore } from '@/stores/menu';
 import { MenuRow, MenuSection } from './menu-parts';
 
 jest.mock('expo-haptics', () => ({
@@ -32,6 +33,23 @@ describe('menu parts', () => {
     );
     expect(screen.getByRole('menuitem', { name: 'Activity, 3 new' })).toBeOnTheScreen();
     expect(screen.getByText('3 new')).toBeOnTheScreen();
+  });
+
+  it('closes the menu before it goes to its destination', async () => {
+    const seen: boolean[] = [];
+    useMenuStore.getState().show();
+    await render(
+      <MenuRow
+        label="Help"
+        icon="help-circle"
+        onPress={() => seen.push(useMenuStore.getState().open)}
+        testID="menu.help"
+      />,
+    );
+
+    await fireEvent.press(screen.getByTestId('menu.help'));
+    expect(seen).toEqual([false]);
+    expect(useMenuStore.getState().open).toBe(false);
   });
 
   it('opens its destination with a selection haptic', async () => {

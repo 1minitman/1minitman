@@ -46,6 +46,9 @@ export interface MenuDrawerProps {
  * the control that opened it when it closes. Reading order: the close control, the member's
  * card, the sections from top to bottom, then the footer.
  *
+ * The drawer's own name ("Menu") is on a container, which TalkBack may read and VoiceOver does
+ * not; what a screen reader meets first is the close control, which says what this is.
+ *
  * It closes four ways: the dark layer, a drag to the left, the Android back button, and the
  * screen reader's escape gesture. With reduced motion it appears in place.
  */
@@ -55,14 +58,19 @@ export const MenuDrawer = ({ header, children, footer }: MenuDrawerProps) => {
   const t = useTranslate();
   const insets = useSafeAreaInsets();
   const still = useReduceMotion();
-  const enter = useSharedValue(1);
+  // 0 is where the drawer starts from, 1 is in place. While closed it rests at 0 (at 1 with
+  // reduced motion), so the first frame after opening is never the drawer already in place.
+  const enter = useSharedValue(still ? 1 : 0);
 
   useEffect(() => {
-    if (!open || still) {
+    if (still) {
       enter.value = 1;
       return;
     }
-    enter.value = 0;
+    if (!open) {
+      enter.value = 0;
+      return;
+    }
     enter.value = withTiming(1, {
       duration: duration.slow,
       easing: Easing.bezier(x1, y1, x2, y2),

@@ -3,6 +3,7 @@ import Feather from '@expo/vector-icons/Feather';
 import type { ComponentProps, ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 import { useHaptic } from '@/lib/haptics';
+import { useMenuStore } from '@/stores/menu';
 
 type IconName = ComponentProps<typeof Feather>['name'];
 
@@ -29,7 +30,7 @@ export interface MenuRowProps {
   testID: string;
 }
 
-/** One destination: 44 points high, the whole row is the target. */
+/** One destination: 44 points high, the whole row is the target. Pressing it closes the menu. */
 export const MenuRow = ({ label, icon, meta, onPress, testID }: MenuRowProps) => {
   const fg = useThemeColor('fg');
   const tap = useHaptic('selection');
@@ -40,6 +41,9 @@ export const MenuRow = ({ label, icon, meta, onPress, testID }: MenuRowProps) =>
       testID={testID}
       onPress={() => {
         tap();
+        // The drawer is a window above the navigator: it is closed here, before the row goes
+        // anywhere, so no module has to remember to and no screen opens underneath it.
+        useMenuStore.getState().hide();
         onPress();
       }}
       className="min-h-touch flex-row items-center gap-3.5 px-5 active:bg-sunken"

@@ -148,11 +148,26 @@ describe('MenuDrawer (D3 frame)', () => {
   });
 
   it('does not move when the phone asks for less motion', async () => {
+    jest.useFakeTimers();
     jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
     await render(<MenuDrawer />);
     await act(async () => {});
     await open();
+    await act(() => jest.advanceTimersByTime(0));
 
     expect(drawn()).toEqual({ opacity: 1, x: 0 });
+  });
+
+  it('rests out of place while closed, so it never shows in place for a frame on opening', async () => {
+    jest.useFakeTimers();
+    await render(<MenuDrawer />);
+    await open();
+    await act(() => jest.advanceTimersByTime(duration.slow));
+    expect(drawn()).toEqual({ opacity: 1, x: 0 });
+
+    await act(() => useMenuStore.getState().hide());
+    await open();
+    await act(() => jest.advanceTimersByTime(0));
+    expect(drawn()).toEqual({ opacity: 0, x: -40 });
   });
 });

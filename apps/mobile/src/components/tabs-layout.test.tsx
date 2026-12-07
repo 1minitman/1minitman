@@ -45,6 +45,16 @@ jest.mock('expo-router', () => {
   return { Tabs };
 });
 
+// The phone's text size, which a test sets. 1 is the size the design is drawn at.
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  __esModule: true,
+  default: jest.fn(),
+}));
+const textSize = (fontScale: number) =>
+  jest
+    .requireMock<{ default: jest.Mock }>('react-native/Libraries/Utilities/useWindowDimensions')
+    .default.mockReturnValue({ width: 390, height: 844, scale: 3, fontScale });
+
 jest.mock('expo-haptics', () => ({
   ImpactFeedbackStyle: {},
   NotificationFeedbackType: {},
@@ -59,6 +69,7 @@ jest.mock('@1minitman/i18n', () => ({
 
 beforeEach(() => {
   mockShell.screens = {};
+  textSize(1);
 });
 
 afterEach(async () => {
@@ -171,6 +182,27 @@ describe('tab shell', () => {
   it('makes the bar as high as the token says (the test phone keeps no space at the bottom)', async () => {
     await render(<TabsLayout />);
     expect(mockShell.barStyle).toMatchObject({ height: 56, paddingTop: 6 });
+  });
+
+  it('grows the bar with the label when the phone asks for larger text, up to twice', async () => {
+    const at = textSize;
+
+    at(1.5);
+    const view = await render(<TabsLayout />);
+    expect(mockShell.barStyle).toMatchObject({ height: 56 + 7 });
+
+    at(3);
+    await view.rerender(<TabsLayout />);
+    expect(mockShell.barStyle).toMatchObject({ height: 56 + 14 });
+
+    at(0.85);
+    await view.rerender(<TabsLayout />);
+    expect(mockShell.barStyle).toMatchObject({ height: 56 });
+
+    const label = mockShell.screens.likes?.tabBarLabel;
+    if (!label) throw new Error('no label');
+    await render(label({ focused: false, color: '#777777', children: 'Likes' }));
+    expect(screen.getByText('Likes').props.maxFontSizeMultiplier).toBe(2);
   });
 
   it('carries the menu drawer, closed', async () => {
