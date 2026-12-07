@@ -95,6 +95,11 @@ pnpm dev --skip-services     # you run PostgreSQL and Redis yourself
 | `pnpm format`                               | Format the code.                                                                       |
 | `pnpm --filter @1minitman/mobile eas <...>` | Run EAS (Expo build service) with the robot token loaded.                              |
 
+**Audit rows are permanent.** The admin audit tests (`apps/api`, MOD-01) write rows to
+`admin_audit_log` and a synthetic admin each run, and the log refuses UPDATE and DELETE by design.
+Point long-lived local runs at a separate database you can drop (as the agent worktrees do), and
+recreate it with `pnpm services:reset` when it grows.
+
 ## 4. How to add things
 
 ### An API endpoint
@@ -204,6 +209,28 @@ milestone and permission. shadcn components go in `packages/ui-web`
 
 Add a file under `apps/site/src/pages/`, then set `ready: true` for its link in
 `apps/site/src/lib/navigation.ts`. Links only appear once their page exists.
+
+The website ships no inline code: its Content-Security-Policy allows none, and the build fails
+on an inline script, a `<style>` element or a style attribute. Put scripts in a component's
+`<script>` (Astro emits a file) and styles in classes. Run `pnpm check:site` before you push: it
+builds the site and runs the colour, link, JSON-LD and browser tests.
+
+The website has a service worker (production builds only). It keeps the offline page, the legal
+pages and the help articles a visitor has read, and nothing else.
+
+- **One device** (yours, or a visitor you are helping): open `/sw-kill`. It removes the worker and
+  what it stored on that device. The next page view installs the worker again.
+- **Every device** (a released worker misbehaves): in `apps/site/astro.config.mjs` set
+  `remove: true` in `serviceWorker({ … })` and release that through a pull request as usual.
+  The site then ships a `sw.js` that deletes everything stored and unregisters itself; browsers
+  fetch `/sw.js` past the worker they have, so it reaches every visitor on their next visit. Leave
+  it in place for at least a release, fix the worker, then set `remove: false` again. While it is
+  deployed, each page view installs the removal worker again and it removes itself again: that
+  is by design, and costs one small request.
+
+SVG files are served under the same policy. Used as an image or an icon, an SVG keeps its own
+`<style>`; opened as a document or embedded with `<object>` or `<iframe>`, it loses it. Use SVGs
+as images only. The build refuses a script or an event handler inside one.
 
 ### An app screen
 

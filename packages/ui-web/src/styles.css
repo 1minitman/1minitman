@@ -11,6 +11,55 @@
 /* Tailwind must also scan this package for class names. */
 @source '.';
 
+/*
+ * Density (admin spec A01, 1MM-STD-20 section 4.1). `compact:` applies when the admin chose
+ * Compact and the layout is a desktop one: touch layouts (< 1024 px) are always Comfortable.
+ * Components write `h-12 compact:h-9`, so none of them takes a density prop.
+ */
+@custom-variant compact {
+  @media (min-width: 1024px) {
+    :root[data-density='compact'] & {
+      @slot;
+    }
+  }
+}
+
+/* The dimmed layer behind a modal dialog or drawer: Ink in both themes (GAP-MOD00-51). */
+@utility bg-scrim {
+  background-color: color-mix(in srgb, var(--art-ink) 48%, transparent);
+}
+
+/* Ids, hashes, IP addresses and JSON (admin spec A01). */
+@utility font-code {
+  font-family: var(--font-mono-stack);
+  font-feature-settings: 'tnum';
+}
+
+/* Skeleton pulse: the only looping animation besides spinners (brand guide section 10.1). */
+@keyframes mm-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+@utility animate-skeleton {
+  animation: mm-pulse 1.6s ease-in-out infinite;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+@keyframes mm-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@utility animate-spinner {
+  animation: mm-spin 0.8s linear infinite;
+}
+
 /* shadcn/ui names -> brand tokens, so `shadcn add <component>` output works unchanged. */
 @theme inline {
   --color-background: var(--bg);
@@ -55,6 +104,7 @@
     *::before,
     *::after {
       animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
       transition-duration: 150ms !important;
     }
   }

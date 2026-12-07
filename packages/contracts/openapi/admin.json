@@ -211,6 +211,197 @@
           "status",
           "checks"
         ]
+      },
+      "AdminMe": {
+        "type": "object",
+        "properties": {
+          "admin": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "email": {
+                "type": "string"
+              },
+              "full_name": {
+                "type": "string"
+              },
+              "display_name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "invited",
+                  "active",
+                  "suspended",
+                  "deactivated"
+                ]
+              },
+              "mfa_required": {
+                "type": "boolean"
+              },
+              "password_change_required": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "email",
+              "full_name",
+              "display_name",
+              "status",
+              "mfa_required",
+              "password_change_required"
+            ]
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "scope": {
+                  "$ref": "#/components/schemas/AdminScope"
+                },
+                "expires_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "is_break_glass": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "key",
+                "scope",
+                "expires_at",
+                "is_break_glass"
+              ]
+            }
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "is_sensitive": {
+                  "type": "boolean"
+                },
+                "requires_reason": {
+                  "type": "boolean"
+                },
+                "requires_approval": {
+                  "type": "boolean"
+                },
+                "requires_reauth": {
+                  "type": "boolean"
+                },
+                "scopes": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminScope"
+                  }
+                }
+              },
+              "required": [
+                "key",
+                "is_sensitive",
+                "requires_reason",
+                "requires_approval",
+                "requires_reauth",
+                "scopes"
+              ]
+            }
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "local",
+              "dev",
+              "demo",
+              "staging",
+              "production"
+            ]
+          },
+          "settings": {
+            "type": "object",
+            "properties": {
+              "password_min_length": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "session_idle_minutes": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "session_idle_warning_minutes": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "reauth_window_minutes": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "password_min_length",
+              "session_idle_minutes",
+              "session_idle_warning_minutes",
+              "reauth_window_minutes"
+            ]
+          }
+        },
+        "required": [
+          "admin",
+          "roles",
+          "permissions",
+          "environment",
+          "settings"
+        ]
+      },
+      "AdminScope": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "global",
+              "country",
+              "city",
+              "queue",
+              "own"
+            ]
+          },
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "value"
+        ]
       }
     },
     "parameters": {}
@@ -289,6 +480,88 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Readiness"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/me": {
+      "get": {
+        "tags": [
+          "Admin access"
+        ],
+        "summary": "The signed-in admin, roles, effective permissions and environment",
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": null,
+        "x-rate-limit-policy": null,
+        "responses": {
+          "200": {
+            "description": "The signed-in admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminMe"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `ip_not_allowed`: IP not allowed",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "ip_not_allowed"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
