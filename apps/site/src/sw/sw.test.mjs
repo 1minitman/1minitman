@@ -113,6 +113,8 @@ test('the worker leaves alone what it must never touch', () => {
   assert.equal(send('/contact', { method: 'POST' }), undefined, 'a form post');
   assert.equal(send('https://other.test/x.js', { mode: 'no-cors' }), undefined, 'another origin');
   assert.equal(send('/sw-kill'), undefined, 'the kill page');
+  assert.equal(send('/sw-kill/'), undefined, 'the kill page, with the closing slash');
+  assert.notEqual(send('/sw-killer'), undefined, 'a page that only starts like it');
   assert.equal(send('/sw.js', { mode: 'same-origin' }), undefined, 'its own file');
   assert.equal(send('/_astro/a.js?x=1', { mode: 'no-cors' }), undefined, 'an asset with a query');
   assert.equal(send('/api/data', { mode: 'cors' }), undefined, 'a path that is not on the list');
@@ -120,6 +122,11 @@ test('the worker leaves alone what it must never touch', () => {
     send('/_astro/kill.js', { mode: 'no-cors', referrer: `${ORIGIN}/sw-kill` }),
     undefined,
     'a file asked for by the kill page',
+  );
+  assert.equal(
+    send('/_astro/kill.js', { mode: 'no-cors', referrer: `${ORIGIN}/sw-kill/` }),
+    undefined,
+    'a file asked for by the kill page, with the closing slash',
   );
 });
 

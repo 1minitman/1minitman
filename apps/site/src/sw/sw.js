@@ -42,6 +42,11 @@ function isHelpArticle(pathname) {
   );
 }
 
+/** /sw-kill, as the host serves it: with or without the closing slash. */
+function isKillPage(pathname) {
+  return pathname === KILL_PATH || pathname === `${KILL_PATH}/`;
+}
+
 /** Only a complete, same-origin answer is stored: never a partial (206) or an opaque one. */
 function storable(response) {
   return response.status === 200 && response.type === 'basic' && !response.redirected;
@@ -51,9 +56,9 @@ function storable(response) {
 function route(request) {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return 'ignore';
-  if (url.pathname === KILL_PATH || url.pathname === '/sw.js') return 'ignore';
+  if (isKillPage(url.pathname) || url.pathname === '/sw.js') return 'ignore';
   // The page that removes the worker must not depend on it for its own files.
-  if (request.referrer && new URL(request.referrer).pathname === KILL_PATH) return 'ignore';
+  if (request.referrer && isKillPage(new URL(request.referrer).pathname)) return 'ignore';
   if (request.mode === 'navigate') return 'navigate';
   // Fingerprinted files never change under the same name; the rest of the list is the shell.
   if (

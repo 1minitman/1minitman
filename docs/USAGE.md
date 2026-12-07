@@ -219,7 +219,9 @@ pages and the help articles a visitor has read, and nothing else.
   `remove: true` in `serviceWorker({ … })` and release that through a pull request as usual.
   The site then ships a `sw.js` that deletes everything stored and unregisters itself; browsers
   fetch `/sw.js` past the worker they have, so it reaches every visitor on their next visit. Leave
-  it in place for at least a release, fix the worker, then set `remove: false` again.
+  it in place for at least a release, fix the worker, then set `remove: false` again. While it is
+  deployed, each page view installs the removal worker again and it removes itself again: that
+  is by design, and costs one small request.
 
 SVG files are served under the same policy. Used as an image or an icon, an SVG keeps its own
 `<style>`; opened as a document or embedded with `<object>` or `<iframe>`, it loses it. Use SVGs
