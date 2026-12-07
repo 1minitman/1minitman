@@ -56,7 +56,7 @@ test.describe('scrubText', () => {
       'bad body {"phone":"0803","otp":"000000","plan":"gold"}',
       `bad body {"phone":${R},"otp":${R},"plan":"gold"}`,
     ],
-    ['opaque token', 'key sk_test_4eC39HqLyjWDarjtT1zdp7dcAbCdEfGh used', `key ${R} used`],
+    ['opaque token', 'key kq7Zp2Lm9Xv4Bn8Tc3Rw6Yd1Hs5Jf0GaQe used', `key ${R} used`],
     [
       'hex hash',
       'hash 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
