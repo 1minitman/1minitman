@@ -1,9 +1,9 @@
-import { expect, test } from '@playwright/test';
-import { isSensitiveKey, REDACTED, scrubDeep, scrubText } from '../../src/lib/scrub';
+import { describe, expect, test } from 'vitest';
+import { isSensitiveKey, REDACTED, scrubDeep, scrubText } from './scrub';
 
 const R = REDACTED;
 
-test.describe('scrubText', () => {
+describe('scrubText', () => {
   const cases: ReadonlyArray<readonly [name: string, input: string, expected: string]> = [
     ['plain text is untouched', 'Could not load the plan list', 'Could not load the plan list'],
     ['a short number is untouched', 'Minified React error #31', 'Minified React error #31'],
@@ -100,7 +100,7 @@ test.describe('scrubText', () => {
   });
 });
 
-test.describe('isSensitiveKey', () => {
+describe('isSensitiveKey', () => {
   for (const key of [
     'token',
     'accessToken',
@@ -134,7 +134,7 @@ test.describe('isSensitiveKey', () => {
   }
 });
 
-test.describe('scrubDeep', () => {
+describe('scrubDeep', () => {
   test('drops a field by its name and scrubs the rest by shape, at any depth', () => {
     expect(
       scrubDeep({
