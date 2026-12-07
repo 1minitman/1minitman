@@ -17,9 +17,17 @@ export interface SessionRedirect {
   next?: string;
 }
 
-/** A return path is used only when it is a path on this console: one leading slash, no host. */
+/**
+ * A return path is used only when it is a path on this console: one leading slash, no host.
+ * Whitespace and control characters are refused, because browsers drop them from a URL and
+ * "/\t/host" would then read as another host.
+ */
 export const safeReturnPath = (value: string | undefined): string | undefined =>
-  value !== undefined && /^\/(?![/\\])/.test(value) && !isPreAuth(value.split(/[?#]/)[0] ?? '')
+  value !== undefined &&
+  /^\/(?![/\\])/.test(value) &&
+  // eslint-disable-next-line no-control-regex -- control characters are exactly what is refused
+  !/[\s\u0000-\u001f\u007f]/.test(value) &&
+  !isPreAuth(value.split(/[?#]/)[0] ?? '')
     ? value
     : undefined;
 

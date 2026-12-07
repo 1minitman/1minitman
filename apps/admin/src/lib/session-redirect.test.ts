@@ -54,6 +54,10 @@ describe('safeReturnPath', () => {
     expect(safeReturnPath('/\\evil.example')).toBeUndefined();
     expect(safeReturnPath('https://evil.example')).toBeUndefined();
     expect(safeReturnPath('members')).toBeUndefined();
+    expect(safeReturnPath('/\t/evil.example')).toBeUndefined();
+    expect(safeReturnPath('/\n/evil.example')).toBeUndefined();
+    expect(safeReturnPath('/a b')).toBeUndefined();
+    expect(safeReturnPath('/a\u0000b')).toBeUndefined();
     expect(safeReturnPath('/sign-in')).toBeUndefined();
     expect(safeReturnPath(undefined)).toBeUndefined();
   });

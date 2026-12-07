@@ -96,7 +96,9 @@ export const AppShell = ({ children }: { children: ReactNode }) => {
 
   // A new page: focus moves to its heading, so a keyboard or screen-reader user starts there
   // and hears the page (WCAG 2.4.3). It waits one tick so a closing dialog's own focus return
-  // has happened first. The first page load is left alone.
+  // has happened first; that holds only while dialogs close without an animation (none does
+  // today). A dialog that gains one must skip its focus return when it navigates. The first
+  // page load is left alone.
   const shownPath = useRef(path);
   useEffect(() => {
     if (path === shownPath.current) return;
