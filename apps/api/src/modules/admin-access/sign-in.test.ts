@@ -21,6 +21,7 @@ import {
   staticPolicySource,
 } from '../../platform/rate-limit';
 import { newRecoveryCodes } from './domain/recovery-codes';
+import { createOwnAccountRepository } from './infrastructure/account-repository';
 import { softwareAuthenticator } from './software-authenticator.test-support';
 import { base32Decode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
 import {
@@ -948,6 +949,32 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         409,
       );
       expect(await actionsOf(admin.adminId)).toContain('admin.mfa.remove');
+    });
+
+    test('confirming checks the row itself: another admin or a replaced secret is not_found', async () => {
+      const owner = await makeAdmin('confirm-owner');
+      const other = await makeAdmin('confirm-other');
+      const from = nextIp();
+      const session = await sessionFor(owner, from);
+      const first = await addTotp(from, session);
+      await addTotp(from, session); // replaces `first`
+      const repo = createOwnAccountRepository(database);
+      const [row] = await database.db
+        .select({ id: adminSessions.id })
+        .from(adminSessions)
+        .where(eq(adminSessions.adminId, owner.adminId));
+      const confirm = (adminId: string, factorId: string) =>
+        repo.confirmTotp({
+          caller: { ip: null, userAgent: null },
+          adminId,
+          sessionId: row!.id,
+          factorId,
+          at: clock,
+        });
+      expect(await confirm(owner.adminId, first.factor_id)).toBe('not_found');
+      const third = await addTotp(from, session);
+      expect(await confirm(other.adminId, third.factor_id)).toBe('not_found');
+      expect(await confirm(owner.adminId, third.factor_id)).toBe('confirmed');
     });
 
     test('app enrolment: a wrong code is refused, a new start replaces the unconfirmed secret', async () => {

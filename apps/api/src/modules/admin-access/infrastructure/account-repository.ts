@@ -104,28 +104,44 @@ export const createOwnAccountRepository = (database: Database): OwnAccountReposi
       return row?.secretEnc ? { label: row.label, secretEnc: row.secretEnc } : null;
     },
     async confirmTotp({ caller, adminId, sessionId, factorId, at }) {
-      await withAuditedAdminTx(
-        database,
-        contextOf(caller, adminId, sessionId),
-        async (tx, audit) => {
-          await tx
-            .update(adminMfaFactors)
-            .set({ confirmedAt: at })
-            .where(and(eq(adminMfaFactors.id, factorId), isNull(adminMfaFactors.confirmedAt)));
-          await tx
-            .update(adminSessions)
-            .set({ mfaFactorId: factorId })
-            .where(and(eq(adminSessions.id, sessionId), isNull(adminSessions.mfaFactorId)));
-          const activated = await activateIfReady(tx, adminId);
-          await audit({
-            action: 'admin.mfa.enrol',
-            targetType: 'admin_mfa_factor',
-            targetId: factorId,
-            after: { kind: 'totp', ...(activated ? { admin_status: 'active' } : {}) },
-            plain: ['kind', 'admin_status'],
-          });
-        },
-      );
+      try {
+        return await withAuditedAdminTx(
+          database,
+          contextOf(caller, adminId, sessionId),
+          async (tx, audit) => {
+            // This admin's unconfirmed row, still there: a second start may have replaced it.
+            const [confirmed] = await tx
+              .update(adminMfaFactors)
+              .set({ confirmedAt: at })
+              .where(
+                and(
+                  eq(adminMfaFactors.id, factorId),
+                  eq(adminMfaFactors.adminId, adminId),
+                  isNull(adminMfaFactors.confirmedAt),
+                  isNull(adminMfaFactors.revokedAt),
+                ),
+              )
+              .returning({ id: adminMfaFactors.id });
+            if (!confirmed) throw new Refused('not_found');
+            await tx
+              .update(adminSessions)
+              .set({ mfaFactorId: factorId })
+              .where(and(eq(adminSessions.id, sessionId), isNull(adminSessions.mfaFactorId)));
+            const activated = await activateIfReady(tx, adminId);
+            await audit({
+              action: 'admin.mfa.enrol',
+              targetType: 'admin_mfa_factor',
+              targetId: factorId,
+              after: { kind: 'totp', ...(activated ? { admin_status: 'active' } : {}) },
+              plain: ['kind', 'admin_status'],
+            });
+            return 'confirmed' as const;
+          },
+        );
+      } catch (error) {
+        if (error instanceof Refused) return 'not_found';
+        throw error;
+      }
     },
     async removeFactor({ caller, adminId, sessionId, factorId, at }) {
       try {

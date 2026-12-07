@@ -84,6 +84,14 @@ describe('redactText', () => {
     expect(redactText('no account for someone@example.com')).toBe(`no account for ${REDACTED}`);
   });
 
+  test('masks the token of an invite path (MOD-01 rule 16)', () => {
+    const token = 'Zm9vYmFyYmF6cXV4cXV1eHF1dXhxdXV4cXV1eHF1dXg';
+    expect(redactText(`/admin/v1/invites/${token}/accept`)).toBe(
+      '/admin/v1/invites/[redacted]/accept',
+    );
+    expect(redactText('/admin/v1/invites/{token}/accept')).not.toContain(token);
+  });
+
   test('leaves ordinary text alone', () => {
     const text = 'rate limiter unavailable, allowing request (fail open)';
     expect(redactText(text)).toBe(text);

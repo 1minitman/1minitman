@@ -40,7 +40,7 @@ export interface OwnAccountRepository
     factorId: string,
   ): Promise<{ label: string; secretEnc: Uint8Array } | null>;
   /** Confirms it (`admin.mfa.enrol`); the session takes it if it had none; may activate. */
-  confirmTotp(input: Session & { factorId: string; at: Date }): Promise<void>;
+  confirmTotp(input: Session & { factorId: string; at: Date }): Promise<'confirmed' | 'not_found'>;
   /** Revokes a confirmed factor (`admin.mfa.remove`) unless it is the last one (rule 14). */
   removeFactor(
     input: Session & { factorId: string; at: Date },
@@ -174,7 +174,8 @@ export const createOwnAccount = (deps: OwnAccountDeps) => {
     } finally {
       secret.fill(0);
     }
-    await repo.confirmTotp({ caller, adminId, sessionId, factorId, at: now() });
+    const confirmed = await repo.confirmTotp({ caller, adminId, sessionId, factorId, at: now() });
+    if (confirmed === 'not_found') return { ok: false, code: 'not_found' };
     return { ok: true, factor: { id: factorId, kind: 'totp', label: pending.label } };
   };
 
