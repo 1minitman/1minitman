@@ -7,18 +7,33 @@ export const SIGN_IN_PATH = '/sign-in';
 export const PASSWORD_CHANGE_PATH = '/enrol/password';
 
 // A02's pages before sign-in: an answer received there never redirects again.
-const PRE_AUTH = ['/sign-in', '/invite/', '/enrol/', '/signed-out'];
+const PRE_AUTH = ['/sign-in', '/invite', '/enrol', '/signed-out'];
+const isPreAuth = (path: string) =>
+  PRE_AUTH.some((root) => path === root || path.startsWith(`${root}/`));
+
+export interface SessionRedirect {
+  to: string;
+  /** Where the admin was, so sign-in can bring them back. Read with `safeReturnPath`. */
+  next?: string;
+}
+
+/** A return path is used only when it is a path on this console: one leading slash, no host. */
+export const safeReturnPath = (value: string | undefined): string | undefined =>
+  value !== undefined && /^\/(?![/\\])/.test(value) && !isPreAuth(value.split(/[?#]/)[0] ?? '')
+    ? value
+    : undefined;
 
 export const sessionRedirect = (
   status: number,
   reason: string | undefined,
-  currentPath: string,
-): string | undefined => {
-  let target: string | undefined;
-  if (status === 401 && (reason === 'unauthenticated' || reason === 'session_expired'))
-    target = SIGN_IN_PATH;
-  if (status === 403 && reason === 'password_change_required') target = PASSWORD_CHANGE_PATH;
-  if (!target) return undefined;
-  const onPreAuth = PRE_AUTH.some((path) => currentPath === path || currentPath.startsWith(path));
-  return onPreAuth ? undefined : target;
+  /** The current path with its query string. */
+  current: string,
+): SessionRedirect | undefined => {
+  if (isPreAuth(current.split(/[?#]/)[0] ?? '')) return undefined;
+  if (status === 401 && (reason === 'unauthenticated' || reason === 'session_expired')) {
+    const next = safeReturnPath(current);
+    return next && next !== '/' ? { to: SIGN_IN_PATH, next } : { to: SIGN_IN_PATH };
+  }
+  if (status === 403 && reason === 'password_change_required') return { to: PASSWORD_CHANGE_PATH };
+  return undefined;
 };

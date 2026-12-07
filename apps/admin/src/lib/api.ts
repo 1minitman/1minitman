@@ -1,7 +1,7 @@
 import { createAdminClient } from '@1minitman/contracts/client';
 import { queryOptions } from '@tanstack/react-query';
 import { env } from './env';
-import { sessionRedirect } from './session-redirect';
+import { sessionRedirect, type SessionRedirect } from './session-redirect';
 
 const client = { platform: 'web', version: env.version } as const;
 
@@ -17,9 +17,10 @@ export const api = createAdminClient({
   client,
 });
 
-let redirect = (path: string) => window.location.assign(path);
+let redirect = ({ to, next }: SessionRedirect) =>
+  window.location.assign(next ? `${to}?next=${encodeURIComponent(next)}` : to);
 /** The router takes over the redirect once it exists, so no page reload is needed. */
-export const onSessionRedirect = (handler: (path: string) => void) => {
+export const onSessionRedirect = (handler: (target: SessionRedirect) => void) => {
   redirect = handler;
 };
 
@@ -31,7 +32,11 @@ api.use({
       .json()
       .catch(() => undefined)) as { reason?: unknown } | undefined;
     const reason = typeof problem?.reason === 'string' ? problem.reason : undefined;
-    const target = sessionRedirect(response.status, reason, window.location.pathname);
+    const target = sessionRedirect(
+      response.status,
+      reason,
+      window.location.pathname + window.location.search,
+    );
     if (target) redirect(target);
   },
 });

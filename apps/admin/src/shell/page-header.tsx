@@ -33,7 +33,9 @@ export const PageHeader = ({ title, description, actions, crumbs }: PageHeaderPr
       <Breadcrumbs crumbs={crumbs ?? breadcrumbsFor(path)} />
       <div className="flex flex-wrap items-end gap-4">
         <div className="min-w-0 flex-1">
-          <h1 className="text-h2 md:text-h1">{title}</h1>
+          <h1 tabIndex={-1} className="text-h2 outline-none md:text-h1">
+            {title}
+          </h1>
           {description ? (
             <p className="mt-2 max-w-3xl text-body-sm text-fg-2 md:text-body">{description}</p>
           ) : null}

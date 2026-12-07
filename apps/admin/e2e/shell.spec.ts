@@ -125,10 +125,9 @@ test.describe('landmarks and frame', () => {
     await expect(nav).toHaveAttribute('data-rail', 'true');
     expect((await nav.boundingBox())?.width).toBe(64);
     await expect(nav.getByRole('link')).toHaveCount(0);
-    await expect(nav.getByRole('button', { name: 'Members' })).toHaveAttribute(
-      'aria-expanded',
-      'false',
-    );
+    const railButton = nav.getByRole('button', { name: 'Members' });
+    await expect(railButton).toHaveAttribute('aria-haspopup', 'dialog');
+    await expect(railButton).not.toHaveAttribute('aria-expanded');
 
     await page.setViewportSize({ width: 768, height: 800 });
     await expect(nav).toHaveCount(0);
@@ -290,8 +289,12 @@ test.describe('command palette', () => {
     const opener = page.getByTestId('shell.palette.open');
     await opener.click();
     const palette = page.getByTestId('shell.palette');
+    const status = palette.getByTestId('shell.palette.status');
+    await expect(status).toHaveText('Pages found: 29');
+    await palette.getByRole('combobox').fill('audit');
+    await expect(status).toHaveText('Pages found: 1');
     await palette.getByRole('combobox').fill('zzzz');
-    await expect(palette.getByRole('status')).toHaveText('No page matches "zzzz".');
+    await expect(status).toHaveText('No page matches "zzzz".');
     await page.keyboard.press('Escape');
     await expect(palette).toHaveCount(0);
     await expect(opener).toBeFocused();
@@ -367,6 +370,49 @@ test.describe('keyboard shortcuts', () => {
     await expect(rows.nth(1)).toBeFocused();
     await page.keyboard.press('k');
     await expect(rows.nth(0)).toBeFocused();
+  });
+});
+
+test.describe('focus', () => {
+  test('a new page moves focus to its heading: link, shortcut and palette', async ({ page }) => {
+    await openShell(page, '/safety/cases');
+    await page.getByTestId('shell.nav').getByRole('link', { name: 'Appeals' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Appeals' })).toBeFocused();
+
+    await page.keyboard.press('g');
+    await page.keyboard.press('m');
+    await expect(page.getByRole('heading', { level: 1, name: 'Member directory' })).toBeFocused();
+
+    await page.keyboard.press('Control+k');
+    await page.getByTestId('shell.palette').getByRole('combobox').fill('audit');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeFocused();
+  });
+
+  test('the first page load leaves focus alone', async ({ page }) => {
+    await openShell(page);
+    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BODY');
+  });
+
+  test('single keys do nothing while a dialog or the drawer is open', async ({ page }) => {
+    await openShell(page);
+    await page.getByTestId('shell.shortcuts.open').click();
+    const help = page.getByTestId('shell.shortcuts');
+    await help.getByRole('button', { name: 'Close' }).focus();
+    await page.keyboard.press('g');
+    await page.keyboard.press('m');
+    await expect(page).toHaveURL(/\/overview$/);
+    await expect(help).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    await page.setViewportSize({ width: 375, height: 800 });
+    await page.getByTestId('shell.menu.open').click();
+    await page.getByRole('button', { name: 'Close menu' }).focus();
+    await page.keyboard.press('?');
+    await page.keyboard.press('g');
+    await page.keyboard.press('s');
+    await expect(page.getByTestId('shell.shortcuts')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/overview$/);
   });
 });
 

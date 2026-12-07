@@ -103,6 +103,39 @@ describe('shortcut handler', () => {
     expect(runs.close).toHaveBeenCalledOnce();
   });
 
+  it('fires nothing but "always" keys from inside a dialog, menu or list box', () => {
+    const { runs, press } = setup();
+    for (const role of ['dialog', 'alertdialog', 'menu', 'listbox']) {
+      const surface = document.createElement('div');
+      surface.setAttribute('role', role);
+      const button = surface.appendChild(document.createElement('button'));
+      document.body.append(surface);
+      press('?', {}, button);
+      press('g', {}, button);
+      press('m', {}, button);
+      press('k', { ctrlKey: true }, button);
+      surface.remove();
+    }
+    const modal = document.createElement('div');
+    modal.setAttribute('aria-modal', 'true');
+    const inside = modal.appendChild(document.createElement('button'));
+    press('?', {}, inside);
+    expect(runs.help).not.toHaveBeenCalled();
+    expect(runs.members).not.toHaveBeenCalled();
+    expect(runs.palette).not.toHaveBeenCalled();
+    press('Escape', {}, inside);
+    expect(runs.close).toHaveBeenCalledOnce();
+  });
+
+  it('ignores a held key', () => {
+    const { runs, press } = setup();
+    press('?', { repeat: true });
+    press('g', { repeat: true });
+    press('m');
+    expect(runs.help).not.toHaveBeenCalled();
+    expect(runs.members).not.toHaveBeenCalled();
+  });
+
   it('leaves Alt combinations and unknown keys to the browser', () => {
     const { runs, press } = setup();
     expect(press('?', { altKey: true }).defaultPrevented).toBe(false);

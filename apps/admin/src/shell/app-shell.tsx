@@ -10,12 +10,13 @@ import {
   Settings,
   WifiOff,
 } from 'lucide-react';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { healthQuery } from '../lib/api';
 import { t } from '../lib/i18n';
 import { BrandMark } from './brand-mark';
 import { CommandPalette } from './command-palette';
 import { EnvironmentBadge } from './environment-badge';
+import { modKeyLabel } from './mod-key';
 import { NavTree } from './nav-tree';
 import type { NavGroup } from './navigation';
 import { documentTitle, findNavEntry } from './page-title';
@@ -93,6 +94,21 @@ export const AppShell = ({ children }: { children: ReactNode }) => {
       return next;
     });
 
+  // A new page: focus moves to its heading, so a keyboard or screen-reader user starts there
+  // and hears the page (WCAG 2.4.3). It waits one tick so a closing dialog's own focus return
+  // has happened first. The first page load is left alone.
+  const shownPath = useRef(path);
+  useEffect(() => {
+    if (path === shownPath.current) return;
+    shownPath.current = path;
+    const timer = window.setTimeout(() => {
+      const main = document.getElementById('main');
+      main?.scrollTo({ top: 0 });
+      (main?.querySelector<HTMLElement>('h1') ?? main)?.focus();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [path]);
+
   // A page without a PageHeader (an error, a redirect) still gets the environment in its title.
   useEffect(() => {
     if (!document.querySelector('main h1')) document.title = documentTitle(undefined, environment);
@@ -162,7 +178,7 @@ export const AppShell = ({ children }: { children: ReactNode }) => {
           <Search aria-hidden focusable={false} className="size-4.5" />
           <span className="max-md:sr-only">{t('admin.palette.placeholder')}</span>
           <kbd aria-hidden className="font-code text-caption max-md:hidden">
-            Ctrl K
+            {modKeyLabel()} K
           </kbd>
         </button>
         <button

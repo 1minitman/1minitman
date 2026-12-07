@@ -8,8 +8,8 @@ export interface Shortcut {
   keys: string;
   run: () => void;
   /**
-   * Still fires while typing in a field, and when single-key shortcuts are off. Shortcuts with
-   * Ctrl or Cmd always do.
+   * Still fires while typing, inside a dialog or menu, and when single-key shortcuts are off.
+   * Shortcuts with Ctrl or Cmd fire while typing, but not inside a dialog or menu.
    */
   always?: boolean;
 }
@@ -22,6 +22,12 @@ const isTyping = (target: EventTarget | null) => {
   const tag = target.tagName;
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
 };
+
+/** Inside a dialog, drawer, menu or list box the keys belong to that surface, not the shell. */
+const OVERLAY =
+  '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [aria-modal="true"]';
+const inOverlay = (target: EventTarget | null) =>
+  target instanceof Element && target.closest(OVERLAY) !== null;
 
 const keyOf = (event: KeyboardEvent) => {
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
@@ -43,10 +49,12 @@ export const createShortcutHandler = ({
   let pending: { key: string; at: number } | undefined;
 
   return (event: KeyboardEvent) => {
-    if (event.altKey || event.isComposing) return;
+    // A key another handler used, or one held down, is never a shortcut.
+    if (event.altKey || event.isComposing || event.defaultPrevented || event.repeat) return;
     const key = keyOf(event);
     const modified = key.startsWith('mod+');
     const typing = isTyping(event.target);
+    const overlay = inOverlay(event.target);
     const list = shortcuts();
 
     const fire = (shortcut: Shortcut) => {
@@ -56,7 +64,7 @@ export const createShortcutHandler = ({
     };
 
     const allowed = (shortcut: Shortcut) =>
-      shortcut.always === true || modified || (!typing && singleKeyEnabled());
+      shortcut.always === true || (!overlay && (modified || (!typing && singleKeyEnabled())));
 
     if (pending && now() - pending.at <= SEQUENCE_TIMEOUT_MS && !modified) {
       const sequence = list.find((shortcut) => shortcut.keys === `${pending?.key} ${key}`);

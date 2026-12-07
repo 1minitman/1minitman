@@ -391,5 +391,6 @@
   "admin.overview.unknown": "Unknown",
   "admin.overview.up": "Up",
   "admin.overview.up_latency": "Up · {latency} ms",
-  "admin.overview.down": "Down"
+  "admin.overview.down": "Down",
+  "admin.palette.count": "Pages found: {count}"
 }

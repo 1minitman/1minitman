@@ -13,7 +13,7 @@ initDensity();
 const queryClient = new QueryClient();
 const router = createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent' });
 
-onSessionRedirect((path) => void router.navigate({ to: path }));
+onSessionRedirect(({ to, next }) => void router.navigate({ to, search: next ? { next } : {} }));
 
 declare module '@tanstack/react-router' {
   interface Register {

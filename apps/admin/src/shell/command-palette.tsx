@@ -143,11 +143,16 @@ export const CommandPalette = ({ open, onOpenChange }: CommandPaletteProps) => {
           </li>
         ))}
       </ul>
-      {results.length === 0 ? (
-        <p role="status" className="px-5 pb-5 text-body-sm text-fg-2">
-          {t('admin.palette.empty', { query: query.trim() })}
-        </p>
-      ) : null}
+      {/* Always mounted, so a change of text is announced: the count, or that nothing matches. */}
+      <p
+        role="status"
+        data-testid="shell.palette.status"
+        className={results.length === 0 ? 'px-5 pb-5 text-body-sm text-fg-2' : 'sr-only'}
+      >
+        {results.length === 0
+          ? t('admin.palette.empty', { query: query.trim() })
+          : t('admin.palette.count', { count: results.length })}
+      </p>
       <p className="shrink-0 border-t px-4 py-2.5 text-caption text-fg-2">
         {t('admin.palette.hint')}
       </p>

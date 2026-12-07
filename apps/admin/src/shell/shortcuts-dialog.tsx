@@ -2,7 +2,8 @@ import { Checkbox, Dialog } from '@1minitman/ui-web';
 import { Fragment } from 'react';
 import { t } from '../lib/i18n';
 import { useSingleKeyShortcuts } from './preferences';
-import { SHORTCUT_HELP } from './shortcut-list';
+import { modKeyLabel } from './mod-key';
+import { MOD_KEY, SHORTCUT_HELP } from './shortcut-list';
 
 /** The list of keyboard shortcuts opened by "?" (admin spec A04), with the switch to turn the single-key ones off. */
 export const ShortcutsDialog = ({
@@ -47,7 +48,7 @@ export const ShortcutsDialog = ({
                       </span>
                     ) : null}
                     <kbd className="rounded-sm border px-1.5 py-0.5 font-code text-caption">
-                      {key}
+                      {key === MOD_KEY ? modKeyLabel() : key}
                     </kbd>
                   </Fragment>
                 ))}

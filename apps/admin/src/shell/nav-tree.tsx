@@ -70,7 +70,9 @@ export const NavTree = ({
         <li key={group.label}>
           <button
             type="button"
-            aria-expanded={open}
+            // On the rail the button opens the navigation drawer; it expands nothing in place.
+            aria-expanded={rail ? undefined : open}
+            aria-haspopup={rail ? 'dialog' : undefined}
             aria-controls={rail ? undefined : listId}
             aria-label={rail ? name : undefined}
             title={rail ? name : undefined}
