@@ -44,6 +44,24 @@ test.describe('scrubText', () => {
     ['phone number, local form', 'call 0803 123 4567 now', `call ${R} now`],
     ['phone number, punctuated', 'call (080) 3123-4567 now', `call (${R} now`],
     ['card number', 'card 4242 4242 4242 4242 declined', `card ${R} declined`],
+    [
+      'a date and a time of day are kept',
+      'Failed at 2026-12-07 03:59:13',
+      'Failed at 2026-12-07 03:59:13',
+    ],
+    [
+      'a date and a time with dots are kept',
+      'at 2026-12-07 03.59.13 UTC',
+      'at 2026-12-07 03.59.13 UTC',
+    ],
+    ['an ISO date and time are kept', 'at 2026-12-07T03:59:13Z', 'at 2026-12-07T03:59:13Z'],
+    ['a date before a phone number does not save it', 'on 2026-12-07 08031234567', `on ${R}`],
+    ['a number that only starts like a date', 'ref 2026-12-07 4242 4242', `ref ${R}`],
+    ['an impossible date is a number', 'no 2026-13-07 03:59', `no ${R}:59`],
+    // Known loss, same as the server rule [TR §14]: `code` names a one-time code, so an error
+    // code written as `code: VALUE` goes too. Whether the browser may keep constants is an open
+    // question (see the progress log); until it is decided this row records the behaviour.
+    ['an error code under the name code is removed', 'error code: ERR_NETWORK', `error code: ${R}`],
     ['card number, unbroken', 'card 4242424242424242 declined', `card ${R} declined`],
     [
       'key=value with a sensitive key',
