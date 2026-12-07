@@ -19,12 +19,13 @@ const okProbe = (name: 'database' | 'redis'): Probe => ({
   ping: () => Promise.resolve(),
 });
 
-export const buildTestApp = (
-  observability: AppDeps['observability'],
+/** In-memory app dependencies for tests; override what a test needs. */
+export const testAppDeps = (
+  observability?: AppDeps['observability'],
   database: Probe = okProbe('database'),
-) => {
+): AppDeps => {
   const logger = createLogger('error');
-  return createApp({
+  return {
     env: {
       APP_ENV: 'local',
       APP_VERSION: 'test',
@@ -47,10 +48,14 @@ export const buildTestApp = (
         logger,
       }),
       notifications: createTestNotifications().notifications,
+      adminAccess: { readMe: () => Promise.resolve(null) },
     },
     ...(observability ? { observability } : {}),
-  });
+  };
 };
+
+export const buildTestApp = (observability: AppDeps['observability'], database?: Probe) =>
+  createApp(testAppDeps(observability, database));
 
 /** A DSN that cannot resolve; the transport below replaces the network anyway. */
 export const FAKE_DSN = 'https://publickey@sentry.example.invalid/1';

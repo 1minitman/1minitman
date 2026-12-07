@@ -1,14 +1,56 @@
 import { createAdminClient } from '@1minitman/contracts/client';
 import { queryOptions } from '@tanstack/react-query';
 import { env } from './env';
+import { sessionRedirect, type SessionRedirect } from './session-redirect';
 
-/** The one API client for the console: typed from the OpenAPI document, cookie session included. */
-export const api = createAdminClient({ baseUrl: env.apiUrl });
+const client = { platform: 'web', version: env.version } as const;
+
+/**
+ * The console's API client, typed from the OpenAPI document. It calls `/admin/v1/...` on the
+ * console's own origin, never an API host: the session cookie is HttpOnly and SameSite=Strict,
+ * so it only travels same-origin (MOD-01-API-01). The Vite dev server proxies the path to the
+ * local API; in hosted environments the edge forwards it.
+ */
+export const api = createAdminClient({
+  baseUrl: window.location.origin,
+  credentials: 'same-origin',
+  client,
+});
+
+let redirect = ({ to, next }: SessionRedirect) =>
+  window.location.assign(next ? `${to}?next=${encodeURIComponent(next)}` : to);
+/** The router takes over the redirect once it exists, so no page reload is needed. */
+export const onSessionRedirect = (handler: (target: SessionRedirect) => void) => {
+  redirect = handler;
+};
+
+api.use({
+  onResponse: async ({ response }) => {
+    if (response.status !== 401 && response.status !== 403) return;
+    const problem = (await response
+      .clone()
+      .json()
+      .catch(() => undefined)) as { reason?: unknown } | undefined;
+    const reason = typeof problem?.reason === 'string' ? problem.reason : undefined;
+    const target = sessionRedirect(
+      response.status,
+      reason,
+      window.location.pathname + window.location.search,
+    );
+    if (target) redirect(target);
+  },
+});
+
+/**
+ * `/health` and `/ready` are not under `/admin/v1`: they are public, need no session and are
+ * read from the API host itself.
+ */
+const systemApi = createAdminClient({ baseUrl: env.apiUrl, credentials: 'omit', client });
 
 export const healthQuery = queryOptions({
   queryKey: ['system', 'health'],
   queryFn: async () => {
-    const { data, error } = await api.GET('/health');
+    const { data, error } = await systemApi.GET('/health');
     if (error || !data) throw new Error('The API did not answer.');
     return data;
   },
@@ -21,7 +63,7 @@ export const readinessQuery = queryOptions({
   queryFn: async () => {
     // 503 carries the same body as 200: a degraded report is still a report. Any other error is
     // a problem document, not a report.
-    const { data, error } = await api.GET('/ready');
+    const { data, error } = await systemApi.GET('/ready');
     const report = data ?? (error && 'checks' in error ? error : undefined);
     if (!report) throw new Error('The API did not answer.');
     return report;

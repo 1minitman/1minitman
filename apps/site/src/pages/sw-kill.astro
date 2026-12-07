@@ -1,0 +1,45 @@
+---
+import { createTranslator } from '@1minitman/i18n';
+import BaseLayout from '../layouts/BaseLayout.astro';
+
+// W38 kill switch: opening this page removes the service worker and everything it saved. The
+// worker never answers for this path, so the page always comes from the network.
+const t = createTranslator('en');
+---
+
+<BaseLayout
+  locale="en"
+  path="/sw-kill"
+  title={t('site.swKill.metaTitle')}
+  description={t('site.swKill.title')}
+  noindex
+  serviceWorker={false}
+>
+  <section class="mx-auto max-w-(--container-page) px-4 py-16 md:px-6 md:py-24">
+    <div class="max-w-[640px]">
+      <h1 class="text-[36px] leading-[40px] font-extrabold tracking-[-0.03em] md:text-[48px] md:leading-[52px]">
+        {t('site.swKill.title')}
+      </h1>
+      <p class="mt-4 text-fg-2" role="status" data-testid="swKill.status" data-done={t('site.swKill.done')}>
+        {t('site.swKill.working')}
+      </p>
+      <noscript><p class="mt-4 text-fg-2">{t('site.swKill.noScript')}</p></noscript>
+    </div>
+  </section>
+</BaseLayout>
+
+<script>
+  const status = document.querySelector<HTMLElement>('[data-testid="swKill.status"]');
+  async function remove() {
+    if ('serviceWorker' in navigator) {
+      const registrations = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(registrations.map((registration) => registration.unregister()));
+    }
+    if ('caches' in window) {
+      const names = await caches.keys();
+      await Promise.all(names.map((name) => caches.delete(name)));
+    }
+    if (status) status.textContent = status.dataset.done ?? '';
+  }
+  void remove();
+</script>
