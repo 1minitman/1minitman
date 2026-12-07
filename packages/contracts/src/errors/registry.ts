@@ -160,6 +160,8 @@ export const PROBLEM_CODES = {
   approval_self: def('admin', 403, 'never', 'Approver is the requester'),
   approval_target_changed: def('admin', 409, 'never', 'Approval target changed'),
   ip_not_allowed: def('admin', 403, 'never', 'IP not allowed'),
+  // MOD-01 rule 49, GAP-MOD01-03: only the password change, sign-out and GET /me until it is done.
+  password_change_required: def('admin', 403, 'never', 'Password change required'),
 
   // ---- 4.7 Webhooks
   webhook_signature_invalid: def('webhook', 401, 'never', 'Webhook signature invalid'),

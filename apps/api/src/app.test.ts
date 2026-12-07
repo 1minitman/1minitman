@@ -51,6 +51,7 @@ const deps = (databaseUp = true, env: Partial<AppDeps['env']> = {}): AppDeps => 
       logger: createLogger('error'),
     }),
     notifications: createTestNotifications().notifications,
+    adminAccess: { readMe: () => Promise.resolve(null) },
   },
 });
 const build = (databaseUp = true) => createApp(deps(databaseUp));

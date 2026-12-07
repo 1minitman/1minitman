@@ -7,6 +7,10 @@ import type { AdminRequest, AdminSessionResult } from '../../platform/auth/admin
 import { isWellFormedToken } from './domain/session';
 import { readSessionToken } from './infrastructure/session-cookie';
 import { createAdminSessionStore, type AdminSessionStore } from './infrastructure/session-store';
+import { readAdminMe } from './infrastructure/admin-reader';
+import { createPipelinePorts } from './infrastructure/pipeline-ports';
+import type { AdminAuthPorts } from '../../platform/auth/admin';
+import type { AdminMe } from '@1minitman/contracts';
 
 export {
   ADMIN_SESSION_ABSOLUTE_MS,
@@ -31,6 +35,10 @@ export interface AdminAccess {
   sessions: AdminSessionStore;
   /** The `session` port of the admin pipeline (`AdminAuthPorts.session`). */
   session: (request: AdminRequest) => Promise<AdminSessionResult>;
+  /** Every port of the admin pipeline (MOD-01-API-03). */
+  ports: AdminAuthPorts;
+  /** `GET /me`. */
+  readMe: (adminId: string) => Promise<AdminMe | null>;
 }
 
 export interface AdminAccessDeps {
@@ -51,16 +59,19 @@ export const createAdminAccess = ({
   now = () => new Date(),
 }: AdminAccessDeps): AdminAccess => {
   const sessions = createAdminSessionStore(database);
+  const session: AdminAccess['session'] = async (request) => {
+    const token = readSessionToken(appEnv, request.headers.get('cookie'));
+    if (!token || !isWellFormedToken(token)) return { allow: false, code: 'unauthenticated' };
+    const found = await sessions.resolve(token, now());
+    if (!found) return { allow: false, code: 'unauthenticated' };
+    if (found.state !== 'live') return { allow: false, code: 'session_expired' };
+    return { allow: true, principal: { adminId: found.adminId, sessionId: found.sessionId } };
+  };
   return {
     sessions,
-    session: async (request) => {
-      const token = readSessionToken(appEnv, request.headers.get('cookie'));
-      if (!token || !isWellFormedToken(token)) return { allow: false, code: 'unauthenticated' };
-      const found = await sessions.resolve(token, now());
-      if (!found) return { allow: false, code: 'unauthenticated' };
-      if (found.state !== 'live') return { allow: false, code: 'session_expired' };
-      return { allow: true, principal: { adminId: found.adminId, sessionId: found.sessionId } };
-    },
+    session,
+    ports: { session, ...createPipelinePorts(database, now) },
+    readMe: (adminId) => readAdminMe(database, adminId, appEnv, now()),
   };
 };
 
@@ -82,3 +93,11 @@ export {
 } from './domain/audit-diff';
 export type { ShieldOptions } from './domain/audit-diff';
 export { auditContextFrom } from './http/audit-context';
+
+// MOD-01-API-03: the pipeline, scopes and GET /me.
+export { PASSWORD_CHANGE_ROUTES, createPipelinePorts } from './infrastructure/pipeline-ports';
+export { adminScopes, readAdminMe } from './infrastructure/admin-reader';
+export { scopeAllows } from './domain/scope';
+export type { Scope, ScopeKind, ScopeTarget } from './domain/scope';
+export { mountAdminAccessRoutes } from './http/routes';
+export type { AdminAccessRoutesDeps } from './http/routes';
