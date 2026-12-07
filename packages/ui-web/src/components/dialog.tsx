@@ -19,6 +19,8 @@ export interface DialogProps {
   onOpenAutoFocus?: ComponentProps<typeof DialogPrimitive.Content>['onOpenAutoFocus'];
   /** A destructive confirmation does not close on an outside click: the choice must be explicit. */
   dismissOnOutsideClick?: boolean;
+  /** Keeps the title for screen readers only, for a dialog whose content names itself. */
+  hideTitle?: boolean;
   /** The actions row. */
   footer?: ReactNode;
   className?: string;
@@ -40,6 +42,7 @@ export const Dialog = ({
   closeLabel,
   onOpenAutoFocus,
   dismissOnOutsideClick = true,
+  hideTitle = false,
   footer,
   className,
   children,
@@ -62,19 +65,23 @@ export const Dialog = ({
           )}
           {...rest}
         >
-          <div className="flex items-start gap-3">
-            <DialogPrimitive.Title className="min-w-0 flex-1 text-h3">
-              {title}
-            </DialogPrimitive.Title>
-            {closeLabel ? (
-              <DialogPrimitive.Close
-                aria-label={closeLabel}
-                className="-mt-1 -mr-2 inline-flex size-8 shrink-0 items-center justify-center rounded-sm text-fg-2 hover:bg-surface hover:text-fg"
-              >
-                <X aria-hidden focusable={false} className="size-5" />
-              </DialogPrimitive.Close>
-            ) : null}
-          </div>
+          {hideTitle ? (
+            <DialogPrimitive.Title className="sr-only">{title}</DialogPrimitive.Title>
+          ) : (
+            <div className="flex items-start gap-3">
+              <DialogPrimitive.Title className="min-w-0 flex-1 text-h3">
+                {title}
+              </DialogPrimitive.Title>
+              {closeLabel ? (
+                <DialogPrimitive.Close
+                  aria-label={closeLabel}
+                  className="-mt-1 -mr-2 inline-flex size-8 shrink-0 items-center justify-center rounded-sm text-fg-2 hover:bg-surface hover:text-fg"
+                >
+                  <X aria-hidden focusable={false} className="size-5" />
+                </DialogPrimitive.Close>
+              ) : null}
+            </div>
+          )}
           {description ? (
             <DialogPrimitive.Description className="text-body">
               {description}

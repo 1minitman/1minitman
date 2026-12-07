@@ -1,0 +1,156 @@
+import { Dialog, cn } from '@1minitman/ui-web';
+import { useNavigate } from '@tanstack/react-router';
+import { Search } from 'lucide-react';
+import { useId, useMemo, useState } from 'react';
+import { t } from '../lib/i18n';
+import { fuzzyFilter } from './fuzzy';
+import { NAVIGATION } from './navigation';
+import { GO_TO } from './shortcut-list';
+
+interface Target {
+  to: string;
+  title: string;
+  /** The "g m" shortcut for this page, when it has one. */
+  hint?: string;
+}
+
+const targets = (): Target[] =>
+  NAVIGATION.flatMap((group) =>
+    group.items.map((item) => {
+      const groupName = t(group.label);
+      const itemName = t(item.label);
+      return {
+        to: item.to,
+        title: groupName === itemName ? itemName : `${groupName} · ${itemName}`,
+        hint: GO_TO.find((entry) => entry.to === item.to)?.keys,
+      };
+    }),
+  );
+
+export interface CommandPaletteProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+/**
+ * The command palette (admin spec A04), stage A: navigation targets only. It never runs a
+ * write. Fuzzy match on titles; up and down arrows move, Enter opens, Esc closes.
+ */
+export const CommandPalette = ({ open, onOpenChange }: CommandPaletteProps) => {
+  const navigate = useNavigate();
+  const [query, setQuery] = useState('');
+  const [active, setActive] = useState(0);
+  const listId = useId();
+  const all = useMemo(() => targets(), []);
+  const results = useMemo(() => fuzzyFilter(query, all, (target) => target.title), [all, query]);
+  const current = Math.min(active, Math.max(0, results.length - 1));
+
+  // Each opening starts with an empty query.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setQuery('');
+      setActive(0);
+    }
+  }
+
+  const go = (target: Target | undefined) => {
+    if (!target) return;
+    onOpenChange(false);
+    void navigate({ to: target.to });
+  };
+
+  const optionId = (index: number) => `${listId}-${index}`;
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t('admin.palette.title')}
+      hideTitle
+      data-testid="shell.palette"
+      className="top-16 max-h-[calc(100dvh-5rem)] max-w-2xl translate-y-0 gap-0 overflow-hidden p-0"
+    >
+      <div className="flex h-14 shrink-0 items-center gap-3 border-b px-4">
+        <Search aria-hidden focusable={false} className="size-4.5 shrink-0 text-fg-2" />
+        <input
+          type="text"
+          role="combobox"
+          aria-label={t('admin.palette.input_label')}
+          aria-expanded
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={results.length > 0 ? optionId(current) : undefined}
+          placeholder={t('admin.palette.placeholder')}
+          autoComplete="off"
+          spellCheck={false}
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setActive(0);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowDown') {
+              event.preventDefault();
+              setActive(Math.min(results.length - 1, current + 1));
+            } else if (event.key === 'ArrowUp') {
+              event.preventDefault();
+              setActive(Math.max(0, current - 1));
+            } else if (event.key === 'Home') {
+              event.preventDefault();
+              setActive(0);
+            } else if (event.key === 'End') {
+              event.preventDefault();
+              setActive(results.length - 1);
+            } else if (event.key === 'Enter') {
+              event.preventDefault();
+              go(results[current]);
+            }
+          }}
+          className="h-full min-w-0 flex-1 bg-transparent text-body outline-none placeholder:text-fg-2"
+        />
+        <kbd className="rounded-sm border px-1.5 font-code text-caption text-fg-2">Esc</kbd>
+      </div>
+      <ul
+        id={listId}
+        role="listbox"
+        aria-label={t('admin.palette.results')}
+        className="min-h-0 flex-1 overflow-y-auto p-1.5"
+      >
+        {results.map((target, index) => (
+          <li
+            key={target.to}
+            id={optionId(index)}
+            role="option"
+            aria-selected={index === current}
+            ref={
+              index === current
+                ? (element) => element?.scrollIntoView({ block: 'nearest' })
+                : undefined
+            }
+            onMouseMove={() => setActive(index)}
+            onClick={() => go(target)}
+            className={cn(
+              'flex min-h-10 cursor-pointer items-center gap-3 rounded-sm px-3.5 text-body-sm font-semibold',
+              index === current && 'bg-sunken',
+            )}
+          >
+            <span className="min-w-0 flex-1 truncate">{target.title}</span>
+            {target.hint ? (
+              <kbd className="font-code text-caption text-fg-2">{target.hint}</kbd>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {results.length === 0 ? (
+        <p role="status" className="px-5 pb-5 text-body-sm text-fg-2">
+          {t('admin.palette.empty', { query: query.trim() })}
+        </p>
+      ) : null}
+      <p className="shrink-0 border-t px-4 py-2.5 text-caption text-fg-2">
+        {t('admin.palette.hint')}
+      </p>
+    </Dialog>
+  );
+};

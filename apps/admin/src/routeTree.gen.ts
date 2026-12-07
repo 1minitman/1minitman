@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as SplatRouteImport } from './routes/$'
 import { Route as DesignRouteImport } from './routes/[_]design'
 import { Route as OverviewRouteImport } from './routes/overview'
+import { Route as AccountPreferencesRouteImport } from './routes/account.preferences'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -34,18 +35,25 @@ const OverviewRoute = OverviewRouteImport.update({
   path: '/overview',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AccountPreferencesRoute = AccountPreferencesRouteImport.update({
+  id: '/account/preferences',
+  path: '/account/preferences',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
   '/_design': typeof DesignRoute
   '/overview': typeof OverviewRoute
+  '/account/preferences': typeof AccountPreferencesRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
   '/_design': typeof DesignRoute
   '/overview': typeof OverviewRoute
+  '/account/preferences': typeof AccountPreferencesRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -53,13 +61,15 @@ export interface FileRoutesById {
   '/$': typeof SplatRoute
   '/_design': typeof DesignRoute
   '/overview': typeof OverviewRoute
+  '/account/preferences': typeof AccountPreferencesRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/$' | '/_design' | '/overview'
+  fullPaths: '/' | '/$' | '/_design' | '/overview' | '/account/preferences'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/$' | '/_design' | '/overview'
-  id: '__root__' | '/' | '/$' | '/_design' | '/overview'
+  to: '/' | '/$' | '/_design' | '/overview' | '/account/preferences'
+  id:
+    '__root__' | '/' | '/$' | '/_design' | '/overview' | '/account/preferences'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -67,6 +77,7 @@ export interface RootRouteChildren {
   SplatRoute: typeof SplatRoute
   DesignRoute: typeof DesignRoute
   OverviewRoute: typeof OverviewRoute
+  AccountPreferencesRoute: typeof AccountPreferencesRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -99,6 +110,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OverviewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/account/preferences': {
+      id: '/account/preferences'
+      path: '/account/preferences'
+      fullPath: '/account/preferences'
+      preLoaderRoute: typeof AccountPreferencesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -107,6 +125,7 @@ const rootRouteChildren: RootRouteChildren = {
   SplatRoute: SplatRoute,
   DesignRoute: DesignRoute,
   OverviewRoute: OverviewRoute,
+  AccountPreferencesRoute: AccountPreferencesRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
