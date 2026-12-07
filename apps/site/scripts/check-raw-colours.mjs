@@ -15,8 +15,10 @@ const EXTENSIONS = new Set(['.astro', '.css', '.ts', '.js', '.mjs']);
 const RAW_COLOUR =
   /(?<![&\w])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklch|oklab|color|color-mix)\(/gi;
 // The pattern of the lint block `designTokensOnly` (eslint.config.mjs): an arbitrary font size,
-// line height, letter spacing or radius in a class, with or without a variant (md:text-[64px]).
-const ARBITRARY_TYPE = /(?<![\w-])(?:text|leading|tracking|rounded)-\[[^\]\s]*\]?/g;
+// line height, letter spacing or radius in a class, with or without a variant (md:text-[64px]),
+// and a radius on one side or corner (rounded-t-[3px]), which the lint pattern does not catch.
+// Not detected: a font size written in a style attribute or a CSS rule; review catches those.
+const ARBITRARY_TYPE = /(?<![\w-])(?:text|leading|tracking|rounded(?:-[a-z]{1,2})?)-\[[^\]\s]*\]?/g;
 
 /** The problems of one source text, as `{ line, kind, match }`; `kind` is 'colour' or 'type'. */
 export function problemsOf(source) {
@@ -43,14 +45,11 @@ const files = (dir) =>
 
 // Run as a script (not when a test imports `problemsOf`).
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const found = ROOTS.flatMap((root) => files(join(app, root)))
-    // A test of this check holds the very values it refuses.
-    .filter((file) => !file.endsWith('.test.mjs'))
-    .flatMap((file) =>
-      problemsOf(readFileSync(file, 'utf8')).map(
-        ({ line, kind, match }) => `${relative(app, file)}:${line}: ${match} (${kind})`,
-      ),
-    );
+  const found = ROOTS.flatMap((root) => files(join(app, root))).flatMap((file) =>
+    problemsOf(readFileSync(file, 'utf8')).map(
+      ({ line, kind, match }) => `${relative(app, file)}:${line}: ${match} (${kind})`,
+    ),
+  );
   if (found.length > 0) {
     console.error(
       `Raw colours or hand-written type values found; use a token instead:\n${found.map((p) => `  - ${p}`).join('\n')}`,

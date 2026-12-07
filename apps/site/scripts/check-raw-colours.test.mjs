@@ -19,11 +19,15 @@ test('an arbitrary font size, line height, letter spacing or radius in a class i
     'type:text-[64px]',
   ]);
   assert.deepEqual(kinds('<div class="rounded-[3px]">'), ['type:rounded-[3px]']);
+  assert.deepEqual(kinds('<div class="rounded-t-[3px] rounded-tl-[2px]">'), [
+    'type:rounded-t-[3px]',
+    'type:rounded-tl-[2px]',
+  ]);
 });
 
 test('token classes and other bracket or variable syntax pass', () => {
   const allowed = [
-    '<h1 class="text-h1 md:text-display text-fg-2 rounded-sm font-extrabold">',
+    '<h1 class="text-h1 md:text-display text-fg-2 rounded-sm rounded-t-md font-extrabold">',
     '<div class="mx-auto max-w-(--container-page) grid-cols-[1fr_auto]">',
     '<div class="context-[x] pretext-[x]">',
   ];
