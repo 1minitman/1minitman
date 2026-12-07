@@ -1,0 +1,111 @@
+import { duration } from '@1minitman/tokens';
+import NetInfo from '@react-native-community/netinfo';
+import { AppState } from 'react-native';
+import { create } from 'zustand';
+import { useSessionStore } from '@/stores/session';
+import { isOnline, useNetworkStore } from './network';
+import { outbox as appOutbox, type FlushResult, type Outbox } from './outbox';
+import { REQUEST_POLICY } from './policy';
+import { retryDelay } from './query-client';
+import { reportError } from './sentry';
+
+/**
+ * What the network banner (ES5) shows. `offline` while the phone has no connection; `backOnline`
+ * for a short while after it returns, with how many of the member's queued actions were sent.
+ */
+export type BannerState =
+  { status: 'hidden' } | { status: 'offline' } | { status: 'backOnline'; sent: number };
+
+export const useBannerStore = create<{ banner: BannerState }>()(() => ({
+  banner: { status: 'hidden' },
+}));
+
+/**
+ * How long "Back online" stays. No source gives a time; the toast token is used
+ * (GAP-MOD00-59, decided by the coordinator).
+ */
+export const BACK_ONLINE_MS = duration['undo-toast'];
+
+/**
+ * Follows the connection: shows the banner, and sends the outbox when there is a reason to
+ * think it will go through: the connection came back, the app came to the front, a session
+ * token arrived (sign-in or refresh), and a few times after a run that left items behind.
+ * Call once when the app starts; returns the function that stops it.
+ */
+export const watchReconnect = (outbox: Outbox = appOutbox): (() => void) => {
+  let hide: ReturnType<typeof setTimeout> | undefined;
+  let again: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
+  /** Counts connection changes, so an answer that belongs to an older one is ignored. */
+  let change = 0;
+  const show = (banner: BannerState) => {
+    if (!stopped) useBannerStore.setState({ banner });
+  };
+  const online = () => useNetworkStore.getState().online === true;
+
+  /** Sends the outbox; if items are left, tries again after a wait, `maxTries` times in all. */
+  const send = async (attempt = 0): Promise<FlushResult | null> => {
+    clearTimeout(again);
+    if (stopped || !online()) return null;
+    let result: FlushResult;
+    try {
+      result = await outbox.flush();
+    } catch (thrown) {
+      // The device's storage failed part-way. Nothing here can mend it; it is said, not lost.
+      // The connection is still back, so the banner is told that nothing was sent.
+      reportError(thrown);
+      return { sent: 0, visibleSent: 0, dropped: 0, left: 0 };
+    }
+    if (!stopped && result.left > 0 && online() && attempt < REQUEST_POLICY.maxTries - 1) {
+      clearTimeout(again);
+      again = setTimeout(() => void send(attempt + 1), retryDelay(attempt));
+    }
+    return result;
+  };
+
+  const onChange = (isOnline: boolean | null, before: boolean | null) => {
+    if (isOnline === before || isOnline === null) return;
+    const mine = ++change;
+    clearTimeout(hide);
+    if (!isOnline) {
+      clearTimeout(again);
+      show({ status: 'offline' });
+      return;
+    }
+    // Online. Send what waited; say so only if the member saw the offline banner first.
+    const wasOffline = before === false;
+    void send().then((result) => {
+      // The connection changed again while this ran: the newer change owns the banner.
+      if (result === null || mine !== change || !wasOffline) return;
+      show({ status: 'backOnline', sent: result.visibleSent });
+      clearTimeout(hide);
+      hide = setTimeout(() => show({ status: 'hidden' }), BACK_ONLINE_MS);
+    });
+  };
+
+  const stopNetwork = useNetworkStore.subscribe((state, previous) =>
+    onChange(state.online, previous.online),
+  );
+  const focus = AppState.addEventListener('change', (status) => {
+    if (status === 'active') void send();
+  });
+  const stopSession = useSessionStore.subscribe((state, previous) => {
+    if (state.accessToken !== null && state.accessToken !== previous.accessToken) void send();
+  });
+  onChange(useNetworkStore.getState().online, null);
+
+  return () => {
+    stopped = true;
+    clearTimeout(hide);
+    clearTimeout(again);
+    stopNetwork();
+    focus.remove();
+    stopSession();
+  };
+};
+
+/** The banner's Retry: asks the phone again now instead of waiting for it to notice. */
+export const recheckConnection = async (): Promise<void> => {
+  const state = await NetInfo.refresh();
+  useNetworkStore.setState({ online: isOnline(state) });
+};
