@@ -5,12 +5,13 @@
 // per-request nonce (GAP-MOD00-47). Instead the site ships no inline code: styles and scripts are
 // files ('self'), and the one script that must run before first paint (the no-flash theme script,
 // W05) is allowed by its sha256 hash. This integration fails the build when a page carries any
-// other inline script, a <style> element or a style attribute, so the policy and the pages cannot
-// drift apart.
+// other inline script, a <style> element, a style attribute, an event handler or a javascript:
+// link, so the policy and the pages cannot drift apart.
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parse } from 'parse5';
 
 /** Script types a browser executes; anything else (JSON-LD, for one) is a data block. */
 const EXECUTABLE = new Set(['', 'module', 'text/javascript', 'application/javascript']);
@@ -28,20 +29,34 @@ async function htmlFiles(dir) {
   return found;
 }
 
-/** Inline code of one built page: executable inline scripts, and any inline style. */
+/**
+ * Inline code of one built page: executable inline scripts, and every inline style, event
+ * handler or javascript: link. The page is read with parse5, the HTML parsing algorithm browsers
+ * use, so what this finds is what a browser would run.
+ */
 export function inlineCode(html) {
   const scripts = [];
-  for (const [, attrs, body] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
-    if (/\bsrc\s*=/i.test(attrs)) continue;
-    const type = (/\btype\s*=\s*["']?([^"'\s>]+)/i.exec(attrs)?.[1] ?? '').toLowerCase();
-    if (EXECUTABLE.has(type)) scripts.push(body);
-  }
-  const withoutScripts = html.replace(/<script\b[\s\S]*?<\/script>/gi, '');
-  const styles = [
-    ...(withoutScripts.match(/<style\b[\s\S]*?<\/style>/gi) ?? []),
-    ...(withoutScripts.match(/<[a-z][^<>]*\sstyle\s*=\s*["'][^<>]*>/gi) ?? []),
-    ...(withoutScripts.match(/<[a-z][^<>]*\son[a-z]+\s*=\s*["'][^<>]*>/gi) ?? []),
-  ];
+  const styles = [];
+  const visit = (node) => {
+    if (node.tagName === 'script') {
+      const attr = (name) => node.attrs.find((a) => a.name === name)?.value;
+      const type = (attr('type') ?? '').trim().toLowerCase();
+      if (attr('src') === undefined && EXECUTABLE.has(type)) {
+        scripts.push(node.childNodes.map((child) => child.value ?? '').join(''));
+      }
+    } else if (node.tagName === 'style') {
+      styles.push('<style>');
+    }
+    for (const { name, value } of node.attrs ?? []) {
+      if (name === 'style' || name.startsWith('on') || /^\s*javascript:/i.test(value)) {
+        styles.push(`<${node.tagName} ${name}="${value}">`);
+      }
+    }
+    for (const child of node.childNodes ?? []) visit(child);
+    // The contents of a <template> are a separate fragment.
+    if (node.content) visit(node.content);
+  };
+  visit(parse(html));
   return { scripts, styles };
 }
 
@@ -96,7 +111,9 @@ export default function securityHeaders({ apiUrl, allowedInlineScripts, security
               );
           }
           for (const style of styles) {
-            problems.push(`${page}: inline style or event handler: ${style.slice(0, 80)}`);
+            problems.push(
+              `${page}: inline style, event handler or javascript: link: ${style.slice(0, 80)}`,
+            );
           }
         }
         if (problems.length > 0) {

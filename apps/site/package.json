@@ -27,6 +27,7 @@
     "@tailwindcss/vite": "catalog:",
     "@tybys/wasm-util": "^0.10.5",
     "dotenv-cli": "^11.1.0",
+    "parse5": "8.1.1",
     "tailwindcss": "catalog:",
     "typescript": "catalog:"
   }
