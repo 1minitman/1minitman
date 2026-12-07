@@ -57,3 +57,44 @@ export const AdminMeSchema = z
   .openapi('AdminMe');
 
 export type AdminMe = z.infer<typeof AdminMeSchema>;
+
+// Sign-in (MOD-01-API-04b, [ADM A02]).
+
+/** E-mail and password. The password is not checked against the rules here, only bounded. */
+export const AdminPasswordSignInSchema = z
+  .object({
+    email: z.string().trim().toLowerCase().max(254),
+    password: z.string().min(1).max(1024),
+  })
+  .openapi('AdminPasswordSignIn');
+export type AdminPasswordSignIn = z.infer<typeof AdminPasswordSignInSchema>;
+
+export const ADMIN_FACTOR_KINDS = ['totp', 'webauthn'] as const;
+
+export const AdminSignInFactorSchema = z
+  .object({
+    id: z.uuid(),
+    kind: z.enum(ADMIN_FACTOR_KINDS),
+    label: z.string(),
+  })
+  .openapi('AdminSignInFactor');
+
+/** The second step: the confirmed factors, most recently used first (the default). */
+export const AdminSignInChallengeSchema = z
+  .object({
+    factors: z.array(AdminSignInFactorSchema).min(1),
+    expires_at: z.iso.datetime(),
+  })
+  .openapi('AdminSignInChallenge');
+export type AdminSignInChallenge = z.infer<typeof AdminSignInChallengeSchema>;
+
+export const AdminTotpSignInSchema = z
+  .object({
+    factor_id: z.uuid(),
+    code: z.string().trim().max(16),
+  })
+  .openapi('AdminTotpSignIn');
+
+export const AdminRecoverySignInSchema = z
+  .object({ code: z.string().trim().max(32) })
+  .openapi('AdminRecoverySignIn');

@@ -1,0 +1,157 @@
+import type { Environment } from '@1minitman/contracts';
+import {
+  ADMIN_LOGIN_POLICY,
+  adminPasswordSignInRoute,
+  adminRecoverySignInRoute,
+  adminSignOutRoute,
+  adminTotpSignInRoute,
+} from '@1minitman/contracts/routes';
+import type { Context } from 'hono';
+import { isIP } from 'node:net';
+import { currentAdmin, type AdminGuards } from '../../../platform/auth/admin';
+import { ProblemError, type ProblemDetails } from '../../../platform/errors';
+import type { AppEnv } from '../../../platform/http/context';
+import type { Router } from '../../../platform/http/router';
+import {
+  checkRateLimit,
+  clientIp,
+  failsClosed,
+  rateLimitKeys,
+  resolveSubject,
+  type RateLimits,
+} from '../../../platform/rate-limit';
+import type { Caller, LoginLimiter } from '../application/sign-in-ports';
+import type { Refusal, SignIn } from '../application/sign-in';
+import {
+  clearedSessionCookie,
+  clearedSignInCookie,
+  readSignInToken,
+  sessionCookie,
+  signInCookie,
+} from '../infrastructure/session-cookie';
+
+const USER_AGENT_MAX = 512;
+
+export const callerFrom = (c: Context<AppEnv>): Caller => {
+  const ip = clientIp(c);
+  return {
+    ip: isIP(ip) ? ip : null,
+    userAgent: c.req.header('user-agent')?.slice(0, USER_AGENT_MAX) ?? null,
+    requestId: c.get('requestId'),
+  };
+};
+
+/** `admin.login` for the typed e-mail and this address (`account_ip`), failures only. */
+const loginLimiter = (rateLimits: RateLimits, c: Context<AppEnv>): LoginLimiter => {
+  const policy = rateLimits.policies.get(ADMIN_LOGIN_POLICY);
+  const subjectOf = (email: string) => {
+    const subject = policy ? resolveSubject(policy, c, email) : undefined;
+    if (subject === undefined) throw new Error(`${ADMIN_LOGIN_POLICY} has no subject`);
+    return subject;
+  };
+  return {
+    async lockedFor(email) {
+      if (!policy?.isActive) return 0;
+      try {
+        return await rateLimits.limiter.lockRemaining(
+          rateLimitKeys(policy.key, subjectOf(email)).lock,
+        );
+      } catch (error) {
+        if (failsClosed(policy)) throw new ProblemError('dependency_unavailable');
+        c.get('logger').warn('lockout check unavailable, allowing (fail open)', {
+          policy: policy.key,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return 0;
+      }
+    },
+    async fail(email) {
+      if (!policy) {
+        c.get('logger').error('rate-limit policy is not in rate_limit_policies, not enforced', {
+          policy: ADMIN_LOGIN_POLICY,
+        });
+        return { outcome: 'allowed', remaining: 0 };
+      }
+      const subject = subjectOf(email);
+      let check = await checkRateLimit(rateLimits, policy.key, subject, c.get('logger'));
+      // The limiter locks on the hit after the last allowed one; rule 10 locks on the tenth
+      // failure itself, so the failure that uses the last allowance starts the lockout.
+      if (check.outcome === 'allowed' && check.remaining === 0 && policy.lockoutSeconds) {
+        check = await checkRateLimit(rateLimits, policy.key, subject, c.get('logger'));
+      }
+      switch (check.outcome) {
+        case 'skipped':
+          return { outcome: 'allowed', remaining: policy.maxRequests };
+        case 'allowed':
+          return { outcome: 'allowed', remaining: check.remaining };
+        case 'limited':
+        case 'locked':
+          return { outcome: check.outcome, retryAfterSeconds: check.retryAfterSeconds };
+        case 'unavailable':
+          return check.refuse ? { outcome: 'unavailable' } : { outcome: 'allowed', remaining: 0 };
+      }
+    },
+  };
+};
+
+export interface SignInRoutesDeps {
+  appEnv: Environment;
+  guards: AdminGuards;
+  rateLimits: RateLimits;
+  signIn: (limiter: LoginLimiter) => SignIn;
+  pendingSeconds: number;
+  signOut: (input: { caller: Caller; adminId: string; sessionId: string }) => Promise<void>;
+}
+
+const refuse = (refusal: Refusal): never => {
+  throw new ProblemError(refusal.code, refusal.details as ProblemDetails | undefined);
+};
+
+/** Sign-in and sign-out on the admin surface (MOD-01-API-04b). */
+export const mountSignInRoutes = (router: Router, deps: SignInRoutesDeps): Router => {
+  const useCase = (c: Context<AppEnv>) => deps.signIn(loginLimiter(deps.rateLimits, c));
+
+  router.openapi(adminPasswordSignInRoute, async (c) => {
+    const body = c.req.valid('json');
+    const result = await useCase(c).password(body.email, body.password, callerFrom(c));
+    if (!result.ok) return refuse(result);
+    c.header('Set-Cookie', signInCookie(deps.appEnv, result.pendingToken, deps.pendingSeconds));
+    return c.json({ factors: result.factors, expires_at: result.expiresAt.toISOString() }, 200);
+  });
+
+  const finish = (c: Context<AppEnv>, result: Awaited<ReturnType<SignIn['totp']>>) => {
+    if (!result.ok) return refuse(result);
+    c.header(
+      'Set-Cookie',
+      sessionCookie(deps.appEnv, result.session.token, result.session.expiresAt),
+    );
+    c.header('Set-Cookie', clearedSignInCookie(deps.appEnv), { append: true });
+    return c.body(null, 204);
+  };
+
+  router.openapi(adminTotpSignInRoute, async (c) => {
+    const body = c.req.valid('json');
+    const token = readSignInToken(deps.appEnv, c.req.header('cookie') ?? null);
+    return finish(c, await useCase(c).totp(token, body.factor_id, body.code, callerFrom(c)));
+  });
+
+  router.openapi(adminRecoverySignInRoute, async (c) => {
+    const body = c.req.valid('json');
+    const token = readSignInToken(deps.appEnv, c.req.header('cookie') ?? null);
+    return finish(c, await useCase(c).recoveryCode(token, body.code, callerFrom(c)));
+  });
+
+  router.use(adminSignOutRoute.path, deps.guards.requireAdminSession());
+  router.openapi(adminSignOutRoute, async (c) => {
+    const admin = currentAdmin(c);
+    await deps.signOut({
+      caller: callerFrom(c),
+      adminId: admin.adminId,
+      sessionId: admin.sessionId,
+    });
+    c.header('Set-Cookie', clearedSessionCookie(deps.appEnv));
+    return c.body(null, 204);
+  });
+
+  return router;
+};
