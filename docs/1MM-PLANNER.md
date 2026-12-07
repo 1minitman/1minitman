@@ -109,7 +109,7 @@ from. Keep secrets out of the repository; agents never hold production secrets.
 ### Step 7 · Start stage 1 with agents
 
 Stage 1 is "MOD-00 platform, with MOD-11 slice A": 20 tasks, closed by the MOD-00 API gate
-(`MOD-00-QA-01`). Run **at most five agents: four build, one reviews**.
+(`MOD-00-QA-01`). Stage 1 ran with at most five agents: four built, one reviewed. From stage 2 the team is six agents (DEC-052, [1MM-EXE-01](execution/1MM-EXE-01-AGENT-TEAM.md)).
 
 | Lane | Role               | First task                           | Then                                               |
 | ---- | ------------------ | ------------------------------------ | -------------------------------------------------- |

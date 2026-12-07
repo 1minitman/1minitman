@@ -19,7 +19,7 @@ module, to see which answers it waits on; open Part B when planning MOD-00.
 
 | Register                        | Entries                                                              | Gaps consolidated                                                                                                            |
 | ------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Part A · Owner decisions needed | 51 (`DEC-001` to `DEC-051`)                                          | 52 of the 55 gaps whose type includes DECISION (GAP-EXE00-01 to -03 were resolved by task assignment in the master plan §13) |
+| Part A · Owner decisions needed | 53 (`DEC-001` to `DEC-053`)                                          | 52 of the 55 gaps whose type includes DECISION (GAP-EXE00-01 to -03 were resolved by task assignment in the master plan §13) |
 | Part B · Repository follow-ups  | 60 (`REP-001` to `REP-060`) and 2 checked items (`CHK-01`, `CHK-02`) | 71 gaps of type REPO                                                                                                         |
 
 Decisions by the point at which the build reaches them:
@@ -115,6 +115,8 @@ the question is already live. Each entry's **Status** line shows whether it is O
 | DEC-049 | MOD-19         | Who approves the store privacy declarations (App Store privacy details, Google Play data safety) and the age rating?                                                                                                                        | Owner and the interim DPO; needs the lawyer's confirmation |
 | DEC-050 | MOD-10, MOD-15 | When the deferred offers scope (admin module A22, the three `offers.*` jobs, website W24) or the optional website sections W19 are switched on, who schedules them and under which task ids?                                                | Owner                                                      |
 | DEC-051 | MOD-18, MOD-19 | Who runs Lagos usability round 1 (the Technical Reference phase 3 exit check), and on which build?                                                                                                                                          | Owner                                                      |
+| DEC-052 | All            | How many agents may work at once, and how are they organised?                                                                                                                                                                               | Owner                                                      |
+| DEC-053 | MOD-03         | How are one-time codes tested before the SMS vendor is live?                                                                                                                                                                                | Owner (coordinator proposal)                               |
 
 ### A.2 Entries
 
@@ -664,6 +666,26 @@ the question is already live. Each entry's **Status** line shows whether it is O
 - **Who answers:** Owner
 - **Gaps:** GAP-EXE00-05
 - **Answer:** (a), run on the stage 40 build, sessions entered through A35, themes fixed before `MOD-19-QA-06`. Default applied by the owner's standing instruction (zero or least cost, lean start-up, industry practice), 26 Nov 2026. Responsible role: the State Manager (owner, 26 Nov 2026); the person in the role is named outside this repository.
+- **Status:** Answered
+
+**DEC-052** · How many agents may work at once, and how are they organised?
+
+- **Options:** (a) Keep five agents, sub-agents included. (b) Six named agents (coordinator and API, admin, website, billing web, mobile, reviewer), each with at most one sub-agent at a time, further sub-agent work queued.
+- **Recommended default:** (b).
+- **Blocks:** Nothing.
+- **Who answers:** Owner
+- **Gaps:** none
+- **Answer:** (b), set by the owner, 7 Dec 2026. The team, its lanes, the build loop and the first queues are in [1MM-EXE-01](execution/1MM-EXE-01-AGENT-TEAM.md); the coordinator takes the build's decisions under the owner's standing instruction and records them.
+- **Status:** Answered
+
+**DEC-053** · How are one-time codes tested before the SMS vendor (Termii) approves the sender ID?
+
+- **Options:** (a) Wait for the vendor. (b) A fixed code for every number on non-production environments. (c) The fixed code `000000` only for numbers on a test allow-list (`AUTH_TEST_PHONE_NUMBERS`), on `local` and `staging` only; every other number uses the real sender; the API refuses to start in production when the setting is present.
+- **Recommended default:** (c): testing does not wait for the vendor, and a real number can never get a guessable code.
+- **Blocks:** Nothing now; built in MOD-03 with one-time codes.
+- **Who answers:** Owner
+- **Gaps:** none
+- **Answer:** (c), owner asked for a fixed `000000` code while SMS is pending, 7 Dec 2026; the coordinator limited it to the allow-list and to non-production.
 - **Status:** Answered
 
 ## Part B · Repository follow-ups

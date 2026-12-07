@@ -296,8 +296,11 @@ Rules:
 
 ## 11. Several agents at once
 
-The owner has capped concurrency at **five agents** working on the repository at the same time.
-The cap includes sub-agents: an agent that starts a sub-agent uses one of the five places.
+The owner has capped concurrency at **six agents** working on the repository at the same time,
+each with **at most one sub-agent** at a time; work that would need a second sub-agent waits in
+that agent's queue (DEC-052, 7 Dec 2026; it replaces the earlier cap of five, sub-agents
+included). The team, its lanes and the build loop are in
+[1MM-EXE-01](../execution/1MM-EXE-01-AGENT-TEAM.md).
 
 | Rule                         | Detail                                                                                                                                                                                                                              |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -387,7 +390,7 @@ Agents prepare; humans decide at these points. None of them can be delegated to 
 7. Skip, weaken or delete a test or a check to make a pull request pass; commit with
    `--no-verify`; push with a red local check.
 8. Edit an applied migration, hand-edit generated files, or change the schema without a migration.
-9. Override another contributor's work (section 11), or exceed the cap of five agents.
+9. Override another contributor's work (section 11), or exceed the cap of six agents and one sub-agent each.
 10. Write the retired fifth plan's name or price, or describe the Black Badge as a subscription
     (`pnpm check:banned-terms`).
 11. Merge, approve, release, deploy, rotate a secret, or change a repository setting.
@@ -410,7 +413,7 @@ the conflict to a human.
 - [ ] If the task is a client task, confirm the module's API gate is recorded as passed.
 - [ ] Read the documents section 4 lists for the kind of task.
 - [ ] Check open pull requests and the progress log for another contributor on the same task or
-      files; confirm the cap of five agents is respected.
+      files; confirm the cap of six agents, one sub-agent each, is respected.
 - [ ] `pnpm preflight` passes; `pnpm install` is current.
 
 ### 15.2 Session end
@@ -443,6 +446,7 @@ follow-ups).
 
 ## Change log
 
-| Version | Date        | Change            |
-| ------- | ----------- | ----------------- |
-| v1.0    | 24 Nov 2026 | Approved baseline |
+| Version | Date        | Change                                                                          |
+| ------- | ----------- | ------------------------------------------------------------------------------- |
+| v1.0    | 24 Nov 2026 | Approved baseline                                                               |
+| v1.1    | 7 Dec 2026  | §11: cap raised to six agents, one sub-agent each (DEC-052); team in 1MM-EXE-01 |
