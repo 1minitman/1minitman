@@ -33,9 +33,14 @@ export default defineConfig({
     // W38: the offline page of each locale and the legal pages, kept for offline use.
     serviceWorker({
       source: new URL('./src/sw/sw.js', import.meta.url),
+      // Set `remove: true` and deploy to take the worker off every device (docs/USAGE.md).
+      removal: new URL('./src/sw/sw-remove.js', import.meta.url),
+      remove: false,
       locales: ['', '/pcm', '/fr'],
       offlinePath: '/offline',
       keepPaths: ['/terms', '/privacy', '/guidelines'],
+      // The Latin file of the one font; other scripts load from the network when needed.
+      fonts: /manrope-latin-wght-normal/,
     }),
   ],
   server: { port: 4321 },

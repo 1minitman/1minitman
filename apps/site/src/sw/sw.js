@@ -3,31 +3,64 @@
 // What it keeps: the offline page of each locale with the files it needs, the legal pages (once
 // they exist), the site's fingerprinted assets as they are used, and the help articles a visitor
 // has opened. What it never keeps: anything that is not a GET, anything from another origin,
-// anything with a query string, and every path outside that short list (so no form response,
-// no /get, no /t/* and no tokenised page can be stored). A navigation that fails falls back to
-// the saved copy of that page, or to the offline page.
+// any address with a query string, and every path outside that short list (so no form response,
+// no /get, no /t/*, no tokenised page, and no help page other than an article). A navigation
+// that fails falls back to the saved copy of that page, or to the offline page.
 //
-// Updates: a new version takes over at once and serves the next navigation. /sw-kill removes it.
+// Updates: a new version takes over at once and serves the next navigation, and drops what the
+// last version stored. /sw-kill removes the worker from one device; to remove it from every
+// device, deploy the build with `serviceWorker({ remove: true })` (docs/USAGE.md).
 // The two constants below are filled in by integrations/service-worker.mjs at build time.
 const VERSION = '__VERSION__';
 const PRECACHE = JSON.parse('__PRECACHE__');
 
 const SHELL = `shell-${VERSION}`;
-const ASSETS = 'assets';
+const ASSETS = `assets-${VERSION}`;
 const HELP = 'help';
+/** Help articles kept per device; the oldest go first. */
+const HELP_LIMIT = 50;
 const LOCALES = ['pcm', 'fr'];
+const KILL_PATH = '/sw-kill';
 
 /** '' for English, '/pcm' or '/fr' for the others. */
-const localePrefix = (pathname) => {
+function localePrefix(pathname) {
   const first = pathname.split('/')[1];
   return LOCALES.includes(first) ? `/${first}` : '';
-};
+}
 
-/** A help article (not the help index, not the search). */
-const isHelpArticle = (pathname) => {
-  const path = pathname.slice(localePrefix(pathname).length);
-  return path.startsWith('/help/') && !path.startsWith('/help/search');
-};
+/**
+ * A help article: /help/{category}/{slug}, in any locale. Not the help index, a category page,
+ * the search, or the safety report form (/help/report), which must never open from a saved copy.
+ */
+function isHelpArticle(pathname) {
+  const parts = pathname.slice(localePrefix(pathname).length).split('/').filter(Boolean);
+  return (
+    parts.length === 3 && parts[0] === 'help' && parts[1] !== 'report' && parts[1] !== 'search'
+  );
+}
+
+/** Only a complete, same-origin answer is stored: never a partial (206) or an opaque one. */
+function storable(response) {
+  return response.status === 200 && response.type === 'basic' && !response.redirected;
+}
+
+/** What the worker does with a request: 'navigate', 'asset', or 'ignore' (the browser handles it). */
+function route(request) {
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return 'ignore';
+  if (url.pathname === KILL_PATH || url.pathname === '/sw.js') return 'ignore';
+  // The page that removes the worker must not depend on it for its own files.
+  if (request.referrer && new URL(request.referrer).pathname === KILL_PATH) return 'ignore';
+  if (request.mode === 'navigate') return 'navigate';
+  // Fingerprinted files never change under the same name; the rest of the list is the shell.
+  if (
+    url.search === '' &&
+    (url.pathname.startsWith('/_astro/') || PRECACHE.includes(url.pathname))
+  ) {
+    return 'asset';
+  }
+  return 'ignore';
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -39,14 +72,14 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('activate', (event) => {
+  // Everything an earlier version stored goes, except the help articles the visitor has read.
+  const keep = [SHELL, ASSETS, HELP];
   event.waitUntil(
     caches
       .keys()
       .then((names) =>
         Promise.all(
-          names
-            .filter((name) => name.startsWith('shell-') && name !== SHELL)
-            .map((name) => caches.delete(name)),
+          names.filter((name) => !keep.includes(name)).map((name) => caches.delete(name)),
         ),
       )
       .then(() => self.clients.claim()),
@@ -56,24 +89,24 @@ self.addEventListener('activate', (event) => {
 /** A saved page, whether its address was stored with or without the closing slash. */
 async function savedPage(pathname) {
   const other = pathname.endsWith('/') ? pathname.slice(0, -1) : `${pathname}/`;
-  const saved = (await caches.match(pathname)) ?? (await caches.match(other));
-  // A copy that was fetched through a redirect cannot answer a navigation as it is.
-  if (saved?.redirected) {
-    return new Response(saved.body, {
-      status: saved.status,
-      statusText: saved.statusText,
-      headers: saved.headers,
-    });
-  }
-  return saved;
+  return (await caches.match(pathname)) ?? (await caches.match(other));
 }
 
-async function navigate(request, url) {
+async function keepHelpArticle(pathname, response) {
+  const cache = await caches.open(HELP);
+  await cache.put(pathname, response);
+  const keys = await cache.keys();
+  await Promise.all(
+    keys.slice(0, Math.max(0, keys.length - HELP_LIMIT)).map((key) => cache.delete(key)),
+  );
+}
+
+async function navigate(request) {
+  const url = new URL(request.url);
   try {
     const response = await fetch(request);
-    if (response.ok && isHelpArticle(url.pathname)) {
-      const cache = await caches.open(HELP);
-      await cache.put(url.pathname, response.clone());
+    if (url.search === '' && isHelpArticle(url.pathname) && storable(response)) {
+      await keepHelpArticle(url.pathname, response.clone());
     }
     return response;
   } catch {
@@ -88,7 +121,7 @@ async function asset(request) {
   const saved = await caches.match(request);
   if (saved) return saved;
   const response = await fetch(request);
-  if (response.ok) {
+  if (storable(response)) {
     const cache = await caches.open(ASSETS);
     await cache.put(request, response.clone());
   }
@@ -96,18 +129,7 @@ async function asset(request) {
 }
 
 self.addEventListener('fetch', (event) => {
-  const { request } = event;
-  const url = new URL(request.url);
-  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
-  if (url.pathname === '/sw-kill' || url.pathname === '/sw.js') return;
-
-  if (request.mode === 'navigate') {
-    event.respondWith(navigate(request, url));
-  } else if (
-    url.search === '' &&
-    (url.pathname.startsWith('/_astro/') || PRECACHE.includes(url.pathname))
-  ) {
-    // Fingerprinted files never change under the same name; the rest of the list is the shell.
-    event.respondWith(asset(request));
-  }
+  const kind = route(event.request);
+  if (kind === 'navigate') event.respondWith(navigate(event.request));
+  else if (kind === 'asset') event.respondWith(asset(event.request));
 });
