@@ -482,6 +482,7 @@ Dispositions are recorded in [1MM-LOG-03](../1MM-LOG-03-TECHNICAL-REFERENCE-EXTE
 
 ## Change log
 
-| Version | Date        | Change      |
-| ------- | ----------- | ----------- |
-| v1.0    | 24 Nov 2026 | First issue |
+| Version | Date        | Change                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v1.0    | 24 Nov 2026 | First issue                                                                                                                                                                                                                                                                                                                                                                                         |
+| v1.1    | 7 Dec 2026  | Note for the first mobile task that registers an outbox sender (reactions), from `MOD-00-MOB-04` (GAP-MOD00-60 (2)): an answer the app cannot read that is not a server fault (a 2xx or 4xx page that is not the API's) is today counted against the queued action, which is dropped after three; before reactions are queued, change the outbox so that such an answer keeps the action uncounted. |

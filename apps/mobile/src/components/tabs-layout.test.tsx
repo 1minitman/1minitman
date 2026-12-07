@@ -1,0 +1,180 @@
+import { act, render, screen } from '@testing-library/react-native';
+import * as Haptics from 'expo-haptics';
+import type { ReactElement, ReactNode } from 'react';
+import TabsLayout, { TABS } from '@/app/(tabs)/_layout';
+import { useFlagsStore } from '@/stores/flags';
+import { usePreferencesStore } from '@/stores/preferences';
+
+interface ScreenOptions {
+  title: string;
+  href?: null;
+  tabBarButtonTestID: string;
+  tabBarLabel: (props: { focused: boolean; color: string; children: string }) => ReactElement;
+  tabBarIcon: (props: { focused: boolean }) => ReactElement;
+}
+interface Listeners {
+  tabPress: () => void;
+}
+
+// The navigator itself is the library's; what is ours is what we hand it. The stand-in records
+// that, and the device flows (Maestro) press the real bar.
+const mockShell: {
+  screens: Record<string, ScreenOptions>;
+  listeners?: (props: { navigation: { isFocused: () => boolean } }) => Listeners;
+  barStyle?: { height: number; paddingTop: number };
+} = { screens: {} };
+
+jest.mock('expo-router', () => {
+  const Tabs = ({
+    children,
+    screenListeners,
+    screenOptions,
+  }: {
+    children: ReactNode;
+    screenListeners: typeof mockShell.listeners;
+    screenOptions: { tabBarStyle: typeof mockShell.barStyle };
+  }) => {
+    mockShell.listeners = screenListeners;
+    mockShell.barStyle = screenOptions.tabBarStyle;
+    return children;
+  };
+  Tabs.Screen = ({ name, options }: { name: string; options: ScreenOptions }) => {
+    mockShell.screens[name] = options;
+    return null;
+  };
+  return { Tabs };
+});
+
+jest.mock('expo-haptics', () => ({
+  ImpactFeedbackStyle: {},
+  NotificationFeedbackType: {},
+  selectionAsync: jest.fn(() => Promise.resolve()),
+}));
+
+// pcm and fr are empty until their native review; this catalogue answers in the language asked.
+jest.mock('@1minitman/i18n', () => ({
+  ...jest.requireActual<object>('@1minitman/i18n'),
+  createTranslator: (locale: string) => (key: string) => `${locale}:${key}`,
+}));
+
+beforeEach(() => {
+  mockShell.screens = {};
+});
+
+afterEach(async () => {
+  await act(() => {
+    usePreferencesStore.getState().reset();
+    useFlagsStore.getState().reset();
+  });
+  jest.clearAllMocks();
+});
+
+const titles = () => TABS.map((tab) => mockShell.screens[tab.name]?.title);
+
+describe('tab shell', () => {
+  it('has the five tabs in the product order', async () => {
+    await render(<TabsLayout />);
+    expect(TABS.map((tab) => tab.name)).toEqual(['specs', 'likes', 'chats', 'groups', 'me']);
+    expect(titles()).toEqual([
+      'en:tabs.specs',
+      'en:tabs.likes',
+      'en:tabs.chats',
+      'en:tabs.groups',
+      'en:tabs.profile',
+    ]);
+    expect(TABS.map((tab) => mockShell.screens[tab.name]?.tabBarButtonTestID)).toEqual([
+      'tabs.specs',
+      'tabs.likes',
+      'tabs.chats',
+      'tabs.groups',
+      'tabs.profile',
+    ]);
+  });
+
+  it('changes the labels when the language changes', async () => {
+    await render(<TabsLayout />);
+    await act(() => usePreferencesStore.getState().setLocale('fr'));
+    expect(titles()).toEqual([
+      'fr:tabs.specs',
+      'fr:tabs.likes',
+      'fr:tabs.chats',
+      'fr:tabs.groups',
+      'fr:tabs.profile',
+    ]);
+  });
+
+  it('gives the selection haptic when the tab changes, not when the current tab is pressed', async () => {
+    await render(<TabsLayout />);
+
+    mockShell.listeners?.({ navigation: { isFocused: () => true } }).tabPress();
+    expect(Haptics.selectionAsync).not.toHaveBeenCalled();
+
+    mockShell.listeners?.({ navigation: { isFocused: () => false } }).tabPress();
+    expect(Haptics.selectionAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays quiet when the member has turned haptics off', async () => {
+    await act(() => usePreferencesStore.getState().setHapticsEnabled(false));
+    await render(<TabsLayout />);
+
+    mockShell.listeners?.({ navigation: { isFocused: () => false } }).tabPress();
+    expect(Haptics.selectionAsync).not.toHaveBeenCalled();
+  });
+
+  it('shows Groups by default and takes it away when its flag is off', async () => {
+    await render(<TabsLayout />);
+    expect(TABS.every((tab) => !('href' in (mockShell.screens[tab.name] ?? {})))).toBe(true);
+
+    await act(() => useFlagsStore.getState().setFlags({ 'groups.enabled': false }));
+    expect(mockShell.screens.groups?.href).toBeNull();
+    expect(
+      TABS.filter((tab) => tab.name !== 'groups').every(
+        (tab) => !('href' in (mockShell.screens[tab.name] ?? {})),
+      ),
+    ).toBe(true);
+  });
+
+  it('draws the selected label heavier, in the colour it is given', async () => {
+    await render(<TabsLayout />);
+    const label = mockShell.screens.likes?.tabBarLabel;
+    if (!label) throw new Error('no label');
+
+    const { rerender } = await render(
+      label({ focused: true, color: '#111111', children: 'Likes' }),
+    );
+    expect(screen.getByText('Likes')).toHaveStyle({
+      fontFamily: 'Manrope_800ExtraBold',
+      color: '#111111',
+      fontSize: 12,
+      lineHeight: 14,
+    });
+
+    await rerender(label({ focused: false, color: '#777777', children: 'Likes' }));
+    expect(screen.getByText('Likes')).toHaveStyle({
+      fontFamily: 'Manrope_600SemiBold',
+      color: '#777777',
+    });
+  });
+
+  it('draws an icon for every tab, selected or not', async () => {
+    await render(<TabsLayout />);
+    for (const tab of TABS) {
+      const icon = mockShell.screens[tab.name]?.tabBarIcon;
+      if (!icon) throw new Error(`no icon for ${tab.name}`);
+      const view = await render(icon({ focused: true }));
+      expect(view.toJSON()).not.toBeNull();
+      await view.rerender(icon({ focused: false }));
+      expect(view.toJSON()).not.toBeNull();
+    }
+  });
+
+  it('makes the bar as high as the token says (the test phone keeps no space at the bottom)', async () => {
+    await render(<TabsLayout />);
+    expect(mockShell.barStyle).toMatchObject({ height: 56, paddingTop: 6 });
+  });
+
+  it('carries the menu drawer, closed', async () => {
+    await render(<TabsLayout />);
+    expect(screen.queryByTestId('menu')).toBeNull();
+  });
+});
