@@ -1,6 +1,13 @@
 import { act, renderHook } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
+import type * as Reanimated from 'react-native-reanimated';
+import { useReducedMotion } from 'react-native-reanimated';
 import { useReduceMotion } from './motion';
+
+jest.mock('react-native-reanimated', () => ({
+  ...jest.requireActual<typeof Reanimated>('react-native-reanimated'),
+  useReducedMotion: jest.fn(() => false),
+}));
 
 afterEach(() => jest.restoreAllMocks());
 
@@ -33,5 +40,20 @@ describe('useReduceMotion', () => {
     await hook.unmount();
     await act(async () => answer(true));
     expect(hook.result.current).toBe(false);
+  });
+
+  it('knows from the first frame when the phone already asked for less motion', async () => {
+    jest.mocked(useReducedMotion).mockReturnValue(true);
+    jest
+      .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+      .mockReturnValue(new Promise<boolean>(() => {}));
+    const seen: boolean[] = [];
+    await renderHook(() => {
+      const value = useReduceMotion();
+      seen.push(value);
+      return value;
+    });
+    expect(seen[0]).toBe(true);
+    expect(seen).not.toContain(false);
   });
 });

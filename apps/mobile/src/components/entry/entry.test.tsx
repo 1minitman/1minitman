@@ -1,14 +1,20 @@
 import NetInfo from '@react-native-community/netinfo';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import type * as ReactNative from 'react-native';
-import { AccessibilityInfo, Linking } from 'react-native';
+import { AccessibilityInfo, Linking, Platform } from 'react-native';
 import Entry from '@/app/index';
-import { registerBootstrapStep } from '@/lib/bootstrap';
+import { AppError } from '@/lib/errors';
+import { BOOTSTRAP_STEPS, type BootstrapStep } from '@/lib/bootstrap-steps';
+import { reportError } from '@/lib/sentry';
 
 jest.mock('expo-router', () => {
   const { Text } = jest.requireActual<typeof ReactNative>('react-native');
   return { Redirect: ({ href }: { href: string }) => <Text testID="redirect">{href}</Text> };
 });
+// The real list is empty until MOD-02 adds its step; a test puts its own steps in.
+jest.mock('@/lib/bootstrap-steps', () => ({ BOOTSTRAP_STEPS: [] }));
+const mockSteps = BOOTSTRAP_STEPS as BootstrapStep[];
+jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
 jest.mock('expo-haptics', () => ({
   ImpactFeedbackStyle: {},
   NotificationFeedbackType: {},
@@ -20,10 +26,15 @@ const network = (isConnected: boolean) =>
   ({ isConnected, isInternetReachable: isConnected }) as NetState;
 const refresh = jest.mocked(NetInfo.refresh);
 
+const startedOn = Platform.OS;
 beforeEach(() => {
+  Platform.OS = startedOn;
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  mockSteps.length = 0;
+  jest.restoreAllMocks();
+});
 
 describe('A0 entry', () => {
   it('shows the splash with the ring, the slogan and an accessible name while it starts', async () => {
@@ -63,29 +74,69 @@ describe('A0 entry', () => {
     await waitFor(() => expect(screen.getByTestId('redirect')).toBeOnTheScreen());
   });
 
-  it('opens the phone settings from the offline screen', async () => {
+  it('opens the network settings on Android, and the app page in Settings on iOS', async () => {
     const openSettings = jest.spyOn(Linking, 'openSettings').mockResolvedValue();
+    const sendIntent = jest.spyOn(Linking, 'sendIntent').mockResolvedValue();
     refresh.mockResolvedValue(network(false));
     await render(<Entry />);
     await waitFor(() => expect(screen.getByTestId('splash.offline')).toBeOnTheScreen());
-
-    await fireEvent.press(screen.getByTestId('splash.offline.settings'));
-    expect(openSettings).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: 'Open phone settings' })).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeOnTheScreen();
+
+    Platform.OS = 'android';
+    await fireEvent.press(screen.getByTestId('splash.offline.settings'));
+    await waitFor(() =>
+      expect(sendIntent).toHaveBeenCalledWith('android.settings.WIRELESS_SETTINGS'),
+    );
+    expect(openSettings).not.toHaveBeenCalled();
+
+    sendIntent.mockRejectedValue(new Error('no such screen'));
+    await fireEvent.press(screen.getByTestId('splash.offline.settings'));
+    await waitFor(() => expect(openSettings).toHaveBeenCalledTimes(1));
+
+    Platform.OS = 'ios';
+    await fireEvent.press(screen.getByTestId('splash.offline.settings'));
+    await waitFor(() => expect(openSettings).toHaveBeenCalledTimes(2));
+    expect(sendIntent).toHaveBeenCalledTimes(2);
   });
 
-  it('hands a start-up failure that is not about the connection to the error boundary', async () => {
+  it('shows the start-up error with its reference and Try again when a step fails for another reason', async () => {
     refresh.mockResolvedValue(network(true));
-    const remove = registerBootstrapStep(() => Promise.reject(new TypeError('boom')));
-    jest.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      await expect(async () => {
-        await render(<Entry />);
-        await waitFor(() => expect(screen.getByTestId('redirect')).toBeOnTheScreen());
-      }).rejects.toMatchObject({ reason: 'bad_response' });
-    } finally {
-      remove();
-    }
+    const failure = new AppError({
+      reason: 'internal',
+      status: 500,
+      requestId: 'req_12345678',
+      retry: 'backoff',
+      fields: [],
+      upsell: null,
+      until: null,
+      retryAfterSeconds: null,
+    });
+    const run = jest.fn<Promise<void>, [AbortSignal]>(() => Promise.reject(failure));
+    mockSteps.push({ name: 'test', run });
+    await render(<Entry />);
+
+    await waitFor(() => expect(screen.getByTestId('splash.failed')).toBeOnTheScreen());
+    expect(screen.getByTestId('splash.failed.message')).toHaveTextContent(
+      'We hit a problem on our side. Try again, or contact support and quote reference req_12345678.',
+    );
+    expect(screen.getByTestId('splash.failed.reference')).toHaveTextContent('req_12345678');
+    expect(screen.getByTestId('splash.failed.reference').props.selectable).toBe(true);
+    expect(reportError).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('redirect')).toBeNull();
+
+    run.mockResolvedValue();
+    await fireEvent.press(screen.getByTestId('splash.failed.retry'));
+    await waitFor(() => expect(screen.getByTestId('redirect')).toBeOnTheScreen());
+  });
+
+  it('shows the start-up error without a reference line when there is none', async () => {
+    refresh.mockResolvedValue(network(true));
+    mockSteps.push({ name: 'test', run: () => Promise.reject(new TypeError('boom')) });
+    await render(<Entry />);
+
+    await waitFor(() => expect(screen.getByTestId('splash.failed')).toBeOnTheScreen());
+    expect(screen.queryByTestId('splash.failed.reference')).toBeNull();
+    expect(screen.getByTestId('splash.failed.message')).toHaveTextContent(/quote reference –\./);
   });
 });

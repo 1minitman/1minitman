@@ -1,7 +1,7 @@
 import { size } from '@1minitman/tokens';
 import { Button, PairMark, Text, useThemeColor } from '@1minitman/ui-native';
 import Feather from '@expo/vector-icons/Feather';
-import { Linking, View } from 'react-native';
+import { Linking, Platform, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useHaptic } from '@/lib/haptics';
 import { useTranslate } from '@/lib/i18n';
@@ -9,6 +9,20 @@ import { useTranslate } from '@/lib/i18n';
 export interface OfflineProps {
   onRetry: () => void;
 }
+
+/**
+ * Android can open its network settings directly. iOS only lets an app open its own page in
+ * Settings, which is where mobile data for the app is switched; that is also the fallback.
+ */
+const openNetworkSettings = async (): Promise<void> => {
+  try {
+    if (Platform.OS === 'android')
+      return await Linking.sendIntent('android.settings.WIRELESS_SETTINGS');
+    await Linking.openSettings();
+  } catch {
+    await Linking.openSettings().catch(() => {});
+  }
+};
 
 /**
  * A0·E Offline: shown instead of the splash when the phone has no connection. Its words come
@@ -52,7 +66,7 @@ export const Offline = ({ onRetry }: OfflineProps) => {
           testID="splash.offline.settings"
           onPress={() => {
             tap();
-            void Linking.openSettings();
+            void openNetworkSettings();
           }}
         />
       </View>

@@ -274,8 +274,11 @@ The exact screen to click through for each key is written next to its variable i
   simulator or emulator (install Maestro first: maestro.dev). Flows find elements by `testID`.
   Maestro runs on a developer's machine, not in CI (GAP-MOD00-48).
 - **Start-up.** `src/lib/bootstrap.ts` runs between the splash (A0) and the first screen. A
-  module that must do something before the app opens adds a step with `registerBootstrapStep`;
-  a step that throws `no_connection` or `timeout` shows the offline screen (A0·E).
+  module that must do something before the app opens adds its step to the list in
+  `src/lib/bootstrap-steps.ts` (in code, so a step cannot arrive too late and be skipped). A step
+  that throws `no_connection` or `timeout`, or takes longer than the request timeout, shows the
+  offline screen (A0·E); any other failure shows the start-up error with its reference and "Try
+  again".
 - **Maestro.** `pnpm --filter @1minitman/mobile e2e` runs every flow (Android emulator);
   `e2e:ios` leaves out the flows tagged `android-only`, which need airplane mode.
 - **Project health.** `pnpm --filter @1minitman/mobile run expo:doctor` checks that the Expo

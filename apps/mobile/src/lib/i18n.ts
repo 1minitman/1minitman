@@ -8,3 +8,13 @@ import { createTranslator, DEFAULT_LOCALE, type MessageKey } from '@1minitman/i1
 const translate = createTranslator(DEFAULT_LOCALE);
 
 export const useTranslate = (): ((key: MessageKey) => string) => translate;
+
+/**
+ * The message for a key that may be newer than this build's catalogue (an error code the API
+ * added later): the wording of `fallback` is used instead, as 1MM-STD-13 section 5 rule 3 says.
+ */
+export const messageOr = (
+  t: (key: MessageKey) => string,
+  key: string,
+  fallback: MessageKey,
+): string => (t(key as MessageKey) as string | undefined) ?? t(fallback);
