@@ -300,10 +300,6 @@ The exact screen to click through for each key is written next to its variable i
   runs the Maestro flows in `apps/mobile/.maestro/` against the app installed on the running
   simulator or emulator (install Maestro first: maestro.dev). Flows find elements by `testID`.
   Maestro runs on a developer's machine, not in CI (GAP-MOD00-48).
-- **Project health.** `pnpm --filter @1minitman/mobile run expo:doctor` checks that the Expo
-  packages agree with each other; the `Mobile health` workflow runs it (its own job, not part of
-  `verify`, because the checker asks Expo's servers). After adding or upgrading an Expo package, run
-  `npx expo install --fix` in `apps/mobile` first. (`pnpm doctor` is pnpm's own command.)
 - **Crash reporting** is off while `EXPO_PUBLIC_SENTRY_DSN` is empty. A build uploads source
   maps only when it is given `SENTRY_AUTH_TOKEN`.
 - `eas.json` has three profiles: `development`, `preview` (internal testers), `production`, each
