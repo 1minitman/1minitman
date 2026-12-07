@@ -1,8 +1,10 @@
 ---
 import { LOCALES, type Locale } from '@1minitman/i18n';
+import { themes } from '@1minitman/tokens';
 import Footer from '../components/Footer.astro';
 import Header from '../components/Header.astro';
 import { HTML_LANG, localizedPath } from '../lib/i18n';
+import themeInit from '../inline/theme-init.js?raw';
 import '../styles/global.css';
 
 interface Props {
@@ -32,8 +34,8 @@ const canonical = absolute(localizedPath(locale, path));
     {LOCALES.map((l) => <link rel="alternate" hreflang={l} href={absolute(localizedPath(l, path))} />)}
     <link rel="alternate" hreflang="x-default" href={absolute(path)} />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0A0A0A" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content={themes.light.bg} media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content={themes.dark.bg} media="(prefers-color-scheme: dark)" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon-180.png" />
     <meta property="og:type" content="website" />
@@ -42,13 +44,9 @@ const canonical = absolute(localizedPath(locale, path));
     <meta property="og:url" content={canonical} />
     <meta property="og:image" content={absolute('/og-default.png')} />
     <meta name="twitter:card" content="summary_large_image" />
-    <!-- Sets the theme before first paint so there is no flash (W05). -->
-    <script is:inline>
-      try {
-        var t = localStorage.getItem('mm-theme');
-        if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
-      } catch (e) {}
-    </script>
+    <!-- Sets the theme before first paint so there is no flash (W05). The only inline script on
+         the site: the Content-Security-Policy allows it by its hash (GAP-MOD00-47). -->
+    <script is:inline set:html={themeInit} />
   </head>
   <body class="flex min-h-dvh flex-col">
     <a

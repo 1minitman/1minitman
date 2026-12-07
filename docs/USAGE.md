@@ -210,6 +210,15 @@ milestone and permission. shadcn components go in `packages/ui-web`
 Add a file under `apps/site/src/pages/`, then set `ready: true` for its link in
 `apps/site/src/lib/navigation.ts`. Links only appear once their page exists.
 
+The website ships no inline code: its Content-Security-Policy allows none, and the build fails
+on an inline script, a `<style>` element or a style attribute. Put scripts in a component's
+`<script>` (Astro emits a file) and styles in classes. Run `pnpm check:site` before you push: it
+builds the site and runs the colour, link, JSON-LD and browser tests.
+
+SVG files are served under the same policy. Used as an image or an icon, an SVG keeps its own
+`<style>`; opened as a document or embedded with `<object>` or `<iframe>`, it loses it. Use SVGs
+as images only. The build refuses a script or an event handler inside one.
+
 ### An app screen
 
 Add a file under `apps/mobile/src/app/`. Route names follow the screen inventory (for example
