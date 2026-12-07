@@ -102,6 +102,28 @@ jobs:
       - name: No server-only settings in client bundles
         run: pnpm check:client-bundles
 
+  # End-to-end tests of the billing web app (MOD-00-WEB-03, 1MM-STD-01 section 3.5): Playwright
+  # and axe against the production build, at phone and desktop widths in light and dark. The
+  # tests answer every API and Sentry request themselves, so the job needs no service, no env
+  # file and no secret.
+  e2e-web:
+    name: e2e-web
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build the packages the web app uses
+        run: pnpm turbo run build --filter=@1minitman/web^...
+      - name: Install the test browser
+        run: pnpm --filter @1minitman/web exec playwright install --with-deps chromium
+      - run: pnpm --filter @1minitman/web test:e2e
+
   # Static checks of infra/terraform (MOD-00-OPS-01). Nothing here reaches a hosted account:
   # no credentials are set, init runs without a backend and only downloads the providers pinned
   # in each .terraform.lock.hcl (readonly: a changed lock file fails), and plan/apply never run.

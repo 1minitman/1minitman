@@ -3,6 +3,7 @@
   "brand.slogan": "Don't waste my time.",
   "common.getTheApp": "Get the app",
   "common.retry": "Try again",
+  "common.pageCrashed": "This page hit a problem on our side. Reload the page to carry on.",
   "common.skipToContent": "Skip to content",
   "tabs.specs": "My Specs",
   "tabs.likes": "Likes",
