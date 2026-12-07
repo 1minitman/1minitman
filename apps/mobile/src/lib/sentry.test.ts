@@ -1,0 +1,202 @@
+import type * as NativeSentry from '@sentry/react-native';
+import type * as ErrorsModule from './errors';
+import type * as SentryModule from './sentry';
+
+jest.mock('@sentry/react-native', () => ({
+  init: jest.fn(),
+  setTags: jest.fn(),
+  captureException: jest.fn(),
+  captureMessage: jest.fn(),
+  wrap: jest.fn((component: unknown) => ({ wrapped: component })),
+}));
+
+const updates = {
+  updateId: null as string | null,
+  channel: null as string | null,
+  runtimeVersion: null as string | null,
+  isEmbeddedLaunch: true,
+  isEmergencyLaunch: false,
+  emergencyLaunchReason: null as string | null,
+};
+jest.mock('expo-updates', () => updates);
+
+const DSN = 'https://key@o1.ingest.example.test/1';
+
+/**
+ * A fresh copy of the module, because "started" is remembered for the life of the app. The
+ * error module is loaded with it, so both agree on what an AppError is.
+ */
+const load = () => {
+  let sentry: typeof SentryModule | undefined;
+  let errors: typeof ErrorsModule | undefined;
+  let native: jest.Mocked<typeof NativeSentry> | undefined;
+  jest.isolateModules(() => {
+    sentry = jest.requireActual<typeof SentryModule>('./sentry');
+    errors = jest.requireActual<typeof ErrorsModule>('./errors');
+    native = jest.requireMock('@sentry/react-native');
+  });
+  if (!sentry || !errors || !native) throw new Error('The module did not load.');
+  const { clientError, errorFromResponse } = errors;
+  const fromApi = (reason: string, status: number) =>
+    errorFromResponse(
+      status,
+      { type: 't', title: 't', status, instance: '/v1/x', request_id: 'req_12345678', reason },
+      null,
+    );
+  return { sentry, native, clientError, fromApi };
+};
+
+beforeEach(() => {
+  Object.assign(updates, {
+    updateId: null,
+    channel: null,
+    runtimeVersion: null,
+    isEmbeddedLaunch: true,
+    isEmergencyLaunch: false,
+    emergencyLaunchReason: null,
+  });
+});
+
+describe('with no DSN', () => {
+  it('starts nothing, sends nothing and leaves the root layout as it is', () => {
+    const { sentry, native, fromApi } = load();
+    const Root = () => null;
+
+    expect(sentry.initSentry(undefined)).toBe(false);
+    sentry.reportError(fromApi('internal', 500));
+
+    expect(sentry.isSentryOn()).toBe(false);
+    expect(native.init).not.toHaveBeenCalled();
+    expect(native.captureException).not.toHaveBeenCalled();
+    expect(sentry.withSentry(Root)).toBe(Root);
+  });
+});
+
+describe('with a DSN', () => {
+  it('starts once, without personal data, labelled with the environment and the update', () => {
+    Object.assign(updates, {
+      updateId: 'update-1',
+      channel: 'preview',
+      runtimeVersion: '0.1.0',
+      isEmbeddedLaunch: false,
+    });
+    const { sentry, native } = load();
+
+    expect(sentry.initSentry(DSN)).toBe(true);
+    expect(sentry.initSentry(DSN)).toBe(true);
+
+    expect(native.init).toHaveBeenCalledTimes(1);
+    expect(native.init).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dsn: DSN,
+        environment: 'local',
+        sendDefaultPii: false,
+        attachScreenshot: false,
+        attachViewHierarchy: false,
+      }),
+    );
+    expect(native.setTags).toHaveBeenCalledWith({
+      'update.id': 'update-1',
+      'update.channel': 'preview',
+      'update.runtime': '0.1.0',
+      'update.embedded': 'false',
+    });
+    expect(native.captureMessage).not.toHaveBeenCalled();
+  });
+
+  it('labels a build that runs its embedded bundle', () => {
+    const { sentry, native } = load();
+    sentry.initSentry(DSN);
+    expect(native.setTags).toHaveBeenCalledWith(
+      expect.objectContaining({ 'update.id': 'embedded', 'update.channel': 'none' }),
+    );
+  });
+
+  it('reports an emergency launch with its reason', () => {
+    Object.assign(updates, { isEmergencyLaunch: true, emergencyLaunchReason: 'bad update' });
+    const { sentry, native } = load();
+    sentry.initSentry(DSN);
+    expect(native.captureMessage).toHaveBeenCalledWith(
+      expect.stringContaining('Emergency launch'),
+      expect.objectContaining({ tags: { 'update.emergency_reason': 'bad update' } }),
+    );
+  });
+
+  it('reports a server fault with the request id as a tag', () => {
+    const { sentry, native, fromApi } = load();
+    sentry.initSentry(DSN);
+    const error = fromApi('internal', 500);
+
+    sentry.reportError(error);
+
+    expect(native.captureException).toHaveBeenCalledWith(error, {
+      tags: { reason: 'internal', request_id: 'req_12345678', status: '500' },
+    });
+  });
+
+  it('reports a bug in our own code with its own stack', () => {
+    const { sentry, native } = load();
+    sentry.initSentry(DSN);
+    const bug = new TypeError('boom');
+
+    sentry.reportError(bug);
+
+    expect(native.captureException).toHaveBeenCalledWith(bug, { tags: { reason: 'bad_response' } });
+  });
+
+  it('does not report expected outcomes', () => {
+    const { sentry, native, clientError, fromApi } = load();
+    sentry.initSentry(DSN);
+
+    sentry.reportError(fromApi('validation', 422));
+    sentry.reportError(clientError('no_connection'));
+
+    expect(native.captureException).not.toHaveBeenCalled();
+  });
+
+  it('wraps the root layout', () => {
+    const { sentry, native } = load();
+    sentry.initSentry(DSN);
+    const Root = () => null;
+    expect(sentry.withSentry(Root)).toEqual({ wrapped: Root });
+    expect(native.wrap).toHaveBeenCalledWith(Root);
+  });
+});
+
+describe('scrubbing', () => {
+  it('removes the request, the person and the device name from an event', () => {
+    const { sentry } = load();
+    const event = sentry.scrubEvent({
+      type: undefined,
+      message: 'kept',
+      request: {
+        url: 'https://api.example.test/v1/me?phone=1',
+        headers: { Authorization: 'Bearer x' },
+      },
+      user: { id: '1', email: 'someone@example.test' },
+      server_name: "Someone's iPhone",
+    });
+    expect(event).toEqual({ type: undefined, message: 'kept' });
+  });
+
+  it('drops console breadcrumbs and keeps only the method and status of a request', () => {
+    const { sentry } = load();
+    expect(sentry.scrubBreadcrumb({ category: 'console', message: 'typed text' })).toBeNull();
+    expect(
+      sentry.scrubBreadcrumb({
+        category: 'fetch',
+        data: {
+          url: 'https://api.example.test/v1/users/42?q=name',
+          method: 'GET',
+          status_code: 200,
+        },
+      }),
+    ).toEqual({ category: 'fetch', data: { method: 'GET', status_code: 200 } });
+    expect(sentry.scrubBreadcrumb({ category: 'xhr' })).toEqual({
+      category: 'xhr',
+      data: { method: undefined, status_code: undefined },
+    });
+    const navigation = { category: 'navigation', data: { to: '/specs' } };
+    expect(sentry.scrubBreadcrumb(navigation)).toBe(navigation);
+  });
+});

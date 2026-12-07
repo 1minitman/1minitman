@@ -38,6 +38,15 @@ onlyBuiltDependencies:
   - '@tailwindcss/oxide'
   - unrs-resolver
 
+# Install scripts that are known and deliberately not run (strictDepBuilds then lets them pass).
+# @sentry/cli: its postinstall only downloads the binary when the platform package is missing;
+# the binary arrives as an optional dependency (@sentry/cli-<platform>), so no script is needed.
+# @parcel/watcher (Jest's file watcher): the same, its script is a node-gyp fallback for
+# platforms without a prebuilt package.
+ignoredBuiltDependencies:
+  - '@sentry/cli'
+  - '@parcel/watcher'
+
 # Expo / React Native need a flat node_modules layout.
 nodeLinker: hoisted
 strictPeerDependencies: false

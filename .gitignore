@@ -45,3 +45,6 @@ packages/db/.introspected/
 
 # Written by the CI secret scan
 results.sarif
+
+# Maestro run output (screenshots, logs, recordings)
+apps/mobile/.maestro/output/

@@ -1,0 +1,43 @@
+import { QueryClient } from '@tanstack/react-query';
+import * as SecureStore from 'expo-secure-store';
+import { usePreferencesStore } from '@/stores/preferences';
+import { useSessionStore } from '@/stores/session';
+import { clearLocalData } from './sign-out';
+import { defineKey, kv } from './storage/kv';
+import { z } from 'zod';
+
+jest.mock('expo-secure-store', () => ({
+  AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 'this-device-only',
+  deleteItemAsync: jest.fn(() => Promise.resolve()),
+}));
+
+const CACHED = defineKey('test.cached', z.string(), 'none');
+
+describe('clearLocalData', () => {
+  it('leaves nothing of the member on the device', async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(['v1', 'me'], { nickname: 'someone' });
+    useSessionStore.getState().setAccessToken('access-token');
+    usePreferencesStore.getState().setHapticsEnabled(false);
+    kv.set(CACHED, 'theirs');
+
+    await clearLocalData(queryClient);
+
+    expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith(
+      'auth.refresh_token',
+      expect.anything(),
+    );
+    expect(useSessionStore.getState().accessToken).toBeNull();
+    expect(queryClient.getQueryData(['v1', 'me'])).toBeUndefined();
+    expect(kv.get(CACHED)).toBe('none');
+    expect(usePreferencesStore.getState().hapticsEnabled).toBe(true);
+  });
+
+  it('keeps the session when the refresh token could not be deleted', async () => {
+    jest.mocked(SecureStore.deleteItemAsync).mockRejectedValueOnce(new Error('keychain'));
+    useSessionStore.getState().setAccessToken('access-token');
+
+    await expect(clearLocalData(new QueryClient())).rejects.toThrow('keychain');
+    expect(useSessionStore.getState().accessToken).toBe('access-token');
+  });
+});

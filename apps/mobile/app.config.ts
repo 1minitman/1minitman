@@ -4,6 +4,27 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
 const INK = '#0A0A0A';
 const PAPER = '#FFFFFF';
 
+// local | dev | demo | staging | production. EAS sets it per build profile (eas.json).
+const APP_ENV = process.env.APP_ENV ?? 'local';
+
+/**
+ * The store ids come from build settings and are never guessed here (GAP-MOD00-53). A native
+ * build cannot be made without them, so a build on a developer's machine (APP_ENV=local) falls
+ * back to an id that exists only on a simulator. Every other environment fails without the real
+ * ids, so the fallback can never reach a tester or a store.
+ */
+const LOCAL_ONLY_APP_ID = 'dev.local.oneminitman';
+const appId = (name: 'APP_IOS_BUNDLE_ID' | 'APP_ANDROID_PACKAGE'): string => {
+  const value = process.env[name]?.trim();
+  if (value) return value;
+  if (APP_ENV === 'local') return LOCAL_ONLY_APP_ID;
+  throw new Error(`${name} is not set. A ${APP_ENV} build needs the store id. See .env.example.`);
+};
+
+// Source maps are uploaded only when a build is given a Sentry token (an owner item). Without
+// one the native build must not call Sentry at all, or it fails.
+const SENTRY_UPLOAD = Boolean(process.env.SENTRY_AUTH_TOKEN);
+
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: '1minitman',
@@ -17,22 +38,39 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   icon: './assets/images/icon.png',
   // OTA updates only reach builds with the same runtime (Technical Reference 5.1).
   runtimeVersion: { policy: 'appVersion' },
-  updates: { url: 'https://u.expo.dev/3763209b-9d3a-4e26-88a4-a219feeaf1e3' },
+  // Start with what is on the device; check and download in the background (1MM-STD-19 §8.1).
+  // EAS Build sets the channel from eas.json. Update code signing is turned on before the first
+  // public store build (DEC-007).
+  updates: {
+    url: 'https://u.expo.dev/3763209b-9d3a-4e26-88a4-a219feeaf1e3',
+    enabled: true,
+    checkAutomatically: 'ON_LOAD',
+    fallbackToCacheTimeout: 0,
+  },
   ios: {
     supportsTablet: false,
-    // bundleIdentifier: set to the id of the existing App Store listing before the first build.
+    bundleIdentifier: appId('APP_IOS_BUNDLE_ID'),
   },
   android: {
     adaptiveIcon: {
       foregroundImage: './assets/images/android-icon-foreground.png',
       backgroundColor: INK,
     },
-    // package: set to the id of the existing Google Play listing before the first build.
+    package: appId('APP_ANDROID_PACKAGE'),
   },
   web: { favicon: './assets/images/favicon.png' },
   plugins: [
     'expo-router',
     'expo-font',
+    'expo-secure-store',
+    [
+      '@sentry/react-native/expo',
+      {
+        organization: process.env.SENTRY_ORG,
+        project: process.env.SENTRY_PROJECT,
+        disableAutoUpload: !SENTRY_UPLOAD,
+      },
+    ],
     [
       'expo-splash-screen',
       {
@@ -47,6 +85,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   extra: {
     ...config.extra,
     router: {},
+    // Labels Sentry events with the environment. Public, like everything in the bundle.
+    appEnv: APP_ENV,
     // EAS project @minitnetwork/1minitman (expo.dev). Public identifier, not a secret.
     eas: { projectId: '3763209b-9d3a-4e26-88a4-a219feeaf1e3' },
   },
