@@ -1,5 +1,6 @@
 import '../global.css';
 
+import { duration } from '@1minitman/tokens';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -27,7 +28,14 @@ function RootLayout() {
   return (
     <AppProviders>
       <StatusBar style="auto" />
-      <Stack screenOptions={{ headerShown: false }} />
+      {/* The splash gives way to the first screen with a short fade, never a sideways push. */}
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="index" options={{ animation: 'none' }} />
+        <Stack.Screen
+          name="(tabs)"
+          options={{ animation: 'fade', animationDuration: duration.base }}
+        />
+      </Stack>
     </AppProviders>
   );
 }

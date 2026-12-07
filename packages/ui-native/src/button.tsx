@@ -3,10 +3,17 @@ import { Text } from './text';
 
 export interface ButtonProps extends Omit<PressableProps, 'children'> {
   label: string;
-  variant?: 'primary' | 'secondary';
+  /** `ghost` is a text button: no fill and no border, for the lesser of two actions. */
+  variant?: 'primary' | 'secondary' | 'ghost';
   /** Copied from the design's data-testid, e.g. "welcome.cta.getStarted". */
   testID: string;
 }
+
+const SURFACE = {
+  primary: 'bg-inverse-bg',
+  secondary: 'border border-border-strong bg-bg',
+  ghost: '',
+} as const;
 
 /** 48 px high, 4 px radius, monochrome. The label is the accessible name. */
 export const Button = ({
@@ -22,7 +29,7 @@ export const Button = ({
     accessibilityState={{ disabled: Boolean(disabled) }}
     disabled={disabled}
     className={`h-12 min-w-touch items-center justify-center rounded-sm px-5 active:opacity-80 ${
-      variant === 'primary' ? 'bg-inverse-bg' : 'border border-border-strong bg-bg'
+      SURFACE[variant]
     } ${disabled ? 'opacity-50' : ''} ${className}`}
     {...props}
   >

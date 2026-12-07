@@ -6,6 +6,10 @@ import { watchAppFocus } from '@/lib/query-client';
 import { AppProviders } from './app-providers';
 
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
+// The gesture root binds to the animation thread, which exists only on a device.
+jest.mock('react-native-gesture-handler', () => ({
+  GestureHandlerRootView: jest.requireActual<{ View: unknown }>('react-native').View,
+}));
 jest.mock('@/lib/network', () => ({ watchNetwork: jest.fn() }));
 jest.mock('@/lib/query-client', () => ({
   ...jest.requireActual('@/lib/query-client'),
