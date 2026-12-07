@@ -3,10 +3,11 @@
 //   2. JSON-LD validator: every <script type="application/ld+json"> parses and names its
 //      schema.org context and type;
 //   3. security.txt [WEB §3.12]: present, with a contact and an expiry in the future (RFC 9116).
-// Run after `pnpm build`. No dependencies.
+// Run after `pnpm build`. Pages are read with parse5, as a browser would read them.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parse } from 'parse5';
 
 const dist = fileURLToPath(new URL('../dist', import.meta.url));
 if (!existsSync(dist)) {
@@ -28,30 +29,44 @@ const resolves = (path) =>
     (candidate) => existsSync(candidate) && statSync(candidate).isFile(),
   );
 
+/** Every element of a parsed page, templates included. */
+function* elements(node) {
+  if (node.tagName) yield node;
+  for (const child of node.childNodes ?? []) yield* elements(child);
+  if (node.content) yield* elements(node.content);
+}
+
 const pages = htmlFiles(dist);
 let links = 0;
 let blocks = 0;
 for (const file of pages) {
   const page = relative(dist, file);
-  const html = readFileSync(file, 'utf8');
+  for (const element of elements(parse(readFileSync(file, 'utf8')))) {
+    const attr = (name) => element.attrs.find((a) => a.name === name)?.value;
 
-  // ---- 1. Links
-  for (const [, , url] of html.matchAll(/\s(href|src)\s*=\s*"([^"]*)"/gi)) {
-    if (url === '' || url.startsWith('#') || /^(mailto|tel|data|https?):/i.test(url)) continue;
-    links += 1;
-    const path = decodeURIComponent(url.split(/[?#]/)[0]);
-    const target = path.startsWith('/') ? join(dist, path) : join(dirname(file), path);
-    if (!resolves(target)) problems.push(`${page}: broken link ${url}`);
-  }
+    // ---- 1. Links: href, src and every candidate of a srcset
+    const urls = [attr('href'), attr('src')];
+    for (const candidate of (attr('srcset') ?? '').split(','))
+      urls.push(candidate.trim().split(/\s+/)[0]);
+    for (const url of urls) {
+      if (!url || url.startsWith('#') || /^(mailto|tel|data|https?):/i.test(url)) continue;
+      links += 1;
+      const path = decodeURIComponent(url.split(/[?#]/)[0]);
+      const target = path.startsWith('/') ? join(dist, path) : join(dirname(file), path);
+      if (!resolves(target)) problems.push(`${page}: broken link ${url}`);
+    }
 
-  // ---- 2. JSON-LD
-  const jsonLd =
-    /<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
-  for (const [, body] of html.matchAll(jsonLd)) {
+    // ---- 2. JSON-LD
+    if (
+      element.tagName !== 'script' ||
+      attr('type')?.trim().toLowerCase() !== 'application/ld+json'
+    ) {
+      continue;
+    }
     blocks += 1;
     let data;
     try {
-      data = JSON.parse(body);
+      data = JSON.parse(element.childNodes.map((child) => child.value ?? '').join(''));
     } catch (error) {
       problems.push(`${page}: JSON-LD does not parse (${error.message})`);
       continue;

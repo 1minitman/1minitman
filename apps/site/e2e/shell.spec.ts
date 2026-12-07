@@ -32,7 +32,9 @@ for (const { locale, path } of LOCALES) {
         });
         const page = await context.newPage();
         const { problems, requests } = watch(page);
-        await page.goto(path, { waitUntil: 'networkidle' });
+        await page.goto(path);
+        // Fonts are the last thing the page fetches; nothing else loads after them.
+        await page.evaluate(() => document.fonts.ready);
 
         await expect(page.locator('html')).toHaveAttribute('lang', locale);
         await expect(page.locator('h1')).toBeVisible();

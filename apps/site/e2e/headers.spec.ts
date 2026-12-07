@@ -32,6 +32,14 @@ for (const path of ['/', '/fr/', '/favicon.svg', '/no-such-page']) {
     expect(directive('form-action')).toBe("form-action 'self'");
     expect(directive('base-uri')).toBe("base-uri 'none'");
     expect(directive('object-src')).toBe("object-src 'none'");
+    expect(directive('img-src')).toBe("img-src 'self' data:");
+    expect(directive('font-src')).toBe("font-src 'self'");
+    expect(directive('frame-src')).toBe("frame-src 'none'");
+    // The site itself and, at most, the API's origin: never a wildcard.
+    expect(directive('connect-src')).toMatch(
+      /^connect-src 'self'( https?:\/\/[a-z0-9.-]+(:\d+)?)?$/,
+    );
+    expect(csp).not.toContain('*');
     expect(csp).not.toContain('unsafe-inline');
     expect(csp).not.toContain('unsafe-eval');
   });

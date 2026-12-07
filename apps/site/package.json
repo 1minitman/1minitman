@@ -11,7 +11,8 @@
     "typecheck": "astro check",
     "check:colours": "node scripts/check-raw-colours.mjs",
     "check:dist": "node scripts/check-dist.mjs",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "test": "node --test \"integrations/**/*.test.mjs\""
   },
   "dependencies": {
     "@1minitman/contracts": "workspace:*",

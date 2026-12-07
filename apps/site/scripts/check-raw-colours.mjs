@@ -8,9 +8,10 @@ import { fileURLToPath } from 'node:url';
 const app = fileURLToPath(new URL('..', import.meta.url));
 const ROOTS = ['src', 'integrations'];
 const EXTENSIONS = new Set(['.astro', '.css', '.ts', '.js', '.mjs']);
-// #RGB, #RGBA, #RRGGBB, #RRGGBBAA (not an HTML entity such as &#123;), rgb(), hsl() and friends.
+// #RGB, #RGBA, #RRGGBB, #RRGGBBAA (not an HTML entity such as &#123;), and every colour function (rgb(), hsl(), color-mix() ...).
+// Named colours (red, white) are not detected: review catches those.
 const RAW_COLOUR =
-  /(?<![&\w])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b|\b(?:rgba?|hsla?|oklch|oklab)\(/gi;
+  /(?<![&\w])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklch|oklab|color|color-mix)\(/gi;
 
 const files = (dir) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

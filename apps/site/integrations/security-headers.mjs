@@ -13,51 +13,56 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'parse5';
 
-/** Script types a browser executes; anything else (JSON-LD, for one) is a data block. */
-const EXECUTABLE = new Set(['', 'module', 'text/javascript', 'application/javascript']);
+/**
+ * Script types that are data, not code. Every other inline <script> counts as code: a browser
+ * runs the many legacy JavaScript types too, and script-src also governs import maps.
+ */
+const DATA_TYPES = new Set(['application/ld+json', 'application/json']);
 const SECURITY_TXT_LIFETIME_DAYS = 360; // RFC 9116: less than a year ahead.
 
 const sha256 = (text) => `'sha256-${createHash('sha256').update(text, 'utf8').digest('base64')}'`;
 
-async function htmlFiles(dir) {
+async function files(dir, extension) {
   const found = [];
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) found.push(...(await htmlFiles(path)));
-    else if (entry.name.endsWith('.html')) found.push(path);
+    if (entry.isDirectory()) found.push(...(await files(path, extension)));
+    else if (entry.name.endsWith(extension)) found.push(path);
   }
   return found;
 }
 
 /**
- * Inline code of one built page: executable inline scripts, and every inline style, event
- * handler or javascript: link. The page is read with parse5, the HTML parsing algorithm browsers
- * use, so what this finds is what a browser would run.
+ * Inline code of one built page or SVG file: `scripts` (the text of every inline script that is
+ * not a data block), `styles` (<style> elements and style attributes) and `handlers` (event
+ * handler attributes and javascript: links). The markup is read with parse5, the HTML parsing
+ * algorithm browsers use, so what this finds is what a browser would run.
  */
 export function inlineCode(html) {
   const scripts = [];
   const styles = [];
+  const handlers = [];
   const visit = (node) => {
     if (node.tagName === 'script') {
       const attr = (name) => node.attrs.find((a) => a.name === name)?.value;
       const type = (attr('type') ?? '').trim().toLowerCase();
-      if (attr('src') === undefined && EXECUTABLE.has(type)) {
+      if (attr('src') === undefined && !DATA_TYPES.has(type)) {
         scripts.push(node.childNodes.map((child) => child.value ?? '').join(''));
       }
     } else if (node.tagName === 'style') {
       styles.push('<style>');
     }
     for (const { name, value } of node.attrs ?? []) {
-      if (name === 'style' || name.startsWith('on') || /^\s*javascript:/i.test(value)) {
-        styles.push(`<${node.tagName} ${name}="${value}">`);
-      }
+      const shown = `<${node.tagName} ${name}="${value}">`;
+      if (name === 'style') styles.push(shown);
+      else if (name.startsWith('on') || /^\s*javascript:/i.test(value)) handlers.push(shown);
     }
     for (const child of node.childNodes ?? []) visit(child);
     // The contents of a <template> are a separate fragment.
     if (node.content) visit(node.content);
   };
   visit(parse(html));
-  return { scripts, styles };
+  return { scripts, styles, handlers };
 }
 
 export function contentSecurityPolicy({ scriptHashes, apiOrigin, https }) {
@@ -99,9 +104,9 @@ export default function securityHeaders({ apiUrl, allowedInlineScripts, security
 
         const problems = [];
         const used = new Set();
-        for (const file of await htmlFiles(out)) {
+        for (const file of await files(out, '.html')) {
           const page = relative(out, file);
-          const { scripts, styles } = inlineCode(await readFile(file, 'utf8'));
+          const { scripts, styles, handlers } = inlineCode(await readFile(file, 'utf8'));
           for (const body of scripts) {
             const hash = sha256(body);
             if (allowed.has(hash)) used.add(hash);
@@ -110,9 +115,18 @@ export default function securityHeaders({ apiUrl, allowedInlineScripts, security
                 `${page}: inline script not on the allow-list: ${body.trim().slice(0, 80)}`,
               );
           }
-          for (const style of styles) {
+          for (const found of styles) problems.push(`${page}: inline style: ${found.slice(0, 80)}`);
+          for (const found of handlers) {
+            problems.push(`${page}: event handler or javascript: link: ${found.slice(0, 80)}`);
+          }
+        }
+        // SVG files are served under the same policy. As an image or an icon an SVG runs no
+        // script and keeps its own styles, so only code is refused here.
+        for (const file of await files(out, '.svg')) {
+          const { scripts, handlers } = inlineCode(await readFile(file, 'utf8'));
+          for (const found of [...scripts, ...handlers]) {
             problems.push(
-              `${page}: inline style, event handler or javascript: link: ${style.slice(0, 80)}`,
+              `${relative(out, file)}: script or event handler in an SVG: ${found.trim().slice(0, 80)}`,
             );
           }
         }
