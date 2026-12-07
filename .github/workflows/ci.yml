@@ -116,6 +116,9 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The console imports the workspace packages' built files (tokens.css and the like).
+      - name: Build the workspace packages
+        run: pnpm turbo run build --filter=./packages/* --output-logs=errors-only
       - name: Install Chromium for Playwright
         run: pnpm --filter @1minitman/admin exec playwright install --with-deps chromium
       - name: Admin console browser tests (axe, keyboard, layout)
