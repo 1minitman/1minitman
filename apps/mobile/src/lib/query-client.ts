@@ -11,7 +11,10 @@ import { reportError } from './sentry';
 export const shouldRetryQuery = (failureCount: number, thrown: unknown): boolean =>
   toAppError(thrown).retry === 'backoff' && failureCount < REQUEST_POLICY.maxTries - 1;
 
-/** Exponential backoff with full jitter, so many phones do not retry in step. */
+/**
+ * Exponential backoff with jitter: each wait is drawn between half of the step and the whole of
+ * it, so many phones do not retry in step and none retries at once.
+ */
 export const retryDelay = (attempt: number, random: () => number = Math.random): number => {
   const ceiling = Math.min(REQUEST_POLICY.maxDelayMs, REQUEST_POLICY.baseDelayMs * 2 ** attempt);
   return Math.round(ceiling * (0.5 + random() * 0.5));

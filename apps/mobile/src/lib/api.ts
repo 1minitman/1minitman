@@ -63,6 +63,8 @@ export const createApiFetch =
       );
       // The body is read here, inside the timeout: a connection that stalls after the headers
       // would otherwise leave the caller waiting with no limit.
+      // The API answers in JSON, so the body is read as text. A route that returns a file must
+      // not come through here: media is fetched from its presigned address, not from the API.
       const body = await response.text();
       if (response.ok) {
         return new Response(body.length > 0 ? body : null, {
