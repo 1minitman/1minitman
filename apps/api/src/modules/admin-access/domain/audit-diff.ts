@@ -21,7 +21,7 @@ export const AUDIT_MASKED = '[masked]';
  */
 export const PLAIN_FIELDS: ReadonlySet<string> = new Set([
   'status',
-  'state',
+  'key',
   'action',
   'result',
   'outcome',
@@ -105,14 +105,15 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})$/;
 
 /**
- * Plain by shape: a reference (`*_id`, `*_ids`) whose value is a UUID or an integer, a time
+ * Plain by shape: a reference (`*_id`, `*_ids`) whose value is a UUID, a time
  * (`*_at`) whose value is a timestamp, a `*_count` that is a number. `national_id = "A123"` is
  * not a reference, so it stays masked.
  */
 const plainByShape = (key: string, value: unknown): boolean => {
   const last = words(key).at(-1);
-  const isRef = (v: unknown) =>
-    (typeof v === 'string' && UUID.test(v)) || Number.isInteger(v) || typeof v === 'bigint';
+  // UUIDs only: an integer `*_id` may be a national or tax number, so a table whose integer
+  // ids are plain lists them in `plain`.
+  const isRef = (v: unknown) => typeof v === 'string' && UUID.test(v);
   if (last === 'id') return isRef(value) || value === null;
   if (last === 'ids') return Array.isArray(value) && value.every(isRef);
   if (last === 'at')
@@ -136,6 +137,9 @@ const isPlain = (key: string, value: unknown, plain: ReadonlySet<string>): boole
   plainByShape(key, value);
 
 const shieldField = (key: string, value: unknown, plain: ReadonlySet<string>): unknown => {
+  // The curated list wins over the secret words (`role_key`, `reason_code`); a caller's `plain`
+  // does not, so no entry can write a credential by naming it.
+  if (PLAIN_FIELDS.has(snake(key))) return plainValue(value);
   if (isSecretField(key)) return AUDIT_SECRET;
   if (!isPlain(key, value, plain)) return AUDIT_MASKED;
   return value instanceof Date ? value.toISOString() : plainValue(value);

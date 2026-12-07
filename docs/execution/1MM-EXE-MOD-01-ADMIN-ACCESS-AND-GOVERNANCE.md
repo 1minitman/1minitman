@@ -427,8 +427,8 @@ both with the same `approval_id` [ADM App. E].
     transaction as the change, with `permission_key`, `reason`, `approval_id`, `before`, `after`
     (changed fields only, personal fields masked), `ip`, `user_agent`, `request_id` [ADM §1.3].
     Masking is safe by default: a value is written only for a field known to be plain
-    (`PLAIN_FIELDS`, the entry's `plain`, or an id, time or count of that shape); every other
-    value is `[masked]`, a credential `[secret]`; a reveal or evidence view records the field
+    (`PLAIN_FIELDS`, which wins over credential words such as `role_key`; the entry's `plain`;
+    or a UUID id, a time or a count); every other value is `[masked]`, a credential `[secret]`; a reveal or evidence view records the field
     names only (DEC-054). The action's form and the permission key are checked before the write.
     Enforcement: `withAdminTx` is refused by `pnpm check:repo` outside a listed allow-list, and
     the API gate's contract test (`MOD-01-QA-01`) checks one audit row per admin write endpoint.

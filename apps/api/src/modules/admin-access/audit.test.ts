@@ -11,6 +11,7 @@ import {
   AuditEntryError,
   AuditMissingError,
   isSecretField,
+  PLAIN_FIELDS,
   revealRecord,
   withAuditedAdminTx,
   writeAudit,
@@ -81,6 +82,25 @@ describe('audit diff (rule 37, DEC-054: changed fields only, masked unless known
     }
   });
 
+  test('every PLAIN_FIELDS member is written as it is, even when it contains a secret word', () => {
+    const before = Object.fromEntries([...PLAIN_FIELDS].map((f) => [f, 'old']));
+    const after = Object.fromEntries([...PLAIN_FIELDS].map((f) => [f, 'new']));
+    expect(auditDiff(before, after).after).toEqual(after);
+    expect(auditDiff({ role_key: 'support' }, { role_key: 'super_admin' }).after).toEqual({
+      role_key: 'super_admin',
+    });
+  });
+
+  test('an integer id and an address state are masked unless the caller names them', () => {
+    expect(auditDiff({ national_id: 1 }, { national_id: 2 }).after).toEqual({
+      national_id: AUDIT_MASKED,
+    });
+    expect(auditDiff({ state: 'Lagos' }, { state: 'Oyo' }).after).toEqual({ state: AUDIT_MASKED });
+    expect(auditDiff({ queue_id: 1 }, { queue_id: 2 }, { plain: ['queue_id'] }).after).toEqual({
+      queue_id: 2,
+    });
+  });
+
   test('a caller can name its own plain fields', () => {
     expect(
       auditDiff(
@@ -140,6 +160,7 @@ describe('audit diff (rule 37, DEC-054: changed fields only, masked unless known
     expect(Object.values(diff.after ?? {}).every((v) => v === AUDIT_SECRET)).toBe(true);
     expect(JSON.stringify(diff)).not.toMatch(/old|new/);
     expect(isSecretField('key')).toBe(false);
+    expect(isSecretField('role_key')).toBe(true);
     expect(isSecretField('status')).toBe(false);
   });
 
