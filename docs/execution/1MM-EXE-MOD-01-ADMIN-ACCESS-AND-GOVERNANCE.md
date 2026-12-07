@@ -339,9 +339,6 @@ both with the same `approval_id` [ADM App. E].
    `requires_reauth` permissions [ADM §1.1].
 2. A missing permission returns `403 {reason:"permission", permission}`; a row outside the
    admin's scope is left out of lists and returns 404, never 403 [ADM §1.1].
-   Closed by default (`MOD-01-API-03`): `requireAdmin(key)` accepts the permission only in
-   global scope; a route that matches its target itself declares `requireAdmin(key, { scoped:
-true })` and uses `adminScopes` and `scopeAllows` (or filters its list query by them).
 3. With an allow-list set, a request from outside it is refused on every `/admin/v1` route,
    sign-in included [ADM A03].
 4. A member token is never accepted on `/admin/v1` and the admin cookie is never accepted on
@@ -435,8 +432,6 @@ true })` and uses `adminScopes` and `scopeAllows` (or filters its list query by 
     names only (DEC-054). The action's form and the permission key are checked before the write.
     Enforcement: `withAdminTx` is refused by `pnpm check:repo` outside a listed allow-list, and
     the API gate's contract test (`MOD-01-QA-01`) checks one audit row per admin write endpoint.
-    Integer ids are masked by default: a later module with integer ids on an audited table lists
-    them in the entry's `plain`.
 38. The log is never updated or deleted; `app_admin_api` has no UPDATE or DELETE on it
     [SQL], `packages/db/roles/roles.sql`.
 39. Audit queries need a date range of at most 31 days so partitions are pruned [ADM A07].
@@ -470,7 +465,7 @@ true })` and uses `adminScopes` and `scopeAllows` (or filters its list query by 
     one answer, `session_expired`. A live session of an admin who is suspended, deactivated or
     locked (`locked_until > now()`) is refused by the `status` step of rule 1, built and tested in
     `MOD-01-API-03`; a session with `password_change_required` set may reach only
-    `POST /admin/v1/me/password`, sign-out and `GET /me` (so the console can show why), enforced in the same step (`MOD-01-API-03`,
+    `POST /admin/v1/me/password` and sign-out, enforced in the same step (`MOD-01-API-03`,
     GAP-MOD01-03).
 50. The caller's address on `/admin/v1` comes from `CF-Connecting-IP`, which the admin edge
     passes through a same-zone subrequest; the edge refuses (503) a request without it. The
@@ -636,4 +631,3 @@ Dispositions are recorded in [1MM-LOG-03](../1MM-LOG-03-TECHNICAL-REFERENCE-EXTE
 | 1.1     | 7 Dec 2026  | `MOD-01-DB-01` built: migration `0009_admin_access.sql` (13 `admin.*` config keys for GAP-MOD01-02 / TRX-052; `admin_users.password_change_required` for GAP-MOD01-03 / TRX-102; `admin` recipient kind and staff templates N37, N38 for GAP-MOD01-07 / TRX-109), Drizzle models for the §3.1 tables in `packages/db/src/schema/admin.ts`, seed check against [TR §7.3] in `admin-access.test.ts`. |
 | 1.2     | 7 Dec 2026  | `MOD-01-API-01` built: GAP-MOD01-01 as an admin edge Worker plus the API's edge gate; session store and cookie; production needs an API host in the admin zone (owner item).                                                                                                                                                                                                                       |
 | 1.3     | 7 Dec 2026  | `MOD-01-API-02` built: `writeAudit`, `withAuditedAdminTx` (rolls back a write with no audit row), `auditDiff` (changed fields only, masked unless known plain, credentials `[secret]`), reveals record field names (DEC-054), `auditContextFrom`; repo rule against raw `withAdminTx`.                                                                                                             |
-| 1.4     | 7 Dec 2026  | `MOD-01-API-03` built: pipeline ports (status with lock and rule 49, permission, scope, IP allow and deny lists, re-auth window from config), `requireAdminSession`, `GET /me` (`AdminMe`), `adminScopes` / `scopeAllows`, OpenAPI `x-admin-permission` on every admin operation; registry code `password_change_required` (1MM-STD-13 v1.2).                                                      |
