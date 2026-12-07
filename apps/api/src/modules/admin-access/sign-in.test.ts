@@ -37,9 +37,12 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
   let access: ReturnType<typeof createAdminAccess>;
   const run = crypto.randomUUID().slice(0, 8);
   const cipher = createFieldCipher(localMasterKeySource(new Uint8Array(randomBytes(32))));
-  let clock = new Date('2026-12-07T10:00:00Z');
+  const clock = new Date('2026-12-07T10:00:00Z');
 
-  const makeAdmin = async (label: string, options: { status?: string; factor?: boolean } = {}) => {
+  const makeAdmin = async (
+    label: string,
+    options: { status?: 'invited' | 'active' | 'suspended' | 'deactivated'; factor?: boolean } = {},
+  ) => {
     const email = `${label}.${run}@1minit.com`;
     const secret = generateTotpSecret();
     const passwordHash = await hashPassword(PASSWORD);
@@ -57,17 +60,16 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         .returning({ id: adminUsers.id });
       let factorId: string | null = null;
       if (options.factor !== false) {
-        const [factor] = await tx
-          .insert(adminMfaFactors)
-          .values({
-            adminId: user!.id,
-            kind: 'totp',
-            label: 'Phone',
-            totpSecretEnc: await cipher.encrypt(TOTP_SECRET_COLUMN, secret),
-            confirmedAt: new Date(),
-          })
-          .returning({ id: adminMfaFactors.id });
-        factorId = factor!.id;
+        // The secret is bound to its row, so the id is chosen before the insert.
+        factorId = crypto.randomUUID();
+        await tx.insert(adminMfaFactors).values({
+          id: factorId,
+          adminId: user!.id,
+          kind: 'totp',
+          label: 'Phone',
+          totpSecretEnc: await cipher.encrypt(TOTP_SECRET_COLUMN, factorId, secret),
+          confirmedAt: new Date(),
+        });
       }
       return { adminId: user!.id, factorId };
     });
@@ -158,7 +160,10 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     const a = (await unknown.json()) as Record<string, unknown>;
     const b = (await wrong.json()) as Record<string, unknown>;
     expect(a.reason).toBe('invalid_credentials');
-    expect({ ...b, instance: a.instance, request_id: a.request_id }).toEqual(a);
+    expect({ ...b, instance: a.instance, request_id: a.request_id } as Record<
+      string,
+      unknown
+    >).toEqual(a);
     expect(t1 - t0).toBeGreaterThanOrEqual(FLOOR_MS - 5);
     expect(Math.abs(t2 - t1 - (t1 - t0))).toBeLessThan(50);
   });
@@ -168,7 +173,9 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     const from = nextIp();
     const first = await signInPassword(admin.email, from);
     expect(first.status).toBe(200);
-    const challenge = (await first.json()) as { factors: { id: string; kind: string }[] };
+    const challenge = (await first.json()) as {
+      factors: { id: string; kind: string; label: string }[];
+    };
     expect(challenge.factors).toEqual([{ id: admin.factorId!, kind: 'totp', label: 'Phone' }]);
     const pending = cookiesOf(first);
     expect(pending).toStartWith('mm_admin_signin=');

@@ -242,7 +242,11 @@ export const createSignIn = (deps: SignInDeps) => {
           (f) => f.id === factorId && f.kind === 'totp' && f.totpSecretEnc,
         );
         if (!factor) return null;
-        const secret = await deps.cipher.decrypt(TOTP_SECRET_COLUMN, factor.totpSecretEnc!);
+        const secret = await deps.cipher.decrypt(
+          TOTP_SECRET_COLUMN,
+          factor.id,
+          factor.totpSecretEnc!,
+        );
         try {
           const step = matchTotp(secret, code, now());
           if (step === null) return null;

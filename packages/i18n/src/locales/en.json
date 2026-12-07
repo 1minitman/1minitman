@@ -44,6 +44,8 @@
   "error.ip_not_allowed": "This network can't open the console. Connect from an approved network or ask a super admin.",
   "error.password_change_required": "Set a new password to carry on.",
   "error.mfa_enrolment_required": "Add a sign-in factor to carry on.",
+  "error.invalid_credentials": "Email or password is wrong.",
+  "error.code_wrong": "That code didn't work. Check it and try again.",
   "error.payload_too_large": "That's too large. Use something smaller.",
   "error.unsupported_media_type": "That type of file isn't supported. Use one of the listed types.",
   "error.maintenance": "We're doing some maintenance. Try again in a few minutes.",

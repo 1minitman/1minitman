@@ -55,7 +55,7 @@ export const createRedisSignInState = (redis: RedisClient): SignInState => ({
     if (isToken(token)) await redis.del(tokenKey(token));
   },
   async claimTotpStep(factorId, step) {
-    const set = await redis.send('SET', [
+    const set: unknown = await redis.send('SET', [
       stepKey(factorId, step),
       '1',
       'EX',
