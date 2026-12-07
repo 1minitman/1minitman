@@ -81,6 +81,12 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: node scripts/check-contract-breaking.mjs "origin/${BASE_REF}"
       - run: pnpm typecheck
+      # Member app (GAP-MOD00-55): the Expo SDK's packages agree with each other. app.config.ts
+      # refuses to run without an environment; this is a check, not a build.
+      - name: Expo project health (member app)
+        env:
+          APP_ENV: local
+        run: pnpm --filter @1minitman/mobile run expo:doctor
       # The backup tests (MOD-00-WRK-02) run the real pg_dump and pg_restore and fail in CI
       # without them. The client must have the server's major version (16, the service above),
       # so the PostgreSQL 16 client goes first on PATH whatever the runner image's default is.
