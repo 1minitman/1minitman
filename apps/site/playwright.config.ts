@@ -11,6 +11,8 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
+  // Two workers everywhere: the machine is shared with other suites (1MM-EXE-01 §2).
+  workers: 2,
   reporter: process.env.CI ? [['github'], ['list']] : 'list',
   use: {
     baseURL: deployed ?? `http://localhost:${port}`,

@@ -149,7 +149,8 @@ export default function securityHeaders({ apiUrl, allowedInlineScripts, security
           `  Content-Security-Policy: ${csp}`,
           '  X-Content-Type-Options: nosniff',
           '  Referrer-Policy: strict-origin-when-cross-origin',
-          '  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()',
+          // interest-cohort=() is retired: no browser recognises it any more (TRX-111).
+          '  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()',
           '  Cross-Origin-Opener-Policy: same-origin',
           '  Cross-Origin-Resource-Policy: same-site',
           '  X-Frame-Options: DENY',
