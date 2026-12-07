@@ -286,13 +286,24 @@ The exact screen to click through for each key is written next to its variable i
 
 ## 7. The member app in more detail
 
-- Runs in **Expo Go** today (no native build needed). The first feature that needs custom native
-  code (RevenueCat, face liveness, MMKV) moves it to a **development build**:
-  `pnpm --filter @1minitman/mobile eas build --profile development --platform ios`.
-- Before the first store build, set `ios.bundleIdentifier` and `android.package` in
-  `apps/mobile/app.config.ts` to the ids of the **existing** store listings. They are deliberately
-  not guessed here.
-- `eas.json` has three profiles: `development`, `preview` (internal testers), `production`.
+- The app needs a **development build**: it uses native code (MMKV, secure storage, Sentry,
+  over-the-air updates), so it no longer runs in Expo Go. Build and install one on a simulator
+  or emulator from `apps/mobile`:
+  `pnpm --filter @1minitman/mobile build:ios` or `build:android`. The native projects
+  (`ios/`, `android/`) are generated and never committed. Then `pnpm dev` serves the code to it.
+- **Store ids.** `APP_IOS_BUNDLE_ID` and `APP_ANDROID_PACKAGE` are the ids of the **existing**
+  store listings and come from build settings; they are deliberately not guessed in the
+  repository. Leave them empty on your machine: with `APP_ENV=local` the build uses an id that
+  exists only on a simulator. Every other environment refuses to build without them.
+- **Tests.** `pnpm --filter @1minitman/mobile test` runs the unit and component tests (Jest,
+  React Native Testing Library) with the coverage floor. `pnpm --filter @1minitman/mobile e2e`
+  runs the Maestro flows in `apps/mobile/.maestro/` against the app installed on the running
+  simulator or emulator (install Maestro first: maestro.dev). Flows find elements by `testID`.
+  Maestro runs on a developer's machine, not in CI (GAP-MOD00-48).
+- **Crash reporting** is off while `EXPO_PUBLIC_SENTRY_DSN` is empty. A build uploads source
+  maps only when it is given `SENTRY_AUTH_TOKEN`.
+- `eas.json` has three profiles: `development`, `preview` (internal testers), `production`, each
+  tied to the EAS environment and update channel of the same name.
 - The robot token (`EXPO_TOKEN`) lets EAS run without a personal login, locally and in CI.
 
 ## 8. Branches and releases
