@@ -8,7 +8,10 @@
     "dev": "astro dev",
     "build": "dotenv -e ../../.env.development -- astro build",
     "preview": "astro preview",
-    "typecheck": "astro check"
+    "typecheck": "astro check",
+    "check:colours": "node scripts/check-raw-colours.mjs",
+    "check:dist": "node scripts/check-dist.mjs",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@1minitman/contracts": "workspace:*",
@@ -19,6 +22,8 @@
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
+    "@axe-core/playwright": "catalog:",
+    "@playwright/test": "catalog:",
     "@tailwindcss/vite": "catalog:",
     "@tybys/wasm-util": "^0.10.5",
     "dotenv-cli": "^11.1.0",

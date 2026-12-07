@@ -22,6 +22,9 @@ catalog:
   '@tanstack/react-query': ^5.108.4
   # React Native is pinned to the exact version the Expo SDK ships with, everywhere.
   react-native: 0.88.1
+  # Browser tests (admin, website, billing web app), [TR §17.3].
+  '@playwright/test': 1.65.2
+  '@axe-core/playwright': 4.14.1
 
 # Security overrides (Dependabot alerts 1 and 2; cross-spawn GHSA-ghv9-86vm-4v8m via eslint).
 # All are development tools only.

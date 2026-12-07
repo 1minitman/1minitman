@@ -2,6 +2,7 @@
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig, envField } from 'astro/config';
 import { loadEnv } from 'vite';
+import securityHeaders from './integrations/security-headers.mjs';
 
 // One env file for the whole repo: <root>/.env.development (see .env.example).
 const envDir = new URL('../..', import.meta.url).pathname;
@@ -11,9 +12,22 @@ const env = loadEnv(
   'PUBLIC_',
 );
 
+const apiUrl = process.env.PUBLIC_API_URL ?? env.PUBLIC_API_URL;
+
 export default defineConfig({
   site: process.env.PUBLIC_SITE_URL ?? env.PUBLIC_SITE_URL ?? 'https://1minitman.com',
   output: 'static',
+  // No inline code, so the Content-Security-Policy needs no nonce (GAP-MOD00-47): every
+  // stylesheet is a file, and so is every script however small (assetsInlineLimit below).
+  build: { inlineStylesheets: 'never' },
+  integrations: [
+    securityHeaders({
+      apiUrl,
+      allowedInlineScripts: [new URL('./src/inline/theme-init.js', import.meta.url)],
+      // [WEB §3.12], DN-22: security@ is an alias into the privacy mailbox.
+      securityContact: 'mailto:security@1minitman.com',
+    }),
+  ],
   server: { port: 4321 },
   // English at the root, /pcm/... and /fr/... beside it (website spec DN-11). Never auto-redirect.
   i18n: {
@@ -29,5 +43,5 @@ export default defineConfig({
     },
     validateSecrets: true,
   },
-  vite: { envDir, plugins: [tailwindcss()] },
+  vite: { envDir, plugins: [tailwindcss()], build: { assetsInlineLimit: 0 } },
 });
