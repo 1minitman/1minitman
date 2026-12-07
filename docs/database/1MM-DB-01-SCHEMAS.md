@@ -740,7 +740,7 @@ are marked "derived": their row count depends on a join and was not computed sta
 | `site_settings`                      | 16                                                                            | 15 + `family`; values are filled in the CMS                                                                                  |
 | `vendor_settings`                    | 13                                                                            | Vendor cards, no secrets                                                                                                     |
 | `notification_categories`            | 9                                                                             | 8 + `service`                                                                                                                |
-| `notification_templates`             | 44                                                                            | N01–N36 and W01–W08                                                                                                          |
+| `notification_templates`             | 46 (44 in v3.4; N37, N38 from `0009`)                                         | N01–N38 and W01–W08                                                                                                          |
 | `worker_jobs`                        | 66                                                                            | 54 + 12 v3.4 jobs                                                                                                            |
 | `countries`                          | 19                                                                            | 6 + 13 dial-code-only countries                                                                                              |
 | `cities`                             | 24                                                                            | 5 + 19 (Nigerian beta cities, Lagos areas, London)                                                                           |
@@ -766,6 +766,8 @@ by MOD-03, ruling R12), `worker_jobs.cron` (no values; GAP-MOD00-02).
 
 `packages/db/src/schema/schema.test.ts` asserts three of these seeds through the Drizzle models:
 the two daily caps, the intro window, and `offers.enabled` off.
+
+**Seeds after migration `0009`.** Migration `0009_admin_access.sql` (MOD-01-DB-01) adds 13 `admin.*` keys (110 in all), puts the two baseline admin keys in the `admin` group with bounds, adds `admin_users.password_change_required`, the `admin` recipient kind (e-mail only, `ck_notifications_admin_email`) and templates N37 and N38 (46 in all).
 
 **Seeds after migration `0007`.** `remote_config` has 97 keys: the 11 added are
 `checkin.snooze_minutes`, `checkin.max_snoozes`, `auth.age_gate_block_days`,
@@ -853,3 +855,4 @@ touch database logic are listed in [1MM-DB-03](1MM-DB-03-SQL-STRUCTURE.md) secti
 | ------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | v1.0    | 24 Nov 2026 | First issue, against schema v3.4 (`0001_baseline_v3_4.sql`) and migration `0006`                                                                                                                                                                                     |
 | v1.1    | 24 Nov 2026 | Migration `0007_trx_schema_change_set.sql`: counts after 0007 added to section 1 (partitions 135, indexes 1,125, definer functions 6, config keys 97, worker jobs 70), partitions of `edge_security_events`, seeds after 0007, status of GAP-DB01-01 and GAP-DB01-02 |
+| v1.2    | 7 Dec 2026  | Migration `0009_admin_access.sql`: 110 config keys, 46 templates, the admin column and recipient kind (MOD-01-DB-01)                                                                                                                                                 |

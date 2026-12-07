@@ -1,0 +1,12 @@
+---
+import { DEFAULT_LOCALE, LOCALES, type Locale } from '@1minitman/i18n';
+import OfflinePage from '../../components/OfflinePage.astro';
+
+// /pcm/offline and /fr/offline. English is served from /offline.
+export const getStaticPaths = () =>
+  LOCALES.filter((locale) => locale !== DEFAULT_LOCALE).map((locale) => ({ params: { locale } }));
+
+const locale = Astro.params.locale as Locale;
+---
+
+<OfflinePage locale={locale} />

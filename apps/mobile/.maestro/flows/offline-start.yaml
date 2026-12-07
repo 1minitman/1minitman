@@ -1,0 +1,49 @@
+# MOD-00-MOB-02 acceptance [UF §15.1]: A0 with no network → A0·E → Try again → A0, then the
+# first screen. Android only: Maestro can switch airplane mode on an emulator but cannot cut the
+# network of an iOS simulator. On iOS the same path is covered by the Jest test of the entry
+# route (src/components/entry/entry.test.tsx), which runs the same JavaScript.
+appId: ${APP_ID}
+name: Offline start · A0 with no network, A0·E, Try again, A0
+tags:
+  - android-only
+onFlowComplete:
+  # Whatever happened, the emulator is left with its network on.
+  - setAirplaneMode: disabled
+---
+- setAirplaneMode: enabled
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: 'splash.offline'
+    timeout: 30000
+- assertVisible:
+    id: 'splash.offline.retry'
+- assertVisible:
+    id: 'splash.offline.settings'
+- takeScreenshot: offline-start-a0e
+# Still offline: "Try again" comes back to A0·E.
+- tapOn:
+    id: 'splash.offline.retry'
+- extendedWaitUntil:
+    visible:
+      id: 'splash.offline'
+    timeout: 10000
+- setAirplaneMode: disabled
+# The emulator needs a few seconds to get its connection back; a member would tap again too.
+- repeat:
+    while:
+      notVisible:
+        id: 'screen.D1'
+    times: 15
+    commands:
+      - tapOn:
+          id: 'splash.offline.retry'
+          optional: true
+      - extendedWaitUntil:
+          visible:
+            id: 'screen.D1'
+          timeout: 4000
+          optional: true
+- assertVisible:
+    id: 'screen.D1'

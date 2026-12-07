@@ -95,6 +95,11 @@ pnpm dev --skip-services     # you run PostgreSQL and Redis yourself
 | `pnpm format`                               | Format the code.                                                                       |
 | `pnpm --filter @1minitman/mobile eas <...>` | Run EAS (Expo build service) with the robot token loaded.                              |
 
+**Audit rows are permanent.** The admin audit tests (`apps/api`, MOD-01) write rows to
+`admin_audit_log` and a synthetic admin each run, and the log refuses UPDATE and DELETE by design.
+Point long-lived local runs at a separate database you can drop (as the agent worktrees do), and
+recreate it with `pnpm services:reset` when it grows.
+
 ## 4. How to add things
 
 ### An API endpoint
@@ -205,6 +210,28 @@ milestone and permission. shadcn components go in `packages/ui-web`
 Add a file under `apps/site/src/pages/`, then set `ready: true` for its link in
 `apps/site/src/lib/navigation.ts`. Links only appear once their page exists.
 
+The website ships no inline code: its Content-Security-Policy allows none, and the build fails
+on an inline script, a `<style>` element or a style attribute. Put scripts in a component's
+`<script>` (Astro emits a file) and styles in classes. Run `pnpm check:site` before you push: it
+builds the site and runs the colour, link, JSON-LD and browser tests.
+
+The website has a service worker (production builds only). It keeps the offline page, the legal
+pages and the help articles a visitor has read, and nothing else.
+
+- **One device** (yours, or a visitor you are helping): open `/sw-kill`. It removes the worker and
+  what it stored on that device. The next page view installs the worker again.
+- **Every device** (a released worker misbehaves): in `apps/site/astro.config.mjs` set
+  `remove: true` in `serviceWorker({ … })` and release that through a pull request as usual.
+  The site then ships a `sw.js` that deletes everything stored and unregisters itself; browsers
+  fetch `/sw.js` past the worker they have, so it reaches every visitor on their next visit. Leave
+  it in place for at least a release, fix the worker, then set `remove: false` again. While it is
+  deployed, each page view installs the removal worker again and it removes itself again: that
+  is by design, and costs one small request.
+
+SVG files are served under the same policy. Used as an image or an icon, an SVG keeps its own
+`<style>`; opened as a document or embedded with `<object>` or `<iframe>`, it loses it. Use SVGs
+as images only. The build refuses a script or an event handler inside one.
+
 ### An app screen
 
 Add a file under `apps/mobile/src/app/`. Route names follow the screen inventory (for example
@@ -259,13 +286,46 @@ The exact screen to click through for each key is written next to its variable i
 
 ## 7. The member app in more detail
 
-- Runs in **Expo Go** today (no native build needed). The first feature that needs custom native
-  code (RevenueCat, face liveness, MMKV) moves it to a **development build**:
-  `pnpm --filter @1minitman/mobile eas build --profile development --platform ios`.
-- Before the first store build, set `ios.bundleIdentifier` and `android.package` in
-  `apps/mobile/app.config.ts` to the ids of the **existing** store listings. They are deliberately
-  not guessed here.
-- `eas.json` has three profiles: `development`, `preview` (internal testers), `production`.
+- The app needs a **development build**: it uses native code (MMKV, secure storage, Sentry,
+  over-the-air updates), so it no longer runs in Expo Go. Build and install one on a simulator
+  or emulator from `apps/mobile`:
+  `pnpm --filter @1minitman/mobile build:ios` or `build:android`. The native projects
+  (`ios/`, `android/`) are generated and never committed. Then `pnpm dev` serves the code to it.
+- **Store ids.** `APP_IOS_BUNDLE_ID` and `APP_ANDROID_PACKAGE` are the ids of the **existing**
+  store listings and come from build settings; they are deliberately not guessed in the
+  repository. Leave them empty on your machine: with `APP_ENV=local` the build uses an id that
+  exists only on a simulator. Every other environment refuses to build without them.
+- **Tests.** `pnpm --filter @1minitman/mobile test` runs the unit and component tests (Jest,
+  React Native Testing Library) with the coverage floor. `pnpm --filter @1minitman/mobile e2e`
+  runs the Maestro flows in `apps/mobile/.maestro/` against the app installed on the running
+  simulator or emulator (install Maestro first: maestro.dev). Flows find elements by `testID`.
+  Maestro runs on a developer's machine, not in CI (GAP-MOD00-48).
+- **Start-up.** `src/lib/bootstrap.ts` runs between the splash (A0) and the first screen. A
+  module that must do something before the app opens adds its step to the list in
+  `src/lib/bootstrap-steps.ts` (in code, so a step cannot arrive too late and be skipped). A step
+  that throws `no_connection` or `timeout`, or takes longer than the request timeout, shows the
+  offline screen (A0·E); any other failure shows the start-up error with its reference and "Try
+  again".
+- **Offline.** `src/lib/outbox.ts` keeps small actions taken with no connection and sends them in
+  order, once, when it returns. A module that owns such an action calls
+  `outbox.registerSender(kind, { send, onDropped, visible })` and `outbox.enqueue(kind, payload)`
+  (null means it was not kept: show the action as failed). The auth module calls
+  `outbox.setMember(id)` at sign-in and when a session is restored; until it has, the outbox
+  sends and queues nothing;
+  `send` passes the item's `id` to the API as the client id. Messages are never queued. The
+  banner (ES5) is in the root layout and needs nothing from a screen.
+- **Maestro.** `pnpm --filter @1minitman/mobile e2e` runs every flow (Android emulator);
+  `e2e:ios` leaves out the flows tagged `android-only`, which need airplane mode.
+- **Project health.** `pnpm --filter @1minitman/mobile run expo:doctor` checks that the Expo
+  packages agree with each other; the `Mobile health` workflow runs it (its own job, not part of
+  `verify`, because the checker asks Expo's servers). It is advisory on
+  another lane's pull request that only changes the lockfile; a red run, including the weekly
+  one, is the mobile lane's to fix. After adding or upgrading an Expo package, run
+  `npx expo install --fix` in `apps/mobile` first. (`pnpm doctor` is pnpm's own command.)
+- **Crash reporting** is off while `EXPO_PUBLIC_SENTRY_DSN` is empty. A build uploads source
+  maps only when it is given `SENTRY_AUTH_TOKEN`.
+- `eas.json` has three profiles: `development`, `preview` (internal testers), `production`, each
+  tied to the EAS environment and update channel of the same name.
 - The robot token (`EXPO_TOKEN`) lets EAS run without a personal login, locally and in CI.
 
 ## 8. Branches and releases

@@ -1,0 +1,36 @@
+# Harness check (MOD-00-MOB-01): a native build with MMKV, secure storage, NetInfo, Sentry and
+# expo-updates linked starts from a clean install, passes the splash (A0) and its five tabs open.
+appId: ${APP_ID}
+name: Smoke · the app starts and the tabs open
+tags:
+  - smoke
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 30000
+- assertVisible:
+    id: 'specs.status.api'
+- tapOn:
+    id: 'tabs.likes'
+- assertVisible:
+    id: 'screen.D7'
+- tapOn:
+    id: 'tabs.chats'
+- assertVisible:
+    id: 'screen.D8'
+- tapOn:
+    id: 'tabs.groups'
+- assertVisible:
+    id: 'screen.D12'
+- tapOn:
+    id: 'tabs.profile'
+- assertVisible:
+    id: 'screen.D14'
+- tapOn:
+    id: 'tabs.specs'
+- assertVisible:
+    id: 'screen.D1'
+- takeScreenshot: smoke-specs

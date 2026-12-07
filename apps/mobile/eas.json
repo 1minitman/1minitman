@@ -5,16 +5,21 @@
       "developmentClient": true,
       "distribution": "internal",
       "channel": "development",
+      "environment": "development",
       "env": { "APP_ENV": "dev" }
     },
     "preview": {
       "distribution": "internal",
       "channel": "preview",
+      "environment": "preview",
+      "autoIncrement": true,
       "env": { "APP_ENV": "staging" }
     },
     "production": {
       "autoIncrement": true,
       "channel": "production",
+      "environment": "production",
+      "android": { "buildType": "app-bundle" },
       "env": { "APP_ENV": "production" }
     }
   },

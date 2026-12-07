@@ -36,7 +36,7 @@ export const deliveryStatus = pgEnum('delivery_status_t', [
 export const APP_LOCALES = ['en', 'pcm', 'fr'] as const;
 export type AppLocale = (typeof APP_LOCALES)[number];
 
-/** `notifications.recipient_kind` CHECK [SQL] (v3.4 W3 / B5). */
+/** `notifications.recipient_kind` CHECK [SQL] (v3.4 W3 / B5; `admin` from migration 0009, TRX-109). */
 export const NOTIFICATION_RECIPIENT_KINDS = [
   'member',
   'waitlist',
@@ -45,6 +45,7 @@ export const NOTIFICATION_RECIPIENT_KINDS = [
   'applicant',
   'story_partner',
   'investor_contact',
+  'admin',
 ] as const;
 export type NotificationRecipientKind = (typeof NOTIFICATION_RECIPIENT_KINDS)[number];
 
