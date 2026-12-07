@@ -1,6 +1,6 @@
 import type { ProblemCode } from '@1minitman/contracts';
 import { createHash } from 'node:crypto';
-import type { FieldCipher } from '../../../platform/crypto';
+import { FieldEncryptionError, type FieldCipher } from '../../../platform/crypto';
 import {
   dummyPasswordHash,
   hashPassword,
@@ -123,12 +123,31 @@ export const createSignIn = (deps: SignInDeps) => {
       : wrong;
   };
 
-  /** Status, address and factors: what every step re-checks before going on. */
-  const blocked = async (admin: SignInAdmin, caller: Caller): Promise<Refusal | null> => {
+  /** The account's own state, re-checked at every step. */
+  const blocked = (admin: SignInAdmin): Refusal | null => {
     if (admin.status === 'invited') return { ok: false, code: 'mfa_enrolment_required' };
     if (admin.status !== 'active') return { ok: false, code: 'suspended' };
-    if (!(await deps.ipAllowed(caller.ip))) return { ok: false, code: 'ip_not_allowed' };
     return null;
+  };
+
+  /**
+   * Runs `work` holding the account-and-address turn, so the lockout check and the count of a
+   * failure happen one request at a time (rule 10 under concurrency). A request that finds the
+   * turn taken is refused at once, without any check, and counts nothing.
+   */
+  const inTurn = async <T>(
+    email: string,
+    work: () => Promise<T | Refusal>,
+  ): Promise<T | Refusal> => {
+    const subject = deps.limiter.subject(email);
+    if (!(await deps.state.takeTurn(subject))) {
+      return { ok: false, code: 'rate_limited', details: { retry_after_seconds: 1 } };
+    }
+    try {
+      return await work();
+    } finally {
+      await deps.state.endTurn(subject);
+    }
   };
 
   const passwordStep = async (
@@ -136,6 +155,11 @@ export const createSignIn = (deps: SignInDeps) => {
     password: string,
     caller: Caller,
   ): Promise<PasswordStepResult> => {
+    // The address first: a disallowed address learns nothing about the password (review of #64).
+    if (!(await deps.ipAllowed(caller.ip))) {
+      await attempt(email, null, caller, 'password', 'ip_not_allowed');
+      return { ok: false, code: 'ip_not_allowed' };
+    }
     const lockSeconds = await deps.limiter.lockedFor(email);
     if (lockSeconds > 0) {
       await attempt(email, null, caller, 'password', 'locked');
@@ -150,7 +174,7 @@ export const createSignIn = (deps: SignInDeps) => {
       await attempt(email, admin, caller, 'password', admin ? 'wrong_password' : 'unknown_email');
       return failure(email, admin, caller, { ok: false, code: 'invalid_credentials' });
     }
-    const refusal = await blocked(admin, caller);
+    const refusal = blocked(admin);
     if (refusal) {
       await attempt(email, admin, caller, 'password', refusal.code);
       return refusal;
@@ -177,14 +201,18 @@ export const createSignIn = (deps: SignInDeps) => {
   const password = async (email: string, pw: string, caller: Caller) => {
     const started = Date.now();
     try {
-      return await passwordStep(email, pw, caller);
+      return await inTurn(email, () => passwordStep(email, pw, caller));
     } finally {
       const left = floor - (Date.now() - started);
       if (left > 0) await sleep(left);
     }
   };
 
-  /** The shared second step: pending sign-in, lockout, the check itself, then a session. */
+  /**
+   * The shared second step. Order (review of #64): pending sign-in, address, lockout, account
+   * state and the idle setting, all before the factor is checked, so a refusal never spends a
+   * recovery code; then the check, inside the account-and-address turn; then the session.
+   */
   const secondStep = async (
     pendingToken: string | undefined,
     caller: Caller,
@@ -196,41 +224,58 @@ export const createSignIn = (deps: SignInDeps) => {
     if (!pending) return { ok: false, code: 'unauthenticated' };
     const admin = await repo.findById(pending.adminId);
     if (!admin) return { ok: false, code: 'unauthenticated' };
-    const lockSeconds = await deps.limiter.lockedFor(admin.email);
-    if (lockSeconds > 0) {
-      await attempt(admin.email, admin, caller, 'mfa', 'locked');
-      return lockedRefusal(lockSeconds);
+    if (!(await deps.ipAllowed(caller.ip))) {
+      await attempt(admin.email, admin, caller, 'mfa', 'ip_not_allowed');
+      return { ok: false, code: 'ip_not_allowed' };
     }
-    const passed = await check(admin);
-    if (!passed) {
-      await attempt(admin.email, admin, caller, 'mfa', failureReason);
-      return failure(admin.email, admin, caller, { ok: false, code: 'code_wrong' });
-    }
-    const refusal = await blocked(admin, caller);
-    if (refusal) {
-      await attempt(admin.email, admin, caller, 'mfa', refusal.code);
-      return refusal;
-    }
-    const idleMinutes = await repo.idleMinutes();
-    // Without the idle setting no session can be timed: refuse rather than guess (rule 18).
-    if (idleMinutes === null) return { ok: false, code: 'dependency_unavailable' };
-    const session = await deps.issueSession({
-      adminId: admin.id,
-      factorId: passed.factorId,
-      idleMinutes,
-      caller,
+    return inTurn<{ ok: true; session: IssuedAdminSession }>(admin.email, async () => {
+      const lockSeconds = await deps.limiter.lockedFor(admin.email);
+      if (lockSeconds > 0) {
+        await attempt(admin.email, admin, caller, 'mfa', 'locked');
+        return lockedRefusal(lockSeconds);
+      }
+      const refusal = blocked(admin);
+      if (refusal) {
+        await attempt(admin.email, admin, caller, 'mfa', refusal.code);
+        return refusal;
+      }
+      const idleMinutes = await repo.idleMinutes();
+      // Without the idle setting no session can be timed: refuse rather than guess (rule 18).
+      if (idleMinutes === null) {
+        await attempt(admin.email, admin, caller, 'mfa', 'idle_setting_missing');
+        return { ok: false, code: 'dependency_unavailable' };
+      }
+      let passed: { factorId: string | null } | null;
+      try {
+        passed = await check(admin);
+      } catch (error) {
+        // No key, KMS down or a damaged value: the factor cannot be checked (review of #64).
+        if (!(error instanceof FieldEncryptionError)) throw error;
+        await attempt(admin.email, admin, caller, 'mfa', 'field_encryption');
+        return { ok: false, code: 'dependency_unavailable' };
+      }
+      if (!passed) {
+        await attempt(admin.email, admin, caller, 'mfa', failureReason);
+        return failure(admin.email, admin, caller, { ok: false, code: 'code_wrong' });
+      }
+      const session = await deps.issueSession({
+        adminId: admin.id,
+        factorId: passed.factorId,
+        idleMinutes,
+        caller,
+      });
+      await repo.completeSignIn({
+        caller,
+        adminId: admin.id,
+        sessionId: session.sessionId,
+        factorId: passed.factorId,
+        action,
+        at: now(),
+      });
+      await deps.state.end(pendingToken!);
+      await attempt(admin.email, admin, caller, 'mfa', null);
+      return { ok: true, session };
     });
-    await repo.completeSignIn({
-      caller,
-      adminId: admin.id,
-      sessionId: session.sessionId,
-      factorId: passed.factorId,
-      action,
-      at: now(),
-    });
-    await deps.state.end(pendingToken!);
-    await attempt(admin.email, admin, caller, 'mfa', null);
-    return { ok: true, session };
   };
 
   const totp = (pendingToken: string | undefined, factorId: string, code: string, caller: Caller) =>

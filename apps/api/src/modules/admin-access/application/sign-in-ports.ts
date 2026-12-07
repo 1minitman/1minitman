@@ -68,10 +68,19 @@ export interface SignInState {
   end(token: string): Promise<void>;
   /** True the first time a factor's step is claimed, false after (rule 12). */
   claimTotpStep(factorId: string, step: number): Promise<boolean>;
+  /**
+   * One sign-in check at a time per account and address: true when the turn was taken, false
+   * while another request holds it. Concurrent guesses cannot then all pass the lockout check
+   * before any of them is counted (review of #64).
+   */
+  takeTurn(subject: string): Promise<boolean>;
+  endTurn(subject: string): Promise<void>;
 }
 
 /** `admin.login` for one account and address (rule 10); counts failures only. */
 export interface LoginLimiter {
+  /** The hashed account-and-address subject, for `takeTurn`. */
+  subject(email: string): string;
   /** Seconds left on a running lockout, 0 when none. Counts nothing. */
   lockedFor(email: string): Promise<number>;
   /** Counts one failure. */

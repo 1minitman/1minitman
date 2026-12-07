@@ -78,7 +78,7 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
 
   let ip = 0;
   /** Each test uses its own address, so `admin.login` counts never cross tests. */
-  const nextIp = () => `198.51.100.${++ip}`;
+  const nextIp = () => `192.0.2.${++ip}`;
 
   const call = (path: string, body: unknown, from: string, cookie?: string) =>
     app.request(`/admin/v1${path}`, {
@@ -359,5 +359,110 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     });
     expect(me.status).toBe(401);
     expect(await me.json()).toMatchObject({ reason: 'session_expired' });
+  });
+
+  test(
+    'a burst of concurrent wrong codes is counted one at a time: no more than ten are checked (rule 10)',
+    { timeout: 60_000 },
+    async () => {
+      const admin = await makeAdmin('burst');
+      const from = nextIp();
+      const pending = cookiesOf(await signInPassword(admin.email, from));
+      const wrong = Array.from({ length: 60 }, (_, i) => String(100000 + i));
+      const answers = await Promise.all(
+        [...wrong, code(admin.secret)].map((c) =>
+          call('/auth/mfa/totp', { factor_id: admin.factorId, code: c }, from, pending),
+        ),
+      );
+      // Then keep guessing one at a time until the lockout answers.
+      let last = 0;
+      for (let i = 0; i < 12 && last !== 423; i++) {
+        last = (
+          await call('/auth/mfa/totp', { factor_id: admin.factorId, code: '999999' }, from, pending)
+        ).status;
+      }
+      expect(last).toBe(423);
+      const checked = await database.db
+        .select({ id: adminLoginAttempts.id })
+        .from(adminLoginAttempts)
+        .where(
+          and(
+            eq(adminLoginAttempts.adminId, admin.adminId),
+            eq(adminLoginAttempts.failureReason, 'wrong_totp'),
+          ),
+        );
+      expect(checked.length).toBeLessThanOrEqual(10);
+      expect(answers.filter((r) => r.status === 429).length).toBeGreaterThan(0);
+    },
+  );
+
+  test('a disallowed address is refused before the password is looked at (both steps)', async () => {
+    const admin = await makeAdmin('ipfirst');
+    const from = nextIp();
+    const [rule] = await withAdminTx(database, (tx) =>
+      tx.execute<{ id: string }>(
+        sql`INSERT INTO ip_access_rules (cidr, list, scope, reason, expires_at) VALUES (${`${from}/32`}::cidr, 'deny'::list_kind_t, 'admin', 'sign-in test', now() + interval '1 hour') RETURNING id`,
+      ),
+    );
+    try {
+      for (const password of [PASSWORD, 'wrong guess']) {
+        const res = await signInPassword(admin.email, from, password);
+        expect(((await res.json()) as { reason: string }).reason).toBe('ip_not_allowed');
+      }
+    } finally {
+      await withAdminTx(database, (tx) =>
+        tx.execute(sql`DELETE FROM ip_access_rules WHERE id = ${rule!.id}::uuid`),
+      );
+    }
+  });
+
+  test('a TOTP secret that does not open answers 503 and leaves an attempt row', async () => {
+    const admin = await makeAdmin('badsecret');
+    await withAdminTx(database, (tx) =>
+      tx
+        .update(adminMfaFactors)
+        .set({ totpSecretEnc: new Uint8Array(80) })
+        .where(eq(adminMfaFactors.id, admin.factorId!)),
+    );
+    const from = nextIp();
+    const pending = cookiesOf(await signInPassword(admin.email, from));
+    const res = await call(
+      '/auth/mfa/totp',
+      { factor_id: admin.factorId, code: '123456' },
+      from,
+      pending,
+    );
+    expect(res.status).toBe(503);
+    const [row] = await database.db
+      .select({ reason: adminLoginAttempts.failureReason })
+      .from(adminLoginAttempts)
+      .where(eq(adminLoginAttempts.adminId, admin.adminId))
+      .orderBy(desc(adminLoginAttempts.id))
+      .limit(1);
+    expect(row?.reason).toBe('field_encryption');
+  });
+
+  test('a refused recovery-code step does not spend the code', async () => {
+    const admin = await makeAdmin('keepcode');
+    const { codes, digests } = newRecoveryCodes();
+    await withAdminTx(database, (tx) =>
+      tx.execute(
+        sql`SELECT admin_issue_recovery_codes(${admin.adminId}::uuid, ARRAY[${sql.join(
+          digests.map((d) => sql`${Buffer.from(d)}::bytea`),
+          sql`, `,
+        )}])`,
+      ),
+    );
+    const from = nextIp();
+    const pending = cookiesOf(await signInPassword(admin.email, from));
+    const setStatus = (status: 'active' | 'suspended') =>
+      withAdminTx(database, (tx) =>
+        tx.update(adminUsers).set({ status }).where(eq(adminUsers.id, admin.adminId)),
+      );
+    await setStatus('suspended');
+    const refused = await call('/auth/recovery-code', { code: codes[0] }, from, pending);
+    expect(((await refused.json()) as { reason: string }).reason).toBe('suspended');
+    await setStatus('active');
+    expect((await call('/auth/recovery-code', { code: codes[0] }, from, pending)).status).toBe(204);
   });
 });

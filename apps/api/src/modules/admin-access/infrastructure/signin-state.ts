@@ -1,5 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { RedisClient } from 'bun';
+import type { PendingSignIn, SignInState } from '../application/sign-in-ports';
+
+export type { PendingSignIn, SignInState };
 
 /*
  * Short-lived sign-in state in Redis (MOD-01-API-04b):
@@ -15,23 +18,13 @@ import type { RedisClient } from 'bun';
  */
 export const PENDING_SIGNIN_SECONDS = 300;
 export const TOTP_CLAIM_SECONDS = 120;
-
-export interface PendingSignIn {
-  adminId: string;
-}
-
-export interface SignInState {
-  /** Starts a pending sign-in; returns the token for the cookie. */
-  begin(pending: PendingSignIn): Promise<string>;
-  read(token: string): Promise<PendingSignIn | null>;
-  end(token: string): Promise<void>;
-  /** True the first time a factor's step is claimed, false after. */
-  claimTotpStep(factorId: string, step: number): Promise<boolean>;
-}
+/** A turn is released when the check ends; this only bounds one that a crash left behind. */
+export const TURN_SECONDS = 10;
 
 const tokenKey = (token: string) =>
   `admin:signin:${createHash('sha256').update(token, 'utf8').digest('hex')}`;
 const stepKey = (factorId: string, step: number) => `admin:totp:${factorId}:${step}`;
+const turnKey = (subject: string) => `admin:signin-turn:${subject}`;
 const newToken = () => randomBytes(32).toString('base64url');
 const isToken = (token: string) => /^[A-Za-z0-9_-]{43}$/.test(token);
 
@@ -63,6 +56,19 @@ export const createRedisSignInState = (redis: RedisClient): SignInState => ({
       'NX',
     ]);
     return set === 'OK';
+  },
+  async takeTurn(subject) {
+    const set: unknown = await redis.send('SET', [
+      turnKey(subject),
+      '1',
+      'EX',
+      String(TURN_SECONDS),
+      'NX',
+    ]);
+    return set === 'OK';
+  },
+  async endTurn(subject) {
+    await redis.del(turnKey(subject));
   },
 });
 
@@ -99,6 +105,16 @@ export const createMemorySignInState = (now: () => number = Date.now): SignInSta
       if (live(key)) return Promise.resolve(false);
       entries.set(key, { value: '1', until: now() + TOTP_CLAIM_SECONDS * 1000 });
       return Promise.resolve(true);
+    },
+    takeTurn(subject) {
+      const key = turnKey(subject);
+      if (live(key)) return Promise.resolve(false);
+      entries.set(key, { value: '1', until: now() + TURN_SECONDS * 1000 });
+      return Promise.resolve(true);
+    },
+    endTurn(subject) {
+      entries.delete(turnKey(subject));
+      return Promise.resolve();
     },
   };
 };

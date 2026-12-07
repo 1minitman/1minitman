@@ -50,8 +50,15 @@ const loginLimiter = (rateLimits: RateLimits, c: Context<AppEnv>): LoginLimiter 
     return subject;
   };
   return {
+    subject: subjectOf,
     async lockedFor(email) {
-      if (!policy?.isActive) return 0;
+      // A missing or inactive row would leave sign-in without a limit: refuse instead.
+      if (!policy?.isActive) {
+        c.get('logger').error('admin.login is missing or inactive; refusing sign-in', {
+          policy: ADMIN_LOGIN_POLICY,
+        });
+        throw new ProblemError('dependency_unavailable');
+      }
       try {
         return await rateLimits.limiter.lockRemaining(
           rateLimitKeys(policy.key, subjectOf(email)).lock,
@@ -66,12 +73,7 @@ const loginLimiter = (rateLimits: RateLimits, c: Context<AppEnv>): LoginLimiter 
       }
     },
     async fail(email) {
-      if (!policy) {
-        c.get('logger').error('rate-limit policy is not in rate_limit_policies, not enforced', {
-          policy: ADMIN_LOGIN_POLICY,
-        });
-        return { outcome: 'allowed', remaining: 0 };
-      }
+      if (!policy?.isActive) return { outcome: 'unavailable' };
       const subject = subjectOf(email);
       let check = await checkRateLimit(rateLimits, policy.key, subject, c.get('logger'));
       // The limiter locks on the hit after the last allowed one; rule 10 locks on the tenth
@@ -81,7 +83,7 @@ const loginLimiter = (rateLimits: RateLimits, c: Context<AppEnv>): LoginLimiter 
       }
       switch (check.outcome) {
         case 'skipped':
-          return { outcome: 'allowed', remaining: policy.maxRequests };
+          return { outcome: 'unavailable' };
         case 'allowed':
           return { outcome: 'allowed', remaining: check.remaining };
         case 'limited':
