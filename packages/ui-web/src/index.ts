@@ -79,12 +79,6 @@ export {
 } from './components/media-viewer';
 export { Notice, type NoticeProps, type NoticeTone } from './components/notice';
 export {
-  SegmentedControl,
-  type SegmentedControlProps,
-  type SegmentedOption,
-} from './components/segmented-control';
-export { Sheet, type SheetProps } from './components/sheet';
-export {
   LoadingRegion,
   SKELETON_DELAY_MS,
   Skeleton,

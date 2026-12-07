@@ -1,299 +1,84 @@
-import { Button, Notice, Sheet, cn } from '@1minitman/ui-web';
+import { useTheme, type ThemeSetting } from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useLocation, useNavigate } from '@tanstack/react-router';
-import {
-  Keyboard,
-  Menu,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Search,
-  Settings,
-  WifiOff,
-} from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link } from '@tanstack/react-router';
+import type { ReactNode } from 'react';
 import { healthQuery } from '../lib/api';
-import { t } from '../lib/i18n';
 import { BrandMark } from './brand-mark';
-import { CommandPalette } from './command-palette';
 import { EnvironmentBadge } from './environment-badge';
-import { modKeyLabel } from './mod-key';
-import { NavTree } from './nav-tree';
-import type { NavGroup } from './navigation';
-import { documentTitle, findNavEntry } from './page-title';
-import { singleKeyShortcutsEnabled } from './preferences';
-import { GO_TO } from './shortcut-list';
-import { createShortcutHandler, type Shortcut } from './shortcuts';
-import { ShortcutsDialog } from './shortcuts-dialog';
-import { useMediaQuery } from './use-media-query';
-import { useOnline } from './use-online';
+import { NAVIGATION } from './navigation';
 
-// Per-browser, like the theme: whether the desktop navigation is folded to the icon rail.
-const RAIL_KEY = 'mm-nav-rail';
-const readRail = () => {
-  try {
-    return localStorage.getItem(RAIL_KEY) === 'on';
-  } catch {
-    return false;
-  }
-};
+const THEMES: ThemeSetting[] = ['system', 'light', 'dark'];
 
-/** Moves focus between the rows of the list on screen ("j" and "k", admin spec A04). */
-const moveRow = (step: 1 | -1) => {
-  const rows = [...document.querySelectorAll<HTMLElement>('main tr[data-row]')];
-  if (rows.length === 0) return;
-  const at = rows.findIndex((row) => row === document.activeElement);
-  const next =
-    at === -1
-      ? (rows.find((row) => row.tabIndex === 0) ?? rows[0])
-      : rows[Math.max(0, Math.min(rows.length - 1, at + step))];
-  next?.focus();
-};
-
-const topButton =
-  'inline-flex h-10 min-w-10 shrink-0 items-center justify-center gap-2 rounded-sm px-2.5 text-body-sm font-bold text-fg-2 hover:bg-surface hover:text-fg max-md:h-11 max-md:min-w-11';
-
-/**
- * The frame every console page lives in (admin spec A04), stage A: the parts that need no
- * session. Top bar, navigation (256 px, 64 px rail, modal drawer by width), command palette,
- * shortcuts, offline bar. The session-bound parts (permission filter, user menu, search,
- * notifications, live counts) arrive with MOD-00-ADM-03.
- */
 export const AppShell = ({ children }: { children: ReactNode }) => {
   const health = useQuery(healthQuery);
-  const environment = health.data?.environment;
-  const path = useLocation({ select: (location) => location.pathname });
-  const navigate = useNavigate();
-  const online = useOnline();
-
-  const desktop = useMediaQuery('(min-width: 1280px)');
-  const small = useMediaQuery('(min-width: 1024px)');
-  const [railChosen, setRailChosen] = useState(readRail);
-  // 1024 to 1279 px is always the rail; from 1280 px the admin chooses.
-  const rail = small && (!desktop || railChosen);
-
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [paletteOpen, setPaletteOpen] = useState(false);
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
-
-  const currentGroup = findNavEntry(path)?.group;
-  const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set());
-  // The current page's group is open unless the admin closed it; any other is open if opened.
-  const expanded = useMemo(() => {
-    const open = new Set(toggled);
-    if (currentGroup) {
-      if (toggled.has(currentGroup.label)) open.delete(currentGroup.label);
-      else open.add(currentGroup.label);
-    }
-    return open;
-  }, [toggled, currentGroup]);
-  const toggleGroup = (group: NavGroup) =>
-    setToggled((current) => {
-      const next = new Set(current);
-      if (next.has(group.label)) next.delete(group.label);
-      else next.add(group.label);
-      return next;
-    });
-
-  // A new page: focus moves to its heading, so a keyboard or screen-reader user starts there
-  // and hears the page (WCAG 2.4.3). It waits one tick so a closing dialog's own focus return
-  // has happened first; that holds only while dialogs close without an animation (none does
-  // today). A dialog that gains one must skip its focus return when it navigates. The first
-  // page load is left alone.
-  const shownPath = useRef(path);
-  useEffect(() => {
-    if (path === shownPath.current) return;
-    shownPath.current = path;
-    const timer = window.setTimeout(() => {
-      const main = document.getElementById('main');
-      main?.scrollTo({ top: 0 });
-      (main?.querySelector<HTMLElement>('h1') ?? main)?.focus();
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [path]);
-
-  // A page without a PageHeader (an error, a redirect) still gets the environment in its title.
-  useEffect(() => {
-    if (!document.querySelector('main h1')) document.title = documentTitle(undefined, environment);
-  }, [environment, path]);
-
-  // The navigation drawer belongs to the narrow layout and to the rail, never the full sidebar.
-  if (small && !rail && drawerOpen) setDrawerOpen(false);
-
-  useEffect(() => {
-    const shortcuts: Shortcut[] = [
-      { keys: 'mod+k', run: () => setPaletteOpen(true) },
-      { keys: '?', run: () => setShortcutsOpen(true) },
-      { keys: 'j', run: () => moveRow(1) },
-      { keys: 'k', run: () => moveRow(-1) },
-      ...GO_TO.map((entry) => ({ keys: entry.keys, run: () => void navigate({ to: entry.to }) })),
-    ];
-    const handler = createShortcutHandler({
-      shortcuts: () => shortcuts,
-      singleKeyEnabled: singleKeyShortcutsEnabled,
-    });
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [navigate]);
-
-  const brand = (
-    <Link
-      to="/overview"
-      className="flex min-h-10 items-center gap-2 font-extrabold"
-      data-testid="shell.brand.home"
-    >
-      <BrandMark className="h-6 w-auto" />
-      <span className="max-sm:sr-only">{t('admin.shell.brand')}</span>
-    </Link>
-  );
+  const { theme, setTheme } = useTheme();
 
   return (
-    <div className="flex h-dvh flex-col">
+    <div className="flex min-h-dvh flex-col">
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-30 focus:rounded-sm focus:bg-bg focus:p-2 focus:font-bold"
+        className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-10 focus:bg-background focus:p-2"
       >
-        {t('admin.shell.skip_to_content')}
+        Skip to content
       </a>
-      <header className="flex h-14 shrink-0 items-center gap-2 border-b px-2 md:gap-3 md:px-6">
-        {small ? null : (
-          <button
-            type="button"
-            aria-label={t('admin.shell.open_menu')}
-            aria-expanded={drawerOpen}
-            data-testid="shell.menu.open"
-            onClick={() => setDrawerOpen(true)}
-            className={topButton}
-          >
-            <Menu aria-hidden focusable={false} className="size-5" />
-          </button>
-        )}
-        {brand}
-        <EnvironmentBadge environment={environment} />
-        <div className="flex-1" />
-        <button
-          type="button"
-          aria-haspopup="dialog"
-          data-testid="shell.palette.open"
-          onClick={() => setPaletteOpen(true)}
-          className={cn(topButton, 'md:border md:border-border-strong md:px-3')}
-        >
-          <Search aria-hidden focusable={false} className="size-4.5" />
-          <span className="max-md:sr-only">{t('admin.palette.placeholder')}</span>
-          <kbd aria-hidden className="font-code text-caption max-md:hidden">
-            {modKeyLabel()} K
-          </kbd>
-        </button>
-        <button
-          type="button"
-          aria-label={t('admin.shell.help')}
-          aria-haspopup="dialog"
-          data-testid="shell.shortcuts.open"
-          onClick={() => setShortcutsOpen(true)}
-          className={cn(topButton, 'max-md:hidden')}
-        >
-          <Keyboard aria-hidden focusable={false} className="size-4.5" />
-        </button>
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b px-4">
         <Link
-          to="/account/preferences"
-          aria-label={t('admin.preferences.open')}
-          data-testid="shell.preferences.open"
-          className={topButton}
+          to="/overview"
+          className="flex items-center gap-2 font-extrabold"
+          data-testid="shell.brand.home"
         >
-          <Settings aria-hidden focusable={false} className="size-4.5" />
+          <BrandMark className="h-6 w-auto" />
+          <span>1minitman admin</span>
         </Link>
-      </header>
-
-      {online ? null : (
-        <Notice
-          tone="warning"
-          icon={WifiOff}
-          title={t('admin.shell.offline')}
-          className="shrink-0 rounded-none border-x-0 border-t-0"
-        />
-      )}
-
-      <div className="flex min-h-0 flex-1">
-        {small ? (
-          <nav
-            aria-label={t('admin.shell.main_navigation')}
-            data-testid="shell.nav"
-            data-rail={rail || undefined}
-            className={cn(
-              'flex shrink-0 flex-col overflow-y-auto border-r',
-              rail ? 'w-16 p-2' : 'w-64 p-2.5',
-            )}
+        <EnvironmentBadge environment={health.data?.environment} />
+        <div className="ml-auto flex items-center gap-2">
+          <label className="text-body-sm text-fg-2" htmlFor="theme">
+            Theme
+          </label>
+          <select
+            id="theme"
+            data-testid="shell.theme.select"
+            className="h-9 rounded-sm border border-border-strong bg-background px-2 text-body-sm"
+            value={theme}
+            onChange={(event) => setTheme(event.target.value as ThemeSetting)}
           >
-            <NavTree
-              currentGroup={currentGroup}
-              expanded={expanded}
-              rail={rail}
-              // On the rail a group opens the full navigation over the page, with that group open.
-              onToggleGroup={(group) => {
-                if (!rail) return toggleGroup(group);
-                if (!expanded.has(group.label)) toggleGroup(group);
-                setDrawerOpen(true);
-              }}
-            />
-            {desktop ? (
-              <Button
-                variant="ghost"
-                size="compact"
-                className={cn('mt-auto', rail ? 'px-0' : 'justify-start')}
-                aria-label={rail ? t('admin.shell.expand_navigation') : undefined}
-                title={rail ? t('admin.shell.expand_navigation') : undefined}
-                data-testid="shell.nav.rail-toggle"
-                onClick={() => {
-                  const next = !railChosen;
-                  setRailChosen(next);
-                  try {
-                    if (next) localStorage.setItem(RAIL_KEY, 'on');
-                    else localStorage.removeItem(RAIL_KEY);
-                  } catch {
-                    // Storage is blocked: the choice lasts for this visit.
-                  }
-                }}
-              >
-                {rail ? (
-                  <PanelLeftOpen aria-hidden focusable={false} className="size-4.5" />
-                ) : (
-                  <>
-                    <PanelLeftClose aria-hidden focusable={false} className="size-4.5" />
-                    {t('admin.shell.collapse_navigation')}
-                  </>
-                )}
-              </Button>
-            ) : null}
-          </nav>
-        ) : null}
-        <main
-          id="main"
-          tabIndex={-1}
-          className="min-w-0 flex-1 overflow-y-auto p-4 outline-none md:p-6 lg:px-12 lg:py-10"
+            {THEMES.map((value) => (
+              <option key={value} value={value}>
+                {value[0]?.toUpperCase() + value.slice(1)}
+              </option>
+            ))}
+          </select>
+        </div>
+      </header>
+      <div className="flex min-h-0 flex-1">
+        <nav
+          aria-label="Main"
+          className="hidden w-64 shrink-0 overflow-y-auto border-r p-3 md:block"
         >
+          {NAVIGATION.map((group) => (
+            <section key={group.label} className="mb-4">
+              <h2 className="px-2 pb-1 text-label text-fg-3 uppercase">{group.label}</h2>
+              <ul>
+                {group.items.map((item) => (
+                  <li key={item.to}>
+                    <Link
+                      to={item.to}
+                      className="block rounded-sm px-2 py-2 text-body-sm text-fg-2 hover:bg-surface"
+                      activeProps={{ className: 'bg-surface font-bold text-foreground' }}
+                      activeOptions={{ exact: true }}
+                    >
+                      {item.label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </nav>
+        <main id="main" className="min-w-0 flex-1 overflow-y-auto p-6">
           {children}
         </main>
       </div>
-
-      <Sheet
-        open={drawerOpen}
-        onOpenChange={setDrawerOpen}
-        title={t('admin.shell.main_navigation')}
-        closeLabel={t('admin.shell.close_menu')}
-        data-testid="shell.nav.drawer"
-        header={<span className="font-extrabold">{t('admin.shell.brand')}</span>}
-      >
-        <nav aria-label={t('admin.shell.main_navigation')} className="p-2.5">
-          <NavTree
-            currentGroup={currentGroup}
-            expanded={expanded}
-            onToggleGroup={toggleGroup}
-            touch
-            onNavigate={() => setDrawerOpen(false)}
-          />
-        </nav>
-      </Sheet>
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
-      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
     </div>
   );
 };

@@ -1,9 +1,8 @@
-import { KeyValueList, StatusBadge } from '@1minitman/ui-web';
+import { StatusBadge } from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { healthQuery, readinessQuery } from '../lib/api';
-import { t } from '../lib/i18n';
-import { PageHeader } from '../shell/page-header';
+import { env } from '../lib/env';
 
 export const Route = createFileRoute('/overview')({ component: Overview });
 
@@ -13,70 +12,48 @@ function Overview() {
   const checks = ready.data?.checks;
 
   return (
-    <>
-      <PageHeader title={t('admin.overview.title')} description={t('admin.overview.description')} />
-      <section aria-labelledby="platform" className="max-w-3xl rounded-sm border p-4">
+    <div className="max-w-3xl">
+      <h1 className="text-h1">Overview</h1>
+      <p className="mt-2 text-fg-2">
+        The console shell is running. Dashboard tiles arrive with module A33 (milestone M8).
+      </p>
+
+      <section aria-labelledby="platform" className="mt-8 rounded-sm border p-4">
         <h2 id="platform" className="text-h3">
-          {t('admin.overview.platform')}
+          Platform status
         </h2>
-        <KeyValueList
-          className="mt-4"
-          items={[
-            {
-              id: 'api',
-              label: t('admin.overview.api'),
-              value: (
-                <span data-testid="overview.status.api">
-                  {health.isPending ? (
-                    <StatusBadge>{t('admin.overview.checking')}</StatusBadge>
-                  ) : health.isError ? (
-                    <StatusBadge tone="error">{t('admin.overview.unreachable')}</StatusBadge>
-                  ) : (
-                    <StatusBadge tone="success">
-                      {t('admin.overview.running', {
-                        version: health.data.version,
-                        environment: health.data.environment,
-                      })}
-                    </StatusBadge>
-                  )}
-                </span>
-              ),
-            },
-            {
-              id: 'database',
-              label: t('admin.overview.database'),
-              value: (
-                <span data-testid="overview.status.database">
-                  <Dependency
-                    status={checks?.database.status}
-                    latency={checks?.database.latency_ms}
-                  />
-                </span>
-              ),
-            },
-            {
-              id: 'redis',
-              label: t('admin.overview.redis'),
-              value: (
-                <span data-testid="overview.status.redis">
-                  <Dependency status={checks?.redis.status} latency={checks?.redis.latency_ms} />
-                </span>
-              ),
-            },
-          ]}
-        />
+        <dl className="mt-4 grid grid-cols-[10rem_1fr] gap-y-3 text-body-sm">
+          <dt className="text-fg-2">API</dt>
+          <dd data-testid="overview.status.api">
+            {health.isPending ? (
+              <StatusBadge>Checking</StatusBadge>
+            ) : health.isError ? (
+              <StatusBadge tone="error">Not reachable at {env.apiUrl}</StatusBadge>
+            ) : (
+              <StatusBadge tone="success">
+                Running · v{health.data.version} · {health.data.environment}
+              </StatusBadge>
+            )}
+          </dd>
+          <dt className="text-fg-2">Database</dt>
+          <dd data-testid="overview.status.database">
+            <Dependency status={checks?.database.status} latency={checks?.database.latency_ms} />
+          </dd>
+          <dt className="text-fg-2">Redis</dt>
+          <dd data-testid="overview.status.redis">
+            <Dependency status={checks?.redis.status} latency={checks?.redis.latency_ms} />
+          </dd>
+        </dl>
       </section>
-    </>
+    </div>
   );
 }
 
 function Dependency({ status, latency }: { status?: 'up' | 'down'; latency?: number }) {
-  if (!status) return <StatusBadge>{t('admin.overview.unknown')}</StatusBadge>;
+  if (!status) return <StatusBadge>Unknown</StatusBadge>;
   return status === 'up' ? (
-    <StatusBadge tone="success">
-      {latency === undefined ? t('admin.overview.up') : t('admin.overview.up_latency', { latency })}
-    </StatusBadge>
+    <StatusBadge tone="success">Up{latency === undefined ? '' : ` · ${latency} ms`}</StatusBadge>
   ) : (
-    <StatusBadge tone="error">{t('admin.overview.down')}</StatusBadge>
+    <StatusBadge tone="error">Down</StatusBadge>
   );
 }
