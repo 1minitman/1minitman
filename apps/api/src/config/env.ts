@@ -85,6 +85,23 @@ const EnvSchema = z
     TERMII_BASE_URL: z.union([z.literal(''), z.url()]).default(''),
     /** The account's secret key: Termii signs its delivery receipts with it. */
     TERMII_SECRET_KEY: z.string().default(''),
+    /**
+     * Field encryption of `_enc` columns (TRX-057 as amended, 1MM-ADR-0083). Before production:
+     * the local master key, 32 random bytes in base64 (`openssl rand -base64 32`), one per
+     * environment, set on the host only. Refused in production, which uses the KMS key below.
+     * Empty: `_enc` writes and reads refuse (503), so sign-in factors cannot be enrolled.
+     */
+    FIELD_ENCRYPTION_KEY: z
+      .string()
+      .default('')
+      .refine((v) => v === '' || Buffer.from(v, 'base64').byteLength === 32, {
+        message: 'must be 32 bytes in base64 (openssl rand -base64 32)',
+      }),
+    /** AWS, production only (KMS for field encryption; 1MM-ADR-0083). Empty before go-live. */
+    AWS_REGION: z.string().default('eu-west-1'),
+    AWS_ACCESS_KEY_ID: z.string().default(''),
+    AWS_SECRET_ACCESS_KEY: z.string().default(''),
+    AWS_KMS_KEY_ID: z.string().default(''),
     /** Sentry project of the API (DEC-003). Empty turns tracing and error reporting off. */
     SENTRY_DSN_API: z
       .string()
@@ -103,6 +120,13 @@ const EnvSchema = z
       .pipe(z.number().min(0).max(1)),
   })
   .superRefine((env, ctx) => {
+    if (env.APP_ENV === 'production' && env.FIELD_ENCRYPTION_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['FIELD_ENCRYPTION_KEY'],
+        message: 'refused in production: field data keys are wrapped by KMS (AWS_KMS_KEY_ID)',
+      });
+    }
     if (env.APP_ENV !== 'local' && env.ORIGIN_SHARED_SECRET.length < ORIGIN_SECRET_MIN_LENGTH) {
       ctx.addIssue({
         code: 'custom',
