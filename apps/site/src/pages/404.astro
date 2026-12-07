@@ -1,13 +1,44 @@
 ---
+import { createTranslator } from '@1minitman/i18n';
 import BaseLayout from '../layouts/BaseLayout.astro';
+import { DOWNLOAD_LINK, HELP_LINK } from '../lib/navigation';
+
+// W39. Cloudflare Pages serves this file, with status 404, for any path that matches no page
+// and no rule of _redirects (redirects are checked first). One file for every locale.
+const t = createTranslator('en');
 ---
 
-<BaseLayout locale="en" path="/404" title="Page not found · 1minitman" description="This page does not exist." noindex>
-  <section class="mx-auto max-w-(--container-page) px-4 py-24">
-    <h1 class="text-[32px] leading-[38px] font-extrabold tracking-[-0.03em]">Page not found</h1>
-    <p class="mt-4 text-fg-2">The page you asked for isn't here.</p>
-    <a href="/" class="mt-8 inline-flex h-12 items-center rounded-sm bg-inverse-bg px-5 font-bold text-inverse-fg">
-      Go to the home page
-    </a>
+<BaseLayout locale="en" path="/404" title={t('site.notFound.metaTitle')} description={t('site.notFound.title')} noindex>
+  <section class="mx-auto max-w-(--container-page) px-4 py-16 md:px-6 md:py-24">
+    <div class="max-w-[640px]">
+      <p class="text-[12px] font-extrabold tracking-[0.12em] text-fg-2 uppercase">{t('site.notFound.eyebrow')}</p>
+      <h1 class="mt-4 text-[36px] leading-[40px] font-extrabold tracking-[-0.03em] md:text-[48px] md:leading-[52px]">
+        {t('site.notFound.title')}
+      </h1>
+      <p class="mt-4 text-fg-2">{t('site.notFound.body')}</p>
+      <a
+        href="/"
+        class="mt-8 inline-flex h-12 w-full items-center justify-center rounded-sm bg-inverse-bg px-5 font-bold text-inverse-fg md:w-auto"
+        data-testid="notFound.home"
+      >
+        {t('site.notFound.home')}
+      </a>
+      {
+        (HELP_LINK.ready || DOWNLOAD_LINK.ready) && (
+          <p class="mt-8 flex flex-wrap gap-6">
+            {HELP_LINK.ready && (
+              <a class="underline" href={HELP_LINK.path} data-testid="notFound.help">
+                {t('site.notFound.help')}
+              </a>
+            )}
+            {DOWNLOAD_LINK.ready && (
+              <a class="underline" href={DOWNLOAD_LINK.path} data-testid="notFound.getApp">
+                {t('common.getTheApp')}
+              </a>
+            )}
+          </p>
+        )
+      }
+    </div>
   </section>
 </BaseLayout>

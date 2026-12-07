@@ -28,6 +28,48 @@ const workspaceBoundaries = [
   },
 ];
 
+// No string-built SQL (see the block that uses it). Kept as a list so a later block that also
+// sets no-restricted-syntax can include it: a later block replaces the rule, it does not add.
+const noStringBuiltSql = [
+  {
+    selector: "CallExpression[callee.property.name='unsafe']",
+    message:
+      'No string-built SQL: use a tagged template (sql`... ${value}`) so values are parameters.',
+  },
+  {
+    selector: "CallExpression[callee.object.name='sql'][callee.property.name='raw']",
+    message: 'No string-built SQL: sql.raw() runs text as SQL. Use sql`...` or sql.identifier().',
+  },
+];
+
+const RAW_COLOUR =
+  '/#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\\b|\\b(?:rgba?|hsla?|oklch|oklab)\\(/';
+const ARBITRARY_TYPE = '/\\b(?:text|leading|tracking|rounded)-\\[/';
+const rawColourMessage =
+  'No raw colour in a component: use a semantic token class (bg-surface, text-fg-2, border-border-strong). See 1MM-STD-04 and packages/tokens.';
+const arbitraryTypeMessage =
+  'No hand-written type or radius value: use the token classes (text-h1 to text-label, rounded-sm to rounded-xl). See 1MM-STD-20.';
+
+/**
+ * Design tokens only (1MM-STD-04 section 17, GAP-STD04-01): no raw hex, rgb() or hsl() colour
+ * and no arbitrary font size, line height, letter spacing or radius in web UI code. To bring
+ * another web workspace under the rule, add its glob to `files`.
+ */
+const designTokensOnly = {
+  name: '1minitman/design-tokens-only',
+  files: ['apps/admin/**/*.{ts,tsx}', 'packages/ui-web/**/*.{ts,tsx}'],
+  rules: {
+    'no-restricted-syntax': [
+      'error',
+      ...noStringBuiltSql,
+      { selector: `Literal[value=${RAW_COLOUR}]`, message: rawColourMessage },
+      { selector: `TemplateElement[value.raw=${RAW_COLOUR}]`, message: rawColourMessage },
+      { selector: `Literal[value=${ARBITRARY_TYPE}]`, message: arbitraryTypeMessage },
+      { selector: `TemplateElement[value.raw=${ARBITRARY_TYPE}]`, message: arbitraryTypeMessage },
+    ],
+  },
+};
+
 export default tseslint.config(
   {
     ignores: [
@@ -156,7 +198,7 @@ export default tseslint.config(
     files: [
       'apps/api/src/**/*.test.ts',
       'apps/worker/src/**/*.test.ts',
-      'packages/*/src/**/*.test.ts',
+      'packages/*/src/**/*.test.{ts,tsx}',
     ],
     rules: {
       '@typescript-eslint/no-unsafe-argument': 'off',
@@ -176,20 +218,9 @@ export default tseslint.config(
       '**/test-*.ts',
     ],
     rules: {
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector: "CallExpression[callee.property.name='unsafe']",
-          message:
-            'No string-built SQL: use a tagged template (sql`... ${value}`) so values are parameters.',
-        },
-        {
-          selector: "CallExpression[callee.object.name='sql'][callee.property.name='raw']",
-          message:
-            'No string-built SQL: sql.raw() runs text as SQL. Use sql`...` or sql.identifier().',
-        },
-      ],
+      'no-restricted-syntax': ['error', ...noStringBuiltSql],
     },
   },
+  designTokensOnly,
   prettier,
 );

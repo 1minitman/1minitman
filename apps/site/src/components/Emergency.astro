@@ -1,0 +1,14 @@
+---
+import { translate, type Locale } from '@1minitman/i18n';
+
+// The emergency line shown where a visitor may be stuck (W38, W39). Nigeria's 112 is the
+// emergency block of the safety page (website M4).
+interface Props {
+  locale: Locale;
+}
+const { locale } = Astro.props;
+---
+
+<p class="mt-10 border-t border-border pt-6 text-[14px] text-fg-2" data-testid="emergency.note">
+  {translate(locale, 'site.emergency')}
+</p>

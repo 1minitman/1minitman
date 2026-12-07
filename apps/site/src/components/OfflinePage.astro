@@ -1,0 +1,74 @@
+---
+import { createTranslator, type Locale } from '@1minitman/i18n';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { localizedPath } from '../lib/i18n';
+import { FOOTER_LINKS } from '../lib/navigation';
+import Emergency from './Emergency.astro';
+
+// W38: what the service worker shows for a page that is not saved on the device.
+interface Props {
+  locale: Locale;
+}
+const { locale } = Astro.props;
+const t = createTranslator(locale);
+// The pages kept for offline use: the legal pages, once they are built.
+const saved = FOOTER_LINKS.filter((link) => link.ready);
+---
+
+<BaseLayout
+  locale={locale}
+  path="/offline"
+  title={t('site.offline.metaTitle')}
+  description={t('site.offline.body')}
+  noindex
+>
+  <section class="mx-auto max-w-(--container-page) px-4 py-16 md:px-6 md:py-24">
+    <div class="max-w-[640px]">
+      <h1 class="text-[36px] leading-[40px] font-extrabold tracking-[-0.03em] md:text-[48px] md:leading-[52px]">
+        {t('site.offline.title')}
+      </h1>
+      <p class="mt-4 text-fg-2">{t('site.offline.body')}</p>
+      <!-- A link to this same address: it reloads the page the visitor asked for, with or
+           without JavaScript. -->
+      <a
+        href=""
+        class="mt-8 inline-flex h-12 w-full items-center justify-center rounded-sm bg-inverse-bg px-5 font-bold text-inverse-fg md:w-auto"
+        data-testid="offline.retry"
+        data-still-offline={t('site.offline.stillOffline')}
+      >
+        {t('common.retry')}
+      </a>
+      <p class="sr-only" role="status" data-testid="offline.status"></p>
+      {
+        saved.length > 0 && (
+          <>
+            <h2 class="mt-12 text-[20px] leading-[28px] font-extrabold">{t('site.offline.availableTitle')}</h2>
+            <p class="mt-2 text-fg-2">{t('site.offline.availableBody')}</p>
+            <ul class="mt-4 divide-y divide-border border-y border-border">
+              {saved.map((link) => (
+                <li>
+                  <a class="flex min-h-12 items-center underline" href={localizedPath(locale, link.path)}>
+                    {link.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </>
+        )
+      }
+      <Emergency locale={locale} />
+    </div>
+  </section>
+</BaseLayout>
+
+<script>
+  // Says so when the device is still offline, instead of reloading into the same page.
+  const retry = document.querySelector<HTMLAnchorElement>('[data-testid="offline.retry"]');
+  const status = document.querySelector<HTMLElement>('[data-testid="offline.status"]');
+  retry?.addEventListener('click', (event) => {
+    if (navigator.onLine || !status) return;
+    event.preventDefault();
+    status.textContent = '';
+    status.textContent = retry.dataset.stillOffline ?? '';
+  });
+</script>
