@@ -10,7 +10,6 @@ import {
   createAdminGuards,
   createMemberGuards,
   createRedisSessionDenyList,
-  denyAllAdminAuthPorts,
   denyAllMemberAuthPorts,
 } from './platform/auth';
 import { createRedisIdempotencyStore } from './platform/idempotency';
@@ -148,12 +147,13 @@ const app = createApp({
     auth: {
       // Deny by default until MOD-03 supplies token verification and MOD-01 the admin checks.
       member: createMemberGuards(memberAuthPorts),
-      admin: createAdminGuards({ ...denyAllAdminAuthPorts(), session: adminAccess.session }),
+      admin: createAdminGuards(adminAccess.ports),
     },
     idempotency: createRedisIdempotencyStore(redis),
     realtime: { gateway, adminStream },
     webhooks,
     notifications,
+    adminAccess: { readMe: adminAccess.readMe },
   },
 });
 
