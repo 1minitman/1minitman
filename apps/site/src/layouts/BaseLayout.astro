@@ -1,5 +1,5 @@
 ---
-import { LOCALES, translate, type Locale } from '@1minitman/i18n';
+import { LOCALES, type Locale } from '@1minitman/i18n';
 import { themes } from '@1minitman/tokens';
 import Footer from '../components/Footer.astro';
 import Header from '../components/Header.astro';
@@ -16,16 +16,14 @@ interface Props {
   /** Path without the locale prefix, e.g. "/" or "/plans". */
   path: string;
   noindex?: boolean;
-  /** False on the page that removes the service worker (/sw-kill). */
-  serviceWorker?: boolean;
 }
-const { locale, title, description, path, noindex = false, serviceWorker = true } = Astro.props;
+const { locale, title, description, path, noindex = false } = Astro.props;
 const absolute = (p: string) => new URL(p, Astro.site).href;
 const canonical = absolute(localizedPath(locale, path));
 ---
 
 <!doctype html>
-<html lang={HTML_LANG[locale]} data-sw={serviceWorker ? 'on' : 'off'}>
+<html lang={HTML_LANG[locale]}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -55,7 +53,7 @@ const canonical = absolute(localizedPath(locale, path));
       href="#main"
       class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-20 focus:bg-bg focus:p-2"
     >
-      {translate(locale, 'common.skipToContent')}
+      Skip to content
     </a>
     <Header locale={locale} />
     <main id="main" class="flex-1">
@@ -64,13 +62,3 @@ const canonical = absolute(localizedPath(locale, path));
     <Footer locale={locale} />
   </body>
 </html>
-
-<script>
-  // W38: keeps the offline page and the pages a visitor may need without a connection.
-  // Production builds only, so a stale copy never gets in the way of development.
-  if (import.meta.env.PROD && 'serviceWorker' in navigator && document.documentElement.dataset.sw === 'on') {
-    navigator.serviceWorker.register('/sw.js').catch(() => {
-      // No offline copy on this device; the site works as before.
-    });
-  }
-</script>

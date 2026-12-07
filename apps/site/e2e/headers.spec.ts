@@ -26,8 +26,7 @@ for (const path of ['/', '/fr/', '/favicon.svg', '/no-such-page']) {
         .find((part) => part.startsWith(`${name} `)) ?? '';
     expect(directive('default-src')).toBe("default-src 'self'");
     expect(directive('script-src')).toMatch(/^script-src 'self'( 'sha256-[A-Za-z0-9+/=]+')*$/);
-    // 'self', plus the hash of the self-contained error page's one stylesheet (W39).
-    expect(directive('style-src')).toMatch(/^style-src 'self'( 'sha256-[A-Za-z0-9+/=]+')?$/);
+    expect(directive('style-src')).toBe("style-src 'self'");
     expect(directive('frame-ancestors')).toBe("frame-ancestors 'none'");
     expect(directive('form-action')).toBe("form-action 'self'");
     expect(directive('base-uri')).toBe("base-uri 'none'");

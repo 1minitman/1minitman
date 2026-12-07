@@ -1,6 +1,6 @@
 // Serves apps/site/dist the way Cloudflare Pages does, for the browser tests: the headers of
 // dist/_headers on every matching path (so the Content-Security-Policy is enforced for real),
-// <path>/index.html for a folder (with a redirect to the closing slash), and 404.html with a real 404 status for anything else.
+// <path>/index.html for a folder, and 404.html with a real 404 status for anything else.
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
@@ -49,12 +49,6 @@ createServer((request, response) => {
   const base = join(dist, path);
   let file = [base, `${base}.html`, join(base, 'index.html')].find(isFile);
   let status = 200;
-  // As on Pages: a folder's index page lives at the address that ends in a slash.
-  if (file === join(base, 'index.html') && !pathname.endsWith('/')) {
-    response.writeHead(308, { Location: `${pathname}/` });
-    response.end();
-    return;
-  }
   if (!file || !file.startsWith(dist) || path === '/_headers') {
     file = join(dist, '404.html');
     status = 404;

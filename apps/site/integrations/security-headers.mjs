@@ -4,7 +4,7 @@
 // The site is static and nothing runs on the request path, so the policy cannot carry a
 // per-request nonce (GAP-MOD00-47). Instead the site ships no inline code: styles and scripts are
 // files ('self'), and the one script that must run before first paint (the no-flash theme script,
-// W05) is allowed by its sha256 hash, as is the one <style> of a self-contained error page (W39). This integration fails the build when a page carries any
+// W05) is allowed by its sha256 hash. This integration fails the build when a page carries any
 // other inline script, a <style> element, a style attribute, an event handler or a javascript:
 // link, so the policy and the pages cannot drift apart.
 import { createHash } from 'node:crypto';
@@ -34,14 +34,12 @@ async function files(dir, extension) {
 
 /**
  * Inline code of one built page or SVG file: `scripts` (the text of every inline script that is
- * not a data block), `styleSheets` (the text of every <style> element), `styles` (style
- * attributes) and `handlers` (event
+ * not a data block), `styles` (<style> elements and style attributes) and `handlers` (event
  * handler attributes and javascript: links). The markup is read with parse5, the HTML parsing
  * algorithm browsers use, so what this finds is what a browser would run.
  */
 export function inlineCode(html) {
   const scripts = [];
-  const styleSheets = [];
   const styles = [];
   const handlers = [];
   const visit = (node) => {
@@ -52,7 +50,7 @@ export function inlineCode(html) {
         scripts.push(node.childNodes.map((child) => child.value ?? '').join(''));
       }
     } else if (node.tagName === 'style') {
-      styleSheets.push(node.childNodes.map((child) => child.value ?? '').join(''));
+      styles.push('<style>');
     }
     for (const { name, value } of node.attrs ?? []) {
       const shown = `<${node.tagName} ${name}="${value}">`;
@@ -64,15 +62,15 @@ export function inlineCode(html) {
     if (node.content) visit(node.content);
   };
   visit(parse(html));
-  return { scripts, styleSheets, styles, handlers };
+  return { scripts, styles, handlers };
 }
 
-export function contentSecurityPolicy({ scriptHashes, styleHashes = [], apiOrigin, https }) {
+export function contentSecurityPolicy({ scriptHashes, apiOrigin, https }) {
   const connect = ["'self'", ...(apiOrigin ? [apiOrigin] : [])];
   return [
     "default-src 'self'",
     `script-src ${["'self'", ...scriptHashes].join(' ')}`,
-    `style-src ${["'self'", ...styleHashes].join(' ')}`,
+    "style-src 'self'",
     "img-src 'self' data:",
     "font-src 'self'",
     `connect-src ${connect.join(' ')}`,
@@ -87,16 +85,9 @@ export function contentSecurityPolicy({ scriptHashes, styleHashes = [], apiOrigi
 }
 
 /**
- * @param {{ apiUrl?: string, allowedInlineScripts: URL[], selfContainedPages?: string[], securityContact: string }} options
- *   `selfContainedPages` are built files (`500.html`) that must render with nothing else
- *   reachable, so they may carry one <style> element each; the policy allows it by its hash.
+ * @param {{ apiUrl?: string, allowedInlineScripts: URL[], securityContact: string }} options
  */
-export default function securityHeaders({
-  apiUrl,
-  allowedInlineScripts,
-  selfContainedPages = [],
-  securityContact,
-}) {
+export default function securityHeaders({ apiUrl, allowedInlineScripts, securityContact }) {
   let site;
   return {
     name: 'site-security-headers',
@@ -113,17 +104,9 @@ export default function securityHeaders({
 
         const problems = [];
         const used = new Set();
-        const usedStyles = new Set();
         for (const file of await files(out, '.html')) {
           const page = relative(out, file);
-          const { scripts, styleSheets, styles, handlers } = inlineCode(
-            await readFile(file, 'utf8'),
-          );
-          for (const sheet of styleSheets) {
-            if (selfContainedPages.includes(page) && styleSheets.length === 1)
-              usedStyles.add(sha256(sheet));
-            else problems.push(`${page}: <style> element: ${sheet.trim().slice(0, 80)}`);
-          }
+          const { scripts, styles, handlers } = inlineCode(await readFile(file, 'utf8'));
           for (const body of scripts) {
             const hash = sha256(body);
             if (allowed.has(hash)) used.add(hash);
@@ -156,7 +139,6 @@ export default function securityHeaders({
         const https = site.protocol === 'https:';
         const csp = contentSecurityPolicy({
           scriptHashes: [...used].sort(),
-          styleHashes: [...usedStyles].sort(),
           apiOrigin: apiUrl ? new URL(apiUrl).origin : undefined,
           https,
         });
