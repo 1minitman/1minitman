@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { contentSecurityPolicy, inlineCode } from './security-headers.mjs';
 
-const clean = { scripts: [], styles: [], handlers: [] };
+const clean = { scripts: [], styleSheets: [], styles: [], handlers: [] };
 
 test('a page with only files and data blocks is clean', () => {
   const html = `<!doctype html><html><head>
@@ -36,7 +36,6 @@ for (const [name, html] of Object.entries(INLINE_SCRIPTS)) {
 }
 
 const INLINE_STYLES = {
-  'style element': '<style>p{}</style>',
   'quoted attribute': '<p style="color:red">x</p>',
   'unquoted attribute': '<p style=color:red>x</p>',
   'no space before the attribute': '<p class="a"style="color:red">x</p>',
@@ -61,6 +60,10 @@ for (const [name, html] of Object.entries(HANDLERS)) {
   });
 }
 
+test('a style element is reported with its text', () => {
+  assert.deepEqual(inlineCode('<style>p{}</style>').styleSheets, ['p{}']);
+});
+
 test('text that only looks like markup is not code', () => {
   assert.deepEqual(
     inlineCode('<p>&lt;script&gt;run()&lt;/script&gt; style="x" onclick="y"</p>'),
@@ -75,6 +78,11 @@ test('the policy has no unsafe source and upgrades only on https', () => {
     https: true,
   });
   assert.match(policy, /script-src 'self' 'sha256-abc=';/);
+  assert.match(policy, /style-src 'self';/);
+  assert.match(
+    contentSecurityPolicy({ scriptHashes: [], styleHashes: ["'sha256-def='"], https: true }),
+    /style-src 'self' 'sha256-def=';/,
+  );
   assert.match(policy, /connect-src 'self' https:\/\/api\.example\.test;/);
   assert.match(policy, /upgrade-insecure-requests$/);
   assert.doesNotMatch(policy, /unsafe|\*/);
