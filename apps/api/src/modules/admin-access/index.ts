@@ -65,13 +65,20 @@ export const createAdminAccess = ({
 };
 
 // MOD-01-API-02: the audit writer every module uses for admin writes, reveals and evidence views.
-export { AuditMissingError, withAuditedAdminTx, writeAudit } from './application/audit-writer';
-export type { AuditContext, AuditedRow, AuditEntry, AuditFn } from './application/audit-writer';
+export {
+  AuditEntryError,
+  AuditMissingError,
+  withAuditedAdminTx,
+  writeAudit,
+} from './infrastructure/audit-writer';
+export type { AuditContext, AuditedRow, AuditEntry, AuditFn } from './infrastructure/audit-writer';
 export {
   AUDIT_MASKED,
   AUDIT_SECRET,
   auditDiff,
-  isPersonalField,
   isSecretField,
+  PLAIN_FIELDS,
+  revealRecord,
 } from './domain/audit-diff';
+export type { ShieldOptions } from './domain/audit-diff';
 export { auditContextFrom } from './http/audit-context';

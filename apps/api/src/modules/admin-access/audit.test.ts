@@ -8,16 +8,19 @@ import {
   AUDIT_SECRET,
   auditContextFrom,
   auditDiff,
+  AuditEntryError,
   AuditMissingError,
-  isPersonalField,
   isSecretField,
+  revealRecord,
   withAuditedAdminTx,
   writeAudit,
   type AuditContext,
 } from './index';
 
-describe('audit diff (rule 37: changed fields only, personal masked, secrets never)', () => {
-  test('only changed fields are kept, on both sides', () => {
+const UUID_A = '01a24ea5-7cc7-7b3e-a447-17daef0e6f98';
+
+describe('audit diff (rule 37, DEC-054: changed fields only, masked unless known plain)', () => {
+  test('only changed fields are kept; known plain fields keep their values', () => {
     expect(
       auditDiff(
         { status: 'active', mfa_required: true, failed_logins: 0 },
@@ -27,15 +30,18 @@ describe('audit diff (rule 37: changed fields only, personal masked, secrets nev
   });
 
   test('a create has no before, a delete no after; nothing at all is null', () => {
-    expect(auditDiff(null, { key: 'a.b', value: 3 })).toEqual({
+    expect(auditDiff(null, { status: 'invited' })).toEqual({
       before: null,
-      after: { key: 'a.b', value: 3 },
+      after: { status: 'invited' },
     });
-    expect(auditDiff({ key: 'a.b' }, null)).toEqual({ before: { key: 'a.b' }, after: null });
+    expect(auditDiff({ status: 'active' }, null)).toEqual({
+      before: { status: 'active' },
+      after: null,
+    });
     expect(auditDiff(undefined, undefined)).toEqual({ before: null, after: null });
   });
 
-  test('a no-op is two empty objects; key order and dates do not count as change', () => {
+  test('a no-op is two empty objects; key order and equal dates are not a change', () => {
     const at = new Date('2026-12-07T10:00:00Z');
     expect(auditDiff({ a: { x: 1, y: 2 }, at }, { a: { y: 2, x: 1 }, at: new Date(at) })).toEqual({
       before: {},
@@ -43,72 +49,117 @@ describe('audit diff (rule 37: changed fields only, personal masked, secrets nev
     });
   });
 
-  test('personal fields are masked, also nested, unless the action is a reveal', () => {
-    const before = {
-      email: 'old@example.test',
-      full_name: 'A B',
-      profile: { phone_e164: '+2340000000000' },
-    };
-    const after = {
-      email: 'new@example.test',
-      full_name: 'A C',
-      profile: { phone_e164: '+2341111111111' },
-    };
-    expect(auditDiff(before, after)).toEqual({
-      before: {
-        email: AUDIT_MASKED,
-        full_name: AUDIT_MASKED,
-        profile: { phone_e164: AUDIT_MASKED },
+  // Real column names of the schema that hold personal data; every one must be masked by default.
+  test.each([
+    [
+      'profiles',
+      {
+        bio: 'x',
+        nickname: 'x',
+        gender: 'x',
+        interested_in: ['x'],
+        relationship_history: 'x',
+        employer: 'x',
       },
-      after: {
-        email: AUDIT_MASKED,
-        full_name: AUDIT_MASKED,
-        profile: { phone_e164: AUDIT_MASKED },
-      },
-    });
-    expect(auditDiff(null, { email: 'x@example.test' }, { reveal: true })).toEqual({
-      before: null,
-      after: { email: 'x@example.test' },
+    ],
+    ['devices', { last_ip: '203.0.113.7' }],
+    ['reports', { details: 'x' }],
+    ['safety_escalations', { notes: 'x' }],
+    ['profile_answers', { option_id: 'text-not-a-ref' }],
+    ['users', { name: 'x', email: 'x', phone_e164: 'x', birth_date: 'x', address: 'x' }],
+    [
+      'verification',
+      { nin: 'x', passport_number: 'x', national_id: 'A123', religion: 'x', genotype: 'x' },
+    ],
+    ['nested', { profile: { status: 'x' }, tags: [{ k: 1 }] }],
+    ['flags', { has_condition: true, age: 31 }],
+  ])('%s: every personal value is masked by default', (_table, row) => {
+    const changedTo = Object.fromEntries(Object.keys(row).map((k) => [k, `${k}-changed`]));
+    const diff = auditDiff(row, changedTo);
+    for (const side of [diff.before, diff.after]) {
+      expect(Object.values(side ?? {}).every((v) => v === AUDIT_MASKED)).toBe(true);
+    }
+  });
+
+  test('a caller can name its own plain fields', () => {
+    expect(
+      auditDiff(
+        { value: 30, key: 'admin.session_idle_minutes' },
+        { value: 20, key: 'admin.session_idle_minutes' },
+        { plain: ['value'] },
+      ),
+    ).toEqual({
+      before: { value: 30 },
+      after: { value: 20 },
     });
   });
 
-  test('secrets never appear, not even in a reveal, but the change still shows', () => {
+  test('ids, times and counts are plain only when the value has that shape', () => {
     const diff = auditDiff(
-      { password_hash: 'h1', invite_token_hash: new Uint8Array([1]), totp_secret_enc: 'e' },
-      { password_hash: 'h2', invite_token_hash: new Uint8Array([2]), totp_secret_enc: 'f' },
-      { reveal: true },
+      {
+        role_id: null,
+        locked_at: null,
+        failed_logins_count: 0,
+        national_id: 'A1',
+        reviewed_at: 'yesterday',
+      },
+      {
+        role_id: UUID_A,
+        locked_at: new Date('2026-12-07T10:00:00Z'),
+        failed_logins_count: 3,
+        national_id: 'A2',
+        reviewed_at: 'today',
+      },
     );
     expect(diff.after).toEqual({
-      password_hash: AUDIT_SECRET,
-      invite_token_hash: AUDIT_SECRET,
-      totp_secret_enc: AUDIT_SECRET,
+      role_id: UUID_A,
+      locked_at: '2026-12-07T10:00:00.000Z',
+      failed_logins_count: 3,
+      national_id: AUDIT_MASKED,
+      reviewed_at: AUDIT_MASKED,
     });
-    expect(JSON.stringify(diff)).not.toMatch(/h2|"f"/);
   });
 
-  test('field classes: ids, counts and timestamps of a sensitive thing are plain', () => {
-    for (const key of [
+  test('credentials are [secret] even when the caller calls them plain', () => {
+    const fields = [
       'password_hash',
-      'apiKey',
-      'recovery_codes',
+      'invite_token_hash',
+      'totp_secret_enc',
+      'signing_key',
+      'encryption_key',
+      'salt',
+      'signature',
+      'credential',
       'webauthn_public_key',
-      'session_token',
-    ]) {
-      expect(isSecretField(key)).toBe(true);
-    }
-    for (const key of ['email', 'phone', 'full_name', 'displayName', 'birth_date', 'location']) {
-      expect(isPersonalField(key)).toBe(true);
-    }
-    for (const key of [
-      'status',
-      'mfa_factor_id',
-      'password_set_at',
-      'failed_logins',
-      'token_count',
-      'mfa_required',
-    ]) {
-      expect(isSecretField(key) || isPersonalField(key)).toBe(false);
-    }
+      'api_key',
+      'recovery_codes',
+    ];
+    const before = Object.fromEntries(fields.map((f) => [f, 'old']));
+    const after = Object.fromEntries(fields.map((f) => [f, 'new']));
+    const diff = auditDiff(before, after, { plain: fields });
+    expect(Object.values(diff.after ?? {}).every((v) => v === AUDIT_SECRET)).toBe(true);
+    expect(JSON.stringify(diff)).not.toMatch(/old|new/);
+    expect(isSecretField('key')).toBe(false);
+    expect(isSecretField('status')).toBe(false);
+  });
+
+  test('bigint values compare and store as decimal strings', () => {
+    expect(
+      auditDiff({ chain_seq_count: 1n, amount: 5n }, { chain_seq_count: 2n, amount: 6n }).after,
+    ).toEqual({
+      chain_seq_count: '2',
+      amount: AUDIT_MASKED,
+    });
+    expect(auditDiff({ chain_seq_count: 2n }, { chain_seq_count: 2n })).toEqual({
+      before: {},
+      after: {},
+    });
+  });
+
+  test('a reveal records the field names only, never the values (DEC-054)', () => {
+    expect(revealRecord(['phone', 'email', 'phoneE164', 'email'])).toEqual({
+      revealed: ['email', 'phone', 'phone_e164'],
+    });
   });
 });
 
@@ -118,7 +169,7 @@ describe.skipIf(!url)('audit writer on PostgreSQL (rules 37, 38)', () => {
   let database: Database;
   let adminId: string;
   const runTag = `audit-test-${crypto.randomUUID()}`;
-  let context: AuditContext;
+  let context: Extract<AuditContext, { actorKind: 'admin' }>;
 
   beforeAll(async () => {
     database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 10 });
@@ -139,7 +190,7 @@ describe.skipIf(!url)('audit writer on PostgreSQL (rules 37, 38)', () => {
     context = {
       actorKind: 'admin',
       adminId,
-      permissionKey: 'admin.manage',
+      permissionKey: 'admins.manage',
       reason: 'test',
       ip: '203.0.113.7',
       userAgent: 'bun-test',
@@ -168,7 +219,7 @@ describe.skipIf(!url)('audit writer on PostgreSQL (rules 37, 38)', () => {
     expect(row).toMatchObject({
       actorKind: 'admin',
       adminId,
-      permissionKey: 'admin.manage',
+      permissionKey: 'admins.manage',
       reason: 'test',
       targetType: 'admin_user',
       targetId: adminId,
@@ -224,6 +275,45 @@ describe.skipIf(!url)('audit writer on PostgreSQL (rules 37, 38)', () => {
         ),
       ),
     ).toBe('refused');
+  });
+
+  test('a reveal row carries the field names and no value', async () => {
+    const tag = `${runTag}-reveal`;
+    await withAuditedAdminTx(database, { ...context, requestId: tag }, (_tx, audit) =>
+      audit({
+        action: 'member.pii.reveal',
+        targetType: 'user',
+        targetId: UUID_A,
+        revealed: ['email'],
+        after: { email: 'x@example.test' },
+      }),
+    );
+    const [row] = await database.db
+      .select()
+      .from(adminAuditLog)
+      .where(eq(adminAuditLog.requestId, tag));
+    expect(row).toMatchObject({ before: null, after: { revealed: ['email'] } });
+  });
+
+  test('the permanent log refuses an unknown permission key or a malformed action', async () => {
+    const tag = `${runTag}-bad`;
+    await expect(
+      withAuditedAdminTx(
+        database,
+        { ...context, permissionKey: 'admin.manage', requestId: tag },
+        (_tx, audit) => audit({ action: 'admin.suspend', targetType: 'admin_user' }),
+      ),
+    ).rejects.toBeInstanceOf(AuditEntryError);
+    await expect(
+      withAuditedAdminTx(database, { ...context, requestId: tag }, (_tx, audit) =>
+        audit({ action: 'Suspend Admin', targetType: 'admin_user' }),
+      ),
+    ).rejects.toBeInstanceOf(AuditEntryError);
+    const rows = await database.db
+      .select({ id: adminAuditLog.id })
+      .from(adminAuditLog)
+      .where(eq(adminAuditLog.requestId, tag));
+    expect(rows).toHaveLength(0);
   });
 
   test('a system actor needs no admin', async () => {

@@ -3,7 +3,7 @@ import type { Context } from 'hono';
 import { currentAdmin } from '../../../platform/auth/admin';
 import type { AppEnv } from '../../../platform/http/context';
 import { clientIp } from '../../../platform/rate-limit';
-import type { AuditContext } from '../application/audit-writer';
+import type { AuditContext } from '../infrastructure/audit-writer';
 
 /** The longest user agent kept in the log; longer ones are cut, never refused. */
 const USER_AGENT_MAX = 512;
