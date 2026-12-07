@@ -165,6 +165,9 @@ describe('field cipher with KMS (production)', () => {
     for (const keyId of ['0193b1f4-7c2a-7d3e-8f00-000000000002', 'alias/fields']) {
       expect(() => kmsFieldKeySource({ ...config, keyId })).toThrow('key ARN');
     }
+    const multiRegion =
+      'arn:aws:kms:eu-west-1:000000000000:key/mrk-0123456789abcdef0123456789abcdef';
+    expect(kmsFieldKeySource({ ...config, keyId: multiRegion }).mode).toBe('kms');
   });
 
   test('a value wrapped locally is told apart from KMS by its key id', async () => {

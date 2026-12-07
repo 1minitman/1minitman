@@ -17,7 +17,8 @@ import { createKmsDataKeyClient, type KmsConfig } from '@1minitman/storage';
  *     ciphertext    as long as the plaintext
  *     tag           16 bytes
  *
- * Everything before the nonce, plus the column name and the row id, is the AAD: a value copied
+ * Everything before the nonce, plus the column name and the row id (each length-prefixed), is
+ * the AAD: a value copied
  * into another column or another row (one admin's TOTP secret into another's), or a header
  * edited, fails to decrypt. The key id names the key that wrapped the data
  * key, so values wrapped locally can be found and re-wrapped when production moves to KMS.
@@ -107,7 +108,8 @@ export const localMasterKeySource = (masterKey: Uint8Array): FieldKeySource => {
 /** The purpose bound into every field data key at KMS. */
 export const FIELD_ENCRYPTION_CONTEXT = { purpose: 'fields' } as const;
 
-const KMS_KEY_ARN = /^arn:aws[a-z-]*:kms:[a-z0-9-]+:\d{12}:key\/[0-9a-f-]{36}$/;
+// A single-region key id is a UUID; a multi-region key id is `mrk-` and 32 hex digits.
+const KMS_KEY_ARN = /^arn:aws[a-z-]*:kms:[a-z0-9-]+:\d{12}:key\/([0-9a-f-]{36}|mrk-[0-9a-f]{32})$/;
 
 /**
  * Data keys from KMS `GenerateDataKey`, bound to `purpose=fields`. The key must be given as its
@@ -172,8 +174,16 @@ export const createFieldCipher = (
     return key;
   };
 
-  const aad = (header: Uint8Array, column: string, rowId: string) =>
-    Buffer.concat([header, Buffer.from(`|${column}|${rowId}`)]);
+  // Column and row are each length-prefixed, so no pair of values can read as another pair.
+  const aad = (header: Uint8Array, column: string, rowId: string) => {
+    const part = (value: string) => {
+      const bytes = Buffer.from(value, 'utf8');
+      const length = Buffer.alloc(2);
+      length.writeUInt16BE(bytes.byteLength);
+      return Buffer.concat([length, bytes]);
+    };
+    return Buffer.concat([header, part(column), part(rowId)]);
+  };
   const binding = (column: string, rowId: string) => {
     if (!column || !rowId) throw new FieldEncryptionError('a value is bound to a column and a row');
   };
