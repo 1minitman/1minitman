@@ -62,6 +62,35 @@ describe('ConfirmDialog', () => {
     expect(onConfirm).not.toHaveBeenCalled();
   });
 
+  it('moves focus to the main region when the control that opened it is gone', async () => {
+    const user = userEvent.setup();
+    const Removed = () => {
+      const [open, setOpen] = useState(false);
+      const [present, setPresent] = useState(true);
+      return (
+        <main>
+          {present ? <Button onClick={() => setOpen(true)}>Remove row</Button> : null}
+          <ConfirmDialog
+            open={open}
+            onOpenChange={setOpen}
+            title="Remove this row?"
+            description="The row is removed."
+            labels={{ confirm: 'Remove', cancel: 'Cancel' }}
+            onConfirm={() => {
+              setPresent(false);
+              setOpen(false);
+            }}
+          />
+        </main>
+      );
+    };
+    render(<Removed />);
+    await user.click(screen.getByRole('button', { name: 'Remove row' }));
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(screen.getByRole('main')).toHaveFocus());
+    expect(screen.getByRole('main')).toHaveAttribute('tabindex', '-1');
+  });
+
   it('refuses a missing or too short reason, then sends the trimmed reason', async () => {
     const user = userEvent.setup();
     const onConfirm = vi.fn();

@@ -12,12 +12,16 @@ import { useState } from 'react';
 import { t } from '../lib/i18n';
 import { maskedValueLabels, mediaViewerLabels, voiceNoteLabels } from '../lib/labels';
 import { SAMPLE_HASH, SAMPLE_HISTORY, SAMPLE_MEMBERS, SAMPLE_PHONE } from './fixtures';
+import samplePhoto1 from './assets/sample-photo-1.svg';
+import samplePhoto2 from './assets/sample-photo-2.svg';
+import sampleVoice from './assets/sample-voice.wav';
 import { GallerySection, Specimen } from './section';
 
-const PHOTOS = [1, 2].map((index) => ({
-  id: String(index),
-  src: `/design/sample-photo-${index}.svg`,
-  alt: t('admin.design.photo_alt', { current: index, total: 2 }),
+// Imported, not served from public/, so they ship only with the gallery's own chunk.
+const PHOTOS = [samplePhoto1, samplePhoto2].map((src, index, all) => ({
+  id: String(index + 1),
+  src,
+  alt: t('admin.design.photo_alt', { current: index + 1, total: all.length }),
 }));
 
 export const MediaSection = () => {
@@ -38,7 +42,7 @@ export const MediaSection = () => {
         </Specimen>
         <Specimen title={t('admin.design.voice')}>
           <VoiceNote
-            src="/design/sample-voice.wav"
+            src={sampleVoice}
             durationSeconds={3}
             transcript={t('admin.design.voice_transcript')}
             labels={voiceNoteLabels(t('admin.design.voice'))}

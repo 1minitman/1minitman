@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "typecheck": "tsr generate && tsc --noEmit",
     "test": "vitest run --coverage",
-    "e2e": "playwright test"
+    "e2e": "pnpm -w exec turbo run build --filter=@1minitman/admin^... --output-logs=errors-only && playwright test",
+    "check:production-bundle": "node scripts/check-production-bundle.mjs"
   },
   "dependencies": {
     "@1minitman/contracts": "workspace:*",

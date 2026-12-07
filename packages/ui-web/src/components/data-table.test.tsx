@@ -131,6 +131,63 @@ describe('DataTable', () => {
     expect(second).toHaveAttribute('tabindex', '0');
   });
 
+  it('keeps a row in the tab order when the focused row leaves the page', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Table />);
+    dataRows()[0]!.focus();
+    await user.keyboard('{ArrowDown}');
+    expect(dataRows()[1]).toHaveAttribute('tabindex', '0');
+
+    // The record under focus is removed (an action, a filter, the next page).
+    rerender(<Table rows={[members[0]!, members[2]!]} />);
+    expect(dataRows().map((row) => row.getAttribute('tabindex'))).toEqual(['0', '-1']);
+
+    rerender(<Table rows={[]} />);
+    rerender(<Table rows={members} />);
+    expect(dataRows().filter((row) => row.getAttribute('tabindex') === '0')).toHaveLength(1);
+  });
+
+  it('a text selection elsewhere on the page does not block a row click; one in the row does', async () => {
+    const user = userEvent.setup();
+    const onOpenRow = vi.fn();
+    render(
+      <>
+        <p>Text outside the table</p>
+        <Table onOpenRow={onOpenRow} />
+      </>,
+    );
+    const select = (node: Node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+    };
+
+    select(screen.getByText('Text outside the table'));
+    await user.pointer({ keys: '[MouseLeft]', target: screen.getByText('Abuja') });
+    select(screen.getByText('Text outside the table'));
+    screen.getByText('Abuja').click();
+    expect(onOpenRow).toHaveBeenCalled();
+
+    onOpenRow.mockClear();
+    select(screen.getByText('Abuja'));
+    screen.getByText('Abuja').click();
+    expect(onOpenRow).not.toHaveBeenCalled();
+  });
+
+  it('keeps table roles on every part, so the card layout does not lose them', () => {
+    render(<Table />);
+    const table = screen.getByRole('table');
+    expect(table.querySelectorAll('[role="row"]')).toHaveLength(members.length + 1);
+    expect(
+      table.querySelectorAll('td:not([role="cell"]), th:not([role="columnheader"])'),
+    ).toHaveLength(0);
+    expect(
+      table.querySelectorAll('thead:not([role="rowgroup"]), tbody:not([role="rowgroup"])'),
+    ).toHaveLength(0);
+  });
+
   it('opens the drawer on a row click, the full page on Ctrl or Cmd click, and nothing on a control inside the row', async () => {
     const user = userEvent.setup();
     const onOpenRow = vi.fn();

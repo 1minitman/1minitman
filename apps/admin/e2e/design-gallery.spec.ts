@@ -231,6 +231,13 @@ test.describe('layout and motion', () => {
       'display',
       'flex',
     );
+    // As cards the table is still a table to a screen reader: rows, headers and cells.
+    const table = page.getByTestId('design.table').getByRole('table');
+    await expect(table.getByRole('row')).toHaveCount(6);
+    await expect(
+      table.getByRole('columnheader', { name: 'City', includeHidden: false }),
+    ).toHaveCount(1);
+    await expect(table.getByRole('cell', { name: 'Abuja' })).toBeVisible();
   });
 
   test('compact density shortens controls on a desktop only', async ({ page }) => {

@@ -32,7 +32,6 @@ if (!parsed.success) {
 export const env = {
   apiUrl: parsed.data.VITE_API_URL,
   appEnv: (parsed.data.VITE_APP_ENV || 'local') satisfies AppEnvironment,
-  designGallery: showsDesignGallery(parsed.data.VITE_APP_ENV, import.meta.env.DEV),
   /** This build's version, sent as `X-Client-Version`. */
   version: __APP_VERSION__,
 } as const;

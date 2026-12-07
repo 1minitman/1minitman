@@ -116,13 +116,13 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # The console imports the workspace packages' built files (tokens.css and the like).
-      - name: Build the workspace packages
-        run: pnpm turbo run build --filter=./packages/* --output-logs=errors-only
       - name: Install Chromium for Playwright
         run: pnpm --filter @1minitman/admin exec playwright install --with-deps chromium
+      # The e2e script builds the workspace packages first (the console imports their built files).
       - name: Admin console browser tests (axe, keyboard, layout)
         run: pnpm --filter @1minitman/admin e2e
+      - name: The design gallery is in staging builds only
+        run: pnpm --filter @1minitman/admin check:production-bundle
 
   # Static checks of infra/terraform (MOD-00-OPS-01). Nothing here reaches a hosted account:
   # no credentials are set, init runs without a backend and only downloads the providers pinned

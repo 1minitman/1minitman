@@ -21,7 +21,14 @@ import {
   ChevronsUpDown,
   Columns3,
 } from 'lucide-react';
-import { useMemo, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import {
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import { cn } from '../lib/cn';
 import { Button } from './button';
 import { Checkbox } from './input';
@@ -199,6 +206,13 @@ export const DataTable = <TRow extends RowData>({
   const allSelected = selectable && tableRows.length > 0 && table.getIsAllPageRowsSelected();
   const someSelected = selectable && !allSelected && table.getIsSomePageRowsSelected();
 
+  // Roving focus: one row is in the tab order. It is the row last focused, or the first row
+  // when that row is no longer on the page (a new page, a filter, a removed record).
+  const [activeRowId, setActiveRowId] = useState<string>();
+  const tabStopId = tableRows.some((row) => row.id === activeRowId)
+    ? activeRowId
+    : tableRows[0]?.id;
+
   const focusRow = (index: number) =>
     body.current?.querySelectorAll<HTMLTableRowElement>('tr[data-row]')[index]?.focus();
 
@@ -233,8 +247,17 @@ export const DataTable = <TRow extends RowData>({
   const onRowClick = (event: MouseEvent<HTMLTableRowElement>, row: (typeof tableRows)[number]) => {
     if (!onOpenRow) return;
     if ((event.target as HTMLElement).closest(INTERACTIVE)) return;
-    // A click that ends a text selection is a copy, not an open.
-    if (window.getSelection()?.toString()) return;
+    // A click that ends a text selection in this row is a copy, not an open. Text selected
+    // elsewhere on the page does not count.
+    const selection = window.getSelection();
+    if (
+      selection &&
+      !selection.isCollapsed &&
+      selection.toString() !== '' &&
+      event.currentTarget.contains(selection.anchorNode)
+    ) {
+      return;
+    }
     onOpenRow(row.original, { newTab: event.metaKey || event.ctrlKey });
   };
 
@@ -283,14 +306,23 @@ export const DataTable = <TRow extends RowData>({
       ) : null}
 
       <div className="overflow-x-auto">
-        <table className="w-full border-separate border-spacing-0 text-left text-body compact:text-body-sm max-sm:block">
-          <caption className={cn('py-2 text-left text-body-sm text-fg-2 max-sm:block', cellPad)}>
+        {/* The card layout below 600 px changes `display`, which makes some browsers drop the
+            table semantics; the explicit roles keep them. */}
+        <table
+          role="table"
+          className="w-full border-separate border-spacing-0 text-left text-body compact:text-body-sm max-sm:block"
+        >
+          <caption
+            role="caption"
+            className={cn('py-2 text-left text-body-sm text-fg-2 max-sm:block', cellPad)}
+          >
             {caption}
           </caption>
-          <thead className="max-sm:sr-only">
-            <tr>
+          <thead role="rowgroup" className="max-sm:sr-only">
+            <tr role="row">
               {selectable ? (
                 <th
+                  role="columnheader"
                   scope="col"
                   className="sticky top-0 z-10 w-12 border-b border-border-strong bg-bg px-2"
                 >
@@ -310,6 +342,7 @@ export const DataTable = <TRow extends RowData>({
                 return (
                   <th
                     key={column.id}
+                    role="columnheader"
                     scope="col"
                     aria-sort={
                       column.getCanSort()
@@ -348,31 +381,30 @@ export const DataTable = <TRow extends RowData>({
                 );
               })}
               {rowActions ? (
-                <th scope="col" className="sticky top-0 z-10 border-b border-border-strong bg-bg">
+                <th
+                  role="columnheader"
+                  scope="col"
+                  className="sticky top-0 z-10 border-b border-border-strong bg-bg"
+                >
                   <span className="sr-only">{labels.actions}</span>
                 </th>
               ) : null}
             </tr>
           </thead>
-          <tbody ref={body} className="max-sm:flex max-sm:flex-col max-sm:gap-3">
+          <tbody ref={body} role="rowgroup" className="max-sm:flex max-sm:flex-col max-sm:gap-3">
             {tableRows.map((row, index) => {
               const selected = selectable && row.getIsSelected();
               const label = getRowLabel(row.original);
               return (
                 <tr
+                  role="row"
                   key={row.id}
                   data-row
                   data-selected={selected || undefined}
                   aria-selected={selectable ? selected : undefined}
-                  // One row is in the tab order; arrows move between rows (roving focus).
-                  tabIndex={index === 0 ? 0 : -1}
+                  tabIndex={row.id === tabStopId ? 0 : -1}
                   onFocus={(event) => {
-                    if (event.target !== event.currentTarget) return;
-                    body.current
-                      ?.querySelectorAll<HTMLTableRowElement>('tr[data-row]')
-                      .forEach(
-                        (element) => (element.tabIndex = element === event.currentTarget ? 0 : -1),
-                      );
+                    if (event.target === event.currentTarget) setActiveRowId(row.id);
                   }}
                   onKeyDown={(event) => onRowKeyDown(event, index, row)}
                   onClick={(event) => onRowClick(event, row)}
@@ -382,7 +414,10 @@ export const DataTable = <TRow extends RowData>({
                   )}
                 >
                   {selectable ? (
-                    <td className="h-12 border-b px-2 compact:h-9 max-sm:h-auto max-sm:border-0 max-sm:p-0">
+                    <td
+                      role="cell"
+                      className="h-12 border-b px-2 compact:h-9 max-sm:h-auto max-sm:border-0 max-sm:p-0"
+                    >
                       <Checkbox
                         aria-label={labels.selectRow(label)}
                         checked={selected}
@@ -394,6 +429,7 @@ export const DataTable = <TRow extends RowData>({
                     const definition = byId.get(column.id);
                     return (
                       <td
+                        role="cell"
                         key={column.id}
                         data-label={definition?.header}
                         className={cn(
@@ -410,7 +446,10 @@ export const DataTable = <TRow extends RowData>({
                     );
                   })}
                   {rowActions ? (
-                    <td className="h-12 border-b px-2 text-right compact:h-9 max-sm:h-auto max-sm:border-0 max-sm:p-0 max-sm:pt-2">
+                    <td
+                      role="cell"
+                      className="h-12 border-b px-2 text-right compact:h-9 max-sm:h-auto max-sm:border-0 max-sm:p-0 max-sm:pt-2"
+                    >
                       {rowActions(row.original)}
                     </td>
                   ) : null}

@@ -187,7 +187,8 @@ The gallery route `/_design` (staging and local only, hidden from navigation) sh
 component in light and dark, comfortable and compact, with focus, disabled, loading, error,
 empty and offline variants [ADM A01]. It lives in `apps/admin/src/design/` and uses sample data
 only. A build shows it when `VITE_APP_ENV` is `local`, `dev` or `staging`; the dev server always
-shows it. Also exported: `Dialog`, `Field`, `TextInput`, `TextArea`, `Select`, `Checkbox`,
+shows it. Any other build leaves the gallery's code and sample files out
+(`apps/admin/scripts/check-production-bundle.mjs`, run in CI). Also exported: `Dialog`, `Field`, `TextInput`, `TextArea`, `Select`, `Checkbox`,
 `Notice`, `ErrorState`, `LoadingRegion`, `Spinner`, `CopyButton`, `DateRangeFilter`.
 
 Web type styles are the utilities `text-h1`, `text-h2`, `text-h3`, `text-title`, `text-body`,
