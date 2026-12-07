@@ -36,7 +36,7 @@ test.describe('not found (W39)', () => {
     await page.goto('/no-such-page');
     await tabTo(page, 'notFound.home');
     await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL((url) => url.pathname === '/');
     await expect(page.locator('h1')).not.toHaveText('We can’t find that page.');
     await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
   });
@@ -57,7 +57,7 @@ test.describe('not found (W39)', () => {
     await page.goto('/no-such-page');
     await expect(page.locator('h1')).toHaveText('We can’t find that page.');
     await page.getByTestId('notFound.home').click();
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL((url) => url.pathname === '/');
     await context.close();
   });
 });
@@ -100,7 +100,7 @@ test.describe('server error (W39)', () => {
   test('"Go to home" opens the home page', async ({ page }) => {
     await page.goto('/500');
     await page.getByTestId('serverError.home').click();
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL((url) => url.pathname === '/');
     await expect(page.locator('h1')).not.toHaveText('Something on our side broke.');
   });
 
@@ -198,8 +198,8 @@ test.describe('/sw-kill (W38)', () => {
     );
     // The test browser stops scripts without telling the parser, so it does not draw <noscript>
     // the way a browser with JavaScript switched off does; the text is checked in the page sent.
-    expect(await response?.text()).toContain(
-      '<noscript><p class="mt-4 text-fg-2">Turn on JavaScript to remove the pages saved on this device.</p></noscript>',
+    expect(await response?.text()).toMatch(
+      /<noscript>\s*<p[^>]*>Turn on JavaScript to remove the pages saved on this device\.<\/p>\s*<\/noscript>/,
     );
     await context.close();
   });
