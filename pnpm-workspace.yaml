@@ -20,10 +20,22 @@ catalog:
   bun: 1.4.5
   '@types/bun': ^1.4.5
   '@tanstack/react-query': ^5.108.4
-  '@playwright/test': 1.65.2
-  '@axe-core/playwright': 4.14.1
   # React Native is pinned to the exact version the Expo SDK ships with, everywhere.
   react-native: 0.88.1
+  # Web test tooling, shared by the admin console, the billing web app, the website and ui-web.
+  # Playwright and axe are pinned exactly so every lane runs the same browser build.
+  '@playwright/test': 1.65.2
+  '@axe-core/playwright': 4.14.1
+  vitest: ^5.0.0
+  '@vitest/coverage-v8': ^5.0.0
+  jsdom: ^31.0.0
+  '@testing-library/react': ^16.3.0
+  '@testing-library/user-event': ^14.6.0
+  '@testing-library/jest-dom': ^8.0.0
+  # Used by ui-web and by the apps that render its icons and forms.
+  lucide-react: ^1.78.0
+  react-hook-form: ^7.90.0
+  '@hookform/resolvers': ^7.0.0
 
 # Security overrides (Dependabot alerts 1 and 2; cross-spawn GHSA-ghv9-86vm-4v8m via eslint).
 # All are development tools only.
@@ -39,6 +51,15 @@ onlyBuiltDependencies:
   - sharp
   - '@tailwindcss/oxide'
   - unrs-resolver
+
+# Install scripts that are known and deliberately not run (strictDepBuilds then lets them pass).
+# @sentry/cli: its postinstall only downloads the binary when the platform package is missing;
+# the binary arrives as an optional dependency (@sentry/cli-<platform>), so no script is needed.
+# @parcel/watcher (Jest's file watcher): the same, its script is a node-gyp fallback for
+# platforms without a prebuilt package.
+ignoredBuiltDependencies:
+  - '@sentry/cli'
+  - '@parcel/watcher'
 
 # Expo / React Native need a flat node_modules layout.
 nodeLinker: hoisted
