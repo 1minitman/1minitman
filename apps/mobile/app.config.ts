@@ -4,8 +4,32 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
 const INK = '#0A0A0A';
 const PAPER = '#FFFFFF';
 
-// local | dev | demo | staging | production. EAS sets it per build profile (eas.json).
-const APP_ENV = process.env.APP_ENV ?? 'local';
+/**
+ * The environment the build is for. It is always set explicitly, never assumed: `local` unlocks
+ * the simulator-only app id below and labels crash reports, so a missing value must stop the
+ * build instead of quietly meaning "local". EAS sets it per build profile (eas.json); on a
+ * developer's machine the package scripts load it from .env.development; a command run by hand
+ * (`eas update`, `expo prebuild`) needs it in the shell. A build on EAS is never `local`.
+ */
+const APP_ENVS = ['local', 'dev', 'demo', 'staging', 'production'] as const;
+type AppEnv = (typeof APP_ENVS)[number];
+
+export const resolveAppEnv = (source: Record<string, string | undefined>): AppEnv => {
+  const value = source.APP_ENV?.trim();
+  if (!value) {
+    throw new Error(
+      `APP_ENV is not set. Set it to one of: ${APP_ENVS.join(', ')}. See .env.example.`,
+    );
+  }
+  const appEnv = APP_ENVS.find((name) => name === value);
+  if (!appEnv) throw new Error(`APP_ENV "${value}" is not one of: ${APP_ENVS.join(', ')}.`);
+  if (appEnv === 'local' && source.EAS_BUILD === 'true') {
+    throw new Error('APP_ENV is "local" on EAS Build. Set it in the build profile (eas.json).');
+  }
+  return appEnv;
+};
+
+const APP_ENV = resolveAppEnv(process.env);
 
 /**
  * The store ids come from build settings and are never guessed here (GAP-MOD00-53). A native

@@ -93,6 +93,9 @@ describe('with a DSN', () => {
         sendDefaultPii: false,
         attachScreenshot: false,
         attachViewHierarchy: false,
+        // The native layer must not keep request addresses: its crash reports skip our hooks.
+        enableNetworkBreadcrumbs: false,
+        enableCaptureFailedRequests: false,
       }),
     );
     expect(native.setTags).toHaveBeenCalledWith({
@@ -144,6 +147,19 @@ describe('with a DSN', () => {
     expect(native.captureException).toHaveBeenCalledWith(bug, { tags: { reason: 'bad_response' } });
   });
 
+  it('never sends a thrown value that is not an Error, such as a response body', () => {
+    const { sentry, native } = load();
+    sentry.initSentry(DSN);
+    const body = { phone: '+2348012345678', message: 'hello' };
+
+    sentry.reportError(body);
+
+    const [sent] = native.captureException.mock.calls[0] ?? [];
+    expect(sent).toBeInstanceOf(Error);
+    expect(sent).toMatchObject({ name: 'AppError', reason: 'bad_response' });
+    expect(JSON.stringify(native.captureException.mock.calls)).not.toContain('2348012345678');
+  });
+
   it('does not report expected outcomes', () => {
     const { sentry, native, clientError, fromApi } = load();
     sentry.initSentry(DSN);
@@ -179,6 +195,33 @@ describe('scrubbing', () => {
     expect(event).toEqual({ type: undefined, message: 'kept' });
   });
 
+  it('cuts personal data out of the exception text and keeps the stack frames findable', () => {
+    const { sentry } = load();
+    const event = sentry.scrubEvent({
+      type: undefined,
+      exception: {
+        values: [
+          {
+            type: 'Error',
+            value:
+              'Could not text +234 801 234 5678 or mail someone@example.test via https://api.example.test/v1/users/9f8e7d6c5b4a?token=abc',
+            stacktrace: { frames: [{ filename: 'app:///index.android.bundle', function: 'send' }] },
+          },
+        ],
+      },
+      extra: { password: 'hunter2', attempt: 2 },
+    });
+
+    const text = JSON.stringify(event);
+    expect(text).not.toContain('801 234 5678');
+    expect(text).not.toContain('someone@example.test');
+    expect(text).not.toContain('token=abc');
+    expect(text).not.toContain('9f8e7d6c5b4a');
+    expect(text).not.toContain('hunter2');
+    expect(text).toContain('app:///index.android.bundle');
+    expect(event.extra).toEqual({ password: '[redacted]', attempt: 2 });
+  });
+
   it('drops console breadcrumbs and keeps only the method and status of a request', () => {
     const { sentry } = load();
     expect(sentry.scrubBreadcrumb({ category: 'console', message: 'typed text' })).toBeNull();
@@ -196,7 +239,15 @@ describe('scrubbing', () => {
       category: 'xhr',
       data: { method: undefined, status_code: undefined },
     });
-    const navigation = { category: 'navigation', data: { to: '/specs' } };
-    expect(sentry.scrubBreadcrumb(navigation)).toBe(navigation);
+  });
+
+  it('keeps a navigation breadcrumb but not the token a deep link carried', () => {
+    const { sentry } = load();
+    expect(
+      sentry.scrubBreadcrumb({
+        category: 'navigation',
+        data: { from: '/specs', to: '/invite/a1b2c3d4e5f6?token=secret-value' },
+      }),
+    ).toEqual({ category: 'navigation', data: { from: '/specs', to: '/invite/[id]' } });
   });
 });

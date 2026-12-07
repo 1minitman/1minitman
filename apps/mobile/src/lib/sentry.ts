@@ -3,33 +3,37 @@ import * as Updates from 'expo-updates';
 import type { ComponentType } from 'react';
 import { appInfo } from './app-info';
 import { env } from './env';
-import { shouldReport, toAppError } from './errors';
+import { shouldReport, toAppError, withoutCause } from './errors';
+import { scrubDeep } from './scrub';
 
 type SentryEvent = Parameters<NonNullable<Sentry.ReactNativeOptions['beforeSend']>>[0];
 type SentryBreadcrumb = Parameters<NonNullable<Sentry.ReactNativeOptions['beforeBreadcrumb']>>[0];
 
 /**
  * Crash reports carry ids only: no names, e-mails, phone numbers, message text, tokens or
- * coordinates (1MM-STD-12 section 3.1). So the request data, the person and anything a
- * breadcrumb captured from a request or the console are removed before an event leaves the
- * device. What remains: the stack, the release, the tags below and the request id.
+ * coordinates (1MM-STD-12 section 3.1). Before an event leaves the device the request, the
+ * person and the device name are removed, and everything that remains (the exception text,
+ * breadcrumbs, tags, extra data) goes through the shared scrubbing rule (`scrub.ts`): fields
+ * with a sensitive name are dropped, and addresses, e-mail addresses, credentials and long
+ * numbers are cut out of every string. Stack frames keep their file names.
  */
 export const scrubEvent = <T extends SentryEvent>(event: T): T => {
-  delete event.request;
-  delete event.user;
-  delete event.server_name;
-  return event;
+  const { request: _request, user: _user, server_name: _serverName, ...rest } = event;
+  return scrubDeep(rest) as T;
 };
 
-/** Keeps navigation and lifecycle breadcrumbs; drops those that can hold what a person typed. */
+/**
+ * Console breadcrumbs can hold anything a screen logged, so they are dropped. A request
+ * breadcrumb keeps its method and status only. Every other breadcrumb (navigation, lifecycle)
+ * is scrubbed, so a deep link loses its query and any token-like path segment.
+ */
 export const scrubBreadcrumb = (breadcrumb: SentryBreadcrumb): SentryBreadcrumb | null => {
   if (breadcrumb.category === 'console') return null;
   if (breadcrumb.category === 'fetch' || breadcrumb.category === 'xhr') {
-    // The method and status are enough to follow a fault; the URL can carry ids and queries.
     const { method, status_code } = (breadcrumb.data ?? {}) as Record<string, unknown>;
     return { ...breadcrumb, data: { method, status_code } };
   }
-  return breadcrumb;
+  return scrubDeep(breadcrumb) as SentryBreadcrumb;
 };
 
 let started = false;
@@ -54,6 +58,12 @@ export const initSentry = (dsn: string | undefined = env.sentryDsn): boolean => 
     tracesSampleRate: 0,
     beforeSend: scrubEvent,
     beforeBreadcrumb: scrubBreadcrumb,
+    // The hooks above run in JavaScript. A native crash is sent by the iOS or Android SDK
+    // underneath, with the breadcrumbs that layer collected itself, and never passes through
+    // them. So the native layer records no requests: iOS would otherwise keep the address of
+    // every call. What is left there is lifecycle and system events, which hold no data.
+    enableNetworkBreadcrumbs: false,
+    enableCaptureFailedRequests: false,
   });
   // Ties a fault to one update (1MM-STD-19 section 8.2 rule 2).
   Sentry.setTags({
@@ -80,7 +90,10 @@ export const reportError = (thrown: unknown): void => {
   if (!started) return;
   const error = toAppError(thrown);
   if (!shouldReport(error)) return;
-  Sentry.captureException(error.cause ?? error, {
+  // Only an Error is sent: its stack places the fault. Any other thrown value (a response body,
+  // an object) would be serialised into the report, so it is left out and the AppError, which
+  // holds a code and a request id only, is sent in its place, without that value attached.
+  Sentry.captureException(error.cause instanceof Error ? error.cause : withoutCause(error), {
     tags: {
       reason: error.reason,
       ...(error.requestId ? { request_id: error.requestId } : {}),

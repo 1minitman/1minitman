@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { appInfo, isDevelopmentEnv, type AppEnv } from './app-info';
 
 /**
  * Build-time settings, validated when the app boots. Only EXPO_PUBLIC_ names reach the app,
@@ -14,7 +15,7 @@ const EnvSchema = z.object({
 /** An unset setting arrives as an empty string from a copied .env.example. */
 const blankToUndefined = (value: string | undefined) => (value?.trim() ? value.trim() : undefined);
 
-export const readEnv = (source: Record<string, string | undefined>) => {
+export const readEnv = (source: Record<string, string | undefined>, appEnv: AppEnv) => {
   const parsed = EnvSchema.safeParse({
     EXPO_PUBLIC_API_URL: blankToUndefined(source.EXPO_PUBLIC_API_URL),
     EXPO_PUBLIC_SENTRY_DSN: blankToUndefined(source.EXPO_PUBLIC_SENTRY_DSN),
@@ -23,6 +24,11 @@ export const readEnv = (source: Record<string, string | undefined>) => {
     const names = parsed.error.issues.map((issue) => issue.path.join('.')).join(', ');
     throw new Error(`Missing or invalid settings: ${names}. See .env.example.`);
   }
+  // Every call carries the member's token, so a hosted build talks to the API over https only.
+  // The platforms block cleartext by default; the setting does not depend on that.
+  if (!isDevelopmentEnv(appEnv) && !parsed.data.EXPO_PUBLIC_API_URL.startsWith('https://')) {
+    throw new Error(`EXPO_PUBLIC_API_URL must use https in a ${appEnv} build. See .env.example.`);
+  }
   return {
     apiUrl: parsed.data.EXPO_PUBLIC_API_URL,
     sentryDsn: parsed.data.EXPO_PUBLIC_SENTRY_DSN,
@@ -30,7 +36,10 @@ export const readEnv = (source: Record<string, string | undefined>) => {
 };
 
 // Expo only inlines variables that are written out in full, so each one is listed by name.
-export const env = readEnv({
-  EXPO_PUBLIC_API_URL: process.env.EXPO_PUBLIC_API_URL,
-  EXPO_PUBLIC_SENTRY_DSN: process.env.EXPO_PUBLIC_SENTRY_DSN,
-});
+export const env = readEnv(
+  {
+    EXPO_PUBLIC_API_URL: process.env.EXPO_PUBLIC_API_URL,
+    EXPO_PUBLIC_SENTRY_DSN: process.env.EXPO_PUBLIC_SENTRY_DSN,
+  },
+  appInfo.env,
+);

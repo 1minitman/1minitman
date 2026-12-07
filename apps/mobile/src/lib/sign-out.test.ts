@@ -33,11 +33,30 @@ describe('clearLocalData', () => {
     expect(usePreferencesStore.getState().hapticsEnabled).toBe(true);
   });
 
-  it('keeps the session when the refresh token could not be deleted', async () => {
+  it('still clears everything else when the refresh token could not be deleted, then says so', async () => {
     jest.mocked(SecureStore.deleteItemAsync).mockRejectedValueOnce(new Error('keychain'));
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(['v1', 'me'], { nickname: 'someone' });
     useSessionStore.getState().setAccessToken('access-token');
+    usePreferencesStore.getState().setHapticsEnabled(false);
+    kv.set(CACHED, 'theirs');
 
-    await expect(clearLocalData(new QueryClient())).rejects.toThrow('keychain');
-    expect(useSessionStore.getState().accessToken).toBe('access-token');
+    await expect(clearLocalData(queryClient)).rejects.toThrow('keychain');
+
+    expect(useSessionStore.getState().accessToken).toBeNull();
+    expect(queryClient.getQueryData(['v1', 'me'])).toBeUndefined();
+    expect(kv.get(CACHED)).toBe('none');
+    expect(usePreferencesStore.getState().hapticsEnabled).toBe(true);
+  });
+
+  it('runs the later steps when an earlier one throws', async () => {
+    const queryClient = new QueryClient();
+    jest.spyOn(queryClient, 'clear').mockImplementation(() => {
+      throw new Error('cache');
+    });
+    kv.set(CACHED, 'theirs');
+
+    await expect(clearLocalData(queryClient)).rejects.toThrow('cache');
+    expect(kv.get(CACHED)).toBe('none');
   });
 });

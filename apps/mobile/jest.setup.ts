@@ -2,6 +2,14 @@
 // it is on a developer's machine, so crash reporting is off unless a test turns it on.
 process.env.EXPO_PUBLIC_API_URL = 'http://localhost:4000';
 process.env.EXPO_PUBLIC_SENTRY_DSN = '';
+// app.config.ts refuses to run without an environment; a test run is a developer's machine.
+process.env.APP_ENV = 'local';
+
+// What app.config.ts puts into the build, as the app reads it at run time.
+jest.mock('expo-constants', () => ({
+  __esModule: true,
+  default: { expoConfig: { version: '0.1.0', extra: { appEnv: 'local' } } },
+}));
 
 jest.mock('@react-native-community/netinfo', () =>
   jest.requireActual('@react-native-community/netinfo/jest/netinfo-mock.js'),

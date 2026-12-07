@@ -120,6 +120,36 @@ describe('createApiFetch', () => {
     await expect(apiFetch(request())).rejects.toMatchObject({ reason: 'timeout' });
   });
 
+  it('times out when the headers arrive but the body stalls', async () => {
+    const { apiFetch } = setUp(
+      async (sent) => {
+        const stalled = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"status":'));
+            sent.signal.addEventListener('abort', () => controller.error(new Error('Aborted')));
+          },
+        });
+        return new Response(stalled, { status: 200 });
+      },
+      { timeoutMs: 20 },
+    );
+    await expect(apiFetch(request())).rejects.toMatchObject({ reason: 'timeout' });
+  });
+
+  it('returns the whole body, and no body for an empty answer', async () => {
+    const withBody = setUp(async () =>
+      json(200, { status: 'ok' }, { 'X-Request-Id': 'req_12345678' }),
+    );
+    const response = await withBody.apiFetch(request());
+    await expect(response.json()).resolves.toEqual({ status: 'ok' });
+    expect(response.headers.get('X-Request-Id')).toBe('req_12345678');
+
+    const empty = setUp(async () => new Response(null, { status: 204 }));
+    const none = await empty.apiFetch(request());
+    expect(none.status).toBe(204);
+    await expect(none.text()).resolves.toBe('');
+  });
+
   it('passes on a cancellation by the caller instead of calling it a failure', async () => {
     const caller = new AbortController();
     const cancelled = new Error('Aborted');
@@ -132,6 +162,18 @@ describe('createApiFetch', () => {
     const pending = apiFetch(request({ signal: caller.signal }));
     caller.abort();
     await expect(pending).rejects.toBe(cancelled);
+  });
+
+  it('does not let a call that was cancelled before it started complete', async () => {
+    const caller = new AbortController();
+    caller.abort();
+    const cancelled = new Error('Aborted');
+    const { apiFetch, sent } = setUp((outgoing) =>
+      outgoing.signal.aborted ? Promise.reject(cancelled) : Promise.resolve(json(200, {})),
+    );
+
+    await expect(apiFetch(request({ signal: caller.signal }))).rejects.toBe(cancelled);
+    expect(sent().signal.aborted).toBe(true);
   });
 });
 

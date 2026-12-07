@@ -119,6 +119,21 @@ export const toAppError = (thrown: unknown): AppError => {
   return error;
 };
 
+/** A copy that carries the code and ids only, for a report that must not include the cause. */
+export const withoutCause = (error: AppError): AppError =>
+  error.cause === undefined
+    ? error
+    : new AppError({
+        reason: error.reason,
+        status: error.status,
+        requestId: error.requestId,
+        retry: error.retry,
+        fields: [],
+        upsell: error.upsell,
+        until: error.until,
+        retryAfterSeconds: error.retryAfterSeconds,
+      });
+
 const isClientCode = (reason: string): reason is ClientErrorCode =>
   (CLIENT_ERROR_CODES as readonly string[]).includes(reason);
 

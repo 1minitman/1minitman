@@ -5,7 +5,7 @@ import type { z } from 'zod';
 import { useSessionStore } from '@/stores/session';
 import { appInfo } from './app-info';
 import { env } from './env';
-import { clientError, errorFromResponse } from './errors';
+import { clientError, errorFromResponse, isAppError } from './errors';
 import { REQUEST_POLICY } from './policy';
 
 // Named by GAP-MOD00-39 (b); the API's request metrics read them.
@@ -20,9 +20,9 @@ export interface ApiFetchOptions {
   accessToken: () => string | null;
 }
 
-const readBody = async (response: Response): Promise<unknown> => {
+const parseJson = (body: string): unknown => {
   try {
-    return await response.json();
+    return JSON.parse(body);
   } catch {
     return undefined;
   }
@@ -51,14 +51,33 @@ export const createApiFetch =
       timedOut = true;
       controller.abort();
     }, options.timeoutMs);
-    // A caller that cancels (a screen closed, a newer request) stops this one too.
+    // A caller that cancels (a screen closed, a newer request) stops this one too. A signal
+    // that was aborted before the call started never fires the event, so it is checked first.
     const onCallerAbort = () => controller.abort();
-    input.signal.addEventListener('abort', onCallerAbort);
+    if (input.signal.aborted) controller.abort();
+    else input.signal.addEventListener('abort', onCallerAbort);
 
-    let response: Response;
     try {
-      response = await options.fetch(new Request(input, { headers, signal: controller.signal }));
+      const response = await options.fetch(
+        new Request(input, { headers, signal: controller.signal }),
+      );
+      // The body is read here, inside the timeout: a connection that stalls after the headers
+      // would otherwise leave the caller waiting with no limit.
+      const body = await response.text();
+      if (response.ok) {
+        return new Response(body.length > 0 ? body : null, {
+          status: response.status,
+          statusText: response.statusText,
+          headers: response.headers,
+        });
+      }
+      throw errorFromResponse(
+        response.status,
+        parseJson(body),
+        response.headers.get(HEADER.requestId),
+      );
     } catch (thrown) {
+      if (isAppError(thrown)) throw thrown;
       // A request the caller cancelled is not a failure: the caller's abort is passed on.
       if (input.signal.aborted && !timedOut) throw thrown;
       throw clientError(timedOut ? 'timeout' : 'no_connection');
@@ -66,13 +85,6 @@ export const createApiFetch =
       clearTimeout(timer);
       input.signal.removeEventListener('abort', onCallerAbort);
     }
-
-    if (response.ok) return response;
-    throw errorFromResponse(
-      response.status,
-      await readBody(response),
-      response.headers.get(HEADER.requestId),
-    );
   };
 
 /** Typed client for the member surface (/v1), generated from the API's OpenAPI document. */
