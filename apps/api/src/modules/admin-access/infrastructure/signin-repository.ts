@@ -7,10 +7,11 @@ import {
   adminUsers,
   remoteConfig,
 } from '@1minitman/db/schema';
-import { and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { PasskeyEnrolmentRepository } from '../application/passkey-enrolment';
 import type { Caller, SignInFactor, SignInRepository } from '../application/sign-in-ports';
 import { withAuditedAdminTx, type AuditContext } from './audit-writer';
+import { reauthWindowFromConfig } from './pipeline-ports';
 
 // Database side of sign-in (MOD-01-API-04b). Attempts are written on the admin pool outside any
 // audit transaction: a refused step must still leave its row (rule 9).
@@ -24,9 +25,12 @@ const contextOf = (caller: Caller, adminId: string, sessionId?: string): AuditCo
   ...(caller.requestId ? { requestId: caller.requestId } : {}),
 });
 
-const isUniqueViolation = (error: unknown): boolean => {
+/** The UNIQUE on `webauthn_credential_id`, and no other constraint (review of #68). */
+const isDuplicateCredential = (error: unknown): boolean => {
   for (let e: unknown = error; e; e = (e as { cause?: unknown }).cause) {
-    if ((e as { code?: unknown }).code === '23505') return true;
+    const { code, constraint_name: name } = e as { code?: unknown; constraint_name?: unknown };
+    if (code === '23505')
+      return typeof name === 'string' && name.includes('webauthn_credential_id');
   }
   return false;
 };
@@ -35,6 +39,7 @@ export const createSignInRepository = (
   database: Database,
 ): SignInRepository & PasskeyEnrolmentRepository => {
   const { db } = database;
+  const readWindow = reauthWindowFromConfig(database);
   const adminColumns = {
     id: adminUsers.id,
     email: adminUsers.email,
@@ -175,6 +180,21 @@ export const createSignInRepository = (
         });
       });
     },
+    async recentlyVerified(sessionId, at) {
+      const minutes = Number(await readWindow());
+      if (!Number.isFinite(minutes) || minutes <= 0) return false;
+      const [fresh] = await db
+        .select({ id: adminSessions.id })
+        .from(adminSessions)
+        .where(
+          and(
+            eq(adminSessions.id, sessionId),
+            gt(adminSessions.mfaVerifiedAt, new Date(at.getTime() - minutes * 60_000)),
+          ),
+        )
+        .limit(1);
+      return Boolean(fresh);
+    },
     async enrolPasskey({ caller, adminId, sessionId, label, credential, at }) {
       try {
         return await withAuditedAdminTx(
@@ -195,6 +215,11 @@ export const createSignInRepository = (
                 confirmedAt: at,
               })
               .returning({ id: adminMfaFactors.id });
+            // A recovery-code session takes the new factor and is no longer narrowed (rule 15).
+            await tx
+              .update(adminSessions)
+              .set({ mfaFactorId: row!.id })
+              .where(and(eq(adminSessions.id, sessionId), isNull(adminSessions.mfaFactorId)));
             await audit({
               action: 'admin.mfa.enrol',
               targetType: 'admin_mfa_factor',
@@ -207,7 +232,7 @@ export const createSignInRepository = (
         );
       } catch (error) {
         // The credential id is UNIQUE: the same authenticator added twice.
-        if (isUniqueViolation(error)) return 'duplicate';
+        if (isDuplicateCredential(error)) return 'duplicate';
         throw error;
       }
     },

@@ -131,6 +131,14 @@ const EnvSchema = z
       .pipe(z.number().min(0).max(1)),
   })
   .superRefine((env, ctx) => {
+    // Browsers refuse WebAuthn on a plain-http origin other than localhost (review of #68).
+    if (env.APP_ENV !== 'local' && env.ADMIN_CONSOLE_ORIGIN.startsWith('http:')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ADMIN_CONSOLE_ORIGIN'],
+        message: 'must be https outside local',
+      });
+    }
     if (env.APP_ENV === 'production' && env.FIELD_ENCRYPTION_KEY) {
       ctx.addIssue({
         code: 'custom',

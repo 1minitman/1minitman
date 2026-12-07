@@ -193,13 +193,20 @@ export const adminPasskeyRegisterOptionsRoute = createRoute({
   path: '/me/mfa/webauthn/register/options',
   tags: ['Admin access'],
   summary: 'Add a passkey: the creation options',
-  description: 'Reachable from a session made with a recovery code (rule 15).',
+  description:
+    'Reachable from a session made with a recovery code (rule 15). Both steps need a factor ' +
+    'verified on this session within the step-up window; a fresh sign-in counts.',
   security: ADMIN_SESSION_SECURITY,
   [ADMIN_PERMISSION_EXTENSION]: null,
   [RATE_LIMIT_POLICY_EXTENSION]: null,
   request: { body: json(AdminPasskeyRegisterStartSchema) },
   responses: {
-    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'validation', 'dependency_unavailable'),
+    ...problemResponses(
+      ...ADMIN_SESSION_PROBLEMS,
+      'validation',
+      'dependency_unavailable',
+      'reauth_required',
+    ),
     200: {
       description: 'Pass to `startRegistration` in the browser.',
       content: { 'application/json': { schema: AdminWebAuthnOptionsSchema } },
@@ -223,6 +230,7 @@ export const adminPasskeyRegisterVerifyRoute = createRoute({
       'dependency_unavailable',
       'code_wrong',
       'duplicate',
+      'reauth_required',
     ),
     201: {
       description: 'The confirmed passkey factor.',

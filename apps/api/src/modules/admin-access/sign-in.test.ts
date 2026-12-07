@@ -5,6 +5,7 @@ import {
   adminLoginAttempts,
   adminMfaFactors,
   adminSecurityAlerts,
+  adminSessions,
   adminUsers,
 } from '@1minitman/db/schema';
 import { and, desc, eq, sql } from 'drizzle-orm';
@@ -636,6 +637,94 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         session,
       );
       expect(again.status).toBe(409);
+    });
+
+    test('a passkey from another origin is refused', async () => {
+      const { admin, from } = await withPasskey('pk-origin');
+      const other = softwareAuthenticator('http://localhost:4000');
+      const { res } = await passkeySignIn(admin.email, from, other);
+      expect(res.status).toBe(422);
+    });
+
+    test('adding a passkey needs a factor verified within the step-up window', async () => {
+      const admin = await makeAdmin('pk-stale');
+      const from = nextIp();
+      const pending = cookiesOf(await signInPassword(admin.email, from));
+      const session = cookiesOf(
+        await call(
+          '/auth/mfa/totp',
+          { factor_id: admin.factorId, code: code(admin.secret) },
+          from,
+          pending,
+        ),
+      );
+      await withAdminTx(database, (tx) =>
+        tx
+          .update(adminSessions)
+          .set({ mfaVerifiedAt: new Date(clock.getTime() - 24 * 3_600_000) })
+          .where(eq(adminSessions.adminId, admin.adminId)),
+      );
+      const res = await call(
+        '/me/mfa/webauthn/register/options',
+        { label: 'Laptop' },
+        from,
+        session,
+      );
+      expect(res.status).toBe(403);
+      expect(((await res.json()) as { reason: string }).reason).toBe('reauth_required');
+    });
+
+    test('a recovery-code session that adds a passkey is no longer narrowed (rule 15)', async () => {
+      const admin = await makeAdmin('pk-recover');
+      const { codes, digests } = newRecoveryCodes();
+      await withAdminTx(database, (tx) =>
+        tx.execute(
+          sql`SELECT admin_issue_recovery_codes(${admin.adminId}::uuid, ARRAY[${sql.join(
+            digests.map((d) => sql`${Buffer.from(d)}::bytea`),
+            sql`, `,
+          )}])`,
+        ),
+      );
+      const from = nextIp();
+      const pending = cookiesOf(await signInPassword(admin.email, from));
+      const session = cookiesOf(
+        await call('/auth/recovery-code', { code: codes[0] }, from, pending),
+      );
+      const sessionRow = async () =>
+        (
+          await database.db
+            .select({ id: adminSessions.id, factor: adminSessions.mfaFactorId })
+            .from(adminSessions)
+            .where(eq(adminSessions.adminId, admin.adminId))
+        )[0]!;
+      const before = await sessionRow();
+      expect(before.factor).toBeNull();
+      const narrowed = { principal: { adminId: admin.adminId, sessionId: before.id } };
+      const outside = {
+        ...narrowed,
+        permission: '',
+        scoped: false,
+        request: { method: 'GET', path: '/admin/v1/members', headers: new Headers(), ip: from },
+      };
+      expect(await access.ports.status(outside)).toMatchObject({ allow: false });
+
+      const key = softwareAuthenticator(ORIGIN);
+      const options = await call(
+        '/me/mfa/webauthn/register/options',
+        { label: 'Laptop' },
+        from,
+        session,
+      );
+      const created = await call(
+        '/me/mfa/webauthn/register/verify',
+        key.register((await options.json()) as { challenge: string }),
+        from,
+        session,
+      );
+      expect(created.status).toBe(201);
+      const factor = (await created.json()) as { id: string };
+      expect((await sessionRow()).factor).toBe(factor.id);
+      expect(await access.ports.status(outside)).toEqual({ allow: true });
     });
 
     test('without a console origin, passkey steps answer 503 and TOTP still works', async () => {

@@ -12,10 +12,20 @@ import type {
  * 1. a label → creation options, the challenge kept for this session (5 minutes, used once);
  * 2. the attestation, with user verification → a confirmed `webauthn` factor, audited
  *    `admin.mfa.enrol`. Reachable from a recovery-code session (rule 15).
+ * Both steps need a factor verified on this session within the step-up window, so a taken-over
+ * session cannot add a lasting factor of its own; a fresh sign-in counts (GAP-MOD01-16 (g)).
  */
 
 export interface PasskeyEnrolmentRepository {
-  /** Inserts the confirmed factor with its audit row; `duplicate` if the credential exists. */
+  /**
+   * True when this session verified a factor within `admin.reauth_window_minutes`; false when
+   * not, or when the window is missing (step-up is never skipped for want of a setting).
+   */
+  recentlyVerified(sessionId: string, at: Date): Promise<boolean>;
+  /**
+   * Inserts the confirmed factor with its audit row; `duplicate` if the credential exists. A
+   * session made with a recovery code takes the new factor, so it is no longer narrowed.
+   */
   enrolPasskey(input: {
     caller: Caller;
     adminId: string;
@@ -47,6 +57,9 @@ export const createPasskeyEnrolment = (deps: PasskeyEnrolmentDeps) => {
     label: string,
   ): Promise<{ ok: true; options: object } | Refusal> => {
     if (!deps.passkeys) return { ok: false, code: 'dependency_unavailable' };
+    if (!(await repo.recentlyVerified(sessionId, now()))) {
+      return { ok: false, code: 'reauth_required' };
+    }
     const admin = await repo.findById(adminId);
     if (!admin) return { ok: false, code: 'unauthenticated' };
     // Every factor of the account, so the same authenticator is not added twice.
@@ -72,6 +85,9 @@ export const createPasskeyEnrolment = (deps: PasskeyEnrolmentDeps) => {
     caller: Caller,
   ): Promise<{ ok: true; factor: { id: string; kind: 'webauthn'; label: string } } | Refusal> => {
     if (!deps.passkeys) return { ok: false, code: 'dependency_unavailable' };
+    if (!(await repo.recentlyVerified(sessionId, now()))) {
+      return { ok: false, code: 'reauth_required' };
+    }
     const kept = await deps.state.takeChallenge(challengeKey(sessionId));
     if (!kept) return { ok: false, code: 'code_wrong' };
     const { challenge, label } = JSON.parse(kept) as { challenge: string; label: string };
