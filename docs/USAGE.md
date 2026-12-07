@@ -279,6 +279,11 @@ The exact screen to click through for each key is written next to its variable i
   that throws `no_connection` or `timeout`, or takes longer than the request timeout, shows the
   offline screen (A0·E); any other failure shows the start-up error with its reference and "Try
   again".
+- **Offline.** `src/lib/outbox.ts` keeps small actions taken with no connection and sends them in
+  order, once, when it returns. A module that owns such an action calls
+  `outbox.registerSender(kind, { send, onRejected, visible })` and `outbox.enqueue(kind, payload)`;
+  `send` passes the item's `id` to the API as the client id. Messages are never queued. The
+  banner (ES5) is in the root layout and needs nothing from a screen.
 - **Maestro.** `pnpm --filter @1minitman/mobile e2e` runs every flow (Android emulator);
   `e2e:ios` leaves out the flows tagged `android-only`, which need airplane mode.
 - **Project health.** `pnpm --filter @1minitman/mobile run expo:doctor` checks that the Expo

@@ -5,6 +5,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { watchNetwork } from '@/lib/network';
 import { createQueryClient, watchAppFocus } from '@/lib/query-client';
+import { watchReconnect } from '@/lib/reconnect';
 
 /** Everything the screens rely on, in one place, so the root layout stays about routing. */
 export const AppProviders = ({ children }: { children: ReactNode }) => {
@@ -13,9 +14,11 @@ export const AppProviders = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     const stopNetwork = watchNetwork();
     const stopFocus = watchAppFocus();
+    const stopReconnect = watchReconnect();
     return () => {
       stopNetwork();
       stopFocus();
+      stopReconnect();
     };
   }, []);
 
