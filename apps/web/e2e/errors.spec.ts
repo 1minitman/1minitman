@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { APP_ENV, APP_WITH_SENTRY_URL, RELEASE } from '../playwright.config';
+import { API_URL, APP_ENV, APP_WITH_SENTRY_URL, RELEASE } from '../playwright.config';
 import { answerHealth, expectNoAxeViolations, expectNoHorizontalScroll, HEALTH } from './support';
 
 /**
@@ -43,7 +43,15 @@ const collectEnvelopes = async (page: Page) => {
   return bodies;
 };
 
+interface Breadcrumb {
+  category?: string;
+  message?: string;
+  data?: Record<string, unknown>;
+}
+
 interface SentryEvent {
+  breadcrumbs?: Breadcrumb[];
+  extra?: Record<string, unknown>;
   environment?: string;
   release?: string;
   exception?: { values?: Array<{ type?: string; value?: string }> };
@@ -123,5 +131,61 @@ test.describe('error reporting with a Sentry DSN', () => {
     for (const secret of SECRETS) expect(bodies.join('\n')).not.toContain(secret);
     // The page itself is untouched: the shell still stands.
     await expect(page.getByTestId('web.error.fallback')).toHaveCount(0);
+  });
+
+  test('a rejected object and the trail before it are reported with nothing personal', async ({
+    page,
+  }) => {
+    // What a member's session leaves behind: a phone number, a one-time code, a reference.
+    const planted = {
+      phone: '+2348031234567',
+      token: 'opaque-session-value-1234567890abcdef',
+      name: 'Ada Obi',
+      reference: 'tx-ref-PATH777',
+      mail: 'member@example.com',
+    };
+    const bodies = await collectEnvelopes(page);
+    await answerHealth(page, HEALTH, APP_WITH_SENTRY_URL);
+    await page.route(`${API_URL}/health?**`, (route) =>
+      route.fulfill({
+        json: HEALTH,
+        headers: { 'access-control-allow-origin': APP_WITH_SENTRY_URL },
+      }),
+    );
+    await page.goto('/');
+    await expect(page.getByTestId('web.status.api')).toContainText(HEALTH.environment);
+    await page.waitForLoadState('networkidle');
+
+    // A request with a query, a move to an address with a reference in its path, a click:
+    // each becomes a breadcrumb. Then a promise is rejected with an API-like object.
+    await page.evaluate(
+      async ([api, secrets]) => {
+        await fetch(
+          `${api}/health?email=${secrets.mail}&phone=${encodeURIComponent(secrets.phone)}`,
+        );
+        history.pushState({}, '', `/billing/return/${secrets.reference}?phone=${secrets.phone}`);
+      },
+      [API_URL, planted] as const,
+    );
+    await page.getByRole('heading', { level: 1 }).click();
+    await page.evaluate((secrets) => {
+      void Promise.reject({
+        phone: secrets.phone,
+        token: secrets.token,
+        name: secrets.name,
+        detail: `No plan for ${secrets.mail} (${secrets.phone})`,
+      });
+    }, planted);
+
+    await expect.poll(() => eventsIn(bodies).length).toBeGreaterThan(0);
+    const [event] = eventsIn(bodies);
+    const categories = (event?.breadcrumbs ?? []).map((crumb) => crumb.category);
+    expect(categories).toEqual(expect.arrayContaining(['fetch', 'navigation', 'ui.click']));
+    expect(event?.request?.url).toBe(`${APP_WITH_SENTRY_URL}/billing/return/[id]`);
+    expect(event?.extra?.__serialized__).toBeUndefined();
+
+    const sent = bodies.join('\n');
+    for (const secret of Object.values(planted)) expect(sent).not.toContain(secret);
+    expect(sent).not.toContain(encodeURIComponent(planted.phone));
   });
 });

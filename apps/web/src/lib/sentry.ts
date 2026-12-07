@@ -16,24 +16,36 @@ const KEPT_HEADERS = new Set(['user-agent']);
 
 type Scrubbable = Sentry.ErrorEvent | Sentry.Breadcrumb;
 
-/** No user, cookie, form data, query string or referrer leaves the browser; text is scrubbed. */
-const scrubEvent = <E extends Scrubbable>(event: E): E => {
-  const out = scrubDeep(event) as E & {
-    user?: unknown;
-    request?: { cookies?: unknown; data?: unknown; query_string?: unknown; headers?: object };
+interface Loose {
+  user?: unknown;
+  extra?: Record<string, unknown>;
+  request?: {
+    cookies?: unknown;
+    data?: unknown;
+    query_string?: unknown;
+    headers?: Record<string, unknown>;
   };
+}
+
+/**
+ * Everything that leaves the browser passes here (`beforeSend`, `beforeBreadcrumb`); if this
+ * throws, the SDK drops the event. Both nets of `scrub.ts` run over the whole event; then the
+ * parts no report needs are removed outright: the user, cookies, form data, the query string,
+ * every header but the browser's, and the copy the SDK makes of a thrown or rejected object
+ * (`extra.__serialized__`: an API response body, as often as not).
+ */
+export const scrubEvent = <E extends Scrubbable>(event: E): E => {
+  const kept = Object.entries((event as Loose).request?.headers ?? {}).filter(([name]) =>
+    KEPT_HEADERS.has(name.toLowerCase()),
+  );
+  const out = scrubDeep(event) as E & Loose;
   delete out.user;
+  if (out.extra) delete out.extra.__serialized__;
   if (out.request) {
     delete out.request.cookies;
     delete out.request.data;
     delete out.request.query_string;
-    if (out.request.headers) {
-      out.request.headers = Object.fromEntries(
-        Object.entries(out.request.headers).filter(([name]) =>
-          KEPT_HEADERS.has(name.toLowerCase()),
-        ),
-      );
-    }
+    if (out.request.headers) out.request.headers = Object.fromEntries(kept);
   }
   return out;
 };

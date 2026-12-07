@@ -9,7 +9,7 @@ import { defineConfig, devices } from '@playwright/test';
  * nowhere. The tests answer every API and Sentry request themselves, so nothing leaves the
  * machine and no env file is read.
  */
-export const API_URL = 'http://api.e2e.invalid';
+export const API_URL = 'https://api.e2e.invalid';
 export const SENTRY_DSN = 'https://e2epublickey@sentry.e2e.invalid/1';
 /** What the build with a DSN is told about itself, and must repeat on every report. */
 export const APP_ENV = 'staging';
@@ -40,17 +40,25 @@ export default defineConfig({
   testDir: './e2e',
   outputDir: './dist/e2e-results',
   fullyParallel: true,
+  // Two builds and their servers are already running; two browsers at a time is enough.
+  workers: 2,
   forbidOnly: Boolean(process.env.CI),
   // Flake policy (1MM-STD-01 section 4.3, DEC-004): one retry in CI, none locally.
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['github'], ['list']] : 'list',
   use: { baseURL: APP_URL, trace: 'on-first-retry' },
-  projects: (['phone', 'desktop'] as const).flatMap((size) =>
-    (['light', 'dark'] as const).map((colorScheme) => ({
-      name: `${size}-${colorScheme}`,
-      use: { ...devices['Desktop Chrome'], viewport: sizes[size], colorScheme },
-    })),
-  ),
+  projects: [
+    // Tables of inputs and outputs for the pure rules (settings, scrubbing). They open no page;
+    // they live here until the unit runner of MOD-00-ADM-02 exists (GAP-STD01-01).
+    { name: 'rules', testMatch: /rules\/.*\.spec\.ts/ },
+    ...(['phone', 'desktop'] as const).flatMap((size) =>
+      (['light', 'dark'] as const).map((colorScheme) => ({
+        name: `${size}-${colorScheme}`,
+        testIgnore: /rules\/.*\.spec\.ts/,
+        use: { ...devices['Desktop Chrome'], viewport: sizes[size], colorScheme },
+      })),
+    ),
+  ],
   webServer: [
     server(4174, 'dist/e2e-sentry-off', {}),
     server(4175, 'dist/e2e-sentry-on', {

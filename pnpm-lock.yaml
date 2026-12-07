@@ -360,7 +360,7 @@ importers:
         specifier: workspace:*
         version: link:../../packages/ui-web
       '@sentry/react':
-        specifier: ^11.16.0
+        specifier: 11.16.0
         version: 11.16.0(react@19.3.0)
       '@tanstack/react-query':
         specifier: 'catalog:'
