@@ -3,8 +3,18 @@ name: security.txt watch
 # Weekly check of the deployed website's /.well-known/security.txt ("MOD-00-WEB-01 follow-up",
 # TRX-111, GAP-MOD19-07). The file's expiry is written by each build, 360 days ahead; if the site
 # goes a long time without a deploy the file lapses, and RFC 9116 says a lapsed file must not be
-# used. This run fails when the file is missing or within 30 days of expiry, which shows as a
-# failed scheduled run to the repository's watchers.
+# used. This run fails when the file is missing or within 30 days of expiry.
+#
+# Two limits of a scheduled workflow, from GitHub's documentation, that whoever relies on this
+# must know:
+#   - Who hears of a failure: not the repository's watchers. GitHub notifies one account: the one
+#     that created this workflow or last changed its cron line (its two pages word this
+#     differently), or the one that last re-enabled it. That account must keep Actions
+#     notifications on. Anyone can see the result under Actions > "security.txt watch".
+#   - In a public repository GitHub switches every schedule off after 60 days without repository
+#     activity. A dormant repository is also one whose site is not being rebuilt, so this watch
+#     covers "the repository is active but the site has not been deployed", not "everything
+#     stopped". The watch from outside GitHub belongs to launch monitoring (GAP-MOD19-07).
 #
 # Switched off until the owner sets the repository variable SECURITY_TXT_SITE_URL to the public
 # address of the production website (for example https://1minitman.com). Unset means the job is

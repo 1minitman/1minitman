@@ -34,15 +34,32 @@ const builtFile = (out, route) =>
   [join(out, `${route}.html`), join(out, route, 'index.html')].find((file) => existsSync(file));
 
 /**
- * @param {{ source: URL, locales: string[], offlinePath: string, keepPaths: string[] }} options
- *   `locales` are the path prefixes ('' for the default locale).
+ * @param {{ source: URL, removal: URL, remove?: boolean, locales: string[], offlinePath: string, keepPaths: string[], fonts: RegExp }} options
+ *   `locales` are the path prefixes ('' for the default locale). `fonts` picks, among the font
+ *   files the kept stylesheets name, the ones to keep. `remove: true` ships `removal` as sw.js:
+ *   the worker that deletes what was stored and unregisters itself on every device.
  */
-export default function serviceWorker({ source, locales, offlinePath, keepPaths }) {
+export default function serviceWorker({
+  source,
+  removal,
+  remove = false,
+  locales,
+  offlinePath,
+  keepPaths,
+  fonts,
+}) {
   return {
     name: 'site-service-worker',
     hooks: {
       'astro:build:done': async ({ dir, logger }) => {
         const out = fileURLToPath(dir);
+        if (remove) {
+          await writeFile(join(out, 'sw.js'), await readFile(removal, 'utf8'));
+          logger.warn(
+            'sw.js written as the REMOVAL worker: it unregisters the service worker everywhere',
+          );
+          return;
+        }
         const precache = new Set();
         const hash = createHash('sha256');
         for (const prefix of locales) {
@@ -58,6 +75,13 @@ export default function serviceWorker({ source, locales, offlinePath, keepPaths 
             const html = await readFile(file, 'utf8');
             hash.update(html);
             for (const asset of pageAssets(html)) precache.add(asset);
+          }
+        }
+        // The font: named by url() inside the kept stylesheets, not by a tag.
+        for (const path of [...precache].filter((p) => p.endsWith('.css'))) {
+          const css = await readFile(join(out, path), 'utf8');
+          for (const [, url] of css.matchAll(/url\(\s*["']?([^"')\s]+)["']?\s*\)/g)) {
+            if (url.startsWith('/') && fonts.test(url)) precache.add(url);
           }
         }
         const list = [...precache].sort();
