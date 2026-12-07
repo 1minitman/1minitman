@@ -15,6 +15,7 @@ export default defineConfig({
       // covered by Playwright, which v8 coverage does not see: `env.ts` reads the build's
       // settings, `sentry.ts` and `telemetry.ts` start and feed the SDK, `i18n.ts` and `api.ts`
       // are one call each.
+      // Pages and components are not counted yet: widen this with the first component test.
       include: ['src/lib/**/*.ts'],
       exclude: [
         'src/**/*.test.ts',
