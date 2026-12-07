@@ -76,6 +76,25 @@ describe('breached-password range check (THR-02)', () => {
     expect(await check.isBreached('a long unusual passphrase')).toBe(false);
   });
 
+  test('a 200 that is not a range (a portal page) refuses instead of passing', async () => {
+    const portal = createRangeBreachCheck({
+      fetch: range(() => new Response('<html>Sign in to the Wi-Fi</html>')).doFetch,
+    });
+    await expect(portal.isBreached('x')).rejects.toBeInstanceOf(ProblemError);
+    const empty = createRangeBreachCheck({ fetch: range(() => new Response('')).doFetch });
+    await expect(empty.isBreached('x')).rejects.toBeInstanceOf(ProblemError);
+  });
+
+  test('composed and decomposed accents are one password (NFC)', async () => {
+    const composed = 'caf\u00e9 au lait 2026';
+    const decomposed = 'cafe\u0301 au lait 2026';
+    const hash = await hashPassword(composed);
+    expect(await verifyPassword(decomposed, hash)).toBe(true);
+    const digest = sha1(composed);
+    const api = range(() => new Response(`${digest.slice(5)}:4\n`));
+    expect(await createRangeBreachCheck({ fetch: api.doFetch }).isBreached(decomposed)).toBe(true);
+  });
+
   test('an error answer or a timeout refuses instead of passing the password', async () => {
     const down = createRangeBreachCheck({
       fetch: range(() => new Response('', { status: 503 })).doFetch,

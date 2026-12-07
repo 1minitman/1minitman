@@ -109,7 +109,7 @@ describe('recovery codes (rule 15)', () => {
     expect(codes).toHaveLength(RECOVERY_CODES_PER_BATCH);
     expect(new Set(codes).size).toBe(RECOVERY_CODES_PER_BATCH);
     codes.forEach((code, i) => {
-      expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$/);
+      expect(code).toMatch(/^([0-9A-HJKMNP-TV-Z]{4}-){3}[0-9A-HJKMNP-TV-Z]{4}$/);
       expect(looksLikeRecoveryCode(code)).toBe(true);
       expect(Buffer.from(recoveryCodeDigest(code)).equals(Buffer.from(digests[i]!))).toBe(true);
       expect(digests[i]!.byteLength).toBe(32);
@@ -125,6 +125,8 @@ describe('recovery codes (rule 15)', () => {
 
   test('something that is not a code is told apart before any lookup', () => {
     expect(looksLikeRecoveryCode('123456')).toBe(false);
-    expect(looksLikeRecoveryCode('ABCDE-FGHJU')).toBe(false);
+    expect(looksLikeRecoveryCode('ABCDE-FGHJK')).toBe(false);
+    expect(looksLikeRecoveryCode('ABCD-EFGH-JKMN-PQRU')).toBe(false);
+    expect(looksLikeRecoveryCode('abcd-efgh-jkmn-pqrs')).toBe(true);
   });
 });
