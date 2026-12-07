@@ -1,0 +1,282 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { ADMIN_PERMISSION_EXTENSION, ADMIN_SESSION_SCHEME } from '@1minitman/contracts/routes';
+import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
+import {
+  adminMfaFactors,
+  adminRoles,
+  adminSessions,
+  adminUserRoles,
+  adminUsers,
+} from '@1minitman/db/schema';
+import { eq, inArray, sql } from 'drizzle-orm';
+import { buildOpenApiDocument, createApp } from '../../app';
+import { testAppDeps } from '../../platform/observability/test-support';
+import type { AdminCheckInput, AdminRequest } from '../../platform/auth/admin';
+import { createAdminGuards } from '../../platform/auth';
+import { adminScopes, createAdminAccess, scopeAllows } from './index';
+
+describe('scopeAllows (rule 2)', () => {
+  const me = 'admin-1';
+  test('global covers everything; own only rows the admin owns', () => {
+    expect(scopeAllows([{ kind: 'global', value: null }], {}, me)).toBe(true);
+    expect(scopeAllows([{ kind: 'own', value: null }], { ownerAdminId: me }, me)).toBe(true);
+    expect(scopeAllows([{ kind: 'own', value: null }], { ownerAdminId: 'other' }, me)).toBe(false);
+  });
+  test('country, city and queue match their value; no scope allows nothing', () => {
+    expect(scopeAllows([{ kind: 'country', value: 'NG' }], { country: 'NG' }, me)).toBe(true);
+    expect(scopeAllows([{ kind: 'country', value: 'NG' }], { country: 'GH' }, me)).toBe(false);
+    expect(scopeAllows([{ kind: 'city', value: 'Lagos' }], { city: 'Lagos' }, me)).toBe(true);
+    expect(scopeAllows([{ kind: 'queue', value: 'reports' }], { queue: 'help' }, me)).toBe(false);
+    expect(scopeAllows([], { country: 'NG' }, me)).toBe(false);
+  });
+});
+
+const url = process.env.ADMIN_DATABASE_URL;
+
+describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () => {
+  let database: Database;
+  const run = crypto.randomUUID().slice(0, 8);
+  const admins: string[] = [];
+  const sessions: string[] = [];
+  const rules: string[] = [];
+  let holder: { adminId: string; sessionId: string; token: string };
+  let bare: { adminId: string; sessionId: string; token: string };
+
+  const makeAdmin = async (label: string, roleKey?: string) => {
+    const access = createAdminAccess({ appEnv: 'staging', database });
+    const adminId = await withAdminTx(database, async (tx) => {
+      const [user] = await tx
+        .insert(adminUsers)
+        .values({
+          email: `${label}.${run}@1minit.com`,
+          fullName: 'Synthetic Pipeline Admin',
+          displayName: label,
+          status: 'active',
+          passwordHash: 'synthetic-not-a-real-hash',
+          passwordSetAt: new Date(),
+        })
+        .returning({ id: adminUsers.id });
+      const id = user?.id ?? '';
+      if (roleKey) {
+        const [role] = await tx
+          .select({ id: adminRoles.id })
+          .from(adminRoles)
+          .where(eq(adminRoles.key, roleKey));
+        await tx.insert(adminUserRoles).values({ adminId: id, roleId: role?.id ?? '' });
+      }
+      await tx.insert(adminMfaFactors).values({
+        adminId: id,
+        kind: 'totp',
+        label: 'test',
+        totpSecretEnc: new Uint8Array([1]),
+        confirmedAt: new Date(),
+      });
+      return id;
+    });
+    const [factor] = await database.db
+      .select({ id: adminMfaFactors.id })
+      .from(adminMfaFactors)
+      .where(eq(adminMfaFactors.adminId, adminId));
+    const issued = await access.sessions.issue({
+      adminId,
+      mfaFactorId: factor?.id ?? '',
+      idleMinutes: 30,
+    });
+    admins.push(adminId);
+    sessions.push(issued.sessionId);
+    return { adminId, sessionId: issued.sessionId, token: issued.token };
+  };
+
+  beforeAll(async () => {
+    database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 4 });
+    holder = await makeAdmin('holder', 'super_admin');
+    bare = await makeAdmin('bare');
+  });
+
+  afterAll(async () => {
+    await withAdminTx(database, async (tx) => {
+      for (const id of rules)
+        await tx.execute(sql`DELETE FROM ip_access_rules WHERE id = ${id}::uuid`);
+      await tx.delete(adminSessions).where(inArray(adminSessions.id, sessions));
+      await tx.delete(adminUserRoles).where(inArray(adminUserRoles.adminId, admins));
+      await tx.delete(adminMfaFactors).where(inArray(adminMfaFactors.adminId, admins));
+      await tx.delete(adminUsers).where(inArray(adminUsers.id, admins));
+    });
+    await database.close();
+  });
+
+  const input = (
+    who: { adminId: string; sessionId: string },
+    permission: string,
+    extra: Partial<AdminRequest> = {},
+  ) =>
+    ({
+      principal: { adminId: who.adminId, sessionId: who.sessionId },
+      permission,
+      request: {
+        method: 'GET',
+        path: '/admin/v1/x',
+        headers: new Headers(),
+        ip: '203.0.113.7',
+        ...extra,
+      },
+    }) satisfies AdminCheckInput;
+  const ports = () => createAdminAccess({ appEnv: 'staging', database }).ports;
+  const setUser = (adminId: string, values: Partial<typeof adminUsers.$inferInsert>) =>
+    withAdminTx(database, (tx) =>
+      tx.update(adminUsers).set(values).where(eq(adminUsers.id, adminId)),
+    );
+
+  test('step 3: a permission held now passes; one not held is 403 permission with the key', async () => {
+    expect(await ports().permission(input(holder, 'audit.read'))).toEqual({ allow: true });
+    expect(await ports().permission(input(bare, 'audit.read'))).toEqual({
+      allow: false,
+      code: 'permission',
+      details: { permission: 'audit.read' },
+    });
+  });
+
+  test('step 2: suspended or locked refuses; a due password change narrows the session (rule 49)', async () => {
+    const who = await makeAdmin('status');
+    await setUser(who.adminId, { status: 'suspended' });
+    expect(await ports().status(input(who, 'x'))).toEqual({ allow: false, code: 'suspended' });
+    const until = new Date(Date.now() + 3_600_000);
+    await setUser(who.adminId, { status: 'active', lockedUntil: until });
+    expect(await ports().status(input(who, 'x'))).toMatchObject({ allow: false, code: 'locked' });
+    await setUser(who.adminId, { lockedUntil: null, passwordChangeRequired: true });
+    expect(await ports().status(input(who, 'x'))).toEqual({
+      allow: false,
+      code: 'password_change_required',
+    });
+    expect(
+      await ports().status(input(who, 'x', { method: 'POST', path: '/admin/v1/me/password' })),
+    ).toEqual({ allow: true });
+    expect(await ports().status(input(who, 'x', { method: 'GET', path: '/admin/v1/me' }))).toEqual({
+      allow: true,
+    });
+  });
+
+  test('step 5: no rules pass; a deny rule or an allow-list the caller is outside refuses', async () => {
+    expect(await ports().ip(input(holder, 'x'))).toEqual({ allow: true });
+    expect(await ports().ip(input(holder, 'x', { ip: 'unknown' }))).toEqual({ allow: true });
+    const add = async (cidr: string, list: 'allow' | 'deny') => {
+      // No model for ip_access_rules yet (MOD-04 owns the table); a bound statement suffices here.
+      const expires = list === 'deny' ? new Date(Date.now() + 86_400_000).toISOString() : null;
+      const [row] = await withAdminTx(database, (tx) =>
+        tx.execute<{ id: string }>(sql`
+          INSERT INTO ip_access_rules (cidr, list, scope, reason, expires_at)
+          VALUES (${cidr}::cidr, ${list}::list_kind_t, 'admin', 'test', ${expires}::timestamptz)
+          RETURNING id`),
+      );
+      rules.push(row?.id ?? '');
+    };
+    await add('198.51.100.0/24', 'deny');
+    expect(await ports().ip(input(holder, 'x', { ip: '198.51.100.9' }))).toEqual({
+      allow: false,
+      code: 'ip_not_allowed',
+    });
+    expect(await ports().ip(input(holder, 'x'))).toEqual({ allow: true });
+    await add('203.0.113.0/24', 'allow');
+    expect(await ports().ip(input(holder, 'x'))).toEqual({ allow: true });
+    expect(await ports().ip(input(holder, 'x', { ip: '192.0.2.1' }))).toEqual({
+      allow: false,
+      code: 'ip_not_allowed',
+    });
+    expect(await ports().ip(input(holder, 'x', { ip: 'unknown' }))).toEqual({
+      allow: false,
+      code: 'ip_not_allowed',
+    });
+    await withAdminTx(database, async (tx) => {
+      for (const id of rules)
+        await tx.execute(sql`DELETE FROM ip_access_rules WHERE id = ${id}::uuid`);
+    });
+    rules.length = 0;
+  });
+
+  test('step 6: a requires_reauth permission needs MFA within the window on this session', async () => {
+    expect(await ports().reauth(input(holder, 'audit.read'))).toEqual({ allow: true });
+    expect(await ports().reauth(input(holder, 'users.erase'))).toEqual({ allow: true });
+    await withAdminTx(database, (tx) =>
+      tx
+        .update(adminSessions)
+        .set({ mfaVerifiedAt: new Date(Date.now() - 6 * 60_000) })
+        .where(eq(adminSessions.id, holder.sessionId)),
+    );
+    expect(await ports().reauth(input(holder, 'users.erase'))).toEqual({
+      allow: false,
+      code: 'reauth_required',
+    });
+    expect(await ports().reauth(input(holder, 'audit.read'))).toEqual({ allow: true });
+  });
+
+  test('adminScopes lists the scopes a permission is held in now', async () => {
+    expect(await adminScopes(database, holder.adminId, 'audit.read')).toEqual([
+      { kind: 'global', value: null },
+    ]);
+    expect(await adminScopes(database, bare.adminId, 'audit.read')).toEqual([]);
+  });
+
+  test('GET /me returns the admin, roles, permissions with flags and scopes, and environment', async () => {
+    const access = createAdminAccess({ appEnv: 'staging', database });
+    const me = await access.readMe(holder.adminId);
+    expect(me?.admin).toMatchObject({
+      id: holder.adminId,
+      status: 'active',
+      password_change_required: false,
+    });
+    expect(me?.roles).toEqual([
+      {
+        key: 'super_admin',
+        scope: { kind: 'global', value: null },
+        expires_at: null,
+        is_break_glass: false,
+      },
+    ]);
+    expect(me?.permissions.find((p) => p.key === 'users.erase')).toMatchObject({
+      requires_reauth: true,
+      scopes: [{ kind: 'global', value: null }],
+    });
+    expect(me?.environment).toBe('staging');
+    expect((await access.readMe(bare.adminId))?.permissions).toEqual([]);
+  });
+
+  test('every admin operation: 401 without the cookie, and refused without its permission', async () => {
+    const access = createAdminAccess({ appEnv: 'local', database });
+    const base = testAppDeps();
+    const deps = {
+      ...base,
+      surfaces: {
+        ...base.surfaces,
+        auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
+        adminAccess: { readMe: access.readMe },
+      },
+    };
+    const app = createApp(deps);
+    const doc = buildOpenApiDocument(deps, 'admin');
+    const operations = Object.entries(doc.paths ?? {})
+      .flatMap(([path, item]) =>
+        Object.entries(item as Record<string, Record<string, unknown>>).map(([method, op]) => ({
+          path: path.replace(/\{[^}]+\}/g, '00000000-0000-0000-0000-000000000000'),
+          method: method.toUpperCase(),
+          permission: op[ADMIN_PERMISSION_EXTENSION],
+          security: JSON.stringify(op.security ?? []),
+        })),
+      )
+      .filter((op) => op.security.includes(ADMIN_SESSION_SCHEME));
+    expect(operations.length).toBeGreaterThan(0);
+    for (const op of operations) {
+      expect(op.permission === null || typeof op.permission === 'string').toBe(true);
+      const anonymous = await app.request(op.path, { method: op.method });
+      expect(anonymous.status).toBe(401);
+      const res = await app.request(op.path, {
+        method: op.method,
+        headers: { cookie: `mm_admin=${bare.token}` },
+      });
+      if (op.permission === null) expect([401, 403]).not.toContain(res.status);
+      else {
+        expect(res.status).toBe(403);
+        expect(await res.json()).toMatchObject({ reason: 'permission', permission: op.permission });
+      }
+    }
+  });
+});

@@ -42,6 +42,7 @@ const deps: AppDeps = {
       logger: createLogger('error'),
     }),
     notifications: createTestNotifications().notifications,
+    adminAccess: { readMe: () => Promise.resolve(null) },
   },
   checkReadiness: () => {
     throw new Error('not available while emitting documents');

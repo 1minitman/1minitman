@@ -1,4 +1,5 @@
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
+import { mountAdminAccessRoutes, type AdminAccessRoutesDeps } from '../modules/admin-access';
 import type { Notifications } from '../modules/notifications';
 import type { AdminGuards, MemberGuards } from '../platform/auth';
 import { createRouter, type Router } from '../platform/http/router';
@@ -59,12 +60,15 @@ export interface SurfaceDeps {
    * (MOD-03) and nothing else.
    */
   notifications: Notifications;
+  /** MOD-01: what the admin-access routes read (`GET /admin/v1/me`). */
+  adminAccess: { readMe: AdminAccessRoutesDeps['readMe'] };
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
   member: (router) => router,
   public: (router) => router,
-  admin: (router) => router,
+  admin: (router, deps) =>
+    mountAdminAccessRoutes(router, { guards: deps.auth.admin, readMe: deps.adminAccess.readMe }),
 };
 
 export const createSurfaceRouter = (name: SurfaceName, deps: SurfaceDeps): Router =>

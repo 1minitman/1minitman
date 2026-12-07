@@ -339,6 +339,9 @@ both with the same `approval_id` [ADM App. E].
    `requires_reauth` permissions [ADM §1.1].
 2. A missing permission returns `403 {reason:"permission", permission}`; a row outside the
    admin's scope is left out of lists and returns 404, never 403 [ADM §1.1].
+   At the guard, the scope step only confirms the permission is held in some scope; the route
+   matches the target with `adminScopes` and `scopeAllows` (or filters its list query by them)
+   (`MOD-01-API-03`).
 3. With an allow-list set, a request from outside it is refused on every `/admin/v1` route,
    sign-in included [ADM A03].
 4. A member token is never accepted on `/admin/v1` and the admin cookie is never accepted on
@@ -432,6 +435,8 @@ both with the same `approval_id` [ADM App. E].
     names only (DEC-054). The action's form and the permission key are checked before the write.
     Enforcement: `withAdminTx` is refused by `pnpm check:repo` outside a listed allow-list, and
     the API gate's contract test (`MOD-01-QA-01`) checks one audit row per admin write endpoint.
+    Integer ids are masked by default: a later module with integer ids on an audited table lists
+    them in the entry's `plain`.
 38. The log is never updated or deleted; `app_admin_api` has no UPDATE or DELETE on it
     [SQL], `packages/db/roles/roles.sql`.
 39. Audit queries need a date range of at most 31 days so partitions are pruned [ADM A07].
@@ -631,3 +636,4 @@ Dispositions are recorded in [1MM-LOG-03](../1MM-LOG-03-TECHNICAL-REFERENCE-EXTE
 | 1.1     | 7 Dec 2026  | `MOD-01-DB-01` built: migration `0009_admin_access.sql` (13 `admin.*` config keys for GAP-MOD01-02 / TRX-052; `admin_users.password_change_required` for GAP-MOD01-03 / TRX-102; `admin` recipient kind and staff templates N37, N38 for GAP-MOD01-07 / TRX-109), Drizzle models for the §3.1 tables in `packages/db/src/schema/admin.ts`, seed check against [TR §7.3] in `admin-access.test.ts`. |
 | 1.2     | 7 Dec 2026  | `MOD-01-API-01` built: GAP-MOD01-01 as an admin edge Worker plus the API's edge gate; session store and cookie; production needs an API host in the admin zone (owner item).                                                                                                                                                                                                                       |
 | 1.3     | 7 Dec 2026  | `MOD-01-API-02` built: `writeAudit`, `withAuditedAdminTx` (rolls back a write with no audit row), `auditDiff` (changed fields only, masked unless known plain, credentials `[secret]`), reveals record field names (DEC-054), `auditContextFrom`; repo rule against raw `withAdminTx`.                                                                                                             |
+| 1.4     | 7 Dec 2026  | `MOD-01-API-03` built: pipeline ports (status with lock and rule 49, permission, scope, IP allow and deny lists, re-auth window from config), `requireAdminSession`, `GET /me` (`AdminMe`), `adminScopes` / `scopeAllows`, OpenAPI `x-admin-permission` on every admin operation; registry code `password_change_required` (1MM-STD-13 v1.2).                                                      |

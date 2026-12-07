@@ -98,27 +98,41 @@ const adminRequest = (c: Context<AppEnv>): AdminRequest => ({
 export interface AdminGuards {
   /** Runs the pipeline for `permission` and puts the principal in context (`currentAdmin(c)`). */
   requireAdmin: (permission: string) => ReturnType<typeof createMiddleware<AppEnv>>;
+  /**
+   * The session part only, for routes every signed-in admin may call (`GET /me`, sign-out):
+   * session live, status, IP. No permission, scope or step-up.
+   */
+  requireAdminSession: () => ReturnType<typeof createMiddleware<AppEnv>>;
 }
+
+/** The checks of `requireAdminSession`, in pipeline order. */
+export const ADMIN_SESSION_PIPELINE = ['status', 'ip'] as const;
+
+const guard = (
+  ports: AdminAuthPorts,
+  permission: string,
+  steps: readonly (keyof AdminAuthPorts)[],
+) =>
+  createMiddleware<AppEnv>(async (c, next) => {
+    const request = adminRequest(c);
+    const session = await ports.session(request);
+    if (!session.allow) return problemResponse(c, session.code, session.details);
+    const input: AdminCheckInput = { principal: session.principal, permission, request };
+    for (const step of steps) {
+      const result = await (ports[step] as AdminCheck)(input);
+      if (!result.allow) return problemResponse(c, result.code, result.details);
+    }
+    c.set('admin', session.principal);
+    return next();
+  });
 
 export const createAdminGuards = (ports: AdminAuthPorts): AdminGuards => ({
   requireAdmin: (permission) => {
     if (!permission) throw new Error('requireAdmin needs a permission key');
-    return createMiddleware<AppEnv>(async (c, next) => {
-      const request = adminRequest(c);
-      const session = await ports.session(request);
-      if (!session.allow) return problemResponse(c, session.code, session.details);
-
-      const input: AdminCheckInput = { principal: session.principal, permission, request };
-      for (const step of ADMIN_PIPELINE) {
-        const result = await ports[step](input);
-        if (!result.allow) return problemResponse(c, result.code, result.details);
-      }
-      c.set('admin', session.principal);
-      return next();
-    });
+    return guard(ports, permission, ADMIN_PIPELINE);
   },
+  requireAdminSession: () => guard(ports, '', ADMIN_SESSION_PIPELINE),
 });
-
 /** The admin `requireAdmin()` put in context. Throws 401 on a route without the guard. */
 export const currentAdmin = (c: Context<AppEnv>): AdminPrincipal => {
   const principal = c.get('admin');
