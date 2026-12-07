@@ -14,7 +14,7 @@ export const EnvironmentBadge = ({ environment }: { environment: Environment | u
   <span
     data-testid="shell.environment.badge"
     className={cn(
-      'rounded-sm border px-2 py-0.5 text-[12px] font-extrabold tracking-[0.12em] uppercase',
+      'rounded-sm border px-2 py-0.5 text-label uppercase',
       environment ? STYLE[environment] : 'border-dashed border-border-strong text-fg-3',
     )}
   >

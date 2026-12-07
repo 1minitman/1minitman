@@ -3,7 +3,10 @@ import { queryOptions } from '@tanstack/react-query';
 import { env } from './env';
 
 /** The one API client for the console: typed from the OpenAPI document, cookie session included. */
-export const api = createAdminClient({ baseUrl: env.apiUrl });
+export const api = createAdminClient({
+  baseUrl: env.apiUrl,
+  client: { platform: 'web', version: env.version },
+});
 
 export const healthQuery = queryOptions({
   queryKey: ['system', 'health'],

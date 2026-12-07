@@ -1,4 +1,4 @@
-import { initTheme } from '@1minitman/ui-web';
+import { initDensity, initTheme } from '@1minitman/ui-web';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider, createRouter } from '@tanstack/react-router';
 import { StrictMode } from 'react';
@@ -7,6 +7,7 @@ import { routeTree } from './routeTree.gen';
 import './styles.css';
 
 initTheme();
+initDensity();
 
 const queryClient = new QueryClient();
 const router = createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent' });

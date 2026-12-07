@@ -45,3 +45,7 @@ packages/db/.introspected/
 
 # Written by the CI secret scan
 results.sarif
+
+# Playwright
+test-results/
+playwright-report/
