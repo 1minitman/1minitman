@@ -58,9 +58,9 @@ describe('scrubText', () => {
     ['a date before a phone number does not save it', 'on 2026-12-07 08031234567', `on ${R}`],
     ['a number that only starts like a date', 'ref 2026-12-07 4242 4242', `ref ${R}`],
     ['an impossible date is a number', 'no 2026-13-07 03:59', `no ${R}:59`],
-    // Known loss, same as the server rule [TR §14]: `code` names a one-time code, so an error
-    // code written as `code: VALUE` goes too. Whether the browser may keep constants is an open
-    // question (see the progress log); until it is decided this row records the behaviour.
+    // By design, as on the server [TR §14]: sign-in and one-time codes travel under the name
+    // `code`, so an error code written as `code: VALUE` goes too. Losing a harmless value is the
+    // right trade; this row keeps the behaviour from changing unnoticed.
     ['an error code under the name code is removed', 'error code: ERR_NETWORK', `error code: ${R}`],
     ['card number, unbroken', 'card 4242424242424242 declined', `card ${R} declined`],
     [
