@@ -215,34 +215,35 @@ Names only, from `.env.example`. **TF** = set by Terraform as a plain variable. 
 by the owner in the Railway dashboard (service, Variables, New variable, then the variable's menu,
 Seal); a sealed value can never be read back, not by the dashboard, the API or Terraform.
 
-| Name                                                          | api | worker | How    | Value comes from                                                                                  |
-| ------------------------------------------------------------- | --- | ------ | ------ | ------------------------------------------------------------------------------------------------- |
-| `APP_ENV`                                                     | yes | yes    | TF     | `staging`                                                                                         |
-| `LOG_LEVEL`                                                   | yes | yes    | TF     | `info`                                                                                            |
-| `API_PORT`                                                    | yes |        | TF     | `4000`; both Railway domains route to it                                                          |
-| `APP_VERSION`                                                 | yes | yes    | CD     | The deployed commit, set by CD before each `railway up`                                           |
-| `CORS_ALLOWED_ORIGINS`                                        | yes |        | TF     | The staging Pages origins from `module.pages`, plus any extra in `cors_allowed_origins`           |
-| `R2_ACCOUNT_ID`                                               | yes | yes    | TF     | `TF_VAR_cloudflare_account_id`                                                                    |
-| `R2_ENDPOINT`                                                 | yes | yes    | TF     | `module.r2.s3_endpoint`: the EU jurisdiction endpoint (GAP-MOD00-38 (e))                          |
-| `R2_BUCKET_QUARANTINE`, `_ORIGINALS`, `_VARIANTS`, `_EXPORTS` | yes |        | TF     | `module.r2.bucket_names` (`staging-` prefix)                                                      |
-| `R2_BUCKET_BACKUPS`                                           | yes | yes    | TF     | `module.r2.bucket_names`                                                                          |
-| `BACKUP_ENCRYPTION`                                           |     | yes    | TF     | `keypair` (1MM-ADR-0082)                                                                          |
-| `BACKUP_PUBLIC_KEY`                                           |     | yes    | TF     | `backup_public_key`: public half of `pnpm --filter @1minitman/worker backup:keygen` (owner input) |
-| `DATABASE_URL`                                                | yes |        | Sealed | Neon direct host (`neon_host`), login in `app_api`                                                |
-| `ADMIN_DATABASE_URL`                                          | yes |        | Sealed | Neon direct host, login in `app_admin_api` with BYPASSRLS                                         |
-| `REDIS_URL`                                                   | yes |        | Sealed | `rediss://default:<password>@<redis_endpoint>:<redis_port>`; password from the Upstash console    |
-| `ORIGIN_SHARED_SECRET`                                        | yes |        | Sealed | `openssl rand -hex 32`; the same value goes in `TF_VAR_origin_secrets` for `envs/edge`            |
-| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`                    | yes |        | Sealed | R2 token, Object Read & Write on the four staging media and exports buckets                       |
-| `SENTRY_DSN_API`                                              | yes |        | Sealed | Sentry project of the API (optional; empty turns Sentry off)                                      |
-| `WORKER_DATABASE_URL`                                         |     | yes    | Sealed | Neon direct host, login in `app_worker` with BYPASSRLS                                            |
-| `QUEUE_DATABASE_URL`                                          |     | yes    | Sealed | Neon direct host (never the pooler), login in `app_queue`                                         |
-| `BACKUP_DATABASE_URL`                                         |     | yes    | Sealed | Neon direct host, login in `app_backup` with BYPASSRLS                                            |
-| `R2_BACKUPS_ACCESS_KEY_ID`, `R2_BACKUPS_SECRET_ACCESS_KEY`    |     | yes    | Sealed | R2 token, Object Read & Write on `staging-backups` only                                           |
-| `SENTRY_DSN_WORKER`                                           |     | yes    | Sealed | Sentry project of the worker (optional)                                                           |
-| `EMAIL_FROM`, `TERMII_SENDER_ID`, `TERMII_BASE_URL`           | yes |        | TF     | `email_from`, `termii_sender_id`, `termii_base_url` in `terraform.tfvars` ("Messaging vendors")   |
-| `RESEND_API_KEY`                                              | yes |        | Sealed | Resend, API Keys: a key with **Sending access** on the staging domain only                        |
-| `RESEND_WEBHOOK_SECRET`                                       | yes |        | Sealed | Resend, Webhooks, the staging endpoint, Signing secret (`whsec_…`)                                |
-| `TERMII_API_KEY`, `TERMII_SECRET_KEY`                         | yes |        | Sealed | Termii dashboard, Settings, API: the API key and the Secret Key                                   |
+| Name                                                          | api | worker | How    | Value comes from                                                                                                                |
+| ------------------------------------------------------------- | --- | ------ | ------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `APP_ENV`                                                     | yes | yes    | TF     | `staging`                                                                                                                       |
+| `LOG_LEVEL`                                                   | yes | yes    | TF     | `info`                                                                                                                          |
+| `API_PORT`                                                    | yes |        | TF     | `4000`; both Railway domains route to it                                                                                        |
+| `APP_VERSION`                                                 | yes | yes    | CD     | The deployed commit, set by CD before each `railway up`                                                                         |
+| `CORS_ALLOWED_ORIGINS`                                        | yes |        | TF     | The staging Pages origins from `module.pages`, plus any extra in `cors_allowed_origins`                                         |
+| `R2_ACCOUNT_ID`                                               | yes | yes    | TF     | `TF_VAR_cloudflare_account_id`                                                                                                  |
+| `R2_ENDPOINT`                                                 | yes | yes    | TF     | `module.r2.s3_endpoint`: the EU jurisdiction endpoint (GAP-MOD00-38 (e))                                                        |
+| `R2_BUCKET_QUARANTINE`, `_ORIGINALS`, `_VARIANTS`, `_EXPORTS` | yes |        | TF     | `module.r2.bucket_names` (`staging-` prefix)                                                                                    |
+| `R2_BUCKET_BACKUPS`                                           | yes | yes    | TF     | `module.r2.bucket_names`                                                                                                        |
+| `BACKUP_ENCRYPTION`                                           |     | yes    | TF     | `keypair` (1MM-ADR-0082)                                                                                                        |
+| `BACKUP_PUBLIC_KEY`                                           |     | yes    | TF     | `backup_public_key`: public half of `pnpm --filter @1minitman/worker backup:keygen` (owner input)                               |
+| `DATABASE_URL`                                                | yes |        | Sealed | Neon direct host (`neon_host`), login in `app_api`                                                                              |
+| `ADMIN_DATABASE_URL`                                          | yes |        | Sealed | Neon direct host, login in `app_admin_api` with BYPASSRLS                                                                       |
+| `REDIS_URL`                                                   | yes |        | Sealed | `rediss://default:<password>@<redis_endpoint>:<redis_port>`; password from the Upstash console                                  |
+| `ORIGIN_SHARED_SECRET`                                        | yes |        | Sealed | `openssl rand -hex 32`; the same value goes in `TF_VAR_origin_secrets` for `envs/edge`                                          |
+| `ADMIN_EDGE_SECRET`                                           | yes |        | Sealed | `openssl rand -hex 32`; the same value goes in `TF_VAR_admin_edge_secret` for `envs/staging` (admin edge Worker, MOD-01-API-01) |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`                    | yes |        | Sealed | R2 token, Object Read & Write on the four staging media and exports buckets                                                     |
+| `SENTRY_DSN_API`                                              | yes |        | Sealed | Sentry project of the API (optional; empty turns Sentry off)                                                                    |
+| `WORKER_DATABASE_URL`                                         |     | yes    | Sealed | Neon direct host, login in `app_worker` with BYPASSRLS                                                                          |
+| `QUEUE_DATABASE_URL`                                          |     | yes    | Sealed | Neon direct host (never the pooler), login in `app_queue`                                                                       |
+| `BACKUP_DATABASE_URL`                                         |     | yes    | Sealed | Neon direct host, login in `app_backup` with BYPASSRLS                                                                          |
+| `R2_BACKUPS_ACCESS_KEY_ID`, `R2_BACKUPS_SECRET_ACCESS_KEY`    |     | yes    | Sealed | R2 token, Object Read & Write on `staging-backups` only                                                                         |
+| `SENTRY_DSN_WORKER`                                           |     | yes    | Sealed | Sentry project of the worker (optional)                                                                                         |
+| `EMAIL_FROM`, `TERMII_SENDER_ID`, `TERMII_BASE_URL`           | yes |        | TF     | `email_from`, `termii_sender_id`, `termii_base_url` in `terraform.tfvars` ("Messaging vendors")                                 |
+| `RESEND_API_KEY`                                              | yes |        | Sealed | Resend, API Keys: a key with **Sending access** on the staging domain only                                                      |
+| `RESEND_WEBHOOK_SECRET`                                       | yes |        | Sealed | Resend, Webhooks, the staging endpoint, Signing secret (`whsec_…`)                                                              |
+| `TERMII_API_KEY`, `TERMII_SECRET_KEY`                         | yes |        | Sealed | Termii dashboard, Settings, API: the API key and the Secret Key                                                                 |
 
 Not set on Railway: `DATABASE_MIGRATION_URL` (the Neon owner's direct URL: a GitHub `staging`
 secret for `MOD-00-OPS-03`, and the owner's shell for the bootstrap), `PG_DUMP_PATH` (the worker
@@ -252,12 +253,31 @@ prove a trace), `BACKUP_PRIVATE_KEY` (never on a host; the worker refuses to sta
 All database URLs use the direct host (Recommendation, GAP-MOD00-42 (f)): staging traffic is
 small, and the pooler can wait until connections run short.
 
+### Admin edge checks after apply (MOD-01-API-01 acceptance)
+
+The admin edge Worker's secret binding is written to Terraform state, like every other
+secret this state holds; the state is the owner's and is never committed. After the apply and a
+deploy with `ADMIN_EDGE_SECRET` set on Railway, from a browser or shell outside Cloudflare:
+
+1. `curl -s -o /dev/null -w '%{http_code}' https://<api host>/admin/v1/me` answers `404`: the
+   API host itself never serves the admin surface.
+2. Through the console origin, the API must see your own address, not a Cloudflare one: sign in
+   at the console and compare the IP on your sign-in record (A03) with `curl -s https://ifconfig.me`.
+   The request log holds no address by design, so this check runs once `MOD-01-API-04` builds
+   sign-in; until then the edge is built but not accepted.
+3. The browser sends `__Host-mm_admin` on `/admin/v1` requests from the console.
+
+If check 2 shows a Cloudflare address, the admin edge must not be used: every admin would share
+one address (allow-list, alerts, sign-in limit). Report it before any admin goes live.
+
 ### One-time bootstrap (owner)
 
-1. Generate and keep in the password manager: `ORIGIN_SHARED_SECRET` (`openssl rand -hex 32`),
+1. Generate and keep in the password manager: `ORIGIN_SHARED_SECRET` and `ADMIN_EDGE_SECRET`
+   (each `openssl rand -hex 32`),
    the staging backup key pair (`pnpm --filter @1minitman/worker backup:keygen`; only the public
    key goes on a host), and two R2 tokens (media and exports buckets; backups bucket).
-2. `terraform apply` in `envs/staging` (adds `RAILWAY_TOKEN` to the credentials above), then in
+2. `terraform apply` in `envs/staging` with `TF_VAR_admin_edge_secret` set (adds `RAILWAY_TOKEN`
+   to the credentials above; with `pages_hosts.admin` set it also deploys the admin edge Worker), then in
    `envs/edge` with `origin_hosts = { staging = "<api host>" }` and `TF_VAR_origin_secrets`.
 3. Extensions and roles, in one shell that sets both names for both commands:
    `export APP_ENV=staging DATABASE_MIGRATION_URL=<Neon owner direct URL>`, then
