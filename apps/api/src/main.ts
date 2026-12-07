@@ -120,6 +120,11 @@ const notifications = createNotifications({ env, webhooks, logger });
 // Admin access (MOD-01): the session cookie is resolved from MOD-01-API-01; the other checks of
 // the pipeline stay deny-by-default until MOD-01-API-03.
 const adminAccess = createAdminAccess({ appEnv: env.APP_ENV, database: adminDatabase });
+if (env.APP_ENV !== 'local' && !env.ADMIN_EDGE_SECRET) {
+  logger.warn('admin surface is closed: ADMIN_EDGE_SECRET not set', {
+    missing: ['ADMIN_EDGE_SECRET'],
+  });
+}
 
 // Request rollups (MOD-00 behaviour 15): measured in memory, flushed each minute to
 // api_request_rollups and api_request_samples on the member pool, off the request path.

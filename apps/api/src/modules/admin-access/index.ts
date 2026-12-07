@@ -10,7 +10,6 @@ import { createAdminSessionStore, type AdminSessionStore } from './infrastructur
 
 export {
   ADMIN_SESSION_ABSOLUTE_MS,
-  DEFAULT_ADMIN_IDLE_MINUTES,
   generateSessionToken,
   hashSessionToken,
 } from './domain/session';

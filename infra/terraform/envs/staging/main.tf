@@ -190,7 +190,7 @@ module "access" {
 locals {
   admin_host = try(var.pages_hosts["admin"].hostname, null)
   admin_zone = try(coalesce(var.pages_hosts["admin"].zone_name, var.zone_name), null)
-  admin_edge = local.admin_host != null && var.admin_edge_secret != null
+  admin_edge = local.admin_host != null && var.admin_edge_secret != null && trimspace(var.api_hostname) != ""
 }
 
 resource "cloudflare_workers_script" "admin_edge" {

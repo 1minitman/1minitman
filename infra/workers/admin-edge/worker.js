@@ -18,10 +18,16 @@ export default {
     if (!env.API_ORIGIN || !env.ADMIN_EDGE_SECRET) {
       return new Response(null, { status: 503 });
     }
+    // Without the caller's address every admin would share one, which breaks the allow-list,
+    // the alerts and the per-address sign-in limit: refuse rather than forward.
+    const callerIp = request.headers.get('CF-Connecting-IP');
+    if (!callerIp) {
+      return new Response(null, { status: 503 });
+    }
     const target = new URL(url.pathname + url.search, env.API_ORIGIN);
     const headers = new Headers(request.headers);
     headers.set('X-Admin-Edge', env.ADMIN_EDGE_SECRET);
-    headers.set('X-Real-IP', request.headers.get('CF-Connecting-IP') ?? '');
+    headers.set('X-Real-IP', callerIp);
     headers.set('X-Forwarded-Host', url.host);
     const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
     return fetch(target, {

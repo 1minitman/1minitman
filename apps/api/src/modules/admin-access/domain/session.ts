@@ -8,7 +8,6 @@ import { createHash, randomBytes } from 'node:crypto';
 export const ADMIN_SESSION_ABSOLUTE_MS = 8 * 60 * 60 * 1000;
 
 /** Default idle window while `admin.session_idle_minutes` is unread (its seeded value). */
-export const DEFAULT_ADMIN_IDLE_MINUTES = 30;
 
 /** 32 random bytes, base64url: 256 bits, cookie-safe without escaping. */
 export const generateSessionToken = (): string => randomBytes(32).toString('base64url');
@@ -31,6 +30,10 @@ export const sessionTimes = (
   idleMinutes: number,
   createdAt: Date = now,
 ): SessionTimes => {
+  // A bad config read must not reach the insert as an invalid date.
+  if (!Number.isFinite(idleMinutes) || idleMinutes <= 0) {
+    throw new RangeError(`idleMinutes must be a positive number, got ${idleMinutes}`);
+  }
   const expiresAt = new Date(createdAt.getTime() + ADMIN_SESSION_ABSOLUTE_MS);
   const idle = new Date(now.getTime() + idleMinutes * 60_000);
   return { idleExpiresAt: idle < expiresAt ? idle : expiresAt, expiresAt };

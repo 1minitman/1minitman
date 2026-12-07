@@ -52,6 +52,12 @@ describe('admin session tokens', () => {
     expect(sessionTimes(lateTouch, 30, NOW).idleExpiresAt).toEqual(sessionTimes(NOW, 30).expiresAt);
   });
 
+  test('a bad idle value from config never reaches the insert', () => {
+    for (const bad of [0, -5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => sessionTimes(NOW, bad)).toThrow(RangeError);
+    }
+  });
+
   test('a session is live, revoked, idle or expired', () => {
     const row = { revokedAt: null, idleExpiresAt: minutes(30), expiresAt: minutes(480) };
     expect(sessionState(row, NOW)).toBe('live');

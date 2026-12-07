@@ -45,7 +45,12 @@ const EnvSchema = z
      * requests forwarded from the console's own origin reach `/admin/v1`. Empty outside `local`
      * closes the admin surface (404) instead of opening it. `openssl rand -hex 32`.
      */
-    ADMIN_EDGE_SECRET: z.string().default(''),
+    ADMIN_EDGE_SECRET: z
+      .string()
+      .default('')
+      .refine((v) => v === '' || v.length >= ORIGIN_SECRET_MIN_LENGTH, {
+        message: 'ADMIN_EDGE_SECRET needs at least 32 characters when set',
+      }),
     /**
      * Cloudflare R2, the storage port (MOD-00 plan section 4.1 behaviour 14). Optional until the
      * first caller wires the port in (MOD-04); `r2ConfigFromEnv()` names what is missing then.

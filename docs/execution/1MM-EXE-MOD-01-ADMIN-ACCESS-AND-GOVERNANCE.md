@@ -455,6 +455,17 @@ both with the same `approval_id` [ADM App. E].
     outbox row carries it only encrypted with the field key, in `params.token_enc`, which
     `notifications.deliver` decrypts to build the link and removes once the e-mail is sent
     (GAP-MOD01-14, `MOD-01-API-08`).
+49. The `session` port answers only for the session row: a revoked, idle or expired session is
+    one answer, `session_expired`. A live session of an admin who is suspended, deactivated or
+    locked (`locked_until > now()`) is refused by the `status` step of rule 1, built and tested in
+    `MOD-01-API-03`; a session with `password_change_required` set may reach only
+    `POST /admin/v1/me/password` and sign-out, enforced in the same step (`MOD-01-API-03`,
+    GAP-MOD01-03).
+50. The caller's address on `/admin/v1` comes from `CF-Connecting-IP`, which the admin edge
+    passes through a same-zone subrequest; the edge refuses (503) a request without it. The
+    acceptance of `MOD-01-API-01` includes the checks of `infra/README.md` ("Admin edge checks
+    after apply"): the API host answers 404 on `/admin/v1`, and the API sees the tester's own
+    address.
 
 ### 4.4 Contract deliverables
 

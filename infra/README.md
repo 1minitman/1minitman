@@ -253,6 +253,23 @@ prove a trace), `BACKUP_PRIVATE_KEY` (never on a host; the worker refuses to sta
 All database URLs use the direct host (Recommendation, GAP-MOD00-42 (f)): staging traffic is
 small, and the pooler can wait until connections run short.
 
+### Admin edge checks after apply (MOD-01-API-01 acceptance)
+
+The admin edge Worker's secret binding is written to Terraform state, like every other
+secret this state holds; the state is the owner's and is never committed. After the apply and a
+deploy with `ADMIN_EDGE_SECRET` set on Railway, from a browser or shell outside Cloudflare:
+
+1. `curl -s -o /dev/null -w '%{http_code}' https://<api host>/admin/v1/me` answers `404`: the
+   API host itself never serves the admin surface.
+2. Through the console origin, the API must see your own address, not a Cloudflare one: sign in
+   at the console and compare the IP on your sign-in record (A03) with `curl -s https://ifconfig.me`.
+   The request log holds no address by design, so this check runs once `MOD-01-API-04` builds
+   sign-in; until then the edge is built but not accepted.
+3. The browser sends `__Host-mm_admin` on `/admin/v1` requests from the console.
+
+If check 2 shows a Cloudflare address, the admin edge must not be used: every admin would share
+one address (allow-list, alerts, sign-in limit). Report it before any admin goes live.
+
 ### One-time bootstrap (owner)
 
 1. Generate and keep in the password manager: `ORIGIN_SHARED_SECRET` and `ADMIN_EDGE_SECRET`
