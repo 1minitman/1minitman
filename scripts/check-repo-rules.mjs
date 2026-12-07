@@ -74,6 +74,35 @@ for (const { group, path, manifest } of workspaces) {
   }
 }
 
+// MOD-01 rule 37: every admin write is audited in its own transaction. Admin API code opens a
+// transaction through withAuditedAdminTx; withAdminTx is allowed only where listed here, each
+// with its reason. Tests are exempt.
+const RAW_ADMIN_TX_ALLOWED = new Map([
+  [
+    'apps/api/src/modules/admin-access/infrastructure/audit-writer.ts',
+    'the audited wrapper itself',
+  ],
+  [
+    'apps/api/src/modules/admin-access/infrastructure/session-store.ts',
+    'sign-in is recorded in admin_login_attempts and the sign-in audit row (MOD-01-API-04)',
+  ],
+]);
+const walk = (dir) =>
+  readdirSync(join(root, dir), { withFileTypes: true }).flatMap((entry) => {
+    const path = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) return entry.name === 'node_modules' ? [] : walk(path);
+    return /\.ts$/.test(entry.name) && !/\.test\.ts$/.test(entry.name) ? [path] : [];
+  });
+for (const file of walk('apps/api/src')) {
+  if (RAW_ADMIN_TX_ALLOWED.has(file)) continue;
+  const code = readFileSync(join(root, file), 'utf8').replace(/\/\/.*$/gm, '');
+  if (/\bwithAdminTx\s*\(/.test(code)) {
+    problems.push(
+      `${file}: use withAuditedAdminTx for admin writes (MOD-01 rule 37), not withAdminTx.`,
+    );
+  }
+}
+
 if (problems.length > 0) {
   console.error(`Repository rules broken:\n${problems.map((p) => `  - ${p}`).join('\n')}`);
   process.exit(1);
