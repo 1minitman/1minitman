@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { WIDTHS, violations } from './support/axe';
+import { fontsReady } from './support/fonts';
 
 type Environment = 'local' | 'dev' | 'demo' | 'staging' | 'production';
 
@@ -43,6 +44,7 @@ const openShell = async (
   );
   await page.goto(path);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await fontsReady(page);
 };
 
 test.describe('accessibility', () => {
