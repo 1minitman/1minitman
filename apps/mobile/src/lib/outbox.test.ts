@@ -1,6 +1,13 @@
 import { createMMKV } from 'react-native-mmkv';
 import { clientError, errorFromResponse } from './errors';
-import { createOutbox, OUTBOX_KEY, OUTBOX_MAX_AGE_MS, type OutboxItem } from './outbox';
+import {
+  createOutbox,
+  OUTBOX_KEY,
+  OUTBOX_MAX_AGE_MS,
+  OUTBOX_MAX_FAULTS,
+  OUTBOX_MAX_ITEMS,
+  type OutboxItem,
+} from './outbox';
 import { createKv, type Kv } from './storage/kv';
 
 jest.mock('./sentry', () => ({ reportError: jest.fn() }));
@@ -59,6 +66,8 @@ const make = (over: { storage?: Kv } = {}) =>
   });
 
 beforeEach(() => {
+  report.mockClear();
+  onChange.mockClear();
   const mmkv = createMMKV({ id: `outbox-test-${Math.random()}` });
   storage = createKv(mmkv);
   clock = Date.UTC(2026, 11, 7);
@@ -137,44 +146,153 @@ describe('outbox', () => {
   ])('keeps the item on %s', async (_name, failure) => {
     const server = fakeServer();
     const outbox = make();
-    const onRejected = jest.fn();
-    outbox.registerSender('test.reaction', { send: server.send, onRejected });
+    const onDropped = jest.fn();
+    outbox.registerSender('test.reaction', { send: server.send, onDropped });
     outbox.enqueue('test.reaction', { target: 'a' });
 
     server.failNextWith(failure());
     await expect(outbox.flush()).resolves.toMatchObject({ sent: 0, dropped: 0, left: 1 });
-    expect(onRejected).not.toHaveBeenCalled();
+    expect(onDropped).not.toHaveBeenCalled();
   });
 
   it('drops an item the server refuses for good, tells its owner, and carries on with the rest', async () => {
     const server = fakeServer();
     const outbox = make();
-    const onRejected = jest.fn();
-    outbox.registerSender('test.reaction', { send: server.send, onRejected });
+    const onDropped = jest.fn();
+    outbox.registerSender('test.reaction', { send: server.send, onDropped });
     const refused = outbox.enqueue('test.reaction', { target: 'gone' });
     outbox.enqueue('test.reaction', { target: 'b' });
 
     server.failNextWith(problem(404, 'not_found'));
     await expect(outbox.flush()).resolves.toEqual({ sent: 1, visibleSent: 0, dropped: 1, left: 0 });
 
-    expect(onRejected).toHaveBeenCalledTimes(1);
-    expect(onRejected).toHaveBeenCalledWith(
+    expect(onDropped).toHaveBeenCalledTimes(1);
+    expect(onDropped).toHaveBeenCalledWith(
       refused,
+      'refused',
       expect.objectContaining({ reason: 'not_found' }),
     );
     expect(server.received()).toEqual(['b']);
   });
 
-  it('drops an item older than seven days without sending it', async () => {
+  it('drops an item older than seven days without sending it, and tells its owner', async () => {
     const server = fakeServer();
     const outbox = make();
-    outbox.registerSender('test.reaction', { send: server.send });
-    outbox.enqueue('test.reaction', { target: 'old' });
+    const onDropped = jest.fn();
+    outbox.registerSender('test.reaction', { send: server.send, onDropped });
+    const old = outbox.enqueue('test.reaction', { target: 'old' });
     clock += OUTBOX_MAX_AGE_MS + 1;
     outbox.enqueue('test.reaction', { target: 'new' });
 
     await expect(outbox.flush()).resolves.toEqual({ sent: 1, visibleSent: 0, dropped: 1, left: 0 });
     expect(server.received()).toEqual(['new']);
+    expect(onDropped).toHaveBeenCalledWith(old, 'expired', null);
+  });
+
+  it('drops an item that keeps failing for a reason of its own, so the rest is not held up for days', async () => {
+    const outbox = make();
+    const onDropped = jest.fn();
+    const sent: unknown[] = [];
+    outbox.registerSender('test.reaction', {
+      send: async (item) => {
+        if (item.payload.target === 'broken') throw new TypeError('boom');
+        sent.push(item.payload.target);
+      },
+      onDropped,
+    });
+    const broken = outbox.enqueue('test.reaction', { target: 'broken' });
+    outbox.enqueue('test.reaction', { target: 'b' });
+
+    for (let run = 1; run < OUTBOX_MAX_FAULTS; run += 1) {
+      await expect(outbox.flush()).resolves.toMatchObject({ sent: 0, dropped: 0, left: 2 });
+      expect(outbox.pending()[0]).toMatchObject({ id: broken?.id, faults: run });
+    }
+    await expect(outbox.flush()).resolves.toEqual({ sent: 1, visibleSent: 0, dropped: 1, left: 0 });
+
+    expect(sent).toEqual(['b']);
+    expect(onDropped).toHaveBeenCalledWith(
+      expect.objectContaining({ id: broken?.id }),
+      'faulty',
+      expect.objectContaining({ reason: 'bad_response' }),
+    );
+    expect(report).toHaveBeenCalledTimes(OUTBOX_MAX_FAULTS);
+  });
+
+  it('never counts a lost connection or a busy server against the item', async () => {
+    const server = fakeServer();
+    const outbox = make();
+    outbox.registerSender('test.reaction', { send: server.send });
+    outbox.enqueue('test.reaction', { target: 'a' });
+
+    for (let run = 0; run < OUTBOX_MAX_FAULTS + 2; run += 1) {
+      server.failNextWith(
+        run % 2 === 0 ? clientError('no_connection') : problem(503, 'dependency_unavailable'),
+      );
+      await outbox.flush();
+    }
+    expect(outbox.pending()[0]).toMatchObject({ faults: 0 });
+    await expect(outbox.flush()).resolves.toMatchObject({ sent: 1 });
+  });
+
+  it("never sends one member's actions under another member's session", async () => {
+    const server = fakeServer();
+    const onDropped = jest.fn();
+    const first = make();
+    first.setMember('usr_first');
+    first.enqueue('test.reaction', { target: 'theirs' });
+    expect(first.pending()[0]).toMatchObject({ member: 'usr_first' });
+
+    // The app was closed without a finished sign-out; someone else signs in on the same install.
+    const second = make();
+    second.registerSender('test.reaction', { send: server.send, onDropped });
+    second.setMember('usr_second');
+    expect(second.pending()).toEqual([]);
+    second.enqueue('test.reaction', { target: 'mine' });
+    await second.flush();
+
+    expect(server.received()).toEqual(['mine']);
+    expect(onDropped).not.toHaveBeenCalled();
+  });
+
+  it("drops another member's item at send time too, if nobody said who signed in", async () => {
+    const server = fakeServer();
+    const first = make();
+    first.setMember('usr_first');
+    first.enqueue('test.reaction', { target: 'theirs' });
+
+    const later = make();
+    later.registerSender('test.reaction', { send: server.send });
+    await expect(later.flush()).resolves.toEqual({ sent: 0, visibleSent: 0, dropped: 1, left: 0 });
+    expect(server.calls()).toEqual([]);
+  });
+
+  it("keeps the same member's items across a restart", async () => {
+    const server = fakeServer();
+    const before = make();
+    before.setMember('usr_first');
+    before.enqueue('test.reaction', { target: 'a' });
+
+    const after = make();
+    after.registerSender('test.reaction', { send: server.send });
+    after.setMember('usr_first');
+    await after.flush();
+    expect(server.received()).toEqual(['a']);
+  });
+
+  it('forgets who was signed in when it is cleared at sign-out', () => {
+    const outbox = make();
+    outbox.setMember('usr_first');
+    outbox.clear();
+    expect(outbox.enqueue('test.reaction', { target: 'a' })).toMatchObject({ member: null });
+  });
+
+  it('queues nothing more once it is full, and says so to the caller', () => {
+    const outbox = make();
+    for (let count = 0; count < OUTBOX_MAX_ITEMS; count += 1) {
+      expect(outbox.enqueue('test.reaction', { target: String(count) })).not.toBeNull();
+    }
+    expect(outbox.enqueue('test.reaction', { target: 'one too many' })).toBeNull();
+    expect(outbox.pending()).toHaveLength(OUTBOX_MAX_ITEMS);
   });
 
   it('drops and reports an item of a kind this build cannot send', async () => {
@@ -279,9 +397,28 @@ describe('outbox', () => {
     expect(older.send).not.toHaveBeenCalled();
   });
 
-  it('drops a stored queue it cannot read instead of crashing', () => {
+  it('loses only the item it cannot read, says so, and still sends the rest in order', async () => {
+    const server = fakeServer();
+    const outbox = make();
+    outbox.registerSender('test.reaction', { send: server.send });
+    outbox.enqueue('test.reaction', { target: 'a' });
+    outbox.enqueue('test.reaction', { target: 'b' });
+    const stored = storage.get(OUTBOX_KEY);
+    storage.set(OUTBOX_KEY, [
+      stored[0],
+      { id: 'not-a-uuid', kind: '', payload: 'text' },
+      stored[1],
+    ]);
+
+    expect(outbox.pending()).toHaveLength(2);
+    expect(report).toHaveBeenCalledTimes(1);
+    await outbox.flush();
+    expect(server.received()).toEqual(['a', 'b']);
+  });
+
+  it('starts empty, without crashing, when what is stored is not a list at all', () => {
     const mmkv = createMMKV({ id: `outbox-bad-${Math.random()}` });
-    mmkv.set(OUTBOX_KEY.name, JSON.stringify([{ id: 'not-a-uuid', kind: '', payload: 'text' }]));
+    mmkv.set(OUTBOX_KEY.name, '{"not":"a list"');
     expect(make({ storage: createKv(mmkv) }).pending()).toEqual([]);
   });
 });

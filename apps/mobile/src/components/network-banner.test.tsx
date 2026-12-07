@@ -1,5 +1,6 @@
 import NetInfo from '@react-native-community/netinfo';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
 import { useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useNetworkStore } from '@/lib/network';
@@ -84,6 +85,34 @@ describe('NetworkBanner (ES5)', () => {
     expect(screen.getByTestId('offline.backOnline')).toHaveTextContent(text);
     expect(screen.queryByTestId('offline.retry')).toBeNull();
     expect(StatusBar).not.toHaveBeenCalled();
+  });
+
+  it('is announced on iOS, which has no live regions; Android reads the region itself', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation();
+    const startedOn = Platform.OS;
+    try {
+      Platform.OS = 'ios';
+      show({ status: 'offline' });
+      const view = await render(<NetworkBanner />);
+      expect(announce).toHaveBeenCalledTimes(1);
+      expect(announce).toHaveBeenLastCalledWith(
+        "You're offline. Showing saved specs; reactions send when you're back.",
+      );
+      await act(() => show({ status: 'backOnline', sent: 2 }));
+      expect(announce).toHaveBeenLastCalledWith('Back online. 2 reactions sent.');
+      await act(() => show({ status: 'hidden' }));
+      expect(announce).toHaveBeenCalledTimes(2);
+      await view.unmount();
+
+      Platform.OS = 'android';
+      announce.mockClear();
+      show({ status: 'offline' });
+      await render(<NetworkBanner />);
+      expect(announce).not.toHaveBeenCalled();
+    } finally {
+      Platform.OS = startedOn;
+      announce.mockRestore();
+    }
   });
 
   it('is not shown on the entry route, where A0·E is the whole screen', async () => {

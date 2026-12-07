@@ -2,8 +2,8 @@ import { Text, useScheme, useThemeColor } from '@1minitman/ui-native';
 import Feather from '@expo/vector-icons/Feather';
 import { useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { AccessibilityInfo, Platform, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
@@ -30,8 +30,27 @@ export const NetworkBanner = () => {
   const success = useThemeColor('success');
   const scheme = useScheme();
 
-  if (banner.status === 'hidden' || onEntry) return null;
   const offline = banner.status === 'offline';
+  const message = offline
+    ? t('offline.banner.offline')
+    : banner.status === 'hidden'
+      ? null
+      : banner.sent === 0
+        ? t('offline.banner.backOnline')
+        : fillMessage(
+            t(banner.sent === 1 ? 'offline.banner.sent.one' : 'offline.banner.sent.other'),
+            {
+              count: banner.sent,
+            },
+          );
+  const shown = message !== null && !onEntry;
+
+  // Android reads a live region by itself; iOS has none, so the change is announced there.
+  useEffect(() => {
+    if (shown && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(message);
+  }, [shown, message]);
+
+  if (!shown) return null;
 
   const retry = () => {
     if (trying) return;
@@ -41,17 +60,6 @@ export const NetworkBanner = () => {
       .catch(() => {})
       .finally(() => setTrying(false));
   };
-
-  const message = offline
-    ? t('offline.banner.offline')
-    : banner.sent === 0
-      ? t('offline.banner.backOnline')
-      : fillMessage(
-          t(banner.sent === 1 ? 'offline.banner.sent.one' : 'offline.banner.sent.other'),
-          {
-            count: banner.sent,
-          },
-        );
 
   return (
     <View

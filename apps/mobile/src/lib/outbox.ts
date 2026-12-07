@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { create } from 'zustand';
 import { toAppError, type AppError } from './errors';
 import { uuidv7 } from './id';
+import { REQUEST_POLICY } from './policy';
 import { reportError } from './sentry';
 import { defineKey, kv, type Kv } from './storage/kv';
 
@@ -25,6 +26,19 @@ import { defineKey, kv, type Kv } from './storage/kv';
  */
 export const OUTBOX_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
+/**
+ * The most items kept. Past it a new action is not queued and its caller shows it as failed, so
+ * a phone that stays offline cannot fill its storage. No source gives a number (GAP-MOD00-59).
+ */
+export const OUTBOX_MAX_ITEMS = 200;
+
+/**
+ * How often one item may fail in a way that is about the item, not the connection (the sender
+ * threw a fault, or the answer was not the API's), before it is dropped so it cannot hold up
+ * everything queued behind it. The request policy's number of tries.
+ */
+export const OUTBOX_MAX_FAULTS = REQUEST_POLICY.maxTries;
+
 const PayloadSchema = z.record(
   z.string(),
   z.union([z.string(), z.number(), z.boolean(), z.null()]),
@@ -37,16 +51,38 @@ const ItemSchema = z.object({
   kind: z.string().min(1),
   payload: PayloadSchema,
   queuedAt: z.number(),
+  /** The member who took the action, so it is never sent under another member's session. */
+  member: z.string().nullable(),
+  /** Times it failed in a way that is about the item itself (see OUTBOX_MAX_FAULTS). */
+  faults: z.number().int().min(0),
 });
 export type OutboxItem = z.infer<typeof ItemSchema>;
 
-export const OUTBOX_KEY = defineKey('outbox.v1', z.array(ItemSchema), []);
+/**
+ * Stored as a list of anything and read item by item, so one item this build cannot read costs
+ * that item, not the whole queue.
+ */
+export const OUTBOX_KEY = defineKey('outbox.v1', z.array(z.unknown()), []);
+
+/** Why an item left the queue without being sent. */
+export type DropReason =
+  /** The API answered that it will never take it. `error` is that answer. */
+  | 'refused'
+  /** Older than OUTBOX_MAX_AGE_MS. */
+  | 'expired'
+  /** Failed OUTBOX_MAX_FAULTS times for a reason of its own. `error` is the last failure. */
+  | 'faulty'
+  /** Queued by a member who is not the one signed in now. */
+  | 'other_member';
 
 export interface OutboxSender {
   /** Sends one item. Must pass `item.id` to the server as the client id. Throws on failure. */
   send: (item: OutboxItem) => Promise<void>;
-  /** The server refused the item for good and it was dropped: refresh what the member sees. */
-  onRejected?: (item: OutboxItem, error: AppError) => void;
+  /**
+   * The item was dropped unsent: put back what the member sees (the optimistic update). Not
+   * called for `other_member`, whose screens are gone.
+   */
+  onDropped?: (item: OutboxItem, reason: DropReason, error: AppError | null) => void;
   /** Counted in "N reactions sent": something the member did and expects to hear about. */
   visible?: boolean;
 }
@@ -55,7 +91,7 @@ export interface FlushResult {
   sent: number;
   /** Of `sent`, the items whose sender is marked `visible`. */
   visibleSent: number;
-  /** Refused by the server, too old, or of a kind this build cannot send. */
+  /** Refused by the server, too old, faulty, another member's, or of a kind unknown here. */
   dropped: number;
   /** Still queued, because the connection or the session failed part-way. */
   left: number;
@@ -91,13 +127,31 @@ export const createOutbox = ({
   const senders = new Map<string, OutboxSender>();
   let running: Promise<FlushResult> | null = null;
 
-  const read = () => storage.get(OUTBOX_KEY);
+  /** The member signed in now; null until the auth module (MOD-03) says who it is. */
+  let member: string | null = null;
+
   const write = (items: OutboxItem[]) => {
     storage.set(OUTBOX_KEY, items);
     onChange(items);
   };
+  const read = (): OutboxItem[] => {
+    const stored = storage.get(OUTBOX_KEY);
+    const items: OutboxItem[] = [];
+    for (const entry of stored) {
+      const parsed = ItemSchema.safeParse(entry);
+      if (parsed.success) items.push(parsed.data);
+    }
+    if (items.length !== stored.length) {
+      // Damaged, or written in another shape: that item is lost, and it is said, not hidden.
+      report(new Error(`Outbox: ${stored.length - items.length} unreadable item(s) dropped`));
+      write(items);
+    }
+    return items;
+  };
   /** Removes the item just handled, whatever was queued behind it in the meantime. */
   const remove = (id: string) => write(read().filter((item) => item.id !== id));
+  const update = (next: OutboxItem) =>
+    write(read().map((item) => (item.id === next.id ? next : item)));
 
   const run = async (): Promise<FlushResult> => {
     const result: FlushResult = { sent: 0, visibleSent: 0, dropped: 0, left: 0 };
@@ -106,9 +160,18 @@ export const createOutbox = ({
       if (item === undefined) break;
 
       const sender = senders.get(item.kind);
-      if (now() - item.queuedAt > OUTBOX_MAX_AGE_MS) {
+      const drop = (reason: DropReason, error: AppError | null = null) => {
         remove(item.id);
         result.dropped += 1;
+        if (reason !== 'other_member') sender?.onDropped?.(item, reason, error);
+      };
+
+      if (item.member !== member) {
+        drop('other_member');
+        continue;
+      }
+      if (now() - item.queuedAt > OUTBOX_MAX_AGE_MS) {
+        drop('expired');
         continue;
       }
       if (sender === undefined) {
@@ -123,15 +186,21 @@ export const createOutbox = ({
         await sender.send(item);
       } catch (thrown) {
         const error = toAppError(thrown);
-        if (!isFinal(error)) {
-          // No connection, a busy server, an ended session: keep the item and the order.
-          if (error.reason === 'bad_response') report(thrown);
-          break;
+        if (isFinal(error)) {
+          drop('refused', error);
+          continue;
         }
-        remove(item.id);
-        result.dropped += 1;
-        sender.onRejected?.(item, error);
-        continue;
+        if (error.reason !== 'bad_response') break; // No connection, a busy server, an ended session.
+        // A fault in the sender or an answer that is not the API's. It may pass (a gateway's
+        // error page) or be about this item for good, so it is counted: kept and the run
+        // stopped for now, dropped once it has failed too often to keep the rest waiting.
+        report(thrown);
+        if (item.faults + 1 >= OUTBOX_MAX_FAULTS) {
+          drop('faulty', error);
+          continue;
+        }
+        update({ ...item, faults: item.faults + 1 });
+        break;
       }
       remove(item.id);
       result.sent += 1;
@@ -152,13 +221,16 @@ export const createOutbox = ({
 
     /**
      * Keeps an action for later. Returns the item, whose `id` the caller also uses for its
-     * optimistic update, or null when the device could not save it (storage full): the caller
-     * then treats the action as failed instead of pretending it is queued.
+     * optimistic update, or null when it was not kept (the device could not save it, or the
+     * queue is full): the caller then treats the action as failed instead of pretending it is
+     * queued.
      */
     enqueue(kind: string, payload: OutboxPayload): OutboxItem | null {
-      const item: OutboxItem = { id: newId(), kind, payload, queuedAt: now() };
+      const item: OutboxItem = { id: newId(), kind, payload, queuedAt: now(), member, faults: 0 };
       try {
-        write([...read(), item]);
+        const queued = read();
+        if (queued.length >= OUTBOX_MAX_ITEMS) return null;
+        write([...queued, item]);
       } catch (thrown) {
         report(thrown);
         return null;
@@ -176,8 +248,22 @@ export const createOutbox = ({
 
     pending: (): readonly OutboxItem[] => read(),
 
+    /**
+     * Says who is signed in (the auth module, MOD-03, at sign-in and when a session is
+     * restored; null when there is none). Anything queued by someone else is deleted at once:
+     * it must never be sent under this member's session, even if the last sign-out did not
+     * finish (a crash, a session that ended on its own).
+     */
+    setMember(id: string | null): void {
+      member = id;
+      const queued = read();
+      const own = queued.filter((item) => item.member === id);
+      if (own.length !== queued.length) write(own);
+    },
+
     /** Sign-out: nothing of the previous member is sent under the next one's session. */
     clear(): void {
+      member = null;
       storage.remove(OUTBOX_KEY);
       onChange([]);
     },
@@ -192,7 +278,7 @@ interface OutboxState {
 }
 
 export const useOutboxStore = create<OutboxState>()(() => ({
-  pending: kv.get(OUTBOX_KEY).length,
+  pending: 0,
 }));
 
 /** The app's outbox, on the app's one store. */
@@ -200,3 +286,4 @@ export const outbox = createOutbox({
   storage: kv,
   onChange: (items) => useOutboxStore.setState({ pending: items.length }),
 });
+useOutboxStore.setState({ pending: outbox.pending().length });

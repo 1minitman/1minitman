@@ -1,6 +1,9 @@
 import NetInfo from '@react-native-community/netinfo';
+import { AppState, type AppStateStatus } from 'react-native';
+import { useSessionStore } from '@/stores/session';
 import { useNetworkStore } from './network';
 import type { FlushResult, Outbox } from './outbox';
+import { REQUEST_POLICY } from './policy';
 import { BACK_ONLINE_MS, recheckConnection, useBannerStore, watchReconnect } from './reconnect';
 
 // The outbox reports through Sentry, whose module Jest cannot load.
@@ -24,14 +27,27 @@ const settle = async () => {
   await Promise.resolve();
 };
 
+/** What the watcher registered with the phone for "the app came to the front". */
+let appStateChanged: (status: AppStateStatus) => void = () => {};
+const removeAppState = jest.fn();
+const leftBehind = (left: number): FlushResult => ({ sent: 0, visibleSent: 0, dropped: 0, left });
+
 let stop: () => void = () => {};
 beforeEach(() => {
   jest.useFakeTimers();
+  removeAppState.mockClear();
+  useSessionStore.setState({ accessToken: null });
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
+    appStateChanged = listener as (status: AppStateStatus) => void;
+    return { remove: removeAppState } as unknown as ReturnType<typeof AppState.addEventListener>;
+  });
   goOnline(null);
   useBannerStore.setState({ banner: { status: 'hidden' } });
 });
 afterEach(() => {
   stop();
+  stop = () => {};
+  jest.restoreAllMocks();
   jest.useRealTimers();
 });
 
@@ -105,14 +121,111 @@ describe('watchReconnect', () => {
     expect(banner()).toEqual({ status: 'offline' });
   });
 
-  it('changes nothing once stopped', async () => {
+  it('never hides the offline banner while offline: two returns sharing one sending leave one timer, not two', async () => {
+    let finish: (value: FlushResult) => void = () => {};
+    const flush = jest.fn(() => new Promise<FlushResult>((resolve) => (finish = resolve)));
+    stop = watchReconnect({ flush } as unknown as Outbox);
+
+    goOnline(false);
+    goOnline(true);
+    goOnline(false);
+    goOnline(true);
+    finish(result(1));
+    await settle();
+    expect(banner()).toEqual({ status: 'backOnline', sent: 1 });
+
+    goOnline(false);
+    jest.advanceTimersByTime(BACK_ONLINE_MS * 2);
+    expect(banner()).toEqual({ status: 'offline' });
+  });
+
+  it('sends again when the app comes to the front, but not while offline', async () => {
+    const { outbox, flush } = fakeOutbox();
+    stop = watchReconnect(outbox);
+    goOnline(true);
+    await settle();
+    expect(flush).toHaveBeenCalledTimes(1);
+
+    appStateChanged('background');
+    appStateChanged('active');
+    await settle();
+    expect(flush).toHaveBeenCalledTimes(2);
+
+    goOnline(false);
+    appStateChanged('active');
+    await settle();
+    expect(flush).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends again when a session token arrives (sign-in or refresh), not when it is removed', async () => {
+    const { outbox, flush } = fakeOutbox();
+    stop = watchReconnect(outbox);
+    goOnline(true);
+    await settle();
+
+    useSessionStore.getState().setAccessToken('token-one');
+    await settle();
+    expect(flush).toHaveBeenCalledTimes(2);
+    useSessionStore.getState().setAccessToken('token-two');
+    await settle();
+    expect(flush).toHaveBeenCalledTimes(3);
+    useSessionStore.getState().clear();
+    await settle();
+    expect(flush).toHaveBeenCalledTimes(3);
+  });
+
+  it('tries again after a wait when items are left, and gives up after the policy number of tries', async () => {
+    const flush = jest.fn(async () => leftBehind(2));
+    stop = watchReconnect({ flush } as unknown as Outbox);
+    goOnline(true);
+    await settle();
+    expect(flush).toHaveBeenCalledTimes(1);
+
+    for (let tries = 2; tries <= REQUEST_POLICY.maxTries; tries += 1) {
+      jest.advanceTimersByTime(REQUEST_POLICY.maxDelayMs);
+      await settle();
+      expect(flush).toHaveBeenCalledTimes(tries);
+    }
+    jest.advanceTimersByTime(REQUEST_POLICY.maxDelayMs * 4);
+    await settle();
+    expect(flush).toHaveBeenCalledTimes(REQUEST_POLICY.maxTries);
+  });
+
+  it('stops trying again once nothing is left', async () => {
+    const flush = jest.fn<Promise<FlushResult>, []>().mockResolvedValueOnce(leftBehind(1));
+    flush.mockResolvedValue(leftBehind(0));
+    stop = watchReconnect({ flush } as unknown as Outbox);
+    goOnline(true);
+    await settle();
+    jest.advanceTimersByTime(REQUEST_POLICY.maxDelayMs);
+    await settle();
+    jest.advanceTimersByTime(REQUEST_POLICY.maxDelayMs * 4);
+    await settle();
+    expect(flush).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops the planned retry when the connection goes', async () => {
+    const flush = jest.fn(async () => leftBehind(1));
+    stop = watchReconnect({ flush } as unknown as Outbox);
+    goOnline(true);
+    await settle();
+    goOnline(false);
+    jest.advanceTimersByTime(REQUEST_POLICY.maxDelayMs * 4);
+    await settle();
+    expect(flush).toHaveBeenCalledTimes(1);
+  });
+
+  it('changes nothing once stopped, and lets go of everything it listened to', async () => {
     const { outbox, flush } = fakeOutbox();
     watchReconnect(outbox)();
     goOnline(false);
     goOnline(true);
+    appStateChanged('active');
+    useSessionStore.getState().setAccessToken('token');
     await settle();
     expect(flush).not.toHaveBeenCalled();
     expect(banner()).toEqual({ status: 'hidden' });
+    expect(removeAppState).toHaveBeenCalledTimes(1);
   });
 });
 
