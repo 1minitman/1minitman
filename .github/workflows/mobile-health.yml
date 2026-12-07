@@ -1,0 +1,48 @@
+name: Mobile health
+
+# The member app's Expo packages agree with each other (GAP-MOD00-55). `expo-doctor` asks Expo's
+# servers which versions the SDK expects, so its answer can change on a day when nothing here
+# did. It is therefore its own job and not part of `verify`: it runs when the app, its component
+# package or the lockfile changes, and weekly so that drift is seen without a pull request. It is
+# not a required check; a red run is fixed in `apps/mobile` with `npx expo install --fix`.
+on:
+  pull_request:
+    branches: [develop, production]
+    paths:
+      - apps/mobile/**
+      - packages/ui-native/**
+      - pnpm-lock.yaml
+      - .github/workflows/mobile-health.yml
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: mobile-health-${{ github.ref }}
+  cancel-in-progress: true
+
+# Least privilege: the workflow token can only read the code.
+permissions:
+  contents: read
+
+jobs:
+  expo-doctor:
+    name: expo-doctor
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The Metro check loads the app's Tailwind config, which reads the built token preset.
+      - name: Build the packages the app depends on
+        run: pnpm turbo run build --filter='@1minitman/mobile^...' --output-logs=errors-only
+      # app.config.ts refuses to run without an environment; this is a check, not a build.
+      - name: Expo project health (member app)
+        env:
+          APP_ENV: local
+        run: pnpm --filter @1minitman/mobile run expo:doctor
