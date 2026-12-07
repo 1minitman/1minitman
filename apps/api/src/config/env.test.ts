@@ -88,3 +88,13 @@ describe('Sentry settings (MOD-00-API-09)', () => {
     expect(() => loadEnv({ ...base, SENTRY_DSN_API: 'not a url' })).toThrow(/SENTRY_DSN_API/);
   });
 });
+
+describe('ADMIN_EDGE_SECRET (MOD-01-API-01)', () => {
+  test('empty is allowed (the surface stays closed outside local); a short value is refused', () => {
+    expect(loadEnv(base).ADMIN_EDGE_SECRET).toBe('');
+    expect(() => loadEnv({ ...base, ADMIN_EDGE_SECRET: 'short' })).toThrow(/ADMIN_EDGE_SECRET/);
+    expect(loadEnv({ ...base, ADMIN_EDGE_SECRET: 'e'.repeat(64) }).ADMIN_EDGE_SECRET).toHaveLength(
+      64,
+    );
+  });
+});

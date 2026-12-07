@@ -1,0 +1,131 @@
+import { cn } from '@1minitman/ui-web';
+import { Link } from '@tanstack/react-router';
+import {
+  ChartColumn,
+  ChevronDown,
+  FileText,
+  Globe,
+  Heart,
+  LayoutGrid,
+  LifeBuoy,
+  Lock,
+  Send,
+  Shield,
+  SlidersHorizontal,
+  TrendingUp,
+  Users,
+  type LucideIcon,
+} from 'lucide-react';
+import { t, type MessageKey } from '../lib/i18n';
+import { NAVIGATION, type NavGroup } from './navigation';
+
+const ICONS: Partial<Record<MessageKey, LucideIcon>> = {
+  'admin.nav.group_overview': LayoutGrid,
+  'admin.nav.group_members': Users,
+  'admin.nav.group_trust_and_safety': Shield,
+  'admin.nav.group_revenue': TrendingUp,
+  'admin.nav.group_engagement': Heart,
+  'admin.nav.group_communications': Send,
+  'admin.nav.group_support': LifeBuoy,
+  'admin.nav.group_content_and_cms': FileText,
+  'admin.nav.group_platform_and_config': SlidersHorizontal,
+  'admin.nav.group_network_and_security': Globe,
+  'admin.nav.group_analytics': ChartColumn,
+  'admin.nav.group_admin_and_access': Lock,
+};
+
+export interface NavTreeProps {
+  /** The group that holds the current page, if any. */
+  currentGroup: NavGroup | undefined;
+  /** Groups shown open, by label key. */
+  expanded: ReadonlySet<string>;
+  onToggleGroup: (group: NavGroup) => void;
+  /** Icons only (the 64 px rail): headings show no label and no items. */
+  rail?: boolean;
+  /** Larger targets for touch (the drawer below 1024 px). */
+  touch?: boolean;
+  onNavigate?: () => void;
+}
+
+/**
+ * The grouped navigation (admin spec A04). Group headings are buttons with `aria-expanded`;
+ * the current page is marked with `aria-current`. Stage A shows every item; filtering by
+ * permission arrives with `GET /me` (MOD-00-ADM-03).
+ */
+export const NavTree = ({
+  currentGroup,
+  expanded,
+  onToggleGroup,
+  rail = false,
+  touch = false,
+  onNavigate,
+}: NavTreeProps) => (
+  <ul className="flex flex-col gap-0.5">
+    {NAVIGATION.map((group) => {
+      const Icon = ICONS[group.label] ?? LayoutGrid;
+      const open = !rail && expanded.has(group.label);
+      const name = t(group.label);
+      const listId = `nav-${group.label.replaceAll('.', '-')}`;
+      return (
+        <li key={group.label}>
+          <button
+            type="button"
+            // On the rail the button opens the navigation drawer; it expands nothing in place.
+            aria-expanded={rail ? undefined : open}
+            aria-haspopup={rail ? 'dialog' : undefined}
+            aria-controls={rail ? undefined : listId}
+            aria-label={rail ? name : undefined}
+            title={rail ? name : undefined}
+            data-testid={`shell.nav.group.${group.label.replace('admin.nav.group_', '')}`}
+            onClick={() => onToggleGroup(group)}
+            className={cn(
+              'flex w-full items-center gap-2.5 rounded-sm text-body-sm font-bold hover:bg-surface hover:text-fg',
+              touch ? 'min-h-11' : 'min-h-10',
+              rail ? 'justify-center' : 'px-2.5 text-left',
+              group === currentGroup ? 'text-fg' : 'text-fg-2',
+              rail && group === currentGroup && 'bg-sunken',
+            )}
+          >
+            <Icon aria-hidden focusable={false} className="size-4.5 shrink-0" />
+            {rail ? null : (
+              <>
+                <span className="min-w-0 flex-1 truncate">{name}</span>
+                <ChevronDown
+                  aria-hidden
+                  focusable={false}
+                  className={cn(
+                    'size-3.5 shrink-0 transition-transform duration-150',
+                    open && 'rotate-180',
+                  )}
+                />
+              </>
+            )}
+          </button>
+          {open ? (
+            <ul id={listId} className="flex flex-col gap-0.5 pb-1">
+              {group.items.map((item) => (
+                <li key={item.to}>
+                  <Link
+                    to={item.to}
+                    onClick={onNavigate}
+                    className={cn(
+                      'flex items-center rounded-sm py-1 pr-2.5 pl-9.5 text-body-sm font-semibold text-fg-2 hover:bg-surface hover:text-fg',
+                      touch ? 'min-h-11' : 'min-h-9',
+                    )}
+                    activeProps={{
+                      className: 'bg-sunken font-extrabold text-fg',
+                      'aria-current': 'page',
+                    }}
+                    activeOptions={{ exact: true }}
+                  >
+                    {t(item.label)}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </li>
+      );
+    })}
+  </ul>
+);

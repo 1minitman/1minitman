@@ -95,6 +95,11 @@ pnpm dev --skip-services     # you run PostgreSQL and Redis yourself
 | `pnpm format`                               | Format the code.                                                                       |
 | `pnpm --filter @1minitman/mobile eas <...>` | Run EAS (Expo build service) with the robot token loaded.                              |
 
+**Audit rows are permanent.** The admin audit tests (`apps/api`, MOD-01) write rows to
+`admin_audit_log` and a synthetic admin each run, and the log refuses UPDATE and DELETE by design.
+Point long-lived local runs at a separate database you can drop (as the agent worktrees do), and
+recreate it with `pnpm services:reset` when it grows.
+
 ## 4. How to add things
 
 ### An API endpoint

@@ -47,6 +47,11 @@ const shadow = Object.fromEntries(
 const haptic = Object.fromEntries(leaves(tokens.haptic));
 const sound = Object.fromEntries(leaves(tokens.sound));
 const tierRingWidth = resolve(tokens.tier['ring-width'].$value);
+const borderWidth = Object.fromEntries(leaves(tokens.border.width));
+// Web type utilities (GAP-STD20-01): one Tailwind v4 `text-<style>` class per typography token,
+// carrying its line height, tracking and weight. `display` is left out: the console never uses
+// it and the website sets its own web display sizes.
+const textStyles = Object.entries(typography).filter(([key]) => key !== 'display');
 
 if (themes.light.bg !== '#FFFFFF' || themes.dark.bg !== '#0A0A0A') {
   throw new Error('Token sanity check failed: Paper / Ink backgrounds changed.');
@@ -70,6 +75,11 @@ ${vars(themes.light)}
   --font-mono-stack: ${fontFamily.mono.map((f) => (f.includes(' ') ? `'${f}'` : f)).join(', ')};
   --tier-ring-width: ${tierRingWidth};
   --touch-min: ${size['touch-min']};
+  --input-height: ${size['input-height']};
+  --button-height: ${size['button-height']};
+  --border-hairline: ${borderWidth.hairline};
+  --border-control: ${borderWidth.control};
+  --border-focus: ${borderWidth.focus};
   --elevation-menu: ${shadow.menu};
   --elevation-sheet: ${shadow.sheet};
   --duration-fast: ${duration.fast};
@@ -111,6 +121,16 @@ ${Object.entries(radius)
   --shadow-menu: var(--elevation-menu);
   --shadow-sheet: var(--elevation-sheet);
   --ease-standard: var(--easing-standard);
+${textStyles
+  .map(([key, t]) =>
+    [
+      `  --text-${key}: ${t.fontSize};`,
+      `  --text-${key}--line-height: ${t.lineHeight};`,
+      `  --text-${key}--letter-spacing: ${t.letterSpacing};`,
+      `  --text-${key}--font-weight: ${t.fontWeight};`,
+    ].join('\n'),
+  )
+  .join('\n')}
 }
 `;
 
