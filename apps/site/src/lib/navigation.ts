@@ -30,3 +30,13 @@ export const FOOTER_LINKS: SiteLink[] = [
   { label: 'Privacy', path: '/privacy', module: 'W35', ready: false },
   { label: 'Community Guidelines', path: '/guidelines', module: 'W35', ready: false },
 ];
+
+/** Looked up by pages that link to a module only once it is built (W38, W39). */
+export const HELP_LINK = HEADER_LINKS.find((link) => link.module === 'W32')!;
+
+export const STATUS_LINK: SiteLink = {
+  label: 'Status',
+  path: '/status',
+  module: 'W37',
+  ready: false,
+};

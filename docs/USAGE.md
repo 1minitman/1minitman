@@ -210,6 +210,10 @@ on an inline script, a `<style>` element or a style attribute. Put scripts in a 
 `<script>` (Astro emits a file) and styles in classes. Run `pnpm check:site` before you push: it
 builds the site and runs the colour, link, JSON-LD and browser tests.
 
+The website has a service worker (production builds only). It keeps the offline page, the legal
+pages and the help articles a visitor has read, and nothing else. If a stale copy ever gets in
+the way, open `/sw-kill`: it removes the worker and what it stored.
+
 SVG files are served under the same policy. Used as an image or an icon, an SVG keeps its own
 `<style>`; opened as a document or embedded with `<object>` or `<iframe>`, it loses it. Use SVGs
 as images only. The build refuses a script or an event handler inside one.
