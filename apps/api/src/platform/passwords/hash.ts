@@ -12,8 +12,14 @@ export const ARGON2_TIME_COST = 3;
 
 const PARAMS = `m=${ARGON2_MEMORY_KIB},t=${ARGON2_TIME_COST}`;
 
+/**
+ * Every password is put in Unicode NFC before the rules, the breached-list check and the hash
+ * (GAP-MOD01-15 (i)), so "é" typed as one code point or as "e" plus an accent is one password.
+ */
+export const normalisePassword = (password: string): string => password.normalize('NFC');
+
 export const hashPassword = (password: string): Promise<string> =>
-  Bun.password.hash(password, {
+  Bun.password.hash(normalisePassword(password), {
     algorithm: 'argon2id',
     memoryCost: ARGON2_MEMORY_KIB,
     timeCost: ARGON2_TIME_COST,
@@ -23,7 +29,7 @@ export const hashPassword = (password: string): Promise<string> =>
 export const verifyPassword = async (password: string, hash: string): Promise<boolean> => {
   if (!hash.startsWith('$argon2id$')) return false;
   try {
-    return await Bun.password.verify(password, hash, 'argon2id');
+    return await Bun.password.verify(normalisePassword(password), hash, 'argon2id');
   } catch {
     return false;
   }

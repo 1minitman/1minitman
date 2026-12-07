@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { ProblemError } from '../errors';
 import { withOutboundTimeout } from '../outbound';
+import { normalisePassword } from './hash';
 
 /**
  * The breached-password check ([TR §13.2], THR-02): one k-anonymity range API shared by the admin
@@ -40,7 +41,10 @@ export const createRangeBreachCheck = (options: RangeBreachCheckOptions = {}): B
   const timeoutMs = options.timeoutMs ?? BREACH_CHECK_TIMEOUT_MS;
   return {
     async isBreached(password) {
-      const digest = createHash('sha1').update(password, 'utf8').digest('hex').toUpperCase();
+      const digest = createHash('sha1')
+        .update(normalisePassword(password), 'utf8')
+        .digest('hex')
+        .toUpperCase();
       const prefix = digest.slice(0, 5);
       const suffix = digest.slice(5);
       const body = await withOutboundTimeout({ provider: 'pwned', timeoutMs }, async (signal) => {
@@ -55,12 +59,19 @@ export const createRangeBreachCheck = (options: RangeBreachCheckOptions = {}): B
         }
         return res.text();
       });
-      for (const line of body.split('\n')) {
-        const [candidate, count] = line.trim().split(':');
-        // Padding lines carry a count of 0.
-        if (candidate === suffix && Number(count) > 0) return true;
+      // Every line must be `<35 hex>:<count>`: anything else (a portal page, an error text) is
+      // not a range, and is refused rather than read as "not breached".
+      const lines = body
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean);
+      if (lines.length === 0 || !lines.every((line) => /^[0-9A-F]{35}:\d+$/.test(line))) {
+        throw new ProblemError('dependency_unavailable', {
+          detail: 'breached-password check answered something that is not a range',
+        });
       }
-      return false;
+      // Padding lines carry a count of 0.
+      return lines.some((line) => line.startsWith(`${suffix}:`) && Number(line.slice(36)) > 0);
     },
   };
 };

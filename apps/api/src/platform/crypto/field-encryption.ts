@@ -17,8 +17,9 @@ import { createKmsDataKeyClient, type KmsConfig } from '@1minitman/storage';
  *     ciphertext    as long as the plaintext
  *     tag           16 bytes
  *
- * Everything before the nonce, plus the column name, is the AAD: a value copied into another
- * column, or a header edited, fails to decrypt. The key id names the key that wrapped the data
+ * Everything before the nonce, plus the column name and the row id, is the AAD: a value copied
+ * into another column or another row (one admin's TOTP secret into another's), or a header
+ * edited, fails to decrypt. The key id names the key that wrapped the data
  * key, so values wrapped locally can be found and re-wrapped when production moves to KMS.
  */
 
@@ -106,18 +107,31 @@ export const localMasterKeySource = (masterKey: Uint8Array): FieldKeySource => {
 /** The purpose bound into every field data key at KMS. */
 export const FIELD_ENCRYPTION_CONTEXT = { purpose: 'fields' } as const;
 
-/** Production: data keys from KMS `GenerateDataKey`, bound to `purpose=fields`. */
-export const kmsFieldKeySource = (config: KmsConfig): FieldKeySource => ({
-  mode: 'kms',
-  keyId: keyIdOf('kms', config.keyId),
-  ...createKmsDataKeyClient(config, FIELD_ENCRYPTION_CONTEXT),
-});
+const KMS_KEY_ARN = /^arn:aws[a-z-]*:kms:[a-z0-9-]+:\d{12}:key\/[0-9a-f-]{36}$/;
+
+/**
+ * Data keys from KMS `GenerateDataKey`, bound to `purpose=fields`. The key must be given as its
+ * full ARN: a key id, an ARN and an alias of one key would otherwise give three key ids.
+ */
+export const kmsFieldKeySource = (config: KmsConfig): FieldKeySource => {
+  if (!KMS_KEY_ARN.test(config.keyId)) {
+    throw new FieldEncryptionError('AWS_KMS_KEY_ID must be the key ARN for field encryption');
+  }
+  return {
+    mode: 'kms',
+    keyId: keyIdOf('kms', config.keyId),
+    ...createKmsDataKeyClient(config, FIELD_ENCRYPTION_CONTEXT),
+  };
+};
 
 export interface FieldCipher {
-  /** Seals `plaintext` for `column` (for example `admin_mfa_factors.totp_secret_enc`). */
-  encrypt(column: string, plaintext: Uint8Array): Promise<Uint8Array>;
-  /** Opens a value sealed for the same `column`; throws on any change. */
-  decrypt(column: string, sealed: Uint8Array): Promise<Uint8Array>;
+  /**
+   * Seals `plaintext` for one row of one column (`admin_mfa_factors.totp_secret_enc` and the
+   * row's id), so it opens there and nowhere else.
+   */
+  encrypt(column: string, rowId: string, plaintext: Uint8Array): Promise<Uint8Array>;
+  /** Opens a value sealed for the same column and row; throws on any change. */
+  decrypt(column: string, rowId: string, sealed: Uint8Array): Promise<Uint8Array>;
 }
 
 const toHex = (bytes: Uint8Array) => Buffer.from(bytes).toString('hex');
@@ -138,7 +152,7 @@ export const createFieldCipher = (
 
   const dataKey = async (keys: FieldKeySource) => {
     if (current && current.until > now()) return current;
-    current?.key.fill(0);
+    // The old key is not zeroed: an encrypt that took it a moment ago may still be using it.
     const fresh = await keys.generate();
     current = { ...fresh, until: now() + DATA_KEY_TTL_MS };
     return current;
@@ -151,21 +165,23 @@ export const createFieldCipher = (
     const key = await keys.unwrap(wrapped);
     if (opened.size >= UNWRAP_CACHE_MAX) {
       const oldest = opened.keys().next().value;
-      if (oldest !== undefined) {
-        opened.get(oldest)?.key.fill(0);
-        opened.delete(oldest);
-      }
+      // Dropped, not zeroed: a decrypt may still hold it.
+      if (oldest !== undefined) opened.delete(oldest);
     }
     opened.set(id, { key, until: now() + DATA_KEY_TTL_MS });
     return key;
   };
 
-  const aad = (header: Uint8Array, column: string) =>
-    Buffer.concat([header, Buffer.from(`|${column}`)]);
+  const aad = (header: Uint8Array, column: string, rowId: string) =>
+    Buffer.concat([header, Buffer.from(`|${column}|${rowId}`)]);
+  const binding = (column: string, rowId: string) => {
+    if (!column || !rowId) throw new FieldEncryptionError('a value is bound to a column and a row');
+  };
 
   return {
-    async encrypt(column, plaintext) {
+    async encrypt(column, rowId, plaintext) {
       const keys = need();
+      binding(column, rowId);
       const { key, wrapped } = await dataKey(keys);
       const header = Buffer.alloc(HEADER_BYTES);
       header.writeUInt8(FIELD_CIPHER_VERSION, 0);
@@ -173,12 +189,13 @@ export const createFieldCipher = (
       header.writeUInt16BE(wrapped.byteLength, 1 + KEY_ID_BYTES);
       const prefix = Buffer.concat([header, wrapped]);
       const nonce = randomBytes(NONCE_BYTES);
-      const cipher = createCipheriv('aes-256-gcm', key, nonce).setAAD(aad(prefix, column));
+      const cipher = createCipheriv('aes-256-gcm', key, nonce).setAAD(aad(prefix, column, rowId));
       const body = Buffer.concat([cipher.update(plaintext), cipher.final()]);
       return new Uint8Array(Buffer.concat([prefix, nonce, body, cipher.getAuthTag()]));
     },
-    async decrypt(column, sealed) {
+    async decrypt(column, rowId, sealed) {
       const keys = need();
+      binding(column, rowId);
       const buf = Buffer.from(sealed);
       if (buf.byteLength < HEADER_BYTES + NONCE_BYTES + TAG_BYTES) {
         throw new FieldEncryptionError('value is too short');
@@ -199,7 +216,7 @@ export const createFieldCipher = (
       const key = await unwrapped(keys, buf.subarray(HEADER_BYTES, prefixEnd));
       const nonce = buf.subarray(prefixEnd, prefixEnd + NONCE_BYTES);
       const decipher = createDecipheriv('aes-256-gcm', key, nonce)
-        .setAAD(aad(buf.subarray(0, prefixEnd), column))
+        .setAAD(aad(buf.subarray(0, prefixEnd), column, rowId))
         .setAuthTag(buf.subarray(buf.byteLength - TAG_BYTES));
       try {
         return new Uint8Array(
@@ -227,21 +244,29 @@ export interface FieldEncryptionEnv {
 /**
  * The key source for this environment, or null when none is configured (writes then refuse).
  * Production takes KMS only and refuses the local master key (1MM-ADR-0083 decision 2); the env
- * schema already refuses `FIELD_ENCRYPTION_KEY` there, and this checks again.
+ * schema already refuses `FIELD_ENCRYPTION_KEY` there, and this checks again. Before production
+ * the local key is used when set; otherwise KMS when configured, so KMS can be proven on staging
+ * before go-live.
  */
 export const fieldKeySourceFromEnv = (env: FieldEncryptionEnv): FieldKeySource | null => {
-  if (env.APP_ENV === 'production') {
-    if (env.FIELD_ENCRYPTION_KEY) {
-      throw new FieldEncryptionError('FIELD_ENCRYPTION_KEY is refused in production; use KMS');
-    }
-    if (!env.AWS_KMS_KEY_ID || !env.AWS_ACCESS_KEY_ID || !env.AWS_SECRET_ACCESS_KEY) return null;
-    return kmsFieldKeySource({
+  const kmsConfigured = Boolean(
+    env.AWS_KMS_KEY_ID && env.AWS_ACCESS_KEY_ID && env.AWS_SECRET_ACCESS_KEY,
+  );
+  const kms = () =>
+    kmsFieldKeySource({
       region: env.AWS_REGION,
       accessKeyId: env.AWS_ACCESS_KEY_ID,
       secretAccessKey: env.AWS_SECRET_ACCESS_KEY,
       keyId: env.AWS_KMS_KEY_ID,
     });
+  if (env.APP_ENV === 'production') {
+    if (env.FIELD_ENCRYPTION_KEY) {
+      throw new FieldEncryptionError('FIELD_ENCRYPTION_KEY is refused in production; use KMS');
+    }
+    return kmsConfigured ? kms() : null;
   }
-  if (!env.FIELD_ENCRYPTION_KEY) return null;
-  return localMasterKeySource(new Uint8Array(Buffer.from(env.FIELD_ENCRYPTION_KEY, 'base64')));
+  if (env.FIELD_ENCRYPTION_KEY) {
+    return localMasterKeySource(new Uint8Array(Buffer.from(env.FIELD_ENCRYPTION_KEY, 'base64')));
+  }
+  return kmsConfigured ? kms() : null;
 };

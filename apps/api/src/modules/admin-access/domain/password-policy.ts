@@ -27,7 +27,9 @@ export interface PasswordContext {
 const lengthOf = (value: string) => [...value].length;
 
 /** The first rule the password breaks, as a field code (1MM-STD-13 §4.3), or null. */
-export const passwordProblem = (password: string, context: PasswordContext): FieldCode | null => {
+export const passwordProblem = (raw: string, context: PasswordContext): FieldCode | null => {
+  // NFC, as the hash and the breached-list check see it (GAP-MOD01-15 (i)).
+  const password = raw.normalize('NFC');
   const length = lengthOf(password);
   if (length < context.minLength) return 'too_short';
   if (length > ADMIN_PASSWORD_MAX_LENGTH) return 'too_long';
