@@ -102,6 +102,28 @@ jobs:
       - name: No server-only settings in client bundles
         run: pnpm check:client-bundles
 
+  # Browser tests of the admin console (MOD-00-ADM-01): the design gallery is built, served and
+  # checked with axe and from the keyboard in Chromium. No API, database or secret is used.
+  admin-e2e:
+    name: admin-e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install Chromium for Playwright
+        run: pnpm --filter @1minitman/admin exec playwright install --with-deps chromium
+      # The e2e script builds the workspace packages first (the console imports their built files).
+      - name: Admin console browser tests (axe, keyboard, layout)
+        run: pnpm --filter @1minitman/admin e2e
+      - name: The design gallery is in staging builds only
+        run: pnpm --filter @1minitman/admin check:production-bundle
+
   # Static checks of infra/terraform (MOD-00-OPS-01). Nothing here reaches a hosted account:
   # no credentials are set, init runs without a backend and only downloads the providers pinned
   # in each .terraform.lock.hcl (readonly: a changed lock file fails), and plan/apply never run.

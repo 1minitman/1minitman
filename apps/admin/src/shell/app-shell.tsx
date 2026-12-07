@@ -32,13 +32,13 @@ export const AppShell = ({ children }: { children: ReactNode }) => {
         </Link>
         <EnvironmentBadge environment={health.data?.environment} />
         <div className="ml-auto flex items-center gap-2">
-          <label className="text-[14px] text-fg-2" htmlFor="theme">
+          <label className="text-body-sm text-fg-2" htmlFor="theme">
             Theme
           </label>
           <select
             id="theme"
             data-testid="shell.theme.select"
-            className="h-9 rounded-sm border border-border-strong bg-background px-2 text-[14px]"
+            className="h-9 rounded-sm border border-border-strong bg-background px-2 text-body-sm"
             value={theme}
             onChange={(event) => setTheme(event.target.value as ThemeSetting)}
           >
@@ -57,15 +57,13 @@ export const AppShell = ({ children }: { children: ReactNode }) => {
         >
           {NAVIGATION.map((group) => (
             <section key={group.label} className="mb-4">
-              <h2 className="px-2 pb-1 text-[12px] font-extrabold tracking-[0.12em] text-fg-3 uppercase">
-                {group.label}
-              </h2>
+              <h2 className="px-2 pb-1 text-label text-fg-3 uppercase">{group.label}</h2>
               <ul>
                 {group.items.map((item) => (
                   <li key={item.to}>
                     <Link
                       to={item.to}
-                      className="block rounded-sm px-2 py-2 text-[14px] text-fg-2 hover:bg-surface"
+                      className="block rounded-sm px-2 py-2 text-body-sm text-fg-2 hover:bg-surface"
                       activeProps={{ className: 'bg-surface font-bold text-foreground' }}
                       activeOptions={{ exact: true }}
                     >

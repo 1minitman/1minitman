@@ -13,16 +13,16 @@ function Overview() {
 
   return (
     <div className="max-w-3xl">
-      <h1 className="text-[32px] leading-[38px] font-extrabold tracking-[-0.03em]">Overview</h1>
+      <h1 className="text-h1">Overview</h1>
       <p className="mt-2 text-fg-2">
         The console shell is running. Dashboard tiles arrive with module A33 (milestone M8).
       </p>
 
       <section aria-labelledby="platform" className="mt-8 rounded-sm border p-4">
-        <h2 id="platform" className="text-[20px] font-bold">
+        <h2 id="platform" className="text-h3">
           Platform status
         </h2>
-        <dl className="mt-4 grid grid-cols-[10rem_1fr] gap-y-3 text-[14px]">
+        <dl className="mt-4 grid grid-cols-[10rem_1fr] gap-y-3 text-body-sm">
           <dt className="text-fg-2">API</dt>
           <dd data-testid="overview.status.api">
             {health.isPending ? (
