@@ -51,6 +51,7 @@ const deps = (databaseUp = true, env: Partial<AppDeps['env']> = {}): AppDeps => 
       logger: createLogger('error'),
     }),
     notifications: createTestNotifications().notifications,
+    adminAccess: { readMe: () => Promise.resolve(null) },
   },
 });
 const build = (databaseUp = true) => createApp(deps(databaseUp));
@@ -157,4 +158,37 @@ describe('body limits (MOD-00 behaviour 12)', () => {
     });
     expect(res.status).toBe(413);
   });
+});
+
+describe('admin edge gate in the app (TRX-009, MOD-01-API-01)', () => {
+  const secret = 'origin-secret-for-tests-only-0123456789';
+  const edge = 'admin-edge-secret-for-tests-only-0123456789';
+  const staging = () => {
+    const app = createApp(
+      deps(true, { APP_ENV: 'staging', ORIGIN_SHARED_SECRET: secret, ADMIN_EDGE_SECRET: edge }),
+    );
+    // Routes added after createApp still pass the gate registered inside it.
+    app.get('/admin/v1', (c) => c.json({ ok: true }));
+    app.get('/admin/v1/probe', (c) => c.json({ ok: true }));
+    return app;
+  };
+  const via = (extra: Record<string, string> = {}) => ({
+    headers: { 'x-origin-secret': secret, 'cf-connecting-ip': '203.0.113.9', ...extra },
+  });
+
+  test.each(['/admin/v1', '/admin/v1/probe'])(
+    '%s is 404 on the API host without X-Admin-Edge',
+    async (path) => {
+      const res = await staging().request(path, via());
+      expect(res.status).toBe(404);
+    },
+  );
+
+  test.each(['/admin/v1', '/admin/v1/probe'])(
+    '%s is served when forwarded by the admin edge',
+    async (path) => {
+      const res = await staging().request(path, via({ 'x-admin-edge': edge }));
+      expect(res.status).toBe(200);
+    },
+  );
 });

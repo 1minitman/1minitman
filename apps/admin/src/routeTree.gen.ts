@@ -8,88 +8,124 @@
 // You should NOT make any changes in this file as it will be overwritten.
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
-import { Route as rootRouteImport } from './routes/__root'
-import { Route as IndexRouteImport } from './routes/index'
-import { Route as SplatRouteImport } from './routes/$'
-import { Route as OverviewRouteImport } from './routes/overview'
+import { Route as rootRouteImport } from './routes/__root';
+import { Route as IndexRouteImport } from './routes/index';
+import { Route as SplatRouteImport } from './routes/$';
+import { Route as DesignRouteImport } from './routes/[_]design';
+import { Route as OverviewRouteImport } from './routes/overview';
+import { Route as AccountPreferencesRouteImport } from './routes/account.preferences';
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
-} as any)
+} as any);
 const SplatRoute = SplatRouteImport.update({
   id: '/$',
   path: '/$',
   getParentRoute: () => rootRouteImport,
-} as any)
+} as any);
+const DesignRoute = DesignRouteImport.update({
+  id: '/_design',
+  path: '/_design',
+  getParentRoute: () => rootRouteImport,
+} as any);
 const OverviewRoute = OverviewRouteImport.update({
   id: '/overview',
   path: '/overview',
   getParentRoute: () => rootRouteImport,
-} as any)
+} as any);
+const AccountPreferencesRoute = AccountPreferencesRouteImport.update({
+  id: '/account/preferences',
+  path: '/account/preferences',
+  getParentRoute: () => rootRouteImport,
+} as any);
 
 export interface FileRoutesByFullPath {
-  '/': typeof IndexRoute
-  '/$': typeof SplatRoute
-  '/overview': typeof OverviewRoute
+  '/': typeof IndexRoute;
+  '/$': typeof SplatRoute;
+  '/_design': typeof DesignRoute;
+  '/overview': typeof OverviewRoute;
+  '/account/preferences': typeof AccountPreferencesRoute;
 }
 export interface FileRoutesByTo {
-  '/': typeof IndexRoute
-  '/$': typeof SplatRoute
-  '/overview': typeof OverviewRoute
+  '/': typeof IndexRoute;
+  '/$': typeof SplatRoute;
+  '/_design': typeof DesignRoute;
+  '/overview': typeof OverviewRoute;
+  '/account/preferences': typeof AccountPreferencesRoute;
 }
 export interface FileRoutesById {
-  __root__: typeof rootRouteImport
-  '/': typeof IndexRoute
-  '/$': typeof SplatRoute
-  '/overview': typeof OverviewRoute
+  __root__: typeof rootRouteImport;
+  '/': typeof IndexRoute;
+  '/$': typeof SplatRoute;
+  '/_design': typeof DesignRoute;
+  '/overview': typeof OverviewRoute;
+  '/account/preferences': typeof AccountPreferencesRoute;
 }
 export interface FileRouteTypes {
-  fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/$' | '/overview'
-  fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/$' | '/overview'
-  id: '__root__' | '/' | '/$' | '/overview'
-  fileRoutesById: FileRoutesById
+  fileRoutesByFullPath: FileRoutesByFullPath;
+  fullPaths: '/' | '/$' | '/_design' | '/overview' | '/account/preferences';
+  fileRoutesByTo: FileRoutesByTo;
+  to: '/' | '/$' | '/_design' | '/overview' | '/account/preferences';
+  id: '__root__' | '/' | '/$' | '/_design' | '/overview' | '/account/preferences';
+  fileRoutesById: FileRoutesById;
 }
 export interface RootRouteChildren {
-  IndexRoute: typeof IndexRoute
-  SplatRoute: typeof SplatRoute
-  OverviewRoute: typeof OverviewRoute
+  IndexRoute: typeof IndexRoute;
+  SplatRoute: typeof SplatRoute;
+  DesignRoute: typeof DesignRoute;
+  OverviewRoute: typeof OverviewRoute;
+  AccountPreferencesRoute: typeof AccountPreferencesRoute;
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
     '/': {
-      id: '/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
+      id: '/';
+      path: '/';
+      fullPath: '/';
+      preLoaderRoute: typeof IndexRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
     '/$': {
-      id: '/$'
-      path: '/$'
-      fullPath: '/$'
-      preLoaderRoute: typeof SplatRouteImport
-      parentRoute: typeof rootRouteImport
-    }
+      id: '/$';
+      path: '/$';
+      fullPath: '/$';
+      preLoaderRoute: typeof SplatRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    '/_design': {
+      id: '/_design';
+      path: '/_design';
+      fullPath: '/_design';
+      preLoaderRoute: typeof DesignRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
     '/overview': {
-      id: '/overview'
-      path: '/overview'
-      fullPath: '/overview'
-      preLoaderRoute: typeof OverviewRouteImport
-      parentRoute: typeof rootRouteImport
-    }
+      id: '/overview';
+      path: '/overview';
+      fullPath: '/overview';
+      preLoaderRoute: typeof OverviewRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    '/account/preferences': {
+      id: '/account/preferences';
+      path: '/account/preferences';
+      fullPath: '/account/preferences';
+      preLoaderRoute: typeof AccountPreferencesRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   SplatRoute: SplatRoute,
+  DesignRoute: DesignRoute,
   OverviewRoute: OverviewRoute,
-}
+  AccountPreferencesRoute: AccountPreferencesRoute,
+};
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
-  ._addFileTypes<FileRouteTypes>()
+  ._addFileTypes<FileRouteTypes>();

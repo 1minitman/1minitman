@@ -440,7 +440,7 @@ each template's channels and throttle. Edge cases named above are required test 
 
 - [ ] API gate (section 8) green before the first client task.
 - [ ] Slices A, B and C were delivered in the windows named in section 2 and are unchanged in contract.
-- [ ] Acceptance checklists of [ADM A25] and [ADM A26] ticked, read as 44 templates and codes N and W.
+- [ ] Acceptance checklists of [ADM A25] and [ADM A26] ticked, read as 46 templates (N01–N38, W01–W08; N37 and N38 are the staff templates of migration 0009) and codes N and W.
 - [ ] [WEB W36] acceptance criteria ticked; [WEB §8] newsletter items pass on staging with test data.
       This item stays open until `MOD-11-WEB-01` has run after MOD-15's website gate (ruling R26).
 - [ ] Every rule in 4.3 has a passing test named after its number.
