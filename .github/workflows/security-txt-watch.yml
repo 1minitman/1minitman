@@ -1,0 +1,35 @@
+name: security.txt watch
+
+# Weekly check of the deployed website's /.well-known/security.txt ("MOD-00-WEB-01 follow-up",
+# TRX-111, GAP-MOD19-07). The file's expiry is written by each build, 360 days ahead; if the site
+# goes a long time without a deploy the file lapses, and RFC 9116 says a lapsed file must not be
+# used. This run fails when the file is missing or within 30 days of expiry, which shows as a
+# failed scheduled run to the repository's watchers.
+#
+# Switched off until the owner sets the repository variable SECURITY_TXT_SITE_URL to the public
+# address of the production website (for example https://1minitman.com). Unset means the job is
+# skipped, not failed. Staging is behind Cloudflare Access and cannot be read from here.
+# The job enters no environment and holds no secret: it only reads a public file.
+on:
+  schedule:
+    - cron: '17 6 * * 1' # Mondays, 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    name: watch
+    if: vars.SECURITY_TXT_SITE_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: apps/site/scripts
+      - name: The deployed security.txt is present and not close to expiry
+        env:
+          SITE_URL: ${{ vars.SECURITY_TXT_SITE_URL }}
+        run: node apps/site/scripts/check-security-txt.mjs "$SITE_URL"
