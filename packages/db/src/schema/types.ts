@@ -3,7 +3,19 @@ import { customType } from 'drizzle-orm/pg-core';
 /** Case-insensitive text (extension citext): emails, nicknames. */
 export const citext = customType<{ data: string }>({ dataType: () => 'citext' });
 
-/** Raw bytes: hashes stored as bytea (domain sha256_hash). */
+/** An IP address (inet), as text: `203.0.113.7` or `2001:db8::1`. */
+export const inet = customType<{ data: string }>({ dataType: () => 'inet' });
+
+/** An IP network (cidr), as text: `203.0.113.0/24`. */
+export const cidr = customType<{ data: string }>({ dataType: () => 'cidr' });
+
+/** Domain `iso_country`: an ISO 3166-1 alpha-2 country code. */
+export const isoCountry = customType<{ data: string }>({ dataType: () => 'iso_country' });
+
+/** Domain `sha256_hash`: a 32-byte SHA-256 digest. Use this, not `bytea`, for columns of that domain. */
+export const sha256Hash = customType<{ data: Uint8Array }>({ dataType: () => 'sha256_hash' });
+
+/** Raw bytes (plain `bytea` columns: encrypted values, keys). Domain `sha256_hash` columns use `sha256Hash`. */
 export const bytea = customType<{ data: Uint8Array }>({ dataType: () => 'bytea' });
 
 export interface GeoPoint {

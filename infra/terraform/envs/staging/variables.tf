@@ -136,3 +136,15 @@ variable "termii_base_url" {
     error_message = "termii_base_url is https://<host> with no path and no trailing slash."
   }
 }
+
+variable "admin_edge_secret" {
+  description = "Shared secret of the admin edge Worker (TRX-009, MOD-01-API-01): sent as X-Admin-Edge and checked by the API, where the owner sets the same value as the sealed variable ADMIN_EDGE_SECRET. At least 32 characters (openssl rand -hex 32). Null: no admin edge, so the console cannot reach /admin/v1. Owner input."
+  type        = string
+  default     = null
+  sensitive   = true
+
+  validation {
+    condition     = var.admin_edge_secret == null || length(coalesce(var.admin_edge_secret, "")) >= 32
+    error_message = "admin_edge_secret needs at least 32 characters."
+  }
+}

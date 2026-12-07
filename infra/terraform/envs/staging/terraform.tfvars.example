@@ -20,6 +20,8 @@ api_hostname = ""
 #   web   = { hostname = "" }
 # }
 access_allowed_emails = []
+# Admin edge (MOD-01-API-01): never here; export TF_VAR_admin_edge_secret="<ADMIN_EDGE_SECRET>".
+# It needs pages_hosts.admin in zone_name.
 # access_allowed_email_domains = []
 # access_session_duration      = "24h"
 

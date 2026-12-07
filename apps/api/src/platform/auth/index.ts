@@ -1,4 +1,10 @@
-export { ADMIN_PIPELINE, createAdminGuards, currentAdmin, denyAllAdminAuthPorts } from './admin';
+export {
+  ADMIN_PIPELINE,
+  ADMIN_SESSION_PIPELINE,
+  createAdminGuards,
+  currentAdmin,
+  denyAllAdminAuthPorts,
+} from './admin';
 export type {
   AdminAuthPorts,
   AdminCheck,
