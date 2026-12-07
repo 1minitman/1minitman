@@ -59,11 +59,23 @@ const permissionCheck =
   };
 
 /**
- * Step 4 at the guard: the permission is held in some scope (step 3 proved it). Which rows the
- * admin may touch is decided against the target by the route, with `adminScopes` and
- * `scopeAllows` (404 for a row outside, never 403; lists filter in the query) (rule 2).
+ * Step 4 at the guard (rule 2). A `scoped` route matches its target itself (`scopeAllows`, or a
+ * list filtered by `adminScopes`), so holding the permission in any scope is enough here. Any
+ * other route accepts the permission only in global scope: a forgotten scope check refuses
+ * (404, never 403) instead of showing a scoped admin every row.
  */
-const scopeCheck: AdminCheck = () => Promise.resolve(allow);
+const scopeCheck =
+  (database: Database): AdminCheck =>
+  async ({ principal, permission, scoped }) => {
+    if (scoped) return allow;
+    const rows = await database.db.execute<{ global: boolean }>(sql`
+      SELECT EXISTS (
+        SELECT 1 FROM v_admin_effective_permissions
+        WHERE admin_id = ${principal.adminId} AND permission_key = ${permission}
+          AND scope_kind = 'global'
+      ) AS global`);
+    return rows[0]?.global ? allow : { allow: false, code: 'not_found' };
+  };
 
 /**
  * Step 5: `ip_access_rules` for scope `admin` or `all`, live. A deny rule that contains the
@@ -72,12 +84,14 @@ const scopeCheck: AdminCheck = () => Promise.resolve(allow);
 const ipCheck =
   (database: Database): AdminCheck =>
   async ({ request }) => {
-    // An address the edge could not supply matches no rule: refused when an allow-list is set.
+    // An address the edge could not supply can be checked against neither list: refused while
+    // any rule is live. With no rule at all (a new install, local) it passes.
     const ip = isIP(request.ip) ? request.ip : null;
     const rows = await database.db.execute<{
       denied: boolean;
       has_allow: boolean;
       allowed: boolean;
+      any_rule: boolean;
     }>(sql`
       WITH live AS (
         SELECT cidr, list FROM ip_access_rules
@@ -87,9 +101,15 @@ const ipCheck =
       SELECT
         EXISTS (SELECT 1 FROM live WHERE list = 'deny' AND cidr >>= ${ip}::inet) AS denied,
         EXISTS (SELECT 1 FROM live WHERE list = 'allow') AS has_allow,
-        EXISTS (SELECT 1 FROM live WHERE list = 'allow' AND cidr >>= ${ip}::inet) AS allowed`);
+        EXISTS (SELECT 1 FROM live WHERE list = 'allow' AND cidr >>= ${ip}::inet) AS allowed,
+        EXISTS (SELECT 1 FROM live) AS any_rule`);
     const result = rows[0];
-    if (!result || result.denied || (result.has_allow && !result.allowed)) {
+    if (
+      !result ||
+      result.denied ||
+      (result.has_allow && !result.allowed) ||
+      (!ip && result.any_rule)
+    ) {
       return { allow: false, code: 'ip_not_allowed' };
     }
     return allow;
@@ -101,20 +121,17 @@ const ipCheck =
  * refuses: step-up is never skipped for want of a setting.
  */
 const reauthCheck =
-  (database: Database, now: () => Date): AdminCheck =>
+  (database: Database, now: () => Date, readWindow: () => Promise<unknown>): AdminCheck =>
   async ({ principal, permission }: AdminCheckInput) => {
     const [flag] = await database.db
       .select({ requiresReauth: adminPermissions.requiresReauth })
       .from(adminPermissions)
       .where(eq(adminPermissions.key, permission))
       .limit(1);
-    if (!flag?.requiresReauth) return allow;
-    const [window] = await database.db
-      .select({ value: remoteConfig.value })
-      .from(remoteConfig)
-      .where(eq(remoteConfig.key, 'admin.reauth_window_minutes'))
-      .limit(1);
-    const minutes = Number(window?.value);
+    // A key the catalogue does not know is a bug in the route: refuse rather than skip step-up.
+    if (!flag) return { allow: false, code: 'permission', details: { permission } };
+    if (!flag.requiresReauth) return allow;
+    const minutes = Number(await readWindow());
     if (!Number.isFinite(minutes) || minutes <= 0) return { allow: false, code: 'reauth_required' };
     const since = new Date(now().getTime() - minutes * 60_000);
     const [fresh] = await database.db
@@ -125,14 +142,25 @@ const reauthCheck =
     return fresh ? allow : { allow: false, code: 'reauth_required' };
   };
 
+/** `admin.reauth_window_minutes` from `remote_config`; undefined when the row is missing. */
+export const reauthWindowFromConfig = (database: Database) => async (): Promise<unknown> => {
+  const [row] = await database.db
+    .select({ value: remoteConfig.value })
+    .from(remoteConfig)
+    .where(eq(remoteConfig.key, 'admin.reauth_window_minutes'))
+    .limit(1);
+  return row?.value;
+};
+
 /** The five checks after the session, on the admin pool. */
 export const createPipelinePorts = (
   database: Database,
   now: () => Date = () => new Date(),
+  readWindow: () => Promise<unknown> = reauthWindowFromConfig(database),
 ): Omit<AdminAuthPorts, 'session'> => ({
   status: statusCheck(database, now),
   permission: permissionCheck(database),
-  scope: scopeCheck,
+  scope: scopeCheck(database),
   ip: ipCheck(database),
-  reauth: reauthCheck(database, now),
+  reauth: reauthCheck(database, now, readWindow),
 });

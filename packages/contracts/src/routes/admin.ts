@@ -11,6 +11,12 @@ import { problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
  */
 export const ADMIN_PERMISSION_EXTENSION = 'x-admin-permission';
 
+/**
+ * Admin operations that run before a session exists (`METHOD /admin/v1/path`): sign-in steps and
+ * invite acceptance. Every other admin operation declares the session and refuses without it.
+ */
+export const ADMIN_PRE_SIGN_IN_OPERATIONS: readonly string[] = [];
+
 /** The admin session cookie (`__Host-mm_admin`), declared as `adminSession` in the document. */
 export const ADMIN_SESSION_SCHEME = 'adminSession';
 export const ADMIN_SESSION_SECURITY: Record<string, string[]>[] = [{ [ADMIN_SESSION_SCHEME]: [] }];

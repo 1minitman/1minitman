@@ -333,13 +333,49 @@
               "staging",
               "production"
             ]
+          },
+          "settings": {
+            "type": "object",
+            "properties": {
+              "password_min_length": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "session_idle_minutes": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "session_idle_warning_minutes": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "reauth_window_minutes": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "password_min_length",
+              "session_idle_minutes",
+              "session_idle_warning_minutes",
+              "reauth_window_minutes"
+            ]
           }
         },
         "required": [
           "admin",
           "roles",
           "permissions",
-          "environment"
+          "environment",
+          "settings"
         ]
       },
       "AdminScope": {

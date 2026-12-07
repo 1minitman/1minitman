@@ -339,9 +339,9 @@ both with the same `approval_id` [ADM App. E].
    `requires_reauth` permissions [ADM §1.1].
 2. A missing permission returns `403 {reason:"permission", permission}`; a row outside the
    admin's scope is left out of lists and returns 404, never 403 [ADM §1.1].
-   At the guard, the scope step only confirms the permission is held in some scope; the route
-   matches the target with `adminScopes` and `scopeAllows` (or filters its list query by them)
-   (`MOD-01-API-03`).
+   Closed by default (`MOD-01-API-03`): `requireAdmin(key)` accepts the permission only in
+   global scope; a route that matches its target itself declares `requireAdmin(key, { scoped:
+true })` and uses `adminScopes` and `scopeAllows` (or filters its list query by them).
 3. With an allow-list set, a request from outside it is refused on every `/admin/v1` route,
    sign-in included [ADM A03].
 4. A member token is never accepted on `/admin/v1` and the admin cookie is never accepted on
@@ -470,7 +470,7 @@ both with the same `approval_id` [ADM App. E].
     one answer, `session_expired`. A live session of an admin who is suspended, deactivated or
     locked (`locked_until > now()`) is refused by the `status` step of rule 1, built and tested in
     `MOD-01-API-03`; a session with `password_change_required` set may reach only
-    `POST /admin/v1/me/password` and sign-out, enforced in the same step (`MOD-01-API-03`,
+    `POST /admin/v1/me/password`, sign-out and `GET /me` (so the console can show why), enforced in the same step (`MOD-01-API-03`,
     GAP-MOD01-03).
 50. The caller's address on `/admin/v1` comes from `CF-Connecting-IP`, which the admin edge
     passes through a same-zone subrequest; the edge refuses (503) a request without it. The

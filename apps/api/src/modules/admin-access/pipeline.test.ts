@@ -1,5 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { ADMIN_PERMISSION_EXTENSION, ADMIN_SESSION_SCHEME } from '@1minitman/contracts/routes';
+import {
+  ADMIN_PERMISSION_EXTENSION,
+  ADMIN_PRE_SIGN_IN_OPERATIONS,
+  ADMIN_SESSION_SCHEME,
+} from '@1minitman/contracts/routes';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
 import {
   adminMfaFactors,
@@ -13,7 +17,11 @@ import { buildOpenApiDocument, createApp } from '../../app';
 import { testAppDeps } from '../../platform/observability/test-support';
 import type { AdminCheckInput, AdminRequest } from '../../platform/auth/admin';
 import { createAdminGuards } from '../../platform/auth';
-import { adminScopes, createAdminAccess, scopeAllows } from './index';
+import { adminScopes, createAdminAccess, createPipelinePorts, scopeAllows } from './index';
+import { createRouter } from '../../platform/http/router';
+import { errorHandler } from '../../platform/http/problem';
+import { requestContext } from '../../platform/http/middleware';
+import { createLogger } from '../../platform/logger';
 
 describe('scopeAllows (rule 2)', () => {
   const me = 'admin-1';
@@ -42,7 +50,11 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
   let holder: { adminId: string; sessionId: string; token: string };
   let bare: { adminId: string; sessionId: string; token: string };
 
-  const makeAdmin = async (label: string, roleKey?: string) => {
+  const makeAdmin = async (
+    label: string,
+    roleKey?: string,
+    scope: { kind: 'global' | 'country'; value: string | null } = { kind: 'global', value: null },
+  ) => {
     const access = createAdminAccess({ appEnv: 'staging', database });
     const adminId = await withAdminTx(database, async (tx) => {
       const [user] = await tx
@@ -62,7 +74,12 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
           .select({ id: adminRoles.id })
           .from(adminRoles)
           .where(eq(adminRoles.key, roleKey));
-        await tx.insert(adminUserRoles).values({ adminId: id, roleId: role?.id ?? '' });
+        await tx.insert(adminUserRoles).values({
+          adminId: id,
+          roleId: role?.id ?? '',
+          scopeKind: scope.kind,
+          scopeValue: scope.value,
+        });
       }
       await tx.insert(adminMfaFactors).values({
         adminId: id,
@@ -113,6 +130,7 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
     ({
       principal: { adminId: who.adminId, sessionId: who.sessionId },
       permission,
+      scoped: false,
       request: {
         method: 'GET',
         path: '/admin/v1/x',
@@ -171,6 +189,10 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
       rules.push(row?.id ?? '');
     };
     await add('198.51.100.0/24', 'deny');
+    expect(await ports().ip(input(holder, 'x', { ip: 'unknown' }))).toEqual({
+      allow: false,
+      code: 'ip_not_allowed',
+    });
     expect(await ports().ip(input(holder, 'x', { ip: '198.51.100.9' }))).toEqual({
       allow: false,
       code: 'ip_not_allowed',
@@ -216,6 +238,62 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
     expect(await adminScopes(database, bare.adminId, 'audit.read')).toEqual([]);
   });
 
+  test('step 4: a route that is not scoped accepts the permission only in global scope', async () => {
+    const regional = await makeAdmin('regional', 'super_admin', { kind: 'country', value: 'NG' });
+    expect(await ports().scope(input(holder, 'audit.read'))).toEqual({ allow: true });
+    expect(await ports().scope(input(regional, 'audit.read'))).toEqual({
+      allow: false,
+      code: 'not_found',
+    });
+    expect(await ports().scope({ ...input(regional, 'audit.read'), scoped: true })).toEqual({
+      allow: true,
+    });
+
+    // Through a real guard: a route that forgot scope answers 404 to a scoped admin, never data.
+    const app = createRouter();
+    app.onError(errorHandler);
+    app.use('*', requestContext(createLogger('error')));
+    const guards = createAdminGuards(createAdminAccess({ appEnv: 'local', database }).ports);
+    app.get('/admin/v1/rows', guards.requireAdmin('audit.read'), (c) => c.json({ rows: 'all' }));
+    app.get('/admin/v1/scoped-rows', guards.requireAdmin('audit.read', { scoped: true }), (c) =>
+      c.json({ ok: true }),
+    );
+    const as = (who: { token: string }) => ({ headers: { cookie: `mm_admin=${who.token}` } });
+    expect((await app.request('/admin/v1/rows', as(regional))).status).toBe(404);
+    expect((await app.request('/admin/v1/rows', as(holder))).status).toBe(200);
+    expect((await app.request('/admin/v1/scoped-rows', as(regional))).status).toBe(200);
+    // The 403-with-key branch on a guarded route: an admin with no grant.
+    const res = await app.request('/admin/v1/rows', as(bare));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ reason: 'permission', permission: 'audit.read' });
+  });
+
+  test('step 6: an unknown permission and a missing window both refuse', async () => {
+    expect(await ports().reauth(input(holder, 'no.such_permission'))).toEqual({
+      allow: false,
+      code: 'permission',
+      details: { permission: 'no.such_permission' },
+    });
+    const noWindow = createPipelinePorts(
+      database,
+      () => new Date(),
+      () => Promise.resolve(undefined),
+    );
+    expect(await noWindow.reauth(input(holder, 'users.erase'))).toEqual({
+      allow: false,
+      code: 'reauth_required',
+    });
+    const badWindow = createPipelinePorts(
+      database,
+      () => new Date(),
+      () => Promise.resolve('soon'),
+    );
+    expect(await badWindow.reauth(input(holder, 'users.erase'))).toEqual({
+      allow: false,
+      code: 'reauth_required',
+    });
+  });
+
   test('GET /me returns the admin, roles, permissions with flags and scopes, and environment', async () => {
     const access = createAdminAccess({ appEnv: 'staging', database });
     const me = await access.readMe(holder.adminId);
@@ -237,6 +315,12 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
       scopes: [{ kind: 'global', value: null }],
     });
     expect(me?.environment).toBe('staging');
+    expect(me?.settings).toEqual({
+      password_min_length: 12,
+      session_idle_minutes: 30,
+      session_idle_warning_minutes: 5,
+      reauth_window_minutes: 5,
+    });
     expect((await access.readMe(bare.adminId))?.permissions).toEqual([]);
   });
 
@@ -266,8 +350,12 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
     expect(operations.length).toBeGreaterThan(0);
     for (const op of operations) {
       expect(op.permission === null || typeof op.permission === 'string').toBe(true);
+      // Every admin operation declares the session and refuses without it, unless it is on the
+      // named pre-sign-in list (sign-in, invite acceptance; none yet).
+      const preSignIn = ADMIN_PRE_SIGN_IN_OPERATIONS.includes(`${op.method} ${op.path}`);
+      if (!preSignIn) expect(op.security).toContain(ADMIN_SESSION_SCHEME);
       const anonymous = await app.request(op.path, { method: op.method });
-      expect(anonymous.status).toBe(401);
+      if (!preSignIn) expect(anonymous.status).toBe(401);
       const res = await app.request(op.path, {
         method: op.method,
         headers: { cookie: `mm_admin=${bare.token}` },

@@ -1,6 +1,12 @@
 import type { AdminMe, Environment } from '@1minitman/contracts';
 import type { Database } from '@1minitman/db';
-import { adminPermissions, adminRoles, adminUserRoles, adminUsers } from '@1minitman/db/schema';
+import {
+  adminPermissions,
+  adminRoles,
+  adminUserRoles,
+  adminUsers,
+  remoteConfig,
+} from '@1minitman/db/schema';
 import { and, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { Scope } from '../domain/scope';
 
@@ -87,7 +93,28 @@ export const readAdminMe = async (
     : [];
   const flagOf = new Map(flags.map((f) => [f.key, f]));
 
+  const settingKeys = {
+    password_min_length: 'admin.password_min_length',
+    session_idle_minutes: 'admin.session_idle_minutes',
+    session_idle_warning_minutes: 'admin.session_idle_warning_minutes',
+    reauth_window_minutes: 'admin.reauth_window_minutes',
+  } as const;
+  const configRows = await database.db
+    .select({ key: remoteConfig.key, value: remoteConfig.value })
+    .from(remoteConfig)
+    .where(inArray(remoteConfig.key, Object.values(settingKeys)));
+  const configValue = (key: string) => {
+    const value = Number(configRows.find((row) => row.key === key)?.value);
+    return Number.isInteger(value) ? value : null;
+  };
+
   return {
+    settings: {
+      password_min_length: configValue(settingKeys.password_min_length),
+      session_idle_minutes: configValue(settingKeys.session_idle_minutes),
+      session_idle_warning_minutes: configValue(settingKeys.session_idle_warning_minutes),
+      reauth_window_minutes: configValue(settingKeys.reauth_window_minutes),
+    },
     admin: { ...admin, status: admin.status as AdminMe['admin']['status'] },
     roles: roles.map((role) => ({
       key: role.key,

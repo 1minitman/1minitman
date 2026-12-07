@@ -259,6 +259,12 @@ export interface components {
             }[];
             /** @enum {string} */
             environment: "local" | "dev" | "demo" | "staging" | "production";
+            settings: {
+                password_min_length: number | null;
+                session_idle_minutes: number | null;
+                session_idle_warning_minutes: number | null;
+                reauth_window_minutes: number | null;
+            };
         };
         AdminScope: {
             /** @enum {string} */

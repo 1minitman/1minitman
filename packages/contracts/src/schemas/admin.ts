@@ -46,6 +46,13 @@ export const AdminMeSchema = z
       }),
     ),
     environment: EnvironmentSchema,
+    /** The console's own limits, admin-managed in `remote_config` (rule 3); null when unset. */
+    settings: z.object({
+      password_min_length: z.number().int().nullable(),
+      session_idle_minutes: z.number().int().nullable(),
+      session_idle_warning_minutes: z.number().int().nullable(),
+      reauth_window_minutes: z.number().int().nullable(),
+    }),
   })
   .openapi('AdminMe');
 
