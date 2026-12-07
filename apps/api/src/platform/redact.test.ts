@@ -85,7 +85,8 @@ describe('redactText', () => {
   });
 
   test('masks the token of an invite path (MOD-01 rule 16)', () => {
-    const token = 'Zm9vYmFyYmF6cXV4cXV1eHF1dXhxdXV4cXV1eHF1dXg';
+    // Low entropy on purpose: a random-looking value trips the secret scan.
+    const token = 'a'.repeat(43);
     expect(redactText(`/admin/v1/invites/${token}/accept`)).toBe(
       '/admin/v1/invites/[redacted]/accept',
     );
