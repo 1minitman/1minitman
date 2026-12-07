@@ -12,10 +12,10 @@ export const cidr = customType<{ data: string }>({ dataType: () => 'cidr' });
 /** Domain `iso_country`: an ISO 3166-1 alpha-2 country code. */
 export const isoCountry = customType<{ data: string }>({ dataType: () => 'iso_country' });
 
-/** Domain `sha256_hash`: a 32-byte SHA-256 digest. */
+/** Domain `sha256_hash`: a 32-byte SHA-256 digest. Use this, not `bytea`, for columns of that domain. */
 export const sha256Hash = customType<{ data: Uint8Array }>({ dataType: () => 'sha256_hash' });
 
-/** Raw bytes: hashes stored as bytea (domain sha256_hash). */
+/** Raw bytes (plain `bytea` columns: encrypted values, keys). Domain `sha256_hash` columns use `sha256Hash`. */
 export const bytea = customType<{ data: Uint8Array }>({ dataType: () => 'bytea' });
 
 export interface GeoPoint {

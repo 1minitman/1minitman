@@ -39,7 +39,14 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
 
   test('GAP-MOD01-02: the console rules are config keys with the decided values and ceilings', async () => {
     const rows = await admin.db
-      .select({ key: remoteConfig.key, value: remoteConfig.value, max: remoteConfig.maxValue })
+      .select({
+        key: remoteConfig.key,
+        value: remoteConfig.value,
+        min: remoteConfig.minValue,
+        max: remoteConfig.maxValue,
+        unit: remoteConfig.unit,
+        group: remoteConfig.groupKey,
+      })
       .from(remoteConfig)
       .where(sql`${remoteConfig.key} LIKE 'admin.%'`);
     const byKey = Object.fromEntries(rows.map((r) => [r.key, r]));
@@ -71,6 +78,22 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
     expect(Number(byKey['admin.session_idle_minutes']?.max)).toBe(30);
     expect(Number(byKey['admin.session_idle_warning_minutes']?.max)).toBe(5);
     expect(Number(byKey['admin.reauth_window_minutes']?.max)).toBe(5);
+    // Every admin key is in the `admin` group (TRX-052 backfill), and the bounds keep the
+    // "tighten only" direction: longer passwords, shorter-lived invites, longer alert locks.
+    expect(rows.every((r) => r.group === 'admin')).toBe(true);
+    const bounds = (key: string) => [
+      Number(byKey[key]?.min),
+      Number(byKey[key]?.max),
+      byKey[key]?.unit,
+    ];
+    expect(bounds('admin.password_min_length')).toEqual([12, 128, 'characters']);
+    expect(bounds('admin.invite_valid_hours')).toEqual([1, 72, 'hours']);
+    expect(bounds('admin.security_alert_lock_hours')).toEqual([24, 168, 'hours']);
+    const ints = rows.filter((r) => typeof r.value === 'number');
+    for (const r of ints) {
+      expect(Number(r.value)).toBeGreaterThanOrEqual(Number(r.min));
+      expect(Number(r.value)).toBeLessThanOrEqual(Number(r.max));
+    }
   });
 
   test('GAP-MOD01-03: a new admin has no password change due', async () => {
@@ -93,24 +116,51 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
   });
 
   test('GAP-MOD01-07: staff e-mail goes through the outbox with N37 and N38', async () => {
-    const templates = await admin.sql<{ code: string; channels: string; category_key: string }[]>`
-      SELECT code, channels::text, category_key FROM notification_templates
-      WHERE code IN ('N37', 'N38') ORDER BY code`;
+    const templates = await admin.sql<Record<string, unknown>[]>`
+      SELECT code, channels::text, category_key, required_channels::text, bypass_quiet_hours,
+             deep_link, email_template, is_active
+      FROM notification_templates WHERE code IN ('N37', 'N38') ORDER BY code`;
     expect([...templates]).toEqual([
-      { code: 'N37', channels: '{email}', category_key: 'security' },
-      { code: 'N38', channels: '{email}', category_key: 'security' },
+      {
+        code: 'N37',
+        channels: '{email}',
+        category_key: 'security',
+        required_channels: '{email}',
+        bypass_quiet_hours: true,
+        deep_link: '/invite/:token',
+        email_template: 'admin_invite',
+        is_active: true,
+      },
+      {
+        code: 'N38',
+        channels: '{email}',
+        category_key: 'security',
+        required_channels: '{email}',
+        bypass_quiet_hours: true,
+        deep_link: '/account/security',
+        email_template: 'admin_security_alert',
+        is_active: true,
+      },
     ]);
     const kinds = await rolledBack(async (tx) => {
-      const result = await enqueueNotification(tx, {
-        templateCode: 'N37',
-        recipient: {
+      const staff = (fill: number) =>
+        ({
           kind: 'admin',
           channel: 'email',
           addressEncrypted: new Uint8Array([1, 2, 3]),
-          addressHash: new Uint8Array(32).fill(7),
-        },
+          addressHash: new Uint8Array(32).fill(fill),
+        }) as const;
+      const invite = await enqueueNotification(tx, {
+        templateCode: 'N37',
+        recipient: staff(7),
         locale: 'en',
       });
+      const alert = await enqueueNotification(tx, {
+        templateCode: 'N38',
+        recipient: staff(8),
+        locale: 'en',
+      });
+      const result = { ids: [...invite.ids, ...alert.ids] };
       return tx
         .select({
           recipient_kind: schema.notifications.recipientKind,
@@ -119,9 +169,34 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
         .from(schema.notifications)
         .where(inArray(schema.notifications.id, result.ids));
     });
-    expect(kinds).toEqual([{ recipient_kind: 'admin', channel: 'email' }]);
+    expect(kinds).toEqual([
+      { recipient_kind: 'admin', channel: 'email' },
+      { recipient_kind: 'admin', channel: 'email' },
+    ]);
   });
 
+  test('GAP-MOD01-07: the database refuses staff mail off e-mail and unknown recipient kinds', async () => {
+    const insert = (kind: string, channel: string) =>
+      rolledBack((tx) =>
+        tx.execute(sql`
+          INSERT INTO notifications (template_code, channel, recipient_kind, recipient_enc, recipient_hash, locale)
+          VALUES ('N37', ${channel}::notif_channel_t, ${kind}, '\\x01'::bytea, decode(repeat('07', 32), 'hex'), 'en')`),
+      );
+    /** The constraint that refused the insert (drizzle wraps the driver's error in `cause`). */
+    const refusedBy = (query: Promise<unknown>) =>
+      query.then(
+        () => 'accepted',
+        (error: unknown) =>
+          (error as { cause?: { constraint_name?: string } }).cause?.constraint_name ??
+          String(error),
+      );
+    expect(await refusedBy(insert('admin', 'sms'))).toBe('ck_notifications_admin_email');
+    expect(await refusedBy(insert('robot', 'email'))).toBe('notifications_recipient_kind_check');
+  });
+
+  // The full role-permission matrix of [TR §7.3] (89 keys) is checked here by count and, for the
+  // 11 keys MOD-01 owns, row by row; each later module's DB task checks the flags and holders of
+  // its own keys (MOD-01 plan section 8, row 1).
   test('[TR §7.3] seed: ten system roles, super_admin capped at two holders, 89 permissions', async () => {
     const roles = await admin.db
       .select({
