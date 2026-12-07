@@ -116,8 +116,11 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The browser only, without `--with-deps`: the suite compares no screenshots and the console
+      # bundles its font, so the runner image's libraries are enough, and the apt step that
+      # `--with-deps` adds can spend minutes on package mirrors.
       - name: Install Chromium for Playwright
-        run: pnpm --filter @1minitman/admin exec playwright install --with-deps chromium
+        run: pnpm --filter @1minitman/admin exec playwright install chromium
       # The e2e script builds the workspace packages first (the console imports their built files).
       - name: Admin console browser tests (axe, keyboard, layout)
         run: pnpm --filter @1minitman/admin e2e
