@@ -70,6 +70,20 @@ describe('Button', () => {
   });
 });
 
+describe('Button, ghost', () => {
+  it('is a text button: no fill and no border, still 48 px and still a button', async () => {
+    await render(
+      <Button label="Open phone settings" variant="ghost" testID="b" onPress={() => {}} />,
+    );
+    const button = screen.getByTestId('b');
+    expect(button.props.className).toContain('h-12');
+    expect(button.props.className).not.toContain('bg-inverse-bg');
+    expect(button.props.className).not.toContain('border');
+    expect(button.props.accessibilityRole).toBe('button');
+    expect(screen.getByText('Open phone settings').props.className).toContain('text-fg');
+  });
+});
+
 describe('EmptyState', () => {
   it('shows the title alone', async () => {
     await render(<EmptyState title="Nothing here yet" testID="test.empty" />);

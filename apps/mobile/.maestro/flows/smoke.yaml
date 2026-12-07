@@ -1,5 +1,5 @@
 # Harness check (MOD-00-MOB-01): a native build with MMKV, secure storage, NetInfo, Sentry and
-# expo-updates linked starts from a clean install and its five tabs open.
+# expo-updates linked starts from a clean install, passes the splash (A0) and its five tabs open.
 appId: ${APP_ID}
 name: Smoke · the app starts and the tabs open
 tags:

@@ -5,6 +5,9 @@
 module.exports = {
   preset: 'jest-expo',
   setupFiles: ['<rootDir>/jest.setup.ts'],
+  // Lets Reanimated and its worklets load without a device (their documented Jest set-up).
+  resolver: 'react-native-reanimated/jest/resolver',
+  setupFilesAfterEnv: ['<rootDir>/jest.setup-after-env.ts'],
   testMatch: ['<rootDir>/src/**/*.test.{ts,tsx}'],
   moduleNameMapper: { '^@/(.*)$': '<rootDir>/src/$1' },
   clearMocks: true,
