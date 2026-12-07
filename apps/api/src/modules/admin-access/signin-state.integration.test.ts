@@ -24,4 +24,17 @@ describe.skipIf(!url)('sign-in state in Redis (MOD-01-API-04b)', () => {
     expect(await state.claimTotpStep(factor, 42)).toBe(false);
     expect(await state.claimTotpStep(factor, 43)).toBe(true);
   });
+
+  test('one turn at a time; only its holder ends it', async () => {
+    const subject = `test-${crypto.randomUUID()}`;
+    const first = await state.takeTurn(subject);
+    expect(first).not.toBeNull();
+    expect(await state.takeTurn(subject)).toBeNull();
+    await state.endTurn(subject, 'someone-else');
+    expect(await state.takeTurn(subject)).toBeNull();
+    await state.endTurn(subject, first!);
+    const next = await state.takeTurn(subject);
+    expect(next).not.toBeNull();
+    await state.endTurn(subject, next!);
+  });
 });

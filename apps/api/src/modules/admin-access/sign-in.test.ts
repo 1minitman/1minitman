@@ -465,4 +465,26 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     await setStatus('active');
     expect((await call('/auth/recovery-code', { code: codes[0] }, from, pending)).status).toBe(204);
   });
+
+  test('without an active admin.login row, sign-in refuses instead of running unlimited', async () => {
+    const admin = await makeAdmin('nopolicy');
+    const base = testAppDeps();
+    const empty = createPolicyStore(staticPolicySource([]));
+    await empty.reload();
+    const unlimited = createApp({
+      ...base,
+      surfaces: {
+        ...base.surfaces,
+        rateLimits: { policies: empty, limiter: createMemoryRateLimiter() },
+        auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
+        adminAccess: { readMe: access.readMe, signIn: access.signIn! },
+      },
+    });
+    const res = await unlimited.request('/admin/v1/auth/password', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': nextIp() },
+      body: JSON.stringify({ email: admin.email, password: PASSWORD }),
+    });
+    expect(res.status).toBe(503);
+  });
 });

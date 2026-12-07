@@ -140,13 +140,12 @@ export const createSignIn = (deps: SignInDeps) => {
     work: () => Promise<T | Refusal>,
   ): Promise<T | Refusal> => {
     const subject = deps.limiter.subject(email);
-    if (!(await deps.state.takeTurn(subject))) {
-      return { ok: false, code: 'rate_limited', details: { retry_after_seconds: 1 } };
-    }
+    const turn = await deps.state.takeTurn(subject);
+    if (!turn) return { ok: false, code: 'rate_limited', details: { retry_after_seconds: 1 } };
     try {
       return await work();
     } finally {
-      await deps.state.endTurn(subject);
+      await deps.state.endTurn(subject, turn);
     }
   };
 

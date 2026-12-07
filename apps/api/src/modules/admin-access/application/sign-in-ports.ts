@@ -73,8 +73,9 @@ export interface SignInState {
    * while another request holds it. Concurrent guesses cannot then all pass the lockout check
    * before any of them is counted (review of #64).
    */
-  takeTurn(subject: string): Promise<boolean>;
-  endTurn(subject: string): Promise<void>;
+  takeTurn(subject: string): Promise<string | null>;
+  /** Ends the turn only if `token` still holds it (a turn that outlived its TTL is not ours). */
+  endTurn(subject: string, token: string): Promise<void>;
 }
 
 /** `admin.login` for one account and address (rule 10); counts failures only. */

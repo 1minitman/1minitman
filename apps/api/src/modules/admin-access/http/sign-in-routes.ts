@@ -45,7 +45,14 @@ export const callerFrom = (c: Context<AppEnv>): Caller => {
 const loginLimiter = (rateLimits: RateLimits, c: Context<AppEnv>): LoginLimiter => {
   const policy = rateLimits.policies.get(ADMIN_LOGIN_POLICY);
   const subjectOf = (email: string) => {
-    const subject = policy ? resolveSubject(policy, c, email) : undefined;
+    // A missing or inactive row would leave sign-in without a limit: refuse (review of #64).
+    if (!policy?.isActive) {
+      c.get('logger').error('admin.login is missing or inactive; refusing sign-in', {
+        policy: ADMIN_LOGIN_POLICY,
+      });
+      throw new ProblemError('dependency_unavailable');
+    }
+    const subject = resolveSubject(policy, c, email);
     if (subject === undefined) throw new Error(`${ADMIN_LOGIN_POLICY} has no subject`);
     return subject;
   };

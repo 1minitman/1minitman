@@ -58,17 +58,25 @@ export const createRedisSignInState = (redis: RedisClient): SignInState => ({
     return set === 'OK';
   },
   async takeTurn(subject) {
+    const token = newToken();
     const set: unknown = await redis.send('SET', [
       turnKey(subject),
-      '1',
+      token,
       'EX',
       String(TURN_SECONDS),
       'NX',
     ]);
-    return set === 'OK';
+    return set === 'OK' ? token : null;
   },
-  async endTurn(subject) {
-    await redis.del(turnKey(subject));
+  async endTurn(subject, token) {
+    // Compare and delete in one step: a turn that expired and was taken by the next request
+    // is left alone.
+    await redis.send('EVAL', [
+      "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0",
+      '1',
+      turnKey(subject),
+      token,
+    ]);
   },
 });
 
@@ -108,12 +116,14 @@ export const createMemorySignInState = (now: () => number = Date.now): SignInSta
     },
     takeTurn(subject) {
       const key = turnKey(subject);
-      if (live(key)) return Promise.resolve(false);
-      entries.set(key, { value: '1', until: now() + TURN_SECONDS * 1000 });
-      return Promise.resolve(true);
+      if (live(key)) return Promise.resolve(null);
+      const token = newToken();
+      entries.set(key, { value: token, until: now() + TURN_SECONDS * 1000 });
+      return Promise.resolve(token);
     },
-    endTurn(subject) {
-      entries.delete(turnKey(subject));
+    endTurn(subject, token) {
+      const key = turnKey(subject);
+      if (live(key) === token) entries.delete(key);
       return Promise.resolve();
     },
   };
