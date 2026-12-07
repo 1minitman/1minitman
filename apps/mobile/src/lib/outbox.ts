@@ -2,7 +2,6 @@ import { z } from 'zod';
 import { create } from 'zustand';
 import { toAppError, type AppError } from './errors';
 import { uuidv7 } from './id';
-import { REQUEST_POLICY } from './policy';
 import { reportError } from './sentry';
 import { defineKey, kv, type Kv } from './storage/kv';
 
@@ -28,16 +27,18 @@ export const OUTBOX_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * The most items kept. Past it a new action is not queued and its caller shows it as failed, so
- * a phone that stays offline cannot fill its storage. No source gives a number (GAP-MOD00-59).
+ * a phone that stays offline cannot fill its storage; the oldest is never dropped to make room.
+ * Decided by the coordinator (GAP-MOD00-59 (h)); moves to a public config key with the expiry.
  */
 export const OUTBOX_MAX_ITEMS = 200;
 
 /**
  * How often one item may fail in a way that is about the item, not the connection (the sender
  * threw a fault, or the answer was not the API's), before it is dropped so it cannot hold up
- * everything queued behind it. The request policy's number of tries.
+ * everything queued behind it. Decided by the coordinator (GAP-MOD00-59 (h)); moves to a public
+ * config key with the expiry.
  */
-export const OUTBOX_MAX_FAULTS = REQUEST_POLICY.maxTries;
+export const OUTBOX_MAX_FAULTS = 3;
 
 const PayloadSchema = z.record(
   z.string(),

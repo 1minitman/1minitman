@@ -541,6 +541,7 @@ Dispositions are recorded in [1MM-LOG-03](../1MM-LOG-03-TECHNICAL-REFERENCE-EXTE
 
 ## Change log
 
-| Version | Date        | Change      |
-| ------- | ----------- | ----------- |
-| v1.0    | 24 Nov 2026 | First issue |
+| Version | Date        | Change                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v1.0    | 24 Nov 2026 | First issue                                                                                                                                                                                                                                                                                                                                                                                   |
+| v1.1    | 7 Dec 2026  | Note for `MOD-03-MOB-01`, from `MOD-00-MOB-03` (GAP-MOD00-59 (g)): the offline outbox ties each queued action to the member who took it. The session provider calls `outbox.setMember(id)` at sign-in and when a session is restored, and with no id when there is none; until it does, nothing is filtered. Sign-out already empties the outbox (`clearLocalData`). No task or scope change. |
