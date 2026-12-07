@@ -426,6 +426,12 @@ both with the same `approval_id` [ADM App. E].
 37. One `admin_audit_log` row per write, per PII reveal and per evidence view, in the same
     transaction as the change, with `permission_key`, `reason`, `approval_id`, `before`, `after`
     (changed fields only, personal fields masked), `ip`, `user_agent`, `request_id` [ADM §1.3].
+    Masking is safe by default: a value is written only for a field known to be plain
+    (`PLAIN_FIELDS`, which wins over credential words such as `role_key`; the entry's `plain`;
+    or a UUID id, a time or a count); every other value is `[masked]`, a credential `[secret]`; a reveal or evidence view records the field
+    names only (DEC-054). The action's form and the permission key are checked before the write.
+    Enforcement: `withAdminTx` is refused by `pnpm check:repo` outside a listed allow-list, and
+    the API gate's contract test (`MOD-01-QA-01`) checks one audit row per admin write endpoint.
 38. The log is never updated or deleted; `app_admin_api` has no UPDATE or DELETE on it
     [SQL], `packages/db/roles/roles.sql`.
 39. Audit queries need a date range of at most 31 days so partitions are pruned [ADM A07].
@@ -624,3 +630,4 @@ Dispositions are recorded in [1MM-LOG-03](../1MM-LOG-03-TECHNICAL-REFERENCE-EXTE
 | 1.0     | 24 Nov 2026 | First issue, written against schema v3.4.                                                                                                                                                                                                                                                                                                                                                          |
 | 1.1     | 7 Dec 2026  | `MOD-01-DB-01` built: migration `0009_admin_access.sql` (13 `admin.*` config keys for GAP-MOD01-02 / TRX-052; `admin_users.password_change_required` for GAP-MOD01-03 / TRX-102; `admin` recipient kind and staff templates N37, N38 for GAP-MOD01-07 / TRX-109), Drizzle models for the §3.1 tables in `packages/db/src/schema/admin.ts`, seed check against [TR §7.3] in `admin-access.test.ts`. |
 | 1.2     | 7 Dec 2026  | `MOD-01-API-01` built: GAP-MOD01-01 as an admin edge Worker plus the API's edge gate; session store and cookie; production needs an API host in the admin zone (owner item).                                                                                                                                                                                                                       |
+| 1.3     | 7 Dec 2026  | `MOD-01-API-02` built: `writeAudit`, `withAuditedAdminTx` (rolls back a write with no audit row), `auditDiff` (changed fields only, masked unless known plain, credentials `[secret]`), reveals record field names (DEC-054), `auditContextFrom`; repo rule against raw `withAdminTx`.                                                                                                             |
