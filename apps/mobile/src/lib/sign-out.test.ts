@@ -2,10 +2,13 @@ import { QueryClient } from '@tanstack/react-query';
 import * as SecureStore from 'expo-secure-store';
 import { usePreferencesStore } from '@/stores/preferences';
 import { useSessionStore } from '@/stores/session';
+import { outbox, useOutboxStore } from './outbox';
 import { clearLocalData } from './sign-out';
 import { defineKey, kv } from './storage/kv';
 import { z } from 'zod';
 
+// The outbox reports through Sentry, whose module Jest cannot load.
+jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
 jest.mock('expo-secure-store', () => ({
   AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 'this-device-only',
   deleteItemAsync: jest.fn(() => Promise.resolve()),
@@ -47,6 +50,17 @@ describe('clearLocalData', () => {
     expect(queryClient.getQueryData(['v1', 'me'])).toBeUndefined();
     expect(kv.get(CACHED)).toBe('none');
     expect(usePreferencesStore.getState().hapticsEnabled).toBe(true);
+  });
+
+  it('empties the outbox, so nothing the previous member queued is sent under the next session', async () => {
+    outbox.setMember('usr_test');
+    outbox.enqueue('test.reaction', { target: 'theirs' });
+    expect(useOutboxStore.getState().pending).toBe(1);
+
+    await clearLocalData(new QueryClient());
+
+    expect(outbox.pending()).toEqual([]);
+    expect(useOutboxStore.getState().pending).toBe(0);
   });
 
   it('runs the later steps when an earlier one throws', async () => {

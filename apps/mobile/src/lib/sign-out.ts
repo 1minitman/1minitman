@@ -1,13 +1,15 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { usePreferencesStore } from '@/stores/preferences';
 import { useSessionStore } from '@/stores/session';
+import { outbox } from './outbox';
 import { kv } from './storage/kv';
 import { secureStore } from './storage/secure';
 
 /**
  * The local clean-up of a sign-out (1MM-STD-12 section 3.5): nothing of the previous member may
  * be visible to the next. The server calls (`POST /v1/auth/logout`, removing the push token) and
- * the final outbox flush are added by the modules that own them; they run before this.
+ * the final outbox flush are added by the modules that own them; they run before this. What is
+ * still in the outbox after that flush is deleted here.
  *
  * Every step runs even when one fails, so a Keychain error never leaves the previous member's
  * session, cache or preferences behind. The first failure is thrown once all steps have run,
@@ -26,6 +28,8 @@ export const clearLocalData = async (queryClient: QueryClient): Promise<void> =>
   await secureStore.clearForSignOut().catch((thrown: unknown) => failures.push(thrown));
   step(() => useSessionStore.getState().clear());
   step(() => queryClient.clear());
+  // The outbox first, by name: nothing the previous member queued is sent under the next session.
+  step(() => outbox.clear());
   step(() => kv.clearForSignOut([]));
   step(() => usePreferencesStore.getState().reset());
 
