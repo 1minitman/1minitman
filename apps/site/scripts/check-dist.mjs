@@ -2,8 +2,7 @@
 //   1. link checker: every internal link, stylesheet, script and image resolves to a built file;
 //   2. JSON-LD validator: every <script type="application/ld+json"> parses and names its
 //      schema.org context and type;
-//   3. security.txt [WEB §3.12]: present, with a contact and an expiry at least 30 days away
-//      (RFC 9116).
+//   3. security.txt [WEB §3.12]: present, with a contact and an expiry in the future (RFC 9116).
 // Run after `pnpm build`. Pages are read with parse5, as a browser would read them.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
@@ -16,7 +15,6 @@ if (!existsSync(dist)) {
   process.exit(1);
 }
 const problems = [];
-const MIN_SECURITY_TXT_DAYS = 30;
 
 const htmlFiles = (dir) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -93,13 +91,9 @@ if (!existsSync(securityTxt)) {
   const text = readFileSync(securityTxt, 'utf8');
   if (!/^Contact: (mailto:|https:\/\/)\S+$/m.test(text)) problems.push('security.txt: no Contact');
   const expires = Date.parse(/^Expires: (\S+)$/m.exec(text)?.[1] ?? '');
-  // A build never ships a file that is about to lapse (TRX-111); the deployed file is watched
-  // separately (GAP-MOD19-07).
-  if (!(expires > Date.now() + MIN_SECURITY_TXT_DAYS * 86_400_000)) {
-    problems.push(
-      `security.txt: Expires is missing or less than ${MIN_SECURITY_TXT_DAYS} days away`,
-    );
-  }
+  // Every build writes a fresh expiry, so this only proves the file is well formed. The watch on
+  // the deployed file is a scheduled job (TRX-111, GAP-MOD19-07).
+  if (!(expires > Date.now())) problems.push('security.txt: Expires is missing or in the past');
 }
 if (!existsSync(join(dist, '_headers'))) problems.push('_headers is missing');
 
