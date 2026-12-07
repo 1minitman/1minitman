@@ -41,6 +41,7 @@ Every derived document is named `1MM-<SERIES>-<NN>-<UPPER-KEBAB-TITLE>.md`.
 | Document                                                                        | Title                                               | Lines |
 | ------------------------------------------------------------------------------- | --------------------------------------------------- | ----- |
 | [1MM-EXE-00](execution/1MM-EXE-00-MASTER-PLAN.md)                               | Master execution plan                               | 974   |
+| [1MM-EXE-01](execution/1MM-EXE-01-AGENT-TEAM.md)                                | Agent team: roles, lanes, build loop                | 188   |
 | [1MM-EXE-MOD-00](execution/1MM-EXE-MOD-00-FOUNDATIONS.md)                       | Foundations and platform runtime                    | 543   |
 | [1MM-EXE-MOD-01](execution/1MM-EXE-MOD-01-ADMIN-ACCESS-AND-GOVERNANCE.md)       | Admin access and governance                         | 601   |
 | [1MM-EXE-MOD-02](execution/1MM-EXE-MOD-02-PLATFORM-CONFIG-AND-CATALOGUES.md)    | Platform configuration, catalogues and localisation | 515   |

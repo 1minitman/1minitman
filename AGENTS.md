@@ -39,8 +39,10 @@ The repository is scaffolded; features are built module by module from `docs/exe
    migration, hand-edit generated files, merge, deploy, or touch a hosted environment.
 10. Plans are **Free, Premium, Gold**. **Black Badge** is a one-off verification, never a
     subscription.
-11. At most **five agents** work at once, sub-agents included. Do not edit files another open
-    task owns.
+11. At most **six agents** work at once, each with at most one sub-agent at a time; further
+    sub-agent work waits in that agent's queue (DEC-052). Roles, lanes and the build loop:
+    [1MM-EXE-01](docs/execution/1MM-EXE-01-AGENT-TEAM.md). Do not edit files another open task
+    owns.
 
 ## Mandatory for every task
 

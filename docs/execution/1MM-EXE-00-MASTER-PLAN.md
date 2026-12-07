@@ -331,7 +331,8 @@ Notes by stage number:
 
 ### 4.4 Running in parallel
 
-The team is small and at most five agents run at once. **Recommendation** (the sources set the
+At most six agents run at once, each with at most one sub-agent (DEC-052); the team and its
+lanes are in [1MM-EXE-01](1MM-EXE-01-AGENT-TEAM.md). **Recommendation** (the sources set the
 order, not the lanes):
 
 1. Inside an API stage, tasks whose "Needs" column is satisfied may run in parallel, one agent
@@ -346,8 +347,8 @@ order, not the lanes):
    contract tasks.
 4. Never run two tasks that write migrations at the same time: migrations are forward-only and
    ordered ([1MM-DB-02](../database/1MM-DB-02-MIGRATIONS.md)).
-5. One agent is always free for review, gap triage and the progress log; so at most four lanes
-   build while one reviews.
+5. One agent is always free for review and gap triage (`reviewer-agent`); the coordinator keeps
+   the progress log and builds the API lane, and four client lanes build beside it.
 
 ## 5. Mapping to the source milestones
 
@@ -972,3 +973,4 @@ is open.
 | Version | Date        | Change                                                                                                                                                                                                                                                                                             |
 | ------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | v1.0    | 24 Nov 2026 | First issue: catalogue, dependency graph, 44-stage sequence over 420 tasks, source milestone mapping, coverage matrix, rulings R1–R30 (R25–R30 settle conflicts C-01 to C-06), gates, gap summary, owner decisions, risks, definition of complete. GAP-EXE00-01 to -03 resolved by task assignment |
+| v1.1    | 7 Dec 2026  | §4.4: six agents, one sub-agent each (DEC-052); lanes in 1MM-EXE-01                                                                                                                                                                                                                                |
