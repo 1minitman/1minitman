@@ -60,6 +60,7 @@ describe.skipIf(!url)('webhook intake on PostgreSQL with a fake vendor', () => {
         realtime: createInMemoryRealtime(logger),
         webhooks,
         notifications: createTestNotifications().notifications,
+        adminAccess: { readMe: () => Promise.resolve(null) },
       },
     });
   });

@@ -2,3 +2,4 @@
 // they depend on @hono/zod-openapi, which clients must not bundle.
 export * from './system';
 export * from './operation';
+export * from './admin';

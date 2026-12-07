@@ -1,0 +1,140 @@
+import type { AdminMe, Environment } from '@1minitman/contracts';
+import type { Database } from '@1minitman/db';
+import {
+  adminPermissions,
+  adminRoles,
+  adminUserRoles,
+  adminUsers,
+  remoteConfig,
+} from '@1minitman/db/schema';
+import { and, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+import type { Scope } from '../domain/scope';
+
+// Reads for `GET /me` and for routes that need the scopes a permission is held in.
+
+/** The scopes `permission` is held in now by `adminId`; empty when not held. */
+export const adminScopes = async (
+  database: Database,
+  adminId: string,
+  permission: string,
+): Promise<Scope[]> => {
+  const rows = await database.db.execute<{
+    scope_kind: Scope['kind'];
+    scope_value: string | null;
+  }>(sql`
+    SELECT DISTINCT scope_kind, scope_value FROM v_admin_effective_permissions
+    WHERE admin_id = ${adminId} AND permission_key = ${permission}`);
+  return rows.map((row) => ({ kind: row.scope_kind, value: row.scope_value }));
+};
+
+/** The signed-in admin as `GET /me` returns it; null if the row is gone. */
+export const readAdminMe = async (
+  database: Database,
+  adminId: string,
+  environment: Environment,
+  now: Date = new Date(),
+): Promise<AdminMe | null> => {
+  const [admin] = await database.db
+    .select({
+      id: adminUsers.id,
+      email: adminUsers.email,
+      full_name: adminUsers.fullName,
+      display_name: adminUsers.displayName,
+      status: adminUsers.status,
+      mfa_required: adminUsers.mfaRequired,
+      password_change_required: adminUsers.passwordChangeRequired,
+    })
+    .from(adminUsers)
+    .where(eq(adminUsers.id, adminId))
+    .limit(1);
+  if (!admin) return null;
+
+  const roles = await database.db
+    .select({
+      key: adminRoles.key,
+      kind: adminUserRoles.scopeKind,
+      value: adminUserRoles.scopeValue,
+      expiresAt: adminUserRoles.expiresAt,
+      isBreakGlass: adminUserRoles.isBreakGlass,
+    })
+    .from(adminUserRoles)
+    .innerJoin(
+      adminRoles,
+      and(eq(adminRoles.id, adminUserRoles.roleId), isNull(adminRoles.archivedAt)),
+    )
+    .where(
+      and(
+        eq(adminUserRoles.adminId, adminId),
+        isNull(adminUserRoles.revokedAt),
+        or(isNull(adminUserRoles.expiresAt), gt(adminUserRoles.expiresAt, now)),
+      ),
+    )
+    .orderBy(adminRoles.key);
+
+  const effective = await database.db.execute<{
+    permission_key: string;
+    scope_kind: Scope['kind'];
+    scope_value: string | null;
+  }>(sql`
+    SELECT DISTINCT permission_key, scope_kind, scope_value FROM v_admin_effective_permissions
+    WHERE admin_id = ${adminId} ORDER BY permission_key, scope_kind, scope_value`);
+  const keys = [...new Set(effective.map((row) => row.permission_key))];
+  const flags = keys.length
+    ? await database.db
+        .select({
+          key: adminPermissions.key,
+          isSensitive: adminPermissions.isSensitive,
+          requiresReason: adminPermissions.requiresReason,
+          requiresApproval: adminPermissions.requiresApproval,
+          requiresReauth: adminPermissions.requiresReauth,
+        })
+        .from(adminPermissions)
+        .where(inArray(adminPermissions.key, keys))
+    : [];
+  const flagOf = new Map(flags.map((f) => [f.key, f]));
+
+  const settingKeys = {
+    password_min_length: 'admin.password_min_length',
+    session_idle_minutes: 'admin.session_idle_minutes',
+    session_idle_warning_minutes: 'admin.session_idle_warning_minutes',
+    reauth_window_minutes: 'admin.reauth_window_minutes',
+  } as const;
+  const configRows = await database.db
+    .select({ key: remoteConfig.key, value: remoteConfig.value })
+    .from(remoteConfig)
+    .where(inArray(remoteConfig.key, Object.values(settingKeys)));
+  const configValue = (key: string) => {
+    const value = Number(configRows.find((row) => row.key === key)?.value);
+    return Number.isInteger(value) ? value : null;
+  };
+
+  return {
+    settings: {
+      password_min_length: configValue(settingKeys.password_min_length),
+      session_idle_minutes: configValue(settingKeys.session_idle_minutes),
+      session_idle_warning_minutes: configValue(settingKeys.session_idle_warning_minutes),
+      reauth_window_minutes: configValue(settingKeys.reauth_window_minutes),
+    },
+    admin: { ...admin, status: admin.status as AdminMe['admin']['status'] },
+    roles: roles.map((role) => ({
+      key: role.key,
+      scope: { kind: role.kind as Scope['kind'], value: role.value },
+      expires_at: role.expiresAt ? role.expiresAt.toISOString() : null,
+      is_break_glass: role.isBreakGlass,
+    })),
+    permissions: keys.map((key) => {
+      const flag = flagOf.get(key);
+      return {
+        key,
+        is_sensitive: flag?.isSensitive ?? true,
+        requires_reason: flag?.requiresReason ?? true,
+        requires_approval: flag?.requiresApproval ?? false,
+        requires_reauth: flag?.requiresReauth ?? true,
+        scopes: effective
+          .filter((row) => row.permission_key === key)
+          .map((row) => ({ kind: row.scope_kind, value: row.scope_value })),
+      };
+    }),
+    environment,
+  };
+};

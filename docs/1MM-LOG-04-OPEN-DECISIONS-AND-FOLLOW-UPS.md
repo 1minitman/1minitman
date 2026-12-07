@@ -19,7 +19,7 @@ module, to see which answers it waits on; open Part B when planning MOD-00.
 
 | Register                        | Entries                                                              | Gaps consolidated                                                                                                            |
 | ------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Part A · Owner decisions needed | 53 (`DEC-001` to `DEC-053`)                                          | 52 of the 55 gaps whose type includes DECISION (GAP-EXE00-01 to -03 were resolved by task assignment in the master plan §13) |
+| Part A · Owner decisions needed | 54 (`DEC-001` to `DEC-054`)                                          | 52 of the 55 gaps whose type includes DECISION (GAP-EXE00-01 to -03 were resolved by task assignment in the master plan §13) |
 | Part B · Repository follow-ups  | 60 (`REP-001` to `REP-060`) and 2 checked items (`CHK-01`, `CHK-02`) | 71 gaps of type REPO                                                                                                         |
 
 Decisions by the point at which the build reaches them:
@@ -117,6 +117,7 @@ the question is already live. Each entry's **Status** line shows whether it is O
 | DEC-051 | MOD-18, MOD-19 | Who runs Lagos usability round 1 (the Technical Reference phase 3 exit check), and on which build?                                                                                                                                          | Owner                                                      |
 | DEC-052 | All            | How many agents may work at once, and how are they organised?                                                                                                                                                                               | Owner                                                      |
 | DEC-053 | MOD-03         | How are one-time codes tested before the SMS vendor is live?                                                                                                                                                                                | Owner (coordinator proposal)                               |
+| DEC-054 | MOD-01         | What does the audit log keep when an admin reveals personal data or views evidence?                                                                                                                                                         | Coordinator                                                |
 
 ### A.2 Entries
 
@@ -686,6 +687,16 @@ the question is already live. Each entry's **Status** line shows whether it is O
 - **Who answers:** Owner
 - **Gaps:** none
 - **Answer:** (c), owner asked for a fixed `000000` code while SMS is pending, 7 Dec 2026; the coordinator limited it to the allow-list and to non-production.
+- **Status:** Answered
+
+**DEC-054** · What does the audit log keep when an admin reveals personal data or views evidence?
+
+- **Options:** (a) The revealed values, unmasked (1MM-STD-12 v1.1 wording). (b) The names of the fields shown, never their values.
+- **Recommended default:** (b): `admin_audit_log` is immutable and kept 7 years, so a value written there can never be erased for a member (right to erasure, 1MM-STD-12 §8). The value stays in its own table, where erasure reaches it; the log proves who saw which fields, when and why.
+- **Blocks:** Nothing; built in `MOD-01-API-02` (`revealRecord`, entry field `revealed`).
+- **Who answers:** Coordinator (review of #50)
+- **Gaps:** none
+- **Answer:** (b), 7 Dec 2026. With it, audit masking is safe by default: a value is written only when its field is known to be plain (rule 37).
 - **Status:** Answered
 
 ## Part B · Repository follow-ups

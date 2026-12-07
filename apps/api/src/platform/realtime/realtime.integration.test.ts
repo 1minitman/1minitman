@@ -82,6 +82,7 @@ const startInstance = async () => {
         logger,
       }),
       notifications: createTestNotifications().notifications,
+      adminAccess: { readMe: () => Promise.resolve(null) },
     },
   });
   // Stands in for MOD-01's GET /admin/v1/stream.
