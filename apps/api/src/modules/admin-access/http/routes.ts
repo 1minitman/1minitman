@@ -15,9 +15,19 @@ const unwired: AdminSignInWiring = {
   pendingSeconds: 0,
   signIn: () => {
     const down = () => Promise.reject(new ProblemError('dependency_unavailable'));
-    return { password: down, totp: down, recoveryCode: down };
+    return {
+      password: down,
+      totp: down,
+      recoveryCode: down,
+      passkeyOptions: down,
+      passkey: down,
+    };
   },
   signOut: () => Promise.reject(new ProblemError('dependency_unavailable')),
+  passkeyEnrolment: {
+    options: () => Promise.reject(new ProblemError('dependency_unavailable')),
+    verify: () => Promise.reject(new ProblemError('dependency_unavailable')),
+  },
 };
 
 /** What the routes need from the module (`SurfaceDeps.adminAccess`). */

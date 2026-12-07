@@ -1,0 +1,95 @@
+import type { ProblemCode } from '@1minitman/contracts';
+import type {
+  Caller,
+  PasskeyCredential,
+  PasskeyVerifier,
+  SignInRepository,
+  SignInState,
+} from './sign-in-ports';
+
+/*
+ * Adding a passkey to one's own account (MOD-01-API-04c, [ADM A02] passkey enrolment):
+ * 1. a label → creation options, the challenge kept for this session (5 minutes, used once);
+ * 2. the attestation, with user verification → a confirmed `webauthn` factor, audited
+ *    `admin.mfa.enrol`. Reachable from a recovery-code session (rule 15).
+ */
+
+export interface PasskeyEnrolmentRepository {
+  /** Inserts the confirmed factor with its audit row; `duplicate` if the credential exists. */
+  enrolPasskey(input: {
+    caller: Caller;
+    adminId: string;
+    sessionId: string;
+    label: string;
+    credential: PasskeyCredential & { aaguid: string | null };
+    at: Date;
+  }): Promise<{ id: string } | 'duplicate'>;
+}
+
+export interface PasskeyEnrolmentDeps {
+  repository: Pick<SignInRepository, 'findById' | 'confirmedFactors'> & PasskeyEnrolmentRepository;
+  state: Pick<SignInState, 'putChallenge' | 'takeChallenge'>;
+  passkeys: PasskeyVerifier | null;
+  now?: () => Date;
+}
+
+type Refusal = { ok: false; code: ProblemCode };
+
+const challengeKey = (sessionId: string) => `register:${sessionId}`;
+
+export const createPasskeyEnrolment = (deps: PasskeyEnrolmentDeps) => {
+  const now = deps.now ?? (() => new Date());
+  const { repository: repo } = deps;
+
+  const options = async (
+    adminId: string,
+    sessionId: string,
+    label: string,
+  ): Promise<{ ok: true; options: object } | Refusal> => {
+    if (!deps.passkeys) return { ok: false, code: 'dependency_unavailable' };
+    const admin = await repo.findById(adminId);
+    if (!admin) return { ok: false, code: 'unauthenticated' };
+    // Every factor of the account, so the same authenticator is not added twice.
+    const exclude = (await repo.confirmedFactors(adminId)).flatMap((f) =>
+      f.passkey ? [f.passkey] : [],
+    );
+    const created = await deps.passkeys.registrationOptions({
+      adminId,
+      email: admin.email,
+      exclude,
+    });
+    await deps.state.putChallenge(
+      challengeKey(sessionId),
+      JSON.stringify({ challenge: created.challenge, label }),
+    );
+    return { ok: true, options: created.options };
+  };
+
+  const verify = async (
+    adminId: string,
+    sessionId: string,
+    response: unknown,
+    caller: Caller,
+  ): Promise<{ ok: true; factor: { id: string; kind: 'webauthn'; label: string } } | Refusal> => {
+    if (!deps.passkeys) return { ok: false, code: 'dependency_unavailable' };
+    const kept = await deps.state.takeChallenge(challengeKey(sessionId));
+    if (!kept) return { ok: false, code: 'code_wrong' };
+    const { challenge, label } = JSON.parse(kept) as { challenge: string; label: string };
+    const credential = await deps.passkeys.verifyRegistration({ response, challenge });
+    if (!credential) return { ok: false, code: 'code_wrong' };
+    const enrolled = await repo.enrolPasskey({
+      caller,
+      adminId,
+      sessionId,
+      label,
+      credential,
+      at: now(),
+    });
+    if (enrolled === 'duplicate') return { ok: false, code: 'duplicate' };
+    return { ok: true, factor: { id: enrolled.id, kind: 'webauthn', label } };
+  };
+
+  return { options, verify };
+};
+
+export type PasskeyEnrolment = ReturnType<typeof createPasskeyEnrolment>;

@@ -1,10 +1,15 @@
 import { createRoute } from '@hono/zod-openapi';
 import {
   AdminMeSchema,
+  AdminMfaFactorSchema,
+  AdminPasskeyRegisterStartSchema,
   AdminPasswordSignInSchema,
   AdminRecoverySignInSchema,
   AdminSignInChallengeSchema,
   AdminTotpSignInSchema,
+  AdminWebAuthnAssertionSchema,
+  AdminWebAuthnAttestationSchema,
+  AdminWebAuthnOptionsSchema,
 } from '../schemas/admin';
 import { problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
 
@@ -25,6 +30,8 @@ export const ADMIN_PRE_SIGN_IN_OPERATIONS: readonly string[] = [
   'POST /admin/v1/auth/password',
   'POST /admin/v1/auth/mfa/totp',
   'POST /admin/v1/auth/recovery-code',
+  'POST /admin/v1/auth/mfa/webauthn/options',
+  'POST /admin/v1/auth/mfa/webauthn/verify',
 ];
 
 /** The seeded policy on every sign-in step: 10 failures per 15 min per account and IP. */
@@ -140,5 +147,86 @@ export const adminSignOutRoute = createRoute({
   responses: {
     ...problemResponses(...ADMIN_SESSION_PROBLEMS),
     204: { description: 'Signed out.' },
+  },
+});
+
+export const adminWebAuthnSignInOptionsRoute = createRoute({
+  method: 'post',
+  path: '/auth/mfa/webauthn/options',
+  tags: ['Admin access'],
+  summary: 'Sign-in step 2 with a passkey: the request options',
+  description:
+    "Options for the account's own passkeys, with a challenge kept for this pending sign-in. " +
+    'Answers 503 when passkeys are not configured on this environment.',
+  security: [],
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: ADMIN_LOGIN_POLICY,
+  responses: {
+    ...problemResponses(...SIGN_IN_PROBLEMS, 'unauthenticated'),
+    200: {
+      description: 'Pass to `startAuthentication` in the browser.',
+      content: { 'application/json': { schema: AdminWebAuthnOptionsSchema } },
+    },
+  },
+});
+
+export const adminWebAuthnSignInVerifyRoute = createRoute({
+  method: 'post',
+  path: '/auth/mfa/webauthn/verify',
+  tags: ['Admin access'],
+  summary: 'Sign-in step 2 with a passkey: the assertion',
+  description:
+    'User verification is required; a signature counter that went backwards refuses and raises ' +
+    'a passkey alert (rule 13).',
+  security: [],
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: ADMIN_LOGIN_POLICY,
+  request: { body: json(AdminWebAuthnAssertionSchema) },
+  responses: {
+    ...problemResponses(...SIGN_IN_PROBLEMS, 'unauthenticated', 'code_wrong'),
+    204: { description: 'Signed in; the session cookie is set.' },
+  },
+});
+
+export const adminPasskeyRegisterOptionsRoute = createRoute({
+  method: 'post',
+  path: '/me/mfa/webauthn/register/options',
+  tags: ['Admin access'],
+  summary: 'Add a passkey: the creation options',
+  description: 'Reachable from a session made with a recovery code (rule 15).',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { body: json(AdminPasskeyRegisterStartSchema) },
+  responses: {
+    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'validation', 'dependency_unavailable'),
+    200: {
+      description: 'Pass to `startRegistration` in the browser.',
+      content: { 'application/json': { schema: AdminWebAuthnOptionsSchema } },
+    },
+  },
+});
+
+export const adminPasskeyRegisterVerifyRoute = createRoute({
+  method: 'post',
+  path: '/me/mfa/webauthn/register/verify',
+  tags: ['Admin access'],
+  summary: 'Add a passkey: the attestation',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { body: json(AdminWebAuthnAttestationSchema) },
+  responses: {
+    ...problemResponses(
+      ...ADMIN_SESSION_PROBLEMS,
+      'validation',
+      'dependency_unavailable',
+      'code_wrong',
+      'duplicate',
+    ),
+    201: {
+      description: 'The confirmed passkey factor.',
+      content: { 'application/json': { schema: AdminMfaFactorSchema } },
+    },
   },
 });
