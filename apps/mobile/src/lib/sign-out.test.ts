@@ -53,6 +53,7 @@ describe('clearLocalData', () => {
   });
 
   it('empties the outbox, so nothing the previous member queued is sent under the next session', async () => {
+    outbox.setMember('usr_test');
     outbox.enqueue('test.reaction', { target: 'theirs' });
     expect(useOutboxStore.getState().pending).toBe(1);
 

@@ -56,14 +56,18 @@ let nextId: number;
 const report = jest.fn();
 const onChange = jest.fn();
 
-const make = (over: { storage?: Kv } = {}) =>
-  createOutbox({
+/** An outbox whose member is known (`usr_test`), as it is once MOD-03 has said who signed in. */
+const make = (over: { storage?: Kv; member?: string | null } = {}) => {
+  const outbox = createOutbox({
     storage: over.storage ?? storage,
     now: () => clock,
     newId: () => `00000000-0000-7000-8000-${String(nextId++).padStart(12, '0')}`,
     report,
     onChange,
   });
+  outbox.setMember(over.member === undefined ? 'usr_test' : over.member);
+  return outbox;
+};
 
 beforeEach(() => {
   report.mockClear();
@@ -237,13 +241,12 @@ describe('outbox', () => {
   it("never sends one member's actions under another member's session", async () => {
     const server = fakeServer();
     const onDropped = jest.fn();
-    const first = make();
-    first.setMember('usr_first');
+    const first = make({ member: 'usr_first' });
     first.enqueue('test.reaction', { target: 'theirs' });
     expect(first.pending()[0]).toMatchObject({ member: 'usr_first' });
 
     // The app was closed without a finished sign-out; someone else signs in on the same install.
-    const second = make();
+    const second = make({ member: null });
     second.registerSender('test.reaction', { send: server.send, onDropped });
     second.setMember('usr_second');
     expect(second.pending()).toEqual([]);
@@ -254,36 +257,95 @@ describe('outbox', () => {
     expect(onDropped).not.toHaveBeenCalled();
   });
 
-  it("drops another member's item at send time too, if nobody said who signed in", async () => {
+  it("drops another member's item at send time too, if it got past setMember", async () => {
     const server = fakeServer();
-    const first = make();
-    first.setMember('usr_first');
-    first.enqueue('test.reaction', { target: 'theirs' });
+    const outbox = make({ member: 'usr_second' });
+    outbox.registerSender('test.reaction', { send: server.send });
+    const theirs: OutboxItem = {
+      id: '00000000-0000-7000-8000-00000000abcd',
+      kind: 'test.reaction',
+      payload: { target: 'theirs' },
+      queuedAt: clock,
+      member: 'usr_first',
+      faults: 0,
+    };
+    storage.set(OUTBOX_KEY, [theirs]);
 
-    const later = make();
-    later.registerSender('test.reaction', { send: server.send });
-    await expect(later.flush()).resolves.toEqual({ sent: 0, visibleSent: 0, dropped: 1, left: 0 });
+    await expect(outbox.flush()).resolves.toEqual({ sent: 0, visibleSent: 0, dropped: 1, left: 0 });
     expect(server.calls()).toEqual([]);
   });
 
-  it("keeps the same member's items across a restart", async () => {
+  it('after a restart, a run before anyone says who is signed in sends nothing and drops nothing', async () => {
     const server = fakeServer();
-    const before = make();
-    before.setMember('usr_first');
+    const onDropped = jest.fn();
+    const before = make({ member: 'usr_first' });
     before.enqueue('test.reaction', { target: 'a' });
+    before.enqueue('test.reaction', { target: 'b' });
 
-    const after = make();
-    after.registerSender('test.reaction', { send: server.send });
+    // A new launch: the watcher sends at start, before the session is restored.
+    const after = make({ member: null });
+    after.registerSender('test.reaction', { send: server.send, onDropped });
+    await expect(after.flush()).resolves.toEqual({ sent: 0, visibleSent: 0, dropped: 0, left: 2 });
+    expect(server.calls()).toEqual([]);
+    expect(onDropped).not.toHaveBeenCalled();
+    expect(after.pending()).toHaveLength(2);
+
+    // The session is restored for the same member: the queue goes out, in order.
     after.setMember('usr_first');
-    await after.flush();
-    expect(server.received()).toEqual(['a']);
+    await expect(after.flush()).resolves.toMatchObject({ sent: 2, left: 0 });
+    expect(server.received()).toEqual(['a', 'b']);
+  });
+
+  it('keeps the queue when told that nobody is known to be signed in', () => {
+    const outbox = make({ member: 'usr_first' });
+    outbox.enqueue('test.reaction', { target: 'a' });
+    outbox.setMember(null);
+    expect(outbox.pending()).toHaveLength(1);
+  });
+
+  it('queues nothing while nobody is known to be signed in, and says so to the caller', () => {
+    const outbox = make({ member: null });
+    expect(outbox.enqueue('test.reaction', { target: 'a' })).toBeNull();
+    expect(outbox.pending()).toEqual([]);
   });
 
   it('forgets who was signed in when it is cleared at sign-out', () => {
-    const outbox = make();
-    outbox.setMember('usr_first');
+    const outbox = make({ member: 'usr_first' });
     outbox.clear();
-    expect(outbox.enqueue('test.reaction', { target: 'a' })).toMatchObject({ member: null });
+    expect(outbox.enqueue('test.reaction', { target: 'a' })).toBeNull();
+  });
+
+  it("never counts a gateway's error page (a 5xx with no problem document) against the item", async () => {
+    const outbox = make();
+    const onDropped = jest.fn();
+    const send = jest.fn<Promise<void>, [OutboxItem]>(() =>
+      Promise.reject(errorFromResponse(502, '<html>Bad gateway</html>', null)),
+    );
+    outbox.registerSender('test.reaction', { send, onDropped });
+    outbox.enqueue('test.reaction', { target: 'a' });
+
+    for (let run = 0; run < OUTBOX_MAX_FAULTS + 2; run += 1) {
+      await expect(outbox.flush()).resolves.toMatchObject({ sent: 0, dropped: 0, left: 1 });
+    }
+    expect(outbox.pending()[0]).toMatchObject({ faults: 0 });
+    expect(onDropped).not.toHaveBeenCalled();
+
+    send.mockResolvedValue();
+    await expect(outbox.flush()).resolves.toMatchObject({ sent: 1, left: 0 });
+  });
+
+  it('counts an unreadable answer that is not a server fault (a 4xx with no problem document)', async () => {
+    const outbox = make();
+    const onDropped = jest.fn();
+    outbox.registerSender('test.reaction', {
+      send: () => Promise.reject(errorFromResponse(400, '<html>Bad request</html>', null)),
+      onDropped,
+    });
+    outbox.enqueue('test.reaction', { target: 'a' });
+
+    for (let run = 1; run < OUTBOX_MAX_FAULTS; run += 1) await outbox.flush();
+    await expect(outbox.flush()).resolves.toMatchObject({ dropped: 1, left: 0 });
+    expect(onDropped).toHaveBeenCalledWith(expect.anything(), 'faulty', expect.anything());
   });
 
   it('queues nothing more once it is full, and says so to the caller', () => {

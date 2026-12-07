@@ -7,6 +7,7 @@ import { isOnline, useNetworkStore } from './network';
 import { outbox as appOutbox, type FlushResult, type Outbox } from './outbox';
 import { REQUEST_POLICY } from './policy';
 import { retryDelay } from './query-client';
+import { reportError } from './sentry';
 
 /**
  * What the network banner (ES5) shows. `offline` while the phone has no connection; `backOnline`
@@ -46,7 +47,15 @@ export const watchReconnect = (outbox: Outbox = appOutbox): (() => void) => {
   const send = async (attempt = 0): Promise<FlushResult | null> => {
     clearTimeout(again);
     if (stopped || !online()) return null;
-    const result = await outbox.flush();
+    let result: FlushResult;
+    try {
+      result = await outbox.flush();
+    } catch (thrown) {
+      // The device's storage failed part-way. Nothing here can mend it; it is said, not lost.
+      // The connection is still back, so the banner is told that nothing was sent.
+      reportError(thrown);
+      return { sent: 0, visibleSent: 0, dropped: 0, left: 0 };
+    }
     if (!stopped && result.left > 0 && online() && attempt < REQUEST_POLICY.maxTries - 1) {
       clearTimeout(again);
       again = setTimeout(() => void send(attempt + 1), retryDelay(attempt));

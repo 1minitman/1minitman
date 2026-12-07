@@ -283,7 +283,8 @@ The exact screen to click through for each key is written next to its variable i
   order, once, when it returns. A module that owns such an action calls
   `outbox.registerSender(kind, { send, onDropped, visible })` and `outbox.enqueue(kind, payload)`
   (null means it was not kept: show the action as failed). The auth module calls
-  `outbox.setMember(id)` at sign-in and when a session is restored;
+  `outbox.setMember(id)` at sign-in and when a session is restored; until it has, the outbox
+  sends and queues nothing;
   `send` passes the item's `id` to the API as the client id. Messages are never queued. The
   banner (ES5) is in the root layout and needs nothing from a screen.
 - **Maestro.** `pnpm --filter @1minitman/mobile e2e` runs every flow (Android emulator);

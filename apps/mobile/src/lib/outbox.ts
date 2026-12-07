@@ -53,7 +53,7 @@ const ItemSchema = z.object({
   payload: PayloadSchema,
   queuedAt: z.number(),
   /** The member who took the action, so it is never sent under another member's session. */
-  member: z.string().nullable(),
+  member: z.string().min(1),
   /** Times it failed in a way that is about the item itself (see OUTBOX_MAX_FAULTS). */
   faults: z.number().int().min(0),
 });
@@ -128,7 +128,11 @@ export const createOutbox = ({
   const senders = new Map<string, OutboxSender>();
   let running: Promise<FlushResult> | null = null;
 
-  /** The member signed in now; null until the auth module (MOD-03) says who it is. */
+  /**
+   * The member signed in now. Null means "not known yet" (every launch starts so, until the
+   * auth module, MOD-03, says who it is): nothing is sent, nothing is dropped and nothing new
+   * is queued. Only a known member who differs from an item's stamp gets that item deleted.
+   */
   let member: string | null = null;
 
   const write = (items: OutboxItem[]) => {
@@ -156,7 +160,8 @@ export const createOutbox = ({
 
   const run = async (): Promise<FlushResult> => {
     const result: FlushResult = { sent: 0, visibleSent: 0, dropped: 0, left: 0 };
-    for (;;) {
+    // Whose queue this is is not known yet: leave it exactly as it is.
+    for (; member !== null;) {
       const item = read()[0];
       if (item === undefined) break;
 
@@ -192,10 +197,13 @@ export const createOutbox = ({
           continue;
         }
         if (error.reason !== 'bad_response') break; // No connection, a busy server, an ended session.
-        // A fault in the sender or an answer that is not the API's. It may pass (a gateway's
-        // error page) or be about this item for good, so it is counted: kept and the run
-        // stopped for now, dropped once it has failed too often to keep the rest waiting.
         report(thrown);
+        // An error page from a gateway or proxy (a 5xx with no problem document) says the
+        // service is down, not that this item is wrong: kept, never counted.
+        if (error.status !== null && error.status >= 500) break;
+        // A fault in the sender, or an unreadable answer that is not a server fault: it may be
+        // about this item for good, so it is counted. Kept and the run stopped for now; dropped
+        // once it has failed too often to keep the rest waiting.
         if (item.faults + 1 >= OUTBOX_MAX_FAULTS) {
           drop('faulty', error);
           continue;
@@ -222,11 +230,13 @@ export const createOutbox = ({
 
     /**
      * Keeps an action for later. Returns the item, whose `id` the caller also uses for its
-     * optimistic update, or null when it was not kept (the device could not save it, or the
-     * queue is full): the caller then treats the action as failed instead of pretending it is
+     * optimistic update, or null when it was not kept (the device could not save it, the queue
+     * is full, or nobody is known to be signed in): the caller then treats the action as failed instead of pretending it is
      * queued.
      */
     enqueue(kind: string, payload: OutboxPayload): OutboxItem | null {
+      // No known member, no queue: the action would have nobody to be sent as.
+      if (member === null) return null;
       const item: OutboxItem = { id: newId(), kind, payload, queuedAt: now(), member, faults: 0 };
       try {
         const queued = read();
@@ -251,12 +261,14 @@ export const createOutbox = ({
 
     /**
      * Says who is signed in (the auth module, MOD-03, at sign-in and when a session is
-     * restored; null when there is none). Anything queued by someone else is deleted at once:
-     * it must never be sent under this member's session, even if the last sign-out did not
-     * finish (a crash, a session that ended on its own).
+     * restored), or null when that is not known. Once a member is known, anything queued by
+     * someone else is deleted at once: it must never be sent under this member's session, even
+     * if the last sign-out did not finish (a crash, a session that ended on its own). With
+     * null nothing is deleted: the queue waits for whoever turns out to be signed in.
      */
     setMember(id: string | null): void {
       member = id;
+      if (id === null) return;
       const queued = read();
       const own = queued.filter((item) => item.member === id);
       if (own.length !== queued.length) write(own);

@@ -4,6 +4,7 @@ import { useSessionStore } from '@/stores/session';
 import { useNetworkStore } from './network';
 import type { FlushResult, Outbox } from './outbox';
 import { REQUEST_POLICY } from './policy';
+import { reportError } from './sentry';
 import { BACK_ONLINE_MS, recheckConnection, useBannerStore, watchReconnect } from './reconnect';
 
 // The outbox reports through Sentry, whose module Jest cannot load.
@@ -36,6 +37,7 @@ let stop: () => void = () => {};
 beforeEach(() => {
   jest.useFakeTimers();
   removeAppState.mockClear();
+  jest.mocked(reportError).mockClear();
   useSessionStore.setState({ accessToken: null });
   jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
     appStateChanged = listener as (status: AppStateStatus) => void;
@@ -213,6 +215,30 @@ describe('watchReconnect', () => {
     jest.advanceTimersByTime(REQUEST_POLICY.maxDelayMs * 4);
     await settle();
     expect(flush).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a sending that fails outright (storage) instead of leaving it unhandled, from every trigger', async () => {
+    const failure = new Error('disk full');
+    const flush = jest.fn(() => Promise.reject(failure));
+    stop = watchReconnect({ flush } as unknown as Outbox);
+
+    goOnline(false);
+    goOnline(true);
+    await settle();
+    appStateChanged('active');
+    await settle();
+    useSessionStore.getState().setAccessToken('token');
+    await settle();
+
+    expect(flush).toHaveBeenCalledTimes(3);
+    expect(reportError).toHaveBeenCalledTimes(3);
+    expect(reportError).toHaveBeenLastCalledWith(failure);
+    // The connection is back all the same: the banner says so, claims nothing sent, and
+    // nothing is retried.
+    expect(banner()).toEqual({ status: 'backOnline', sent: 0 });
+    jest.advanceTimersByTime(REQUEST_POLICY.maxDelayMs * 4);
+    await settle();
+    expect(flush).toHaveBeenCalledTimes(3);
   });
 
   it('changes nothing once stopped, and lets go of everything it listened to', async () => {
