@@ -17,7 +17,10 @@ const PRECACHE = JSON.parse('__PRECACHE__');
 const SHELL = `shell-${VERSION}`;
 const ASSETS = `assets-${VERSION}`;
 const HELP = 'help';
-/** Help articles kept per device; the oldest go first. */
+/**
+ * Help articles kept per device; the oldest go first. A coordinator default, to come from a public
+ * config key once GET /public/v1/config exists (GAP-MOD00-56 (h), MOD-02-WEB-02).
+ */
 const HELP_LIMIT = 50;
 const LOCALES = ['pcm', 'fr'];
 const KILL_PATH = '/sw-kill';
