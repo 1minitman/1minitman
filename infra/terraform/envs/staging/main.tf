@@ -182,3 +182,43 @@ module "access" {
   allowed_email_domains = var.access_allowed_email_domains
   session_duration      = var.access_session_duration
 }
+
+# Admin edge (TRX-009, GAP-MOD01-01, MOD-01-API-01): the console calls its own origin, and this
+# Worker forwards `<admin host>/admin/v1*` to the API, so the SameSite=Strict, host-only session
+# cookie is sent and the API host itself never exposes /admin/v1. The Worker keeps the caller's
+# address only on a same-zone subrequest, hence the precondition. Free plan: Workers' free tier.
+locals {
+  admin_host = try(var.pages_hosts["admin"].hostname, null)
+  admin_zone = try(coalesce(var.pages_hosts["admin"].zone_name, var.zone_name), null)
+  admin_edge = local.admin_host != null && var.admin_edge_secret != null && trimspace(var.api_hostname) != ""
+}
+
+resource "cloudflare_workers_script" "admin_edge" {
+  count = local.admin_edge ? 1 : 0
+
+  account_id         = var.cloudflare_account_id
+  script_name        = "1minitman-${local.env}-admin-edge"
+  content            = file("${path.module}/../../../workers/admin-edge/worker.js")
+  main_module        = "worker.js"
+  compatibility_date = "2026-12-01"
+
+  bindings = [
+    { type = "plain_text", name = "API_ORIGIN", text = "https://${var.api_hostname}" },
+    { type = "secret_text", name = "ADMIN_EDGE_SECRET", text = var.admin_edge_secret },
+  ]
+}
+
+resource "cloudflare_workers_route" "admin_edge" {
+  count = local.admin_edge ? 1 : 0
+
+  zone_id = data.cloudflare_zone.pages[local.admin_zone].zone_id
+  pattern = "${local.admin_host}/admin/v1*"
+  script  = cloudflare_workers_script.admin_edge[0].script_name
+
+  lifecycle {
+    precondition {
+      condition     = local.admin_zone == var.zone_name
+      error_message = "The admin host must be in the API's zone (zone_name) for the admin edge to pass the caller's address; put the API on a proxied host in the admin zone first."
+    }
+  }
+}

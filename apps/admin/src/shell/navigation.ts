@@ -3,24 +3,28 @@
  * `module` is the spec id, `milestone` is when it is built, `permission` is the view permission
  * the API enforces. An item appears here once; the shell and the placeholder page both read it.
  */
+import type { MessageKey } from '../lib/i18n';
+
 export interface NavItem {
-  label: string;
+  /** Catalogue key of the item's name. */
+  label: MessageKey;
   to: string;
   module: string;
   milestone: 'M1' | 'M2' | 'M3' | 'M4' | 'M5' | 'M6' | 'M7' | 'M8';
   permission: string;
 }
 export interface NavGroup {
-  label: string;
+  /** Catalogue key of the group's name. */
+  label: MessageKey;
   items: NavItem[];
 }
 
 export const NAVIGATION: NavGroup[] = [
   {
-    label: 'Overview',
+    label: 'admin.nav.group_overview',
     items: [
       {
-        label: 'Overview',
+        label: 'admin.nav.overview',
         to: '/overview',
         module: 'A33',
         milestone: 'M8',
@@ -29,17 +33,17 @@ export const NAVIGATION: NavGroup[] = [
     ],
   },
   {
-    label: 'Members',
+    label: 'admin.nav.group_members',
     items: [
       {
-        label: 'Member directory',
+        label: 'admin.nav.members',
         to: '/members',
         module: 'A09',
         milestone: 'M3',
         permission: 'users.read',
       },
       {
-        label: 'Data and privacy',
+        label: 'admin.nav.members_privacy',
         to: '/members/privacy',
         module: 'A36',
         milestone: 'M8',
@@ -48,45 +52,45 @@ export const NAVIGATION: NavGroup[] = [
     ],
   },
   {
-    label: 'Trust & Safety',
+    label: 'admin.nav.group_trust_and_safety',
     items: [
       {
-        label: 'Black Badge review',
+        label: 'admin.nav.safety_badges',
         to: '/safety/badges',
         module: 'A12',
         milestone: 'M4',
         permission: 'badges.review',
       },
       {
-        label: 'Media moderation',
+        label: 'admin.nav.safety_media',
         to: '/safety/media',
         module: 'A13',
         milestone: 'M4',
         permission: 'media.moderate',
       },
       {
-        label: 'Cases',
+        label: 'admin.nav.safety_cases',
         to: '/safety/cases',
         module: 'A14',
         milestone: 'M4',
         permission: 'cases.read',
       },
       {
-        label: 'Safety desk',
+        label: 'admin.nav.safety_desk',
         to: '/safety/desk',
         module: 'A15',
         milestone: 'M4',
         permission: 'safety.escalations',
       },
       {
-        label: 'Appeals',
+        label: 'admin.nav.safety_appeals',
         to: '/safety/appeals',
         module: 'A16',
         milestone: 'M4',
         permission: 'appeals.decide',
       },
       {
-        label: 'Abuse rules',
+        label: 'admin.nav.safety_rules',
         to: '/safety/rules',
         module: 'A17',
         milestone: 'M4',
@@ -95,31 +99,31 @@ export const NAVIGATION: NavGroup[] = [
     ],
   },
   {
-    label: 'Revenue',
+    label: 'admin.nav.group_revenue',
     items: [
       {
-        label: 'Subscriptions',
+        label: 'admin.nav.revenue_subscriptions',
         to: '/revenue/subscriptions',
         module: 'A19',
         milestone: 'M5',
         permission: 'billing.read',
       },
       {
-        label: 'Refunds',
+        label: 'admin.nav.revenue_refunds',
         to: '/revenue/refunds',
         module: 'A20',
         milestone: 'M5',
         permission: 'billing.read',
       },
       {
-        label: 'Plans and prices',
+        label: 'admin.nav.revenue_plans',
         to: '/revenue/plans',
         module: 'A21',
         milestone: 'M5',
         permission: 'billing.read',
       },
       {
-        label: 'Revenue reports',
+        label: 'admin.nav.revenue_reports',
         to: '/revenue/reports',
         module: 'A23',
         milestone: 'M5',
@@ -128,17 +132,17 @@ export const NAVIGATION: NavGroup[] = [
     ],
   },
   {
-    label: 'Engagement',
+    label: 'admin.nav.group_engagement',
     items: [
       {
-        label: 'Groups',
+        label: 'admin.nav.engagement_groups',
         to: '/engagement/groups',
         module: 'A18',
         milestone: 'M4',
         permission: 'groups.moderate',
       },
       {
-        label: 'Matching tuning',
+        label: 'admin.nav.engagement_tuning',
         to: '/engagement/tuning',
         module: 'A24',
         milestone: 'M6',
@@ -147,17 +151,17 @@ export const NAVIGATION: NavGroup[] = [
     ],
   },
   {
-    label: 'Communications',
+    label: 'admin.nav.group_communications',
     items: [
       {
-        label: 'Templates',
+        label: 'admin.nav.comms_templates',
         to: '/comms/templates',
         module: 'A25',
         milestone: 'M6',
         permission: 'notifications.templates',
       },
       {
-        label: 'Broadcasts',
+        label: 'admin.nav.comms_broadcasts',
         to: '/comms/broadcasts',
         module: 'A26',
         milestone: 'M6',
@@ -166,10 +170,10 @@ export const NAVIGATION: NavGroup[] = [
     ],
   },
   {
-    label: 'Support',
+    label: 'admin.nav.group_support',
     items: [
       {
-        label: 'Inbox',
+        label: 'admin.nav.support_inbox',
         to: '/support/inbox',
         module: 'A27',
         milestone: 'M6',
@@ -178,24 +182,24 @@ export const NAVIGATION: NavGroup[] = [
     ],
   },
   {
-    label: 'Content & CMS',
+    label: 'admin.nav.group_content_and_cms',
     items: [
       {
-        label: 'Pages',
+        label: 'admin.nav.content_pages',
         to: '/content/pages',
         module: 'A28',
         milestone: 'M6',
         permission: 'content.manage',
       },
       {
-        label: 'Collections',
+        label: 'admin.nav.content_media',
         to: '/content/media',
         module: 'A29',
         milestone: 'M6',
         permission: 'content.manage',
       },
       {
-        label: 'Legal documents',
+        label: 'admin.nav.content_legal',
         to: '/content/legal',
         module: 'A30',
         milestone: 'M6',
@@ -204,10 +208,10 @@ export const NAVIGATION: NavGroup[] = [
     ],
   },
   {
-    label: 'Platform & Config',
+    label: 'admin.nav.group_platform_and_config',
     items: [
       {
-        label: 'Feature flags',
+        label: 'admin.nav.platform_flags',
         to: '/platform/flags',
         module: 'A31',
         milestone: 'M7',
@@ -216,10 +220,10 @@ export const NAVIGATION: NavGroup[] = [
     ],
   },
   {
-    label: 'Network & Security',
+    label: 'admin.nav.group_network_and_security',
     items: [
       {
-        label: 'Network',
+        label: 'admin.nav.network',
         to: '/network',
         module: 'A32',
         milestone: 'M7',
@@ -228,17 +232,17 @@ export const NAVIGATION: NavGroup[] = [
     ],
   },
   {
-    label: 'Analytics',
+    label: 'admin.nav.group_analytics',
     items: [
       {
-        label: 'Business analytics',
+        label: 'admin.nav.analytics',
         to: '/analytics',
         module: 'A34',
         milestone: 'M8',
         permission: 'analytics.read',
       },
       {
-        label: 'Research',
+        label: 'admin.nav.analytics_research',
         to: '/analytics/research',
         module: 'A35',
         milestone: 'M8',
@@ -247,31 +251,31 @@ export const NAVIGATION: NavGroup[] = [
     ],
   },
   {
-    label: 'Admin & Access',
+    label: 'admin.nav.group_admin_and_access',
     items: [
       {
-        label: 'Admins',
+        label: 'admin.nav.access_admins',
         to: '/access/admins',
         module: 'A08',
         milestone: 'M2',
         permission: 'admins.read',
       },
       {
-        label: 'Roles',
+        label: 'admin.nav.access_roles',
         to: '/access/roles',
         module: 'A05',
         milestone: 'M2',
         permission: 'roles.read',
       },
       {
-        label: 'Approvals',
+        label: 'admin.nav.access_approvals',
         to: '/access/approvals',
         module: 'A06',
         milestone: 'M2',
         permission: 'approvals.read',
       },
       {
-        label: 'Audit log',
+        label: 'admin.nav.access_audit',
         to: '/access/audit',
         module: 'A07',
         milestone: 'M2',

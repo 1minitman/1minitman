@@ -97,6 +97,7 @@ describe('requireAdmin with the deny-by-default ports', () => {
     const input: AdminCheckInput = {
       principal: ADMIN,
       permission: 'users.ban',
+      scoped: false,
       request: { method: 'GET', path: '/admin/v1/x', headers: new Headers(), ip: '203.0.113.9' },
     };
     expect(await stubs.status(input)).toEqual({ allow: false, code: 'suspended' });
