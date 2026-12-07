@@ -1,6 +1,7 @@
 import type { HapticKind } from '@1minitman/tokens';
 import * as Haptics from 'expo-haptics';
 import { useCallback } from 'react';
+import { usePreferencesStore } from '@/stores/preferences';
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -20,11 +21,14 @@ const PLAY: Record<HapticKind, () => Promise<void>> = {
 };
 
 /**
- * useHaptic('medium') returns a function to call on the interaction.
+ * useHaptic('medium') returns a function to call on the interaction. It does nothing when the
+ * member has turned haptics off (`user_settings.haptics_enabled`, mirrored in preferences).
  * Haptics are never the only feedback, so a failure is ignored.
- * To do with the settings module: respect user_settings.haptics_enabled.
  */
-export const useHaptic = (kind: HapticKind) =>
-  useCallback(() => {
+export const useHaptic = (kind: HapticKind) => {
+  const enabled = usePreferencesStore((state) => state.hapticsEnabled);
+  return useCallback(() => {
+    if (!enabled) return;
     PLAY[kind]().catch(() => {});
-  }, [kind]);
+  }, [enabled, kind]);
+};

@@ -1,0 +1,47 @@
+# MOD-00-MOB-03 [UF §15.21]: in the app, losing the connection shows the ES5 banner and getting
+# it back shows "Back online", which then goes away. Android only, for the reason given in
+# offline-start.yaml: Maestro cannot cut the network of an iOS simulator. The outbox replay
+# ("in order, once") is proved in Jest against a local fake (src/lib/outbox.test.ts): no module
+# has registered a sender yet, so there is nothing real to queue from a screen.
+appId: ${APP_ID}
+name: Offline banner · ES5 offline, then back online
+tags:
+  - android-only
+onFlowComplete:
+  - setAirplaneMode: disabled
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 30000
+- assertNotVisible:
+    id: 'offline'
+- setAirplaneMode: enabled
+- extendedWaitUntil:
+    visible:
+      id: 'offline.message'
+    timeout: 30000
+- assertVisible:
+    id: 'offline.retry'
+# The screen under the banner is still there and still works.
+- assertVisible:
+    id: 'screen.D1'
+- tapOn:
+    id: 'tabs.likes'
+- assertVisible:
+    id: 'screen.D7'
+- takeScreenshot: offline-banner-offline
+- setAirplaneMode: disabled
+- extendedWaitUntil:
+    visible:
+      id: 'offline.backOnline'
+    timeout: 45000
+- takeScreenshot: offline-banner-back-online
+- extendedWaitUntil:
+    notVisible:
+      id: 'offline'
+    timeout: 15000
+- assertVisible:
+    id: 'screen.D7'

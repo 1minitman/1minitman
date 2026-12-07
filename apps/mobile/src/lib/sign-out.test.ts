@@ -1,0 +1,76 @@
+import { QueryClient } from '@tanstack/react-query';
+import * as SecureStore from 'expo-secure-store';
+import { usePreferencesStore } from '@/stores/preferences';
+import { useSessionStore } from '@/stores/session';
+import { outbox, useOutboxStore } from './outbox';
+import { clearLocalData } from './sign-out';
+import { defineKey, kv } from './storage/kv';
+import { z } from 'zod';
+
+// The outbox reports through Sentry, whose module Jest cannot load.
+jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
+jest.mock('expo-secure-store', () => ({
+  AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 'this-device-only',
+  deleteItemAsync: jest.fn(() => Promise.resolve()),
+}));
+
+const CACHED = defineKey('test.cached', z.string(), 'none');
+
+describe('clearLocalData', () => {
+  it('leaves nothing of the member on the device', async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(['v1', 'me'], { nickname: 'someone' });
+    useSessionStore.getState().setAccessToken('access-token');
+    usePreferencesStore.getState().setHapticsEnabled(false);
+    kv.set(CACHED, 'theirs');
+
+    await clearLocalData(queryClient);
+
+    expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith(
+      'auth.refresh_token',
+      expect.anything(),
+    );
+    expect(useSessionStore.getState().accessToken).toBeNull();
+    expect(queryClient.getQueryData(['v1', 'me'])).toBeUndefined();
+    expect(kv.get(CACHED)).toBe('none');
+    expect(usePreferencesStore.getState().hapticsEnabled).toBe(true);
+  });
+
+  it('still clears everything else when the refresh token could not be deleted, then says so', async () => {
+    jest.mocked(SecureStore.deleteItemAsync).mockRejectedValueOnce(new Error('keychain'));
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(['v1', 'me'], { nickname: 'someone' });
+    useSessionStore.getState().setAccessToken('access-token');
+    usePreferencesStore.getState().setHapticsEnabled(false);
+    kv.set(CACHED, 'theirs');
+
+    await expect(clearLocalData(queryClient)).rejects.toThrow('keychain');
+
+    expect(useSessionStore.getState().accessToken).toBeNull();
+    expect(queryClient.getQueryData(['v1', 'me'])).toBeUndefined();
+    expect(kv.get(CACHED)).toBe('none');
+    expect(usePreferencesStore.getState().hapticsEnabled).toBe(true);
+  });
+
+  it('empties the outbox, so nothing the previous member queued is sent under the next session', async () => {
+    outbox.setMember('usr_test');
+    outbox.enqueue('test.reaction', { target: 'theirs' });
+    expect(useOutboxStore.getState().pending).toBe(1);
+
+    await clearLocalData(new QueryClient());
+
+    expect(outbox.pending()).toEqual([]);
+    expect(useOutboxStore.getState().pending).toBe(0);
+  });
+
+  it('runs the later steps when an earlier one throws', async () => {
+    const queryClient = new QueryClient();
+    jest.spyOn(queryClient, 'clear').mockImplementation(() => {
+      throw new Error('cache');
+    });
+    kv.set(CACHED, 'theirs');
+
+    await expect(clearLocalData(queryClient)).rejects.toThrow('cache');
+    expect(kv.get(CACHED)).toBe('none');
+  });
+});

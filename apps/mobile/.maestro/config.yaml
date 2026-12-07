@@ -1,0 +1,4 @@
+# Maestro workspace (1MM-STD-01 section 3.7). One flow per flow row a module owns; elements are
+# found by testID, never by text, so a flow does not break when copy or the locale changes.
+flows:
+  - flows/*
