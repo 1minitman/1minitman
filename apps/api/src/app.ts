@@ -16,11 +16,13 @@ import {
   TRACE_HEADERS,
   type ObserveOptions,
 } from './platform/observability';
+import { adminEdgeGate } from './platform/auth/admin-edge';
 import { originLock } from './platform/origin';
 import { createSurfaceRouter, createWebhooksRouter, type SurfaceDeps } from './surfaces';
 
 export interface AppDeps {
-  env: Pick<Env, 'APP_ENV' | 'APP_VERSION' | 'CORS_ALLOWED_ORIGINS' | 'ORIGIN_SHARED_SECRET'>;
+  env: Pick<Env, 'APP_ENV' | 'APP_VERSION' | 'CORS_ALLOWED_ORIGINS' | 'ORIGIN_SHARED_SECRET'> &
+    Partial<Pick<Env, 'ADMIN_EDGE_SECRET'>>;
   logger: Logger;
   checkReadiness: CheckReadiness;
   surfaces: SurfaceDeps;
@@ -95,6 +97,13 @@ export const createApp = (deps: AppDeps) => {
   // realtime envelopes in packages/contracts.
   const { gateway } = surfaceDeps.realtime;
   app.get(MEMBER_WS_PATH, (c) => gateway.upgrade(c));
+  // TRX-009: /admin/v1 is served only when forwarded from the console's origin (MOD-01-API-01).
+  const adminGate = adminEdgeGate({
+    appEnv: deps.env.APP_ENV,
+    secret: deps.env.ADMIN_EDGE_SECRET ?? '',
+  });
+  app.use(SURFACES.admin.basePath, adminGate);
+  app.use(`${SURFACES.admin.basePath}/*`, adminGate);
   for (const name of SURFACE_NAMES) app.route('/', createSurfaceRouter(name, surfaceDeps));
   app.route('/', createWebhooksRouter(surfaceDeps));
 
