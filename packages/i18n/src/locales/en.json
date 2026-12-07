@@ -3,6 +3,7 @@
   "brand.slogan": "Don't waste my time.",
   "common.getTheApp": "Get the app",
   "common.retry": "Try again",
+  "common.pageCrashed": "This page hit a problem on our side. Reload the page to carry on.",
   "common.skipToContent": "Skip to content",
   "app.loading": "Loading",
   "app.offline.message": "We need a connection to find real people near you. Check your data or Wi-Fi, then try again.",
