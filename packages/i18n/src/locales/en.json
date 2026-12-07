@@ -32,6 +32,7 @@
   "error.restricted": "Your account can't do this right now. Open your account status to see why.",
   "error.suspended": "Your account is suspended. Open your account status to see what you can do.",
   "error.blocked": "You can't do this with this member.",
+  "error.last_method": "Add another way to sign in before you remove this one.",
   "error.not_found": "We couldn't find that. It may have been removed.",
   "error.feature_disabled": "This isn't available right now.",
   "error.precondition_required": "We couldn't save this. Reload and try again.",

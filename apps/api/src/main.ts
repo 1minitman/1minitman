@@ -7,6 +7,7 @@ import {
   createPasskeyVerifier,
   createRedisSignInState,
 } from './modules/admin-access';
+import { createRangeBreachCheck } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
 import { createNotifications } from './modules/notifications';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
@@ -138,6 +139,7 @@ const adminAccess = createAdminAccess({
     state: createRedisSignInState(redis),
     cipher: createFieldCipher(fieldKeys),
     passkeys: createPasskeyVerifier(env.ADMIN_CONSOLE_ORIGIN),
+    breach: createRangeBreachCheck(),
   },
 });
 if (!env.ADMIN_CONSOLE_ORIGIN) {
