@@ -90,6 +90,12 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
     alsoFor?: string,
   ): Promise<string[]> => {
     let problems: string[] | undefined;
+    // Every load is rolled back, which leaves its rows behind as dead ones. In a database that
+    // lives long (a developer's, not CI's) they pile up, the table and its indexes look larger
+    // to the planner than they are, and a plan can flip from run to run (review of #113: the
+    // live list read the whole table in 2 runs of 18). Clearing them first makes each check
+    // start from the same state.
+    await owner`VACUUM admin_users, admin_sessions, admin_login_attempts`;
     await owner
       .begin(async (tx) => {
         await tx`

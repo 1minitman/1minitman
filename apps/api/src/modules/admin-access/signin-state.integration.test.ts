@@ -19,6 +19,31 @@ describe.skipIf(!url)('sign-in state in Redis (MOD-01-API-04b)', () => {
     expect(await state.read(token)).toBeNull();
   });
 
+  test("the times are the Redis server's, not this process's (review of #113)", async () => {
+    // A process whose clock is an hour behind must not be able to stamp a mark earlier than a
+    // sign-in already begun: with no clock injected, both times come from Redis `TIME`.
+    const realNow = Date.now;
+    const adminId = crypto.randomUUID();
+    const timeOf = async () => {
+      const [seconds, micros] = (await redis.send('TIME', [])) as [string, string];
+      return Number(seconds) * 1000 + Math.floor(Number(micros) / 1000);
+    };
+    const from = await timeOf();
+    Date.now = () => realNow() - 3_600_000;
+    try {
+      const token = await state.begin({ adminId });
+      await state.voidPending(adminId);
+      const mark = Number(await redis.get(`admin:pending:void:${adminId}`));
+      const to = await timeOf();
+      expect(mark).toBeGreaterThanOrEqual(from);
+      expect(mark).toBeLessThanOrEqual(to);
+      expect(await state.read(token)).toBeNull();
+    } finally {
+      Date.now = realNow;
+      await redis.del(`admin:pending:void:${adminId}`);
+    }
+  });
+
   test("ending an admin's pending sign-ins refuses those begun so far, not later ones or another admin's (GAP-MOD01-24)", async () => {
     let at = 1_000;
     const timed = createRedisSignInState(redis, () => at);

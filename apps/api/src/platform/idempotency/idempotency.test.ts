@@ -375,6 +375,43 @@ describe('idempotent()', () => {
     expect(res.status).toBe(201);
   });
 
+  test('fingerprintBody false: the body is not in the fingerprint, so nothing of it is stored', async () => {
+    const inner = createMemoryIdempotencyStore();
+    const prints: string[] = [];
+    const store = {
+      ...inner,
+      begin: (key: string, fingerprint: string, owner: string, leaseMs: number) => {
+        prints.push(fingerprint);
+        return inner.begin(key, fingerprint, owner, leaseMs);
+      },
+    };
+    let calls = 0;
+    const app = createRouter();
+    app.use('*', requestContext(createLogger('error')));
+    app.onError(errorHandler);
+    app.post('/secret', idempotent(store, { fingerprintBody: false }), async (c) => {
+      calls += 1;
+      return c.json({ length: (await c.req.text()).length }, 200);
+    });
+    app.post('/plain', idempotent(store), (c) => c.json({ ok: true }, 200));
+    const send = (path: string, key: string, body: string) =>
+      app.request(path, { method: 'POST', headers: { 'Idempotency-Key': key }, body });
+
+    // Two keys, two bodies: one fingerprint. The handler still reads its body.
+    const first = await send('/secret', KEY, 'correct horse battery staple');
+    expect(await first.json()).toEqual({ length: 28 });
+    await send('/secret', OTHER_KEY, 'another password entirely');
+    expect(prints[1]).toBe(prints[0]!);
+    // The cost, stated in 1MM-STD-16: the same key with another body gets the first answer.
+    const again = await send('/secret', KEY, 'a third body');
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual({ length: 28 });
+    expect(calls).toBe(2);
+    // By default the body is in the fingerprint: another body under the same key is 409.
+    await send('/plain', KEY, 'one');
+    expect((await send('/plain', KEY, 'two')).status).toBe(409);
+  });
+
   test('works with an OpenAPI route: the validator reads the body after the fingerprint', async () => {
     const store = createMemoryIdempotencyStore();
     let calls = 0;

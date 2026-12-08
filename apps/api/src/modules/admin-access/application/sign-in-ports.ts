@@ -97,6 +97,16 @@ export interface SignInRepository {
     signCount?: number;
   }): Promise<void>;
   /**
+   * Ends a session that a second-factor step issued while a revoke-all was ending the admin's
+   * pending sign-ins (GAP-MOD01-24): `revoke_reason = 'admin'`, with the audit row.
+   */
+  endVoidedSession(input: {
+    caller: Caller;
+    adminId: string;
+    sessionId: string;
+    at: Date;
+  }): Promise<void>;
+  /**
    * Rule 16: spends a live invite (status `invited`, not expired) whose token hashes to
    * `tokenHash`, with its `admin.invite.accept` audit row; the admin, or null.
    */

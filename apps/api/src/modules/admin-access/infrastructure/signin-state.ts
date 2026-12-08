@@ -12,7 +12,10 @@ export type { PendingSignIn, SignInState };
  * - per admin, the time their pending sign-ins were last ended (GAP-MOD01-24). A pending sign-in
  *   is keyed by its token, so the ones of an admin cannot be listed; instead each records when
  *   it began and is refused if that is not after the admin's mark. The mark lives as long as a
- *   pending sign-in can, after which nothing it could refuse is left.
+ *   pending sign-in can, after which nothing it could refuse is left. Both times are read from
+ *   Redis (`TIME`), the one clock every API instance shares: with each process's own clock, an
+ *   instance running behind could stamp a mark earlier than a sign-in already begun on another
+ *   (review of #113).
  * Nothing here is a credential: the token's hash is the key, and the value names only the admin.
  */
 
@@ -51,81 +54,93 @@ interface StoredPending extends PendingSignIn {
 const voided = (pending: StoredPending, mark: string | null): boolean =>
   mark !== null && (pending.begunAt ?? 0) <= Number(mark);
 
-export const createRedisSignInState = (
-  redis: RedisClient,
-  now: () => number = Date.now,
-): SignInState => ({
-  async begin(pending) {
-    const token = newToken();
-    await redis.send('SET', [
-      tokenKey(token),
-      JSON.stringify({ adminId: pending.adminId, begunAt: now() } satisfies StoredPending),
-      'EX',
-      String(PENDING_SIGNIN_SECONDS),
-    ]);
-    return token;
-  },
-  async read(token) {
-    if (!isToken(token)) return null;
-    const value = await redis.get(tokenKey(token));
-    if (!value) return null;
-    const pending = JSON.parse(value) as StoredPending;
-    if (voided(pending, await redis.get(voidKey(pending.adminId)))) {
-      await redis.del(tokenKey(token));
-      return null;
-    }
-    return { adminId: pending.adminId };
-  },
-  async voidPending(adminId) {
-    await redis.send('SET', [
-      voidKey(adminId),
-      String(now()),
-      'EX',
-      String(PENDING_SIGNIN_SECONDS),
-    ]);
-  },
-  async end(token) {
-    if (isToken(token)) await redis.del(tokenKey(token));
-  },
-  async claimTotpStep(factorId, step) {
-    const set: unknown = await redis.send('SET', [
-      stepKey(factorId, step),
-      '1',
-      'EX',
-      String(TOTP_CLAIM_SECONDS),
-      'NX',
-    ]);
-    return set === 'OK';
-  },
-  async takeTurn(subject) {
-    const token = newToken();
-    const set: unknown = await redis.send('SET', [
-      turnKey(subject),
-      token,
-      'EX',
-      String(TURN_SECONDS),
-      'NX',
-    ]);
-    return set === 'OK' ? token : null;
-  },
-  async endTurn(subject, token) {
-    // Compare and delete in one step: a turn that expired and was taken by the next request
-    // is left alone.
-    await redis.send('EVAL', [
-      "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0",
-      '1',
-      turnKey(subject),
-      token,
-    ]);
-  },
-  async putChallenge(key, challenge) {
-    await redis.send('SET', [challengeKey(key), challenge, 'EX', String(CHALLENGE_SECONDS)]);
-  },
-  async takeChallenge(key) {
-    const value: unknown = await redis.send('GETDEL', [challengeKey(key)]);
-    return typeof value === 'string' ? value : null;
-  },
-});
+/** The time on the Redis server, in ms since the epoch: `TIME` answers seconds and microseconds. */
+const redisTime = async (redis: RedisClient): Promise<number> => {
+  const answer: unknown = await redis.send('TIME', []);
+  const [seconds, micros] = Array.isArray(answer) ? answer.map(Number) : [];
+  if (!Number.isFinite(seconds) || !Number.isFinite(micros)) {
+    throw new Error('Redis TIME did not answer with a time');
+  }
+  return (seconds as number) * 1000 + Math.floor((micros as number) / 1000);
+};
+
+/** `clock` replaces the Redis server's time in tests only. */
+export const createRedisSignInState = (redis: RedisClient, clock?: () => number): SignInState => {
+  const now = (): Promise<number> => (clock ? Promise.resolve(clock()) : redisTime(redis));
+  return {
+    async begin(pending) {
+      const token = newToken();
+      const begunAt = await now();
+      await redis.send('SET', [
+        tokenKey(token),
+        JSON.stringify({ adminId: pending.adminId, begunAt } satisfies StoredPending),
+        'EX',
+        String(PENDING_SIGNIN_SECONDS),
+      ]);
+      return token;
+    },
+    async read(token) {
+      if (!isToken(token)) return null;
+      const value = await redis.get(tokenKey(token));
+      if (!value) return null;
+      const pending = JSON.parse(value) as StoredPending;
+      if (voided(pending, await redis.get(voidKey(pending.adminId)))) {
+        await redis.del(tokenKey(token));
+        return null;
+      }
+      return { adminId: pending.adminId };
+    },
+    async voidPending(adminId) {
+      await redis.send('SET', [
+        voidKey(adminId),
+        String(await now()),
+        'EX',
+        String(PENDING_SIGNIN_SECONDS),
+      ]);
+    },
+    async end(token) {
+      if (isToken(token)) await redis.del(tokenKey(token));
+    },
+    async claimTotpStep(factorId, step) {
+      const set: unknown = await redis.send('SET', [
+        stepKey(factorId, step),
+        '1',
+        'EX',
+        String(TOTP_CLAIM_SECONDS),
+        'NX',
+      ]);
+      return set === 'OK';
+    },
+    async takeTurn(subject) {
+      const token = newToken();
+      const set: unknown = await redis.send('SET', [
+        turnKey(subject),
+        token,
+        'EX',
+        String(TURN_SECONDS),
+        'NX',
+      ]);
+      return set === 'OK' ? token : null;
+    },
+    async endTurn(subject, token) {
+      // Compare and delete in one step: a turn that expired and was taken by the next request
+      // is left alone.
+      await redis.send('EVAL', [
+        "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0",
+        '1',
+        turnKey(subject),
+        token,
+      ]);
+    },
+    async putChallenge(key, challenge) {
+      await redis.send('SET', [challengeKey(key), challenge, 'EX', String(CHALLENGE_SECONDS)]);
+    },
+    async takeChallenge(key) {
+      const value: unknown = await redis.send('GETDEL', [challengeKey(key)]);
+      return typeof value === 'string' ? value : null;
+    },
+  };
+};
 
 /** The same in memory, for tests and single-process tools. */
 export const createMemorySignInState = (now: () => number = Date.now): SignInState => {

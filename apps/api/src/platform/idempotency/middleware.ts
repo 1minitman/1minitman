@@ -77,6 +77,15 @@ export interface IdempotentOptions {
    * stored and replayed as on any route. Default true.
    */
   keepBody?: boolean;
+  /**
+   * False on a route whose request body carries a secret (a new password, a one-time code). The
+   * fingerprint is a plain SHA-256, and a fast hash of a password must not sit in the store for
+   * the life of the key (review of #113), so on such a route the body is left out of it: the
+   * fingerprint covers the route, path, query, principal and content type only. The cost: the
+   * same key sent again with a different body is answered with the first answer, not 409, so a
+   * client must use a fresh key for each action. Default true.
+   */
+  fingerprintBody?: boolean;
 }
 
 /** What a replay is told when the first answer was not kept. */
@@ -147,7 +156,11 @@ export const idempotent = (store: IdempotencyStore, options: IdempotentOptions =
     const route = `${c.req.method} ${routePath(c, -1)}`;
     const key = `idem:${route}:${raw.toLowerCase()}`;
     // Hono keeps the body, so the validator and the handler can still read it afterwards.
-    const fingerprint = await fingerprintOf(c, route, await c.req.arrayBuffer());
+    const fingerprint = await fingerprintOf(
+      c,
+      route,
+      options.fingerprintBody === false ? new ArrayBuffer(0) : await c.req.arrayBuffer(),
+    );
     const owner = crypto.randomUUID();
     const logger = c.get('logger');
 

@@ -87,11 +87,10 @@ function Security() {
 
   const remove = useMutation({
     mutationFn: (factor: Factor) =>
-      removeKey.run(factor.id, (headers) =>
+      removeKey.run(factor.id, (header) =>
         call(
           api.DELETE('/admin/v1/me/mfa/{factor_id}', {
-            params: { path: { factor_id: factor.id } },
-            headers,
+            params: { path: { factor_id: factor.id }, header },
           }),
         ),
       ),
@@ -105,8 +104,10 @@ function Security() {
 
   const makeCodes = useMutation({
     mutationFn: () =>
-      codesKey.run(null, (headers) =>
-        call<{ codes: string[] }>(api.POST('/admin/v1/me/recovery-codes/regenerate', { headers })),
+      codesKey.run(null, (header) =>
+        call<{ codes: string[] }>(
+          api.POST('/admin/v1/me/recovery-codes/regenerate', { params: { header } }),
+        ),
       ),
     onSuccess: (data) => {
       setOpen(undefined);

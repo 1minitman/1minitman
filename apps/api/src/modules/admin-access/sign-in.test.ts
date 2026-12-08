@@ -67,6 +67,11 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
   const clock = new Date('2026-12-07T10:00:00Z');
   /** Every response the API kept for replay, as it was handed to the store. */
   const keptResponses: { key: string; response: StoredResponse }[] = [];
+  /** The fingerprint each keyed request was claimed with, by store key. */
+  const claimedPrints = new Map<string, string>();
+  /** The sign-in state, with a hook that runs once in the middle of the next TOTP check. */
+  const signInState = createMemorySignInState();
+  let duringFactorCheck: (() => Promise<void>) | undefined;
   const idempotencyStore = createMemoryIdempotencyStore();
 
   const makeAdmin = async (
@@ -145,7 +150,16 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       sessionsEnded: (adminId) =>
         hub.publishToAdmin(adminId, { type: SESSION_REVOKED_EVENT, data: {}, permission: null }),
       signIn: {
-        state: createMemorySignInState(),
+        state: {
+          ...signInState,
+          claimTotpStep: async (factorId, step) => {
+            const claimed = await signInState.claimTotpStep(factorId, step);
+            const hook = duringFactorCheck;
+            duringFactorCheck = undefined;
+            if (hook) await hook();
+            return claimed;
+          },
+        },
         cipher,
         passkeys: createPasskeyVerifier(ORIGIN),
         breach,
@@ -178,7 +192,10 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       surfaces: {
         ...base.surfaces,
         idempotency: {
-          begin: (...args) => idempotencyStore.begin(...args),
+          begin: (key, fingerprint, owner, leaseMs) => {
+            claimedPrints.set(key, fingerprint);
+            return idempotencyStore.begin(key, fingerprint, owner, leaseMs);
+          },
           release: (...args) => idempotencyStore.release(...args),
           complete: (key, fingerprint, owner, response, ttlMs) => {
             keptResponses.push({ key, response });
@@ -1079,10 +1096,49 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       expect([first.status, replay.status]).toEqual([204, 204]);
       const sets = (await actionsOf(admin.adminId)).filter((a) => a === 'admin.password.set');
       expect(sets).toHaveLength(1);
-      // The same key with another body is refused, and the password stays the first one.
+      // The same key with another body: the body is not part of this route's fingerprint, so
+      // the first answer is given again and nothing runs; the password stays the first one.
       const other = await write('POST', '/me/password', { password: `${NEW_PASSWORD} two` }, key);
-      expect(other.status).toBe(409);
-      expect(await reasonOf(other)).toBe('idempotency_key_reused');
+      expect(other.status).toBe(204);
+      expect(
+        (await actionsOf(admin.adminId)).filter((a) => a === 'admin.password.set'),
+      ).toHaveLength(1);
+    });
+
+    test('nothing derived from a password or a code is kept with the key (review of #113)', async () => {
+      const admin = await makeAdmin('idem-print');
+      const from = nextIp();
+      const session = await sessionFor(admin, from);
+      const write = async (path: string, body: unknown) => {
+        const key = crypto.randomUUID();
+        await app.request(`/admin/v1${path}`, {
+          method: 'POST',
+          headers: {
+            'cf-connecting-ip': from,
+            cookie: session,
+            'idempotency-key': key,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify(body),
+        });
+        return [...claimedPrints].find(([stored]) => stored.endsWith(key))?.[1];
+      };
+      // Two different bodies leave the same fingerprint: the body is not in it. (A fingerprint
+      // over the body would be a fast hash of the password, in the store for 24 hours.)
+      const first = await write('/me/password', { password: 'too short' });
+      const second = await write('/me/password', { password: NEW_PASSWORD });
+      expect(first).toMatch(/^[0-9a-f]{64}$/);
+      expect(second).toBe(first!);
+      const factorId = crypto.randomUUID();
+      const codeA = await write('/me/mfa/totp/confirm', { factor_id: factorId, code: '000000' });
+      const codeB = await write('/me/mfa/totp/confirm', { factor_id: factorId, code: '111111' });
+      expect(codeA).toMatch(/^[0-9a-f]{64}$/);
+      expect(codeB).toBe(codeA!);
+      // A route without a secret in its body still tells two bodies apart.
+      const labelA = await write('/me/mfa/webauthn/register/options', { label: 'One' });
+      const labelB = await write('/me/mfa/webauthn/register/options', { label: 'Two' });
+      expect(labelA).toMatch(/^[0-9a-f]{64}$/);
+      expect(labelB).not.toBe(labelA!);
     });
 
     test('recovery codes and the authenticator secret are never kept for replay', async () => {
@@ -1963,6 +2019,48 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       expect(session).not.toBe('');
       expect((await send('GET', '/me', from, session)).status).toBe(200);
       expect(await sessionsOf()).toBe(1);
+    });
+
+    test('a revoke-all that lands while the factor is being checked still wins (review of #113)', async () => {
+      const boss = await manager('as-inflight');
+      const target = await makeAdmin('as-inflight-target');
+      const from = nextIp();
+      const bossSession = await signedIn(boss, from);
+      const targetIp = nextIp();
+      const pending = cookiesOf(await signInPassword(target.email, targetIp));
+
+      // The factor step has read the pending sign-in and is checking the code when the
+      // revoke-all runs: it finds no session to end yet.
+      let revoked: unknown;
+      duringFactorCheck = async () => {
+        const ended = await send(
+          'POST',
+          '/admin-sessions/revoke-all',
+          from,
+          bossSession,
+          { admin_id: target.adminId, reason: 'Password known to someone else' },
+          crypto.randomUUID(),
+        );
+        revoked = await json(ended);
+      };
+      const factor = await call(
+        '/auth/mfa/totp',
+        { factor_id: target.factorId, code: code(target.secret) },
+        targetIp,
+        pending,
+      );
+      expect(revoked).toEqual({ revoked: 0 });
+      // The step does not hand out the session it made: 401, no cookie, and the row is ended.
+      expect(factor.status).toBe(401);
+      expect(await json(factor)).toMatchObject({ reason: 'unauthenticated' });
+      expect(cookiesOf(factor)).toBe('');
+      const rows = await database.db
+        .select({ revokedAt: adminSessions.revokedAt, reason: adminSessions.revokeReason })
+        .from(adminSessions)
+        .where(eq(adminSessions.adminId, target.adminId));
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.revokedAt).not.toBeNull();
+      expect(rows[0]?.reason).toBe('admin');
     });
   });
 

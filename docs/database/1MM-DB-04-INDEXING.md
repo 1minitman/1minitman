@@ -645,6 +645,12 @@ under fixed ids, and most fixture sessions ended, as in the real table. With an 
 in no row the planner expects one row, and every index led by `admin_id` looks as good as the
 primary key, so the plan says nothing about a real request (`MOD-01-API-05d`, P-0094).
 
+Each check loads its fixture after a `VACUUM` of the tables it fills. A load is rolled back and
+leaves its rows behind as dead ones; in a database that lives long they made the tables look
+larger than they are and a plan flipped from run to run. Not yet reflected in the fixture: a
+session that only expired keeps `revoked_at` empty, so `idx_admin_sessions_live` grows with the
+table (GAP-MOD01-25).
+
 Neither is in the first set below; they are checked because they run on every `/admin/v1`
 request and are the only listed-kind queries that exist yet (GAP-MOD00-69). Not built yet:
 partition counting, the `Sort` node check and the cost ceiling for materialised views; each
