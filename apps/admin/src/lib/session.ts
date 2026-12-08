@@ -2,6 +2,7 @@ import type { AdminMe, AdminSignInChallenge } from '@1minitman/contracts';
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { api } from './api';
 import { call } from './problem';
+import { unlockSession } from './session-lock';
 import { FACTOR_ENROLMENT_PATH, PASSWORD_CHANGE_PATH } from './session-redirect';
 
 /**
@@ -54,14 +55,27 @@ export const freshRecoveryCodes = () => freshCodes;
 
 /** After a sign-in, a sign-out or a change of factors: nothing cached about the last session. */
 export const forgetSession = (queryClient: QueryClient) => {
+  unlockSession();
   pending = undefined;
   // Codes made for one session are never shown to the next one in this tab.
   freshCodes = undefined;
   queryClient.removeQueries({ queryKey: meQuery.queryKey });
 };
 
+/**
+ * True from the moment the admin presses "Sign out" in this tab. The API announces the end of
+ * the session to this tab's stream as well; that must not read as "signed out elsewhere".
+ */
+let signingOut = false;
+export const isSigningOut = () => signingOut;
+/** The signed-in pages are open again (a new session, or the old one after all). */
+export const sessionBegan = () => {
+  signingOut = false;
+};
+
 /** Ends this session on the API. The caller then goes to the signed-out page. */
 export const signOut = async (queryClient: QueryClient) => {
+  signingOut = true;
   try {
     await call(api.POST('/admin/v1/auth/sign-out'));
   } finally {

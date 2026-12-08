@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { Button } from './button';
 import { Dialog } from './dialog';
 import { Field } from './field';
-import { TextInput } from './input';
+import { Select, TextInput } from './input';
 
 /** A TOTP code is six digits (admin spec A02). */
 const CODE_LENGTH = 6;
@@ -30,7 +30,26 @@ export interface StepUpDialogProps {
   };
   /** A failure message from the caller (wrong code, passkey cancelled). */
   error?: ReactNode;
+  /**
+   * A message above the factors, for what is not about the code typed: too many tries, a
+   * passkey the browser cannot use. The caller passes a `Notice`.
+   */
+  notice?: ReactNode;
+  /**
+   * Which authenticator app the code is from, when the admin has more than one: the API checks
+   * a code against one named factor.
+   */
+  factorChoice?: {
+    label: string;
+    value: string;
+    options: { value: string; label: string }[];
+    onChange: (value: string) => void;
+  };
+  /** Nothing can be tried for now (a pause after too many wrong codes). Cancel still works. */
+  disabled?: boolean;
   busy?: boolean;
+  /** The dialog's id for tests; the controls inside take it as a prefix. */
+  'data-testid'?: string;
   onUsePasskey: () => void;
   onSubmitCode: (code: string) => void;
 }
@@ -50,10 +69,15 @@ export const StepUpDialog = ({
   codeAvailable,
   labels,
   error,
+  notice,
+  factorChoice,
+  disabled = false,
   busy = false,
   onUsePasskey,
   onSubmitCode,
+  'data-testid': testId,
 }: StepUpDialogProps) => {
+  const id = (part: string) => (testId ? `${testId}.${part}` : undefined);
   const [code, setCode] = useState('');
   // Each opening starts with an empty code field.
   const [wasOpen, setWasOpen] = useState(open);
@@ -76,9 +100,10 @@ export const StepUpDialog = ({
       description={description}
       dismissOnOutsideClick={false}
       className="max-w-md"
+      data-testid={testId}
       footer={
         <>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+          <Button variant="ghost" onClick={() => onOpenChange(false)} data-testid={id('cancel')}>
             {labels.cancel}
           </Button>
           {codeAvailable ? (
@@ -87,6 +112,8 @@ export const StepUpDialog = ({
               type="submit"
               form="step-up-code"
               loading={busy}
+              disabled={disabled}
+              data-testid={id('confirm')}
             >
               {labels.confirmCode}
             </Button>
@@ -94,8 +121,15 @@ export const StepUpDialog = ({
         </>
       }
     >
+      {notice}
       {passkeyAvailable ? (
-        <Button className="w-full" onClick={onUsePasskey} loading={busy && !codeAvailable}>
+        <Button
+          className="w-full"
+          onClick={onUsePasskey}
+          loading={busy && !codeAvailable}
+          disabled={disabled}
+          data-testid={id('passkey')}
+        >
           <KeyRound aria-hidden focusable={false} className="size-4" />
           {labels.usePasskey}
         </Button>
@@ -113,9 +147,29 @@ export const StepUpDialog = ({
           noValidate
           onSubmit={(event) => {
             event.preventDefault();
-            if (complete && !busy) onSubmitCode(code);
+            if (complete && !busy && !disabled) onSubmitCode(code);
           }}
+          className="flex flex-col gap-4"
         >
+          {factorChoice && factorChoice.options.length > 1 ? (
+            <Field label={factorChoice.label}>
+              {(control) => (
+                <Select
+                  {...control}
+                  value={factorChoice.value}
+                  disabled={disabled}
+                  onChange={(event) => factorChoice.onChange(event.target.value)}
+                  data-testid={id('factor')}
+                >
+                  {factorChoice.options.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+          ) : null}
           <Field label={labels.codeLabel} hint={labels.codeHint} error={error}>
             {(control) => (
               <TextInput
@@ -126,6 +180,8 @@ export const StepUpDialog = ({
                 frameClassName="w-48"
                 className="font-code text-h3 tracking-widest"
                 value={code}
+                readOnly={disabled}
+                data-testid={id('code')}
                 onChange={(event) =>
                   setCode(event.target.value.replace(/\D/g, '').slice(0, CODE_LENGTH))
                 }

@@ -1,7 +1,8 @@
 import { createAdminClient } from '@1minitman/contracts/client';
 import { queryOptions } from '@tanstack/react-query';
 import { env } from './env';
-import { sessionRedirect, type SessionRedirect } from './session-redirect';
+import { lockSession } from './session-lock';
+import { isPreAuth, sessionRedirect, type SessionRedirect } from './session-redirect';
 
 const client = { platform: 'web', version: env.version } as const;
 
@@ -53,6 +54,16 @@ api.use({
       .clone()
       .json()
       .catch(() => undefined)) as { reason?: unknown; cause?: unknown } | undefined;
+    // Idle time locks the page where it is (admin spec A03); it does not leave it.
+    if (
+      response.status === 401 &&
+      problem?.reason === 'session_expired' &&
+      problem.cause === 'idle' &&
+      !isPreAuth(window.location.pathname)
+    ) {
+      lockSession();
+      return;
+    }
     const target = sessionRedirect(
       response.status,
       typeof problem?.reason === 'string' ? problem.reason : undefined,
