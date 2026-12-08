@@ -84,6 +84,15 @@ describe('runBootstrap', () => {
     expect(second).not.toHaveBeenCalled();
   });
 
+  it('run with nothing passed in, it checks the connection and runs the listed steps', async () => {
+    await expect(runBootstrap()).resolves.toBeUndefined();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(useNetworkStore.getState().online).toBe(true);
+
+    refresh.mockResolvedValue(network(false));
+    await expect(runBootstrap()).rejects.toMatchObject({ reason: 'no_connection' });
+  });
+
   it('ships with no step of its own: the start-up call belongs to MOD-02', () => {
     expect(BOOTSTRAP_STEPS).toEqual([]);
   });

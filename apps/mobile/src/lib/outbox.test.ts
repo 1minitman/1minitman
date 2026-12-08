@@ -98,6 +98,42 @@ describe('outbox', () => {
     expect(server.calls()).toHaveLength(3);
   });
 
+  it('a sender that was replaced cannot remove the one that replaced it', async () => {
+    const old = fakeServer();
+    const current = fakeServer();
+    const outbox = make();
+    const removeOld = outbox.registerSender('test.reaction', { send: old.send });
+    const removeCurrent = outbox.registerSender('test.reaction', { send: current.send });
+
+    // The first registration is undone after a newer one took over the kind.
+    removeOld();
+    outbox.enqueue('test.reaction', { target: 'a', action: 'like' });
+    await expect(outbox.flush()).resolves.toMatchObject({ sent: 1, left: 0 });
+    expect(current.received()).toEqual(['a']);
+    expect(old.calls()).toEqual([]);
+
+    // With the current one removed too, the kind has no sender: its item cannot be sent from
+    // here, so it is dropped and reported, as for a kind this build never knew.
+    removeCurrent();
+    outbox.enqueue('test.reaction', { target: 'b', action: 'like' });
+    await expect(outbox.flush()).resolves.toMatchObject({ sent: 0, dropped: 1, left: 0 });
+    expect(current.calls()).toHaveLength(1);
+    expect(report).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining('unknown kind "test.reaction"') }),
+    );
+  });
+
+  it('works without being told whom to tell about changes', async () => {
+    const server = fakeServer();
+    const outbox = createOutbox({ storage, now: () => clock });
+    outbox.setMember('usr_test');
+    outbox.registerSender('test.reaction', { send: server.send });
+
+    const item = outbox.enqueue('test.reaction', { target: 'a', action: 'like' });
+    expect(item?.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
+    await expect(outbox.flush()).resolves.toMatchObject({ sent: 1, left: 0 });
+  });
+
   it('gives each item an id of its own, which the caller gets back', () => {
     const outbox = make();
     const first = outbox.enqueue('test.reaction', { target: 'a' });
