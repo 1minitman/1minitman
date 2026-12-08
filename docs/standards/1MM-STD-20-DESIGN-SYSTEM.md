@@ -197,7 +197,8 @@ Web type styles are the utilities `text-h1`, `text-h2`, `text-h3`, `text-title`,
 `text-body-sm`, `text-caption` and `text-label`, emitted from the tokens with their line height,
 letter spacing and weight. `eslint.config.mjs` holds the block `designTokensOnly`
 (`1minitman/design-tokens-only`), which rejects raw colours and arbitrary type or radius values
-in `apps/admin` and `packages/ui-web`; another web workspace joins by adding its glob.
+in `apps/admin`, `packages/ui-web` and the TypeScript files of `apps/site` (its `.astro` and
+`.css` files are covered by `pnpm check:colours`); another web workspace joins by adding its glob.
 
 The billing web app (`apps/web`) uses the same package: `Button`, `Form`, `Toast`, `EmptyState`,
 `Skeleton`, `TierBadge` and the pay-step surfaces are assembled from it (MOD-10).
