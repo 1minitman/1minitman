@@ -372,7 +372,11 @@ The exact screen to click through for each key is written next to its variable i
   `send` passes the item's `id` to the API as the client id. Register a sender when the app
   starts, not when a screen opens: an item whose kind has no sender yet is kept, and holds
   everything queued behind it until one registers (or until it is seven days old). Registering
-  sends that kind's kept items at once, once a member is known. `useOutboxStore`'s `pending`
+  sends that kind's kept items at once, and `setMember(id)` sends what is queued, when a member is
+  known and the phone is online; the reconnect watcher tries again for what such a send leaves.
+  The "Back online" banner shows the outbox's own count (`outbox.visibleSent()`) of `visible`
+  items sent since the connection returned, whoever started the send; `outbox.onRun(listener)`
+  tells of every run. `useOutboxStore`'s `pending`
   (and `outbox.waiting()`) counts what waits to be sent and leaves out items whose kind has no
   sender; `outbox.pending()` lists everything kept. Messages are never queued. The banner (ES5) is in the root layout and needs nothing from a screen.
 - **Tab shell and menu.** `src/app/(tabs)/_layout.tsx` holds the five tabs and the menu drawer

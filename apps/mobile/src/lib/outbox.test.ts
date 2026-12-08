@@ -1,5 +1,6 @@
 import { createMMKV } from 'react-native-mmkv';
 import { clientError, errorFromResponse } from './errors';
+import { useNetworkStore } from './network';
 import {
   createOutbox,
   OUTBOX_KEY,
@@ -556,7 +557,7 @@ describe('outbox', () => {
   it('reports a send it started itself that fails in the storage, since nobody else awaits it', async () => {
     const outbox = make();
     outbox.enqueue('test.late', { target: 'a' });
-    let reads = 0;
+    let reads = Number.NEGATIVE_INFINITY;
     const failing = createOutbox({
       storage: {
         ...storage,
@@ -570,6 +571,8 @@ describe('outbox', () => {
       report,
     });
     failing.setMember('usr_test');
+    // The send that follows the member becoming known finds the item held, and ends.
+    await settle();
     reads = 0;
 
     failing.registerSender('test.late', { send: async () => {} });
@@ -577,6 +580,136 @@ describe('outbox', () => {
 
     expect(report).toHaveBeenCalledTimes(1);
     expect(report).toHaveBeenCalledWith(expect.objectContaining({ message: 'storage gone' }));
+  });
+
+  // GAP-MOD00-80: the outbox keeps the one record of what it sent, and tells of every run.
+  it('counts every visible item it sent, whoever started the send', async () => {
+    const server = fakeServer();
+    const outbox = make();
+    outbox.registerSender('test.reaction', { send: server.send, visible: true });
+    outbox.registerSender('test.read', { send: server.send });
+    expect(outbox.visibleSent()).toBe(0);
+
+    outbox.enqueue('test.reaction', { target: 'a' });
+    outbox.enqueue('test.read', { target: 'b' });
+    await outbox.flush();
+    // The read is not something the member is told about.
+    expect(outbox.visibleSent()).toBe(1);
+
+    // A send the outbox starts by itself counts the same way.
+    outbox.enqueue('test.late', { target: 'c' });
+    outbox.enqueue('test.late', { target: 'd' });
+    outbox.registerSender('test.late', { send: server.send, visible: true });
+    await settle();
+    expect(outbox.visibleSent()).toBe(3);
+  });
+
+  it('tells its run listeners the result of every run, and which ones it started by itself', async () => {
+    const server = fakeServer();
+    const onRun = jest.fn();
+    const outbox = make();
+    const stopListening = outbox.onRun(onRun);
+    outbox.registerSender('test.reaction', { send: server.send, visible: true });
+
+    outbox.enqueue('test.reaction', { target: 'a' });
+    await outbox.flush();
+    expect(onRun).toHaveBeenCalledTimes(1);
+    expect(onRun).toHaveBeenLastCalledWith({ sent: 1, visibleSent: 1, dropped: 0, left: 0 }, false);
+
+    outbox.enqueue('test.late', { target: 'b' });
+    outbox.registerSender('test.late', { send: server.send });
+    await settle();
+    expect(onRun).toHaveBeenCalledTimes(2);
+    expect(onRun).toHaveBeenLastCalledWith({ sent: 1, visibleSent: 0, dropped: 0, left: 0 }, true);
+
+    stopListening();
+    await outbox.flush();
+    expect(onRun).toHaveBeenCalledTimes(2);
+  });
+
+  it('starts no send by itself while the phone is known to be offline', async () => {
+    const server = fakeServer();
+    let online = false;
+    const outbox = createOutbox({ storage, now: () => clock, report, online: () => online });
+    outbox.setMember('usr_test');
+    outbox.enqueue('test.late', { target: 'a' });
+
+    outbox.registerSender('test.late', { send: server.send });
+    await settle();
+    expect(server.calls()).toEqual([]);
+
+    // A send someone asks for is theirs to judge: it is not held back.
+    online = true;
+    await expect(outbox.flush()).resolves.toMatchObject({ sent: 1, left: 0 });
+  });
+
+  it('sends what is queued when the member becomes known, so the order of token and member does not matter', async () => {
+    const server = fakeServer();
+    make().enqueue('test.reaction', { target: 'a' });
+
+    // After a restart: the sender registers and a send is tried before anyone says who is signed in.
+    const outbox = make({ member: null });
+    outbox.registerSender('test.reaction', { send: server.send });
+    await expect(outbox.flush()).resolves.toMatchObject({ sent: 0, left: 1 });
+
+    outbox.setMember('usr_test');
+    await settle();
+    expect(server.received()).toEqual(['a']);
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it('starts no send when the member becomes known with nothing of theirs queued, or while offline', async () => {
+    const onRun = jest.fn();
+    let online = true;
+    const outbox = createOutbox({ storage, now: () => clock, report, online: () => online });
+    outbox.onRun(onRun);
+    outbox.setMember('usr_test');
+    await settle();
+    expect(onRun).not.toHaveBeenCalled();
+
+    outbox.registerSender('test.reaction', { send: async () => {} });
+    outbox.enqueue('test.reaction', { target: 'a' });
+    online = false;
+    outbox.setMember('usr_test');
+    await settle();
+    expect(onRun).not.toHaveBeenCalled();
+    expect(outbox.pending()).toHaveLength(1);
+  });
+
+  it('a send asked for right after a run stopped starts a new run, and does not inherit the old result', async () => {
+    const server = fakeServer();
+    const outbox = make();
+    outbox.enqueue('test.late', { target: 'a' });
+
+    const stopped = outbox.flush();
+    outbox.registerSender('test.late', { send: server.send });
+    // Asked for in the same moment: it must see the sender that now exists.
+    await expect(outbox.flush()).resolves.toMatchObject({ sent: 1, left: 0 });
+    await expect(stopped).resolves.toMatchObject({ sent: 0, left: 1 });
+  });
+
+  it("the app's outbox starts a send by itself only once the phone is known to be online", async () => {
+    const send = jest.fn(async () => {});
+    appOutbox.setMember('usr_test');
+    appOutbox.enqueue('test.app.late', { target: 'a' });
+
+    // Not known yet (null), then known to be offline: nothing starts.
+    useNetworkStore.setState({ online: null });
+    appOutbox.registerSender('test.app.late', { send })();
+    useNetworkStore.setState({ online: false });
+    appOutbox.registerSender('test.app.late', { send })();
+    await settle();
+    expect(send).not.toHaveBeenCalled();
+
+    useNetworkStore.setState({ online: true });
+    const remove = appOutbox.registerSender('test.app.late', { send });
+    await settle();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(appOutbox.pending()).toEqual([]);
+
+    remove();
+    appOutbox.clear();
+    useNetworkStore.setState({ online: null });
   });
 
   // GAP-MOD00-79 (2): what the member is told is waiting leaves out held items.
