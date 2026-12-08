@@ -5,12 +5,16 @@
 // Read-only: it sends GET requests for a few public paths and nothing else. No dependencies.
 //
 // The build to compare with is the one in apps/site/dist, so build the same commit first. One
-// part of the policy is allowed to differ: the origin in connect-src is the API address the
-// build was given, and a local build names a different API from a deployed one. It is printed.
+// part of the policy differs by design: the origin in connect-src is the API address the build
+// was given, and a local build names a different API from a deployed one. Say which API the
+// deployed site must name with EXPECTED_API_ORIGIN (e.g. https://api.example.org): any other
+// origin is then a problem. Without it, a different https origin passes with a note that says
+// connect-src was not checked; a different origin that is not https is always a problem.
 //
 // A preview behind Cloudflare Access answers with its sign-in page. To read it, give a service
 // token in the environment (never on the command line, never in a file of this repository):
 // CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET, sent as the two request headers Access reads.
+// The token is sent to an https address only.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,12 +45,17 @@ const matches = (pattern, pathname) =>
     pathname,
   );
 
-/** The headers `_headers` promises for one path: name (lower case) → value. */
+/**
+ * The headers `_headers` promises for one path: name (lower case) → value. When two matching
+ * rules set the same header, Cloudflare Pages sends both values joined by a comma.
+ */
 export function expectedFor(rules, pathname) {
   const expected = new Map();
   for (const rule of rules) {
     if (!matches(rule.pattern, pathname)) continue;
-    for (const [name, value] of rule.headers) expected.set(name, value);
+    for (const [name, value] of rule.headers) {
+      expected.set(name, expected.has(name) ? `${expected.get(name)}, ${value}` : value);
+    }
   }
   return expected;
 }
@@ -64,33 +73,43 @@ const directives = (policy) =>
 const isOrigin = (source) => /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(source);
 
 /**
- * Compares two policies directive by directive. connect-src may name a different API origin
- * (one at most, beside 'self'); that is returned as a note, not a problem.
+ * Compares two policies directive by directive. The one place they may differ is the API origin
+ * in connect-src (one origin at most, in the same position). With `apiOrigin`, the deployed
+ * policy must name exactly that origin. Without it, another https origin passes with a note
+ * saying it was not checked; anything else is a problem.
  */
-export function comparePolicy(expected, actual) {
+export function comparePolicy(expected, actual, { apiOrigin } = {}) {
   const problems = [];
   const notes = [];
   const want = directives(expected);
   const got = directives(actual);
-  for (const [name, sources] of want) {
+  for (const [name, built] of want) {
     if (!got.has(name)) {
       problems.push(`${CSP}: ${name} is missing`);
       continue;
     }
     const theirs = got.get(name);
+    const isApiSlot = name === 'connect-src' && built.filter(isOrigin).length === 1;
+    const sources =
+      isApiSlot && apiOrigin ? built.map((s) => (isOrigin(s) ? apiOrigin : s)) : built;
     if (sources.join(' ') === theirs.join(' ')) continue;
-    const apiOnly =
-      name === 'connect-src' &&
+    const theirOrigins = theirs.filter(isOrigin);
+    const onlyTheOriginDiffers =
+      isApiSlot &&
+      !apiOrigin &&
       sources.length === theirs.length &&
       sources.every(
         (source, i) => source === theirs[i] || (isOrigin(source) && isOrigin(theirs[i])),
       ) &&
-      theirs.filter(isOrigin).length <= 1;
-    if (apiOnly)
+      theirOrigins.length === 1 &&
+      theirOrigins[0].toLowerCase().startsWith('https://');
+    if (onlyTheOriginDiffers) {
       notes.push(
-        `connect-src names ${theirs.filter(isOrigin)[0]} (the build here names ${sources.filter(isOrigin)[0]})`,
+        `connect-src was not checked: it names ${theirOrigins[0]} (the build here names ${built.filter(isOrigin)[0]}); set EXPECTED_API_ORIGIN to check it`,
       );
-    else problems.push(`${CSP}: ${name} is "${theirs.join(' ')}", expected "${sources.join(' ')}"`);
+    } else {
+      problems.push(`${CSP}: ${name} is "${theirs.join(' ')}", expected "${sources.join(' ')}"`);
+    }
   }
   for (const name of got.keys()) {
     if (!want.has(name)) problems.push(`${CSP}: ${name} is not in the build's policy`);
@@ -99,14 +118,14 @@ export function comparePolicy(expected, actual) {
 }
 
 /** Problems and notes for one answer: `actual` is a Headers object or a name → value Map. */
-export function compare(expected, actual) {
+export function compare(expected, actual, options = {}) {
   const problems = [];
   const notes = [];
   for (const [name, value] of expected) {
     const got = actual.get(name);
     if (got === null || got === undefined) problems.push(`${name} is missing`);
     else if (name === CSP) {
-      const result = comparePolicy(value, got);
+      const result = comparePolicy(value, got, options);
       problems.push(...result.problems);
       notes.push(...result.notes);
     } else if (got.trim() !== value)
@@ -125,11 +144,24 @@ export function pathsToCheck(dist) {
 }
 
 /** Checks every path against the rules. `fetchImpl` is the global fetch unless a test gives one. */
-export async function check(site, rules, paths, { requestHeaders = {}, fetchImpl = fetch } = {}) {
+export async function check(
+  site,
+  rules,
+  paths,
+  { requestHeaders = {}, apiOrigin, fetchImpl = fetch } = {},
+) {
   const problems = [];
   const notes = new Set();
   for (const path of paths) {
     const url = new URL(path, site);
+    const expected = expectedFor(rules, url.pathname);
+    // An empty or half-written _headers must not read as a match.
+    if (expected.size === 0) {
+      problems.push(
+        `${url.pathname}: _headers promises no header for this path, so nothing was checked`,
+      );
+      continue;
+    }
     let response;
     try {
       response = await fetchImpl(url, {
@@ -157,11 +189,38 @@ export async function check(site, rules, paths, { requestHeaders = {}, fetchImpl
       problems.push(`${url.pathname}: answered ${response.status}; the site cannot be read`);
       continue;
     }
-    const result = compare(expectedFor(rules, url.pathname), response.headers);
+    const result = compare(expected, response.headers, { apiOrigin });
     problems.push(...result.problems.map((problem) => `${url.pathname}: ${problem}`));
     for (const note of result.notes) notes.add(note);
   }
   return { problems, notes: [...notes] };
+}
+
+/**
+ * The request headers for a service token in `env`, or none. Throws when a token is set and the
+ * site is not https: the token would cross the network in the clear.
+ */
+export function tokenHeaders(site, env) {
+  const { CF_ACCESS_CLIENT_ID: id, CF_ACCESS_CLIENT_SECRET: secret } = env;
+  if (!id && !secret) return {};
+  if (!id || !secret) {
+    throw new Error('set both CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET, or neither');
+  }
+  if (new URL(site).protocol !== 'https:') {
+    throw new Error('a service token is sent to an https address only; unset it or use https');
+  }
+  return { 'CF-Access-Client-Id': id, 'CF-Access-Client-Secret': secret };
+}
+
+/** EXPECTED_API_ORIGIN as an origin, or undefined when it is not set. Throws on anything else. */
+export function apiOriginFrom(env) {
+  const value = env.EXPECTED_API_ORIGIN;
+  if (!value) return undefined;
+  if (!isOrigin(value))
+    throw new Error(
+      `EXPECTED_API_ORIGIN must be an origin such as https://api.example.org, not "${value}"`,
+    );
+  return value;
 }
 
 if (import.meta.url === new URL(process.argv[1], 'file://').href) {
@@ -178,12 +237,18 @@ if (import.meta.url === new URL(process.argv[1], 'file://').href) {
     );
     process.exit(2);
   }
-  const { CF_ACCESS_CLIENT_ID: id, CF_ACCESS_CLIENT_SECRET: secret } = process.env;
-  const requestHeaders =
-    id && secret ? { 'CF-Access-Client-Id': id, 'CF-Access-Client-Secret': secret } : {};
+  let requestHeaders;
+  let apiOrigin;
+  try {
+    requestHeaders = tokenHeaders(site, process.env);
+    apiOrigin = apiOriginFrom(process.env);
+  } catch (error) {
+    console.error(error.message);
+    process.exit(2);
+  }
   const rules = parseHeaders(readFileSync(file, 'utf8'));
   const paths = pathsToCheck(dirname(file));
-  const { problems, notes } = await check(site, rules, paths, { requestHeaders });
+  const { problems, notes } = await check(site, rules, paths, { requestHeaders, apiOrigin });
   for (const note of notes) console.log(`note: ${note}`);
   if (problems.length > 0) {
     console.error(

@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { after, before, test } from 'node:test';
 import {
+  apiOriginFrom,
   check,
   compare,
   comparePolicy,
   expectedFor,
   parseHeaders,
+  tokenHeaders,
 } from './check-deployed-headers.mjs';
 
 const POLICY =
@@ -59,14 +61,76 @@ test('a missing header and a changed header are each reported', () => {
   ]);
 });
 
-test('a different API origin in connect-src is a note, not a problem', () => {
+test('with the expected API origin given, connect-src must name exactly it', () => {
   const deployed = POLICY.replace('http://localhost:4000', 'https://api.example.test');
-  assert.deepEqual(comparePolicy(POLICY, deployed), {
+  assert.deepEqual(comparePolicy(POLICY, deployed, { apiOrigin: 'https://api.example.test' }), {
     problems: [],
-    notes: [
-      'connect-src names https://api.example.test (the build here names http://localhost:4000)',
-    ],
+    notes: [],
   });
+  // Another origin, however well formed, and the build's own local address are both wrong.
+  for (const other of ['https://collect.attacker.test', 'http://api.example.test']) {
+    const { problems, notes } = comparePolicy(
+      POLICY,
+      POLICY.replace('http://localhost:4000', other),
+      { apiOrigin: 'https://api.example.test' },
+    );
+    assert.equal(problems.length, 1, other);
+    assert.match(problems[0], /connect-src is .* expected "'self' https:\/\/api\.example\.test"/);
+    assert.deepEqual(notes, []);
+  }
+  assert.equal(
+    comparePolicy(POLICY, POLICY, { apiOrigin: 'https://api.example.test' }).problems.length,
+    1,
+  );
+});
+
+test('without it, another https origin passes with a note that says it was not checked', () => {
+  const deployed = POLICY.replace('http://localhost:4000', 'https://api.example.test');
+  const { problems, notes } = comparePolicy(POLICY, deployed);
+  assert.deepEqual(problems, []);
+  assert.equal(notes.length, 1);
+  assert.match(notes[0], /^connect-src was not checked: it names https:\/\/api\.example\.test/);
+  assert.match(notes[0], /EXPECTED_API_ORIGIN/);
+  // The same policy as the build needs no note; a different origin over http is a problem.
+  assert.deepEqual(comparePolicy(POLICY, POLICY), { problems: [], notes: [] });
+  assert.equal(
+    comparePolicy(POLICY, POLICY.replace('http://localhost:4000', 'http://api.example.test'))
+      .problems.length,
+    1,
+  );
+});
+
+test('the expected API origin is read from the environment and must be an origin', () => {
+  assert.equal(apiOriginFrom({}), undefined);
+  assert.equal(
+    apiOriginFrom({ EXPECTED_API_ORIGIN: 'https://api.example.test' }),
+    'https://api.example.test',
+  );
+  assert.throws(
+    () => apiOriginFrom({ EXPECTED_API_ORIGIN: 'https://api.example.test/v1' }),
+    /must be an origin/,
+  );
+  assert.throws(() => apiOriginFrom({ EXPECTED_API_ORIGIN: '*' }), /must be an origin/);
+});
+
+test('a service token is sent to an https site only, and never by halves', () => {
+  const token = { CF_ACCESS_CLIENT_ID: 'id-1', CF_ACCESS_CLIENT_SECRET: 'not-a-secret' };
+  assert.deepEqual(tokenHeaders('http://preview.example.test', {}), {});
+  assert.deepEqual(tokenHeaders('https://preview.example.test', token), {
+    'CF-Access-Client-Id': 'id-1',
+    'CF-Access-Client-Secret': 'not-a-secret',
+  });
+  assert.throws(() => tokenHeaders('http://preview.example.test', token), /https address only/);
+  assert.throws(
+    () => tokenHeaders('https://preview.example.test', { CF_ACCESS_CLIENT_ID: 'id-1' }),
+    /set both/,
+  );
+});
+
+test('two matching rules that set the same header are joined, as the host joins them', () => {
+  const both = parseHeaders('/*\n  X-Robots-Tag: noindex\n/fr/*\n  X-Robots-Tag: noarchive\n');
+  assert.equal(expectedFor(both, '/fr/').get('x-robots-tag'), 'noindex, noarchive');
+  assert.equal(expectedFor(both, '/').get('x-robots-tag'), 'noindex');
 });
 
 test('any other change to the policy is a problem', () => {
@@ -166,4 +230,25 @@ test('a service token given by the caller is sent with each request', async () =
 test('a host that does not answer is reported per path', async () => {
   const { problems } = await check('http://127.0.0.1:1', rules, ['/']);
   assert.match(problems[0], /^\/: no answer/);
+});
+
+test('a path that _headers promises nothing for is a problem, not a match', async () => {
+  const empty = await check(origin, parseHeaders('# nothing\n'), ['/good/']);
+  assert.deepEqual(empty.problems, [
+    '/good/: _headers promises no header for this path, so nothing was checked',
+  ]);
+  const uncovered = await check(origin, parseHeaders('/good/_astro/*\n  X-Frame-Options: DENY\n'), [
+    '/good/',
+    '/good/_astro/a.css',
+  ]);
+  // The covered path is still checked, and passes; only the uncovered one is reported.
+  assert.equal(uncovered.problems.length, 1);
+  assert.match(uncovered.problems[0], /^\/good\/: _headers promises no header/);
+});
+
+test('the expected API origin is applied to every path checked', async () => {
+  const { problems } = await run('good', { apiOrigin: 'https://api.example.test' });
+  // The local server sends the build's own policy, which names localhost: wrong on every path.
+  assert.equal(problems.length, PATHS.length);
+  assert.match(problems[0], /connect-src/);
 });

@@ -230,11 +230,16 @@ pages and the help articles a visitor has read, and nothing else.
 
 To check that a deployed copy of the website sends the headers the build wrote, build the same
 commit and run `pnpm --filter @1minitman/site check:deployed-headers <site url>`. It sends GET
-requests for five public paths and compares each answer with `apps/site/dist/_headers`; only the
-API origin in `connect-src` may differ, and it is printed. A copy behind Cloudflare Access
-answers with its sign-in page, which the check reports as such. To read through it, set a
-service token in the environment for that one command (`CF_ACCESS_CLIENT_ID`,
-`CF_ACCESS_CLIENT_SECRET`); never write it to a file or to the command line.
+requests for five public paths and compares each answer with `apps/site/dist/_headers`.
+
+- **The API origin.** The one part that differs by design is the API origin in `connect-src`.
+  Set `EXPECTED_API_ORIGIN` (for example `https://api.example.org`) to the API the deployed site
+  must name; any other origin then fails. Without it, a different `https` origin passes with a
+  note that says `connect-src` was not checked.
+- **Behind a sign-in.** A copy behind Cloudflare Access answers with its sign-in page, which the
+  check reports as such. To read through it, set a service token in the environment for that one
+  command (`CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`); never write it to a file or to the
+  command line. The token is sent to an `https` address only.
 
 SVG files are served under the same policy. Used as an image or an icon, an SVG keeps its own
 `<style>`; opened as a document or embedded with `<object>` or `<iframe>`, it loses it. Use SVGs
