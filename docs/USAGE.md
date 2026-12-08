@@ -220,6 +220,11 @@ at most 0.1, on the home page of each locale (median of three runs, throttled mo
 The numbers are in `apps/site/lighthouserc.json`; to run it alone after a build,
 `pnpm --filter @1minitman/site lighthouse`. Reports land in `apps/site/.lighthouseci/`.
 
+Size budgets are in `budgets.json` at the repository root. After a build, `pnpm check:budgets`
+measures every page of the website against them (HTML, CSS, first-view JavaScript, the text font,
+hero images, and the first view as a whole); add `-- --report` to see each measure. Text files
+are counted gzip-compressed, and 1 KB is 1,000 bytes.
+
 The website has a service worker (production builds only). It keeps the offline page, the legal
 pages and the help articles a visitor has read, and nothing else.
 
