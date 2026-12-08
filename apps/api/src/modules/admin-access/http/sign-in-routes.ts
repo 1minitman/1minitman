@@ -3,11 +3,7 @@ import {
   ADMIN_LOGIN_POLICY,
   adminPasswordSignInRoute,
   adminRecoverySignInRoute,
-  adminPasskeyRegisterOptionsRoute,
-  adminPasskeyRegisterVerifyRoute,
   adminSignOutRoute,
-  adminWebAuthnSignInOptionsRoute,
-  adminWebAuthnSignInVerifyRoute,
   adminTotpSignInRoute,
 } from '@1minitman/contracts/routes';
 import type { Context } from 'hono';
@@ -24,7 +20,6 @@ import {
   resolveSubject,
   type RateLimits,
 } from '../../../platform/rate-limit';
-import type { PasskeyEnrolment } from '../application/passkey-enrolment';
 import type { Caller, LoginLimiter } from '../application/sign-in-ports';
 import type { Refusal, SignIn } from '../application/sign-in';
 import {
@@ -115,7 +110,6 @@ export interface SignInRoutesDeps {
   signIn: (limiter: LoginLimiter) => SignIn;
   pendingSeconds: number;
   signOut: (input: { caller: Caller; adminId: string; sessionId: string }) => Promise<void>;
-  passkeyEnrolment: Pick<PasskeyEnrolment, 'options' | 'verify'>;
 }
 
 const refuse = (refusal: Refusal): never => {
@@ -154,44 +148,6 @@ export const mountSignInRoutes = (router: Router, deps: SignInRoutesDeps): Route
     const body = c.req.valid('json');
     const token = readSignInToken(deps.appEnv, c.req.header('cookie') ?? null);
     return finish(c, await useCase(c).recoveryCode(token, body.code, callerFrom(c)));
-  });
-
-  router.openapi(adminWebAuthnSignInOptionsRoute, async (c) => {
-    const token = readSignInToken(deps.appEnv, c.req.header('cookie') ?? null);
-    const result = await useCase(c).passkeyOptions(token, callerFrom(c));
-    if (!result.ok) return refuse(result);
-    return c.json(result.options as { challenge: string }, 200);
-  });
-
-  router.openapi(adminWebAuthnSignInVerifyRoute, async (c) => {
-    const body = c.req.valid('json');
-    const token = readSignInToken(deps.appEnv, c.req.header('cookie') ?? null);
-    return finish(c, await useCase(c).passkey(token, body, callerFrom(c)));
-  });
-
-  router.use(adminPasskeyRegisterOptionsRoute.path, deps.guards.requireAdminSession());
-  router.openapi(adminPasskeyRegisterOptionsRoute, async (c) => {
-    const admin = currentAdmin(c);
-    const result = await deps.passkeyEnrolment.options(
-      admin.adminId,
-      admin.sessionId,
-      c.req.valid('json').label,
-    );
-    if (!result.ok) return refuse(result);
-    return c.json(result.options as { challenge: string }, 200);
-  });
-
-  router.use(adminPasskeyRegisterVerifyRoute.path, deps.guards.requireAdminSession());
-  router.openapi(adminPasskeyRegisterVerifyRoute, async (c) => {
-    const admin = currentAdmin(c);
-    const result = await deps.passkeyEnrolment.verify(
-      admin.adminId,
-      admin.sessionId,
-      c.req.valid('json'),
-      callerFrom(c),
-    );
-    if (!result.ok) return refuse(result);
-    return c.json(result.factor, 201);
   });
 
   router.use(adminSignOutRoute.path, deps.guards.requireAdminSession());

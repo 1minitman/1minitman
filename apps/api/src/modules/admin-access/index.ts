@@ -12,9 +12,8 @@ import { createPipelinePorts } from './infrastructure/pipeline-ports';
 import type { AdminAuthPorts } from '../../platform/auth/admin';
 import type { AdminMe } from '@1minitman/contracts';
 import type { FieldCipher } from '../../platform/crypto';
-import { createPasskeyEnrolment } from './application/passkey-enrolment';
 import { createSignIn } from './application/sign-in';
-import type { PasskeyVerifier, SignInState } from './application/sign-in-ports';
+import type { SignInState } from './application/sign-in-ports';
 import type { AdminSignInWiring } from './http/routes';
 import { createSignInRepository } from './infrastructure/signin-repository';
 import { PENDING_SIGNIN_SECONDS } from './infrastructure/signin-state';
@@ -56,8 +55,7 @@ export interface AdminAccessDeps {
   database: Database;
   now?: () => Date;
   /** Pending sign-ins and TOTP step claims (Redis), and the `_enc` column cipher. */
-  /** `passkeys` null: no console origin set, passkeys answer 503 (TOTP still works). */
-  signIn?: { state: SignInState; cipher: FieldCipher; passkeys: PasskeyVerifier | null };
+  signIn?: { state: SignInState; cipher: FieldCipher };
 }
 
 /**
@@ -90,7 +88,6 @@ export const createAdminAccess = ({
         repository,
         state: signInDeps.state,
         cipher: signInDeps.cipher,
-        passkeys: signInDeps.passkeys,
         limiter,
         now,
         pendingSeconds: PENDING_SIGNIN_SECONDS,
@@ -116,12 +113,6 @@ export const createAdminAccess = ({
       }),
     signOut: ({ caller, adminId, sessionId }) =>
       repository.signOut({ caller, adminId, sessionId, at: now() }),
-    passkeyEnrolment: createPasskeyEnrolment({
-      repository,
-      state: signInDeps.state,
-      passkeys: signInDeps.passkeys,
-      now,
-    }),
   };
   return {
     sessions,
@@ -157,7 +148,6 @@ export { adminScopes, readAdminMe } from './infrastructure/admin-reader';
 export { scopeAllows } from './domain/scope';
 export type { Scope, ScopeKind, ScopeTarget } from './domain/scope';
 export { mountAdminAccessRoutes } from './http/routes';
-export { createPasskeyVerifier } from './infrastructure/passkey-verifier';
 export type { AdminAccessRoutesDeps, AdminSignInWiring } from './http/routes';
 
 // MOD-01-API-04: credential primitives (04a) and sign-in (04b).

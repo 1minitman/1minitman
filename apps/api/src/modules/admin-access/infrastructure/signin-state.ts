@@ -20,15 +20,11 @@ export const PENDING_SIGNIN_SECONDS = 300;
 export const TOTP_CLAIM_SECONDS = 120;
 /** A turn is released when the check ends; this only bounds one that a crash left behind. */
 export const TURN_SECONDS = 10;
-/** **Recommendation** (GAP-MOD01-16): a passkey ceremony has as long as a pending sign-in. */
-export const CHALLENGE_SECONDS = 300;
 
 const tokenKey = (token: string) =>
   `admin:signin:${createHash('sha256').update(token, 'utf8').digest('hex')}`;
 const stepKey = (factorId: string, step: number) => `admin:totp:${factorId}:${step}`;
 const turnKey = (subject: string) => `admin:signin-turn:${subject}`;
-const challengeKey = (key: string) =>
-  `admin:webauthn:${createHash('sha256').update(key, 'utf8').digest('hex')}`;
 const newToken = () => randomBytes(32).toString('base64url');
 const isToken = (token: string) => /^[A-Za-z0-9_-]{43}$/.test(token);
 
@@ -82,13 +78,6 @@ export const createRedisSignInState = (redis: RedisClient): SignInState => ({
       token,
     ]);
   },
-  async putChallenge(key, challenge) {
-    await redis.send('SET', [challengeKey(key), challenge, 'EX', String(CHALLENGE_SECONDS)]);
-  },
-  async takeChallenge(key) {
-    const value: unknown = await redis.send('GETDEL', [challengeKey(key)]);
-    return typeof value === 'string' ? value : null;
-  },
 });
 
 /** The same in memory, for tests and single-process tools. */
@@ -136,15 +125,6 @@ export const createMemorySignInState = (now: () => number = Date.now): SignInSta
       const key = turnKey(subject);
       if (live(key) === token) entries.delete(key);
       return Promise.resolve();
-    },
-    putChallenge(key, challenge) {
-      entries.set(challengeKey(key), { value: challenge, until: now() + CHALLENGE_SECONDS * 1000 });
-      return Promise.resolve();
-    },
-    takeChallenge(key) {
-      const value = live(challengeKey(key));
-      entries.delete(challengeKey(key));
-      return Promise.resolve(value);
     },
   };
 };

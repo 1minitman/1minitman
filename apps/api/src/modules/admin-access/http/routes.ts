@@ -9,25 +9,15 @@ import { mountSignInRoutes, type SignInRoutesDeps } from './sign-in-routes';
 /** Sign-in as wired by the composition root; absent in tools and tests that do not sign in. */
 export type AdminSignInWiring = Omit<SignInRoutesDeps, 'guards' | 'rateLimits'>;
 
-/** One refusal for every unwired step. */
-const down = (): Promise<never> => Promise.reject(new ProblemError('dependency_unavailable'));
-
 /** Without wiring, every sign-in step refuses (the document still lists the operations). */
 const unwired: AdminSignInWiring = {
   appEnv: 'local',
   pendingSeconds: 0,
-  signIn: () => ({
-    password: down,
-    totp: down,
-    recoveryCode: down,
-    passkeyOptions: down,
-    passkey: down,
-  }),
-  signOut: down,
-  passkeyEnrolment: {
-    options: down,
-    verify: down,
+  signIn: () => {
+    const down = () => Promise.reject(new ProblemError('dependency_unavailable'));
+    return { password: down, totp: down, recoveryCode: down };
   },
+  signOut: () => Promise.reject(new ProblemError('dependency_unavailable')),
 };
 
 /** What the routes need from the module (`SurfaceDeps.adminAccess`). */

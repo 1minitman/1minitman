@@ -13,46 +13,6 @@ export interface SignInFactor {
   kind: 'totp' | 'webauthn';
   label: string;
   totpSecretEnc: Uint8Array | null;
-  passkey: PasskeyCredential | null;
-}
-
-/** A stored passkey (`admin_mfa_factors.webauthn_*`). */
-export interface PasskeyCredential {
-  id: Uint8Array;
-  publicKey: Uint8Array;
-  signCount: number;
-  transports: string[];
-}
-
-/**
- * The WebAuthn ceremonies (MOD-01-API-04c, rule 13). Infrastructure binds the relying party (the
- * console's origin and host) and always requires user verification. Requests and responses are
- * the browser library's JSON, opaque here. A check that fails for any reason answers null.
- */
-export interface PasskeyVerifier {
-  authenticationOptions(
-    allow: PasskeyCredential[],
-  ): Promise<{ options: object; challenge: string }>;
-  /** The credential id a response names, or null when it cannot be read. */
-  credentialIdOf(response: unknown): Uint8Array | null;
-  /**
-   * The signature counter the authenticator reports; the caller compares it with the stored one,
-   * so the regression is seen and alerted (rule 13) rather than thrown away.
-   */
-  verifyAuthentication(input: {
-    response: unknown;
-    challenge: string;
-    credential: PasskeyCredential;
-  }): Promise<{ signCount: number } | null>;
-  registrationOptions(input: {
-    adminId: string;
-    email: string;
-    exclude: PasskeyCredential[];
-  }): Promise<{ options: object; challenge: string }>;
-  verifyRegistration(input: {
-    response: unknown;
-    challenge: string;
-  }): Promise<(PasskeyCredential & { aaguid: string | null }) | null>;
 }
 
 export interface LoginAttempt {
@@ -91,16 +51,6 @@ export interface SignInRepository {
     factorId: string | null;
     action: 'admin.session.create' | 'admin.recovery_code.use';
     at: Date;
-    /** A passkey's new signature counter, stored with the sign-in. */
-    signCount?: number;
-  }): Promise<void>;
-  /** A `passkey_anomaly` alert: the counter did not go up (rule 13). */
-  passkeyAnomaly(input: {
-    caller: Caller;
-    adminId: string;
-    factorId: string;
-    stored: number;
-    received: number;
   }): Promise<void>;
   /** `admin.lockout.start`, written when a failure starts a lockout. */
   lockoutStarted(input: { caller: Caller; adminId: string; until: Date }): Promise<void>;
@@ -126,12 +76,6 @@ export interface SignInState {
   takeTurn(subject: string): Promise<string | null>;
   /** Ends the turn only if `token` still holds it (a turn that outlived its TTL is not ours). */
   endTurn(subject: string, token: string): Promise<void>;
-  /**
-   * A WebAuthn challenge, kept for one ceremony (MOD-01-API-04c): `put` replaces any earlier one
-   * under the same key, `take` reads it once.
-   */
-  putChallenge(key: string, challenge: string): Promise<void>;
-  takeChallenge(key: string): Promise<string | null>;
 }
 
 /** `admin.login` for one account and address (rule 10); counts failures only. */

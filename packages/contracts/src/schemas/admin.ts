@@ -95,66 +95,6 @@ export const AdminTotpSignInSchema = z
   })
   .openapi('AdminTotpSignIn');
 
-/**
- * WebAuthn JSON as the browser library gives it (`@simplewebauthn/browser`): base64url strings.
- * The server checks everything inside; this schema only bounds the shape and sizes.
- */
-const b64url = (max: number) =>
-  z
-    .string()
-    .max(max)
-    .regex(/^[A-Za-z0-9_-]*$/);
-
-export const AdminWebAuthnAssertionSchema = z
-  .object({
-    id: b64url(1366),
-    rawId: b64url(1366),
-    type: z.literal('public-key'),
-    response: z.object({
-      clientDataJSON: b64url(4096),
-      authenticatorData: b64url(4096),
-      signature: b64url(2048),
-      userHandle: b64url(128).optional(),
-    }),
-    authenticatorAttachment: z.enum(['platform', 'cross-platform']).optional(),
-    clientExtensionResults: z.record(z.string(), z.unknown()).default({}),
-  })
-  .openapi('AdminWebAuthnAssertion');
-export type AdminWebAuthnAssertion = z.infer<typeof AdminWebAuthnAssertionSchema>;
-
-export const AdminWebAuthnAttestationSchema = z
-  .object({
-    id: b64url(1366),
-    rawId: b64url(1366),
-    type: z.literal('public-key'),
-    response: z.object({
-      clientDataJSON: b64url(4096),
-      attestationObject: b64url(16384),
-      transports: z.array(z.string().max(32)).max(8).optional(),
-      authenticatorData: b64url(16384).optional(),
-      publicKey: b64url(4096).optional(),
-      publicKeyAlgorithm: z.number().int().optional(),
-    }),
-    authenticatorAttachment: z.enum(['platform', 'cross-platform']).optional(),
-    clientExtensionResults: z.record(z.string(), z.unknown()).default({}),
-  })
-  .openapi('AdminWebAuthnAttestation');
-export type AdminWebAuthnAttestation = z.infer<typeof AdminWebAuthnAttestationSchema>;
-
-/** `PublicKeyCredentialRequestOptionsJSON` or `…CreationOptionsJSON`, for the browser library. */
-export const AdminWebAuthnOptionsSchema = z
-  .object({ challenge: z.string() })
-  .catchall(z.unknown())
-  .openapi('AdminWebAuthnOptions');
-
-export const AdminPasskeyRegisterStartSchema = z
-  .object({ label: z.string().trim().min(1).max(60) })
-  .openapi('AdminPasskeyRegisterStart');
-
-export const AdminMfaFactorSchema = z
-  .object({ id: z.uuid(), kind: z.enum(ADMIN_FACTOR_KINDS), label: z.string() })
-  .openapi('AdminMfaFactor');
-
 export const AdminRecoverySignInSchema = z
   .object({ code: z.string().trim().max(32) })
   .openapi('AdminRecoverySignIn');
