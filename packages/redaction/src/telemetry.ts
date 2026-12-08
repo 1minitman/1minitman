@@ -1,5 +1,6 @@
-import { isSensitiveKey, REDACTED } from './keys';
+import { endsSafely, isSensitiveKey, REDACTED } from './keys';
 import { redactText } from './log';
+import { BUILD_KEYS, SCRIPT_ADDRESS_KEYS, scrubText, type ScrubTextOptions } from './report';
 
 /**
  * What a server process may send to Sentry (the API and the worker) [TR §14], 1MM-STD-12. One
@@ -38,29 +39,61 @@ const STRUCTURAL_KEYS = new Set([
   'db.query.summary',
 ]);
 
-/** `https://host/path?x=1` and `/path?x=1` lose their query string, which may be personal. */
-const QUERY_IN_URL = /((?:\bhttps?:\/\/|(?<![\w/])\/)[^\s?#"'<>]*)\?[^\s#"'<>]*/g;
+/**
+ * Free text bound for Sentry. Two rules, one after the other (GAP-MOD00-75):
+ *
+ * 1. the logger's (`redactText`): credentials, e-mail addresses and invite tokens in a path;
+ * 2. the clients' report rule (`scrubText`), which is stricter because a report leaves the
+ *    company: URL query strings and fragments, identifier-like path segments, long runs of digits
+ *    (a phone or card number), long opaque runs (a key or hash), and the value of a `key: value`
+ *    or `"key":"value"` pair whose key is a sensitive name, also when the pair sits inside a
+ *    string (a JSON line in an error message).
+ *
+ * The logger's own output is not changed by this: it still applies the first rule only.
+ */
+export const scrubTelemetryText = (text: string, options: ScrubTextOptions = {}): string =>
+  scrubText(redactText(text), options);
 
-/** Free text bound for Sentry: credentials, e-mail addresses and URL query strings removed. */
-export const scrubTelemetryText = (text: string): string =>
-  redactText(text).replace(QUERY_IN_URL, '$1');
+/**
+ * Whether a field identifies the build and is kept whole: the event fields the client rule keeps
+ * (`release`, `environment`, `sdk`, `debug_meta`) and the attributes the SDK writes with the same
+ * values on every span. A deploy's release is the 40-character commit hash, which the text rule
+ * would take for a key or a hash and replace (review of #109).
+ */
+const isBuildKey = (name: string): boolean =>
+  BUILD_KEYS.has(name) ||
+  name === 'sentry.release' ||
+  name === 'sentry.environment' ||
+  name.startsWith('sentry.sdk.');
 
 const MAX_DEPTH = 12;
 
 /**
  * The redaction backstop for everything Sentry sends (MOD-00 behaviour 16): a field whose name is
- * sensitive (the logger's rule) is replaced, and every string is scrubbed of credentials, e-mail
- * addresses and URL query strings.
+ * sensitive (the logger's rule) is replaced, and every string is scrubbed by `scrubTelemetryText`.
+ * As in a client report, a script address keeps its path, a field named as a reference
+ * (`trace_id`, `job_id`) keeps its long run, and the fields that identify the build are kept whole.
+ * Items of a list are read under the list's own name.
  */
-export const scrubTelemetry = (value: unknown, depth = 0): unknown => {
-  if (typeof value === 'string') return scrubTelemetryText(value);
+export const scrubTelemetry = (value: unknown, depth = 0, key = ''): unknown => {
+  if (typeof value === 'string') {
+    const isScript = SCRIPT_ADDRESS_KEYS.has(key);
+    return scrubTelemetryText(value, {
+      keepPaths: isScript,
+      keepRuns: isScript || endsSafely(key),
+    });
+  }
   if (value === null || typeof value !== 'object') return value;
   if (depth >= MAX_DEPTH) return '[truncated]';
-  if (Array.isArray(value)) return value.map((item) => scrubTelemetry(item, depth + 1));
+  if (Array.isArray(value)) return value.map((item) => scrubTelemetry(item, depth + 1, key));
   const out: Record<string, unknown> = {};
-  for (const [key, item] of Object.entries(value)) {
-    out[key] =
-      !STRUCTURAL_KEYS.has(key) && isSensitiveKey(key) ? REDACTED : scrubTelemetry(item, depth + 1);
+  for (const [name, item] of Object.entries(value)) {
+    if (isBuildKey(name)) out[name] = item;
+    else
+      out[name] =
+        !STRUCTURAL_KEYS.has(name) && isSensitiveKey(name)
+          ? REDACTED
+          : scrubTelemetry(item, depth + 1, name);
   }
   return out;
 };
