@@ -89,4 +89,23 @@ output "access_header_check_client_secret" {
 output "access_header_check_expires_at" {
   description = "When the header check's service token expires and must be replaced."
   value       = one(module.access_site[*].service_token_expires_at)
+
+  # The reach of the token, held at every plan. A failed precondition is an error: the plan
+  # stops. (A check block would only warn.) Every value here is known at plan. Lists are
+  # compared as lists: `==` between a list and a bracketed tuple is always false.
+  precondition {
+    condition     = !module.access.has_service_token
+    error_message = "The staging Access application that covers the console must not let a service token through."
+  }
+  precondition {
+    condition = alltrue([
+      for site in module.access_site :
+      site.has_service_token && local.site_host != null && tolist(site.destinations) == tolist([local.site_host])
+    ])
+    error_message = "The header-check token may reach the website's custom host only: the site application must list that host alone."
+  }
+  precondition {
+    condition     = !var.access_header_check_token || !contains(local.shared_access_hosts, coalesce(local.site_host, "-"))
+    error_message = "With the header-check token on, the website's custom host must not also be in the shared staging Access application."
+  }
 }

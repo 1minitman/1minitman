@@ -185,6 +185,15 @@ jobs:
             terraform -chdir="$dir" validate
             echo "::endgroup::"
           done
+      # Plan-level tests with every provider mocked: no account, no credentials, no state.
+      - name: terraform test (every root in envs/ that has tests)
+        run: |
+          for dir in infra/terraform/envs/*/; do
+            [ -d "${dir}tests" ] || continue
+            echo "::group::${dir}"
+            terraform -chdir="$dir" test
+            echo "::endgroup::"
+          done
 
   # The website's own gates (MOD-00-WEB-01, [WEB §7]): no raw colour in the source, a build that
   # refuses inline code, links, JSON-LD and security.txt on the built pages, then the browser

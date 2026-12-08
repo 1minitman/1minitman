@@ -177,6 +177,8 @@ locals {
   site_host         = try(var.pages_hosts["site"].hostname, null)
   site_own_access   = var.access_header_check_token && local.site_host != null
   site_access_hosts = local.site_own_access ? [local.site_host] : []
+  # The custom hosts of the shared application: known at plan (its pages.dev hosts are not).
+  shared_access_hosts = [for app, host in var.pages_hosts : host.hostname if !contains(local.site_access_hosts, host.hostname)]
 }
 
 module "access" {
@@ -185,7 +187,7 @@ module "access" {
   account_id = var.cloudflare_account_id
   name       = "1minitman ${local.env}"
   destinations = concat(
-    [for app, host in var.pages_hosts : host.hostname if !contains(local.site_access_hosts, host.hostname)],
+    local.shared_access_hosts,
     flatten([for app, subdomain in module.pages.subdomains : [subdomain, "*.${subdomain}"]]),
   )
   allowed_emails        = var.access_allowed_emails
@@ -216,24 +218,8 @@ module "access_site" {
   service_token_name    = "header-check"
 }
 
-# The reach of the header check's token, checked at every plan: it is attached to the site's own
-# application only, and that application lists the website's custom host and nothing else.
-check "header_check_token_reach" {
-  assert {
-    condition     = !module.access.has_service_token
-    error_message = "The staging Access application that covers the console must not let a service token through."
-  }
-  assert {
-    condition = alltrue([
-      for site in module.access_site : site.has_service_token && site.destinations == [local.site_host]
-    ])
-    error_message = "The header-check token may reach the website's custom host only: access_header_check_token needs pages_hosts.site, and the site application must list that host alone."
-  }
-  assert {
-    condition     = !var.access_header_check_token || !contains(module.access.destinations, coalesce(local.site_host, "-"))
-    error_message = "With the header-check token on, the website's custom host must not also be in the shared staging Access application."
-  }
-}
+# The reach of the header check's token is held by preconditions on the output
+# access_header_check_expires_at (outputs.tf): a broken reach is an error at plan, not a warning.
 
 # Admin edge (TRX-009, GAP-MOD01-01, MOD-01-API-01): the console calls its own origin, and this
 # Worker forwards `<admin host>/admin/v1*` to the API, so the SameSite=Strict, host-only session

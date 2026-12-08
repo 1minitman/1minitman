@@ -556,9 +556,10 @@ changes until it is turned on.
 
 **Reach: the website's custom host only.** A service token passes Access on every host of the
 application it is attached to. The console host forwards `/admin/v1` to the API, so the token is
-never attached to the application that covers the console; a `check` block in the staging root
-fails the plan's checks if it ever is, and the module's tests
-(`modules/access_app/tests`, `terraform test`) cover both cases. The token's client secret exists
+never attached to the application that covers the console; preconditions in the staging
+root stop the plan with an error if it ever is, and `terraform test` holds them with mocked
+providers (`envs/staging/tests`, run by the CI job `terraform`; `modules/access_app/tests`, run
+by hand). The token's client secret exists
 once, at creation, and is kept in the Terraform state (the state bucket is private; treat the
 state as a secret).
 
