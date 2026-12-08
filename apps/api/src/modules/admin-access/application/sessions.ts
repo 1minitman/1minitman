@@ -42,32 +42,6 @@ export interface OwnSessionRow {
   factorLabel: string | null;
 }
 
-export interface AdminSessionRow extends OwnSessionRow {
-  adminId: string;
-}
-
-/** A permission route's caller: who, under which permission, and why (rules 5 and 37). */
-export interface Authority {
-  caller: Caller;
-  adminId: string;
-  sessionId: string;
-  permissionKey: string;
-  reason: string;
-}
-
-export interface SessionListQuery {
-  limit: number;
-  cursor?: string;
-  sort: string;
-}
-
-export interface SessionPage<T> {
-  items: T[];
-  next_cursor: string | null;
-  prev_cursor: string | null;
-  has_more: boolean;
-}
-
 interface Who {
   caller: Caller;
   adminId: string;
@@ -84,29 +58,7 @@ export interface SessionRepository {
   stepUpFailed(input: Who & { reason: string }): Promise<void>;
   /** Moves a live session's idle expiry; null when the session is no longer live. */
   keepAlive(sessionId: string, idleExpiresAt: Date, at: Date): Promise<Date | null>;
-  /** The admin's newest sessions, live ones first. */
-  ownSessions(adminId: string, at: Date): Promise<OwnSessionRow[]>;
-  /** `GET /admin-sessions`: one keyset page. */
-  listSessions(
-    query: SessionListQuery,
-    filter: { adminId?: string; live?: boolean },
-    at: Date,
-  ): Promise<SessionPage<AdminSessionRow>>;
-  /** Ends any admin's live session (`admin.session.revoke`, reason `admin`). */
-  revokeAny(input: {
-    authority: Authority;
-    targetId: string;
-    at: Date;
-  }): Promise<{ adminId: string } | 'not_found' | 'ended'>;
-  /**
-   * Ends every live session of an admin except the caller's own (`admin.sessions.revoke_all`).
-   * The ended ids; null when there is no such admin.
-   */
-  revokeAllFor(input: {
-    authority: Authority;
-    adminId: string;
-    at: Date;
-  }): Promise<string[] | null>;
+  ownSessions(adminId: string): Promise<OwnSessionRow[]>;
   /** Ends one of the admin's own live sessions (`admin.session.revoke`). */
   revokeOwn(
     input: Who & { targetId: string; at: Date },
@@ -175,11 +127,7 @@ export const createSessions = (deps: SessionsDeps) => {
     if (!turn) return { ok: false, code: 'rate_limited', details: { retry_after_seconds: 1 } };
     try {
       const lockSeconds = await limiter.lockedFor(admin.email);
-      if (lockSeconds > 0) {
-        // Refused without a check, but still on the record (review of #76).
-        await repo.stepUpFailed({ ...who, reason: 'locked' });
-        return lockedRefusal(lockSeconds);
-      }
+      if (lockSeconds > 0) return lockedRefusal(lockSeconds);
       const minutes = await repo.reauthWindowMinutes();
       if (minutes === null) return { ok: false, code: 'dependency_unavailable' };
       const factors = await signIn.confirmedFactors(admin.id);
@@ -246,7 +194,7 @@ export const createSessions = (deps: SessionsDeps) => {
 
   const ownSessions = async (adminId: string, sessionId: string) => {
     const at = now();
-    return (await repo.ownSessions(adminId, at)).map((row) => ({
+    return (await repo.ownSessions(adminId)).map((row) => ({
       ...row,
       status: sessionState(row, at) as SessionState,
       isCurrent: row.id === sessionId,
@@ -260,45 +208,7 @@ export const createSessions = (deps: SessionsDeps) => {
     return { ok: true };
   };
 
-  const listSessions = async (
-    query: SessionListQuery,
-    filter: { adminId?: string; live?: boolean },
-  ) => {
-    const at = now();
-    const page = await repo.listSessions(query, filter, at);
-    return { ...page, items: page.items.map((row) => ({ ...row, status: sessionState(row, at) })) };
-  };
-
-  /** Rule 21: a reason and step-up (checked by the route), no approval. */
-  const revokeAny = async (
-    authority: Authority,
-    targetId: string,
-  ): Promise<{ ok: true } | Refusal> => {
-    const result = await repo.revokeAny({ authority, targetId, at: now() });
-    if (result === 'not_found') return { ok: false, code: 'not_found' };
-    if (result === 'ended') return { ok: false, code: 'illegal_state' };
-    return { ok: true };
-  };
-
-  const revokeAll = async (
-    authority: Authority,
-    adminId: string,
-  ): Promise<{ ok: true; revoked: number } | Refusal> => {
-    const ended = await repo.revokeAllFor({ authority, adminId, at: now() });
-    if (!ended) return { ok: false, code: 'not_found' };
-    return { ok: true, revoked: ended.length };
-  };
-
-  return {
-    stepUpOptions,
-    stepUp,
-    keepAlive,
-    ownSessions,
-    revokeOwn,
-    listSessions,
-    revokeAny,
-    revokeAll,
-  };
+  return { stepUpOptions, stepUp, keepAlive, ownSessions, revokeOwn };
 };
 
 export type Sessions = ReturnType<typeof createSessions>;

@@ -19,13 +19,7 @@ import {
   AdminSessionTimesSchema,
   AdminStepUpResultSchema,
   AdminStepUpSchema,
-  AdminSessionListQuerySchema,
-  AdminSessionPageSchema,
-  AdminSessionRevokeAllResultSchema,
-  AdminSessionRevokeAllSchema,
-  AdminSessionRevokeSchema,
 } from '../schemas/admin';
-import { IdempotencyHeadersSchema } from '../schemas/headers';
 import { problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
 
 // Admin surface operations (MOD-01). Every operation needs the admin session cookie
@@ -471,86 +465,5 @@ export const adminOwnSessionRevokeRoute = createRoute({
   responses: {
     ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'not_found', 'illegal_state'),
     204: { description: 'Ended.' },
-  },
-});
-
-// Other admins' sessions (MOD-01-API-05b, rule 21, [ADM A03]).
-
-/** The refusals of a permission route: the session ones, the permission and step-up. */
-const PERMISSION_PROBLEMS = [...ADMIN_SESSION_PROBLEMS, 'permission', 'reauth_required'] as const;
-
-/** Writes take an `Idempotency-Key`, so a write resent after step-up runs once (rule 6). */
-const IDEMPOTENT_WRITE_PROBLEMS = [
-  'validation',
-  'idempotency_key_required',
-  'idempotency_key_reused',
-  'idempotency_in_progress',
-  'dependency_unavailable',
-] as const;
-
-export const adminSessionsListRoute = createRoute({
-  method: 'get',
-  path: '/admin-sessions',
-  tags: ['Admin access'],
-  summary: "Admins' sessions, newest first",
-  description: 'Filter by `admin_id` and by `live`. Keyset pages of 25, 50 or 100.',
-  security: ADMIN_SESSION_SECURITY,
-  [ADMIN_PERMISSION_EXTENSION]: 'admins.manage',
-  [RATE_LIMIT_POLICY_EXTENSION]: null,
-  request: { query: AdminSessionListQuerySchema },
-  responses: {
-    ...problemResponses(...PERMISSION_PROBLEMS, 'validation'),
-    200: {
-      description: 'One page of sessions.',
-      content: { 'application/json': { schema: AdminSessionPageSchema } },
-    },
-  },
-});
-
-export const adminSessionRevokeRoute = createRoute({
-  method: 'delete',
-  path: '/admin-sessions/{session_id}',
-  tags: ['Admin access'],
-  summary: "End another admin's session",
-  description:
-    'Rule 21: a reason and step-up, no approval. The session is refused on its next request. ' +
-    'A session that has already ended answers 409 illegal_state.',
-  security: ADMIN_SESSION_SECURITY,
-  [ADMIN_PERMISSION_EXTENSION]: 'admins.sessions.revoke',
-  [RATE_LIMIT_POLICY_EXTENSION]: null,
-  request: {
-    params: z.object({ session_id: z.uuid() }),
-    headers: IdempotencyHeadersSchema,
-    body: json(AdminSessionRevokeSchema),
-  },
-  responses: {
-    ...problemResponses(
-      ...PERMISSION_PROBLEMS,
-      ...IDEMPOTENT_WRITE_PROBLEMS,
-      'not_found',
-      'illegal_state',
-    ),
-    204: { description: 'Ended.' },
-  },
-});
-
-export const adminSessionsRevokeAllRoute = createRoute({
-  method: 'post',
-  path: '/admin-sessions/revoke-all',
-  tags: ['Admin access'],
-  summary: 'End every live session of an admin',
-  description:
-    'Rule 21: a reason and step-up, no approval. Your own current session is kept when the ' +
-    'admin is you. Answers how many sessions were ended.',
-  security: ADMIN_SESSION_SECURITY,
-  [ADMIN_PERMISSION_EXTENSION]: 'admins.sessions.revoke',
-  [RATE_LIMIT_POLICY_EXTENSION]: null,
-  request: { headers: IdempotencyHeadersSchema, body: json(AdminSessionRevokeAllSchema) },
-  responses: {
-    ...problemResponses(...PERMISSION_PROBLEMS, ...IDEMPOTENT_WRITE_PROBLEMS, 'not_found'),
-    200: {
-      description: 'The number of sessions ended.',
-      content: { 'application/json': { schema: AdminSessionRevokeAllResultSchema } },
-    },
   },
 });

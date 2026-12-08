@@ -5,13 +5,7 @@ import {
   adminOwnSessionsRoute,
   adminStepUpOptionsRoute,
   adminStepUpRoute,
-  adminSessionRevokeRoute,
-  adminSessionsListRoute,
-  adminSessionsRevokeAllRoute,
 } from '@1minitman/contracts/routes';
-import type { Context } from 'hono';
-import type { AppEnv } from '../../../platform/http/context';
-import { idempotent, type IdempotencyStore } from '../../../platform/idempotency';
 import { currentAdmin, type AdminGuards } from '../../../platform/auth/admin';
 import { ProblemError, type ProblemDetails } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
@@ -28,58 +22,9 @@ const refuse = (refusal: { code: ProblemCode; details?: unknown }): never => {
 
 const iso = (date: Date) => date.toISOString();
 
-const sessionItem = (row: {
-  id: string;
-  createdAt: Date;
-  lastSeenAt: Date;
-  idleExpiresAt: Date;
-  expiresAt: Date;
-  factorKind: 'totp' | 'webauthn' | null;
-  factorLabel: string | null;
-  ip: string | null;
-  ipCountry: string | null;
-  ipCity: string | null;
-  userAgent: string | null;
-  status: 'live' | 'idle' | 'expired' | 'revoked';
-  revokeReason: string | null;
-}) => ({
-  id: row.id,
-  created_at: iso(row.createdAt),
-  last_seen_at: iso(row.lastSeenAt),
-  idle_expires_at: iso(row.idleExpiresAt),
-  expires_at: iso(row.expiresAt),
-  factor:
-    row.factorKind && row.factorLabel !== null
-      ? { kind: row.factorKind, label: row.factorLabel }
-      : null,
-  ip: row.ip,
-  ip_country: row.ipCountry,
-  ip_city: row.ipCity,
-  user_agent: row.userAgent,
-  status: row.status,
-  revoke_reason: row.revokeReason,
-});
-
-const authorityOf = (c: Context<AppEnv>, permissionKey: string, reason: string) => {
-  const admin = currentAdmin(c);
-  return {
-    caller: callerFrom(c),
-    adminId: admin.adminId,
-    sessionId: admin.sessionId,
-    permissionKey,
-    reason,
-  };
-};
-
 export const mountSessionRoutes = (
   router: Router,
-  deps: {
-    appEnv: Environment;
-    guards: AdminGuards;
-    rateLimits: RateLimits;
-    sessions: Sessions;
-    idempotency: IdempotencyStore;
-  },
+  deps: { appEnv: Environment; guards: AdminGuards; rateLimits: RateLimits; sessions: Sessions },
 ): Router => {
   const { sessions } = deps;
   for (const path of [
@@ -126,7 +71,26 @@ export const mountSessionRoutes = (
     const admin = currentAdmin(c);
     const rows = await sessions.ownSessions(admin.adminId, admin.sessionId);
     return c.json(
-      { items: rows.map((row) => ({ ...sessionItem(row), is_current: row.isCurrent })) },
+      {
+        items: rows.map((row) => ({
+          id: row.id,
+          created_at: iso(row.createdAt),
+          last_seen_at: iso(row.lastSeenAt),
+          idle_expires_at: iso(row.idleExpiresAt),
+          expires_at: iso(row.expiresAt),
+          factor:
+            row.factorKind && row.factorLabel !== null
+              ? { kind: row.factorKind, label: row.factorLabel }
+              : null,
+          ip: row.ip,
+          ip_country: row.ipCountry,
+          ip_city: row.ipCity,
+          user_agent: row.userAgent,
+          status: row.status,
+          revoke_reason: row.revokeReason,
+          is_current: row.isCurrent,
+        })),
+      },
       200,
     );
   });
@@ -141,49 +105,6 @@ export const mountSessionRoutes = (
     if (!result.ok) return refuse(result);
     // Ending the current session is signing out: the cookie goes too.
     if (targetId === admin.sessionId) c.header('Set-Cookie', clearedSessionCookie(deps.appEnv));
-    return c.body(null, 204);
-  });
-
-  // Other admins' sessions (MOD-01-API-05b, rule 21).
-  router.use(adminSessionsListRoute.path, deps.guards.requireAdmin('admins.manage'));
-  router.openapi(adminSessionsListRoute, async (c) => {
-    const { admin_id: adminId, live, ...query } = c.req.valid('query');
-    const page = await sessions.listSessions(query, {
-      ...(adminId ? { adminId } : {}),
-      ...(live === undefined ? {} : { live: live === 'true' }),
-    });
-    return c.json(
-      { ...page, items: page.items.map((row) => ({ ...sessionItem(row), admin_id: row.adminId })) },
-      200,
-    );
-  });
-
-  // The guard first, then the key: a step-up refusal never spends the Idempotency-Key (rule 6).
-  router.use(adminSessionsRevokeAllRoute.path, deps.guards.requireAdmin('admins.sessions.revoke'));
-  router.use(adminSessionsRevokeAllRoute.path, idempotent(deps.idempotency));
-  router.openapi(adminSessionsRevokeAllRoute, async (c) => {
-    const body = c.req.valid('json');
-    const result = await sessions.revokeAll(
-      authorityOf(c, 'admins.sessions.revoke', body.reason),
-      body.admin_id,
-    );
-    if (!result.ok) return refuse(result);
-    return c.json({ revoked: result.revoked }, 200);
-  });
-
-  // DELETE only: `/admin-sessions/revoke-all` is a POST with its own guard above.
-  router.on(
-    'DELETE',
-    '/admin-sessions/:session_id',
-    deps.guards.requireAdmin('admins.sessions.revoke'),
-    idempotent(deps.idempotency),
-  );
-  router.openapi(adminSessionRevokeRoute, async (c) => {
-    const result = await sessions.revokeAny(
-      authorityOf(c, 'admins.sessions.revoke', c.req.valid('json').reason),
-      c.req.valid('param').session_id,
-    );
-    if (!result.ok) return refuse(result);
     return c.body(null, 204);
   });
 

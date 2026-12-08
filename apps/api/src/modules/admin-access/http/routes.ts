@@ -3,7 +3,6 @@ import { adminMeRoute } from '@1minitman/contracts/routes';
 import { currentAdmin, type AdminGuards } from '../../../platform/auth/admin';
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
-import type { IdempotencyStore } from '../../../platform/idempotency';
 import type { RateLimits } from '../../../platform/rate-limit';
 import type { OwnAccount } from '../application/own-account';
 import type { Sessions } from '../application/sessions';
@@ -50,9 +49,6 @@ const unwired: AdminSignInWiring = {
     keepAlive: down,
     ownSessions: down,
     revokeOwn: down,
-    listSessions: down,
-    revokeAny: down,
-    revokeAll: down,
   },
 };
 
@@ -61,8 +57,6 @@ export interface AdminAccessRoutesDeps {
   guards: AdminGuards;
   readMe: (adminId: string, sessionId: string) => Promise<AdminMe | null>;
   rateLimits: RateLimits;
-  /** `Idempotency-Key` replays for admin writes (TRX-012). */
-  idempotency: IdempotencyStore;
   signIn?: AdminSignInWiring;
 }
 
@@ -83,7 +77,6 @@ export const mountAdminAccessRoutes = (router: Router, deps: AdminAccessRoutesDe
     guards: deps.guards,
     rateLimits: deps.rateLimits,
     sessions: wiring.sessions,
-    idempotency: deps.idempotency,
   });
   return router;
 };

@@ -1,7 +1,5 @@
 import { z } from '@hono/zod-openapi';
-import { cursorPage, listQuerySchema } from './pagination';
 import { EnvironmentSchema } from './system';
-import { boundedText } from './text';
 
 // Admin surface schemas (MOD-01). Field names follow the tables they come from.
 
@@ -270,32 +268,3 @@ export const AdminOwnSessionSchema = z
 export const AdminOwnSessionListSchema = z
   .object({ items: z.array(AdminOwnSessionSchema) })
   .openapi('AdminOwnSessionList');
-
-// Other admins' sessions (MOD-01-API-05b, rule 21, [ADM A03]).
-
-export const AdminSessionSchema = AdminOwnSessionSchema.omit({ is_current: true })
-  .extend({ admin_id: z.uuid() })
-  .openapi('AdminSession');
-
-export const AdminSessionPageSchema = cursorPage(AdminSessionSchema).openapi('AdminSessionPage');
-
-/** `GET /admin-sessions`: newest first; `live=true` keeps only sessions that can still be used. */
-export const AdminSessionListQuerySchema = listQuerySchema(['created_at'], 'created_at').extend({
-  admin_id: z.uuid().optional(),
-  live: z.enum(['true', 'false']).optional(),
-});
-
-/** Rule 5: the reason is 5 to 2,000 characters and goes into `admin_audit_log.reason`. */
-export const AdminReasonSchema = boundedText({ min: 5, max: 2000, multiline: true });
-
-export const AdminSessionRevokeSchema = z
-  .object({ reason: AdminReasonSchema })
-  .openapi('AdminSessionRevoke');
-
-export const AdminSessionRevokeAllSchema = z
-  .object({ admin_id: z.uuid(), reason: AdminReasonSchema })
-  .openapi('AdminSessionRevokeAll');
-
-export const AdminSessionRevokeAllResultSchema = z
-  .object({ revoked: z.number().int().nonnegative() })
-  .openapi('AdminSessionRevokeAllResult');
