@@ -34,7 +34,7 @@ Action tag and a release were compromised in March 2026.
 ## Alternatives considered
 
 - **Fail on unfixed findings too** (drop `--ignore-unfixed` in the first step; one flag).
-  Stricter, but the first run on 8 Dec 2026 listed 54 (API) and 58 (worker) high findings in
+  Stricter, but the runs of 8 Dec 2026 listed 46 (API) and 50 (worker) high findings in
   Debian packages with no published fix; the job could never pass and would be ignored. Analysis.
 - Grype: comparable; 1MM-RES-01 names Trivy and nothing in the sources prefers Grype. Analysis.
 - The Trivy marketplace action: rejected in 1MM-RES-01 after the March 2026 compromise.
@@ -58,8 +58,8 @@ Action tag and a release were compromised in March 2026.
 `.github/workflows/ci.yml`, job `image-scan`. THR-67 in 1MM-STD-11 points to it. The first run
 (8 Dec 2026) found 8 high findings with a fix in each image, all Debian packages of the base
 image; the run stage of the Dockerfile now installs Debian's security updates, which clears them
-(GAP-MOD00-67). The same run listed 54 (API) and 58 (worker) high findings with no published
-fix and no critical one; they are listed on every run and do not fail it.
+(GAP-MOD00-67). After that change the scan passes and lists 46 (API) and 50 (worker) high findings with no
+published fix and no critical one; they are listed on every run and do not fail it.
 
 ## Revisit when
 
