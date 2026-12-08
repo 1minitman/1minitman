@@ -1108,6 +1108,18 @@
           "is_current"
         ]
       },
+      "AdminOwnSessionsRevokeOthersResult": {
+        "type": "object",
+        "properties": {
+          "revoked": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "revoked"
+        ]
+      },
       "AdminSessionPage": {
         "type": "object",
         "properties": {
@@ -1233,6 +1245,12 @@
           "admin_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "admin_display_name": {
+            "type": "string"
+          },
+          "admin_email_masked": {
+            "type": "string"
           }
         },
         "required": [
@@ -1248,7 +1266,9 @@
           "user_agent",
           "status",
           "revoke_reason",
-          "admin_id"
+          "admin_id",
+          "admin_display_name",
+          "admin_email_masked"
         ]
       },
       "AdminLoginAttemptPage": {
@@ -4498,13 +4518,148 @@
         }
       }
     },
+    "/admin/v1/me/sessions/revoke-others": {
+      "post": {
+        "tags": [
+          "Admin access"
+        ],
+        "summary": "End all of your own sessions but this one",
+        "description": "TRX-113. No step-up, as for ending one of your own sessions. Every other live session of the signed-in admin ends, and so does a sign-in of theirs that has passed the password step; the session that sends the request is kept. Answers how many sessions were ended, which may be none.",
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": null,
+        "x-rate-limit-policy": null,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The number of sessions ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOwnSessionsRevokeOthersResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "x-problem-codes": [
+              "idempotency_key_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/v1/admin-sessions": {
       "get": {
         "tags": [
           "Admin access"
         ],
         "summary": "Admins' sessions, newest first",
-        "description": "Filter by `admin_id` and by `live`. Keyset pages of 25, 50 or 100.",
+        "description": "Filter by `admin_id`, by `live` and by `status` (one of the four states a row carries). Each row names its admin: `admin_display_name`, and `admin_email_masked`, never the address. Keyset pages of 25, 50 or 100.",
         "security": [
           {
             "adminSession": []
@@ -4562,6 +4717,20 @@
             },
             "required": false,
             "name": "live",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "live",
+                "idle",
+                "expired",
+                "revoked"
+              ]
+            },
+            "required": false,
+            "name": "status",
             "in": "query"
           }
         ],

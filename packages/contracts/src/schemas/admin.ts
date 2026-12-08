@@ -287,15 +287,26 @@ export const AdminOwnSessionListSchema = z
 // Other admins' sessions (MOD-01-API-05b, rule 21, [ADM A03]).
 
 export const AdminSessionSchema = AdminOwnSessionSchema.omit({ is_current: true })
-  .extend({ admin_id: z.uuid() })
+  .extend({
+    admin_id: z.uuid(),
+    /** `admin_users.display_name` of the session's admin (GAP-MOD01-26 (a)). */
+    admin_display_name: z.string(),
+    /** The admin's e-mail masked, `j***@example.com` (GAP-MOD01-28); never the address itself. */
+    admin_email_masked: z.string(),
+  })
   .openapi('AdminSession');
 
 export const AdminSessionPageSchema = cursorPage(AdminSessionSchema).openapi('AdminSessionPage');
 
-/** `GET /admin-sessions`: newest first; `live=true` keeps only sessions that can still be used. */
+/**
+ * `GET /admin-sessions`: newest first; `live=true` keeps only sessions that can still be used.
+ * `status` keeps the sessions in that one state now, the same value each row carries
+ * (GAP-MOD01-26 (b)). Filters are joined with "and": `live=false&status=live` matches nothing.
+ */
 export const AdminSessionListQuerySchema = listQuerySchema(['created_at'], 'created_at').extend({
   admin_id: z.uuid().optional(),
   live: z.enum(['true', 'false']).optional(),
+  status: z.enum(ADMIN_SESSION_STATES).optional(),
 });
 
 // The sign-in log (MOD-01-API-05d, [ADM A03]).
@@ -339,6 +350,11 @@ export const AdminSessionRevokeAllSchema = z
 export const AdminSessionRevokeAllResultSchema = z
   .object({ revoked: z.number().int().nonnegative() })
   .openapi('AdminSessionRevokeAllResult');
+
+/** `POST /me/sessions/revoke-others`: how many of the caller's other sessions were ended. */
+export const AdminOwnSessionsRevokeOthersResultSchema = z
+  .object({ revoked: z.number().int().nonnegative() })
+  .openapi('AdminOwnSessionsRevokeOthersResult');
 
 // The audit log (MOD-01-API-10, rules 39 and 40, [ADM A07]; parameters TRX-117).
 

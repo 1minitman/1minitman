@@ -53,6 +53,7 @@ const unwired: AdminSignInWiring = {
     keepAlive: down,
     ownSessions: down,
     revokeOwn: down,
+    revokeOwnOthers: down,
     listSessions: down,
     listLoginAttempts: down,
     revokeAny: down,
