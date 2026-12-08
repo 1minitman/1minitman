@@ -11,6 +11,11 @@ import {
   remoteConfig,
 } from '@1minitman/db/schema';
 import { and, desc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import {
+  ADMIN_PASSWORD_MAX_LENGTH,
+  BRAND_WORD,
+  MIN_LOCAL_PART_MATCH,
+} from '../domain/password-policy';
 import type { Scope } from '../domain/scope';
 
 // Reads for `GET /me` and for routes that need the scopes a permission is held in.
@@ -49,6 +54,7 @@ export const readAdminMe = async (
       mfa_required: adminUsers.mfaRequired,
       password_change_required: adminUsers.passwordChangeRequired,
       password_set: sql<boolean>`${adminUsers.passwordHash} IS NOT NULL`,
+      password_set_at: adminUsers.passwordSetAt,
     })
     .from(adminUsers)
     .where(eq(adminUsers.id, adminId))
@@ -97,6 +103,7 @@ export const readAdminMe = async (
   const roles = await database.db
     .select({
       key: adminRoles.key,
+      name: adminRoles.name,
       kind: adminUserRoles.scopeKind,
       value: adminUserRoles.scopeValue,
       expiresAt: adminUserRoles.expiresAt,
@@ -154,7 +161,7 @@ export const readAdminMe = async (
     return Number.isInteger(value) ? value : null;
   };
 
-  const { password_set: passwordSet, ...adminRow } = admin;
+  const { password_set: passwordSet, password_set_at: passwordSetAt, ...adminRow } = admin;
   // An invite's session enrols; a recovery-code session has no factor until it adds one (rule 15).
   const kind =
     admin.status === 'invited' ? 'enrolment' : session.mfaFactorId ? 'signed_in' : 'recovery';
@@ -174,6 +181,8 @@ export const readAdminMe = async (
     },
     enrolment: {
       password_set: passwordSet,
+      // The date belongs to the stored password: none without a hash, whatever the column holds.
+      password_set_at: passwordSet && passwordSetAt ? passwordSetAt.toISOString() : null,
       confirmed_factors: factors.length,
       must_add_factor: factors.length === 0 || kind === 'recovery',
     },
@@ -192,10 +201,15 @@ export const readAdminMe = async (
       session_idle_warning_minutes: configValue(settingKeys.session_idle_warning_minutes),
       reauth_window_minutes: window,
       recovery_codes_low_water: configValue(settingKeys.recovery_codes_low_water),
+      // Fixed in `password-policy.ts`, the same values `passwordProblem` judges by (GAP-MOD01-27).
+      password_max_length: ADMIN_PASSWORD_MAX_LENGTH,
+      password_banned_word: BRAND_WORD,
+      password_email_name_match_min_length: MIN_LOCAL_PART_MATCH,
     },
     admin: { ...adminRow, status: admin.status as AdminMe['admin']['status'] },
     roles: roles.map((role) => ({
       key: role.key,
+      name: role.name,
       scope: { kind: role.kind as Scope['kind'], value: role.value },
       expires_at: role.expiresAt ? role.expiresAt.toISOString() : null,
       is_break_glass: role.isBreakGlass,
