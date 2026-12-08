@@ -44,6 +44,14 @@ export interface OwnSessionRow {
 
 export interface AdminSessionRow extends OwnSessionRow {
   adminId: string;
+  adminDisplayName: string;
+}
+
+/** The filters of `GET /admin-sessions`, joined with "and". */
+export interface SessionListFilter {
+  adminId?: string;
+  live?: boolean;
+  status?: SessionState;
 }
 
 /** One row of the sign-in log; the id is a bigint carried as text. */
@@ -105,7 +113,7 @@ export interface SessionRepository {
   /** `GET /admin-sessions`: one keyset page. */
   listSessions(
     query: SessionListQuery,
-    filter: { adminId?: string; live?: boolean },
+    filter: SessionListFilter,
     at: Date,
   ): Promise<SessionPage<AdminSessionRow>>;
   /** `GET /admin-login-attempts`: one keyset page of the sign-in log. */
@@ -125,6 +133,11 @@ export interface SessionRepository {
     adminId: string;
     at: Date;
   }): Promise<string[] | null>;
+  /**
+   * Ends every live session of the caller except the one that asks (TRX-113): one
+   * `admin.sessions.revoke_all` entry with the count, as for revoke-all. The ended ids.
+   */
+  revokeOwnOthers(input: Who & { at: Date }): Promise<string[]>;
   /** Ends one of the admin's own live sessions (`admin.session.revoke`). */
   revokeOwn(
     input: Who & { targetId: string; at: Date },
@@ -295,10 +308,18 @@ export const createSessions = (deps: SessionsDeps) => {
     return { ok: true };
   };
 
-  const listSessions = async (
-    query: SessionListQuery,
-    filter: { adminId?: string; live?: boolean },
-  ) => {
+  /**
+   * "Sign out my other sessions" (TRX-113, GAP-MOD01-26 (c)). As revoke-all does, the sign-ins
+   * that have passed the password step end first, so none becomes a session a moment later.
+   */
+  const revokeOwnOthers = async (who: Who): Promise<{ ok: true; revoked: number }> => {
+    await deps.state.voidPending(who.adminId);
+    const ended = await repo.revokeOwnOthers({ ...who, at: now() });
+    if (ended.length > 0) await announce(who.adminId);
+    return { ok: true, revoked: ended.length };
+  };
+
+  const listSessions = async (query: SessionListQuery, filter: SessionListFilter) => {
     const at = now();
     const page = await repo.listSessions(query, filter, at);
     return { ...page, items: page.items.map((row) => ({ ...row, status: sessionState(row, at) })) };
@@ -336,6 +357,7 @@ export const createSessions = (deps: SessionsDeps) => {
     keepAlive,
     ownSessions,
     revokeOwn,
+    revokeOwnOthers,
     listSessions,
     listLoginAttempts: (query: SessionListQuery) => repo.listLoginAttempts(query),
     revokeAny,

@@ -263,6 +263,28 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
     ['the ended sessions of every admin', { live: false }, 'idx_admin_sessions_created'],
     // Few sessions are live, so the planner reads them all through the partial index and sorts.
     ['the live sessions of every admin', { live: true }, 'idx_admin_sessions_live'],
+    // The status filter (GAP-MOD01-26 (b)). `live` is the live filter again; `revoked` is most of
+    // the table, so the list walks its order and stops after a page. `idle` and `expired` are
+    // sessions never revoked: the planner either reads them all through the partial index and
+    // sorts, or walks the list order, depending on how many there are (GAP-MOD01-25 makes that
+    // count grow). Either is an index and never the whole table, so both are accepted.
+    ['the live sessions of every admin by status', { status: 'live' }, 'idx_admin_sessions_live'],
+    [
+      'the idle sessions of every admin',
+      { status: 'idle' },
+      ['idx_admin_sessions_created', 'idx_admin_sessions_live'],
+    ],
+    [
+      'the expired sessions of every admin',
+      { status: 'expired' },
+      ['idx_admin_sessions_created', 'idx_admin_sessions_live'],
+    ],
+    ['the revoked sessions of every admin', { status: 'revoked' }, 'idx_admin_sessions_created'],
+    [
+      'the revoked sessions of one admin',
+      { adminId: FIXTURE_ADMIN, status: 'revoked' },
+      'idx_admin_sessions_admin_created',
+    ],
   ] as const)(
     'the admin list of %s reads an index, never the whole table',
     async (_, filter, index) => {
@@ -275,9 +297,15 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
           ),
         'admin_sessions',
       );
-      expect(
-        await problemsWithFixture(query, { uses: [index], noSeqScanOn: ['admin_sessions'] }),
-      ).toEqual([]);
+      // One of the accepted indexes, and never a read of the whole table.
+      const accepted: readonly string[] = typeof index === 'string' ? [index] : index;
+      const found: string[][] = [];
+      for (const name of accepted) {
+        found.push(
+          await problemsWithFixture(query, { uses: [name], noSeqScanOn: ['admin_sessions'] }),
+        );
+      }
+      expect(found.some((problems) => problems.length === 0) ? [] : found).toEqual([]);
     },
   );
 

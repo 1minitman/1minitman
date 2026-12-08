@@ -2146,6 +2146,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/me/sessions/revoke-others": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End all of your own sessions but this one
+         * @description TRX-113. No step-up, as for ending one of your own sessions. Every other live session of the signed-in admin ends, and so does a sign-in of theirs that has passed the password step; the session that sends the request is kept. Answers how many sessions were ended, which may be none.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The number of sessions ended. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminOwnSessionsRevokeOthersResult"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/admin-sessions": {
         parameters: {
             query?: never;
@@ -2155,7 +2259,7 @@ export interface paths {
         };
         /**
          * Admins' sessions, newest first
-         * @description Filter by `admin_id` and by `live`. Keyset pages of 25, 50 or 100.
+         * @description Filter by `admin_id`, by `live` and by `status` (one of the four states a row carries). Each row names its admin (`admin_display_name`). Keyset pages of 25, 50 or 100.
          */
         get: {
             parameters: {
@@ -2165,6 +2269,7 @@ export interface paths {
                     sort?: "created_at";
                     admin_id?: string;
                     live?: "true" | "false";
+                    status?: "live" | "idle" | "expired" | "revoked";
                 };
                 header?: never;
                 path?: never;
@@ -2855,6 +2960,9 @@ export interface components {
             revoke_reason: string | null;
             is_current: boolean;
         };
+        AdminOwnSessionsRevokeOthersResult: {
+            revoked: number;
+        };
         AdminSessionPage: {
             items: components["schemas"]["AdminSession"][];
             next_cursor: string | null;
@@ -2887,6 +2995,7 @@ export interface components {
             revoke_reason: string | null;
             /** Format: uuid */
             admin_id: string;
+            admin_display_name: string;
         };
         AdminLoginAttemptPage: {
             items: components["schemas"]["AdminLoginAttempt"][];
