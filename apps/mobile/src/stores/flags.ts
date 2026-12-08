@@ -1,0 +1,29 @@
+import { create } from 'zustand';
+
+/**
+ * The public feature flags the shell reads, by their `feature_flags` key. The values here are
+ * what the app shows before it has been told anything: the Groups tab is visible. The config
+ * task of MOD-02 writes the values `GET /v1/config` returns with `setFlags`; nothing in this
+ * file calls the API.
+ */
+export interface ShellFlags {
+  'groups.enabled': boolean;
+}
+
+export const FLAG_DEFAULTS: ShellFlags = { 'groups.enabled': true };
+
+interface FlagsState {
+  flags: ShellFlags;
+  /** Only the flags named are changed; a flag the answer leaves out keeps its value. */
+  setFlags: (flags: Partial<ShellFlags>) => void;
+  reset: () => void;
+}
+
+export const useFlagsStore = create<FlagsState>()((set) => ({
+  flags: FLAG_DEFAULTS,
+  setFlags: (flags) => set((state) => ({ flags: { ...state.flags, ...flags } })),
+  reset: () => set({ flags: FLAG_DEFAULTS }),
+}));
+
+export const useFlag = (key: keyof ShellFlags): boolean =>
+  useFlagsStore((state) => state.flags[key]);
