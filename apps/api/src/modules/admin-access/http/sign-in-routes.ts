@@ -3,6 +3,7 @@ import {
   ADMIN_LOGIN_POLICY,
   adminPasswordSignInRoute,
   adminRecoverySignInRoute,
+  adminInviteAcceptRoute,
   adminPasskeyRegisterOptionsRoute,
   adminPasskeyRegisterVerifyRoute,
   adminSignOutRoute,
@@ -192,6 +193,17 @@ export const mountSignInRoutes = (router: Router, deps: SignInRoutesDeps): Route
     );
     if (!result.ok) return refuse(result);
     return c.json(result.factor, 201);
+  });
+
+  router.openapi(adminInviteAcceptRoute, async (c) => {
+    const { token } = c.req.valid('param');
+    const result = await useCase(c).acceptInvite(token, callerFrom(c));
+    if (!result.ok) return refuse(result);
+    c.header(
+      'Set-Cookie',
+      sessionCookie(deps.appEnv, result.session.token, result.session.expiresAt),
+    );
+    return c.body(null, 204);
   });
 
   router.use(adminSignOutRoute.path, deps.guards.requireAdminSession());

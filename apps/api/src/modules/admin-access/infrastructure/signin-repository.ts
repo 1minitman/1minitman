@@ -1,4 +1,4 @@
-import type { Database } from '@1minitman/db';
+import type { Database, Tx } from '@1minitman/db';
 import {
   adminLoginAttempts,
   adminMfaFactors,
@@ -16,7 +16,7 @@ import { reauthWindowFromConfig } from './pipeline-ports';
 // Database side of sign-in (MOD-01-API-04b). Attempts are written on the admin pool outside any
 // audit transaction: a refused step must still leave its row (rule 9).
 
-const contextOf = (caller: Caller, adminId: string, sessionId?: string): AuditContext => ({
+export const contextOf = (caller: Caller, adminId: string, sessionId?: string): AuditContext => ({
   actorKind: 'admin',
   adminId,
   ...(sessionId ? { sessionId } : {}),
@@ -24,6 +24,21 @@ const contextOf = (caller: Caller, adminId: string, sessionId?: string): AuditCo
   ...(caller.userAgent ? { userAgent: caller.userAgent } : {}),
   ...(caller.requestId ? { requestId: caller.requestId } : {}),
 });
+
+/**
+ * Rule 16: an invited admin becomes `active` once a password is set and a factor is confirmed,
+ * whichever comes last. Runs inside the caller's transaction; true when it activated.
+ */
+export const activateIfReady = async (tx: Tx, adminId: string): Promise<boolean> => {
+  const rows = await tx.execute<{ id: string }>(sql`
+    UPDATE admin_users SET status = 'active'
+     WHERE id = ${adminId}::uuid AND status = 'invited' AND password_hash IS NOT NULL
+       AND EXISTS (SELECT 1 FROM admin_mfa_factors f
+                    WHERE f.admin_id = ${adminId}::uuid
+                      AND f.confirmed_at IS NOT NULL AND f.revoked_at IS NULL)
+    RETURNING id`);
+  return rows.length > 0;
+};
 
 /** The UNIQUE on `webauthn_credential_id`, and no other constraint (review of #68). */
 const isDuplicateCredential = (error: unknown): boolean => {
@@ -160,6 +175,31 @@ export const createSignInRepository = (
         },
       );
     },
+    async acceptInvite({ caller, tokenHash, at }) {
+      const live = and(
+        eq(adminUsers.inviteTokenHash, tokenHash),
+        eq(adminUsers.status, 'invited'),
+        gt(adminUsers.inviteExpiresAt, at),
+      );
+      const [found] = await db.select(adminColumns).from(adminUsers).where(live).limit(1);
+      if (!found) return null;
+      // Spent and audited in one transaction; the guarded update makes it single use even when
+      // two requests found it (rule 16).
+      return withAuditedAdminTx(database, contextOf(caller, found.id), async (tx, audit) => {
+        const [spent] = await tx
+          .update(adminUsers)
+          .set({ inviteTokenHash: null })
+          .where(and(eq(adminUsers.id, found.id), live))
+          .returning(adminColumns);
+        if (!spent) return null;
+        await audit({
+          action: 'admin.invite.accept',
+          targetType: 'admin_user',
+          targetId: spent.id,
+        });
+        return spent;
+      });
+    },
     async passkeyAnomaly({ caller, adminId, factorId, stored, received }) {
       await withAuditedAdminTx(database, contextOf(caller, adminId), async (tx, audit) => {
         const [alert] = await tx
@@ -215,6 +255,7 @@ export const createSignInRepository = (
                 confirmedAt: at,
               })
               .returning({ id: adminMfaFactors.id });
+            const activated = await activateIfReady(tx, adminId);
             // A recovery-code session takes the new factor and is no longer narrowed (rule 15).
             await tx
               .update(adminSessions)
@@ -224,8 +265,8 @@ export const createSignInRepository = (
               action: 'admin.mfa.enrol',
               targetType: 'admin_mfa_factor',
               targetId: row!.id,
-              after: { kind: 'webauthn', label },
-              plain: ['kind'],
+              after: { kind: 'webauthn', label, ...(activated ? { admin_status: 'active' } : {}) },
+              plain: ['kind', 'admin_status'],
             });
             return { id: row!.id };
           },

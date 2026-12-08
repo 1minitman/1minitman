@@ -41,6 +41,7 @@ describe('scopeAllows (rule 2)', () => {
 
 interface AdminOperation {
   path: string;
+  template: string;
   method: string;
   permission: unknown;
   security: unknown;
@@ -53,6 +54,8 @@ const adminOperations = (doc: { paths?: Record<string, unknown> }): AdminOperati
     .flatMap(([path, item]) =>
       Object.entries(item as Record<string, Record<string, unknown>>).map(([method, op]) => ({
         path: path.replace(/\{[^}]+\}/g, '00000000-0000-0000-0000-000000000000'),
+        // As declared, `{param}` kept: what ADMIN_PRE_SIGN_IN_OPERATIONS lists.
+        template: path,
         method: method.toUpperCase(),
         permission: op[ADMIN_PERMISSION_EXTENSION],
         security: op.security,
@@ -65,7 +68,7 @@ const adminOperations = (doc: { paths?: Record<string, unknown> }): AdminOperati
  */
 const declarationProblems = (operations: AdminOperation[]): string[] =>
   operations.flatMap((op) => {
-    const where = `${op.method} ${op.path}`;
+    const where = `${op.method} ${op.template}`;
     const problems: string[] = [];
     const declaresSession = JSON.stringify(op.security ?? []).includes(ADMIN_SESSION_SCHEME);
     if (!declaresSession && !ADMIN_PRE_SIGN_IN_OPERATIONS.includes(where)) {
@@ -400,7 +403,7 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
     expect(declarationProblems(operations)).toEqual([]);
     expect(operations.length).toBeGreaterThan(0);
     for (const op of operations) {
-      const preSignIn = ADMIN_PRE_SIGN_IN_OPERATIONS.includes(`${op.method} ${op.path}`);
+      const preSignIn = ADMIN_PRE_SIGN_IN_OPERATIONS.includes(`${op.method} ${op.template}`);
       const anonymous = await app.request(op.path, { method: op.method });
       if (!preSignIn) expect(anonymous.status).toBe(401);
       const res = await app.request(op.path, {
