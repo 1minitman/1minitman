@@ -5,11 +5,15 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { healthQuery } from '@/lib/api';
 import { env } from '@/lib/env';
 import { useHaptic } from '@/lib/haptics';
+import { useTranslate } from '@/lib/i18n';
+import { useMenuStore } from '@/stores/menu';
 
 // D1 My Specs. For now it proves the chain: app -> typed client -> API.
 export default function SpecsScreen() {
   const health = useQuery(healthQuery);
   const tap = useHaptic('selection');
+  const t = useTranslate();
+  const showMenu = useMenuStore((state) => state.show);
 
   const status = health.isPending
     ? 'Checking the service…'
@@ -34,6 +38,16 @@ export default function SpecsScreen() {
           onPress={() => {
             tap();
             void health.refetch();
+          }}
+        />
+        {/* Until D1 is built, where the member's photo in the header opens the menu (D3). */}
+        <Button
+          label={t('menu.open')}
+          variant="secondary"
+          testID="specs.menu"
+          onPress={() => {
+            tap();
+            showMenu();
           }}
         />
       </View>

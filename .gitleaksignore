@@ -5,3 +5,5 @@
 f7ed29e868e3a45082bf05814a161ff2de6863d1:packages/contracts/src/schemas/primitives.test.ts:generic-api-key:113
 # Stripe's published documentation example test key in a scrubbing test fixture (#46, MOD-00-WEB-03); replaced in e6fa103.
 3fb31399eb710f95e8cf466688503d87a69bf87e:apps/web/e2e/rules/scrub.spec.ts:stripe-access-token:59
+# An invented invite token in a redaction test fixture (#70, MOD-01-API-04d); replaced in f509af9.
+3e1a7fb26d21793c6e912ea6f37e63ef5d4ebcf5:apps/api/src/platform/redact.test.ts:generic-api-key:88
