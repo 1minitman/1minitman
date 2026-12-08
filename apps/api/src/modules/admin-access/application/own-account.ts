@@ -8,7 +8,6 @@ import { base32Encode, generateTotpSecret, matchTotp, totpUri } from '../domain/
 import type { PasskeyEnrolmentRepository } from './passkey-enrolment';
 import { TOTP_SECRET_COLUMN } from './sign-in';
 import type { Caller, SignInRepository, SignInState } from './sign-in-ports';
-import { announcer, type SessionsEnded } from './sessions';
 
 /*
  * The signed-in admin's own account (MOD-01-API-04d, rules 14–17, [ADM A02]):
@@ -61,8 +60,6 @@ export interface OwnAccountDeps {
   breach: BreachCheck;
   cipher: FieldCipher;
   state: Pick<SignInState, 'claimTotpStep'>;
-  /** A password change or a factor removal ends the other sessions (`session.revoked`). */
-  sessionsEnded?: SessionsEnded;
   now?: () => Date;
 }
 
@@ -78,7 +75,6 @@ const fieldRefusal = (path: string, code: FieldCode): Refusal => ({
 export const createOwnAccount = (deps: OwnAccountDeps) => {
   const now = deps.now ?? (() => new Date());
   const { repository: repo } = deps;
-  const announce = announcer(deps.sessionsEnded);
 
   /** The admin, after the step-up check; an invited admin's enrolment session needs none. */
   const signedIn = async (adminId: string, sessionId: string) => {
@@ -117,7 +113,6 @@ export const createOwnAccount = (deps: OwnAccountDeps) => {
       hash: await hashPassword(password),
       at: now(),
     });
-    await announce(adminId);
     return { ok: true };
   };
 
@@ -196,7 +191,6 @@ export const createOwnAccount = (deps: OwnAccountDeps) => {
     const removed = await repo.removeFactor({ caller, adminId, sessionId, factorId, at: now() });
     if (removed === 'not_found') return { ok: false, code: 'not_found' };
     if (removed === 'last') return { ok: false, code: 'last_method' };
-    await announce(adminId);
     return { ok: true };
   };
 

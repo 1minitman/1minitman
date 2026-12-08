@@ -139,14 +139,6 @@ export const createSessionRepository = (database: Database): SessionRepository =
       );
     },
 
-    async sessionLive(sessionId, at) {
-      const [row] = await database.db
-        .select({ id: adminSessions.id })
-        .from(adminSessions)
-        .where(and(eq(adminSessions.id, sessionId), liveAt(at)))
-        .limit(1);
-      return Boolean(row);
-    },
     async keepAlive(sessionId, idleExpiresAt, at) {
       // Only a live session moves; the absolute end caps the idle expiry (rule 18).
       const [row] = await db

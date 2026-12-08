@@ -6,7 +6,6 @@ import {
   createAdminAccess,
   createPasskeyVerifier,
   createRedisSignInState,
-  SESSION_REVOKED_EVENT,
 } from './modules/admin-access';
 import { createRangeBreachCheck } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
@@ -32,6 +31,7 @@ import {
   createRedisConnectionRegistry,
   createRedisRelay,
   createWebSocketGateway,
+  denyAllAdminStreamFilter,
 } from './platform/realtime';
 import {
   createPolicyStore,
@@ -104,6 +104,11 @@ const gateway = createWebSocketGateway({
   rateLimits,
   logger,
 });
+const adminStream = createAdminStreamHub({
+  relay,
+  filter: denyAllAdminStreamFilter,
+  logger,
+});
 
 // Vendor webhooks (MOD-00-API-08): owning modules register their vendors on `webhooks`. Until a
 // processing queue is named (GAP-MOD00-29) a stored event waits as `received` for webhooks.retry.
@@ -130,25 +135,12 @@ if (!fieldKeys) {
 const adminAccess = createAdminAccess({
   appEnv: env.APP_ENV,
   database: adminDatabase,
-  // Called after a commit, never during start-up, so `adminStream` below is defined by then.
-  sessionsEnded: (adminId) =>
-    adminStream.publishToAdmin(adminId, {
-      type: SESSION_REVOKED_EVENT,
-      data: {},
-      permission: null,
-    }),
   signIn: {
     state: createRedisSignInState(redis),
     cipher: createFieldCipher(fieldKeys),
     passkeys: createPasskeyVerifier(env.ADMIN_CONSOLE_ORIGIN),
     breach: createRangeBreachCheck(),
   },
-});
-// The admin event stream (MOD-00-API-07): MOD-01 decides who receives each event.
-const adminStream = createAdminStreamHub({
-  relay,
-  filter: adminAccess.streamFilter,
-  logger,
 });
 if (!env.ADMIN_CONSOLE_ORIGIN) {
   logger.warn('admin passkeys are off: ADMIN_CONSOLE_ORIGIN not set', {

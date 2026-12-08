@@ -1,11 +1,10 @@
 import type { AdminMe } from '@1minitman/contracts';
-import { adminMeRoute, adminStreamRoute } from '@1minitman/contracts/routes';
+import { adminMeRoute } from '@1minitman/contracts/routes';
 import { currentAdmin, type AdminGuards } from '../../../platform/auth/admin';
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
 import type { IdempotencyStore } from '../../../platform/idempotency';
 import type { RateLimits } from '../../../platform/rate-limit';
-import type { AdminStreamHub } from '../../../platform/realtime';
 import type { OwnAccount } from '../application/own-account';
 import type { Sessions } from '../application/sessions';
 import { mountOwnAccountRoutes } from './own-account-routes';
@@ -64,8 +63,6 @@ export interface AdminAccessRoutesDeps {
   rateLimits: RateLimits;
   /** `Idempotency-Key` replays for admin writes (TRX-012). */
   idempotency: IdempotencyStore;
-  /** The SSE response for one tab: `realtime.adminStream.stream` (MOD-01-API-05c). */
-  stream: AdminStreamHub['stream'];
   signIn?: AdminSignInWiring;
 }
 
@@ -78,10 +75,6 @@ export const mountAdminAccessRoutes = (router: Router, deps: AdminAccessRoutesDe
     if (!me) throw new ProblemError('unauthenticated');
     return c.json(me, 200);
   });
-  // A revoked, idle or expired session cannot open a stream; one open when its session ends
-  // receives `session.revoked` (MOD-01-API-05c).
-  router.use(adminStreamRoute.path, deps.guards.requireAdminSession());
-  router.openapi(adminStreamRoute, (c) => deps.stream(c, currentAdmin(c)) as never);
   const wiring = deps.signIn ?? unwired;
   mountSignInRoutes(router, { ...wiring, guards: deps.guards, rateLimits: deps.rateLimits });
   mountOwnAccountRoutes(router, { guards: deps.guards, ownAccount: wiring.ownAccount });

@@ -1,6 +1,6 @@
 import { Button, Notice, Sheet, cn } from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useLocation, useNavigate } from '@tanstack/react-router';
+import { Link, useLocation, useNavigate, useRouterState } from '@tanstack/react-router';
 import {
   Keyboard,
   Menu,
@@ -76,45 +76,50 @@ export const AppShell = ({ children }: { children: ReactNode }) => {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   const currentGroup = findNavEntry(path)?.group;
-  const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set());
-  // The current page's group is open unless the admin closed it; any other is open if opened.
+  // What the admin chose for a group: open or closed. A group with no choice is open only
+  // while it holds the current page, so a group closed by hand stays closed after leaving it.
+  const [chosen, setChosen] = useState<ReadonlyMap<string, boolean>>(new Map());
   const expanded = useMemo(() => {
-    const open = new Set(toggled);
-    if (currentGroup) {
-      if (toggled.has(currentGroup.label)) open.delete(currentGroup.label);
-      else open.add(currentGroup.label);
-    }
+    const open = new Set<string>();
+    for (const [label, isOpen] of chosen) if (isOpen) open.add(label);
+    if (currentGroup && !chosen.has(currentGroup.label)) open.add(currentGroup.label);
     return open;
-  }, [toggled, currentGroup]);
+  }, [chosen, currentGroup]);
+  // Reads the group's state from the choices being updated, not from this render, so two
+  // toggles before a render still undo each other.
   const toggleGroup = (group: NavGroup) =>
-    setToggled((current) => {
-      const next = new Set(current);
-      if (next.has(group.label)) next.delete(group.label);
-      else next.add(group.label);
-      return next;
+    setChosen((current) => {
+      const open = current.get(group.label) ?? group === currentGroup;
+      return new Map(current).set(group.label, !open);
     });
 
   // A new page: focus moves to its heading, so a keyboard or screen-reader user starts there
-  // and hears the page (WCAG 2.4.3). It waits one tick so a closing dialog's own focus return
-  // has happened first; that holds only while dialogs close without an animation (none does
+  // and hears the page (WCAG 2.4.3). It follows the path the router has finished loading, not
+  // the one asked for: a page's code is fetched on its first visit, and until it arrives the
+  // old page is still on screen. It waits one tick so a closing dialog's own focus return has
+  // happened first; that holds only while dialogs close without an animation (none does
   // today). A dialog that gains one must skip its focus return when it navigates. The first
   // page load is left alone.
-  const shownPath = useRef(path);
+  const loadedPath = useRouterState({
+    select: (state) => state.resolvedLocation?.pathname ?? state.location.pathname,
+  });
+  const shownPath = useRef(loadedPath);
   useEffect(() => {
-    if (path === shownPath.current) return;
-    shownPath.current = path;
+    if (loadedPath === shownPath.current) return;
+    shownPath.current = loadedPath;
     const timer = window.setTimeout(() => {
       const main = document.getElementById('main');
       main?.scrollTo({ top: 0 });
       (main?.querySelector<HTMLElement>('h1') ?? main)?.focus();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [path]);
+  }, [loadedPath]);
 
   // A page without a PageHeader (an error, a redirect) still gets the environment in its title.
+  // Like the focus move, it follows the path that has finished loading.
   useEffect(() => {
     if (!document.querySelector('main h1')) document.title = documentTitle(undefined, environment);
-  }, [environment, path]);
+  }, [environment, loadedPath]);
 
   // The navigation drawer belongs to the narrow layout and to the rail, never the full sidebar.
   if (small && !rail && drawerOpen) setDrawerOpen(false);
