@@ -3,14 +3,17 @@ name: Mobile health
 # The member app's Expo packages agree with each other (GAP-MOD00-55). `expo-doctor` asks Expo's
 # servers which versions the SDK expects, so its answer can change on a day when nothing here
 # did. It is therefore its own job and not part of `verify`: it runs when the app, its component
-# package or the lockfile changes, and weekly so that drift is seen without a pull request. It is
-# not a required check; a red run is fixed in `apps/mobile` with `npx expo install --fix`.
+# package, the tokens or the lockfile changes, and weekly so that drift is seen without a pull
+# request. It is not a required check; a red run is fixed in `apps/mobile` with
+# `npx expo install --fix`.
 on:
   pull_request:
     branches: [develop, production]
     paths:
       - apps/mobile/**
       - packages/ui-native/**
+      # The check loads the app's Tailwind config, which reads the built token preset.
+      - packages/tokens/**
       - pnpm-lock.yaml
       - .github/workflows/mobile-health.yml
   schedule:

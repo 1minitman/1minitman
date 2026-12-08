@@ -1,0 +1,52 @@
+# MOD-00-MOB-04: the D3 menu drawer opens over the tabs and closes three ways: the dark layer,
+# a drag to the left and, on Android, the back button. The tabs themselves are in smoke.yaml.
+appId: ${APP_ID}
+name: Tab shell · the menu opens and closes
+tags:
+  - shell
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 30000
+# Closed by the dark layer (pressed to the right of the drawer).
+- tapOn:
+    id: 'specs.menu'
+- assertVisible:
+    id: 'menu.drawer'
+- assertVisible:
+    id: 'menu.version'
+- takeScreenshot: shell-menu
+- tapOn:
+    point: '95%,50%'
+- assertNotVisible:
+    id: 'menu.drawer'
+# Closed by a drag to the left.
+- tapOn:
+    id: 'specs.menu'
+- assertVisible:
+    id: 'menu.drawer'
+- swipe:
+    start: '60%,50%'
+    end: '5%,50%'
+- assertNotVisible:
+    id: 'menu.drawer'
+# Closed by the back button, which only Android has.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: 'specs.menu'
+      - assertVisible:
+          id: 'menu.drawer'
+      - back
+      - assertNotVisible:
+          id: 'menu.drawer'
+# The tabs still answer once the menu is closed.
+- tapOn:
+    id: 'tabs.likes'
+- assertVisible:
+    id: 'screen.D7'
