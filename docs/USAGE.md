@@ -371,8 +371,10 @@ The exact screen to click through for each key is written next to its variable i
   sends and queues nothing;
   `send` passes the item's `id` to the API as the client id. Register a sender when the app
   starts, not when a screen opens: an item whose kind has no sender yet is kept, and holds
-  everything queued behind it until one registers (or until it is seven days old). Messages are
-  never queued. The banner (ES5) is in the root layout and needs nothing from a screen.
+  everything queued behind it until one registers (or until it is seven days old). Registering
+  sends that kind's kept items at once, once a member is known. `useOutboxStore`'s `pending`
+  (and `outbox.waiting()`) counts what waits to be sent and leaves out items whose kind has no
+  sender; `outbox.pending()` lists everything kept. Messages are never queued. The banner (ES5) is in the root layout and needs nothing from a screen.
 - **Tab shell and menu.** `src/app/(tabs)/_layout.tsx` holds the five tabs and the menu drawer
   (D3). Words come from `useTranslate()`, which follows `locale` in the preferences store: call
   `usePreferencesStore.getState().setLocale(code)` and every label is drawn again. A tab with a
@@ -584,6 +586,11 @@ Owner inputs for this step (names only; the steps are in [infra/README.md](../in
 | App on a phone can't reach the API             | Use your computer's Wi-Fi address in `EXPO_PUBLIC_API_URL`, same Wi-Fi network. |
 | App shows old code                             | In the mobile task press `r`; if still stale, restart with `expo start -c`.     |
 | Types wrong after changing a route             | `pnpm contracts:generate`.                                                      |
+
+**Many console tabs, and requests hang (local only).** Each signed-in console tab keeps one
+stream open (`GET /admin/v1/stream`). The local dev server speaks HTTP/1.1, where a browser
+allows six connections to one origin, so with six tabs open further requests wait. Close a tab.
+Hosted environments use HTTP/2 and have no such limit.
 
 ## 11. Where the product decisions live
 

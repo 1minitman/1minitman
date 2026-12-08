@@ -210,8 +210,8 @@ describe('watchReconnect', () => {
 
     const send = jest.fn(async () => {});
     outbox.registerSender('test.late', { send });
-    // The watcher tries again by itself, because something was left.
-    await jest.advanceTimersByTimeAsync(REQUEST_POLICY.maxDelayMs);
+    // Registering sends it at once (GAP-MOD00-79): no wait for the watcher's next try.
+    await jest.advanceTimersByTimeAsync(0);
 
     expect(send).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith(queued);

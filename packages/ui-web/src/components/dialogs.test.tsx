@@ -238,6 +238,59 @@ describe('StepUpDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Use your passkey' }));
     expect(onUsePasskey).toHaveBeenCalledOnce();
   });
+
+  it('asks which authenticator app the code is from only when there is more than one', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const choice = (options: { value: string; label: string }[]) => ({
+      label: 'Authenticator app',
+      value: options[0]!.value,
+      options,
+      onChange,
+    });
+    const { unmount } = render(
+      <StepUpDialog
+        open
+        title="Confirm it's you"
+        description="Needed to end this session."
+        passkeyAvailable={false}
+        codeAvailable
+        labels={labels}
+        factorChoice={choice([{ value: 'a', label: 'Work phone' }])}
+        onUsePasskey={vi.fn()}
+        onSubmitCode={vi.fn()}
+        onOpenChange={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole('combobox')).toBeNull();
+    unmount();
+    view({
+      factorChoice: choice([
+        { value: 'a', label: 'Work phone' },
+        { value: 'b', label: 'Tablet' },
+      ]),
+    });
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Authenticator app' }), 'Tablet');
+    expect(onChange).toHaveBeenCalledExactlyOnceWith('b');
+  });
+
+  it('shows a notice above the factors, and while paused nothing can be tried but Cancel works', async () => {
+    const user = userEvent.setup();
+    const { onUsePasskey, onSubmitCode, onOpenChange } = view({
+      notice: <p role="alert">Too many tries. Try again at 21:44.</p>,
+      disabled: true,
+      'data-testid': 'step-up',
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('Too many tries. Try again at 21:44.');
+    expect(screen.getByTestId('step-up.passkey')).toBeDisabled();
+    expect(screen.getByTestId('step-up.confirm')).toBeDisabled();
+    expect(screen.getByTestId('step-up.code')).toHaveAttribute('readonly');
+    await user.type(screen.getByTestId('step-up.code'), '481902{Enter}');
+    expect(onUsePasskey).not.toHaveBeenCalled();
+    expect(onSubmitCode).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId('step-up.cancel'));
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+  });
 });
 
 describe('DetailDrawer', () => {
