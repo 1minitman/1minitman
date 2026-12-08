@@ -9,6 +9,9 @@ import { readSessionToken } from './infrastructure/session-cookie';
 import { createAdminSessionStore, type AdminSessionStore } from './infrastructure/session-store';
 import { readAdminMe } from './infrastructure/admin-reader';
 import { createPipelinePorts } from './infrastructure/pipeline-ports';
+import { createAdminStreamFilter } from './application/stream-filter';
+import { announcer, type SessionsEnded } from './application/sessions';
+import type { AdminStreamFilter } from '../../platform/realtime';
 import type { AdminAuthPorts } from '../../platform/auth/admin';
 import type { AdminMe } from '@1minitman/contracts';
 import type { FieldCipher } from '../../platform/crypto';
@@ -53,6 +56,8 @@ export interface AdminAccess {
   readMe: (adminId: string, sessionId: string) => Promise<AdminMe | null>;
   /** Sign-in and sign-out (MOD-01-API-04b); present when `signIn` deps were given. */
   signIn?: AdminSignInWiring;
+  /** Who receives an admin stream event (MOD-01-API-05c); the composition root gives it to the hub. */
+  streamFilter: AdminStreamFilter;
 }
 
 export interface AdminAccessDeps {
@@ -60,6 +65,8 @@ export interface AdminAccessDeps {
   /** The admin pool (`ADMIN_DATABASE_URL`). */
   database: Database;
   now?: () => Date;
+  /** After sessions end, `session.revoked` to the admin's tabs (MOD-01-API-05c); none in tools. */
+  sessionsEnded?: SessionsEnded;
   /** Pending sign-ins and TOTP step claims (Redis), and the `_enc` column cipher. */
   /** `passkeys` null: no console origin set, passkeys answer 503 (TOTP still works). */
   signIn?: {
@@ -80,6 +87,7 @@ export const createAdminAccess = ({
   appEnv,
   database,
   now = () => new Date(),
+  sessionsEnded,
   signIn: signInDeps,
 }: AdminAccessDeps): AdminAccess => {
   const sessions = createAdminSessionStore(database);
@@ -95,6 +103,12 @@ export const createAdminAccess = ({
     return { allow: true, principal: { adminId: found.adminId, sessionId: found.sessionId } };
   };
   const ports = { session, ...createPipelinePorts(database, now) };
+  const sessionRepository = createSessionRepository(database);
+  const announce = announcer(sessionsEnded);
+  const streamFilter = createAdminStreamFilter({
+    ports,
+    sessionLive: (sessionId) => sessionRepository.sessionLive(sessionId, now()),
+  });
   const repository = createSignInRepository(database);
   const signIn: AdminSignInWiring | undefined = signInDeps && {
     appEnv,
@@ -129,21 +143,26 @@ export const createAdminAccess = ({
             now: now(),
           }),
       }),
-    signOut: ({ caller, adminId, sessionId }) =>
-      repository.signOut({ caller, adminId, sessionId, at: now() }),
+    // Another tab of the same browser shares this session: it hears `session.revoked` (rule 20).
+    signOut: async ({ caller, adminId, sessionId }) => {
+      await repository.signOut({ caller, adminId, sessionId, at: now() });
+      await announce(adminId);
+    },
     ownAccount: createOwnAccount({
       repository: createOwnAccountRepository(database),
       breach: signInDeps.breach,
       cipher: signInDeps.cipher,
       state: signInDeps.state,
+      ...(sessionsEnded ? { sessionsEnded } : {}),
       now,
     }),
     sessions: createSessions({
-      repository: createSessionRepository(database),
+      repository: sessionRepository,
       signIn: repository,
       state: signInDeps.state,
       cipher: signInDeps.cipher,
       passkeys: signInDeps.passkeys,
+      ...(sessionsEnded ? { sessionsEnded } : {}),
       now,
     }),
     passkeyEnrolment: createPasskeyEnrolment({
@@ -160,6 +179,7 @@ export const createAdminAccess = ({
     readMe: (adminId, sessionId) =>
       readAdminMe(database, adminId, sessionId, appEnv, Boolean(signInDeps?.passkeys), now()),
     ...(signIn ? { signIn } : {}),
+    streamFilter,
   };
 };
 
@@ -189,7 +209,7 @@ export { scopeAllows } from './domain/scope';
 export type { Scope, ScopeKind, ScopeTarget } from './domain/scope';
 export { mountAdminAccessRoutes } from './http/routes';
 export { createPasskeyVerifier } from './infrastructure/passkey-verifier';
-export { inviteTokenDigest, newInviteToken } from './application/sign-in';
+export { inviteTokenDigest } from './application/sign-in';
 export { INVITE_ENROLMENT_ROUTES } from './infrastructure/pipeline-ports';
 export type { AdminAccessRoutesDeps, AdminSignInWiring } from './http/routes';
 
@@ -202,3 +222,5 @@ export {
   PENDING_SIGNIN_SECONDS,
 } from './infrastructure/signin-state';
 export { FACTOR_ENROLMENT_ROUTES } from './infrastructure/pipeline-ports';
+export { SESSION_REVOKED_EVENT, createAdminStreamFilter } from './application/stream-filter';
+export type { SessionsEnded } from './application/sessions';
