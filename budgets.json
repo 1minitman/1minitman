@@ -1,0 +1,13 @@
+{
+  "site": {
+    "dist": "apps/site/dist",
+    "homePages": ["/", "/pcm/", "/fr/"],
+    "htmlKb": 40,
+    "cssKb": 30,
+    "jsKb": { "home": 50, "other": 80 },
+    "fontKb": 60,
+    "heroKb": 60,
+    "heroPattern": "/hero[^/]*\\.(?:svg|png|jpe?g|webp|avif)$",
+    "firstViewKb": 500
+  }
+}
