@@ -10,7 +10,7 @@ import {
   type KeyObject,
   randomBytes,
 } from 'node:crypto';
-import { sha256Hex, signRequest, type SigningCredentials } from '@1minitman/storage';
+import { createKmsDataKeyClient, type KmsConfig } from '@1minitman/storage';
 
 /**
  * How a dump's data key is wrapped (TRX-011 as amended by the owner on 29 Nov 2026,
@@ -44,112 +44,13 @@ export interface DataKeys {
  */
 export const BACKUP_ENCRYPTION_CONTEXT = { purpose: 'backups.dump' } as const;
 
-/**
- * **Recommendation** (GAP-MOD00-40): the timeout of one KMS call, the storage default of
- * GAP-MOD00-38 until a `vendors.aws.timeout_ms` config key exists.
- */
-export const DEFAULT_KMS_TIMEOUT_MS = 5000;
+export { DEFAULT_KMS_TIMEOUT_MS, KmsError, type KmsConfig } from '@1minitman/storage';
 
-export interface KmsConfig {
-  region: string;
-  accessKeyId: string;
-  secretAccessKey: string;
-  /** Key id or ARN (`AWS_KMS_KEY_ID`). */
-  keyId: string;
-  /** `https://kms.<region>.amazonaws.com` unless given; tests point it at a fake. */
-  endpoint?: string;
-  timeoutMs?: number;
-  now?: () => Date;
-  fetch?: typeof fetch;
-}
-
-export class KmsError extends Error {
-  override readonly name = 'KmsError';
-}
-
-interface GenerateDataKeyResponse {
-  CiphertextBlob?: string;
-  Plaintext?: string;
-}
-
-/** AWS KMS through its JSON API, signed with the shared SigV4 signer (service `kms`). */
-export const createKmsDataKeys = (config: KmsConfig): DataKeys => {
-  const credentials: SigningCredentials = {
-    accessKeyId: config.accessKeyId,
-    secretAccessKey: config.secretAccessKey,
-    region: config.region,
-    service: 'kms',
-  };
-  const url = new URL(config.endpoint ?? `https://kms.${config.region}.amazonaws.com/`);
-  const now = config.now ?? (() => new Date());
-  const doFetch = config.fetch ?? fetch;
-
-  const call = async <T>(action: 'GenerateDataKey' | 'Decrypt', body: object): Promise<T> => {
-    const payload = JSON.stringify(body);
-    const headers = signRequest(credentials, {
-      method: 'POST',
-      url,
-      headers: {
-        'content-type': 'application/x-amz-json-1.1',
-        'x-amz-target': `TrentService.${action}`,
-      },
-      payloadHash: sha256Hex(payload),
-      now: now(),
-    });
-    const res = await doFetch(url, {
-      method: 'POST',
-      headers,
-      body: payload,
-      signal: AbortSignal.timeout(config.timeoutMs ?? DEFAULT_KMS_TIMEOUT_MS),
-    });
-    const text = await res.text();
-    if (!res.ok) {
-      // The error type only (`AccessDeniedException`, ...): the message can quote the key ARN.
-      let type = 'unknown';
-      try {
-        type = String((JSON.parse(text) as { __type?: string }).__type ?? type)
-          .split('#')
-          .pop()!;
-      } catch {
-        // not JSON
-      }
-      throw new KmsError(`KMS ${action} answered ${res.status} (${type})`);
-    }
-    return JSON.parse(text) as T;
-  };
-
-  return {
-    mode: 'kms',
-    async generate() {
-      const out = await call<GenerateDataKeyResponse>('GenerateDataKey', {
-        KeyId: config.keyId,
-        KeySpec: 'AES_256',
-        EncryptionContext: BACKUP_ENCRYPTION_CONTEXT,
-      });
-      if (!out.CiphertextBlob || !out.Plaintext) throw new KmsError('KMS GenerateDataKey: no key');
-      const decoded = Buffer.from(out.Plaintext, 'base64');
-      const key = new Uint8Array(decoded);
-      decoded.fill(0);
-      if (key.byteLength !== 32) {
-        key.fill(0);
-        throw new KmsError('KMS GenerateDataKey: key is not 32 bytes');
-      }
-      return { key, wrapped: new Uint8Array(Buffer.from(out.CiphertextBlob, 'base64')) };
-    },
-    async unwrap(wrapped) {
-      const out = await call<{ Plaintext?: string }>('Decrypt', {
-        KeyId: config.keyId,
-        CiphertextBlob: Buffer.from(wrapped).toString('base64'),
-        EncryptionContext: BACKUP_ENCRYPTION_CONTEXT,
-      });
-      if (!out.Plaintext) throw new KmsError('KMS Decrypt: no key');
-      const decoded = Buffer.from(out.Plaintext, 'base64');
-      const key = new Uint8Array(decoded);
-      decoded.fill(0);
-      return key;
-    },
-  };
-};
+/** AWS KMS data keys for dumps: the shared client, bound to `backups.dump`. */
+export const createKmsDataKeys = (config: KmsConfig): DataKeys => ({
+  mode: 'kms',
+  ...createKmsDataKeyClient(config, BACKUP_ENCRYPTION_CONTEXT),
+});
 
 // ---- Key pair (before production) -------------------------------------------------------------
 //

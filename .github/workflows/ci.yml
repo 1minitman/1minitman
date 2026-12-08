@@ -206,7 +206,10 @@ jobs:
         run: pnpm turbo run build --filter=@1minitman/site
       - name: Links, JSON-LD and security.txt on the built pages
         run: pnpm --filter @1minitman/site check:dist
+      # The browser only. `--with-deps` also installs system packages through apt, which can take
+      # minutes on a slow mirror; the runner image already has the libraries headless Chromium
+      # needs, and no test here compares screenshots, so the extra fonts are not needed either.
       - name: Install Chromium
-        run: pnpm --filter @1minitman/site exec playwright install --with-deps chromium
+        run: pnpm --filter @1minitman/site exec playwright install chromium
       - name: Browser tests (Playwright and axe)
         run: pnpm --filter @1minitman/site e2e
