@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import { ApiError, call, problemMessage, problemOf, toProblem } from './problem';
+
+const answer = (status: number, body?: unknown) => ({
+  data: status < 400 ? body : undefined,
+  error: status < 400 ? undefined : body,
+  response: new Response(null, { status }),
+});
+
+describe('toProblem', () => {
+  it('reads the fields the console branches on', () => {
+    expect(
+      toProblem(423, {
+        reason: 'locked',
+        until: '2026-01-01T21:44:00.000Z',
+        tries_left: 0,
+        retry_after_seconds: 30,
+        request_id: 'req_1',
+        cause: 'invited',
+      }),
+    ).toEqual({
+      status: 423,
+      reason: 'locked',
+      cause: 'invited',
+      until: '2026-01-01T21:44:00.000Z',
+      triesLeft: 0,
+      retryAfterSeconds: 30,
+      requestId: 'req_1',
+      errors: [],
+    });
+  });
+
+  it('keeps field errors and drops codes it does not know', () => {
+    const problem = toProblem(422, {
+      reason: 'validation',
+      errors: [
+        { path: 'password', code: 'breached' },
+        { path: 'password', code: 'made_up' },
+        { code: 'required' },
+      ],
+    });
+    expect(problem.errors).toEqual([
+      { path: 'password', code: 'breached' },
+      { path: 'password', code: undefined },
+    ]);
+  });
+
+  it('calls anything that is not a problem document a bad response', () => {
+    expect(toProblem(502, '<html>').reason).toBe('bad_response');
+    expect(toProblem(500, undefined).reason).toBe('bad_response');
+    expect(toProblem(400, { tries_left: -1, reason: 'x' }).triesLeft).toBeUndefined();
+  });
+});
+
+describe('call', () => {
+  it('returns the data of a successful answer', async () => {
+    await expect(call(Promise.resolve(answer(200, { ok: true })))).resolves.toEqual({ ok: true });
+    await expect(call(Promise.resolve(answer(204)))).resolves.toBeUndefined();
+  });
+
+  it('throws the problem of a refusal', async () => {
+    const error = await call(Promise.resolve(answer(401, { reason: 'invalid_credentials' }))).catch(
+      (thrown: unknown) => thrown,
+    );
+    expect(error).toBeInstanceOf(ApiError);
+    expect(problemOf(error)).toMatchObject({ status: 401, reason: 'invalid_credentials' });
+  });
+
+  it('turns a request that never got an answer into no_connection', async () => {
+    const error = await call(Promise.reject(new TypeError('Failed to fetch'))).catch(
+      (thrown: unknown) => thrown,
+    );
+    expect(problemOf(error)).toMatchObject({ status: 0, reason: 'no_connection' });
+  });
+});
+
+describe('problemMessage', () => {
+  it('uses the catalogue sentence for the code', () => {
+    expect(problemMessage(toProblem(429, { reason: 'rate_limited', retry_after_seconds: 7 }))).toBe(
+      "That's a lot of tries. Wait 7 seconds and try again.",
+    );
+    expect(problemMessage(toProblem(0, { reason: 'no_connection' }))).toBe(
+      "You're offline. Check your connection and try again.",
+    );
+  });
+
+  it('falls back to the internal-error sentence for a code it does not know', () => {
+    expect(problemMessage(toProblem(418, { reason: 'teapot', request_id: 'req_9' }))).toContain(
+      'req_9',
+    );
+    expect(problemOf(new Error('x')).reason).toBe('bad_response');
+  });
+});
