@@ -130,6 +130,7 @@ describe.skipIf(!url)('approval events and notifications on PostgreSQL (TRX-116)
   let otherDecider: Who;
   let scopedDecider: Who;
   let suspendedDecider: Who;
+  let decidesInCountry: Who;
   let plain = '';
   let decidesRole = '';
 
@@ -158,7 +159,11 @@ describe.skipIf(!url)('approval events and notifications on PostgreSQL (TRX-116)
       { roleId: scopedManage, country: 'NG' },
     ]);
     suspendedDecider = await makeAdmin('decider-suspended', [{ roleId: decides }], 'suspended');
-    void manages;
+    // Decides only in Nigeria, manages everywhere: not a global decider.
+    decidesInCountry = await makeAdmin('decider-in-country', [
+      { roleId: decidesOnly, country: 'NG' },
+      { roleId: manages },
+    ]);
   });
 
   afterAll(async () => {
@@ -214,7 +219,7 @@ describe.skipIf(!url)('approval events and notifications on PostgreSQL (TRX-116)
     const to = events.map(([adminId]) => adminId);
     expect(to).toContain(decider.adminId);
     expect(to).toContain(otherDecider.adminId);
-    for (const excluded of [manager, scopedDecider, suspendedDecider]) {
+    for (const excluded of [manager, scopedDecider, suspendedDecider, decidesInCountry]) {
       expect(to).not.toContain(excluded.adminId);
     }
     const [, event] = events.find(([adminId]) => adminId === decider.adminId) ?? [];
@@ -285,6 +290,26 @@ describe.skipIf(!url)('approval events and notifications on PostgreSQL (TRX-116)
       title: 'Request done: Grant a role',
       dedupeKey: `approval:${id}:executed`,
     });
+  });
+
+  test("the status announced is the one the hook was given, not the row's status now", async () => {
+    const id = await askGrant(decider.adminId);
+    expect((await access.approvals.approve(actor(decider), id, null)).ok).toBe(true);
+    // The row reads `executed` now; a hook for `approved` still says `approved`.
+    sent.length = 0;
+    await createApprovalAnnouncer({
+      database,
+      publishToAdmin: async (adminId, event) => {
+        sent.push([adminId, event]);
+      },
+    })({ approvalId: id, permissionKey: 'roles.manage', status: 'approved' });
+    expect(eventsFor(id).map(([, event]) => event.data)).toEqual([
+      { approval_id: id, status: 'approved' },
+      { approval_id: id, status: 'approved' },
+    ]);
+    const keys = (await bellFor(id)).map((row) => row.dedupeKey);
+    expect(keys).toContain(`approval:${id}:approved`);
+    expect(keys).toContain(`approval:${id}:executed`);
   });
 
   test('rejected and cancelled are told the same way', async () => {
