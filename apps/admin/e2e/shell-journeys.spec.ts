@@ -119,15 +119,16 @@ test.describe('navigation', () => {
 });
 
 test.describe('focus order', () => {
-  test('at 1280 px: skip link, brand, palette, shortcuts, preferences, navigation, page', async ({
+  test('at 1280 px: skip link, brand, palette, shortcuts, security, preferences, navigation, page', async ({
     page,
   }) => {
     await openShell(page, '/account/preferences');
-    expect(await tabOrder(page, 6)).toEqual([
+    expect(await tabOrder(page, 7)).toEqual([
       'Skip to content',
       'shell.brand.home',
       'shell.palette.open',
       'shell.shortcuts.open',
+      'shell.security.open',
       'shell.preferences.open',
       'shell.nav.group.overview',
     ]);

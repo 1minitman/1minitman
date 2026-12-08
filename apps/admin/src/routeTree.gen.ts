@@ -8,114 +8,290 @@
 // You should NOT make any changes in this file as it will be overwritten.
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
-import { Route as rootRouteImport } from './routes/__root';
-import { Route as IndexRouteImport } from './routes/index';
-import { Route as SplatRouteImport } from './routes/$';
-import { Route as DesignRouteImport } from './routes/[_]design';
-import { Route as OverviewRouteImport } from './routes/overview';
-import { Route as AccountPreferencesRouteImport } from './routes/account.preferences';
+import { Route as rootRouteImport } from './routes/__root'
+import { Route as IndexRouteImport } from './routes/index'
+import { Route as SplatRouteImport } from './routes/$'
+import { Route as DesignRouteImport } from './routes/[_]design'
+import { Route as OverviewRouteImport } from './routes/overview'
+import { Route as SignedOutRouteImport } from './routes/signed-out'
+import { Route as AccountPreferencesRouteImport } from './routes/account.preferences'
+import { Route as AccountSecurityRouteImport } from './routes/account.security'
+import { Route as EnrolMfaRouteImport } from './routes/enrol.mfa'
+import { Route as EnrolPasswordRouteImport } from './routes/enrol.password'
+import { Route as EnrolRecoveryCodesRouteImport } from './routes/enrol.recovery-codes'
+import { Route as InviteTokenRouteImport } from './routes/invite.$token'
+import { Route as SignInIndexRouteImport } from './routes/sign-in.index'
+import { Route as SignInMfaRouteImport } from './routes/sign-in.mfa'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const SplatRoute = SplatRouteImport.update({
   id: '/$',
   path: '/$',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const DesignRoute = DesignRouteImport.update({
   id: '/_design',
   path: '/_design',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const OverviewRoute = OverviewRouteImport.update({
   id: '/overview',
   path: '/overview',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
+const SignedOutRoute = SignedOutRouteImport.update({
+  id: '/signed-out',
+  path: '/signed-out',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AccountPreferencesRoute = AccountPreferencesRouteImport.update({
   id: '/account/preferences',
   path: '/account/preferences',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
+const AccountSecurityRoute = AccountSecurityRouteImport.update({
+  id: '/account/security',
+  path: '/account/security',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EnrolMfaRoute = EnrolMfaRouteImport.update({
+  id: '/enrol/mfa',
+  path: '/enrol/mfa',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EnrolPasswordRoute = EnrolPasswordRouteImport.update({
+  id: '/enrol/password',
+  path: '/enrol/password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EnrolRecoveryCodesRoute = EnrolRecoveryCodesRouteImport.update({
+  id: '/enrol/recovery-codes',
+  path: '/enrol/recovery-codes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InviteTokenRoute = InviteTokenRouteImport.update({
+  id: '/invite/$token',
+  path: '/invite/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SignInIndexRoute = SignInIndexRouteImport.update({
+  id: '/sign-in/',
+  path: '/sign-in/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SignInMfaRoute = SignInMfaRouteImport.update({
+  id: '/sign-in/mfa',
+  path: '/sign-in/mfa',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
-  '/': typeof IndexRoute;
-  '/$': typeof SplatRoute;
-  '/_design': typeof DesignRoute;
-  '/overview': typeof OverviewRoute;
-  '/account/preferences': typeof AccountPreferencesRoute;
+  '/': typeof IndexRoute
+  '/$': typeof SplatRoute
+  '/_design': typeof DesignRoute
+  '/overview': typeof OverviewRoute
+  '/signed-out': typeof SignedOutRoute
+  '/account/preferences': typeof AccountPreferencesRoute
+  '/account/security': typeof AccountSecurityRoute
+  '/enrol/mfa': typeof EnrolMfaRoute
+  '/enrol/password': typeof EnrolPasswordRoute
+  '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
+  '/invite/$token': typeof InviteTokenRoute
+  '/sign-in/mfa': typeof SignInMfaRoute
+  '/sign-in/': typeof SignInIndexRoute
 }
 export interface FileRoutesByTo {
-  '/': typeof IndexRoute;
-  '/$': typeof SplatRoute;
-  '/_design': typeof DesignRoute;
-  '/overview': typeof OverviewRoute;
-  '/account/preferences': typeof AccountPreferencesRoute;
+  '/': typeof IndexRoute
+  '/$': typeof SplatRoute
+  '/_design': typeof DesignRoute
+  '/overview': typeof OverviewRoute
+  '/signed-out': typeof SignedOutRoute
+  '/account/preferences': typeof AccountPreferencesRoute
+  '/account/security': typeof AccountSecurityRoute
+  '/enrol/mfa': typeof EnrolMfaRoute
+  '/enrol/password': typeof EnrolPasswordRoute
+  '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
+  '/invite/$token': typeof InviteTokenRoute
+  '/sign-in/mfa': typeof SignInMfaRoute
+  '/sign-in': typeof SignInIndexRoute
 }
 export interface FileRoutesById {
-  __root__: typeof rootRouteImport;
-  '/': typeof IndexRoute;
-  '/$': typeof SplatRoute;
-  '/_design': typeof DesignRoute;
-  '/overview': typeof OverviewRoute;
-  '/account/preferences': typeof AccountPreferencesRoute;
+  __root__: typeof rootRouteImport
+  '/': typeof IndexRoute
+  '/$': typeof SplatRoute
+  '/_design': typeof DesignRoute
+  '/overview': typeof OverviewRoute
+  '/signed-out': typeof SignedOutRoute
+  '/account/preferences': typeof AccountPreferencesRoute
+  '/account/security': typeof AccountSecurityRoute
+  '/enrol/mfa': typeof EnrolMfaRoute
+  '/enrol/password': typeof EnrolPasswordRoute
+  '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
+  '/invite/$token': typeof InviteTokenRoute
+  '/sign-in/mfa': typeof SignInMfaRoute
+  '/sign-in/': typeof SignInIndexRoute
 }
 export interface FileRouteTypes {
-  fileRoutesByFullPath: FileRoutesByFullPath;
-  fullPaths: '/' | '/$' | '/_design' | '/overview' | '/account/preferences';
-  fileRoutesByTo: FileRoutesByTo;
-  to: '/' | '/$' | '/_design' | '/overview' | '/account/preferences';
-  id: '__root__' | '/' | '/$' | '/_design' | '/overview' | '/account/preferences';
-  fileRoutesById: FileRoutesById;
+  fileRoutesByFullPath: FileRoutesByFullPath
+  fullPaths:
+    | '/'
+    | '/$'
+    | '/_design'
+    | '/overview'
+    | '/signed-out'
+    | '/account/preferences'
+    | '/account/security'
+    | '/enrol/mfa'
+    | '/enrol/password'
+    | '/enrol/recovery-codes'
+    | '/invite/$token'
+    | '/sign-in/mfa'
+    | '/sign-in/'
+  fileRoutesByTo: FileRoutesByTo
+  to:
+    | '/'
+    | '/$'
+    | '/_design'
+    | '/overview'
+    | '/signed-out'
+    | '/account/preferences'
+    | '/account/security'
+    | '/enrol/mfa'
+    | '/enrol/password'
+    | '/enrol/recovery-codes'
+    | '/invite/$token'
+    | '/sign-in/mfa'
+    | '/sign-in'
+  id:
+    | '__root__'
+    | '/'
+    | '/$'
+    | '/_design'
+    | '/overview'
+    | '/signed-out'
+    | '/account/preferences'
+    | '/account/security'
+    | '/enrol/mfa'
+    | '/enrol/password'
+    | '/enrol/recovery-codes'
+    | '/invite/$token'
+    | '/sign-in/mfa'
+    | '/sign-in/'
+  fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
-  IndexRoute: typeof IndexRoute;
-  SplatRoute: typeof SplatRoute;
-  DesignRoute: typeof DesignRoute;
-  OverviewRoute: typeof OverviewRoute;
-  AccountPreferencesRoute: typeof AccountPreferencesRoute;
+  IndexRoute: typeof IndexRoute
+  SplatRoute: typeof SplatRoute
+  DesignRoute: typeof DesignRoute
+  OverviewRoute: typeof OverviewRoute
+  SignedOutRoute: typeof SignedOutRoute
+  AccountPreferencesRoute: typeof AccountPreferencesRoute
+  AccountSecurityRoute: typeof AccountSecurityRoute
+  EnrolMfaRoute: typeof EnrolMfaRoute
+  EnrolPasswordRoute: typeof EnrolPasswordRoute
+  EnrolRecoveryCodesRoute: typeof EnrolRecoveryCodesRoute
+  InviteTokenRoute: typeof InviteTokenRoute
+  SignInMfaRoute: typeof SignInMfaRoute
+  SignInIndexRoute: typeof SignInIndexRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
     '/': {
-      id: '/';
-      path: '/';
-      fullPath: '/';
-      preLoaderRoute: typeof IndexRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/$': {
-      id: '/$';
-      path: '/$';
-      fullPath: '/$';
-      preLoaderRoute: typeof SplatRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
+      id: '/$'
+      path: '/$'
+      fullPath: '/$'
+      preLoaderRoute: typeof SplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_design': {
-      id: '/_design';
-      path: '/_design';
-      fullPath: '/_design';
-      preLoaderRoute: typeof DesignRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
+      id: '/_design'
+      path: '/_design'
+      fullPath: '/_design'
+      preLoaderRoute: typeof DesignRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/overview': {
-      id: '/overview';
-      path: '/overview';
-      fullPath: '/overview';
-      preLoaderRoute: typeof OverviewRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
+      id: '/overview'
+      path: '/overview'
+      fullPath: '/overview'
+      preLoaderRoute: typeof OverviewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/signed-out': {
+      id: '/signed-out'
+      path: '/signed-out'
+      fullPath: '/signed-out'
+      preLoaderRoute: typeof SignedOutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/account/preferences': {
-      id: '/account/preferences';
-      path: '/account/preferences';
-      fullPath: '/account/preferences';
-      preLoaderRoute: typeof AccountPreferencesRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
+      id: '/account/preferences'
+      path: '/account/preferences'
+      fullPath: '/account/preferences'
+      preLoaderRoute: typeof AccountPreferencesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/account/security': {
+      id: '/account/security'
+      path: '/account/security'
+      fullPath: '/account/security'
+      preLoaderRoute: typeof AccountSecurityRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/enrol/mfa': {
+      id: '/enrol/mfa'
+      path: '/enrol/mfa'
+      fullPath: '/enrol/mfa'
+      preLoaderRoute: typeof EnrolMfaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/enrol/password': {
+      id: '/enrol/password'
+      path: '/enrol/password'
+      fullPath: '/enrol/password'
+      preLoaderRoute: typeof EnrolPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/enrol/recovery-codes': {
+      id: '/enrol/recovery-codes'
+      path: '/enrol/recovery-codes'
+      fullPath: '/enrol/recovery-codes'
+      preLoaderRoute: typeof EnrolRecoveryCodesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/invite/$token': {
+      id: '/invite/$token'
+      path: '/invite/$token'
+      fullPath: '/invite/$token'
+      preLoaderRoute: typeof InviteTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sign-in/': {
+      id: '/sign-in/'
+      path: '/sign-in'
+      fullPath: '/sign-in/'
+      preLoaderRoute: typeof SignInIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sign-in/mfa': {
+      id: '/sign-in/mfa'
+      path: '/sign-in/mfa'
+      fullPath: '/sign-in/mfa'
+      preLoaderRoute: typeof SignInMfaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -124,8 +300,16 @@ const rootRouteChildren: RootRouteChildren = {
   SplatRoute: SplatRoute,
   DesignRoute: DesignRoute,
   OverviewRoute: OverviewRoute,
+  SignedOutRoute: SignedOutRoute,
   AccountPreferencesRoute: AccountPreferencesRoute,
-};
+  AccountSecurityRoute: AccountSecurityRoute,
+  EnrolMfaRoute: EnrolMfaRoute,
+  EnrolPasswordRoute: EnrolPasswordRoute,
+  EnrolRecoveryCodesRoute: EnrolRecoveryCodesRoute,
+  InviteTokenRoute: InviteTokenRoute,
+  SignInMfaRoute: SignInMfaRoute,
+  SignInIndexRoute: SignInIndexRoute,
+}
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
-  ._addFileTypes<FileRouteTypes>();
+  ._addFileTypes<FileRouteTypes>()
