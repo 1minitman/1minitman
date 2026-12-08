@@ -1,0 +1,55 @@
+# MOD-00-MOB-02 and -03 together [UF §15.1], [UF §15.21]: the connection is lost while the app is
+# open, the member closes the app and opens it again still offline. The second start must land
+# on A0·E (not on a blank screen, and not on the tabs with stale state), and "Try again" must
+# reach the first screen once the connection is back, with no banner left over. Android only
+# (see offline-start.yaml).
+appId: ${APP_ID}
+name: Offline relaunch · lose the connection, close, reopen offline, recover
+tags:
+  - android-only
+onFlowComplete:
+  - setAirplaneMode: disabled
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 30000
+- setAirplaneMode: enabled
+- extendedWaitUntil:
+    visible:
+      id: 'offline.message'
+    timeout: 30000
+- stopApp
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: 'splash.offline'
+    timeout: 30000
+- assertNotVisible:
+    id: 'screen.D1'
+- takeScreenshot: offline-relaunch-a0e
+- setAirplaneMode: disabled
+- repeat:
+    while:
+      notVisible:
+        id: 'screen.D1'
+    times: 15
+    commands:
+      - tapOn:
+          id: 'splash.offline.retry'
+          optional: true
+      - extendedWaitUntil:
+          visible:
+            id: 'screen.D1'
+          timeout: 4000
+          optional: true
+- assertVisible:
+    id: 'screen.D1'
+# Online again: the banner does not stay behind.
+- extendedWaitUntil:
+    notVisible:
+      id: 'offline.message'
+    timeout: 20000

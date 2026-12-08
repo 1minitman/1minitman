@@ -213,7 +213,12 @@ Add a file under `apps/site/src/pages/`, then set `ready: true` for its link in
 The website ships no inline code: its Content-Security-Policy allows none, and the build fails
 on an inline script, a `<style>` element or a style attribute. Put scripts in a component's
 `<script>` (Astro emits a file) and styles in classes. Run `pnpm check:site` before you push: it
-builds the site and runs the colour, link, JSON-LD and browser tests.
+builds the site and runs the colour, link, JSON-LD, size and browser tests.
+
+Size budgets are in `budgets.json` at the repository root. After a build, `pnpm check:budgets`
+measures every page of the website against them (HTML, CSS, first-view JavaScript, the text font,
+hero images, which are the files matching `heroPattern` there, and the first view as a whole); add `-- --report` to see each measure. Text files
+are counted gzip-compressed, and 1 KB is 1,000 bytes.
 
 The website has a service worker (production builds only). It keeps the offline page, the legal
 pages and the help articles a visitor has read, and nothing else.
@@ -227,6 +232,19 @@ pages and the help articles a visitor has read, and nothing else.
   it in place for at least a release, fix the worker, then set `remove: false` again. While it is
   deployed, each page view installs the removal worker again and it removes itself again: that
   is by design, and costs one small request.
+
+To check that a deployed copy of the website sends the headers the build wrote, build the same
+commit and run `pnpm --filter @1minitman/site check:deployed-headers <site url>`. It sends GET
+requests for five public paths and compares each answer with `apps/site/dist/_headers`.
+
+- **The API origin.** The one part that differs by design is the API origin in `connect-src`.
+  Set `EXPECTED_API_ORIGIN` (for example `https://api.example.org`) to the API the deployed site
+  must name; any other origin then fails. Without it, a different `https` origin passes with a
+  note that says `connect-src` was not checked.
+- **Behind a sign-in.** A copy behind Cloudflare Access answers with its sign-in page, which the
+  check reports as such. To read through it, set a service token in the environment for that one
+  command (`CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`); never write it to a file or to the
+  command line. The token is sent to an `https` address only.
 
 SVG files are served under the same policy. Used as an image or an icon, an SVG keeps its own
 `<style>`; opened as a document or embedded with `<object>` or `<iframe>`, it loses it. Use SVGs

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
 import { createDatabase, type Database } from './client';
-import { databaseReady } from './test-env';
+import { databaseReady, withSharedTablesLock } from './test-env';
 import {
   TransactionContextError,
   withAdminTx,
@@ -93,7 +93,9 @@ describe.skipIf(!ready)('row-level security context on PostgreSQL', () => {
   });
 
   afterAll(async () => {
-    await withAdminTx(admin, (tx) => tx.execute(sql`DELETE FROM users WHERE id IN (${a}, ${b})`));
+    await withSharedTablesLock(() =>
+      withAdminTx(admin, (tx) => tx.execute(sql`DELETE FROM users WHERE id IN (${a}, ${b})`)),
+    );
     await Promise.all([member.close(), admin.close(), worker.close()]);
   });
 

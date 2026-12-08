@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { WIDTHS, violations } from './support/axe';
+import { fontsReady } from './support/fonts';
 
 const openGallery = async (
   page: Page,
@@ -11,6 +12,7 @@ const openGallery = async (
   }, options);
   await page.goto('/_design');
   await expect(page.getByRole('heading', { level: 1, name: 'Design gallery' })).toBeVisible();
+  await fontsReady(page);
 };
 
 test.describe('accessibility', () => {
