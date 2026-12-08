@@ -89,6 +89,16 @@ tool mints the invite on your own machine:
 pnpm --filter @1minitman/api admin:dev-invite --email you@console.test   # --role super_admin by default
 ```
 
+Before running it, set two settings in `.env.development`, or the admin cannot enrol a second factor:
+
+| Setting                | Value                              | Without it                 |
+| ---------------------- | ---------------------------------- | -------------------------- |
+| `FIELD_ENCRYPTION_KEY` | your own `openssl rand -base64 32` | no authenticator app (503) |
+| `ADMIN_CONSOLE_ORIGIN` | `http://localhost:5173`            | no passkeys                |
+
+The key is local to your machine: never share or commit it. The tool notes either one when it is
+missing.
+
 It prints the invite link and its expiry (`admin.invite_valid_hours`, 72 h). Open the link, set a
 password and enrol an authenticator app or a passkey; from then on sign in with that address. The
 address must end in `.test`, `example.com` or `example.org`. The tool refuses unless `APP_ENV` is
