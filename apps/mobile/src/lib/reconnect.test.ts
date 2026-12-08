@@ -1,10 +1,12 @@
 import NetInfo from '@react-native-community/netinfo';
 import { AppState, type AppStateStatus } from 'react-native';
+import { createMMKV } from 'react-native-mmkv';
 import { useSessionStore } from '@/stores/session';
 import { useNetworkStore } from './network';
-import type { FlushResult, Outbox } from './outbox';
+import { createOutbox, type FlushResult, type Outbox } from './outbox';
 import { REQUEST_POLICY } from './policy';
 import { reportError } from './sentry';
+import { createKv } from './storage/kv';
 import { BACK_ONLINE_MS, recheckConnection, useBannerStore, watchReconnect } from './reconnect';
 
 // The outbox reports through Sentry, whose module Jest cannot load.
@@ -191,6 +193,30 @@ describe('watchReconnect', () => {
     jest.advanceTimersByTime(REQUEST_POLICY.maxDelayMs * 4);
     await settle();
     expect(flush).toHaveBeenCalledTimes(REQUEST_POLICY.maxTries);
+  });
+
+  // GAP-MOD00-77, with the real outbox: the watcher starts with the app, before the modules.
+  it('sends what was queued last session once its module registers, without losing it at start-up', async () => {
+    const storage = createKv(createMMKV({ id: `reconnect-test-${Math.random()}` }));
+    const outbox = createOutbox({ storage });
+    outbox.setMember('usr_test');
+    const queued = outbox.enqueue('test.late', { target: 'a' });
+
+    stop = watchReconnect(outbox);
+    goOnline(true);
+    await jest.advanceTimersByTimeAsync(0);
+    // The first send found no sender for the kind: the item is still there, and nothing is reported.
+    expect(outbox.pending()).toEqual([queued]);
+
+    const send = jest.fn(async () => {});
+    outbox.registerSender('test.late', { send });
+    // The watcher tries again by itself, because something was left.
+    await jest.advanceTimersByTimeAsync(REQUEST_POLICY.maxDelayMs);
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(queued);
+    expect(outbox.pending()).toEqual([]);
+    expect(reportError).not.toHaveBeenCalled();
   });
 
   it('stops trying again once nothing is left', async () => {
