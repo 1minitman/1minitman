@@ -2,7 +2,11 @@ import { assertAppEnv, createDatabase } from '@1minitman/db';
 import { RedisClient } from 'bun';
 import { createApp } from './app';
 import { loadEnv } from './config/env';
-import { createAdminAccess, createRedisSignInState } from './modules/admin-access';
+import {
+  createAdminAccess,
+  createPasskeyVerifier,
+  createRedisSignInState,
+} from './modules/admin-access';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
 import { createNotifications } from './modules/notifications';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
@@ -130,8 +134,17 @@ if (!fieldKeys) {
 const adminAccess = createAdminAccess({
   appEnv: env.APP_ENV,
   database: adminDatabase,
-  signIn: { state: createRedisSignInState(redis), cipher: createFieldCipher(fieldKeys) },
+  signIn: {
+    state: createRedisSignInState(redis),
+    cipher: createFieldCipher(fieldKeys),
+    passkeys: createPasskeyVerifier(env.ADMIN_CONSOLE_ORIGIN),
+  },
 });
+if (!env.ADMIN_CONSOLE_ORIGIN) {
+  logger.warn('admin passkeys are off: ADMIN_CONSOLE_ORIGIN not set', {
+    missing: ['ADMIN_CONSOLE_ORIGIN'],
+  });
+}
 if (env.APP_ENV !== 'local' && !env.ADMIN_EDGE_SECRET) {
   logger.warn('admin surface is closed: ADMIN_EDGE_SECRET not set', {
     missing: ['ADMIN_EDGE_SECRET'],
