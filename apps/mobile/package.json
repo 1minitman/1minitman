@@ -22,6 +22,7 @@
     "@1minitman/contracts": "workspace:*",
     "@1minitman/entitlements": "workspace:*",
     "@1minitman/i18n": "workspace:*",
+    "@1minitman/redaction": "workspace:*",
     "@1minitman/tokens": "workspace:*",
     "@1minitman/ui-native": "workspace:*",
     "@expo-google-fonts/manrope": "^0.4.3",
