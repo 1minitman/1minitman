@@ -80,6 +80,23 @@ pnpm dev --only api,admin    # choose: api, worker, admin, web, site, mobile
 pnpm dev --skip-services     # you run PostgreSQL and Redis yourself
 ```
 
+### A local admin for the console
+
+Admins are invited, and inviting through the API comes later (`MOD-01-API-08`). Until then a dev
+tool mints the invite on your own machine:
+
+```bash
+pnpm --filter @1minitman/api admin:dev-invite --email you@console.test   # --role super_admin by default
+```
+
+It prints the invite link and its expiry (`admin.invite_valid_hours`, 72 h). Open the link, set a
+password and enrol an authenticator app or a passkey; from then on sign in with that address. The
+address must end in `.test`, `example.com` or `example.org`. The tool refuses unless `APP_ENV` is
+`local` and `ADMIN_DATABASE_URL` points at `localhost` or `127.0.0.1`. Run it again for an admin
+who has not finished enrolling and it issues a new link (the old one stops working); for any other
+admin it refuses. Until the console has its `/invite/<token>` page (`MOD-01-ADM-01`), accept the
+token with `POST /admin/v1/invites/{token}/accept`.
+
 ## 3. Everyday commands
 
 | Command                                     | What it does                                                                           |
@@ -515,7 +532,13 @@ secrets and variables.
 Terraform creates one Direct Upload project per app (`1minitman-staging-site`, `-admin`,
 `-web`); Cloudflare builds nothing. After the API deploy and smoke check, the staging run builds
 the three apps with the `staging` environment's `VITE_API_URL`, `PUBLIC_API_URL` and
-`PUBLIC_SITE_URL`, checks the bundles and uploads them. Every pull request that touches the
+`PUBLIC_SITE_URL`, checks the bundles and uploads them. The job then fails unless Pages took each
+upload as the project's production deployment (a preview would leave the custom host on an older
+one), and unless the website at `PUBLIC_SITE_URL` answers with the headers of this build
+(`check:deployed-headers`, above; five tries). On staging every page also carries
+`X-Robots-Tag: noindex`, which `scripts/add-noindex-header.mjs` writes inside the `/*` rule of each
+`_headers` file: Pages keeps one rule per path, so a second `/*` block would replace the first.
+Every pull request that touches the
 console, the web app or a package gets preview links for both in a comment
 (`.github/workflows/preview.yml`); fork pull requests get none. Everything on staging, previews
 included, is behind Cloudflare Access: sign in with a one-time code sent to an allowed address.
@@ -527,8 +550,10 @@ Owner inputs for this step (names only; the steps are in [infra/README.md](../in
   Edit and Access Apps and Policies Edit; a separate CI token with Pages Edit only.
 - `envs/staging/terraform.tfvars`: `access_allowed_emails` or `access_allowed_email_domains`;
   optionally `pages_hosts` (GAP-MOD00-13).
-- GitHub `staging`: secret `CLOUDFLARE_PAGES_API_TOKEN`; variables `VITE_API_URL`,
-  `PUBLIC_API_URL`, `PUBLIC_SITE_URL`.
+- GitHub `staging`: secrets `CLOUDFLARE_PAGES_API_TOKEN`, `CF_ACCESS_CLIENT_ID` and
+  `CF_ACCESS_CLIENT_SECRET` (a Cloudflare Access service token that may read the staging site;
+  the deploy's header check sends it); variables `VITE_API_URL`, `PUBLIC_API_URL`,
+  `PUBLIC_SITE_URL`.
 - GitHub `preview` environment: secrets `CLOUDFLARE_PAGES_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`;
   variable `VITE_API_URL`.
 - Repository variable `STAGING_DEPLOY_ENABLED` = `true`, last.

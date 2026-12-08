@@ -111,6 +111,21 @@ describe('cors', () => {
     expect(ok.headers.get('access-control-allow-origin')).toBe('http://localhost:5173');
     expect(no.headers.get('access-control-allow-origin')).toBeNull();
   });
+
+  test('a preflight allows the client identity headers the browser clients send', async () => {
+    const app = build();
+    const res = await app.request('/health', {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'http://localhost:5173',
+        'Access-Control-Request-Method': 'GET',
+        'Access-Control-Request-Headers': 'x-client-platform, x-client-version',
+      },
+    });
+    const allowed = (res.headers.get('access-control-allow-headers') ?? '').toLowerCase();
+    expect(allowed).toContain('x-client-platform');
+    expect(allowed).toContain('x-client-version');
+  });
 });
 
 describe('origin lock (MOD-00 rule 9)', () => {
