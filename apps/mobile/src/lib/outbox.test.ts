@@ -6,6 +6,8 @@ import {
   OUTBOX_MAX_AGE_MS,
   OUTBOX_MAX_FAULTS,
   OUTBOX_MAX_ITEMS,
+  outbox as appOutbox,
+  useOutboxStore,
   type OutboxItem,
 } from './outbox';
 import { createKv, type Kv } from './storage/kv';
@@ -67,6 +69,11 @@ const make = (over: { storage?: Kv; member?: string | null } = {}) => {
   });
   outbox.setMember(over.member === undefined ? 'usr_test' : over.member);
   return outbox;
+};
+
+/** Lets a send that nobody awaits run to its end. */
+const settle = async () => {
+  for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
 };
 
 beforeEach(() => {
@@ -448,6 +455,195 @@ describe('outbox', () => {
     );
   });
 
+  // GAP-MOD00-79 (1): registering a sender sends that kind's held items; nothing else asks.
+  it('sends the held items of a kind as soon as its sender registers, with no flush call', async () => {
+    const server = fakeServer();
+    const outbox = make();
+    outbox.registerSender('test.reaction', { send: server.send });
+    outbox.enqueue('test.late', { target: 'a' });
+    outbox.enqueue('test.reaction', { target: 'b' });
+    await expect(outbox.flush()).resolves.toMatchObject({ sent: 0, left: 2 });
+
+    outbox.registerSender('test.late', { send: server.send });
+    await settle();
+
+    // The held item went, and so did what waited behind it, in order.
+    expect(server.received()).toEqual(['a', 'b']);
+    expect(server.calls()).toHaveLength(2);
+    expect(outbox.pending()).toEqual([]);
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it('starts no send when a sender registers for a kind with nothing held', async () => {
+    const server = fakeServer();
+    const outbox = make();
+    outbox.registerSender('test.reaction', { send: server.send });
+    outbox.enqueue('test.reaction', { target: 'a' });
+
+    outbox.registerSender('test.other', { send: server.send });
+    await settle();
+
+    expect(server.calls()).toEqual([]);
+    expect(outbox.pending()).toHaveLength(1);
+  });
+
+  it('sends the held items when the sender registers in the same moment a send stopped at them', async () => {
+    const server = fakeServer();
+    const outbox = make();
+    outbox.enqueue('test.late', { target: 'a' });
+
+    // The send has stopped at the held item but is not over yet; joining it would send nothing.
+    const stopped = outbox.flush();
+    outbox.registerSender('test.late', { send: server.send });
+    await expect(stopped).resolves.toMatchObject({ sent: 0, left: 1 });
+    await settle();
+
+    expect(server.received()).toEqual(['a']);
+    expect(server.calls()).toHaveLength(1);
+    expect(outbox.pending()).toEqual([]);
+  });
+
+  it('a sender that registers while a send runs still gets its held items sent, once each', async () => {
+    let release = () => {};
+    const sent: unknown[] = [];
+    const outbox = make();
+    outbox.registerSender('test.reaction', {
+      send: (item) =>
+        new Promise<void>((resolve) => {
+          release = () => {
+            sent.push(item.payload.target);
+            resolve();
+          };
+        }),
+    });
+    outbox.enqueue('test.reaction', { target: 'a' });
+    outbox.enqueue('test.late', { target: 'b' });
+
+    const first = outbox.flush();
+    await settle();
+    outbox.registerSender('test.late', {
+      send: async (item) => {
+        sent.push(item.payload.target);
+      },
+    });
+    release();
+    await first;
+    await settle();
+
+    expect(sent).toEqual(['a', 'b']);
+    expect(outbox.pending()).toEqual([]);
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it('reports, and does not throw, when the storage fails as a sender registers', () => {
+    const outbox = make();
+    const broken = createOutbox({
+      storage: {
+        ...storage,
+        get: () => {
+          throw new Error('storage gone');
+        },
+      },
+      report,
+    });
+
+    expect(() => broken.registerSender('test.reaction', { send: async () => {} })).not.toThrow();
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({ message: 'storage gone' }));
+    expect(outbox.pending()).toEqual([]);
+  });
+
+  it('reports a send it started itself that fails in the storage, since nobody else awaits it', async () => {
+    const outbox = make();
+    outbox.enqueue('test.late', { target: 'a' });
+    let reads = 0;
+    const failing = createOutbox({
+      storage: {
+        ...storage,
+        // The read at registration works; the read the send starts with does not.
+        get: ((key: Parameters<Kv['get']>[0]) => {
+          reads += 1;
+          if (reads > 1) throw new Error('storage gone');
+          return storage.get(key);
+        }) as Kv['get'],
+      },
+      report,
+    });
+    failing.setMember('usr_test');
+    reads = 0;
+
+    failing.registerSender('test.late', { send: async () => {} });
+    await settle();
+
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({ message: 'storage gone' }));
+  });
+
+  // GAP-MOD00-79 (2): what the member is told is waiting leaves out held items.
+  it('leaves held items out of the waiting count, and still drops them at seven days', async () => {
+    const server = fakeServer();
+    const outbox = make();
+    outbox.registerSender('test.reaction', { send: server.send });
+    outbox.enqueue('from.another.build', { target: 'x' });
+    expect(onChange).toHaveBeenLastCalledWith([expect.anything()], 0);
+    expect(outbox.waiting()).toBe(0);
+
+    outbox.enqueue('test.reaction', { target: 'a' });
+    // Two are queued; one of them can be sent, so one is waiting.
+    expect(outbox.pending()).toHaveLength(2);
+    expect(onChange).toHaveBeenLastCalledWith([expect.anything(), expect.anything()], 1);
+    expect(outbox.waiting()).toBe(1);
+
+    clock += OUTBOX_MAX_AGE_MS + 1;
+    outbox.enqueue('test.reaction', { target: 'b' });
+    await expect(outbox.flush()).resolves.toMatchObject({ sent: 1, dropped: 2, left: 0 });
+    expect(server.received()).toEqual(['b']);
+    expect(onChange).toHaveBeenLastCalledWith([], 0);
+  });
+
+  it('starts no send at registration while nobody is known to be signed in', async () => {
+    // Nobody is known to be signed in, so registering sends nothing and only the count moves.
+    const send = jest.fn(async () => {});
+    const outbox = make();
+    outbox.enqueue('test.late', { target: 'a' });
+    outbox.setMember(null);
+    expect(outbox.waiting()).toBe(0);
+
+    outbox.registerSender('test.late', { send });
+    // No empty run was started that this send, asked for once the member is known, could join.
+    outbox.setMember('usr_test');
+    await expect(outbox.flush()).resolves.toMatchObject({ sent: 1, left: 0 });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves the waiting count when a sender registers or is removed, with nothing sent', () => {
+    const outbox = make();
+    outbox.enqueue('test.late', { target: 'a' });
+    outbox.setMember(null);
+    const remove = outbox.registerSender('test.late', { send: async () => {} });
+    expect(onChange).toHaveBeenLastCalledWith([expect.anything()], 1);
+    expect(outbox.waiting()).toBe(1);
+
+    remove();
+    expect(onChange).toHaveBeenLastCalledWith([expect.anything()], 0);
+    expect(outbox.waiting()).toBe(0);
+  });
+
+  it("shows the member only what waits: the app's count leaves a held item out", () => {
+    appOutbox.setMember('usr_test');
+    appOutbox.enqueue('test.held', { target: 'a' });
+    expect(appOutbox.pending()).toHaveLength(1);
+    expect(useOutboxStore.getState().pending).toBe(0);
+
+    const remove = appOutbox.registerSender('test.shown', { send: async () => {} });
+    appOutbox.enqueue('test.shown', { target: 'b' });
+    expect(useOutboxStore.getState().pending).toBe(1);
+
+    remove();
+    expect(useOutboxStore.getState().pending).toBe(0);
+    appOutbox.clear();
+  });
+
   it('counts only what the member did in "N reactions sent"', async () => {
     const server = fakeServer();
     const outbox = make();
@@ -511,7 +707,7 @@ describe('outbox', () => {
 
     expect(server.calls()).toEqual([]);
     expect(storage.get(OUTBOX_KEY)).toEqual([]);
-    expect(onChange).toHaveBeenLastCalledWith([]);
+    expect(onChange).toHaveBeenLastCalledWith([], 0);
   });
 
   it('tells its listener how many wait, on every change', async () => {
@@ -519,9 +715,12 @@ describe('outbox', () => {
     const outbox = make();
     outbox.registerSender('test.reaction', { send: server.send });
     outbox.enqueue('test.reaction', { target: 'a' });
-    expect(onChange).toHaveBeenLastCalledWith([expect.objectContaining({ kind: 'test.reaction' })]);
+    expect(onChange).toHaveBeenLastCalledWith(
+      [expect.objectContaining({ kind: 'test.reaction' })],
+      1,
+    );
     await outbox.flush();
-    expect(onChange).toHaveBeenLastCalledWith([]);
+    expect(onChange).toHaveBeenLastCalledWith([], 0);
   });
 
   it('stops using a sender once it is removed, and leaves a newer one for the kind alone', async () => {
