@@ -9,25 +9,20 @@
  * `report.ts` is for what leaves a client.
  */
 
+import { scrubCredentials } from './credentials';
 import { scrubEmails } from './email';
 import { isSensitiveKey, REDACTED } from './keys';
-
-const CREDENTIALS: ReadonlyArray<readonly [RegExp, string]> = [
-  [/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, `Bearer ${REDACTED}`],
-  [/\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, REDACTED],
-];
 
 // A bearer secret carried in a path segment: the admin invite link (MOD-01 rule 16).
 const INVITE_PATH = /(\/invites\/)[^/\s?#"']+/g;
 
 /**
- * Scrubs credentials and e-mail addresses out of free text. The order is fixed: credentials,
- * then e-mail addresses (`scrubEmails`, one pass), then the invite path.
+ * Scrubs credentials and e-mail addresses out of free text. The order is fixed: credentials
+ * (`scrubCredentials`), then e-mail addresses (`scrubEmails`), then the invite path. Each reads
+ * the text once.
  */
 export const redactText = (text: string): string =>
-  scrubEmails(
-    CREDENTIALS.reduce((out, [pattern, replacement]) => out.replace(pattern, replacement), text),
-  ).replace(INVITE_PATH, `$1${REDACTED}`);
+  scrubEmails(scrubCredentials(text)).replace(INVITE_PATH, `$1${REDACTED}`);
 
 const MAX_DEPTH = 8;
 

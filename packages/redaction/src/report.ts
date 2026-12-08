@@ -10,6 +10,7 @@
  * not for reading data.
  */
 
+import { scrubCredentials } from './credentials';
 import { scrubEmailsAndEncoded } from './email';
 import { endsSafely, isReportSensitiveKey as isSensitiveKey, REDACTED } from './keys';
 
@@ -73,11 +74,7 @@ export const scrubText = (text: string, options: ScrubTextOptions = {}): string 
     .replace(/((?:\bhttps?:\/\/|(?<![\w/])\/)[^\s?#"'<>]*)(?:[?#][^\s"'<>]*)?/g, '$1')
     .replace(/\?[\w%.~+-]+=[^\s"'<>]*/g, '');
   if (!options.keepPaths) out = out.replace(ADDRESS, (address) => scrubPath(address));
-  out = scrubEmailsAndEncoded(
-    out
-      .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, `Bearer ${REDACTED}`)
-      .replace(/\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, REDACTED),
-  ).replace(
+  out = scrubEmailsAndEncoded(scrubCredentials(out)).replace(
     KEY_AND_VALUE,
     (
       match,

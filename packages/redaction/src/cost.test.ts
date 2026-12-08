@@ -3,7 +3,7 @@ import { redactText, scrubText } from './index';
 
 /**
  * One unbroken token of 50,000 characters must scrub in well under 100 ms (GAP-MOD00-71). Before,
- * three patterns cost the square of the length: such a token took the server rule about 0.4 s and
+ * four patterns cost the square of the length: such a token took the server rule about 0.4 s and
  * the report rule seconds. Each shape below made one of them read the token again and again.
  */
 const LENGTH = 50_000;
@@ -29,20 +29,42 @@ const SHAPES: ReadonlyArray<readonly [name: string, text: string]> = [
   ['an invite path', `/invites/${fill('a')}`],
   ['a bearer value', `Bearer ${fill('a')}`],
   ['a token-like start', `eyJ${fill('a')}`],
+  ['token-like starts joined by hyphens', fill('eyJ-')],
+  ['token-like starts joined by hyphens, then a dot', `${fill('eyJ-')}.`],
+  ['token-like starts joined by dots', fill('eyJ.')],
 ];
 
-const elapsed = (run: () => unknown): number => {
-  const start = performance.now();
-  run();
-  return performance.now() - start;
+/** The best of five runs: one slow run on a busy machine says nothing about the rule. */
+const best = (run: () => unknown): number => {
+  let least = Infinity;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const start = performance.now();
+    run();
+    least = Math.min(least, performance.now() - start);
+  }
+  return least;
 };
 
 describe('scrubbing cost on one long token', () => {
   for (const [name, text] of SHAPES) {
-    test(name, () => {
+    test(`${name}: under ${BUDGET_MS} ms`, () => {
       expect(text.length).toBeGreaterThanOrEqual(LENGTH);
-      expect(elapsed(() => redactText(text))).toBeLessThan(BUDGET_MS);
-      expect(elapsed(() => scrubText(text))).toBeLessThan(BUDGET_MS);
+      expect(best(() => redactText(text))).toBeLessThan(BUDGET_MS);
+      expect(best(() => scrubText(text))).toBeLessThan(BUDGET_MS);
+    });
+
+    // The budget above depends on the machine; this does not. Four times the text may cost about
+    // four times as long. A rule that reads the token again from every character costs sixteen
+    // times as long. Times under a millisecond are counted as one, so that noise is not a ratio.
+    test(`${name}: four times the length costs well under sixteen times as long`, () => {
+      const longer = text.repeat(4);
+      for (const rule of [redactText, scrubText]) {
+        const short = Math.max(
+          best(() => rule(text)),
+          1,
+        );
+        expect(best(() => rule(longer)) / short).toBeLessThan(8);
+      }
     });
   }
 });
