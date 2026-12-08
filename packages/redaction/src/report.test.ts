@@ -1,9 +1,9 @@
-import { expect, test } from '@playwright/test';
-import { isSensitiveKey, REDACTED, scrubDeep, scrubText } from '../../src/lib/scrub';
+import { describe, expect, test } from 'bun:test';
+import { isReportSensitiveKey as isSensitiveKey, REDACTED, scrubDeep, scrubText } from './index';
 
 const R = REDACTED;
 
-test.describe('scrubText', () => {
+describe('scrubText', () => {
   const cases: ReadonlyArray<readonly [name: string, input: string, expected: string]> = [
     ['plain text is untouched', 'Could not load the plan list', 'Could not load the plan list'],
     ['a short number is untouched', 'Minified React error #31', 'Minified React error #31'],
@@ -44,6 +44,49 @@ test.describe('scrubText', () => {
     ['phone number, local form', 'call 0803 123 4567 now', `call ${R} now`],
     ['phone number, punctuated', 'call (080) 3123-4567 now', `call (${R} now`],
     ['card number', 'card 4242 4242 4242 4242 declined', `card ${R} declined`],
+    [
+      'a date and a time of day are kept',
+      'Failed at 2026-12-07 03:59:13',
+      'Failed at 2026-12-07 03:59:13',
+    ],
+    [
+      'a date and a time with dots are kept',
+      'at 2026-12-07 03.59.13 UTC',
+      'at 2026-12-07 03.59.13 UTC',
+    ],
+    ['an ISO date and time are kept', 'at 2026-12-07T03:59:13Z', 'at 2026-12-07T03:59:13Z'],
+    ['a date before a phone number does not save it', 'on 2026-12-07 08031234567', `on ${R}`],
+    ['a number that only starts like a date', 'ref 2026-12-07 4242 4242', `ref ${R}`],
+    ['an impossible date is a number', 'no 2026-13-07 03:59', `no ${R}:59`],
+    // A number is read wherever it starts and to its end (MOD-00-API-11).
+    ['a number after a dot', 'id user.08031234567 failed', `id user.${R} failed`],
+    ['a number after a date and a time with dots', 'at 2026-12-07 03.59.13.08031234567', `at ${R}`],
+    [
+      'a run longer than a card number leaves no tail',
+      'n 1234567890123456789012345 end',
+      `n ${R} end`,
+    ],
+    [
+      'a long run with separators leaves no tail',
+      'n 1234 5678 9012 3456 7890 1234 end',
+      `n ${R} end`,
+    ],
+    ['a number that ends against a word gives the word back', 'no 0803 123 4567 9x', `no ${R} 9x`],
+    [
+      'digits that are part of a word are kept',
+      'build 20261207123456abc',
+      'build 20261207123456abc',
+    ],
+    ['a decimal fraction is still one number', 'took 0.123456789 s', `took ${R} s`],
+    [
+      'a version number is short and kept',
+      'react 19.2.1 and vite 8.0.3',
+      'react 19.2.1 and vite 8.0.3',
+    ],
+    // By design, as on the server [TR §14]: sign-in and one-time codes travel under the name
+    // `code`, so an error code written as `code: VALUE` goes too. Losing a harmless value is the
+    // right trade; this row keeps the behaviour from changing unnoticed.
+    ['an error code under the name code is removed', 'error code: ERR_NETWORK', `error code: ${R}`],
     ['card number, unbroken', 'card 4242424242424242 declined', `card ${R} declined`],
     [
       'key=value with a sensitive key',
@@ -82,7 +125,7 @@ test.describe('scrubText', () => {
   });
 });
 
-test.describe('isSensitiveKey', () => {
+describe('isSensitiveKey', () => {
   for (const key of [
     'token',
     'accessToken',
@@ -116,7 +159,7 @@ test.describe('isSensitiveKey', () => {
   }
 });
 
-test.describe('scrubDeep', () => {
+describe('scrubDeep', () => {
   test('drops a field by its name and scrubs the rest by shape, at any depth', () => {
     expect(
       scrubDeep({

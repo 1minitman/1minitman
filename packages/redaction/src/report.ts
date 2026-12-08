@@ -1,95 +1,16 @@
 /**
- * What an error report may carry out of the browser [TR §14], 1MM-STD-16 section 11. This is the
- * browser's copy of the server rule (`apps/api/src/platform/redact.ts`, also kept by the worker;
- * change all three together), with what a payment page adds: references, card and phone numbers.
+ * What an error report may carry off a client: the billing web app's browser and the member
+ * app's device [TR §14], 1MM-STD-12 section 3.1, 1MM-STD-16 section 11.
  * It cannot know a person's name in free text: never put one in an error message.
  *
- * Two nets. A field is dropped by its NAME when one word of it is sensitive. Every string is
- * scrubbed by its SHAPE: addresses lose their query, fragment, sign-in part and identifier-like
- * path segments; e-mail addresses, credentials, long digit runs and long opaque runs are replaced.
- * The rule errs towards removing too much: a report is for finding a fault, not for reading data.
+ * Two nets. A field is dropped by its NAME when one word of it is sensitive (see `keys.ts`).
+ * Every string is scrubbed by its SHAPE: addresses lose their query, fragment, sign-in part and
+ * identifier-like path segments; e-mail addresses, credentials, long digit runs and long opaque
+ * runs are replaced. The rule errs towards removing too much: a report is for finding a fault,
+ * not for reading data.
  */
 
-export const REDACTED = '[redacted]';
-
-const SENSITIVE_WORDS = new Set([
-  // [TR §14]
-  'body',
-  'password',
-  'passwd',
-  'passphrase',
-  'code',
-  'codes',
-  'otp',
-  'pin',
-  'token',
-  'tokens',
-  'jwt',
-  'secret',
-  'face',
-  'selfie',
-  'biometric',
-  'card',
-  'pan',
-  'cvv',
-  'cvc',
-  // 1MM-STD-16 section 11
-  'authorization',
-  'cookie',
-  'cookies',
-  'email',
-  'phone',
-  'msisdn',
-  'e164',
-  'birth',
-  'birthdate',
-  'dob',
-  'latitude',
-  'longitude',
-  'lat',
-  'lng',
-  'location',
-  'query',
-  'payload',
-  // A payment page: the reference a payment is known by.
-  'ref',
-  'reference',
-]);
-
-/** Word pairs that name a credential although neither word does alone. */
-const SENSITIVE_PAIRS: ReadonlyArray<readonly [string, string]> = [
-  ['api', 'key'],
-  ['private', 'key'],
-  ['secret', 'key'],
-  ['access', 'key'],
-  ['session', 'key'],
-];
-
-const words = (key: string): string[] =>
-  key
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter(Boolean);
-
-/** A name ending in one of these words carries a reference or a number, not the value. */
-const SAFE_LAST_WORDS = new Set(['id', 'ids', 'count']);
-
-const endsSafely = (key: string): boolean => {
-  const parts = words(key);
-  return parts.length > 1 && SAFE_LAST_WORDS.has(parts[parts.length - 1] ?? '');
-};
-
-/** True when a field of this name must never leave the browser. */
-export const isSensitiveKey = (key: string): boolean => {
-  const parts = words(key);
-  if (endsSafely(key)) return false;
-  if (parts.some((part) => SENSITIVE_WORDS.has(part))) return true;
-  if (parts.some((part) => SENSITIVE_PAIRS.some(([a, b]) => part === `${a}${b}`))) return true;
-  return parts.some((part, i) =>
-    SENSITIVE_PAIRS.some(([a, b]) => part === a && parts[i + 1] === b),
-  );
-};
+import { endsSafely, isReportSensitiveKey as isSensitiveKey, REDACTED } from './keys';
 
 /** `https://host/path`, or a path from the root (`/billing/return`). */
 const ADDRESS = /(?:\bhttps?:\/\/[^\s/?#"'<>]*|(?<![\w/.:]))(?:\/[^\s?#"'<>]*)?/g;
@@ -108,6 +29,14 @@ const scrubPath = (address: string): string =>
 /** An opaque run (a key, a hash, a session value) has letters and digits and few slashes. */
 const isOpaque = (run: string): boolean =>
   /\d/.test(run) && /[A-Za-z]/.test(run) && (run.match(/\//g)?.length ?? 0) * 10 < run.length;
+
+/**
+ * `2026-12-07 03:59:13`: a calendar date, one space, a time of day. The digit-run rule stops at a
+ * colon, so the run it sees ends after the hour; with dots or nothing between the parts it sees
+ * the whole time.
+ */
+const DATE_AND_TIME =
+  /^(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]) (?:[01]\d|2[0-3])(?:\.?[0-5]\d){0,2}$/;
 
 export interface ScrubTextOptions {
   /** Keep path segments as they are: a script address in a stack frame must stay findable. */
@@ -138,8 +67,13 @@ export const scrubText = (text: string, options: ScrubTextOptions = {}): string 
     );
   if (!options.keepRuns) {
     out = out
-      // Phone and card numbers: 9 to 19 digits, with or without separators.
-      .replace(/(?<![\w.])\+?\d(?:[\s().-]{0,2}\d){8,18}(?![\w])/g, REDACTED)
+      // Phone and card numbers: 9 digits or more, with or without separators. The run is read
+      // wherever it starts (after a dot too) and to its end, so no part of a long number is left
+      // behind. A date followed by a time of day has the same shape and is kept: it says when,
+      // not who.
+      .replace(/(?<!\w)\+?\d(?:[\s().-]{0,2}\d){8,}(?!\w)/g, (run) =>
+        DATE_AND_TIME.test(run) ? run : REDACTED,
+      )
       // Keys, hashes and session values.
       .replace(/[A-Za-z0-9_+/=-]{32,}/g, (run) => (isOpaque(run) ? REDACTED : run));
   }
