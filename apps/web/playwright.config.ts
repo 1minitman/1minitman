@@ -48,13 +48,9 @@ export default defineConfig({
   reporter: process.env.CI ? [['github'], ['list']] : 'list',
   use: { baseURL: APP_URL, trace: 'on-first-retry' },
   projects: [
-    // Tables of inputs and outputs for the pure rules (settings, scrubbing). They open no page;
-    // they live here until the unit runner of MOD-00-ADM-02 exists (GAP-STD01-01).
-    { name: 'rules', testMatch: /rules\/.*\.spec\.ts/ },
     ...(['phone', 'desktop'] as const).flatMap((size) =>
       (['light', 'dark'] as const).map((colorScheme) => ({
         name: `${size}-${colorScheme}`,
-        testIgnore: /rules\/.*\.spec\.ts/,
         use: { ...devices['Desktop Chrome'], viewport: sizes[size], colorScheme },
       })),
     ),
