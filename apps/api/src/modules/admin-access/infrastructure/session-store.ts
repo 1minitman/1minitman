@@ -15,8 +15,8 @@ import {
 
 export interface IssueSessionInput {
   adminId: string;
-  /** The factor that was just verified (`admin_mfa_factors.id`). */
-  mfaFactorId: string;
+  /** The factor that was just verified (`admin_mfa_factors.id`); null for a recovery code. */
+  mfaFactorId: string | null;
   ip?: string;
   userAgent?: string;
   ipCountry?: string;

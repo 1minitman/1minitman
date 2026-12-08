@@ -11,6 +11,12 @@ import { readAdminMe } from './infrastructure/admin-reader';
 import { createPipelinePorts } from './infrastructure/pipeline-ports';
 import type { AdminAuthPorts } from '../../platform/auth/admin';
 import type { AdminMe } from '@1minitman/contracts';
+import type { FieldCipher } from '../../platform/crypto';
+import { createSignIn } from './application/sign-in';
+import type { SignInState } from './application/sign-in-ports';
+import type { AdminSignInWiring } from './http/routes';
+import { createSignInRepository } from './infrastructure/signin-repository';
+import { PENDING_SIGNIN_SECONDS } from './infrastructure/signin-state';
 
 export {
   ADMIN_SESSION_ABSOLUTE_MS,
@@ -39,6 +45,8 @@ export interface AdminAccess {
   ports: AdminAuthPorts;
   /** `GET /me`. */
   readMe: (adminId: string) => Promise<AdminMe | null>;
+  /** Sign-in and sign-out (MOD-01-API-04b); present when `signIn` deps were given. */
+  signIn?: AdminSignInWiring;
 }
 
 export interface AdminAccessDeps {
@@ -46,6 +54,8 @@ export interface AdminAccessDeps {
   /** The admin pool (`ADMIN_DATABASE_URL`). */
   database: Database;
   now?: () => Date;
+  /** Pending sign-ins and TOTP step claims (Redis), and the `_enc` column cipher. */
+  signIn?: { state: SignInState; cipher: FieldCipher };
 }
 
 /**
@@ -57,6 +67,7 @@ export const createAdminAccess = ({
   appEnv,
   database,
   now = () => new Date(),
+  signIn: signInDeps,
 }: AdminAccessDeps): AdminAccess => {
   const sessions = createAdminSessionStore(database);
   const session: AdminAccess['session'] = async (request) => {
@@ -67,11 +78,48 @@ export const createAdminAccess = ({
     if (found.state !== 'live') return { allow: false, code: 'session_expired' };
     return { allow: true, principal: { adminId: found.adminId, sessionId: found.sessionId } };
   };
+  const ports = { session, ...createPipelinePorts(database, now) };
+  const repository = createSignInRepository(database);
+  const signIn: AdminSignInWiring | undefined = signInDeps && {
+    appEnv,
+    pendingSeconds: PENDING_SIGNIN_SECONDS,
+    signIn: (limiter) =>
+      createSignIn({
+        repository,
+        state: signInDeps.state,
+        cipher: signInDeps.cipher,
+        limiter,
+        now,
+        pendingSeconds: PENDING_SIGNIN_SECONDS,
+        // The pipeline's IP step, for an admin who has no session yet.
+        ipAllowed: async (ip) =>
+          (
+            await ports.ip({
+              principal: { adminId: '', sessionId: '' },
+              permission: '',
+              scoped: false,
+              request: { method: 'POST', path: '', headers: new Headers(), ip: ip ?? '' },
+            })
+          ).allow,
+        issueSession: ({ adminId, factorId, idleMinutes, caller }) =>
+          sessions.issue({
+            adminId,
+            mfaFactorId: factorId,
+            idleMinutes,
+            ...(caller.ip ? { ip: caller.ip } : {}),
+            ...(caller.userAgent ? { userAgent: caller.userAgent } : {}),
+            now: now(),
+          }),
+      }),
+    signOut: ({ caller, adminId, sessionId }) =>
+      repository.signOut({ caller, adminId, sessionId, at: now() }),
+  };
   return {
     sessions,
     session,
-    ports: { session, ...createPipelinePorts(database, now) },
+    ports,
     readMe: (adminId) => readAdminMe(database, adminId, appEnv, now()),
+    ...(signIn ? { signIn } : {}),
   };
 };
 
@@ -100,4 +148,14 @@ export { adminScopes, readAdminMe } from './infrastructure/admin-reader';
 export { scopeAllows } from './domain/scope';
 export type { Scope, ScopeKind, ScopeTarget } from './domain/scope';
 export { mountAdminAccessRoutes } from './http/routes';
-export type { AdminAccessRoutesDeps } from './http/routes';
+export type { AdminAccessRoutesDeps, AdminSignInWiring } from './http/routes';
+
+// MOD-01-API-04: credential primitives (04a) and sign-in (04b).
+export { createSignIn, PASSWORD_STEP_FLOOR_MS, TOTP_SECRET_COLUMN } from './application/sign-in';
+export type { SignIn } from './application/sign-in';
+export {
+  createMemorySignInState,
+  createRedisSignInState,
+  PENDING_SIGNIN_SECONDS,
+} from './infrastructure/signin-state';
+export { FACTOR_ENROLMENT_ROUTES } from './infrastructure/pipeline-ports';
