@@ -291,6 +291,9 @@ importers:
       '@1minitman/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
+      '@1minitman/redaction':
+        specifier: workspace:*
+        version: link:../../packages/redaction
       '@1minitman/tokens':
         specifier: workspace:*
         version: link:../../packages/tokens

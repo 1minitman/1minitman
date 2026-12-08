@@ -222,6 +222,23 @@ describe('scrubbing', () => {
     expect(event.extra).toEqual({ password: '[redacted]', attempt: 2 });
   });
 
+  // The rule itself is tested in `packages/redaction`. These show the app's reports go through
+  // that rule and not a copy: the app's own copy had neither behaviour.
+  it('keeps when a fault happened and removes the whole of a long number', () => {
+    const { sentry } = load();
+    const event = sentry.scrubEvent({
+      type: undefined,
+      message: 'Failed at 2026-12-07 03:59:13',
+      extra: {
+        note: 'no 12345678901234567890123',
+        version: 'build 1.08031234567',
+      },
+    });
+
+    expect(event.message).toBe('Failed at 2026-12-07 03:59:13');
+    expect(event.extra).toEqual({ note: 'no [redacted]', version: 'build [redacted]' });
+  });
+
   it('drops console breadcrumbs and keeps only the method and status of a request', () => {
     const { sentry } = load();
     expect(sentry.scrubBreadcrumb({ category: 'console', message: 'typed text' })).toBeNull();
