@@ -269,6 +269,9 @@
                 "key": {
                   "type": "string"
                 },
+                "name": {
+                  "type": "string"
+                },
                 "scope": {
                   "$ref": "#/components/schemas/AdminScope"
                 },
@@ -285,6 +288,7 @@
               },
               "required": [
                 "key",
+                "name",
                 "scope",
                 "expires_at",
                 "is_break_glass"
@@ -370,6 +374,17 @@
                   "integer",
                   "null"
                 ]
+              },
+              "password_max_length": {
+                "type": "integer",
+                "exclusiveMinimum": 0
+              },
+              "password_banned_word": {
+                "type": "string"
+              },
+              "password_email_name_match_min_length": {
+                "type": "integer",
+                "exclusiveMinimum": 0
               }
             },
             "required": [
@@ -377,7 +392,10 @@
               "session_idle_minutes",
               "session_idle_warning_minutes",
               "reauth_window_minutes",
-              "recovery_codes_low_water"
+              "recovery_codes_low_water",
+              "password_max_length",
+              "password_banned_word",
+              "password_email_name_match_min_length"
             ]
           },
           "session": {
@@ -425,6 +443,13 @@
               "password_set": {
                 "type": "boolean"
               },
+              "password_set_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
               "confirmed_factors": {
                 "type": "integer",
                 "minimum": 0
@@ -435,6 +460,7 @@
             },
             "required": [
               "password_set",
+              "password_set_at",
               "confirmed_factors",
               "must_add_factor"
             ]

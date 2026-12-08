@@ -61,6 +61,7 @@ export const createSignInRepository = (
     email: adminUsers.email,
     status: adminUsers.status,
     passwordHash: adminUsers.passwordHash,
+    passwordSetAt: adminUsers.passwordSetAt,
   };
   return {
     async findByEmail(email) {
@@ -148,6 +149,14 @@ export const createSignInRepository = (
         sql`SELECT admin_consume_recovery_code(${adminId}, ${Buffer.from(digest)}, ${ip}::inet) AS ok`,
       );
       return rows[0]?.ok === true;
+    },
+    async settledPasswordSetAt(adminId) {
+      const [row] = await db
+        .select({ passwordSetAt: adminUsers.passwordSetAt })
+        .from(adminUsers)
+        .where(eq(adminUsers.id, adminId))
+        .for('share');
+      return row?.passwordSetAt?.getTime() ?? null;
     },
     async setPasswordHash(adminId, hash) {
       await db.update(adminUsers).set({ passwordHash: hash }).where(eq(adminUsers.id, adminId));

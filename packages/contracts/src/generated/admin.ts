@@ -2646,6 +2646,7 @@ export interface components {
             };
             roles: {
                 key: string;
+                name: string;
                 scope: components["schemas"]["AdminScope"];
                 /** Format: date-time */
                 expires_at: string | null;
@@ -2667,6 +2668,9 @@ export interface components {
                 session_idle_warning_minutes: number | null;
                 reauth_window_minutes: number | null;
                 recovery_codes_low_water: number | null;
+                password_max_length: number;
+                password_banned_word: string;
+                password_email_name_match_min_length: number;
             };
             session: {
                 /** Format: uuid */
@@ -2682,6 +2686,8 @@ export interface components {
             };
             enrolment: {
                 password_set: boolean;
+                /** Format: date-time */
+                password_set_at: string | null;
                 confirmed_factors: number;
                 must_add_factor: boolean;
             };

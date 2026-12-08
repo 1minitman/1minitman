@@ -3,6 +3,7 @@ import { adminMfaFactors, adminSessions, adminUsers, remoteConfig } from '@1mini
 import { and, eq, gt, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import type { OwnAccountRepository } from '../application/own-account';
 import { ADMIN_PASSWORD_MAX_LENGTH } from '../domain/password-policy';
+import { ADMIN_SESSION_ABSOLUTE_MS } from '../domain/session';
 import { withAuditedAdminTx } from './audit-writer';
 import { activateIfReady, contextOf, createSignInRepository } from './signin-repository';
 
@@ -39,6 +40,8 @@ const endOtherSessions = async (
         ne(adminSessions.id, keepSessionId),
         isNull(adminSessions.revokedAt),
         gt(adminSessions.expiresAt, at),
+        // Follows from the 8-hour end and bounds the read by `created_at` (GAP-MOD01-25).
+        gt(adminSessions.createdAt, new Date(at.getTime() - ADMIN_SESSION_ABSOLUTE_MS)),
       ),
     )
     .returning({ id: adminSessions.id });
@@ -70,6 +73,10 @@ export const createOwnAccountRepository = (database: Database): OwnAccountReposi
         database,
         contextOf(caller, adminId, sessionId),
         async (tx, audit) => {
+          // The order is load-bearing (review of #123): the admin row is written, and so locked,
+          // before the other sessions are ended. A sign-in's last read of `password_set_at`
+          // takes a share lock on that row, so it either waits for this write and sees it, or
+          // ran first, in which case its session already exists for the update below to end.
           await tx
             .update(adminUsers)
             .set({ passwordHash: hash, passwordSetAt: at, passwordChangeRequired: false })
