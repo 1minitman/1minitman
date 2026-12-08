@@ -1,13 +1,17 @@
-import { createTranslator, DEFAULT_LOCALE, type MessageKey } from '@1minitman/i18n';
+import { createTranslator, type MessageKey } from '@1minitman/i18n';
+import { useMemo } from 'react';
+import { usePreferencesStore } from '@/stores/preferences';
 
 /**
- * The bundled catalogue, so that screens which must work with no network (A0, A0·E) always
- * have their words. English until the tab shell task wires the member's language
- * (MOD-00-MOB-04); screens call this hook, so that change is made here and nowhere else.
+ * Words come from the bundled catalogue, so screens that must work with no network (A0, A0·E)
+ * always have them. The language is the one in the device's preferences (`locale`), and every
+ * screen that calls this hook is drawn again when it changes. A key the language does not have
+ * yet falls back to English inside the catalogue.
  */
-const translate = createTranslator(DEFAULT_LOCALE);
-
-export const useTranslate = (): ((key: MessageKey) => string) => translate;
+export const useTranslate = (): ((key: MessageKey) => string) => {
+  const locale = usePreferencesStore((state) => state.locale);
+  return useMemo(() => createTranslator(locale), [locale]);
+};
 
 /**
  * The message for a key that may be newer than this build's catalogue (an error code the API
