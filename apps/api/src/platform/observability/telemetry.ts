@@ -1,5 +1,10 @@
 import * as Sentry from '@sentry/bun';
-import { isSensitiveKey, REDACTED, redactText } from '@1minitman/redaction';
+import {
+  scrubSentryEvent,
+  scrubTelemetry,
+  scrubTelemetryText,
+  SENTRY_DATA_COLLECTION,
+} from '@1minitman/redaction/telemetry';
 
 /**
  * Tracing and error reporting for the API [TR §14], DEC-003, TRX-097: the Sentry SDK the worker
@@ -53,74 +58,6 @@ export const noopTelemetry: Telemetry = {
   flush: () => Promise.resolve(true),
 };
 
-/**
- * What Sentry may collect: the same set as the worker's (`DATA_COLLECTION` in
- * `apps/worker/src/platform/reporter.ts`; change both together). No user fields, cookies,
- * headers, bodies, query parameters, database values or local variables [TR §14], 1MM-STD-12.
- */
-export const DATA_COLLECTION: NonNullable<Sentry.BunOptions['dataCollection']> = {
-  userInfo: false,
-  cookies: false,
-  httpHeaders: false,
-  httpBodies: [],
-  urlQueryParams: false,
-  graphQL: { document: false, variables: false },
-  genAI: { inputs: false, outputs: false },
-  mcp: { inputs: false, outputs: false },
-  databaseQueryData: false,
-  queues: false,
-  stackFrameVariables: false,
-};
-
-/**
- * Span and event keys that the redaction rule would drop for one word (`code`, `query`) but that
- * carry a status or a query with its values already replaced by placeholders.
- */
-const STRUCTURAL_KEYS = new Set([
-  'status_code',
-  'http.response.status_code',
-  'db.response.status_code',
-  'db.query.text',
-  'db.query.summary',
-]);
-
-/** `https://host/path?x=1` and `/path?x=1` lose their query string, which may be personal. */
-const QUERY_IN_URL = /((?:\bhttps?:\/\/|(?<![\w/])\/)[^\s?#"'<>]*)\?[^\s#"'<>]*/g;
-
-const scrubText = (text: string) => redactText(text).replace(QUERY_IN_URL, '$1');
-
-const MAX_DEPTH = 12;
-
-/**
- * The redaction backstop for everything Sentry sends (MOD-00 behaviour 16): a field whose name is
- * sensitive (`redact.ts`, the logger's rule) is replaced, and every string is scrubbed of
- * credentials, e-mail addresses and URL query strings.
- */
-export const scrubTelemetry = (value: unknown, depth = 0): unknown => {
-  if (typeof value === 'string') return scrubText(value);
-  if (value === null || typeof value !== 'object') return value;
-  if (depth >= MAX_DEPTH) return '[truncated]';
-  if (Array.isArray(value)) return value.map((item) => scrubTelemetry(item, depth + 1));
-  const out: Record<string, unknown> = {};
-  for (const [key, item] of Object.entries(value)) {
-    out[key] =
-      !STRUCTURAL_KEYS.has(key) && isSensitiveKey(key) ? REDACTED : scrubTelemetry(item, depth + 1);
-  }
-  return out;
-};
-
-const scrubEvent = <E extends Sentry.ErrorEvent | Sentry.Breadcrumb>(event: E): E => {
-  const out = scrubTelemetry(event) as E & { user?: unknown; request?: Record<string, unknown> };
-  delete out.user;
-  if (out.request) {
-    delete out.request.cookies;
-    delete out.request.headers;
-    delete out.request.data;
-    delete out.request.query_string;
-  }
-  return out;
-};
-
 export interface SentryTelemetryOptions {
   /** `SENTRY_DSN_API`; empty or absent turns telemetry off. */
   dsn?: string;
@@ -166,12 +103,13 @@ export const createSentryTelemetry = (options: SentryTelemetryOptions): Telemetr
     tracesSampler: () => random() < options.tracesSampleRate,
     // Outbound calls go to vendors: they get no trace headers (trace id, release, public key).
     tracePropagationTargets: [],
-    dataCollection: DATA_COLLECTION,
-    beforeSend: (event) => scrubEvent(event),
-    beforeBreadcrumb: (breadcrumb) => scrubEvent(breadcrumb),
+    dataCollection: SENTRY_DATA_COLLECTION,
+    // One rule for the API and the worker (`@1minitman/redaction/telemetry`).
+    beforeSend: (event) => scrubSentryEvent(event),
+    beforeBreadcrumb: (breadcrumb) => scrubSentryEvent(breadcrumb),
     beforeSendSpan: (span) => ({
       ...span,
-      name: scrubText(span.name),
+      name: scrubTelemetryText(span.name),
       attributes: scrubTelemetry(span.attributes) as typeof span.attributes,
     }),
     ...(options.transport ? { transport: options.transport } : {}),

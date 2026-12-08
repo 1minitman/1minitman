@@ -1,4 +1,5 @@
 import * as Sentry from '@sentry/bun';
+import { scrubSentryEvent, SENTRY_DATA_COLLECTION } from '@1minitman/redaction/telemetry';
 
 /** Tags that identify a failed attempt. Ids only: never the payload or personal data. */
 export interface FailureTags {
@@ -30,28 +31,16 @@ export interface SentryReporterOptions {
 }
 
 /**
- * Nothing but the error and its stack leaves the worker: no user fields, headers, bodies, query
- * parameters, database values, queue arguments or local variables [TR §14]. The tags above are
- * the only context attached. The API uses the same set (`DATA_COLLECTION` in
- * `apps/api/src/platform/observability/telemetry.ts`); change both together.
- */
-export const DATA_COLLECTION: NonNullable<Sentry.BunOptions['dataCollection']> = {
-  userInfo: false,
-  cookies: false,
-  httpHeaders: false,
-  httpBodies: [],
-  urlQueryParams: false,
-  graphQL: { document: false, variables: false },
-  genAI: { inputs: false, outputs: false },
-  mcp: { inputs: false, outputs: false },
-  databaseQueryData: false,
-  queues: false,
-  stackFrameVariables: false,
-};
-
-/**
  * Sentry for the worker [TR §14], DEC-003. Tracing is not enabled here: traces go to Sentry from
  * the API (TRX-097, MOD-00-API-09); job spans are left for later (GAP-MOD00-12).
+ *
+ * Nothing but the error, its stack and the tags above leaves the worker. The collection settings
+ * and the two hooks are the API's, from one definition (`@1minitman/redaction/telemetry`): no
+ * user fields, headers, bodies, query parameters, database values, queue arguments or local
+ * variables are collected, and every event and breadcrumb is scrubbed of credentials, e-mail
+ * addresses and sensitive fields and loses the host name, the module list and the device,
+ * operating system and locale contexts (GAP-MOD00-74). A `console` line written past the logger
+ * still becomes a breadcrumb, scrubbed the same way.
  */
 export const createSentryReporter = (options: SentryReporterOptions): ErrorReporter => {
   if (!options.dsn) return noopReporter;
@@ -59,7 +48,9 @@ export const createSentryReporter = (options: SentryReporterOptions): ErrorRepor
     dsn: options.dsn,
     environment: options.environment,
     release: options.release,
-    dataCollection: DATA_COLLECTION,
+    dataCollection: SENTRY_DATA_COLLECTION,
+    beforeSend: (event) => scrubSentryEvent(event),
+    beforeBreadcrumb: (breadcrumb) => scrubSentryEvent(breadcrumb),
     ...(options.transport ? { transport: options.transport } : {}),
   });
   return {
