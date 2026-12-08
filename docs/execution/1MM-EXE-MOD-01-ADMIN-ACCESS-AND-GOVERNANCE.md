@@ -564,14 +564,21 @@ There are no web or mobile tasks.
 "a slice with its own gate").** Two console tasks start before `MOD-01-QA-01`, each behind its own
 slice gate; every other console task waits for the full API gate above.
 
-| Slice | Console task    | Starts when these are merged to `develop`           | Slice gate (all on `develop`)                                                                                        |
-| ----- | --------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| 1     | `MOD-01-ADM-01` | `MOD-01-API-04b`, `-04c`, `-04d`                    | Gate item 1 for the sign-in, passkey, invite and own-account endpoints; the tests of rules 8–17 pass; CI green       |
-| 2     | `MOD-01-ADM-02` | slice 1's tasks and `MOD-01-API-05`, `-05b`, `-05c` | Gate item 1 for the step-up, keep-alive, session and stream endpoints; the tests of rules 6 and 18–21 pass; CI green |
+| Slice | Console task                                                                                               | Starts when these are merged to `develop`           | Slice gate (all on `develop`)                                                                                        |
+| ----- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| 1     | `MOD-01-ADM-01`                                                                                            | `MOD-01-API-04b`, `-04c`, `-04d`                    | Gate item 1 for the sign-in, passkey, invite and own-account endpoints; the tests of rules 8–17 pass; CI green       |
+| 2     | `MOD-01-ADM-02`, part: step-up on `/account/security`, the StepUpDialog, the idle lock, `/access/sessions` | slice 1's tasks and `MOD-01-API-05`, `-05b`, `-05c` | Gate item 1 for the step-up, keep-alive, session and stream endpoints; the tests of rules 6 and 18–21 pass; CI green |
 
-A slice's console task is built only against merged endpoints, never a stub. Its done criterion is
-unchanged: the [ADM] checklist ticked on staging, which for slice 1 includes gate item 6. The
-module stays "API in progress" until `MOD-01-QA-01` passes.
+The rest of A03 (`/access/sign-in-log` after `MOD-01-API-05d`; `/access/devices`,
+`/access/break-glass` after `MOD-01-API-09`; `/access/ip-allow-list`) waits for the full API gate,
+and `MOD-01-ADM-02` is done only when all of A03 is. The actions on A02's `/account/security` that
+need step-up are wired in slice 2, through the StepUpDialog.
+
+A slice's console task is built only against merged endpoints, never a stub. A slice gate is
+recorded as passed by a progress-log entry, with the evidence, before its console task starts.
+Done stays the [ADM] checklist ticked on staging (for slice 1 that includes gate item 6; for slice
+2, the A03 items of its routes, the rest with the full gate). The module stays "API in progress"
+until `MOD-01-QA-01` passes.
 
 ## 9. Tests
 
@@ -652,4 +659,4 @@ Dispositions are recorded in [1MM-LOG-03](../1MM-LOG-03-TECHNICAL-REFERENCE-EXTE
 | 1.3     | 7 Dec 2026  | `MOD-01-API-02` built: `writeAudit`, `withAuditedAdminTx` (rolls back a write with no audit row), `auditDiff` (changed fields only, masked unless known plain, credentials `[secret]`), reveals record field names (DEC-054), `auditContextFrom`; repo rule against raw `withAdminTx`.                                                                                                                                                                                                                                                                                                                          |
 | 1.4     | 7 Dec 2026  | `MOD-01-API-03` built: pipeline ports (status with lock and rule 49, permission, scope, IP allow and deny lists, re-auth window from config), `requireAdminSession`, `GET /me` (`AdminMe`), `adminScopes` / `scopeAllows`, OpenAPI `x-admin-permission` on every admin operation; registry code `password_change_required` (1MM-STD-13 v1.2).                                                                                                                                                                                                                                                                   |
 | 1.5     | 7 Dec 2026  | `MOD-01-API-04` is built in four pull requests, one slice each, under the same task id: **04a** credential primitives (the shared field-encryption helper of 1MM-ADR-0083 with local and KMS key sources, Argon2id hashing, the breached-password range check, the rule 17 password rules, TOTP, recovery codes; no routes); **04b** password and TOTP sign-in, recovery-code sign-in, lockout, sign-in attempts, sign-out; **04c** WebAuthn sign-in and enrolment; **04d** invite acceptance and the own-account endpoints. The definition of done of row 5 applies to the four together. GAP-MOD01-15 raised. |
-| 1.11    | 8 Dec 2026  | Owner decision: the console starts in two slices before `MOD-01-QA-01`, each behind its own slice gate (§8, after the API gate; 1MM-ADR-0073). Slice 1 is `MOD-01-ADM-01` after `MOD-01-API-04b` to `-04d`; slice 2 is `MOD-01-ADM-02` after `MOD-01-API-05` to `-05c`. Rows 15 and 16 depend on the slice gates; `-03` to `-06` still wait for the full API gate.                                                                                                                                                                                                                                              |
+| 1.11    | 8 Dec 2026  | Owner decision: the console starts in two slices before `MOD-01-QA-01`, each behind its own slice gate (§8, after the API gate; 1MM-ADR-0073). Slice 1 is `MOD-01-ADM-01` after `MOD-01-API-04b` to `-04d`; slice 2 is part of `MOD-01-ADM-02` (step-up, StepUpDialog, idle lock, `/access/sessions`) after `MOD-01-API-05` to `-05c`; a slice gate is recorded by a progress-log entry. Master plan v1.2. Rows 15 and 16 depend on the slice gates; `-03` to `-06` still wait for the full API gate.                                                                                                           |
