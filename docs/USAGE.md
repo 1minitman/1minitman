@@ -314,6 +314,14 @@ The exact screen to click through for each key is written next to its variable i
   sends and queues nothing;
   `send` passes the item's `id` to the API as the client id. Messages are never queued. The
   banner (ES5) is in the root layout and needs nothing from a screen.
+- **Tab shell and menu.** `src/app/(tabs)/_layout.tsx` holds the five tabs and the menu drawer
+  (D3). Words come from `useTranslate()`, which follows `locale` in the preferences store: call
+  `usePreferencesStore.getState().setLocale(code)` and every label is drawn again. A tab with a
+  `flag` is hidden while that flag is off in `src/stores/flags.ts` (`setFlags` takes what
+  `GET /v1/config` returns). Open the menu with `useMenuStore.getState().show()`. A module adds
+  its destinations to the drawer in the tab layout with `MenuSection` and `MenuRow`
+  (`src/components/menu/menu-parts.tsx`), and the member's card and Sign out through the
+  drawer's `header` and `footer`.
 - **Maestro.** `pnpm --filter @1minitman/mobile e2e` runs every flow (Android emulator);
   `e2e:ios` leaves out the flows tagged `android-only`, which need airplane mode.
 - **Project health.** `pnpm --filter @1minitman/mobile run expo:doctor` checks that the Expo
