@@ -236,12 +236,15 @@ const notifyBroken = async (database: Database, key: string, title: string): Pro
  * `chain.broken`; a walk that stops half-way is `failed` and keeps the rows it reached. Schedule:
  * `worker_jobs.cron` (migration 0012). Not run on demand (`run_now_allowed` is false).
  *
- * Retry later: a full walk can pass pg-boss's 15-minute default expiry. When the runner offers a
- * per-job `expireInSeconds` (#133), this job takes 10800 (3 h, TRX-119 (7)). Until then a walk cut
- * short is `failed` with its `last_chain_seq`, and the rows after it stay unchecked.
+ * A full walk can pass pg-boss's 15-minute default expiry, so an attempt may run 3 hours (TRX-119
+ * (7)). A walk cut short at that point is `failed` with its `last_chain_seq`, and the rows after it
+ * stay unchecked until the next night. GAP-MOD01-29 replaces the full walk before it nears that.
  */
+export const VERIFY_CHAIN_EXPIRE_SECONDS = 10_800;
+
 export const auditVerifyChain = defineJob({
   name: 'audit.verify_chain',
+  expireInSeconds: VERIFY_CHAIN_EXPIRE_SECONDS,
   async handle(_payload, { database, logger, signal }) {
     const outcome = await verifyChain(database, { signal });
     logger.info('audit chain verified', {

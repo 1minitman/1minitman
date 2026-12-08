@@ -7,7 +7,7 @@ import {
   adminUsers,
   remoteConfig,
 } from '@1minitman/db/schema';
-import { and, desc, eq, gte, isNotNull, lte, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
 import { defineKeysetList } from '../../../platform/pagination';
 import type {
   AuditChainRunRow,

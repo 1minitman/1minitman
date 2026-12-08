@@ -3,6 +3,7 @@ import { createDatabase, type Database } from '@1minitman/db';
 import { acquireSharedTablesLock } from '@1minitman/db/test-support';
 import postgres from 'postgres';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
+import { queuePolicy } from '../platform/runner';
 import { recordingLogger } from '../platform/test-support';
 import { auditVerifyChain, CHAIN_BROKEN_TYPE, verifyChain } from './audit-verify-chain';
 
@@ -174,6 +175,11 @@ describe.skipIf(!ready)('audit.verify_chain: read-only runs', () => {
     fixture.runs.push(row!.id);
     expect(row?.result).toBe('failed');
     expect(row?.last_chain_seq).not.toBeNull();
+  });
+
+  test('an attempt may run 3 hours, past the 15-minute default', () => {
+    expect(auditVerifyChain.expireInSeconds).toBe(10_800);
+    expect(queuePolicy(auditVerifyChain)).toMatchObject({ expireInSeconds: 10_800 });
   });
 
   test('the job handler runs one verification and logs its result', async () => {
