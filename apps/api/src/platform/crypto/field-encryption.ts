@@ -136,7 +136,6 @@ export interface FieldCipher {
   decrypt(column: string, rowId: string, sealed: Uint8Array): Promise<Uint8Array>;
 }
 
-const describe = (error: unknown) => (error instanceof Error ? error.name : 'unknown');
 const toHex = (bytes: Uint8Array) => Buffer.from(bytes).toString('hex');
 const sameBytes = (a: Uint8Array, b: Uint8Array) =>
   a.byteLength === b.byteLength && Buffer.from(a).equals(Buffer.from(b));
@@ -156,9 +155,7 @@ export const createFieldCipher = (
   const dataKey = async (keys: FieldKeySource) => {
     if (current && current.until > now()) return current;
     // The old key is not zeroed: an encrypt that took it a moment ago may still be using it.
-    const fresh = await keys.generate().catch((error: unknown) => {
-      throw new FieldEncryptionError(`data key not available: ${describe(error)}`);
-    });
+    const fresh = await keys.generate();
     current = { ...fresh, until: now() + DATA_KEY_TTL_MS };
     return current;
   };
@@ -167,11 +164,7 @@ export const createFieldCipher = (
     const id = toHex(wrapped);
     const hit = opened.get(id);
     if (hit && hit.until > now()) return hit.key;
-    const key = await keys.unwrap(wrapped).catch((error: unknown) => {
-      // KMS down, a timeout or a key that does not open: one error type for callers.
-      if (error instanceof FieldEncryptionError) throw error;
-      throw new FieldEncryptionError(`data key not available: ${describe(error)}`);
-    });
+    const key = await keys.unwrap(wrapped);
     if (opened.size >= UNWRAP_CACHE_MAX) {
       const oldest = opened.keys().next().value;
       // Dropped, not zeroed: a decrypt may still hold it.
