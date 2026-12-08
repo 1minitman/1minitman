@@ -16,6 +16,7 @@ import {
   AdminWebAuthnAttestationSchema,
   AdminWebAuthnOptionsSchema,
   AdminOwnSessionListSchema,
+  AdminOwnSessionsRevokeOthersResultSchema,
   AdminSessionTimesSchema,
   AdminStepUpResultSchema,
   AdminStepUpSchema,
@@ -521,6 +522,33 @@ export const adminOwnSessionRevokeRoute = createRoute({
   },
 });
 
+export const adminOwnSessionsRevokeOthersRoute = createRoute({
+  method: 'post',
+  path: '/me/sessions/revoke-others',
+  tags: ['Admin access'],
+  summary: 'End all of your own sessions but this one',
+  description:
+    'TRX-113. No step-up, as for ending one of your own sessions. Every other live session of ' +
+    'the signed-in admin ends, and so does a sign-in of theirs that has passed the password ' +
+    'step; the session that sends the request is kept. Answers how many sessions were ended, ' +
+    'which may be none.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { headers: IdempotencyHeadersSchema },
+  responses: {
+    ...problemResponses(
+      ...ADMIN_SESSION_PROBLEMS,
+      ...IDEMPOTENCY_KEY_PROBLEMS,
+      'dependency_unavailable',
+    ),
+    200: {
+      description: 'The number of sessions ended.',
+      content: { 'application/json': { schema: AdminOwnSessionsRevokeOthersResultSchema } },
+    },
+  },
+});
+
 // Other admins' sessions (MOD-01-API-05b, rule 21, [ADM A03]).
 
 /** The refusals of a permission route: the session ones, the permission and step-up. */
@@ -538,7 +566,10 @@ export const adminSessionsListRoute = createRoute({
   path: '/admin-sessions',
   tags: ['Admin access'],
   summary: "Admins' sessions, newest first",
-  description: 'Filter by `admin_id` and by `live`. Keyset pages of 25, 50 or 100.',
+  description:
+    'Filter by `admin_id`, by `live` and by `status` (one of the four states a row carries). ' +
+    'Each row names its admin: `admin_display_name`, and `admin_email_masked`, never the ' +
+    'address. Keyset pages of 25, 50 or 100.',
   security: ADMIN_SESSION_SECURITY,
   [ADMIN_PERMISSION_EXTENSION]: 'admins.manage',
   [RATE_LIMIT_POLICY_EXTENSION]: null,
