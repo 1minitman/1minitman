@@ -11,6 +11,7 @@
     "typecheck": "astro check",
     "check:colours": "node scripts/check-raw-colours.mjs",
     "check:dist": "node scripts/check-dist.mjs",
+    "check:deployed-headers": "node scripts/check-deployed-headers.mjs",
     "e2e": "playwright test",
     "test": "node --test \"integrations/**/*.test.mjs\" \"scripts/**/*.test.mjs\" \"src/**/*.test.mjs\""
   },
