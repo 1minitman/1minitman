@@ -40,8 +40,13 @@ export const watchReconnect = (outbox: Outbox = appOutbox): (() => void) => {
   let stopped = false;
   /** Counts connection changes, so an answer that belongs to an older one is ignored. */
   let change = 0;
-  /** The outbox's count of visible items sent, read when the connection last came back. */
+  /**
+   * The outbox's count of visible items sent, read when the connection was lost. It is not read
+   * again while a count is still owed: the connection came back and went before "Back online"
+   * could show, so what was sent then belongs to the next time it shows.
+   */
   let sentBefore = 0;
+  let owed = false;
   const show = (banner: BannerState) => {
     if (!stopped) useBannerStore.setState({ banner });
   };
@@ -85,16 +90,18 @@ export const watchReconnect = (outbox: Outbox = appOutbox): (() => void) => {
     const mine = ++change;
     clearTimeout(hide);
     if (!isOnline) {
+      if (!owed) sentBefore = outbox.visibleSent();
+      owed = true;
       clearTimeout(again);
       show({ status: 'offline' });
       return;
     }
     // Online. Send what waited; say so only if the member saw the offline banner first.
     const wasOffline = before === false;
-    sentBefore = outbox.visibleSent();
     void send().then((result) => {
       // The connection changed again while this ran: the newer change owns the banner.
       if (result === null || mine !== change || !wasOffline) return;
+      owed = false;
       show({ status: 'backOnline', sent: outbox.visibleSent() - sentBefore });
       clearTimeout(hide);
       hide = setTimeout(() => show({ status: 'hidden' }), BACK_ONLINE_MS);

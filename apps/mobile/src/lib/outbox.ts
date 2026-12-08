@@ -148,10 +148,18 @@ export const createOutbox = ({
 }: OutboxDeps) => {
   const senders = new Map<string, OutboxSender>();
   const listeners = new Set<RunListener>();
-  let running: Promise<FlushResult> | null = null;
+  /** The run under way while `active`; otherwise the last one, which nobody is given. */
+  let running: Promise<FlushResult> = Promise.resolve({
+    sent: 0,
+    visibleSent: 0,
+    dropped: 0,
+    left: 0,
+  });
   /**
-   * True from a run's first step to its last. It ends in the same step as the run's loop, so a
-   * send asked for after a run has stopped never joins that run and inherits its result.
+   * True from before a run's first step to its last. It is set before the run's body starts,
+   * so a send asked for from inside the run (a sender's `onDropped`, a change listener) joins
+   * it and never starts a second run beside it. It ends in the same step as the run's loop, so
+   * a send asked for after a run has stopped never joins that run and inherits its result.
    */
   let active = false;
   /** The outbox's own record of what it sent that the member is told about (see `visibleSent`). */
@@ -195,7 +203,6 @@ export const createOutbox = ({
 
   const run = async (selfStarted: boolean): Promise<FlushResult> => {
     const result: FlushResult = { sent: 0, visibleSent: 0, dropped: 0, left: 0 };
-    active = true;
     // No step may come between the loop's end and `active = false`: see `active`.
     try {
       // Whose queue this is is not known yet: leave it exactly as it is.
@@ -264,13 +271,27 @@ export const createOutbox = ({
     } finally {
       active = false;
     }
-    for (const listener of listeners) listener(result, selfStarted);
+    for (const listener of listeners) {
+      // A listener that throws does not turn a run that worked into one that failed.
+      try {
+        listener(result, selfStarted);
+      } catch (thrown) {
+        report(thrown);
+      }
+    }
     return result;
   };
 
   /** Starts a run, or joins the one under way. */
   const start = (selfStarted: boolean): Promise<FlushResult> => {
-    if (!active || running === null) running = run(selfStarted);
+    if (active) return running;
+    active = true;
+    // `running` is in place before the run's first step, for whoever asks from inside it.
+    let settle!: (run: Promise<FlushResult>) => void;
+    running = new Promise<FlushResult>((resolve) => {
+      settle = resolve;
+    });
+    settle(run(selfStarted));
     return running;
   };
 

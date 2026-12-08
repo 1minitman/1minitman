@@ -627,6 +627,46 @@ describe('outbox', () => {
     expect(onRun).toHaveBeenCalledTimes(2);
   });
 
+  it('a send asked for from inside a run joins that run: nothing is sent twice', async () => {
+    const server = fakeServer();
+    const outbox = make();
+    const asked: Promise<unknown>[] = [];
+    outbox.registerSender('test.reaction', {
+      send: server.send,
+      // Its owner reacts to the drop by asking for a send, while the run is in its first step.
+      onDropped: () => asked.push(outbox.flush()),
+    });
+    outbox.enqueue('test.reaction', { target: 'old' });
+    clock += OUTBOX_MAX_AGE_MS + 1;
+    outbox.enqueue('test.reaction', { target: 'a' });
+
+    const run = outbox.flush();
+    await expect(run).resolves.toMatchObject({ sent: 1, dropped: 1, left: 0 });
+    await settle();
+
+    expect(asked).toHaveLength(1);
+    await expect(asked[0]).resolves.toMatchObject({ sent: 1, dropped: 1, left: 0 });
+    expect(server.calls()).toHaveLength(1);
+    expect(server.received()).toEqual(['a']);
+  });
+
+  it('a run listener that throws is reported, and the run still succeeds for everyone else', async () => {
+    const server = fakeServer();
+    const later = jest.fn();
+    const outbox = make();
+    outbox.onRun(() => {
+      throw new Error('listener broke');
+    });
+    outbox.onRun(later);
+    outbox.registerSender('test.reaction', { send: server.send });
+    outbox.enqueue('test.reaction', { target: 'a' });
+
+    await expect(outbox.flush()).resolves.toMatchObject({ sent: 1, left: 0 });
+    expect(later).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({ message: 'listener broke' }));
+  });
+
   it('starts no send by itself while the phone is known to be offline', async () => {
     const server = fakeServer();
     let online = false;

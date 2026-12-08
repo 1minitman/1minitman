@@ -275,6 +275,40 @@ describe('watchReconnect', () => {
     expect(banner()).toEqual({ status: 'hidden' });
   });
 
+  it('counts in the next "Back online" what was sent on a return too short to show one', async () => {
+    // An outbox whose count moves as items go out, before the run that sends them has ended.
+    let total = 0;
+    let release: (done: FlushResult) => void = () => {};
+    const flush = jest
+      .fn<Promise<FlushResult>, []>()
+      .mockImplementationOnce(() => new Promise((resolve) => (release = resolve)))
+      .mockImplementation(async () => {
+        total += 1;
+        return result(1);
+      });
+    const outbox = { flush, visibleSent: () => total, onRun: () => () => {} } as unknown as Outbox;
+    stop = watchReconnect(outbox);
+    goOnline(false);
+
+    // Back for a moment: two go out, but the connection is gone again before the sending ends.
+    goOnline(true);
+    total += 2;
+    goOnline(false);
+    release(result(2));
+    await settle();
+    expect(banner()).toEqual({ status: 'offline' });
+
+    goOnline(true);
+    await settle();
+    expect(banner()).toEqual({ status: 'backOnline', sent: 3 });
+
+    // Once shown, the count starts again at the next loss of connection.
+    goOnline(false);
+    goOnline(true);
+    await settle();
+    expect(banner()).toEqual({ status: 'backOnline', sent: 1 });
+  });
+
   it('counts what really went out when the sending fails part-way in the storage', async () => {
     const real = createKv(createMMKV({ id: `reconnect-test-${Math.random()}` }));
     let failing = false;
