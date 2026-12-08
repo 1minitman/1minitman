@@ -125,6 +125,16 @@ describe('with a DSN', () => {
     );
   });
 
+  it('reports an emergency launch as "unknown" when the update library gives no reason', () => {
+    Object.assign(updates, { isEmergencyLaunch: true, emergencyLaunchReason: null });
+    const { sentry, native } = load();
+    sentry.initSentry(DSN);
+    expect(native.captureMessage).toHaveBeenCalledWith(
+      expect.stringContaining('Emergency launch'),
+      expect.objectContaining({ tags: { 'update.emergency_reason': 'unknown' } }),
+    );
+  });
+
   it('reports a server fault with the request id as a tag', () => {
     const { sentry, native, fromApi } = load();
     sentry.initSentry(DSN);

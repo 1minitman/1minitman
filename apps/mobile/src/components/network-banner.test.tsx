@@ -1,5 +1,6 @@
 import NetInfo from '@react-native-community/netinfo';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import * as ReactNative from 'react-native';
 import { AccessibilityInfo, Platform } from 'react-native';
 import { useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -45,6 +46,15 @@ describe('NetworkBanner (ES5)', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeOnTheScreen();
     // Light theme: the banner is Ink, so the status bar icons turn light to stay readable.
     expect(jest.mocked(StatusBar).mock.calls.at(-1)?.[0]).toEqual({ style: 'light' });
+  });
+
+  it('turns the status bar icons dark in the dark theme, where the offline banner is light', async () => {
+    const scheme = jest.spyOn(ReactNative, 'useColorScheme').mockReturnValue('dark');
+    show({ status: 'offline' });
+    await render(<NetworkBanner />);
+
+    expect(jest.mocked(StatusBar).mock.calls.at(-1)?.[0]).toEqual({ style: 'dark' });
+    scheme.mockRestore();
   });
 
   it('Retry asks the phone again, says Trying… meanwhile, and ignores a second tap', async () => {

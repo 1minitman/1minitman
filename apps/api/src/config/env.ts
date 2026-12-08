@@ -1,5 +1,6 @@
 import { EnvironmentSchema } from '@1minitman/contracts';
 import { z } from 'zod';
+import { PWNED_RANGE_URL } from '../platform/passwords/breach';
 
 const csv = z
   .string()
@@ -108,6 +109,17 @@ const EnvSchema = z
       .refine((v) => v === '' || Buffer.from(v, 'base64').byteLength === 32, {
         message: 'must be 32 bytes in base64 (openssl rand -base64 32)',
       }),
+    /**
+     * The breached-password range API (P-0103). Only `local` may point it elsewhere, so a browser
+     * test in CI can serve its own range answer instead of calling an outside service from a pull
+     * request; every hosted environment uses Pwned Passwords and refuses any other value.
+     */
+    PWNED_RANGE_URL: z
+      .string()
+      .default(PWNED_RANGE_URL)
+      .refine((v) => /^https?:\/\/[^\s]+\/$/.test(v), {
+        message: 'must be a URL ending in /, to which the five-digit prefix is appended',
+      }),
     /** AWS, production only (KMS for field encryption; 1MM-ADR-0083). Empty before go-live. */
     AWS_REGION: z.string().default('eu-west-1'),
     AWS_ACCESS_KEY_ID: z.string().default(''),
@@ -137,6 +149,13 @@ const EnvSchema = z
         code: 'custom',
         path: ['ADMIN_CONSOLE_ORIGIN'],
         message: 'must be https outside local',
+      });
+    }
+    if (env.APP_ENV !== 'local' && env.PWNED_RANGE_URL !== PWNED_RANGE_URL) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PWNED_RANGE_URL'],
+        message: `only local may change it; outside local it is ${PWNED_RANGE_URL}`,
       });
     }
     if (env.APP_ENV === 'production' && env.FIELD_ENCRYPTION_KEY) {
