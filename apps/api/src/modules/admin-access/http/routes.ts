@@ -14,6 +14,8 @@ import { mountAuditRoutes } from './audit-routes';
 import type { Sessions } from '../application/sessions';
 import { mountOwnAccountRoutes } from './own-account-routes';
 import { mountSessionRoutes } from './session-routes';
+import { mountApprovalRoutes } from './approval-routes';
+import type { ApprovalEngine } from '../infrastructure/approval-engine';
 import { mountSignInRoutes, type SignInRoutesDeps } from './sign-in-routes';
 
 /** Sign-in as wired by the composition root; absent in tools and tests that do not sign in. */
@@ -63,6 +65,16 @@ const unwired: AdminSignInWiring = {
   },
 };
 
+/** Without an engine, every approval route refuses (the document still lists them). */
+const unwiredApprovals: ApprovalEngine = {
+  request: down,
+  approve: down,
+  reject: down,
+  cancel: down,
+  list: down,
+  get: down,
+};
+
 /** Without a database every audit read refuses (the document still lists the operations). */
 const unwiredAuditLog: AuditLog = {
   list: down,
@@ -88,6 +100,8 @@ export interface AdminAccessRoutesDeps {
   /** The SSE response for one tab: `realtime.adminStream.stream` (MOD-01-API-05c). */
   stream: AdminStreamHub['stream'];
   signIn?: AdminSignInWiring;
+  /** The approval engine (MOD-01-API-06); without it the approval routes answer 503. */
+  approvals?: ApprovalEngine;
   /** The audit log (MOD-01-API-10); absent in tools and tests that do not read it. */
   auditLog?: AuditLog;
   /** The caller's own exports and their links (GAP-MOD01-05 (d)); absent as `auditLog` is. */
@@ -124,6 +138,11 @@ export const mountAdminAccessRoutes = (router: Router, deps: AdminAccessRoutesDe
     guards: deps.guards,
     rateLimits: deps.rateLimits,
     sessions: wiring.sessions,
+    idempotency: deps.idempotency,
+  });
+  mountApprovalRoutes(router, {
+    guards: deps.guards,
+    approvals: deps.approvals ?? unwiredApprovals,
     idempotency: deps.idempotency,
   });
   mountAuditRoutes(router, {

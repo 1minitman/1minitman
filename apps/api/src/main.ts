@@ -205,6 +205,7 @@ const app = createApp({
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),
+      approvals: adminAccess.approvals,
       auditLog: adminAccess.auditLog,
       exports: adminAccess.exports,
     },
