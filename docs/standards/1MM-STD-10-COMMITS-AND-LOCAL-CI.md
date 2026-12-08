@@ -252,8 +252,9 @@ PostgreSQL 16 + PostGIS container (`postgis/postgis:16-3.4`) and a Redis contain
 | 19  | No server-only settings in client bundles: `pnpm check:client-bundles` | No server-only variable name or value in `apps/admin/dist`, `apps/web/dist`, `apps/site/dist`                                                                 | `pnpm check:client-bundles` (after `pnpm build`)                                                          | No               |
 
 The job `site` runs the website's own gates (`MOD-00-WEB-01`): no raw colour in the source, a
-build that refuses inline code, links, JSON-LD and `security.txt` on the built pages, and the
-Playwright and axe suite. Locally: `pnpm check:site` (once: `pnpm --filter @1minitman/site exec
+build that refuses inline code, links, JSON-LD and `security.txt` on the built pages, the size
+budgets of [1MM-STD-01 §4.2](1MM-STD-01-TESTING-STRATEGY.md) (`pnpm check:budgets`,
+`budgets.json`; `MOD-00-OPS-05`), and the Playwright and axe suite. Locally: `pnpm check:site` (once: `pnpm --filter @1minitman/site exec
 playwright install chromium`).
 
 Outside the `verify` job, the rulesets also require CodeQL results and signed commits. CodeQL runs
