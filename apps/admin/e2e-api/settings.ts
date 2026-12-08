@@ -11,4 +11,4 @@ export const BREACHED_PASSWORD = 'password1234';
  * Its SHA-1 in upper-case hex, as the range API keys its answers. Written out, so the stand-in
  * hashes nothing; if the two drift apart, the journey fails at "a breached password is refused".
  */
-export const BREACHED_PASSWORD_SHA1 = 'E6B6AFBD6D76BB5D2041542D7D2E3FAC5BB05593';
+export const BREACHED_SHA1 = 'E6B6AFBD6D76BB5D2041542D7D2E3FAC5BB05593';

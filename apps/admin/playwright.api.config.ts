@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
-import { API_PORT, BREACHED_PASSWORD_SHA1, CONSOLE_ORIGIN, RANGE_PORT } from './e2e-api/settings';
+import { API_PORT, BREACHED_SHA1, CONSOLE_ORIGIN, RANGE_PORT } from './e2e-api/settings';
 
 // The console against the real local API (MOD-01-ADM-01-followup-real-api-e2e): `pnpm e2e:api`.
 // It needs the local PostgreSQL and Redis of `.env.development`, migrated (`pnpm db:migrate`,
@@ -40,7 +40,7 @@ export default defineConfig({
       command: 'node e2e-api/range-server.mjs',
       url: `http://127.0.0.1:${RANGE_PORT}/range/00000`,
       reuseExistingServer: false,
-      env: { E2E_RANGE_PORT: String(RANGE_PORT), E2E_BREACHED_SHA1: BREACHED_PASSWORD_SHA1 },
+      env: { E2E_RANGE_PORT: String(RANGE_PORT), E2E_BREACHED_SHA1: BREACHED_SHA1 },
     },
     {
       command:
