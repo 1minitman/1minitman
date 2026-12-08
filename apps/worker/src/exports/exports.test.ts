@@ -15,7 +15,7 @@ import {
   jsonLine,
   type AuditExportRow,
 } from './audit-file';
-import { exportStorageFromEnv } from './settings';
+import { exportStorageFromEnv, exportStorageFromProcess } from './settings';
 
 const row = (values: Partial<AuditExportRow>): AuditExportRow =>
   ({
@@ -121,6 +121,29 @@ describe('export storage settings', () => {
     ).toMatchObject({
       ok: true,
       target: { endpoint: 'http://127.0.0.1:9000', bucket: 'exports-staging' },
+    });
+  });
+
+  test('read from the process environment, validated as the worker validates it at start', () => {
+    const base = {
+      WORKER_DATABASE_URL: 'postgres://worker@localhost:5432/test',
+      QUEUE_DATABASE_URL: 'postgres://queue@localhost:5432/test',
+    };
+    expect(exportStorageFromProcess(base)).toEqual({
+      ok: false,
+      missing: ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'],
+    });
+    expect(
+      exportStorageFromProcess({
+        ...base,
+        R2_ACCOUNT_ID: ' acct ',
+        R2_ACCESS_KEY_ID: 'id',
+        R2_SECRET_ACCESS_KEY: 'secret',
+        R2_BUCKET_EXPORTS: '',
+      }),
+    ).toMatchObject({
+      ok: true,
+      target: { endpoint: 'https://acct.r2.cloudflarestorage.com', bucket: 'exports' },
     });
   });
 });
