@@ -13,8 +13,10 @@
 // How sizes are counted: 1 KB is 1,000 bytes. Text files (HTML, CSS, JavaScript, SVG) are counted
 // as they travel, gzip-compressed; the host may compress harder (Brotli), never less. Files that
 // are compressed already (fonts, raster images) are counted as they are.
-// Other sections (the app's download size, the console's and the billing app's bundles) join
-// budgets.json with their own measure when their tasks add them.
+// The `app` section (the member app's download size) is measured by
+// apps/mobile/scripts/check-app-size.mjs, which needs a native build and so has its own CI job.
+// Other sections (the console's and the billing app's bundles) join budgets.json with their own
+// measure when their tasks add them.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { extname, join, posix, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
