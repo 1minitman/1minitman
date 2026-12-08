@@ -3,6 +3,7 @@ import { adminMeRoute } from '@1minitman/contracts/routes';
 import { currentAdmin, type AdminGuards } from '../../../platform/auth/admin';
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
+import type { IdempotencyStore } from '../../../platform/idempotency';
 import type { RateLimits } from '../../../platform/rate-limit';
 import type { OwnAccount } from '../application/own-account';
 import type { Sessions } from '../application/sessions';
@@ -44,11 +45,14 @@ const unwired: AdminSignInWiring = {
     verify: down,
   },
   sessions: {
-    stepUpOptions: down,
-    stepUp: down,
-    keepAlive: down,
-    ownSessions: down,
-    revokeOwn: down,
+    stepUpOptions: () => Promise.reject(new ProblemError('dependency_unavailable')),
+    stepUp: () => Promise.reject(new ProblemError('dependency_unavailable')),
+    keepAlive: () => Promise.reject(new ProblemError('dependency_unavailable')),
+    ownSessions: () => Promise.reject(new ProblemError('dependency_unavailable')),
+    revokeOwn: () => Promise.reject(new ProblemError('dependency_unavailable')),
+    listSessions: () => Promise.reject(new ProblemError('dependency_unavailable')),
+    revokeAny: () => Promise.reject(new ProblemError('dependency_unavailable')),
+    revokeAll: () => Promise.reject(new ProblemError('dependency_unavailable')),
   },
 };
 
@@ -57,6 +61,8 @@ export interface AdminAccessRoutesDeps {
   guards: AdminGuards;
   readMe: (adminId: string, sessionId: string) => Promise<AdminMe | null>;
   rateLimits: RateLimits;
+  /** `Idempotency-Key` replays for admin writes (TRX-012). */
+  idempotency: IdempotencyStore;
   signIn?: AdminSignInWiring;
 }
 
@@ -77,6 +83,7 @@ export const mountAdminAccessRoutes = (router: Router, deps: AdminAccessRoutesDe
     guards: deps.guards,
     rateLimits: deps.rateLimits,
     sessions: wiring.sessions,
+    idempotency: deps.idempotency,
   });
   return router;
 };
