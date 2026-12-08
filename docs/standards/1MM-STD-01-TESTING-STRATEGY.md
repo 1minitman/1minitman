@@ -383,6 +383,10 @@ Rules:
 4. New test jobs follow the workflow rules that `pnpm check:repo` enforces: actions pinned to a
    full commit hash, top-level read-only `permissions`, no `pull_request_target`.
 5. A test that needs a service must fail, not skip, when CI is running (GAP-STD01-09).
+6. Package test runs share one database at the same time. A test that deletes `users` rows or
+   adds, detaches or drops partitions holds the shared advisory lock while it does
+   (`withSharedTablesLock` or `acquireSharedTablesLock` from `@1minitman/db/test-support`), or
+   two packages' runs deadlock (40P01).
 
 ## 7. How a module's exit gate uses this document
 

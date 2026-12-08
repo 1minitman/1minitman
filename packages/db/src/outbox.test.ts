@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
 import { createDatabase, type Database } from './client';
 import { OutboxInputError, writeOutbox, type OutboxNotification } from './outbox';
-import { databaseReady } from './test-env';
+import { databaseReady, withSharedTablesLock } from './test-env';
 import { withMemberTx, withWorkerTx, type Tx } from './transactions';
 
 // Unit checks: refused before any query is sent, so an unreachable pool is enough.
@@ -98,7 +98,9 @@ describe.skipIf(!ready)('writeOutbox() on PostgreSQL', () => {
   });
   afterAll(async () => {
     if (committedUsers.length) {
-      await worker.sql`DELETE FROM users WHERE id = ANY(${committedUsers}::uuid[])`;
+      await withSharedTablesLock(
+        () => worker.sql`DELETE FROM users WHERE id = ANY(${committedUsers}::uuid[])`,
+      );
     }
     await Promise.all([worker.close(), member.close()]);
   });
