@@ -1,7 +1,14 @@
 import type { Database } from '@1minitman/db';
 import { adminMfaFactors, adminSessions } from '@1minitman/db/schema';
-import { and, desc, eq, gt, isNull } from 'drizzle-orm';
-import type { OwnSessionRow, SessionRepository } from '../application/sessions';
+import { and, desc, eq, gt, isNotNull, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
+import { defineKeysetList } from '../../../platform/pagination';
+import type {
+  AdminSessionRow,
+  Authority,
+  OwnSessionRow,
+  SessionRepository,
+} from '../application/sessions';
+import type { AuditContext } from './audit-writer';
 import { sessionState } from '../domain/session';
 import { withAuditedAdminTx } from './audit-writer';
 import { reauthWindowFromConfig } from './pipeline-ports';
@@ -13,6 +20,51 @@ import { contextOf } from './signin-repository';
 export const OWN_SESSIONS_LIMIT = 50;
 
 /** A refusal inside an audited transaction: rolled back, nothing written. */
+/** `GET /admin-sessions`: newest first, the id breaking ties. */
+export const adminSessionList = defineKeysetList({
+  list: 'admin.sessions',
+  sorts: { created_at: { column: adminSessions.createdAt, kind: 'timestamp', direction: 'desc' } },
+  id: adminSessions.id,
+});
+
+const sessionColumns = {
+  id: adminSessions.id,
+  adminId: adminSessions.adminId,
+  createdAt: adminSessions.createdAt,
+  lastSeenAt: adminSessions.lastSeenAt,
+  idleExpiresAt: adminSessions.idleExpiresAt,
+  expiresAt: adminSessions.expiresAt,
+  revokedAt: adminSessions.revokedAt,
+  revokeReason: adminSessions.revokeReason,
+  ip: adminSessions.ip,
+  ipCountry: adminSessions.ipCountry,
+  ipCity: adminSessions.ipCity,
+  userAgent: adminSessions.userAgent,
+  factorKind: adminMfaFactors.kind,
+  factorLabel: adminMfaFactors.label,
+};
+
+/** A session that can still be used at `at`. */
+const liveAt = (at: Date) =>
+  and(
+    isNull(adminSessions.revokedAt),
+    gt(adminSessions.idleExpiresAt, at),
+    gt(adminSessions.expiresAt, at),
+  );
+
+/** The audit context of a permission route: who, the permission and the reason (rule 5). */
+const authorityContext = ({ caller, adminId, sessionId, permissionKey, reason }: Authority) =>
+  ({
+    actorKind: 'admin',
+    adminId,
+    sessionId,
+    permissionKey,
+    reason,
+    ...(caller.ip ? { ip: caller.ip } : {}),
+    ...(caller.userAgent ? { userAgent: caller.userAgent } : {}),
+    ...(caller.requestId ? { requestId: caller.requestId } : {}),
+  }) satisfies AuditContext;
+
 class Refused extends Error {
   constructor(readonly reason: 'not_found' | 'ended') {
     super(reason);
@@ -104,7 +156,7 @@ export const createSessionRepository = (database: Database): SessionRepository =
       return row ? row.idleExpiresAt : null;
     },
 
-    async ownSessions(adminId) {
+    async ownSessions(adminId, at) {
       const rows = await db
         .select({
           id: adminSessions.id,
@@ -124,7 +176,8 @@ export const createSessionRepository = (database: Database): SessionRepository =
         .from(adminSessions)
         .leftJoin(adminMfaFactors, eq(adminMfaFactors.id, adminSessions.mfaFactorId))
         .where(eq(adminSessions.adminId, adminId))
-        .orderBy(desc(adminSessions.createdAt))
+        // Live sessions first, so a live one never falls off the list (review of #76).
+        .orderBy(sql`(${liveAt(at)}) DESC`, desc(adminSessions.createdAt))
         .limit(OWN_SESSIONS_LIMIT);
       return rows as OwnSessionRow[];
     },
@@ -165,6 +218,107 @@ export const createSessionRepository = (database: Database): SessionRepository =
         );
       } catch (error) {
         if (error instanceof Refused) return error.reason;
+        throw error;
+      }
+    },
+
+    async listSessions(query, filter, at) {
+      const page = adminSessionList.plan(query);
+      const conditions: (SQL | undefined)[] = [page.where];
+      if (filter.adminId) conditions.push(eq(adminSessions.adminId, filter.adminId));
+      if (filter.live === true) conditions.push(liveAt(at));
+      if (filter.live === false) {
+        conditions.push(
+          or(
+            isNotNull(adminSessions.revokedAt),
+            lte(adminSessions.idleExpiresAt, at),
+            lte(adminSessions.expiresAt, at),
+          ),
+        );
+      }
+      const rows = await db
+        .select({ ...sessionColumns, cursor_key: page.key })
+        .from(adminSessions)
+        .leftJoin(adminMfaFactors, eq(adminMfaFactors.id, adminSessions.mfaFactorId))
+        .where(and(...conditions))
+        .orderBy(...page.orderBy)
+        .limit(page.fetch);
+      return page.toResponse(rows, (row) => row as AdminSessionRow);
+    },
+
+    async revokeAny({ authority, targetId, at }) {
+      try {
+        return await withAuditedAdminTx(
+          database,
+          authorityContext(authority),
+          async (tx, audit) => {
+            const [row] = await tx
+              .select({
+                adminId: adminSessions.adminId,
+                revokedAt: adminSessions.revokedAt,
+                idleExpiresAt: adminSessions.idleExpiresAt,
+                expiresAt: adminSessions.expiresAt,
+              })
+              .from(adminSessions)
+              .where(eq(adminSessions.id, targetId))
+              .for('update')
+              .limit(1);
+            if (!row) throw new Refused('not_found');
+            if (sessionState(row, at) !== 'live') throw new Refused('ended');
+            await tx
+              .update(adminSessions)
+              .set({ revokedAt: at, revokeReason: 'admin' })
+              .where(eq(adminSessions.id, targetId));
+            await audit({
+              action: 'admin.session.revoke',
+              targetType: 'admin_session',
+              targetId,
+              after: { revoke_reason: 'admin', admin_id: row.adminId },
+              plain: ['revoke_reason', 'admin_id'],
+            });
+            return { adminId: row.adminId };
+          },
+        );
+      } catch (error) {
+        if (error instanceof Refused) return error.reason;
+        throw error;
+      }
+    },
+
+    async revokeAllFor({ authority, adminId, at }) {
+      try {
+        return await withAuditedAdminTx(
+          database,
+          authorityContext(authority),
+          async (tx, audit) => {
+            const [admin] = await tx.execute<{ id: string }>(
+              sql`SELECT id FROM admin_users WHERE id = ${adminId}::uuid FOR UPDATE`,
+            );
+            // A refusal must roll back: the audited transaction needs a row otherwise.
+            if (!admin) throw new Refused('not_found');
+            const ended = await tx
+              .update(adminSessions)
+              .set({ revokedAt: at, revokeReason: 'admin' })
+              .where(
+                and(
+                  eq(adminSessions.adminId, adminId),
+                  ne(adminSessions.id, authority.sessionId),
+                  liveAt(at),
+                ),
+              )
+              .returning({ id: adminSessions.id });
+            await audit({
+              action: 'admin.sessions.revoke_all',
+              targetType: 'admin_user',
+              targetId: adminId,
+              after: { revoke_reason: 'admin', sessions_ended: ended.length },
+              plain: ['revoke_reason', 'sessions_ended'],
+            });
+            return ended.map((e) => e.id);
+          },
+        );
+      } catch (error) {
+        if (error instanceof Refused) return null;
         throw error;
       }
     },

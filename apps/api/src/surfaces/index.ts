@@ -75,6 +75,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       readMe: deps.adminAccess.readMe,
       rateLimits: deps.rateLimits,
+      idempotency: deps.idempotency,
       ...(deps.adminAccess.signIn ? { signIn: deps.adminAccess.signIn } : {}),
     }),
 };
