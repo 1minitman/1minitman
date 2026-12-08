@@ -39,6 +39,20 @@ describe('cursor codec', () => {
     expect(codec.decode(undefined)).toBeUndefined();
   });
 
+  test('a list with a bigint id carries it as text and refuses a uuid in its place', () => {
+    const logs = createCursorCodec({
+      list: 'admin.login_attempts',
+      sort: 'created_at',
+      kind: 'timestamp',
+      idKind: 'bigint',
+    });
+    // 2^53 + 1 is not a JavaScript number; as text it comes back whole.
+    const position = { key: '1764151200123456', id: '9007199254740993', toward: 'next' as const };
+    expect(logs.decode(logs.encode(position))).toEqual(position);
+    expect(() => logs.decode(logs.encode({ ...position, id: ID }))).toThrow(ProblemError);
+    expect(() => codec.decode(codec.encode(position))).toThrow(ProblemError);
+  });
+
   const forge = (payload: unknown) => Buffer.from(JSON.stringify(payload)).toString('base64url');
   const valid = { v: 1, l: 'admin.users', s: 'created_at', t: 'n', k: '1764151200123456', i: ID };
 

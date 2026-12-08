@@ -666,6 +666,8 @@ test.describe('idempotency keys', () => {
     const keys = [
       'POST /admin/v1/me/mfa/totp/start',
       'POST /admin/v1/me/mfa/totp/confirm',
+      // The options request is a write too and needs its own key (MOD-01-API-05d).
+      'POST /admin/v1/me/mfa/webauthn/register/options',
       'POST /admin/v1/me/mfa/webauthn/register/verify',
       'DELETE /admin/v1/me/mfa/{factor_id}',
       'POST /admin/v1/me/recovery-codes/regenerate',
@@ -676,8 +678,8 @@ test.describe('idempotency keys', () => {
       for (const key of sent) expect(key, operation).toMatch(UUID);
       return sent;
     });
-    expect(keys).toHaveLength(7);
-    expect(new Set(keys).size).toBe(7);
+    expect(keys).toHaveLength(8);
+    expect(new Set(keys).size).toBe(8);
   });
 
   test('a write that got no answer is retried with the same key, and a new action gets a new one', async ({

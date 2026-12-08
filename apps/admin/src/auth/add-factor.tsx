@@ -71,6 +71,7 @@ export const AddFactor = ({ passkeysEnabled, onAdded, onProblem, onStep }: AddFa
   const [labelError, setLabelError] = useState<'passkey' | 'app'>();
   const [codeError, setCodeError] = useState<string>();
   const canPasskey = passkeysEnabled && passkeysSupported();
+  const optionsKey = useActionKey();
   const verifyKey = useActionKey();
   const startKey = useActionKey();
   const confirmKey = useActionKey();
@@ -83,15 +84,21 @@ export const AddFactor = ({ passkeysEnabled, onAdded, onProblem, onStep }: AddFa
 
   const passkey = useMutation({
     mutationFn: async (label: string) => {
-      const options = await call(
-        api.POST('/admin/v1/me/mfa/webauthn/register/options', { body: { label } }),
+      const start = { label };
+      const options = await optionsKey.run(start, (header) =>
+        call(
+          api.POST('/admin/v1/me/mfa/webauthn/register/options', {
+            body: start,
+            params: { header },
+          }),
+        ),
       );
       const attestation = await createPasskey(options);
-      return verifyKey.run(attestation, (headers) =>
+      return verifyKey.run(attestation, (header) =>
         call(
           api.POST('/admin/v1/me/mfa/webauthn/register/verify', {
             body: attestation as never,
-            headers,
+            params: { header },
           }),
         ),
       );
@@ -115,8 +122,8 @@ export const AddFactor = ({ passkeysEnabled, onAdded, onProblem, onStep }: AddFa
   const start = useMutation({
     mutationFn: (label: string) => {
       const body = { label };
-      return startKey.run(body, (headers) =>
-        call<TotpSetup>(api.POST('/admin/v1/me/mfa/totp/start', { body, headers })),
+      return startKey.run(body, (header) =>
+        call<TotpSetup>(api.POST('/admin/v1/me/mfa/totp/start', { body, params: { header } })),
       );
     },
     onSuccess: (data) => {
@@ -130,8 +137,8 @@ export const AddFactor = ({ passkeysEnabled, onAdded, onProblem, onStep }: AddFa
 
   const confirm = useMutation({
     mutationFn: (input: { factor_id: string; code: string }) =>
-      confirmKey.run(input, (headers) =>
-        call(api.POST('/admin/v1/me/mfa/totp/confirm', { body: input, headers })),
+      confirmKey.run(input, (header) =>
+        call(api.POST('/admin/v1/me/mfa/totp/confirm', { body: input, params: { header } })),
       ),
     onSuccess: onAdded,
     onError: (error) => {

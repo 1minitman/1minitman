@@ -1,10 +1,11 @@
 import type { Database } from '@1minitman/db';
-import { adminMfaFactors, adminSessions } from '@1minitman/db/schema';
+import { adminLoginAttempts, adminMfaFactors, adminSessions } from '@1minitman/db/schema';
 import { and, desc, eq, gt, isNotNull, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import { defineKeysetList } from '../../../platform/pagination';
 import type {
   AdminSessionRow,
   Authority,
+  LoginAttemptRow,
   OwnSessionRow,
   SessionRepository,
 } from '../application/sessions';
@@ -25,6 +26,19 @@ export const adminSessionList = defineKeysetList({
   list: 'admin.sessions',
   sorts: { created_at: { column: adminSessions.createdAt, kind: 'timestamp', direction: 'desc' } },
   id: adminSessions.id,
+});
+
+/**
+ * `GET /admin-login-attempts`: newest first. The id is a bigint identity, so it is read and
+ * compared as text-cast-to-bigint, never as a JavaScript number (GAP-MOD01-19 c).
+ */
+export const adminLoginAttemptList = defineKeysetList({
+  list: 'admin.login_attempts',
+  sorts: {
+    created_at: { column: adminLoginAttempts.createdAt, kind: 'timestamp', direction: 'desc' },
+  },
+  id: adminLoginAttempts.id,
+  idKind: 'bigint',
 });
 
 const sessionColumns = {
@@ -165,29 +179,40 @@ export const createSessionRepository = (database: Database): SessionRepository =
     },
 
     async ownSessions(adminId, at) {
-      const rows = await db
-        .select({
-          id: adminSessions.id,
-          createdAt: adminSessions.createdAt,
-          lastSeenAt: adminSessions.lastSeenAt,
-          idleExpiresAt: adminSessions.idleExpiresAt,
-          expiresAt: adminSessions.expiresAt,
-          revokedAt: adminSessions.revokedAt,
-          revokeReason: adminSessions.revokeReason,
-          ip: adminSessions.ip,
-          ipCountry: adminSessions.ipCountry,
-          ipCity: adminSessions.ipCity,
-          userAgent: adminSessions.userAgent,
-          factorKind: adminMfaFactors.kind,
-          factorLabel: adminMfaFactors.label,
-        })
-        .from(adminSessions)
-        .leftJoin(adminMfaFactors, eq(adminMfaFactors.id, adminSessions.mfaFactorId))
-        .where(eq(adminSessions.adminId, adminId))
-        // Live sessions first, so a live one never falls off the list (review of #76).
-        .orderBy(sql`(${liveAt(at)}) DESC`, desc(adminSessions.createdAt))
-        .limit(OWN_SESSIONS_LIMIT);
-      return rows as OwnSessionRow[];
+      const columns = {
+        id: adminSessions.id,
+        createdAt: adminSessions.createdAt,
+        lastSeenAt: adminSessions.lastSeenAt,
+        idleExpiresAt: adminSessions.idleExpiresAt,
+        expiresAt: adminSessions.expiresAt,
+        revokedAt: adminSessions.revokedAt,
+        revokeReason: adminSessions.revokeReason,
+        ip: adminSessions.ip,
+        ipCountry: adminSessions.ipCountry,
+        ipCity: adminSessions.ipCity,
+        userAgent: adminSessions.userAgent,
+        factorKind: adminMfaFactors.kind,
+        factorLabel: adminMfaFactors.label,
+      };
+      const newest = (where: SQL | undefined) =>
+        db
+          .select(columns)
+          .from(adminSessions)
+          .leftJoin(adminMfaFactors, eq(adminMfaFactors.id, adminSessions.mfaFactorId))
+          .where(where)
+          .orderBy(desc(adminSessions.createdAt))
+          .limit(OWN_SESSIONS_LIMIT);
+      // Live sessions first, so a live one never falls off the list (review of #76); then the
+      // newest of the rest. One query ordered by "live, then time" has no index to walk and read
+      // every session the admin ever had (GAP-MOD01-21). These two each stop after 50 rows of an
+      // index: the live ones, and the newest of all, which hold every ended row the list can show.
+      const [live, recent] = await Promise.all([
+        newest(and(eq(adminSessions.adminId, adminId), liveAt(at))),
+        newest(eq(adminSessions.adminId, adminId)),
+      ]);
+      const liveIds = new Set(live.map((row) => row.id));
+      const rows = [...live, ...recent.filter((row) => !liveIds.has(row.id))];
+      return rows.slice(0, OWN_SESSIONS_LIMIT) as OwnSessionRow[];
     },
 
     async revokeOwn({ caller, adminId, sessionId, targetId, at }) {
@@ -252,6 +277,29 @@ export const createSessionRepository = (database: Database): SessionRepository =
         .orderBy(...page.orderBy)
         .limit(page.fetch);
       return page.toResponse(rows, (row) => row as AdminSessionRow);
+    },
+
+    async listLoginAttempts(query) {
+      const page = adminLoginAttemptList.plan(query);
+      const rows = await db
+        .select({
+          id: sql<string>`(${adminLoginAttempts.id})::text`,
+          createdAt: adminLoginAttempts.createdAt,
+          adminId: adminLoginAttempts.adminId,
+          step: adminLoginAttempts.step,
+          success: adminLoginAttempts.success,
+          failureReason: adminLoginAttempts.failureReason,
+          ip: adminLoginAttempts.ip,
+          ipCountry: adminLoginAttempts.ipCountry,
+          ipCity: adminLoginAttempts.ipCity,
+          userAgent: adminLoginAttempts.userAgent,
+          cursor_key: page.key,
+        })
+        .from(adminLoginAttempts)
+        .where(page.where)
+        .orderBy(...page.orderBy)
+        .limit(page.fetch);
+      return page.toResponse(rows, ({ cursor_key: _key, ...row }) => row as LoginAttemptRow);
     },
 
     async revokeAny({ authority, targetId, at }) {

@@ -11,6 +11,7 @@ import { currentAdmin, type AdminGuards } from '../../../platform/auth/admin';
 import { ProblemError, type ProblemDetails } from '../../../platform/errors';
 import type { AppEnv } from '../../../platform/http/context';
 import type { Router } from '../../../platform/http/router';
+import { idempotent, type IdempotencyStore } from '../../../platform/idempotency';
 import type { OwnAccount } from '../application/own-account';
 import { callerFrom } from './sign-in-routes';
 
@@ -27,7 +28,7 @@ const who = (c: Context<AppEnv>) => {
 
 export const mountOwnAccountRoutes = (
   router: Router,
-  deps: { guards: AdminGuards; ownAccount: OwnAccount },
+  deps: { guards: AdminGuards; ownAccount: OwnAccount; idempotency: IdempotencyStore },
 ): Router => {
   const { ownAccount } = deps;
   for (const path of [
@@ -38,6 +39,18 @@ export const mountOwnAccountRoutes = (
     adminRecoveryCodesRoute.path,
   ]) {
     router.use(path, deps.guards.requireAdminSession());
+  }
+  // Every own-account write takes an `Idempotency-Key`, after the session guard (TRX-012,
+  // GAP-MOD01-19 d). A step-up refusal is not kept, so the same key works after step-up.
+  router.use('/me/mfa/:factor_id', idempotent(deps.idempotency));
+  // These two carry a secret in the request (the new password, a one-time code): the body is
+  // left out of the stored fingerprint, so nothing derived from it is kept (review of #113).
+  for (const path of [adminPasswordSetRoute.path, adminTotpConfirmRoute.path]) {
+    router.use(path, idempotent(deps.idempotency, { fingerprintBody: false }));
+  }
+  // These two answer with a secret shown once: the key is spent, the answer is never stored.
+  for (const path of [adminTotpStartRoute.path, adminRecoveryCodesRoute.path]) {
+    router.use(path, idempotent(deps.idempotency, { keepBody: false }));
   }
 
   router.openapi(adminPasswordSetRoute, async (c) => {

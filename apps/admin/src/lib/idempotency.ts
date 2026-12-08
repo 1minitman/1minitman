@@ -1,8 +1,15 @@
 import { useState } from 'react';
 import { ApiError } from './problem';
 
-/** The request header of 1MM-STD-13: a UUID the client makes when an action starts. */
-export const IDEMPOTENCY_HEADER = 'Idempotency-Key';
+/**
+ * The request header of 1MM-STD-13 (`Idempotency-Key`): a UUID the client makes when an action
+ * starts. Written as the API contract names it, so it can be passed to the typed client as the
+ * operation's declared header (`params.header`).
+ */
+export const IDEMPOTENCY_HEADER = 'idempotency-key';
+
+/** The declared header of a write that takes a key. */
+export type IdempotencyHeader = Record<typeof IDEMPOTENCY_HEADER, string>;
 
 export interface ActionKey {
   /**
@@ -11,7 +18,7 @@ export interface ActionKey {
    * the same body: the retry of that same action then carries the same key, so the API runs
    * it once. Any answer, success or refusal, ends the action.
    */
-  run: <T>(body: unknown, send: (headers: Record<string, string>) => Promise<T>) => Promise<T>;
+  run: <T>(body: unknown, send: (header: IdempotencyHeader) => Promise<T>) => Promise<T>;
 }
 
 export const createActionKey = (newKey: () => string = () => crypto.randomUUID()): ActionKey => {
