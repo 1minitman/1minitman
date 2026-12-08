@@ -27,3 +27,36 @@ export const databaseReady = (
   }
   return false;
 };
+
+/**
+ * Database tests of different packages run at the same time against one database (Turbo runs
+ * each package's `test` in parallel). Two kinds take conflicting table locks: partition DDL (the
+ * worker's `partitions.retain` test adds partitions whose foreign keys lock `users` in SHARE ROW
+ * EXCLUSIVE) and the clean-up deletes of `users` (whose cascade locks the referencing
+ * partitions). Run together they deadlock (40P01). Both take this advisory lock instead, so one
+ * waits for the other; nothing else is serialised.
+ */
+export const SHARED_TABLES_TEST_LOCK = 4_710_001;
+
+/** Takes the lock on a connection of its own; the returned function releases it. */
+export const acquireSharedTablesLock = async (
+  url: string | undefined = process.env.WORKER_DATABASE_URL,
+): Promise<() => Promise<void>> => {
+  const { default: postgres } = await import('postgres');
+  const lock = postgres(url ?? '', { max: 1, onnotice: () => {} });
+  await lock`SELECT pg_advisory_lock(${SHARED_TABLES_TEST_LOCK})`;
+  return async () => {
+    await lock`SELECT pg_advisory_unlock(${SHARED_TABLES_TEST_LOCK})`;
+    await lock.end();
+  };
+};
+
+/** Runs `run` while holding the lock (for a clean-up delete of `users`). */
+export const withSharedTablesLock = async <T>(run: () => Promise<T>, url?: string): Promise<T> => {
+  const release = await acquireSharedTablesLock(url);
+  try {
+    return await run();
+  } finally {
+    await release();
+  }
+};
