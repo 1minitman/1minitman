@@ -106,6 +106,11 @@ export default function TabsLayout() {
                 <Text
                   numberOfLines={1}
                   maxFontSizeMultiplier={MAX_TEXT_SCALE}
+                  // A label that is wider than its tab is drawn smaller, down to the size the
+                  // design draws it at, in place of being cut short: "My…" tells nobody where
+                  // they are. Seen at the largest text sizes on a phone.
+                  adjustsFontSizeToFit
+                  minimumFontScale={1 / MAX_TEXT_SCALE}
                   style={{
                     color,
                     fontFamily: focused ? FONT.display : FONT.caption,

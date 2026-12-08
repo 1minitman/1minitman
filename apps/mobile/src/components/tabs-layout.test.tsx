@@ -202,7 +202,13 @@ describe('tab shell', () => {
     const label = mockShell.screens.likes?.tabBarLabel;
     if (!label) throw new Error('no label');
     await render(label({ focused: false, color: '#777777', children: 'Likes' }));
-    expect(screen.getByText('Likes').props.maxFontSizeMultiplier).toBe(2);
+    // Grows to twice; shrinks to fit its tab, never below the size it is drawn at.
+    expect(screen.getByText('Likes').props).toMatchObject({
+      maxFontSizeMultiplier: 2,
+      adjustsFontSizeToFit: true,
+      minimumFontScale: 0.5,
+      numberOfLines: 1,
+    });
   });
 
   it('carries the menu drawer, closed', async () => {
