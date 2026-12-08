@@ -367,9 +367,17 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
       status: 'active',
       password_change_required: false,
     });
+    // The name is the role's row (GAP-MOD01-22 c): the console shows it, never the key.
+    const [role] = await database.db
+      .select({ name: adminRoles.name })
+      .from(adminRoles)
+      .where(eq(adminRoles.key, 'super_admin'));
+    expect(role?.name).toBeTruthy();
+    expect(role?.name).not.toBe('super_admin');
     expect(me?.roles).toEqual([
       {
         key: 'super_admin',
+        name: role!.name,
         scope: { kind: 'global', value: null },
         expires_at: null,
         is_break_glass: false,
@@ -389,6 +397,24 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
     });
     expect(me?.session).toMatchObject({ id: holder.sessionId, kind: 'signed_in' });
     expect(me?.passkeys_enabled).toBe(false);
+    // A row with a date but no hash (only an invited admin may have none) has no password,
+    // so no date (GAP-MOD01-22 b).
+    await withAdminTx(database, (tx) =>
+      tx
+        .update(adminUsers)
+        .set({ passwordHash: null, status: 'invited' })
+        .where(eq(adminUsers.id, bare.adminId)),
+    );
+    expect((await access.readMe(bare.adminId, bare.sessionId))?.enrolment).toMatchObject({
+      password_set: false,
+      password_set_at: null,
+    });
+    await withAdminTx(database, (tx) =>
+      tx
+        .update(adminUsers)
+        .set({ passwordHash: 'synthetic-not-a-real-hash', status: 'active' })
+        .where(eq(adminUsers.id, bare.adminId)),
+    );
     expect((await access.readMe(bare.adminId, bare.sessionId))?.permissions).toEqual([]);
     // Another admin's session is not this admin's: no answer.
     expect(await access.readMe(bare.adminId, holder.sessionId)).toBeNull();

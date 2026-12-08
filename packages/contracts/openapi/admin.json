@@ -269,6 +269,9 @@
                 "key": {
                   "type": "string"
                 },
+                "name": {
+                  "type": "string"
+                },
                 "scope": {
                   "$ref": "#/components/schemas/AdminScope"
                 },
@@ -285,6 +288,7 @@
               },
               "required": [
                 "key",
+                "name",
                 "scope",
                 "expires_at",
                 "is_break_glass"
@@ -425,6 +429,13 @@
               "password_set": {
                 "type": "boolean"
               },
+              "password_set_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
               "confirmed_factors": {
                 "type": "integer",
                 "minimum": 0
@@ -435,6 +446,7 @@
             },
             "required": [
               "password_set",
+              "password_set_at",
               "confirmed_factors",
               "must_add_factor"
             ]

@@ -43,6 +43,8 @@ export const AdminMeSchema = z
     roles: z.array(
       z.object({
         key: z.string(),
+        /** `admin_roles.name`: what the console shows instead of the key. */
+        name: z.string(),
         scope: AdminScopeSchema,
         expires_at: z.string().datetime({ offset: true }).nullable(),
         is_break_glass: z.boolean(),
@@ -81,6 +83,8 @@ export const AdminMeSchema = z
     /** What is left to set up (rule 16); all done for an active admin with a factor. */
     enrolment: z.object({
       password_set: z.boolean(),
+      /** `admin_users.password_set_at`: when the current password was set; null when none is. */
+      password_set_at: z.iso.datetime().nullable(),
       confirmed_factors: z.number().int().nonnegative(),
       must_add_factor: z.boolean(),
     }),

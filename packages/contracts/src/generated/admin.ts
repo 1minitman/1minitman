@@ -2646,6 +2646,7 @@ export interface components {
             };
             roles: {
                 key: string;
+                name: string;
                 scope: components["schemas"]["AdminScope"];
                 /** Format: date-time */
                 expires_at: string | null;
@@ -2682,6 +2683,8 @@ export interface components {
             };
             enrolment: {
                 password_set: boolean;
+                /** Format: date-time */
+                password_set_at: string | null;
                 confirmed_factors: number;
                 must_add_factor: boolean;
             };

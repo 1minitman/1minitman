@@ -49,6 +49,7 @@ export const readAdminMe = async (
       mfa_required: adminUsers.mfaRequired,
       password_change_required: adminUsers.passwordChangeRequired,
       password_set: sql<boolean>`${adminUsers.passwordHash} IS NOT NULL`,
+      password_set_at: adminUsers.passwordSetAt,
     })
     .from(adminUsers)
     .where(eq(adminUsers.id, adminId))
@@ -97,6 +98,7 @@ export const readAdminMe = async (
   const roles = await database.db
     .select({
       key: adminRoles.key,
+      name: adminRoles.name,
       kind: adminUserRoles.scopeKind,
       value: adminUserRoles.scopeValue,
       expiresAt: adminUserRoles.expiresAt,
@@ -154,7 +156,7 @@ export const readAdminMe = async (
     return Number.isInteger(value) ? value : null;
   };
 
-  const { password_set: passwordSet, ...adminRow } = admin;
+  const { password_set: passwordSet, password_set_at: passwordSetAt, ...adminRow } = admin;
   // An invite's session enrols; a recovery-code session has no factor until it adds one (rule 15).
   const kind =
     admin.status === 'invited' ? 'enrolment' : session.mfaFactorId ? 'signed_in' : 'recovery';
@@ -174,6 +176,8 @@ export const readAdminMe = async (
     },
     enrolment: {
       password_set: passwordSet,
+      // The date belongs to the stored password: none without a hash, whatever the column holds.
+      password_set_at: passwordSet && passwordSetAt ? passwordSetAt.toISOString() : null,
       confirmed_factors: factors.length,
       must_add_factor: factors.length === 0 || kind === 'recovery',
     },
@@ -196,6 +200,7 @@ export const readAdminMe = async (
     admin: { ...adminRow, status: admin.status as AdminMe['admin']['status'] },
     roles: roles.map((role) => ({
       key: role.key,
+      name: role.name,
       scope: { kind: role.kind as Scope['kind'], value: role.value },
       expires_at: role.expiresAt ? role.expiresAt.toISOString() : null,
       is_break_glass: role.isBreakGlass,
