@@ -109,6 +109,23 @@ describe('field cipher with the local master key (1MM-ADR-0083)', () => {
   });
 });
 
+describe('field cipher when the key source fails', () => {
+  test('a failing generate or unwrap (KMS down, a timeout) is a FieldEncryptionError', async () => {
+    const local = localMasterKeySource(master());
+    const sealed = await createFieldCipher(local).encrypt(COLUMN, ROW, text('x'));
+    const down: FieldKeySource = {
+      ...local,
+      generate: () => Promise.reject(new Error('KMS GenerateDataKey answered 500')),
+      unwrap: () => Promise.reject(new Error('timeout')),
+    };
+    const cipher = createFieldCipher(down);
+    await expect(cipher.encrypt(COLUMN, ROW, text('x'))).rejects.toBeInstanceOf(
+      FieldEncryptionError,
+    );
+    await expect(cipher.decrypt(COLUMN, ROW, sealed)).rejects.toBeInstanceOf(FieldEncryptionError);
+  });
+});
+
 describe('field cipher without a key source', () => {
   test('writes and reads refuse (fail closed)', async () => {
     const cipher = createFieldCipher(null);
