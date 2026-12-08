@@ -42,5 +42,5 @@ export type {
   RollupRow,
   SampleRow,
 } from './request-metrics';
-export { createSentryTelemetry, DATA_COLLECTION, noopTelemetry, scrubTelemetry } from './telemetry';
+export { createSentryTelemetry, noopTelemetry } from './telemetry';
 export type { ErrorTags, RequestSpan, SentryTelemetryOptions, Telemetry } from './telemetry';

@@ -1,67 +1,15 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import * as Sentry from '@sentry/bun';
 import { REDACTED } from '@1minitman/redaction';
+import { SENTRY_DATA_COLLECTION } from '@1minitman/redaction/telemetry';
 import { noopRequestMetrics } from './request-metrics';
-import { createSentryTelemetry, DATA_COLLECTION, noopTelemetry, scrubTelemetry } from './telemetry';
+import { createSentryTelemetry, noopTelemetry } from './telemetry';
 import { buildTestApp, FAKE_DSN, memoryTransport, sentSpans } from './test-support';
 
 // Values built at run time, so they are not in the source lines Sentry may attach as context.
 const EMAIL = ['member', 'example.com'].join('@');
 const BEARER = ['Bearer', 'abc.def.ghi'].join(' ');
 const PHONE = ['+234', '8030000000'].join('');
-
-describe('scrubTelemetry', () => {
-  test('drops sensitive fields and scrubs credentials, e-mails and query strings from text', () => {
-    expect(
-      scrubTelemetry({
-        password: 'hunter2',
-        phone_number: PHONE,
-        'http.response.status_code': 200,
-        'db.query.text': 'SELECT * FROM users WHERE id = $1',
-        message: `failed for ${EMAIL} with ${BEARER}`,
-        url: 'https://vendor.example/v1/sign?token=secret&x=1',
-        path: 'GET /v1/things?email=a',
-        nested: [{ access_token: 'x' }, 7, null],
-      }),
-    ).toEqual({
-      password: REDACTED,
-      phone_number: REDACTED,
-      'http.response.status_code': 200,
-      'db.query.text': 'SELECT * FROM users WHERE id = $1',
-      message: `failed for ${REDACTED} with Bearer ${REDACTED}`,
-      url: 'https://vendor.example/v1/sign',
-      path: 'GET /v1/things',
-      nested: [{ access_token: REDACTED }, 7, null],
-    });
-  });
-
-  test('stops at a depth limit', () => {
-    let deep: Record<string, unknown> = { leaf: 'x' };
-    for (let i = 0; i < 20; i += 1) deep = { next: deep };
-    expect(JSON.stringify(scrubTelemetry(deep))).toContain('[truncated]');
-  });
-});
-
-// The settings themselves, written out: a change to any of them in `telemetry.ts` fails here
-// (GAP-MOD00-73). The envelope cannot hold them: under Bun, Sentry attaches no frame variables and
-// no user to an error whether `stackFrameVariables` and `userInfo` are on or off. The worker's
-// test (`apps/worker/src/platform/reporter.test.ts`) holds its set to these same values, which is
-// what keeps the two equal: an app may not import another app.
-test('nothing personal is collected: every data collection setting is off', () => {
-  expect(DATA_COLLECTION).toEqual({
-    userInfo: false,
-    cookies: false,
-    httpHeaders: false,
-    httpBodies: [],
-    urlQueryParams: false,
-    graphQL: { document: false, variables: false },
-    genAI: { inputs: false, outputs: false },
-    mcp: { inputs: false, outputs: false },
-    databaseQueryData: false,
-    queues: false,
-    stackFrameVariables: false,
-  });
-});
 
 test('no DSN means no telemetry', async () => {
   const telemetry = createSentryTelemetry({
@@ -95,8 +43,10 @@ describe('Sentry in the API with an in-memory transport', () => {
   });
   afterAll(() => Sentry.close(100));
 
-  test('the client is started with the data collection settings', () => {
-    expect(Sentry.getClient()?.getOptions().dataCollection).toEqual(DATA_COLLECTION);
+  // The settings and the scrubbing are one definition for the API and the worker, tested in
+  // `packages/redaction` (`telemetry.test.ts`); here, that this client is started with them.
+  test('the client is started with the shared data collection settings', () => {
+    expect(Sentry.getClient()?.getOptions().dataCollection).toEqual(SENTRY_DATA_COLLECTION);
   });
 
   test('a request is one http.server span named by its route, continuing the caller trace', async () => {
@@ -166,6 +116,9 @@ describe('Sentry in the API with an in-memory transport', () => {
       environment: string;
       release: string;
       user?: unknown;
+      server_name?: unknown;
+      modules?: unknown;
+      contexts?: Record<string, unknown>;
       breadcrumbs?: Array<{ message?: string; data?: Record<string, unknown> }>;
       exception: { values: Array<{ value: string }> };
     }>;
@@ -175,6 +128,10 @@ describe('Sentry in the API with an in-memory transport', () => {
     expect(event?.environment).toBe('staging');
     expect(event?.release).toBe('1.2.3');
     expect(event?.user).toBeUndefined();
+    // Nothing about the machine: no host name, module list, device, system or locale.
+    expect(event?.server_name).toBeUndefined();
+    expect(event?.modules).toBeUndefined();
+    expect(Object.keys(event?.contexts ?? {}).sort()).toEqual(['runtime', 'trace']);
     expect(event?.exception.values[0]?.value).toBe(
       `vendor refused ${REDACTED} (Bearer ${REDACTED})`,
     );
