@@ -287,15 +287,26 @@ export const AdminOwnSessionListSchema = z
 // Other admins' sessions (MOD-01-API-05b, rule 21, [ADM A03]).
 
 export const AdminSessionSchema = AdminOwnSessionSchema.omit({ is_current: true })
-  .extend({ admin_id: z.uuid() })
+  .extend({
+    admin_id: z.uuid(),
+    /** `admin_users.display_name` of the session's admin (GAP-MOD01-26 (a)). */
+    admin_display_name: z.string(),
+    /** The admin's e-mail masked, `j***@example.com` (GAP-MOD01-28); never the address itself. */
+    admin_email_masked: z.string(),
+  })
   .openapi('AdminSession');
 
 export const AdminSessionPageSchema = cursorPage(AdminSessionSchema).openapi('AdminSessionPage');
 
-/** `GET /admin-sessions`: newest first; `live=true` keeps only sessions that can still be used. */
+/**
+ * `GET /admin-sessions`: newest first; `live=true` keeps only sessions that can still be used.
+ * `status` keeps the sessions in that one state now, the same value each row carries
+ * (GAP-MOD01-26 (b)). Filters are joined with "and": `live=false&status=live` matches nothing.
+ */
 export const AdminSessionListQuerySchema = listQuerySchema(['created_at'], 'created_at').extend({
   admin_id: z.uuid().optional(),
   live: z.enum(['true', 'false']).optional(),
+  status: z.enum(ADMIN_SESSION_STATES).optional(),
 });
 
 // The sign-in log (MOD-01-API-05d, [ADM A03]).
@@ -439,194 +450,146 @@ export const AdminApprovalRejectSchema = z
   .object({ note: AdminReasonSchema })
   .openapi('AdminApprovalReject');
 
-// Roles, permissions and grants (MOD-01-API-07, [ADM A05]; rules 25–31). Every write is an
-// approval request: the route answers 202 with `AdminApprovalAccepted` (rule 7).
+/** `POST /me/sessions/revoke-others`: how many of the caller's other sessions were ended. */
+export const AdminOwnSessionsRevokeOthersResultSchema = z
+  .object({ revoked: z.number().int().nonnegative() })
+  .openapi('AdminOwnSessionsRevokeOthersResult');
 
-const scopeKinds = ['global', 'country', 'city', 'queue', 'own'] as const;
+// The audit log (MOD-01-API-10, rules 39 and 40, [ADM A07]; parameters TRX-117).
 
-export const AdminPermissionSchema = z
-  .object({
-    key: z.string(),
-    domain: z.string(),
-    description: z.string(),
-    is_sensitive: z.boolean(),
-    requires_reason: z.boolean(),
-    requires_approval: z.boolean(),
-    requires_reauth: z.boolean(),
-    /** The scope kinds a grant of this permission may have; "Scopable" when more than global. */
-    allowed_scopes: z.array(z.enum(scopeKinds)),
-    /** Keys that must be in a role with this one; the console selects them (rule 4 of A05). */
-    depends_on: z.array(z.string()),
-  })
-  .openapi('AdminPermission');
+export const AUDIT_ACTOR_KINDS = ['system', 'member', 'admin'] as const;
+export const AUDIT_CHAIN_RESULTS = ['ok', 'broken', 'failed'] as const;
+export const AUDIT_EXPORT_FORMATS = ['csv', 'jsonl'] as const;
+export const ADMIN_EXPORT_STATUSES = ['queued', 'building', 'ready', 'expired', 'failed'] as const;
 
-export const AdminPermissionListSchema = z
-  .object({ items: z.array(AdminPermissionSchema) })
-  .openapi('AdminPermissionList');
+/** A 64-bit number as decimal text: it does not fit a JSON number past 2^53. */
+const BigintTextSchema = z.string().regex(/^\d{1,19}$/);
+/** A SHA-256 digest as 64 lower-case hex characters. */
+const HashHexSchema = z.string().regex(/^[0-9a-f]{64}$/);
+const filterText = z.string().min(1).max(200);
 
-export const AdminRoleSchema = z
-  .object({
-    id: z.uuid(),
-    key: z.string(),
-    name: z.string(),
-    description: z.string(),
-    /** System roles are seeded and never edited, renamed or retired (rule 26). */
-    is_system: z.boolean(),
-    max_holders: z.number().int().positive().nullable(),
-    permission_count: z.number().int().nonnegative(),
-    /** Admins who hold the role now, once each; break-glass grants are not counted. */
-    holders: z.number().int().nonnegative(),
-    created_by: z.uuid().nullable(),
-    created_at: z.iso.datetime(),
-    updated_at: z.iso.datetime(),
-    /** Set when retired; a retired role gives no permission (rule 31). */
-    archived_at: z.iso.datetime().nullable(),
-  })
-  .openapi('AdminRole');
-
-export const AdminRoleListSchema = z
-  .object({ items: z.array(AdminRoleSchema) })
-  .openapi('AdminRoleList');
-
-export const AdminRoleDetailSchema = AdminRoleSchema.extend({
-  permissions: z.array(
-    z.object({
-      key: z.string(),
-      allowed_scopes: z.array(z.enum(scopeKinds)),
-      /** Given by a scoped grant of the role; the others need a global grant (rule 29). */
-      scopable: z.boolean(),
-    }),
-  ),
-}).openapi('AdminRoleDetail');
-
-export const AdminRoleMatrixSchema = z
-  .object({
-    permissions: z.array(z.string()),
-    roles: z.array(
-      z.object({
-        id: z.uuid(),
-        key: z.string(),
-        name: z.string(),
-        is_system: z.boolean(),
-        archived_at: z.iso.datetime().nullable(),
-        permissions: z.array(z.string()),
-      }),
-    ),
-  })
-  .openapi('AdminRoleMatrix');
-
-export const ADMIN_GRANT_STATUSES = ['live', 'expired', 'revoked'] as const;
-
-export const AdminGrantSchema = z
-  .object({
-    id: z.uuid(),
-    admin_id: z.uuid(),
-    role_id: z.uuid(),
-    role_key: z.string(),
-    scope_kind: z.enum(scopeKinds),
-    scope_value: z.string().nullable(),
-    granted_by: z.uuid().nullable(),
-    granted_at: z.iso.datetime(),
-    expires_at: z.iso.datetime().nullable(),
-    revoked_at: z.iso.datetime().nullable(),
-    revoked_by: z.uuid().nullable(),
-    is_break_glass: z.boolean(),
-    /** Expired grants stop working at `expires_at`, with no job (rule 30). */
-    status: z.enum(ADMIN_GRANT_STATUSES),
-  })
-  .openapi('AdminGrant');
-
-export const AdminGrantPageSchema = cursorPage(AdminGrantSchema).openapi('AdminGrantPage');
-
-export const AdminGrantListQuerySchema = listQuerySchema(['granted_at'], 'granted_at').extend({
+/**
+ * The filters of an audit search and of an audit export (TRX-117). Every value is an exact match
+ * except `action`, a prefix of at least 2 characters (`member.`); `q` is a `request_id`.
+ */
+export const AuditFiltersSchema = z.object({
   admin_id: z.uuid().optional(),
-  role_id: z.uuid().optional(),
-  status: z.enum(ADMIN_GRANT_STATUSES).optional(),
+  actor_kind: z.enum(AUDIT_ACTOR_KINDS).optional(),
+  action: z.string().min(2).max(200).optional(),
+  target_type: filterText.optional(),
+  target_id: filterText.optional(),
+  permission_key: filterText.optional(),
+  approval_id: z.uuid().optional(),
+  has_reason: z.enum(['true', 'false']).optional(),
+  q: filterText.optional(),
 });
+export type AuditFilters = z.infer<typeof AuditFiltersSchema>;
 
-export const AdminEffectivePermissionListSchema = z
+/**
+ * `GET /audit`: `from` and `to` are required and at most `admin.audit_query_max_days` apart
+ * (rule 39); a wider range is a 422 `out_of_range` on `to`. Newest first unless
+ * `sort=created_at:asc` ([ADM §1.4] `sort=<field>:<asc|desc>`).
+ */
+export const AuditListQuerySchema = listQuerySchema(
+  ['created_at:desc', 'created_at:asc'],
+  'created_at:desc',
+)
+  .extend({ from: z.iso.datetime({ offset: true }), to: z.iso.datetime({ offset: true }) })
+  .extend(AuditFiltersSchema.shape);
+
+export const AuditEntrySchema = z
   .object({
-    items: z.array(
-      z.object({
-        permission_key: z.string(),
-        scope_kind: z.enum(scopeKinds),
-        scope_value: z.string().nullable(),
-        role_key: z.string(),
-      }),
-    ),
+    id: BigintTextSchema,
+    created_at: z.iso.datetime(),
+    actor_kind: z.enum(AUDIT_ACTOR_KINDS),
+    /** Null for a system or member actor; the console shows "System" or "Member". */
+    admin_id: z.uuid().nullable(),
+    admin_display_name: z.string().nullable(),
+    session_id: z.uuid().nullable(),
+    permission_key: z.string().nullable(),
+    action: z.string(),
+    target_type: z.string(),
+    target_id: z.string().nullable(),
+    reason: z.string().nullable(),
+    approval_id: z.uuid().nullable(),
+    ip: z.string().nullable(),
+    user_agent: z.string().nullable(),
+    request_id: z.string().nullable(),
   })
-  .openapi('AdminEffectivePermissionList');
+  .openapi('AuditEntry');
 
-/** Every A05 write: a reason (5–2,000), and optionally the admin asked to approve it. */
-const approvalRequest = {
-  reason: AdminReasonSchema,
-  approver_id: z.uuid().optional(),
-};
+export const AuditEntryPageSchema = cursorPage(AuditEntrySchema).openapi('AuditEntryPage');
 
-const roleKey = z.string().regex(/^[a-z_]{3,40}$/);
-const roleName = boundedText({ min: 2, max: 60 });
-const roleDescription = boundedText({ min: 10, max: 500, multiline: true });
-const maxHolders = z.number().int().min(1).max(32767);
-const permissionKeys = z.array(z.string().min(1).max(100)).max(500);
-
-export const AdminRoleCreateSchema = z
+/**
+ * Where a row stands in the chain (TRX-117): `verified` when the latest finished run covering
+ * its time found the chain whole; `broken` when a broken run covering it failed at or before its
+ * `chain_seq`; otherwise `unchecked`.
+ */
+export const AuditRowChainSchema = z
   .object({
-    key: roleKey,
-    name: roleName,
-    description: roleDescription,
-    max_holders: maxHolders.optional(),
-    /** Every key's `depends_on` must be in the list too; nothing is added for you. */
-    permissions: permissionKeys,
-    ...approvalRequest,
+    status: z.enum(['verified', 'broken', 'unchecked']),
+    run_id: z.uuid().nullable(),
+    checked_at: z.iso.datetime().nullable(),
   })
-  .openapi('AdminRoleCreate');
+  .openapi('AuditRowChain');
 
-export const AdminRoleCloneSchema = z
+export const AuditEntryDetailSchema = AuditEntrySchema.extend({
+  /** Changed fields only; personal fields arrive already masked (rule 37). */
+  before: z.record(z.string(), z.unknown()).nullable(),
+  after: z.record(z.string(), z.unknown()).nullable(),
+  chain_seq: BigintTextSchema.nullable(),
+  prev_hash: HashHexSchema.nullable(),
+  row_hash: HashHexSchema.nullable(),
+  chain: AuditRowChainSchema,
+}).openapi('AuditEntryDetail');
+
+export const AuditChainRunSchema = z
   .object({
-    key: roleKey,
-    name: roleName,
-    description: roleDescription,
-    max_holders: maxHolders.optional(),
-    ...approvalRequest,
+    id: z.uuid(),
+    started_at: z.iso.datetime(),
+    /** Null while the run is still going; `result` is null then too. */
+    finished_at: z.iso.datetime().nullable(),
+    range_from: z.iso.datetime(),
+    range_to: z.iso.datetime(),
+    rows_checked: z.number().int().nonnegative().nullable(),
+    result: z.enum(AUDIT_CHAIN_RESULTS).nullable(),
+    first_bad_chain_seq: BigintTextSchema.nullable(),
+    first_bad_created_at: z.iso.datetime().nullable(),
+    /** Null for the nightly job; the admin who asked for a manual run otherwise. */
+    run_by: z.uuid().nullable(),
+    incident_id: z.uuid().nullable(),
   })
-  .openapi('AdminRoleClone');
+  .openapi('AuditChainRun');
 
-export const AdminRoleUpdateSchema = z
+/** `GET /audit/chain-status`: the latest run by start time, or null before the first. */
+export const AuditChainStatusSchema = z
+  .object({ run: AuditChainRunSchema.nullable() })
+  .openapi('AuditChainStatus');
+
+/**
+ * `POST /audit/exports` (rule 40): at most one year, CSV or JSONL. The file always carries
+ * `chain_seq`, `prev_hash` and `row_hash`, so the chain re-verifies offline (no toggle, TRX-117).
+ */
+export const AuditExportRequestSchema = z
   .object({
-    name: roleName.optional(),
-    description: roleDescription.optional(),
-    /** `null` removes the limit. */
-    max_holders: maxHolders.nullable().optional(),
-    ...approvalRequest,
+    from: z.iso.datetime({ offset: true }),
+    to: z.iso.datetime({ offset: true }),
+    filters: AuditFiltersSchema.strict().default({}),
+    format: z.enum(AUDIT_EXPORT_FORMATS),
+    reason: AdminReasonSchema,
   })
-  .openapi('AdminRoleUpdate');
+  .openapi('AuditExportRequest');
 
-export const AdminRolePermissionsSchema = z
-  .object({ permissions: permissionKeys, ...approvalRequest })
-  .openapi('AdminRolePermissions');
-
-/** Retire, restore and revoke: only the reason. */
-export const AdminApprovalReasonSchema = z
-  .object({ ...approvalRequest })
-  .openapi('AdminApprovalReason');
-
-export const AdminGrantCreateSchema = z
+export const AdminExportSchema = z
   .object({
-    admin_id: z.uuid(),
-    role_id: z.uuid(),
-    /** `own` is refused (DEC-010); at least one permission of the role must allow the kind. */
-    scope_kind: z.enum(['global', 'country', 'city', 'queue']),
-    /** ISO country code, city id, or queue; absent exactly when `global`. */
-    scope_value: z.string().min(1).max(100).optional(),
-    expires_at: z.iso.datetime().optional(),
-    ...approvalRequest,
+    id: z.uuid(),
+    module: z.string(),
+    kind: z.string(),
+    format: z.string(),
+    status: z.enum(ADMIN_EXPORT_STATUSES),
+    filters: z.record(z.string(), z.unknown()),
+    created_at: z.iso.datetime(),
+    /** Set when the file is ready; the link and file last `admin.export_link_valid_hours`. */
+    expires_at: z.iso.datetime().nullable(),
   })
-  .openapi('AdminGrantCreate');
-
-export const AdminGrantExtendSchema = z
-  .object({
-    /** Later than the current expiry; shortening a grant is a revoke. */
-    expires_at: z.iso.datetime(),
-    ...approvalRequest,
-  })
-  .openapi('AdminGrantExtend');
+  .openapi('AdminExport');
