@@ -19,7 +19,9 @@ export const App = () => {
       <p className="text-fg-2">
         Web billing is not open yet. Manage your plan in the 1minitman app for now.
       </p>
-      <div data-testid="web.status.api">
+      {/* A status message (WCAG 4.1.3): the line changes without a page load and takes no focus,
+          so the region is here from the first render and its new text is announced. */}
+      <div role="status" data-testid="web.status.api">
         {health.isPending ? (
           <StatusBadge>Checking the service</StatusBadge>
         ) : health.isError ? (
