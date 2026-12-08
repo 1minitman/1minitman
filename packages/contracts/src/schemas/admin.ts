@@ -603,5 +603,34 @@ export const AdminExportSchema = z
     created_at: z.iso.datetime(),
     /** Set when the file is ready; the link and file last `admin.export_link_valid_hours`. */
     expires_at: z.iso.datetime().nullable(),
+    /** Set when ready (MOD-01-WRK-02): rows in the file, and its size in bytes. */
+    row_count: BigintTextSchema.nullable(),
+    bytes: BigintTextSchema.nullable(),
+    /** Why the build failed, a short code (`storage_not_configured`); null otherwise. */
+    error: z.string().nullable(),
+    download_count: z.number().int().nonnegative(),
+    downloaded_at: z.iso.datetime().nullable(),
   })
   .openapi('AdminExport');
+
+/**
+ * `GET /exports` (GAP-MOD01-05 (d), TRX-118): the caller's own exports, newest first. Filters:
+ * `status`, and `module` (the console page code, `A07`).
+ */
+export const AdminExportListQuerySchema = listQuerySchema(
+  ['created_at:desc'],
+  'created_at:desc',
+).extend({
+  status: z.enum(ADMIN_EXPORT_STATUSES).optional(),
+  module: z
+    .string()
+    .regex(/^A[0-9]{2}$/)
+    .optional(),
+});
+
+export const AdminExportPageSchema = cursorPage(AdminExportSchema).openapi('AdminExportPage');
+
+/** A signed GET of the file; it ends with the file's own life (`expires_at`), never later. */
+export const AdminExportLinkSchema = z
+  .object({ url: z.url(), expires_at: z.iso.datetime() })
+  .openapi('AdminExportLink');

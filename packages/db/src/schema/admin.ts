@@ -363,6 +363,8 @@ export const adminExports = pgTable('admin_exports', {
   downloadCount: smallint('download_count').notNull().default(0),
   error: text(),
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
+  /** When `exports.admin.build` claimed the row: a 30-minute lease (migration 0011, TRX-118). */
+  claimedAt: timestamp('claimed_at', TIMESTAMPTZ),
 });
 
 /** The console bell (written here, shown by `MOD-00-ADM-03`). */

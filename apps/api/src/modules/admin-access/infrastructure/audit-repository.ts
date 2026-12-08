@@ -1,5 +1,5 @@
 import type { AuditFilters } from '@1minitman/contracts';
-import type { Database } from '@1minitman/db';
+import { auditLogConditions, likePrefix, type Database } from '@1minitman/db';
 import {
   adminAuditChainRuns,
   adminAuditLog,
@@ -7,7 +7,7 @@ import {
   adminUsers,
   remoteConfig,
 } from '@1minitman/db/schema';
-import { and, desc, eq, gte, isNotNull, isNull, like, lte, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, gte, isNotNull, lte, sql, type SQL } from 'drizzle-orm';
 import { defineKeysetList } from '../../../platform/pagination';
 import type {
   AuditChainRunRow,
@@ -18,6 +18,7 @@ import type {
   QueuedExportRow,
 } from '../application/audit-log';
 import { withAuditedAdminTx } from './audit-writer';
+import { EXPORT_COLUMNS } from './exports-repository';
 
 // Database side of the audit log (MOD-01-API-10, rules 39 and 40; TRX-117).
 
@@ -81,27 +82,10 @@ const runColumns = {
   incidentId: adminAuditChainRuns.incidentId,
 };
 
-/** `LIKE` metacharacters taken literally, so `member_` is a prefix and not a pattern. */
-export const likePrefix = (prefix: string): string => `${prefix.replace(/[\\%_]/g, '\\$&')}%`;
-
-/** The filters of TRX-117: exact matches, except the `action` prefix and `q` (`request_id`). */
-export const auditConditions = (range: AuditRange, filters: AuditFilters): SQL[] => {
-  const conditions: (SQL | undefined)[] = [
-    gte(adminAuditLog.createdAt, range.from),
-    lte(adminAuditLog.createdAt, range.to),
-    filters.admin_id ? eq(adminAuditLog.adminId, filters.admin_id) : undefined,
-    filters.actor_kind ? eq(adminAuditLog.actorKind, filters.actor_kind) : undefined,
-    filters.action ? like(adminAuditLog.action, likePrefix(filters.action)) : undefined,
-    filters.target_type ? eq(adminAuditLog.targetType, filters.target_type) : undefined,
-    filters.target_id ? eq(adminAuditLog.targetId, filters.target_id) : undefined,
-    filters.permission_key ? eq(adminAuditLog.permissionKey, filters.permission_key) : undefined,
-    filters.approval_id ? eq(adminAuditLog.approvalId, filters.approval_id) : undefined,
-    filters.has_reason === 'true' ? isNotNull(adminAuditLog.reason) : undefined,
-    filters.has_reason === 'false' ? isNull(adminAuditLog.reason) : undefined,
-    filters.q ? eq(adminAuditLog.requestId, filters.q) : undefined,
-  ];
-  return conditions.filter((condition): condition is SQL => condition !== undefined);
-};
+/** The shared search conditions (`@1minitman/db`), also used by the export build (TRX-118). */
+export const auditConditions = (range: AuditRange, filters: AuditFilters): SQL[] =>
+  auditLogConditions(range, filters);
+export { likePrefix };
 
 export const createAuditLogRepository = (database: Database): AuditLogRepository => {
   const { db } = database;
@@ -207,16 +191,7 @@ export const createAuditLogRepository = (database: Database): AuditLogRepository
               filters: stored,
               format,
             })
-            .returning({
-              id: adminExports.id,
-              module: adminExports.module,
-              kind: adminExports.kind,
-              format: adminExports.format,
-              status: adminExports.status,
-              filters: adminExports.filters,
-              createdAt: adminExports.createdAt,
-              expiresAt: adminExports.expiresAt,
-            });
+            .returning(EXPORT_COLUMNS);
           if (!row) throw new Error('admin_exports insert returned no row');
           await audit({
             action: 'audit.export',

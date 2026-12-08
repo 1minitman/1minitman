@@ -35,6 +35,12 @@ const EnvSchema = z
     /** Credentials for the `backups` bucket only, apart from the media ones (1MM-DB-05 13.1). */
     R2_BACKUPS_ACCESS_KEY_ID: optional,
     R2_BACKUPS_SECRET_ACCESS_KEY: optional,
+    // ---- exports.admin.build and exports.admin.purge (MOD-01-WRK-02, TRX-118): the console
+    // exports bucket, with the media token the API signs download links with. Optional: without
+    // them a queued export ends `failed` (`storage_not_configured`).
+    R2_ACCESS_KEY_ID: optional,
+    R2_SECRET_ACCESS_KEY: optional,
+    R2_BUCKET_EXPORTS: optional,
     AWS_REGION: optional,
     AWS_ACCESS_KEY_ID: optional,
     AWS_SECRET_ACCESS_KEY: optional,
