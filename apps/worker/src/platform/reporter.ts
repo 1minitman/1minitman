@@ -1,5 +1,9 @@
 import * as Sentry from '@sentry/bun';
-import { scrubSentryEvent, SENTRY_DATA_COLLECTION } from '@1minitman/redaction/telemetry';
+import {
+  scrubSentryBreadcrumb,
+  scrubSentryEvent,
+  SENTRY_DATA_COLLECTION,
+} from '@1minitman/redaction/telemetry';
 
 /** Tags that identify a failed attempt. Ids only: never the payload or personal data. */
 export interface FailureTags {
@@ -40,7 +44,7 @@ export interface SentryReporterOptions {
  * variables are collected, and every event and breadcrumb is scrubbed of credentials, e-mail
  * addresses and sensitive fields and loses the host name, the module list and the device,
  * operating system and locale contexts (GAP-MOD00-74). A `console` line written past the logger
- * still becomes a breadcrumb, scrubbed the same way.
+ * sends no breadcrumb.
  */
 export const createSentryReporter = (options: SentryReporterOptions): ErrorReporter => {
   if (!options.dsn) return noopReporter;
@@ -50,7 +54,7 @@ export const createSentryReporter = (options: SentryReporterOptions): ErrorRepor
     release: options.release,
     dataCollection: SENTRY_DATA_COLLECTION,
     beforeSend: (event) => scrubSentryEvent(event),
-    beforeBreadcrumb: (breadcrumb) => scrubSentryEvent(breadcrumb),
+    beforeBreadcrumb: (breadcrumb) => scrubSentryBreadcrumb(breadcrumb),
     ...(options.transport ? { transport: options.transport } : {}),
   });
   return {

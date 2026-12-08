@@ -41,12 +41,12 @@ test('an error reaches Sentry with the job tags and nothing personal', async () 
   expect(options?.dataCollection).toEqual(SENTRY_DATA_COLLECTION);
   // A breadcrumb is scrubbed when it is recorded, not only when an event carries it out: the
   // event's own scrubbing would hide a missing hook, so the hook is called here.
-  expect(options?.beforeBreadcrumb?.({ category: 'console', message: `to ${userEmail}` })).toEqual({
-    category: 'console',
+  expect(options?.beforeBreadcrumb?.({ category: 'vendor', message: `to ${userEmail}` })).toEqual({
+    category: 'vendor',
     message: `to ${REDACTED}`,
   });
   // The address is in three places a report could carry it: a `console` line written past the
-  // logger (Sentry keeps those as breadcrumbs), the error's own message, and a variable of the
+  // logger (Sentry would keep it as a breadcrumb), the error's own message, and a variable of the
   // frame that throws.
   console.info(`retrying the charge for ${userEmail}`);
   const failing = (email: string) => {
@@ -83,11 +83,10 @@ test('an error reaches Sentry with the job tags and nothing personal', async () 
   expect(event.environment).toBe('staging');
   expect(event.release).toBe('1.2.3');
   expect(event.user).toBeUndefined();
-  // The message and the console line arrive with the address replaced (GAP-MOD00-74).
+  // The message arrives with the address replaced, and the console line sends no breadcrumb
+  // (GAP-MOD00-74).
   expect(event.exception.values[0]?.value).toBe(`vendor refused ${REDACTED}`);
-  expect(event.breadcrumbs?.filter((crumb) => crumb.category === 'console')).toMatchObject([
-    { message: `retrying the charge for ${REDACTED}` },
-  ]);
+  expect(event.breadcrumbs ?? []).toEqual([]);
   // Nothing about the machine: no host name, module list, device, system or locale.
   expect(event.server_name).toBeUndefined();
   expect(event.modules).toBeUndefined();

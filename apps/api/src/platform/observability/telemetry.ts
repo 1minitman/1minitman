@@ -1,5 +1,6 @@
 import * as Sentry from '@sentry/bun';
 import {
+  scrubSentryBreadcrumb,
   scrubSentryEvent,
   scrubTelemetry,
   scrubTelemetryText,
@@ -106,7 +107,7 @@ export const createSentryTelemetry = (options: SentryTelemetryOptions): Telemetr
     dataCollection: SENTRY_DATA_COLLECTION,
     // One rule for the API and the worker (`@1minitman/redaction/telemetry`).
     beforeSend: (event) => scrubSentryEvent(event),
-    beforeBreadcrumb: (breadcrumb) => scrubSentryEvent(breadcrumb),
+    beforeBreadcrumb: (breadcrumb) => scrubSentryBreadcrumb(breadcrumb),
     beforeSendSpan: (span) => ({
       ...span,
       name: scrubTelemetryText(span.name),

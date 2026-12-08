@@ -69,7 +69,7 @@ export const scrubTelemetry = (value: unknown, depth = 0): unknown => {
 const KEPT_CONTEXTS = new Set(['trace', 'runtime']);
 
 /**
- * `beforeSend` and `beforeBreadcrumb` for a server process. The event or breadcrumb is scrubbed
+ * `beforeSend` for a server process, and the scrubbing of a breadcrumb. The event is scrubbed
  * (`scrubTelemetry`), and what Sentry attaches about the request and the machine is removed: the
  * user; the request's cookies, headers, body and query string; the host name; the list of
  * installed modules; and every context but the trace and the runtime (so no device, operating
@@ -99,3 +99,11 @@ export const scrubSentryEvent = <E extends object>(event: E): E => {
   }
   return out;
 };
+
+/**
+ * `beforeBreadcrumb` for a server process. A `console` line is not kept at all: what a process
+ * means to record goes through its logger, and a line written past it is the likeliest place for
+ * personal data. Every other breadcrumb is scrubbed as an event is.
+ */
+export const scrubSentryBreadcrumb = <B extends { category?: string }>(breadcrumb: B): B | null =>
+  breadcrumb.category === 'console' ? null : scrubSentryEvent(breadcrumb);

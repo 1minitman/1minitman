@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { REDACTED } from './keys';
-import { scrubSentryEvent, scrubTelemetry, SENTRY_DATA_COLLECTION } from './telemetry';
+import {
+  scrubSentryBreadcrumb,
+  scrubSentryEvent,
+  scrubTelemetry,
+  SENTRY_DATA_COLLECTION,
+} from './telemetry';
 
 // Values built at run time, as in the tests of the processes that use this.
 const EMAIL = ['member', 'example.com'].join('@');
@@ -119,14 +124,14 @@ describe('scrubSentryEvent', () => {
 
   test('a breadcrumb is scrubbed the same way', () => {
     expect(
-      scrubSentryEvent({
-        category: 'console',
+      scrubSentryBreadcrumb({
+        category: 'vendor',
         level: 'warning',
         message: `token=abc123secret for ${EMAIL}`,
         data: { arguments: ['token=abc123secret for', EMAIL], logger: 'console', password: 'x' },
       }),
     ).toEqual({
-      category: 'console',
+      category: 'vendor',
       level: 'warning',
       message: `token=abc123secret for ${REDACTED}`,
       data: {
@@ -135,6 +140,14 @@ describe('scrubSentryEvent', () => {
         password: REDACTED,
       },
     });
+  });
+
+  test('a console line is not kept as a breadcrumb', () => {
+    expect(
+      scrubSentryBreadcrumb({ category: 'console', level: 'log', message: 'job started' }),
+    ).toBeNull();
+    const plain: { category?: string; message: string } = { message: 'no category' };
+    expect<unknown>(scrubSentryBreadcrumb(plain)).toEqual({ message: 'no category' });
   });
 
   test('does not change the event it is given', () => {
