@@ -176,29 +176,6 @@ export const mintDevInvite = async (
   };
 };
 
-/**
- * What the invited admin will need to finish enrolling, if this machine's settings leave it out
- * (P-0101): an authenticator app needs the field key, a passkey needs the console origin. With
- * neither, the invite can be accepted but no second factor can be enrolled.
- */
-export const enrolmentNotes = (env: {
-  FIELD_ENCRYPTION_KEY?: string;
-  ADMIN_CONSOLE_ORIGIN?: string;
-}): string[] => {
-  const notes: string[] = [];
-  if (!env.FIELD_ENCRYPTION_KEY)
-    notes.push(
-      'note: FIELD_ENCRYPTION_KEY is not set, so an authenticator app cannot be enrolled; set it in .env.development to `openssl rand -base64 32` (docs/USAGE.md).',
-    );
-  if (!env.ADMIN_CONSOLE_ORIGIN)
-    notes.push(
-      `note: ADMIN_CONSOLE_ORIGIN is not set, so passkeys are off; set it in .env.development to ${LOCAL_CONSOLE_ORIGIN} (docs/USAGE.md).`,
-    );
-  if (notes.length === 2)
-    notes.push('note: with neither set, this admin cannot finish enrolling a second factor.');
-  return notes;
-};
-
 export interface Io {
   out: (line: string) => void;
   err: (line: string) => void;
@@ -269,7 +246,6 @@ export const runDevAdminInvite = async (
     });
     io.out(`Invite link: ${invite.url}`);
     io.out(`Expires:     ${invite.expiresAt.toISOString()}`);
-    for (const note of enrolmentNotes(env)) io.err(note);
     return 0;
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
