@@ -10,7 +10,9 @@ import { BREACHED_PASSWORD, CONSOLE_ORIGIN } from './settings';
 // the console and the API agree on the wire. Left to the fake-API suite: `reauth_required` after
 // the fresh-sign-in window, which needs a five-minute wait here.
 //
-// The account is new on every run (a reserved `.test` address), and nothing secret is printed:
+// The account is new on every run (a reserved `.test` address), so a local run leaves one
+// `e2e-…@console.test` admin in the database of `.env.development`; CI's database is thrown away.
+// Nothing secret is printed:
 // the invite token, the password, the authenticator secret and the codes stay in this process.
 
 const EMAIL = `e2e-${Date.now()}-${randomBytes(3).toString('hex')}@console.test`;
