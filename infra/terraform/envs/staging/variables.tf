@@ -93,6 +93,17 @@ variable "access_session_duration" {
   default     = "24h"
 }
 
+variable "access_header_check_token" {
+  description = "Give the website's custom host (pages_hosts.site) its own Access application with the service token \"header-check\" and its Service Auth policy, so the deploy's header check can read the staging site. The token reaches that host only. Off by default: nothing changes until the owner turns it on."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.access_header_check_token || try(var.pages_hosts["site"].hostname, null) != null
+    error_message = "access_header_check_token needs the website's custom host: set pages_hosts.site."
+  }
+}
+
 variable "mail_dns_records" {
   description = "DNS records of the sending domain, copied from the Resend dashboard (Domains, the domain, DNS records), plus the DMARC record (MOD-11-OPS-01). All public values. Names are full names inside zone_name; the map key is any label. Owner input."
   type = map(object({

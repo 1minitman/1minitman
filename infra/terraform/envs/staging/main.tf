@@ -169,19 +169,57 @@ module "pages" {
 # Staging protection [WEB §7], GAP-MOD00-44 (e): nothing of staging's three apps is public. Access
 # covers each custom host, each project's pages.dev host and every preview under it. The API host
 # stays outside Access: the member app, the smoke check and the origin lock need it.
+#
+# With access_header_check_token on, the website's custom host leaves this application for one
+# of its own (module access_site, below), because a service token passes Access on every host
+# of the application it is attached to, and the console host forwards /admin/v1 to the API.
+locals {
+  site_host         = try(var.pages_hosts["site"].hostname, null)
+  site_own_access   = var.access_header_check_token && local.site_host != null
+  site_access_hosts = local.site_own_access ? [local.site_host] : []
+  # The custom hosts of the shared application: known at plan (its pages.dev hosts are not).
+  shared_access_hosts = [for app, host in var.pages_hosts : host.hostname if !contains(local.site_access_hosts, host.hostname)]
+}
+
 module "access" {
   source = "../../modules/access_app"
 
   account_id = var.cloudflare_account_id
   name       = "1minitman ${local.env}"
   destinations = concat(
-    [for app, host in var.pages_hosts : host.hostname],
+    local.shared_access_hosts,
     flatten([for app, subdomain in module.pages.subdomains : [subdomain, "*.${subdomain}"]]),
   )
   allowed_emails        = var.access_allowed_emails
   allowed_email_domains = var.access_allowed_email_domains
   session_duration      = var.access_session_duration
+  # No service token here, ever: this application covers the console host.
+
+  # Order, so the website's host is never without Access: the site's own application exists
+  # before the host leaves this one, and when the variable is turned off the host is back here
+  # before the site's application is destroyed. For a moment both list the host. If Cloudflare
+  # refuses that overlap the apply stops before this application changes, with the host still
+  # protected here; do not work around it (infra/README.md).
+  depends_on = [module.access_site]
 }
+
+# The website's custom host alone, with the same e-mail allow list plus the Service Auth policy
+# of the deploy's header check (MOD-00-OPS-03 follow-up). Off by default.
+module "access_site" {
+  source = "../../modules/access_app"
+  count  = var.access_header_check_token ? 1 : 0
+
+  account_id            = var.cloudflare_account_id
+  name                  = "1minitman ${local.env} site"
+  destinations          = local.site_access_hosts
+  allowed_emails        = var.access_allowed_emails
+  allowed_email_domains = var.access_allowed_email_domains
+  session_duration      = var.access_session_duration
+  service_token_name    = "header-check"
+}
+
+# The reach of the header check's token is held by preconditions on the output
+# access_header_check_expires_at (outputs.tf): a broken reach is an error at plan, not a warning.
 
 # Admin edge (TRX-009, GAP-MOD01-01, MOD-01-API-01): the console calls its own origin, and this
 # Worker forwards `<admin host>/admin/v1*` to the API, so the SameSite=Strict, host-only session
