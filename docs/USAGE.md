@@ -352,7 +352,8 @@ The exact screen to click through for each key is written next to its variable i
   repository. Leave them empty on your machine: with `APP_ENV=local` the build uses an id that
   exists only on a simulator. Every other environment refuses to build without them.
 - **Tests.** `pnpm --filter @1minitman/mobile test` runs the unit and component tests (Jest,
-  React Native Testing Library) with the coverage floor. `pnpm --filter @1minitman/mobile e2e`
+  React Native Testing Library) and fails under 90% of lines or 85% of branches, the same in
+  `packages/ui-native`. `pnpm --filter @1minitman/mobile e2e`
   runs the Maestro flows in `apps/mobile/.maestro/` against the app installed on the running
   simulator or emulator (install Maestro first: maestro.dev). Flows find elements by `testID`.
   Maestro runs on a developer's machine, not in CI (GAP-MOD00-48).
