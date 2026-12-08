@@ -192,12 +192,29 @@ describe.skipIf(!ready)('console exports', () => {
   test('an export of the whole range re-verifies, chain links included', async () => {
     // No filters, over exactly the span of this file's rows: whatever else was written in that
     // span is in the file too, and the chain must link through it.
-    const id = await queue('jsonl', { from: span.first, to: span.last });
+    // The range is read to the millisecond (`to` inclusive): the end is the last row's time
+    // rounded up to the next millisecond, or a row later in its millisecond would be left out.
+    const to = new Date(new Date(span.last).getTime() + 1).toISOString();
+    const id = await queue('jsonl', { from: span.first, to });
     await build({ batchRows: 1000 });
     const row = await exportRow(id);
     expect(row.status).toBe('ready');
+    const body = stored(row.storage_key!)!.body;
+    const actions = new TextDecoder()
+      .decode(body)
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => (JSON.parse(line) as { action: string }).action)
+      .filter((action) => action.startsWith('wrk02.'));
+    expect(actions).toEqual([
+      'wrk02.first',
+      'wrk02.second',
+      'wrk02.third',
+      'wrk02.fourth',
+      'wrk02.fifth',
+    ]);
     const path = join(dir, 'all.jsonl');
-    await writeFile(path, stored(row.storage_key!)!.body);
+    await writeFile(path, body);
     const verified = await runVerifier(path);
     expect(verified.err).toBe('');
     expect(verified.code).toBe(0);
