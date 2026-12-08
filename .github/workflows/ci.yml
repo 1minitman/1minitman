@@ -116,8 +116,11 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The browser only, without `--with-deps`: the suite compares no screenshots and the console
+      # bundles its font, so the runner image's libraries are enough, and the apt step that
+      # `--with-deps` adds can spend minutes on package mirrors.
       - name: Install Chromium for Playwright
-        run: pnpm --filter @1minitman/admin exec playwright install --with-deps chromium
+        run: pnpm --filter @1minitman/admin exec playwright install chromium
       # The e2e script builds the workspace packages first (the console imports their built files).
       - name: Admin console browser tests (axe, keyboard, layout)
         run: pnpm --filter @1minitman/admin e2e
@@ -144,8 +147,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build the packages the web app uses
         run: pnpm turbo run build --filter=@1minitman/web^...
+      # The browser only, without `--with-deps`: the runner image already holds every library
+      # Chromium needs, so `--with-deps` only upgraded them and added fonts from the Ubuntu
+      # package mirror. On a slow mirror that took nine minutes and the job was cancelled at its
+      # limit just as the tests passed (P-0059). These tests compare no screenshots, so the extra
+      # fonts are not needed. A missing library fails this job at once, in the first test.
       - name: Install the test browser
-        run: pnpm --filter @1minitman/web exec playwright install --with-deps chromium
+        run: pnpm --filter @1minitman/web exec playwright install chromium
       - run: pnpm --filter @1minitman/web test:e2e
 
   # Static checks of infra/terraform (MOD-00-OPS-01). Nothing here reaches a hosted account:
@@ -206,7 +214,10 @@ jobs:
         run: pnpm turbo run build --filter=@1minitman/site
       - name: Links, JSON-LD and security.txt on the built pages
         run: pnpm --filter @1minitman/site check:dist
+      # The browser only. `--with-deps` also installs system packages through apt, which can take
+      # minutes on a slow mirror; the runner image already has the libraries headless Chromium
+      # needs, and no test here compares screenshots, so the extra fonts are not needed either.
       - name: Install Chromium
-        run: pnpm --filter @1minitman/site exec playwright install --with-deps chromium
+        run: pnpm --filter @1minitman/site exec playwright install chromium
       - name: Browser tests (Playwright and axe)
         run: pnpm --filter @1minitman/site e2e
