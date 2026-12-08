@@ -8,7 +8,6 @@ import type { PendingJob } from '../platform/catalogue';
  */
 export const pendingJobs: readonly PendingJob[] = [
   { name: 'approvals.expire', owner: 'MOD-01' },
-  { name: 'audit.verify_chain', owner: 'MOD-01' },
   { name: 'vendor.health', owner: 'MOD-02' },
   { name: 'media.process', owner: 'MOD-04' },
   { name: 'media.transcribe', owner: 'MOD-04' },
