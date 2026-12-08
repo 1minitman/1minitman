@@ -185,6 +185,15 @@ jobs:
             terraform -chdir="$dir" validate
             echo "::endgroup::"
           done
+      # Plan-level tests with every provider mocked: no account, no credentials, no state.
+      - name: terraform test (every root in envs/ that has tests)
+        run: |
+          for dir in infra/terraform/envs/*/; do
+            [ -d "${dir}tests" ] || continue
+            echo "::group::${dir}"
+            terraform -chdir="$dir" test
+            echo "::endgroup::"
+          done
 
   # Container image scan (MOD-00-OPS-05, [TR §13.4], THR-67 in 1MM-STD-11, 1MM-ADR-0085). Builds
   # the two service images from infra/docker/service.Dockerfile, the file Railway builds at

@@ -8,6 +8,7 @@ import {
   PanelLeftOpen,
   Search,
   Settings,
+  ShieldCheck,
   WifiOff,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -198,6 +199,18 @@ export const AppShell = ({ children }: { children: ReactNode }) => {
         >
           <Keyboard aria-hidden focusable={false} className="size-4.5" />
         </button>
+        {/*
+          Until the user menu arrives (MOD-01-ADM-03), the way to the admin's own security page.
+          A phone's top bar has no room for it: there the Preferences page links to it.
+        */}
+        <Link
+          to="/account/security"
+          aria-label={t('admin.security.open')}
+          data-testid="shell.security.open"
+          className={cn(topButton, 'max-sm:hidden')}
+        >
+          <ShieldCheck aria-hidden focusable={false} className="size-4.5" />
+        </Link>
         <Link
           to="/account/preferences"
           aria-label={t('admin.preferences.open')}
