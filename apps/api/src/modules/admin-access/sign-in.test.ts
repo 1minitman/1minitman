@@ -1129,6 +1129,69 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       );
     });
 
+    test('step-up with a passkey: options, then the assertion opens the window once', async () => {
+      const admin = await makeAdmin('su-passkey');
+      const from = nextIp();
+      const session = await signedIn(admin, from);
+      const key = softwareAuthenticator(ORIGIN);
+      const options = await send('POST', '/me/mfa/webauthn/register/options', from, session, {
+        label: 'Laptop',
+      });
+      const created = await send(
+        'POST',
+        '/me/mfa/webauthn/register/verify',
+        from,
+        session,
+        key.register((await options.json()) as { challenge: string }),
+      );
+      expect(created.status).toBe(201);
+      const id = (await me(from, session)).session.id;
+      await stale(id);
+
+      const request = await send('POST', '/auth/step-up/webauthn/options', from, session, {});
+      expect(request.status).toBe(200);
+      key.counter = 3;
+      const assertion = key.assert((await request.json()) as { challenge: string });
+      const passed = await send('POST', '/auth/step-up', from, session, { webauthn: assertion });
+      expect(passed.status).toBe(200);
+      expect(Date.parse((await json<{ reauth_until: string }>(passed)).reauth_until)).toBe(
+        clock.getTime() + 5 * 60_000,
+      );
+      // The challenge was taken: the same assertion again is refused and counted.
+      const replay = await send('POST', '/auth/step-up', from, session, { webauthn: assertion });
+      expect(replay.status).toBe(422);
+    });
+
+    test('step-up when the factor secret cannot be read: 503, audited, nothing opened', async () => {
+      const admin = await makeAdmin('su-cipher');
+      const from = nextIp();
+      const session = await signedIn(admin, from);
+      const id = (await me(from, session)).session.id;
+      await stale(id);
+      await withAdminTx(database, (tx) =>
+        tx
+          .update(adminMfaFactors)
+          .set({ totpSecretEnc: new Uint8Array([1]) })
+          .where(eq(adminMfaFactors.id, admin.factorId ?? '')),
+      );
+      const res = await send('POST', '/auth/step-up', from, session, {
+        factor_id: admin.factorId,
+        code: code(admin.secret, 1),
+      });
+      expect(res.status).toBe(503);
+      const rows = await database.db
+        .select({ after: adminAuditLog.after })
+        .from(adminAuditLog)
+        .where(
+          and(
+            eq(adminAuditLog.adminId, admin.adminId),
+            eq(adminAuditLog.action, 'admin.stepup.fail'),
+          ),
+        );
+      expect(rows).toEqual([{ after: { failure_reason: 'field_encryption' } }]);
+      expect((await me(from, session)).session.reauth_until).toBeNull();
+    });
+
     test('step-up refuses during a sign-in lockout of the account and address', async () => {
       const admin = await makeAdmin('su-lock');
       const from = nextIp();
