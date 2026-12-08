@@ -595,6 +595,19 @@ Owner inputs for this step (names only; the steps are in [infra/README.md](../in
 | App shows old code                             | In the mobile task press `r`; if still stale, restart with `expo start -c`.     |
 | Types wrong after changing a route             | `pnpm contracts:generate`.                                                      |
 
+**Checking an audit export offline.** A console audit export (CSV or JSONL) carries each row's
+`prev_hash`, `row_hash` and `hash_input`, the exact text the database hashed. Anyone with the
+file can re-check it, with no database and nothing installed but Node:
+
+```sh
+node scripts/verify-audit-export.mjs audit-export.csv
+```
+
+It prints `N rows, 0 failures` and exits 0 when every row verifies, 1 when one does not (each is
+named by `chain_seq`), 2 when the file cannot be read. An export with filters leaves gaps in
+`chain_seq`; those are listed as "not contiguous", not failed. Only an export without filters
+shows that no row is missing.
+
 **Many console tabs, and requests hang (local only).** Each signed-in console tab keeps one
 stream open (`GET /admin/v1/stream`). The local dev server speaks HTTP/1.1, where a browser
 allows six connections to one origin, so with six tabs open further requests wait. Close a tab.
