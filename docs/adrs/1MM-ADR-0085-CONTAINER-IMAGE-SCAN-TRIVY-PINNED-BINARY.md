@@ -23,7 +23,9 @@ Action tag and a release were compromised in March 2026.
    tag. The version and the hash change together in one reviewed pull request.
 2. **What is scanned.** The CI job `image-scan` builds both images (`SERVICE=api`,
    `SERVICE=worker`) from `infra/docker/service.Dockerfile` on every pull request and every push
-   to `develop`, and scans each for operating-system and library vulnerabilities. Nothing is
+   to `develop`, and scans each for vulnerabilities in its operating-system packages. The run
+   stage holds one bundled file and no lockfile, so the scan sees no application dependency;
+   those are covered by `pnpm audit:deps` in the job `verify`. Nothing is
    pushed and the job holds no secret.
 3. **What fails.** A high or critical finding that has a fixed version fails the job.
 4. **What is listed.** High and critical findings with no fixed version are printed in a second
