@@ -22,7 +22,7 @@ States: Not started → API in progress → API gate passed → Admin → Web �
 
 | Module                                                                                                                   | State           | Since       | Last entry | Open gaps |
 | ------------------------------------------------------------------------------------------------------------------------ | --------------- | ----------- | ---------- | --------- |
-| [MOD-00 Foundations and platform runtime](execution/1MM-EXE-MOD-00-FOUNDATIONS.md)                                       | API gate passed | 6 Dec 2026  | P-0068     | 53        |
+| [MOD-00 Foundations and platform runtime](execution/1MM-EXE-MOD-00-FOUNDATIONS.md)                                       | API gate passed | 6 Dec 2026  | P-0061     | 53        |
 | [MOD-01 Admin access and governance](execution/1MM-EXE-MOD-01-ADMIN-ACCESS-AND-GOVERNANCE.md)                            | API in progress | 7 Dec 2026  | P-0057     | 14        |
 | [MOD-02 Platform configuration, catalogues and localisation](execution/1MM-EXE-MOD-02-PLATFORM-CONFIG-AND-CATALOGUES.md) | Not started     | 24 Nov 2026 | P-0005     | 13        |
 | [MOD-03 Member identity and authentication](execution/1MM-EXE-MOD-03-MEMBER-IDENTITY-AND-AUTH.md)                        | Not started     | 24 Nov 2026 | P-0005     | 13        |
@@ -58,19 +58,6 @@ Notes on the board:
   database documents, the resources document and the master plan are not in this column.
 
 ## Entries
-
-### P-0063 · 2026-12-07 · MOD-00 · Admin browser tests wait for the bundled font
-
-| Field         | Entry                                                                                                                                                                                                                                                                                                                                                                                   |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Date          | 7 Dec 2026                                                                                                                                                                                                                                                                                                                                                                              |
-| Module, tasks | MOD-00 · follow-up to `MOD-00-ADM-01` and `MOD-00-ADM-02` (review note on the `admin-e2e` install change, P-0060)                                                                                                                                                                                                                                                                       |
-| Author        | `admin-client-agent`                                                                                                                                                                                                                                                                                                                                                                    |
-| What changed  | `apps/admin/e2e/support/fonts.ts`: `fontsReady` waits for `document.fonts.ready` and then asserts that the bundled font is loaded. Both page-opening helpers (`openGallery`, `openShell`) call it, so the overflow checks and every other layout assertion measure text in the font the console ships, not in a fallback. No test was removed or loosened; no application code changed. |
-| Evidence      | `pnpm --filter @1minitman/admin e2e`: 62 passed locally (2 workers). `pnpm lint`, `pnpm typecheck` for `apps/admin`, Prettier, `pnpm check:repo`, `pnpm check:banned-terms` green. The CI run is on the pull request.                                                                                                                                                                   |
-| Gate status   | Stage 2. No task state changes.                                                                                                                                                                                                                                                                                                                                                         |
-| Gaps          | None raised or closed. Carried to `MOD-01-ADM-01`: monospace text uses a system font stack, so it is drawn in the CI runner's font.                                                                                                                                                                                                                                                     |
-| Next step     | `reviewer-agent` reviews; a code owner merges.                                                                                                                                                                                                                                                                                                                                          |
 
 ### P-0061 · 2026-12-07 · MOD-00 · CI job `site` installs the test browser only
 
