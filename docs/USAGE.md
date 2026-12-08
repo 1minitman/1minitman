@@ -80,23 +80,6 @@ pnpm dev --only api,admin    # choose: api, worker, admin, web, site, mobile
 pnpm dev --skip-services     # you run PostgreSQL and Redis yourself
 ```
 
-### A local admin for the console
-
-Admins are invited, and inviting through the API comes later (`MOD-01-API-08`). Until then a dev
-tool mints the invite on your own machine:
-
-```bash
-pnpm --filter @1minitman/api admin:dev-invite --email you@console.test   # --role super_admin by default
-```
-
-It prints the invite link and its expiry (`admin.invite_valid_hours`, 72 h). Open the link, set a
-password and enrol an authenticator app or a passkey; from then on sign in with that address. The
-address must end in `.test`, `example.com` or `example.org`. The tool refuses unless `APP_ENV` is
-`local` and `ADMIN_DATABASE_URL` points at `localhost` or `127.0.0.1`. Run it again for an admin
-who has not finished enrolling and it issues a new link (the old one stops working); for any other
-admin it refuses. Until the console has its `/invite/<token>` page (`MOD-01-ADM-01`), accept the
-token with `POST /admin/v1/invites/{token}/accept`.
-
 ## 3. Everyday commands
 
 | Command                                     | What it does                                                                           |
@@ -236,6 +219,14 @@ Size budgets are in `budgets.json` at the repository root. After a build, `pnpm 
 measures every page of the website against them (HTML, CSS, first-view JavaScript, the text font,
 hero images, which are the files matching `heroPattern` there, and the first view as a whole); add `-- --report` to see each measure. Text files
 are counted gzip-compressed, and 1 KB is 1,000 bytes.
+
+The member app's download size is the `app` section of the same file. After an Android release
+build (section 7), `pnpm --filter @1minitman/mobile check:size` works out what one phone downloads
+for each ARM processor type (the shared files plus that type's native libraries, each counted
+gzip-compressed) and fails at 30 MB or more; add `-- --report` to see what the total is made of,
+or `-- --apk <file>` to measure another build. It is an estimate from the build, not the store's
+figure, and iOS is not measured (GAP-MOD00-68). The CI job `app-size` (workflow `Mobile health`)
+makes the build and runs it when the app changes.
 
 The website has a service worker (production builds only). It keeps the offline page, the legal
 pages and the help articles a visitor has read, and nothing else.
