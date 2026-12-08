@@ -16,9 +16,30 @@ export const PASSWORD_CHANGE_ROUTES: ReadonlyArray<readonly [string, string]> = 
   ['GET', `${SURFACES.admin.basePath}/me`],
 ];
 
+/**
+ * The routes a session created with a recovery code may reach until a new factor is confirmed
+ * (rule 15): factor enrolment (`MOD-01-API-04c`, `-04d`), sign-out and `GET /me`.
+ */
+export const FACTOR_ENROLMENT_ROUTES: ReadonlyArray<readonly [string, string]> = [
+  ['POST', `${SURFACES.admin.basePath}/me/mfa/totp/start`],
+  ['POST', `${SURFACES.admin.basePath}/me/mfa/totp/confirm`],
+  ['POST', `${SURFACES.admin.basePath}/me/mfa/webauthn/register/options`],
+  ['POST', `${SURFACES.admin.basePath}/me/mfa/webauthn/register/verify`],
+  ['POST', `${SURFACES.admin.basePath}/auth/sign-out`],
+  ['GET', `${SURFACES.admin.basePath}/me`],
+];
+
+const reaches = (
+  routes: ReadonlyArray<readonly [string, string]>,
+  request: { method: string; path: string },
+) => routes.some(([method, path]) => method === request.method && path === request.path);
+
 const allow = { allow: true } as const;
 
-/** Step 2: `status = 'active'`, not locked; a due password change narrows the session. */
+/**
+ * Step 2: `status = 'active'`, not locked; a due password change, or a session from a recovery
+ * code, narrows what the session reaches.
+ */
 const statusCheck =
   (database: Database, now: () => Date): AdminCheck =>
   async ({ principal, request }) => {
@@ -27,20 +48,20 @@ const statusCheck =
         status: adminUsers.status,
         lockedUntil: adminUsers.lockedUntil,
         passwordChangeRequired: adminUsers.passwordChangeRequired,
+        sessionFactor: adminSessions.mfaFactorId,
       })
       .from(adminUsers)
-      .where(eq(adminUsers.id, principal.adminId))
+      .innerJoin(adminSessions, eq(adminSessions.adminId, adminUsers.id))
+      .where(and(eq(adminUsers.id, principal.adminId), eq(adminSessions.id, principal.sessionId)))
       .limit(1);
     if (!row || row.status !== 'active') return { allow: false, code: 'suspended' };
     if (row.lockedUntil && row.lockedUntil > now()) {
       return { allow: false, code: 'locked', details: { until: row.lockedUntil.toISOString() } };
     }
-    if (
-      row.passwordChangeRequired &&
-      !PASSWORD_CHANGE_ROUTES.some(
-        ([method, path]) => method === request.method && path === request.path,
-      )
-    ) {
+    if (row.sessionFactor === null && !reaches(FACTOR_ENROLMENT_ROUTES, request)) {
+      return { allow: false, code: 'mfa_enrolment_required' };
+    }
+    if (row.passwordChangeRequired && !reaches(PASSWORD_CHANGE_ROUTES, request)) {
       return { allow: false, code: 'password_change_required' };
     }
     return allow;

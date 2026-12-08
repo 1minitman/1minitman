@@ -61,14 +61,22 @@ export interface SurfaceDeps {
    */
   notifications: Notifications;
   /** MOD-01: what the admin-access routes read (`GET /admin/v1/me`). */
-  adminAccess: { readMe: AdminAccessRoutesDeps['readMe'] };
+  adminAccess: {
+    readMe: AdminAccessRoutesDeps['readMe'];
+    signIn?: AdminAccessRoutesDeps['signIn'];
+  };
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
   member: (router) => router,
   public: (router) => router,
   admin: (router, deps) =>
-    mountAdminAccessRoutes(router, { guards: deps.auth.admin, readMe: deps.adminAccess.readMe }),
+    mountAdminAccessRoutes(router, {
+      guards: deps.auth.admin,
+      readMe: deps.adminAccess.readMe,
+      rateLimits: deps.rateLimits,
+      ...(deps.adminAccess.signIn ? { signIn: deps.adminAccess.signIn } : {}),
+    }),
 };
 
 export const createSurfaceRouter = (name: SurfaceName, deps: SurfaceDeps): Router =>
