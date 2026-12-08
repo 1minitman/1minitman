@@ -18,6 +18,12 @@ import { testAppDeps } from '../../platform/observability/test-support';
 import type { AdminCheckInput, AdminRequest } from '../../platform/auth/admin';
 import { createAdminGuards } from '../../platform/auth';
 import { adminScopes, createAdminAccess, createPipelinePorts, scopeAllows } from './index';
+import {
+  ADMIN_PASSWORD_MAX_LENGTH,
+  BRAND_WORD,
+  MIN_LOCAL_PART_MATCH,
+  passwordProblem,
+} from './domain/password-policy';
 import { createRouter } from '../../platform/http/router';
 import { errorHandler } from '../../platform/http/problem';
 import { requestContext } from '../../platform/http/middleware';
@@ -367,9 +373,17 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
       status: 'active',
       password_change_required: false,
     });
+    // The name is the role's row (GAP-MOD01-22 c): the console shows it, never the key.
+    const [role] = await database.db
+      .select({ name: adminRoles.name })
+      .from(adminRoles)
+      .where(eq(adminRoles.key, 'super_admin'));
+    expect(role?.name).toBeTruthy();
+    expect(role?.name).not.toBe('super_admin');
     expect(me?.roles).toEqual([
       {
         key: 'super_admin',
+        name: role!.name,
         scope: { kind: 'global', value: null },
         expires_at: null,
         is_break_glass: false,
@@ -386,9 +400,48 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
       session_idle_warning_minutes: 5,
       reauth_window_minutes: 5,
       recovery_codes_low_water: 2,
+      password_max_length: ADMIN_PASSWORD_MAX_LENGTH,
+      password_banned_word: BRAND_WORD,
+      password_email_name_match_min_length: MIN_LOCAL_PART_MATCH,
     });
+    // The served values are the ones the rules judge by (GAP-MOD01-27): each is the edge.
+    const rules = { minLength: me!.settings.password_min_length!, email: 'abc@1minit.com' };
+    const max = me!.settings.password_max_length;
+    expect(passwordProblem('x'.repeat(max), rules)).toBeNull();
+    expect(passwordProblem('x'.repeat(max + 1), rules)).toBe('too_long');
+    const word = me!.settings.password_banned_word;
+    expect(passwordProblem(`long enough ${word.toUpperCase()} phrase`, rules)).toBe('not_allowed');
+    const floor = me!.settings.password_email_name_match_min_length;
+    const name = 'q'.repeat(floor);
+    expect(
+      passwordProblem(`long enough ${name} phrase`, { ...rules, email: `${name}@1minit.com` }),
+    ).toBe('not_allowed');
+    expect(
+      passwordProblem(`long enough ${name.slice(1)} phrase`, {
+        ...rules,
+        email: `${name.slice(1)}@1minit.com`,
+      }),
+    ).toBeNull();
     expect(me?.session).toMatchObject({ id: holder.sessionId, kind: 'signed_in' });
     expect(me?.passkeys_enabled).toBe(false);
+    // A row with a date but no hash (only an invited admin may have none) has no password,
+    // so no date (GAP-MOD01-22 b).
+    await withAdminTx(database, (tx) =>
+      tx
+        .update(adminUsers)
+        .set({ passwordHash: null, status: 'invited' })
+        .where(eq(adminUsers.id, bare.adminId)),
+    );
+    expect((await access.readMe(bare.adminId, bare.sessionId))?.enrolment).toMatchObject({
+      password_set: false,
+      password_set_at: null,
+    });
+    await withAdminTx(database, (tx) =>
+      tx
+        .update(adminUsers)
+        .set({ passwordHash: 'synthetic-not-a-real-hash', status: 'active' })
+        .where(eq(adminUsers.id, bare.adminId)),
+    );
     expect((await access.readMe(bare.adminId, bare.sessionId))?.permissions).toEqual([]);
     // Another admin's session is not this admin's: no answer.
     expect(await access.readMe(bare.adminId, holder.sessionId)).toBeNull();
