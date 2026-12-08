@@ -1595,20 +1595,34 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       });
       const reader = res.body?.getReader();
       let text = '';
+      let ended = false;
       const decoder = new TextDecoder();
+      // A read that outlives a timeout is kept for the next call, so no chunk is lost.
+      let pending: ReturnType<NonNullable<typeof reader>['read']> | undefined;
       const read = async (until: string, ms: number) => {
         const end = Date.now() + ms;
-        while (reader && !text.includes(until) && Date.now() < end) {
+        while (reader && !ended && !text.includes(until) && Date.now() < end) {
+          pending ??= reader.read();
           const chunk = await Promise.race([
-            reader.read(),
+            pending,
             new Promise<null>((r) => setTimeout(() => r(null), end - Date.now())),
           ]);
-          if (!chunk || chunk.done) break;
+          if (!chunk) break;
+          pending = undefined;
+          if (chunk.done) {
+            ended = true;
+            break;
+          }
           text += decoder.decode(chunk.value);
         }
         return text;
       };
-      return { res, read, close: () => ac.abort() };
+      /** True once the server has ended the stream (read until then, at most `ms`). */
+      const endedWithin = async (ms: number) => {
+        await read('\u0000never', ms);
+        return ended;
+      };
+      return { res, read, endedWithin, close: () => ac.abort() };
     };
     const signedIn = async (admin: Awaited<ReturnType<typeof makeAdmin>>, offset = 0) => {
       const from = nextIp();
@@ -1648,6 +1662,8 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       const data = JSON.parse(/data: (.*)/.exec(text)![1]!) as { type: string; data: unknown };
       expect(data).toMatchObject({ type: 'session.revoked', data: {} });
       expect(await tabB.read('session.revoked', 300)).not.toContain('session.revoked');
+      // The revoked tab has nothing more to hear: its stream ends.
+      expect(await tabA.endedWithin(1000)).toBe(true);
       tabA.close();
       tabB.close();
 
@@ -1681,6 +1697,132 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       expect(await tabB.read('session.revoked', 300)).not.toContain('session.revoked');
       tabA.close();
       tabB.close();
+    });
+    const send = (
+      method: string,
+      path: string,
+      who: { from: string; cookie: string },
+      body?: unknown,
+      key?: string,
+    ) =>
+      app.request(`/admin/v1${path}`, {
+        method,
+        headers: {
+          'cf-connecting-ip': who.from,
+          cookie: who.cookie,
+          ...(key ? { 'idempotency-key': key } : {}),
+          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    /** A custom role with `permissions`, granted in one scope. */
+    const grant = async (
+      adminId: string,
+      label: string,
+      permissions: string[],
+      scope: { kind: 'global' | 'country'; value?: string } = { kind: 'global' },
+    ) =>
+      withAdminTx(database, async (tx) => {
+        const [role] = await tx
+          .insert(adminRoles)
+          .values({
+            key: `s_${label}_${run}`.replace(/[^a-z]/g, (ch) =>
+              /[0-9]/.test(ch) ? String.fromCharCode(97 + Number(ch)) : '_',
+            ),
+            name: 'Stream test',
+            description: 'Synthetic role for stream tests',
+          })
+          .returning({ id: adminRoles.id });
+        await tx
+          .insert(adminRolePermissions)
+          .values(permissions.map((permissionKey) => ({ roleId: role!.id, permissionKey })));
+        await tx.insert(adminUserRoles).values({
+          adminId,
+          roleId: role!.id,
+          scopeKind: scope.kind,
+          ...(scope.value ? { scopeValue: scope.value } : {}),
+        });
+      });
+
+    test('sign-out tells another tab of the same session, and its stream ends', async () => {
+      const admin = await makeAdmin('st-out');
+      const a = await signedIn(admin);
+      const tab = await open(a.from, a.cookie);
+      await tab.read(': open', 1000);
+      expect((await send('POST', '/auth/sign-out', a, {})).status).toBe(204);
+      expect(await tab.read('event: session.revoked', 2000)).toContain('event: session.revoked');
+      expect(await tab.endedWithin(1000)).toBe(true);
+      tab.close();
+    });
+
+    test("another admin's revoke and revoke-all reach the target's tabs (rule 21)", async () => {
+      const boss = await makeAdmin('st-boss');
+      await grant(boss.adminId, 'st-boss', ['admins.manage', 'admins.sessions.revoke']);
+      const target = await makeAdmin('st-target');
+      const b = await signedIn(boss);
+      const t1 = await signedIn(target);
+      const t2 = await signedIn(target, 1);
+      const tab1 = await open(t1.from, t1.cookie);
+      const tab2 = await open(t2.from, t2.cookie);
+      await tab1.read(': open', 1000);
+      await tab2.read(': open', 1000);
+      const reason = { reason: 'Reported lost device, ending it' };
+      const one = await send('DELETE', `/admin-sessions/${t1.id}`, b, reason, crypto.randomUUID());
+      expect(one.status).toBe(204);
+      expect(await tab1.read('event: session.revoked', 2000)).toContain('event: session.revoked');
+      expect(await tab2.read('session.revoked', 300)).not.toContain('session.revoked');
+      const all = await send(
+        'POST',
+        '/admin-sessions/revoke-all',
+        b,
+        { admin_id: target.adminId, ...reason },
+        crypto.randomUUID(),
+      );
+      expect(await all.json()).toEqual({ revoked: 1 });
+      expect(await tab2.read('event: session.revoked', 2000)).toContain('event: session.revoked');
+      tab1.close();
+      tab2.close();
+    });
+
+    test('removing a factor ends the other tabs, which hear it', async () => {
+      const admin = await makeAdmin('st-factor');
+      const a = await signedIn(admin);
+      const b = await signedIn(admin, 1);
+      const key = softwareAuthenticator(ORIGIN);
+      const options = await send('POST', '/me/mfa/webauthn/register/options', b, { label: 'Key' });
+      const created = await send(
+        'POST',
+        '/me/mfa/webauthn/register/verify',
+        b,
+        key.register((await options.json()) as { challenge: string }),
+      );
+      const factor = (await created.json()) as { id: string };
+      const tabA = await open(a.from, a.cookie);
+      await tabA.read(': open', 1000);
+      expect((await send('DELETE', `/me/mfa/${factor.id}`, b)).status).toBe(204);
+      expect(await tabA.read('event: session.revoked', 2000)).toContain('event: session.revoked');
+      tabA.close();
+    });
+
+    test('events for every admin: global holders only, read from the tables', async () => {
+      const global = await makeAdmin('st-global');
+      const scoped = await makeAdmin('st-scoped');
+      const none = await makeAdmin('st-none');
+      await grant(global.adminId, 'st-global', ['admins.manage']);
+      await grant(scoped.adminId, 'st-scoped', ['admins.manage'], { kind: 'country', value: 'NG' });
+      const event = {
+        type: 'approval.created',
+        data: {},
+        permission: 'admins.manage',
+        at: clock.toISOString(),
+      };
+      const principal = async (admin: Awaited<ReturnType<typeof makeAdmin>>) => ({
+        adminId: admin.adminId,
+        sessionId: (await signedIn(admin)).id,
+      });
+      expect(await access.streamFilter.canReceive(await principal(global), event)).toBe(true);
+      expect(await access.streamFilter.canReceive(await principal(scoped), event)).toBe(false);
+      expect(await access.streamFilter.canReceive(await principal(none), event)).toBe(false);
     });
   });
 });

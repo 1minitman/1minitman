@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { AdminCheck } from '../../platform/auth/admin';
 import type { AdminChannelMessage } from '../../platform/realtime';
+import { announcer } from './application/sessions';
 import { createAdminStreamFilter, SESSION_REVOKED_EVENT } from './application/stream-filter';
 
 const principal = { adminId: 'adm-1', sessionId: 'as-1' };
@@ -39,5 +40,22 @@ describe('admin stream filter (MOD-01-API-05c)', () => {
     expect(await filter(true).canReceive(principal, event({ permission: null }))).toBe(true);
     expect(await filter(true).canReceive(principal, event({}))).toBe(true);
     expect(await filter(true, deny).canReceive(principal, event({}))).toBe(false);
+  });
+
+  test('session.revoked is the last event of a stream', () => {
+    const f = filter(false);
+    expect(f.isLast?.(event({ type: SESSION_REVOKED_EVENT, permission: null }))).toBe(true);
+    expect(f.isLast?.(event({}))).toBe(false);
+  });
+
+  test('a failed publish never fails the write that ended the sessions', async () => {
+    let called = 0;
+    const announce = announcer(() => {
+      called += 1;
+      return Promise.reject(new Error('redis down'));
+    });
+    expect(await announce('adm-1')).toBeUndefined();
+    expect(called).toBe(1);
+    expect(await announcer(undefined)('adm-1')).toBeUndefined();
   });
 });

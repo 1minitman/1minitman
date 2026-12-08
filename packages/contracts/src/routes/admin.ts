@@ -567,7 +567,9 @@ export const adminStreamRoute = createRoute({
     "One `text/event-stream` per console tab. Each event's SSE `event` field is its type and its " +
     '`data` field is an `AdminStreamEvent` as JSON; a comment every 25 s keeps the connection ' +
     'open. Events are filtered on the server by the session, the permission and the scope. ' +
-    '`session.revoked` reaches only a tab whose own session has ended. While the stream is down ' +
+    '`session.revoked` reaches only a tab whose own session was ended (sign-out, revoke, a ' +
+    'password change or factor removal), and the stream closes after it; a session that ends by ' +
+    'time is not announced (the next request answers `session_expired`). While the stream is down ' +
     '(503 or a dropped connection) the console polls every 30 s.',
   security: ADMIN_SESSION_SECURITY,
   [ADMIN_PERMISSION_EXTENSION]: null,

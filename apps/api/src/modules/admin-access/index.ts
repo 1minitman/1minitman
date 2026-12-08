@@ -10,7 +10,7 @@ import { createAdminSessionStore, type AdminSessionStore } from './infrastructur
 import { readAdminMe } from './infrastructure/admin-reader';
 import { createPipelinePorts } from './infrastructure/pipeline-ports';
 import { createAdminStreamFilter } from './application/stream-filter';
-import type { SessionsEnded } from './application/sessions';
+import { announcer, type SessionsEnded } from './application/sessions';
 import type { AdminStreamFilter } from '../../platform/realtime';
 import type { AdminAuthPorts } from '../../platform/auth/admin';
 import type { AdminMe } from '@1minitman/contracts';
@@ -104,6 +104,7 @@ export const createAdminAccess = ({
   };
   const ports = { session, ...createPipelinePorts(database, now) };
   const sessionRepository = createSessionRepository(database);
+  const announce = announcer(sessionsEnded);
   const streamFilter = createAdminStreamFilter({
     ports,
     sessionLive: (sessionId) => sessionRepository.sessionLive(sessionId, now()),
@@ -142,8 +143,11 @@ export const createAdminAccess = ({
             now: now(),
           }),
       }),
-    signOut: ({ caller, adminId, sessionId }) =>
-      repository.signOut({ caller, adminId, sessionId, at: now() }),
+    // Another tab of the same browser shares this session: it hears `session.revoked` (rule 20).
+    signOut: async ({ caller, adminId, sessionId }) => {
+      await repository.signOut({ caller, adminId, sessionId, at: now() });
+      await announce(adminId);
+    },
     ownAccount: createOwnAccount({
       repository: createOwnAccountRepository(database),
       breach: signInDeps.breach,

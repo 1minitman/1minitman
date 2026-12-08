@@ -16,6 +16,8 @@ export interface AdminStreamFilterDeps {
  * - `session.revoked` is published once to an admin's channel after any path that ends sessions;
  *   it reaches only the tabs whose own session has ended, so the other tabs stay.
  * - Other events addressed to one admin (`permission: null`) reach that admin's live tabs.
+ * - A session that ends by time (idle or absolute end) is not announced: the console's own
+ *   timers and its next request (`session_expired`) cover it.
  * - Events for every admin need a live session, an active account and the permission in global
  *   scope. Scope dimensions on events (GAP-MOD01-20) are not matched yet, so a scoped holder
  *   receives none: fail closed, as the pipeline does for a route that forgets scope.
@@ -40,4 +42,6 @@ export const createAdminStreamFilter = ({
     }
     return true;
   },
+  // The tab leaves for sign-in: the stream ends once the event is written.
+  isLast: (event) => event.type === SESSION_REVOKED_EVENT,
 });
