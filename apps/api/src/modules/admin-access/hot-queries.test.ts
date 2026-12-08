@@ -10,6 +10,7 @@ import {
 import postgres from 'postgres';
 import type { AdminCheckInput } from '../../platform/auth/admin';
 import { createPipelinePorts } from './infrastructure/pipeline-ports';
+import { createSessionRepository } from './infrastructure/session-repository';
 import { createAdminSessionStore } from './infrastructure/session-store';
 
 // EXPLAIN checks for the admin session lookups (MOD-00-OPS-05; 1MM-DB-03 §8.1, 1MM-DB-04 §12).
@@ -61,7 +62,8 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
   ): Promise<RecordedQuery> => {
     recorded.queries.length = 0;
     await call();
-    const query = recorded.queries.find((q) => q.text.includes(`"${table}"`));
+    const needle = table.includes('"') ? table : `"${table}"`;
+    const query = recorded.queries.find((q) => q.text.includes(needle));
     if (!query) throw new Error(`the call sent no statement on ${table}`);
     return query;
   };
@@ -130,6 +132,62 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
       }),
     ).toEqual([]);
   });
+
+  // MOD-01-API-05: the sessions list and the revoke-all lookup, by admin id (GAP-MOD00-69).
+  // `idx_admin_sessions_live` is on (admin_id) where the session is not revoked, so it serves a
+  // query that asks for live sessions. A sort after the index is expected: one admin has few
+  // sessions and no index carries the list order.
+  test("the list of one admin's live sessions uses the index on live sessions", async () => {
+    const query = await statementOf(
+      () =>
+        createSessionRepository(admin).listSessions(
+          { limit: 25, sort: 'created_at' },
+          { adminId: NOBODY, live: true },
+          new Date(),
+        ),
+      'admin_sessions',
+    );
+    expect(
+      await problemsWithFixture(query, {
+        uses: ['idx_admin_sessions_live'],
+        noSeqScanOn: ['admin_sessions'],
+      }),
+    ).toEqual([]);
+  });
+
+  test("revoke-all finds an admin's live sessions through the index on live sessions", async () => {
+    // The update is sent only for an admin that exists, and the call writes its audit row, which
+    // cannot be deleted: one synthetic admin with an address unique to this run stays behind, as
+    // in the sign-in tests. It has no session, so nothing is revoked.
+    const email = `explain-revoke-${crypto.randomUUID()}@example.invalid`;
+    const [seeded] = await owner<{ id: string }[]>`
+      INSERT INTO admin_users (email, full_name, display_name, status, password_hash)
+      VALUES (${email}, 'Explain Fixture', 'Fixture', 'active', 'x') RETURNING id`;
+    if (!seeded) throw new Error('the fixture admin was not created');
+    const query = await statementOf(async () => {
+      await createSessionRepository(admin).revokeAllFor({
+        authority: {
+          caller: {},
+          adminId: seeded.id,
+          sessionId: NOBODY,
+          permissionKey: 'admins.sessions.revoke',
+          reason: 'EXPLAIN check of the revoke-all lookup',
+        } as never,
+        adminId: seeded.id,
+        at: new Date(),
+      });
+    }, 'update "admin_sessions"');
+    expect(
+      await problemsWithFixture(query, {
+        uses: ['idx_admin_sessions_live'],
+        noSeqScanOn: ['admin_sessions'],
+      }),
+    ).toEqual([]);
+  });
+
+  // Not checked here: lists that include ended sessions (the own sessions list, and the admin
+  // list without `live=true`) filter on admin_id alone, which the partial index cannot serve.
+  // With this fixture both are planned as a sequential scan; see the gap in the MOD-00 plan.
 
   test('the check fails on a lookup with no index (proof that it can fail)', async () => {
     const unindexed: RecordedQuery = {
