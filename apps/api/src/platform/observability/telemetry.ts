@@ -1,5 +1,5 @@
 import * as Sentry from '@sentry/bun';
-import { isSensitiveKey, REDACTED, redactText } from '../redact';
+import { isSensitiveKey, REDACTED, redactText } from '@1minitman/redaction';
 
 /**
  * Tracing and error reporting for the API [TR §14], DEC-003, TRX-097: the Sentry SDK the worker

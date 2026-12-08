@@ -1,6 +1,6 @@
 // The API's logger shape (`apps/api/src/platform/logger.ts`), copied so the worker and the API
 // write the same JSON line (REP-037). Apps never import each other.
-import { redactFields, redactText } from './redact';
+import { redactFields, redactText } from '@1minitman/redaction';
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 const ORDER: Record<LogLevel, number> = { debug: 10, info: 20, warn: 30, error: 40 };
