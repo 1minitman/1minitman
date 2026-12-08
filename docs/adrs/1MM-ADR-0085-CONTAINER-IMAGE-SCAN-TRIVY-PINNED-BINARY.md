@@ -1,12 +1,12 @@
 # 1MM-ADR-0085 · Container image scan: Trivy as a checksum-pinned binary in CI
 
-|                  |                                                                                                                                                                    |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Status**       | Proposed                                                                                                                                                           |
-| **Date decided** | 8 Dec 2026 (proposed)                                                                                                                                              |
-| **Decided by**   | Engineering recommendation awaiting the owner. TRX-061 leaves the tool to an ADR; 1MM-RES-01 §security names Trivy as the candidate.                               |
-| **Sources**      | [TR §13.4], TRX-061, GAP-STD11-03, THR-67 (1MM-STD-11), 1MM-RES-01 (security tools; adoption row 9), `infra/docker/service.Dockerfile`, `.github/workflows/ci.yml` |
-| **Affects**      | `.github/workflows/ci.yml` (job `image-scan`), `infra/docker/service.Dockerfile`, `apps/api`, `apps/worker`, MOD-00-OPS-05, MOD-19                                 |
+|                  |                                                                                                                                                                                                                               |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Status**       | Accepted                                                                                                                                                                                                                      |
+| **Date decided** | 8 Dec 2026                                                                                                                                                                                                                    |
+| **Decided by**   | Owner decision of 8 Dec 2026 ("I accept ADR-0085"), given to the coordinator and passed on by it; proposed the same day by engineering. TRX-061 leaves the tool to an ADR; 1MM-RES-01 §security names Trivy as the candidate. |
+| **Sources**      | [TR §13.4], TRX-061, GAP-STD11-03, THR-67 (1MM-STD-11), 1MM-RES-01 (security tools; adoption row 9), `infra/docker/service.Dockerfile`, `.github/workflows/ci.yml`                                                            |
+| **Affects**      | `.github/workflows/ci.yml` (job `image-scan`), `infra/docker/service.Dockerfile`, `apps/api`, `apps/worker`, MOD-00-OPS-05, MOD-19                                                                                            |
 
 ## Context
 
