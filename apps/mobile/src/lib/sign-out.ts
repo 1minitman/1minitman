@@ -1,4 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
+import { useMenuStore } from '@/stores/menu';
 import { usePreferencesStore } from '@/stores/preferences';
 import { useSessionStore } from '@/stores/session';
 import { outbox } from './outbox';
@@ -32,6 +33,8 @@ export const clearLocalData = async (queryClient: QueryClient): Promise<void> =>
   step(() => outbox.clear());
   step(() => kv.clearForSignOut([]));
   step(() => usePreferencesStore.getState().reset());
+  // The menu is where sign-out is pressed: it does not stay open over the sign-in screen.
+  step(() => useMenuStore.getState().hide());
 
   if (failures.length > 0) throw failures[0];
 };

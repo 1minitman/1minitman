@@ -1,0 +1,24 @@
+import { FLAG_DEFAULTS, useFlagsStore } from './flags';
+
+afterEach(() => useFlagsStore.getState().reset());
+
+describe('shell flags', () => {
+  it('shows the Groups tab until told otherwise', () => {
+    expect(FLAG_DEFAULTS['groups.enabled']).toBe(true);
+    expect(useFlagsStore.getState().flags['groups.enabled']).toBe(true);
+  });
+
+  it('takes the values it is given and keeps the ones it is not', () => {
+    useFlagsStore.getState().setFlags({ 'groups.enabled': false });
+    expect(useFlagsStore.getState().flags['groups.enabled']).toBe(false);
+
+    useFlagsStore.getState().setFlags({});
+    expect(useFlagsStore.getState().flags['groups.enabled']).toBe(false);
+  });
+
+  it('goes back to the defaults on reset', () => {
+    useFlagsStore.getState().setFlags({ 'groups.enabled': false });
+    useFlagsStore.getState().reset();
+    expect(useFlagsStore.getState().flags).toEqual(FLAG_DEFAULTS);
+  });
+});
