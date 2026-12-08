@@ -65,6 +65,7 @@ export interface SurfaceDeps {
     readMe: AdminAccessRoutesDeps['readMe'];
     signIn?: AdminAccessRoutesDeps['signIn'];
     approvals?: AdminAccessRoutesDeps['approvals'];
+    rbac?: AdminAccessRoutesDeps['rbac'];
   };
 }
 
@@ -80,6 +81,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       stream: (c, principal) => deps.realtime.adminStream.stream(c, principal),
       ...(deps.adminAccess.signIn ? { signIn: deps.adminAccess.signIn } : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+      ...(deps.adminAccess.rbac ? { rbac: deps.adminAccess.rbac } : {}),
     }),
 };
 

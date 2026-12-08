@@ -11,6 +11,8 @@ import type { Sessions } from '../application/sessions';
 import { mountOwnAccountRoutes } from './own-account-routes';
 import { mountSessionRoutes } from './session-routes';
 import { mountApprovalRoutes } from './approval-routes';
+import { mountRbacRoutes } from './rbac-routes';
+import type { RbacReader } from '../infrastructure/rbac-reader';
 import type { ApprovalEngine } from '../infrastructure/approval-engine';
 import { mountSignInRoutes, type SignInRoutesDeps } from './sign-in-routes';
 
@@ -70,6 +72,15 @@ const unwiredApprovals: ApprovalEngine = {
   get: down,
 };
 
+const unwiredRbac: RbacReader = {
+  permissions: down,
+  roles: down,
+  role: down,
+  matrix: down,
+  grants: down,
+  effectivePermissions: down,
+};
+
 /** What the routes need from the module (`SurfaceDeps.adminAccess`). */
 export interface AdminAccessRoutesDeps {
   guards: AdminGuards;
@@ -82,6 +93,8 @@ export interface AdminAccessRoutesDeps {
   signIn?: AdminSignInWiring;
   /** The approval engine (MOD-01-API-06); without it the approval routes answer 503. */
   approvals?: ApprovalEngine;
+  /** The reads of roles and grants (MOD-01-API-07); without it they answer 503. */
+  rbac?: RbacReader;
 }
 
 /** MOD-01 routes on the admin surface router (base path `/admin/v1`). */
@@ -118,6 +131,12 @@ export const mountAdminAccessRoutes = (router: Router, deps: AdminAccessRoutesDe
   });
   mountApprovalRoutes(router, {
     guards: deps.guards,
+    approvals: deps.approvals ?? unwiredApprovals,
+    idempotency: deps.idempotency,
+  });
+  mountRbacRoutes(router, {
+    guards: deps.guards,
+    rbac: deps.rbac ?? unwiredRbac,
     approvals: deps.approvals ?? unwiredApprovals,
     idempotency: deps.idempotency,
   });
