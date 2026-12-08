@@ -886,7 +886,7 @@ named; "no task yet" means the coordinator adds one to
 - **Task:** `MOD-00-ADM-02`
 - **Size:** medium
 - **Gaps:** GAP-STD01-01
-- **Status:** Open
+- **Status:** Partly done (8 Dec 2026, `MOD-00-ADM-02` and the web follow-ups P-0065, P-0066): `apps/admin`, `apps/web` and `packages/ui-web` each have Vitest with a `test` script and a `vitest.config.ts`, and the web unit tests run in CI inside `verify`. Open: Testing Library and jsdom in `apps/web`, added with its first component test ([1MM-STD-01](standards/1MM-STD-01-TESTING-STRATEGY.md))
 
 **REP-012** · Jest (`jest-expo`) for mobile and `ui-native`
 
