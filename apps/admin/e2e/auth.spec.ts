@@ -17,6 +17,7 @@ import { mockSystem } from './support/shell';
 
 // Admin spec A02 (MOD-01-ADM-01): sign-in, the second step, invite and setup, "Your security"
 // and the signed-out page. `/admin/v1` is answered by `support/console-api.ts`.
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const open = async (
   page: Page,
   path: string,
@@ -565,48 +566,112 @@ test.describe('your security', () => {
     expect(console.sent('POST /admin/v1/me/password')).toEqual([{ password: GOOD_PASSWORD }]);
   });
 
-  for (const [name, act] of [
+  // Admin spec A03 on "Your security": an old sign-in opens "Confirm it's you"; the action is
+  // then sent again with the same key and runs once.
+  for (const [name, operation, needed, act, done] of [
     [
       'removing a method',
+      'DELETE /admin/v1/me/mfa/{factor_id}',
+      'Needed to remove a sign-in method.',
       async (page: Page) => {
         await page.getByRole('button', { name: 'Remove Laptop' }).click();
         await page.getByRole('alertdialog').getByRole('button', { name: 'Remove Laptop' }).click();
       },
+      async (page: Page) => {
+        await expect(page.getByText('Sign-in method removed.')).toBeVisible();
+        await expect(page.getByTestId('security.factor')).toHaveCount(1);
+      },
     ],
     [
       'making new codes',
+      'POST /admin/v1/me/recovery-codes/regenerate',
+      'Needed to make new recovery codes.',
       async (page: Page) => {
         await page.getByTestId('security.codes.make').click();
         await page.getByRole('alertdialog').getByRole('button', { name: 'Make new codes' }).click();
       },
+      async (page: Page) => {
+        await expect(page.getByTestId('security.codes.dialog').getByRole('listitem')).toHaveCount(
+          10,
+        );
+      },
     ],
     [
       'changing the password',
+      'POST /admin/v1/me/password',
+      'Needed to change your password.',
       async (page: Page) => {
         await page.getByTestId('security.password.change').click();
         await page.getByTestId('password.new').fill(GOOD_PASSWORD);
         await page.getByTestId('password.submit').click();
       },
+      async (page: Page) => {
+        await expect(page.getByText('Password changed.')).toBeVisible();
+      },
     ],
     [
       'adding a method',
+      'POST /admin/v1/me/mfa/totp/start',
+      'Needed to add a sign-in method.',
       async (page: Page) => {
         await page.getByTestId('security.add').click();
         await page.getByTestId('factor.app.label').fill('Phone');
         await page.getByTestId('factor.app.start').click();
       },
+      async (page: Page) => {
+        await expect(
+          page.getByTestId('security.add.dialog').getByTestId('factor.code'),
+        ).toBeVisible();
+      },
     ],
   ] as const) {
-    test(`${name} with an old sign-in asks for a fresh one`, async ({ page }) => {
-      await open(page, '/account/security', { recentlyVerified: false });
+    test(`${name} with an old sign-in asks to confirm it's you, then runs once`, async ({
+      page,
+    }) => {
+      const console = await open(page, '/account/security', { recentlyVerified: false });
       await act(page);
-      await expect(page.getByText('Sign in again to do this')).toBeVisible();
-      await expect(page.getByRole('dialog')).toHaveCount(0);
-      await expect(page.getByRole('alertdialog')).toHaveCount(0);
-      await page.getByTestId('security.reauth').click();
-      await expect(page).toHaveURL(/\/sign-in\?next=%2Faccount%2Fsecurity$/);
+      const stepUp = page.getByTestId('step-up');
+      await expect(stepUp).toContainText("Confirm it's you");
+      await expect(stepUp).toContainText(needed);
+      // A password is never asked for here, and nothing says to sign in again.
+      await expect(stepUp.getByLabel(/password/i)).toHaveCount(0);
+      await expect(page.getByText('Sign in again to do this')).toHaveCount(0);
+
+      await page.getByTestId('step-up.code').fill(GOOD_CODE);
+      await page.getByTestId('step-up.confirm').click();
+      await expect(stepUp).toHaveCount(0);
+      await done(page);
+      // Refused once, sent again once: two requests, one key.
+      const keys = console.keys(operation);
+      expect(keys).toHaveLength(2);
+      expect(keys[0]).toMatch(UUID_V4);
+      expect(keys[1]).toBe(keys[0]);
     });
   }
+
+  test("closing Confirm it's you returns to the dialog that asked, and nothing is done", async ({
+    page,
+  }) => {
+    const console = await open(page, '/account/security', { recentlyVerified: false });
+    const operation = 'DELETE /admin/v1/me/mfa/{factor_id}';
+    await page.getByRole('button', { name: 'Remove Laptop' }).click();
+    const asked = page.getByRole('alertdialog');
+    await asked.getByRole('button', { name: 'Remove Laptop' }).click();
+    await expect(page.getByTestId('step-up')).toBeVisible();
+    await page.getByTestId('step-up.cancel').click();
+    await expect(page.getByTestId('step-up')).toHaveCount(0);
+    await expect(asked).toContainText('Remove Laptop?');
+    await expect(page.getByTestId('security.factor')).toHaveCount(2);
+    await expect(page.getByText("That didn't work.")).toHaveCount(0);
+
+    // The same action again asks again, and then runs with the key it began with.
+    await asked.getByRole('button', { name: 'Remove Laptop' }).click();
+    await page.getByTestId('step-up.code').fill(GOOD_CODE);
+    await page.getByTestId('step-up.confirm').click();
+    await expect(page.getByText('Sign-in method removed.')).toBeVisible();
+    expect(new Set(console.keys(operation)).size).toBe(1);
+    expect(console.keys(operation)).toHaveLength(3);
+  });
 
   test('on a phone the Preferences page links to it', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 800 });

@@ -16,14 +16,14 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { createFileRoute } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { formatDayTime } from '../auth/format';
+import { deviceText, methodText, placeText, sessionLabel } from '../auth/session-text';
 import { isStepUpCancelled, needsStepUp, useStepUp } from '../auth/step-up';
 import { api } from '../lib/api';
 import { t, type MessageKey } from '../lib/i18n';
-import { IDEMPOTENCY_HEADER, useActionKey } from '../lib/idempotency';
+import { useActionKey } from '../lib/idempotency';
 import { dataTableLabels, errorStateLabels } from '../lib/labels';
 import { call, problemMessage, problemOf } from '../lib/problem';
 import { meQuery } from '../lib/session';
-import { readUserAgent } from '../lib/user-agent';
 import { PageHeader } from '../shell/page-header';
 
 // Admin spec A03 `/access/sessions` (MOD-01-ADM-02, slice 2). Every admin sees their own
@@ -66,24 +66,8 @@ const statusText = ({ status, revoke_reason }: Row['session']) => {
   if (status === 'expired') return t('admin.sessions.status_expired');
   return t(REVOKED[revoke_reason ?? ''] ?? 'admin.sessions.status_revoked');
 };
-const deviceText = (session: Row['session']) => {
-  const device = readUserAgent(session.user_agent);
-  return device ? t('admin.sessions.device', { ...device }) : t('admin.sessions.device_unknown');
-};
-const methodText = ({ factor }: Row['session']) => {
-  if (!factor) return t('admin.sessions.method_recovery');
-  const kind = t(
-    factor.kind === 'webauthn' ? 'admin.security.kind_passkey' : 'admin.security.kind_app',
-  );
-  return `${factor.label} · ${kind}`;
-};
-const placeText = ({ ip_city, ip_country }: Row['session']) =>
-  [ip_city, ip_country].filter(Boolean).join(', ');
 /** Names one row for a screen reader and for the confirmations: device, place, start. */
-const rowLabel = ({ session }: Row) =>
-  [deviceText(session), placeText(session), formatDayTime(session.created_at)]
-    .filter(Boolean)
-    .join(' · ');
+const rowLabel = ({ session }: Row) => sessionLabel(session);
 
 type Ending =
   | { kind: 'own'; row: Row }
@@ -179,12 +163,12 @@ function Sessions() {
       const body = { reason };
       return stepUp.run(
         () =>
-          oneKey.run({ id, body }, (headers) =>
+          oneKey.run({ id, body }, (header) =>
             call(
               api.DELETE('/admin/v1/admin-sessions/{session_id}', {
                 params: {
                   path: { session_id: id },
-                  header: { 'idempotency-key': headers[IDEMPOTENCY_HEADER] ?? '' },
+                  header,
                 },
                 body,
               }),
@@ -200,10 +184,10 @@ function Sessions() {
     mutationFn: (body: { admin_id: string; reason: string }) =>
       stepUp.run(
         () =>
-          allKey.run(body, (headers) =>
+          allKey.run(body, (header) =>
             call(
               api.POST('/admin/v1/admin-sessions/revoke-all', {
-                params: { header: { 'idempotency-key': headers[IDEMPOTENCY_HEADER] ?? '' } },
+                params: { header },
                 body,
               }),
             ),

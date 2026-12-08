@@ -49,6 +49,32 @@ describe('createActionKey', () => {
     expect(seen.slice(4)).toEqual(['key-4', 'key-5']);
   });
 
+  it('keeps the key when the API asks for a fresh check first', async () => {
+    const action = createActionKey(counter());
+    const seen: string[] = [];
+    const send = (answer: () => Promise<string>) => (headers: IdempotencyHeader) => {
+      seen.push(headers[IDEMPOTENCY_HEADER]);
+      return answer();
+    };
+    const reauth = () =>
+      Promise.reject(new ApiError({ status: 403, reason: 'reauth_required', errors: [] }));
+    const ok = () => Promise.resolve('ok');
+
+    // Refused before anything ran, then sent again after "Confirm it's you": one key.
+    await expect(action.run({ a: 1 }, send(reauth))).rejects.toBeInstanceOf(ApiError);
+    await action.run({ a: 1 }, send(ok));
+    expect(seen).toEqual(['key-1', 'key-1']);
+
+    // The answer ended that action: the next one has its own key.
+    await action.run({ a: 1 }, send(ok));
+    expect(seen[2]).toBe('key-2');
+
+    // Asked for a fresh check, then a different body: a different action.
+    await expect(action.run({ a: 1 }, send(reauth))).rejects.toBeInstanceOf(ApiError);
+    await action.run({ a: 2 }, send(ok));
+    expect(seen.slice(3)).toEqual(['key-3', 'key-4']);
+  });
+
   it('makes a UUID by default', async () => {
     let key = '';
     await createActionKey().run(null, (headers) => {
