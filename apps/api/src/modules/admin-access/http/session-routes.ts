@@ -1,6 +1,7 @@
 import type { Environment, ProblemCode } from '@1minitman/contracts';
 import {
   adminKeepAliveRoute,
+  adminLoginAttemptsListRoute,
   adminOwnSessionRevokeRoute,
   adminOwnSessionsRoute,
   adminStepUpOptionsRoute,
@@ -131,6 +132,8 @@ export const mountSessionRoutes = (
     );
   });
 
+  // DELETE only: the list is a GET on a different path, with no key.
+  router.on('DELETE', '/me/sessions/:session_id', idempotent(deps.idempotency));
   router.openapi(adminOwnSessionRevokeRoute, async (c) => {
     const admin = currentAdmin(c);
     const targetId = c.req.valid('param').session_id;
@@ -154,6 +157,30 @@ export const mountSessionRoutes = (
     });
     return c.json(
       { ...page, items: page.items.map((row) => ({ ...sessionItem(row), admin_id: row.adminId })) },
+      200,
+    );
+  });
+
+  // The sign-in log (MOD-01-API-05d, [ADM A03]).
+  router.use(adminLoginAttemptsListRoute.path, deps.guards.requireAdmin('audit.read'));
+  router.openapi(adminLoginAttemptsListRoute, async (c) => {
+    const page = await sessions.listLoginAttempts(c.req.valid('query'));
+    return c.json(
+      {
+        ...page,
+        items: page.items.map((row) => ({
+          id: row.id,
+          created_at: iso(row.createdAt),
+          admin_id: row.adminId,
+          step: row.step,
+          success: row.success,
+          failure_reason: row.failureReason,
+          ip: row.ip,
+          ip_country: row.ipCountry,
+          ip_city: row.ipCity,
+          user_agent: row.userAgent,
+        })),
+      },
       200,
     );
   });

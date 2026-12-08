@@ -13,7 +13,7 @@ import { mountSessionRoutes } from './session-routes';
 import { mountSignInRoutes, type SignInRoutesDeps } from './sign-in-routes';
 
 /** Sign-in as wired by the composition root; absent in tools and tests that do not sign in. */
-export type AdminSignInWiring = Omit<SignInRoutesDeps, 'guards' | 'rateLimits'> & {
+export type AdminSignInWiring = Omit<SignInRoutesDeps, 'guards' | 'rateLimits' | 'idempotency'> & {
   ownAccount: OwnAccount;
   sessions: Sessions;
 };
@@ -52,6 +52,7 @@ const unwired: AdminSignInWiring = {
     ownSessions: down,
     revokeOwn: down,
     listSessions: down,
+    listLoginAttempts: down,
     revokeAny: down,
     revokeAll: down,
   },
@@ -83,8 +84,17 @@ export const mountAdminAccessRoutes = (router: Router, deps: AdminAccessRoutesDe
   router.use(adminStreamRoute.path, deps.guards.requireAdminSession());
   router.openapi(adminStreamRoute, (c) => deps.stream(c, currentAdmin(c)) as never);
   const wiring = deps.signIn ?? unwired;
-  mountSignInRoutes(router, { ...wiring, guards: deps.guards, rateLimits: deps.rateLimits });
-  mountOwnAccountRoutes(router, { guards: deps.guards, ownAccount: wiring.ownAccount });
+  mountSignInRoutes(router, {
+    ...wiring,
+    guards: deps.guards,
+    rateLimits: deps.rateLimits,
+    idempotency: deps.idempotency,
+  });
+  mountOwnAccountRoutes(router, {
+    guards: deps.guards,
+    ownAccount: wiring.ownAccount,
+    idempotency: deps.idempotency,
+  });
   mountSessionRoutes(router, {
     appEnv: wiring.appEnv,
     guards: deps.guards,

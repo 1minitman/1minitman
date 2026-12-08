@@ -90,8 +90,8 @@ export const NewPasswordForm = ({
   const save = useMutation({
     mutationFn: (value: string) => {
       const body = { password: value };
-      return passwordKey.run(body, (headers) =>
-        call(api.POST('/admin/v1/me/password', { body, headers })),
+      return passwordKey.run(body, (header) =>
+        call(api.POST('/admin/v1/me/password', { body, params: { header } })),
       );
     },
     onSuccess: onDone,

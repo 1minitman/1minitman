@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
 import {
   adminAuditLog,
@@ -7,11 +7,13 @@ import {
   adminUserRoles,
   adminLoginAttempts,
   adminMfaFactors,
+  adminRecoveryCodes,
   adminSecurityAlerts,
   adminSessions,
   adminUsers,
 } from '@1minitman/db/schema';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import * as passwordHashing from '../../platform/passwords/hash';
 import { randomBytes } from 'node:crypto';
 import { createApp } from '../../app';
 import {
@@ -21,6 +23,11 @@ import {
 } from '../../platform/realtime';
 import { createAdminGuards } from '../../platform/auth';
 import { createFieldCipher, localMasterKeySource } from '../../platform/crypto';
+import {
+  createMemoryIdempotencyStore,
+  WITHHELD_REPLAY_DETAIL,
+  type StoredResponse,
+} from '../../platform/idempotency';
 import { testAppDeps } from '../../platform/observability/test-support';
 import { hashPassword, verifyPassword } from '../../platform/passwords';
 import {
@@ -60,6 +67,14 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
   const run = crypto.randomUUID().slice(0, 8);
   const cipher = createFieldCipher(localMasterKeySource(new Uint8Array(randomBytes(32))));
   const clock = new Date('2026-12-07T10:00:00Z');
+  /** Every response the API kept for replay, as it was handed to the store. */
+  const keptResponses: { key: string; response: StoredResponse }[] = [];
+  /** The fingerprint each keyed request was claimed with, by store key. */
+  const claimedPrints = new Map<string, string>();
+  /** The sign-in state, with a hook that runs once in the middle of the next TOTP check. */
+  const signInState = createMemorySignInState();
+  let duringFactorCheck: (() => Promise<void>) | undefined;
+  const idempotencyStore = createMemoryIdempotencyStore();
 
   const makeAdmin = async (
     label: string,
@@ -108,6 +123,9 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       headers: {
         'content-type': 'application/json',
         'cf-connecting-ip': from,
+        // A new key per call: the own-account writes need one (GAP-MOD01-19 d); other routes
+        // ignore it.
+        'idempotency-key': crypto.randomUUID(),
         ...(cookie ? { cookie } : {}),
       },
       body: JSON.stringify(body),
@@ -134,7 +152,16 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       sessionsEnded: (adminId) =>
         hub.publishToAdmin(adminId, { type: SESSION_REVOKED_EVENT, data: {}, permission: null }),
       signIn: {
-        state: createMemorySignInState(),
+        state: {
+          ...signInState,
+          claimTotpStep: async (factorId, step) => {
+            const claimed = await signInState.claimTotpStep(factorId, step);
+            const hook = duringFactorCheck;
+            duringFactorCheck = undefined;
+            if (hook) await hook();
+            return claimed;
+          },
+        },
         cipher,
         passkeys: createPasskeyVerifier(ORIGIN),
         breach,
@@ -170,6 +197,17 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       ...base,
       surfaces: {
         ...base.surfaces,
+        idempotency: {
+          begin: (key, fingerprint, owner, leaseMs) => {
+            claimedPrints.set(key, fingerprint);
+            return idempotencyStore.begin(key, fingerprint, owner, leaseMs);
+          },
+          release: (...args) => idempotencyStore.release(...args),
+          complete: (key, fingerprint, owner, response, ttlMs) => {
+            keptResponses.push({ key, response });
+            return idempotencyStore.complete(key, fingerprint, owner, response, ttlMs);
+          },
+        },
         realtime: { ...base.surfaces.realtime, adminStream: hub },
         rateLimits: { policies, limiter: createMemoryRateLimiter() },
         auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
@@ -181,10 +219,58 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     });
   });
 
+  /**
+   * The custom roles the tests create. They are deleted when the file ends (their grants and
+   * assignments first), so the roles table holds only the seeded roles again: a test of the seed
+   * lists every role, and a role left behind here would fail it.
+   */
+  const testRoleIds: string[] = [];
+
   afterAll(async () => {
+    if (testRoleIds.length > 0) {
+      await withAdminTx(database, async (tx) => {
+        await tx.delete(adminUserRoles).where(inArray(adminUserRoles.roleId, testRoleIds));
+        await tx
+          .delete(adminRolePermissions)
+          .where(inArray(adminRolePermissions.roleId, testRoleIds));
+        await tx.delete(adminRoles).where(inArray(adminRoles.id, testRoleIds));
+      });
+    }
     // Admins that signed in keep their audit rows, which cannot be deleted; their e-mails are
     // unique to this run.
     await database.close();
+  });
+
+  test('an unknown e-mail is verified against the dummy hash, a known one against its own (rule 8)', async () => {
+    // Not a timing test: it holds the cause of the equal time. The password step must run the
+    // real verifier for an account that does not exist, against the hash kept for that purpose.
+    const admin = await makeAdmin('dummy-hash');
+    const verify = spyOn(passwordHashing, 'verifyPassword');
+    const dummy = spyOn(passwordHashing, 'dummyPasswordHash');
+    try {
+      const unknown = await signInPassword(`nobody.dummy.${run}@1minit.com`, nextIp(), 'a guess');
+      expect(unknown.status).toBe(401);
+      expect(dummy).toHaveBeenCalledTimes(1);
+      expect(verify).toHaveBeenCalledTimes(1);
+      const dummyHash = await (dummy.mock.results[0]!.value as Promise<string>);
+      expect(dummyHash).toStartWith('$argon2id$');
+      expect(verify.mock.calls[0]).toEqual(['a guess', dummyHash]);
+      // The verifier ran to the end and said no: the refusal is not a short cut before it.
+      expect(await (verify.mock.results[0]!.value as Promise<boolean>)).toBe(false);
+
+      verify.mockClear();
+      dummy.mockClear();
+      const wrong = await signInPassword(admin.email, nextIp(), 'a guess');
+      expect(wrong.status).toBe(401);
+      expect(dummy).not.toHaveBeenCalled();
+      expect(verify).toHaveBeenCalledTimes(1);
+      expect(verify.mock.calls[0]![0]).toBe('a guess');
+      expect(verify.mock.calls[0]![1]).not.toBe(dummyHash);
+      expect(verify.mock.calls[0]![1]).toStartWith('$argon2id$');
+    } finally {
+      verify.mockRestore();
+      dummy.mockRestore();
+    }
   });
 
   test('wrong e-mail and wrong password: same answer, same time (rule 8)', async () => {
@@ -820,6 +906,8 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         headers: {
           'cf-connecting-ip': from,
           cookie,
+          // The own-account and own-session writes need a key (GAP-MOD01-19 d): a new one each.
+          ...(method === 'GET' ? {} : { 'idempotency-key': crypto.randomUUID() }),
           ...(body === undefined ? {} : { 'content-type': 'application/json' }),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -978,6 +1066,166 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       }
     });
 
+    test('own-account writes need an Idempotency-Key; a replay runs nothing twice (GAP-MOD01-19 d)', async () => {
+      const admin = await makeAdmin('idem-own');
+      const from = nextIp();
+      const session = await sessionFor(admin, from);
+      const write = (method: string, path: string, body: unknown, key?: string) =>
+        app.request(`/admin/v1${path}`, {
+          method,
+          headers: {
+            'cf-connecting-ip': from,
+            cookie: session,
+            ...(key ? { 'idempotency-key': key } : {}),
+            ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        });
+
+      // Without the header every one of them is refused before anything runs.
+      for (const [method, path, body] of [
+        ['POST', '/me/password', { password: NEW_PASSWORD }],
+        ['POST', '/me/mfa/totp/start', { label: 'x' }],
+        ['POST', '/me/mfa/totp/confirm', { factor_id: crypto.randomUUID(), code: '000000' }],
+        ['DELETE', `/me/mfa/${crypto.randomUUID()}`, undefined],
+        ['POST', '/me/recovery-codes/regenerate', undefined],
+        ['POST', '/me/mfa/webauthn/register/options', { label: 'Key' }],
+        ['POST', '/me/mfa/webauthn/register/verify', {}],
+        ['DELETE', `/me/sessions/${crypto.randomUUID()}`, undefined],
+      ] as const) {
+        const res = await write(method, path, body);
+        expect([path, res.status]).toEqual([path, 400]);
+        expect(await reasonOf(res)).toBe('idempotency_key_required');
+      }
+      expect(await actionsOf(admin.adminId)).not.toContain('admin.password.set');
+
+      // The password: the replay answers 204 again and writes no second audit row.
+      const key = crypto.randomUUID();
+      const first = await write('POST', '/me/password', { password: NEW_PASSWORD }, key);
+      const replay = await write('POST', '/me/password', { password: NEW_PASSWORD }, key);
+      expect([first.status, replay.status]).toEqual([204, 204]);
+      const sets = (await actionsOf(admin.adminId)).filter((a) => a === 'admin.password.set');
+      expect(sets).toHaveLength(1);
+      // The same key with another body: the body is not part of this route's fingerprint, so
+      // the first answer is given again and nothing runs; the password stays the first one.
+      const other = await write('POST', '/me/password', { password: `${NEW_PASSWORD} two` }, key);
+      expect(other.status).toBe(204);
+      expect(
+        (await actionsOf(admin.adminId)).filter((a) => a === 'admin.password.set'),
+      ).toHaveLength(1);
+    });
+
+    test('nothing derived from a password or a code is kept with the key (review of #113)', async () => {
+      const admin = await makeAdmin('idem-print');
+      const from = nextIp();
+      const session = await sessionFor(admin, from);
+      const write = async (path: string, body: unknown) => {
+        const key = crypto.randomUUID();
+        await app.request(`/admin/v1${path}`, {
+          method: 'POST',
+          headers: {
+            'cf-connecting-ip': from,
+            cookie: session,
+            'idempotency-key': key,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify(body),
+        });
+        return [...claimedPrints].find(([stored]) => stored.endsWith(key))?.[1];
+      };
+      // Two different bodies leave the same fingerprint: the body is not in it. (A fingerprint
+      // over the body would be a fast hash of the password, in the store for 24 hours.)
+      const first = await write('/me/password', { password: 'too short' });
+      const second = await write('/me/password', { password: NEW_PASSWORD });
+      expect(first).toMatch(/^[0-9a-f]{64}$/);
+      expect(second).toBe(first!);
+      const factorId = crypto.randomUUID();
+      const codeA = await write('/me/mfa/totp/confirm', { factor_id: factorId, code: '000000' });
+      const codeB = await write('/me/mfa/totp/confirm', { factor_id: factorId, code: '111111' });
+      expect(codeA).toMatch(/^[0-9a-f]{64}$/);
+      expect(codeB).toBe(codeA!);
+      // A route without a secret in its body still tells two bodies apart.
+      const labelA = await write('/me/mfa/webauthn/register/options', { label: 'One' });
+      const labelB = await write('/me/mfa/webauthn/register/options', { label: 'Two' });
+      expect(labelA).toMatch(/^[0-9a-f]{64}$/);
+      expect(labelB).not.toBe(labelA!);
+    });
+
+    test('recovery codes and the authenticator secret are never kept for replay', async () => {
+      const admin = await makeAdmin('idem-secret');
+      const from = nextIp();
+      const session = await sessionFor(admin, from);
+      const write = (path: string, body: unknown, key: string) =>
+        app.request(`/admin/v1${path}`, {
+          method: 'POST',
+          headers: {
+            'cf-connecting-ip': from,
+            cookie: session,
+            'idempotency-key': key,
+            ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        });
+      const codeRows = () =>
+        database.db
+          .select({ id: adminRecoveryCodes.id })
+          .from(adminRecoveryCodes)
+          .where(eq(adminRecoveryCodes.adminId, admin.adminId))
+          .orderBy(adminRecoveryCodes.id);
+      const keptFor = (key: string) => keptResponses.filter((kept) => kept.key.endsWith(key));
+
+      const codesKey = crypto.randomUUID();
+      const issued = await write('/me/recovery-codes/regenerate', undefined, codesKey);
+      expect(issued.status).toBe(200);
+      const { codes } = (await issued.json()) as { codes: string[] };
+      expect(codes).toHaveLength(10);
+      const rowsAfterFirst = await codeRows();
+      // What the store was given: a status and a marker, none of the codes in any encoding.
+      expect(keptFor(codesKey).map((kept) => kept.response)).toEqual([
+        { status: 200, headers: [], body: '', withheld: true },
+      ]);
+      for (let i = 0; i < 2; i++) {
+        const again = await write('/me/recovery-codes/regenerate', undefined, codesKey);
+        expect(again.status).toBe(409);
+        const problem = (await again.json()) as { reason: string; detail: string };
+        expect(problem.reason).toBe('idempotency_key_reused');
+        expect(problem.detail).toBe(WITHHELD_REPLAY_DETAIL);
+        expect(JSON.stringify(problem)).not.toContain(codes[0]!);
+      }
+      // The handler did not run again: the same ten rows, one audit row.
+      expect(await codeRows()).toEqual(rowsAfterFirst);
+      expect(
+        (await actionsOf(admin.adminId)).filter((a) => a === 'admin.recovery_codes.issue'),
+      ).toHaveLength(1);
+
+      const totpKey = crypto.randomUUID();
+      const started = await write('/me/mfa/totp/start', { label: 'Tablet' }, totpKey);
+      expect(started.status).toBe(200);
+      const enrolment = (await started.json()) as { secret: string; factor_id: string };
+      expect(keptFor(totpKey).map((kept) => kept.response)).toEqual([
+        { status: 200, headers: [], body: '', withheld: true },
+      ]);
+      const restart = await write('/me/mfa/totp/start', { label: 'Tablet' }, totpKey);
+      expect(restart.status).toBe(409);
+      expect(await restart.text()).not.toContain(enrolment.secret);
+      // The unconfirmed factor of the first answer is still the one on the account.
+      const [factor] = await database.db
+        .select({ id: adminMfaFactors.id })
+        .from(adminMfaFactors)
+        .where(
+          and(eq(adminMfaFactors.adminId, admin.adminId), eq(adminMfaFactors.label, 'Tablet')),
+        );
+      expect(factor?.id).toBe(enrolment.factor_id);
+
+      // Nothing the API kept in this whole file holds a secret of these two answers.
+      const everything = JSON.stringify(keptResponses);
+      const base64 = (text: string) => Buffer.from(text).toString('base64').replace(/=+$/, '');
+      for (const secret of [...codes, enrolment.secret]) {
+        expect(everything).not.toContain(secret);
+        expect(everything).not.toContain(base64(secret));
+      }
+    });
+
     test('the last factor cannot be removed; another one can (rule 14)', async () => {
       const admin = await makeAdmin('remove');
       const from = nextIp();
@@ -1065,6 +1313,8 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         headers: {
           'cf-connecting-ip': from,
           cookie,
+          // The own-account and own-session writes need a key (GAP-MOD01-19 d): a new one each.
+          ...(method === 'GET' ? {} : { 'idempotency-key': crypto.randomUUID() }),
           ...(body === undefined ? {} : { 'content-type': 'application/json' }),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -1396,7 +1646,13 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         headers: {
           'cf-connecting-ip': from,
           cookie,
-          ...(key ? { 'idempotency-key': key } : {}),
+          // A test of another admin's sessions passes its own key or none; the caller's own
+          // writes under `/me` always need one (GAP-MOD01-19 d).
+          ...(key
+            ? { 'idempotency-key': key }
+            : method !== 'GET' && path.startsWith('/me/')
+              ? { 'idempotency-key': crypto.randomUUID() }
+              : {}),
           ...(body === undefined ? {} : { 'content-type': 'application/json' }),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -1420,8 +1676,11 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     const sessionIdOf = async (from: string, cookie: string) =>
       (await json<{ session: { id: string } }>(await send('GET', '/me', from, cookie))).session.id;
 
-    /** An admin holding a custom role with the two permissions, globally. */
-    const manager = async (label: string) => {
+    /** An admin holding a custom role with the given permissions, globally. */
+    const manager = async (
+      label: string,
+      permissions: string[] = ['admins.manage', 'admins.sessions.revoke'],
+    ) => {
       const admin = await makeAdmin(label);
       await withAdminTx(database, async (tx) => {
         const [role] = await tx
@@ -1435,10 +1694,10 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
             description: 'Synthetic role for session tests',
           })
           .returning({ id: adminRoles.id });
-        await tx.insert(adminRolePermissions).values([
-          { roleId: role!.id, permissionKey: 'admins.manage' },
-          { roleId: role!.id, permissionKey: 'admins.sessions.revoke' },
-        ]);
+        testRoleIds.push(role!.id);
+        await tx
+          .insert(adminRolePermissions)
+          .values(permissions.map((permissionKey) => ({ roleId: role!.id, permissionKey })));
         await tx.insert(adminUserRoles).values({ adminId: admin.adminId, roleId: role!.id });
       });
       return admin;
@@ -1503,6 +1762,135 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         reason: 'reauth_required',
         permission: 'admins.manage',
       });
+    });
+
+    test('the sign-in log: needs audit.read; newest first; ids past 2^53 page exactly', async () => {
+      const reader = await manager('log-read', ['audit.read']);
+      const plain = await makeAdmin('log-plain');
+      const from = nextIp();
+      const readerSession = await signedIn(reader, from);
+
+      const denied = await send(
+        'GET',
+        '/admin-login-attempts',
+        from,
+        await signedIn(plain, nextIp()),
+      );
+      expect(denied.status).toBe(403);
+      expect(await json(denied)).toMatchObject({ reason: 'permission', permission: 'audit.read' });
+
+      // Five rows later than any other in the table, sharing one instant, with consecutive ids
+      // from just past 2^53: as JavaScript numbers several of them are the same value, so the
+      // order and the cursor hold only if the id travels as text.
+      const base = 2n ** 53n + BigInt(Math.floor(Math.random() * 2 ** 40)) * 16n;
+      const ids = [5n, 4n, 3n, 2n, 1n].map((i) => String(base + i));
+      const at = new Date(Date.UTC(2099, 0, 1) + Math.floor(Math.random() * 86_400_000));
+      type Item = {
+        id: string;
+        created_at: string;
+        admin_id: string | null;
+        step: string;
+        success: boolean;
+        failure_reason: string | null;
+        ip: string | null;
+        user_agent: string | null;
+      };
+      type Page = { items: Item[]; next_cursor: string | null; prev_cursor: string | null };
+      try {
+        await withAdminTx(database, (tx) =>
+          tx.execute(sql`INSERT INTO admin_login_attempts
+            (id, email_hash, admin_id, ip, user_agent, step, success, failure_reason, created_at)
+            OVERRIDING SYSTEM VALUE
+            SELECT ${String(base)}::bigint + i, digest(${`log.${run}`}, 'sha256'), ${plain.adminId}::uuid,
+                   '192.0.2.250'::inet, 'synthetic agent', 'password', false, 'wrong_password',
+                   ${at.toISOString()}::timestamptz
+            FROM generate_series(1, 5) AS i`),
+        );
+        const first = await json<Page>(
+          await send('GET', '/admin-login-attempts?limit=25', from, readerSession),
+        );
+        expect(first.items.slice(0, 5).map((item) => item.id)).toEqual(ids);
+        expect(first.items[0]).toMatchObject({
+          created_at: at.toISOString(),
+          admin_id: plain.adminId,
+          step: 'password',
+          success: false,
+          failure_reason: 'wrong_password',
+          ip: '192.0.2.250',
+          user_agent: 'synthetic agent',
+        });
+        // The e-mail hash is for lockout counting; the log never returns it.
+        expect(Object.keys(first.items[0]!)).not.toContain('email_hash');
+        // The reader's own sign-in steps are in the log too, after the synthetic rows.
+        expect(first.items.some((item) => item.admin_id === reader.adminId && item.success)).toBe(
+          true,
+        );
+        expect(first.next_cursor === null || typeof first.next_cursor === 'string').toBe(true);
+
+        // A cursor that names the third row: the next page starts at the fourth, exactly.
+        const cursor = (id: string, toward: 'n' | 'p') =>
+          Buffer.from(
+            JSON.stringify({
+              v: 1,
+              l: 'admin.login_attempts',
+              s: 'created_at',
+              t: toward,
+              k: String(BigInt(at.getTime()) * 1000n),
+              i: id,
+            }),
+          ).toString('base64url');
+        const after = await json<Page>(
+          await send(
+            'GET',
+            `/admin-login-attempts?limit=25&cursor=${cursor(ids[2]!, 'n')}`,
+            from,
+            readerSession,
+          ),
+        );
+        expect(after.items.slice(0, 2).map((item) => item.id)).toEqual(ids.slice(3));
+        expect(after.prev_cursor).not.toBeNull();
+        const before = await json<Page>(
+          await send(
+            'GET',
+            `/admin-login-attempts?limit=25&cursor=${cursor(ids[2]!, 'p')}`,
+            from,
+            readerSession,
+          ),
+        );
+        expect(before.items.map((item) => item.id)).toEqual(ids.slice(0, 2));
+
+        // A cursor of the session list, or one with a uuid for the id, is a 422 on `cursor`.
+        for (const bad of [
+          cursor(crypto.randomUUID(), 'n'),
+          Buffer.from(
+            JSON.stringify({
+              v: 1,
+              l: 'admin.sessions',
+              s: 'created_at',
+              t: 'n',
+              k: '1',
+              i: crypto.randomUUID(),
+            }),
+          ).toString('base64url'),
+        ]) {
+          const refused = await send(
+            'GET',
+            `/admin-login-attempts?cursor=${bad}`,
+            from,
+            readerSession,
+          );
+          expect(refused.status).toBe(422);
+          expect(await json(refused)).toMatchObject({ reason: 'validation' });
+        }
+        const sort = await send('GET', '/admin-login-attempts?sort=ip', from, readerSession);
+        expect(sort.status).toBe(422);
+      } finally {
+        await withAdminTx(database, (tx) =>
+          tx.execute(
+            sql`DELETE FROM admin_login_attempts WHERE id > ${String(base)}::bigint AND id <= ${String(base + 5n)}::bigint`,
+          ),
+        );
+      }
     });
 
     test('end one: a reason and a key; refused on its next request; 409 and 404', async () => {
@@ -1593,6 +1981,97 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       );
       expect(none.status).toBe(404);
     });
+
+    test('revoke-all ends a sign-in that has passed the password step; a later one works (GAP-MOD01-24)', async () => {
+      const boss = await manager('as-pending');
+      const target = await makeAdmin('as-pending-target');
+      const from = nextIp();
+      const bossSession = await signedIn(boss, from);
+      const sessionsOf = async () =>
+        (
+          await database.db
+            .select({ id: adminSessions.id })
+            .from(adminSessions)
+            .where(eq(adminSessions.adminId, target.adminId))
+        ).length;
+
+      // The target (or someone with their password) is between the password and the factor.
+      const targetIp = nextIp();
+      const pending = cookiesOf(await signInPassword(target.email, targetIp));
+      expect(pending).not.toBe('');
+      const ended = await send(
+        'POST',
+        '/admin-sessions/revoke-all',
+        from,
+        bossSession,
+        { admin_id: target.adminId, reason: 'Password known to someone else' },
+        crypto.randomUUID(),
+      );
+      expect(await json(ended)).toEqual({ revoked: 0 });
+
+      // The right code no longer finishes that sign-in: the same answer as an expired one.
+      const factor = await call(
+        '/auth/mfa/totp',
+        { factor_id: target.factorId, code: code(target.secret) },
+        targetIp,
+        pending,
+      );
+      expect(factor.status).toBe(401);
+      expect(await json(factor)).toMatchObject({ reason: 'unauthenticated' });
+      expect(cookiesOf(factor)).toBe('');
+      expect(await sessionsOf()).toBe(0);
+      // Nor with a passkey: the options are refused too.
+      const options = await call('/auth/mfa/webauthn/options', {}, targetIp, pending);
+      expect(options.status).toBe(401);
+
+      // A sign-in begun after the revoke-all is a new one and works.
+      const session = await signedIn(target, nextIp(), 1);
+      expect(session).not.toBe('');
+      expect((await send('GET', '/me', from, session)).status).toBe(200);
+      expect(await sessionsOf()).toBe(1);
+    });
+
+    test('a revoke-all that lands while the factor is being checked still wins (review of #113)', async () => {
+      const boss = await manager('as-inflight');
+      const target = await makeAdmin('as-inflight-target');
+      const from = nextIp();
+      const bossSession = await signedIn(boss, from);
+      const targetIp = nextIp();
+      const pending = cookiesOf(await signInPassword(target.email, targetIp));
+
+      // The factor step has read the pending sign-in and is checking the code when the
+      // revoke-all runs: it finds no session to end yet.
+      let revoked: unknown;
+      duringFactorCheck = async () => {
+        const ended = await send(
+          'POST',
+          '/admin-sessions/revoke-all',
+          from,
+          bossSession,
+          { admin_id: target.adminId, reason: 'Password known to someone else' },
+          crypto.randomUUID(),
+        );
+        revoked = await json(ended);
+      };
+      const factor = await call(
+        '/auth/mfa/totp',
+        { factor_id: target.factorId, code: code(target.secret) },
+        targetIp,
+        pending,
+      );
+      expect(revoked).toEqual({ revoked: 0 });
+      // The step does not hand out the session it made: 401, no cookie, and the row is ended.
+      expect(factor.status).toBe(401);
+      expect(await json(factor)).toMatchObject({ reason: 'unauthenticated' });
+      expect(cookiesOf(factor)).toBe('');
+      const rows = await database.db
+        .select({ revokedAt: adminSessions.revokedAt, reason: adminSessions.revokeReason })
+        .from(adminSessions)
+        .where(eq(adminSessions.adminId, target.adminId));
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.revokedAt).not.toBeNull();
+      expect(rows[0]?.reason).toBe('admin');
+    });
   });
 
   describe('the admin stream (MOD-01-API-05c, rule 20)', () => {
@@ -1664,7 +2143,11 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
 
       const ended = await app.request(`/admin/v1/me/sessions/${a.id}`, {
         method: 'DELETE',
-        headers: { 'cf-connecting-ip': b.from, cookie: b.cookie },
+        headers: {
+          'cf-connecting-ip': b.from,
+          cookie: b.cookie,
+          'idempotency-key': crypto.randomUUID(),
+        },
       });
       expect(ended.status).toBe(204);
       const text = await tabA.read('event: session.revoked', 2000);
@@ -1699,6 +2182,7 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
           'cf-connecting-ip': b.from,
           cookie: b.cookie,
           'content-type': 'application/json',
+          'idempotency-key': crypto.randomUUID(),
         },
         body: JSON.stringify({ password: 'A brand new passphrase for tests 42' }),
       });
@@ -1720,7 +2204,13 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         headers: {
           'cf-connecting-ip': who.from,
           cookie: who.cookie,
-          ...(key ? { 'idempotency-key': key } : {}),
+          // A test of another admin's sessions passes its own key or none; the caller's own
+          // writes under `/me` always need one (GAP-MOD01-19 d).
+          ...(key
+            ? { 'idempotency-key': key }
+            : method !== 'GET' && path.startsWith('/me/')
+              ? { 'idempotency-key': crypto.randomUUID() }
+              : {}),
           ...(body === undefined ? {} : { 'content-type': 'application/json' }),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -1743,6 +2233,7 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
             description: 'Synthetic role for stream tests',
           })
           .returning({ id: adminRoles.id });
+        testRoleIds.push(role!.id);
         await tx
           .insert(adminRolePermissions)
           .values(permissions.map((permissionKey) => ({ roleId: role!.id, permissionKey })));

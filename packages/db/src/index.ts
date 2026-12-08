@@ -12,6 +12,7 @@ export {
   keysetPlan,
 } from './keyset';
 export type {
+  KeysetIdKind,
   KeysetKind,
   KeysetPageResult,
   KeysetPlan,

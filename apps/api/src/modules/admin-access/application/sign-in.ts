@@ -300,6 +300,21 @@ export const createSignIn = (deps: SignInDeps) => {
         caller,
         verified: true,
       });
+      // The pending sign-in was read once, before the factor check. A revoke-all that landed
+      // during the check ended it without touching this session, which did not exist yet
+      // (review of #113). So it is read again now that the session does: revoke-all writes its
+      // mark before it ends sessions, so either this read sees the mark, or the session was
+      // already there for the revoke-all to end.
+      if (!(await deps.state.read(pendingToken!))) {
+        await repo.endVoidedSession({
+          caller,
+          adminId: admin.id,
+          sessionId: session.sessionId,
+          at: now(),
+        });
+        await attempt(admin.email, admin, caller, 'mfa', 'pending_ended');
+        return { ok: false, code: 'unauthenticated' };
+      }
       await repo.completeSignIn({
         caller,
         adminId: admin.id,

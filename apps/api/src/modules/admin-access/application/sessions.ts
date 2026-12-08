@@ -46,6 +46,20 @@ export interface AdminSessionRow extends OwnSessionRow {
   adminId: string;
 }
 
+/** One row of the sign-in log; the id is a bigint carried as text. */
+export interface LoginAttemptRow {
+  id: string;
+  createdAt: Date;
+  adminId: string | null;
+  step: 'password' | 'mfa' | 'invite';
+  success: boolean;
+  failureReason: string | null;
+  ip: string | null;
+  ipCountry: string | null;
+  ipCity: string | null;
+  userAgent: string | null;
+}
+
 /** A permission route's caller: who, under which permission, and why (rules 5 and 37). */
 export interface Authority {
   caller: Caller;
@@ -94,6 +108,8 @@ export interface SessionRepository {
     filter: { adminId?: string; live?: boolean },
     at: Date,
   ): Promise<SessionPage<AdminSessionRow>>;
+  /** `GET /admin-login-attempts`: one keyset page of the sign-in log. */
+  listLoginAttempts(query: SessionListQuery): Promise<SessionPage<LoginAttemptRow>>;
   /** Ends any admin's live session (`admin.session.revoke`, reason `admin`). */
   revokeAny(input: {
     authority: Authority;
@@ -123,7 +139,7 @@ export interface SessionsDeps {
   >;
   state: Pick<
     SignInState,
-    'takeTurn' | 'endTurn' | 'claimTotpStep' | 'putChallenge' | 'takeChallenge'
+    'takeTurn' | 'endTurn' | 'claimTotpStep' | 'putChallenge' | 'takeChallenge' | 'voidPending'
   >;
   cipher: FieldCipher;
   /** Null when passkeys are not configured: passkey step-up answers 503. */
@@ -304,6 +320,10 @@ export const createSessions = (deps: SessionsDeps) => {
     authority: Authority,
     adminId: string,
   ): Promise<{ ok: true; revoked: number } | Refusal> => {
+    // First the sign-ins that have passed the password step and not yet the second factor
+    // (GAP-MOD01-24): after this none of them can become a session. Then the sessions; one
+    // created a moment before the mark is ended here.
+    await deps.state.voidPending(adminId);
     const ended = await repo.revokeAllFor({ authority, adminId, at: now() });
     if (!ended) return { ok: false, code: 'not_found' };
     if (ended.length > 0) await announce(adminId);
@@ -317,6 +337,7 @@ export const createSessions = (deps: SessionsDeps) => {
     ownSessions,
     revokeOwn,
     listSessions,
+    listLoginAttempts: (query: SessionListQuery) => repo.listLoginAttempts(query),
     revokeAny,
     revokeAll,
   };

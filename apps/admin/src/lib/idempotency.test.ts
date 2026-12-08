@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { IDEMPOTENCY_HEADER, createActionKey } from './idempotency';
+import { IDEMPOTENCY_HEADER, createActionKey, type IdempotencyHeader } from './idempotency';
 import { ApiError } from './problem';
 
 const counter = () => {
@@ -13,8 +13,8 @@ describe('createActionKey', () => {
   it('gives every action its own key', async () => {
     const action = createActionKey(counter());
     const seen: string[] = [];
-    const send = (headers: Record<string, string>) => {
-      seen.push(headers[IDEMPOTENCY_HEADER]!);
+    const send = (headers: IdempotencyHeader) => {
+      seen.push(headers[IDEMPOTENCY_HEADER]);
       return Promise.resolve('ok');
     };
     await action.run({ a: 1 }, send);
@@ -25,12 +25,12 @@ describe('createActionKey', () => {
   it('reuses the key only for the same action after a try that got no answer', async () => {
     const action = createActionKey(counter());
     const seen: string[] = [];
-    const fail = (error: Error) => (headers: Record<string, string>) => {
-      seen.push(headers[IDEMPOTENCY_HEADER]!);
+    const fail = (error: Error) => (headers: IdempotencyHeader) => {
+      seen.push(headers[IDEMPOTENCY_HEADER]);
       return Promise.reject(error);
     };
-    const pass = (headers: Record<string, string>) => {
-      seen.push(headers[IDEMPOTENCY_HEADER]!);
+    const pass = (headers: IdempotencyHeader) => {
+      seen.push(headers[IDEMPOTENCY_HEADER]);
       return Promise.resolve('ok');
     };
 
@@ -52,7 +52,7 @@ describe('createActionKey', () => {
   it('makes a UUID by default', async () => {
     let key = '';
     await createActionKey().run(null, (headers) => {
-      key = headers[IDEMPOTENCY_HEADER]!;
+      key = headers[IDEMPOTENCY_HEADER];
       return Promise.resolve();
     });
     expect(key).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
