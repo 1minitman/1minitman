@@ -285,6 +285,33 @@ export const AdminSessionListQuerySchema = listQuerySchema(['created_at'], 'crea
   live: z.enum(['true', 'false']).optional(),
 });
 
+// The sign-in log (MOD-01-API-05d, [ADM A03]).
+
+export const ADMIN_LOGIN_STEPS = ['password', 'mfa', 'invite'] as const;
+
+export const AdminLoginAttemptSchema = z
+  .object({
+    /** A 64-bit number as decimal text: it does not fit a JSON number past 2^53. */
+    id: z.string().regex(/^\d{1,19}$/),
+    created_at: z.iso.datetime(),
+    /** Null when the attempt named no known admin, or the admin has since been deleted. */
+    admin_id: z.uuid().nullable(),
+    step: z.enum(ADMIN_LOGIN_STEPS),
+    success: z.boolean(),
+    failure_reason: z.string().nullable(),
+    ip: z.string().nullable(),
+    ip_country: z.string().nullable(),
+    ip_city: z.string().nullable(),
+    user_agent: z.string().nullable(),
+  })
+  .openapi('AdminLoginAttempt');
+
+export const AdminLoginAttemptPageSchema =
+  cursorPage(AdminLoginAttemptSchema).openapi('AdminLoginAttemptPage');
+
+/** `GET /admin-login-attempts`: newest first. */
+export const AdminLoginAttemptListQuerySchema = listQuerySchema(['created_at'], 'created_at');
+
 /** Rule 5: the reason is 5 to 2,000 characters and goes into `admin_audit_log.reason`. */
 export const AdminReasonSchema = boundedText({ min: 5, max: 2000, multiline: true });
 

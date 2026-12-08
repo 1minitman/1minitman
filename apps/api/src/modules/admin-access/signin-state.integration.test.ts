@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { RedisClient } from 'bun';
 import { createRedisSignInState } from './index';
+import { PENDING_SIGNIN_SECONDS } from './infrastructure/signin-state';
 
 const url = process.env.REDIS_URL;
 
@@ -16,6 +17,35 @@ describe.skipIf(!url)('sign-in state in Redis (MOD-01-API-04b)', () => {
     expect(await state.read('not-a-token')).toBeNull();
     await state.end(token);
     expect(await state.read(token)).toBeNull();
+  });
+
+  test("ending an admin's pending sign-ins refuses those begun so far, not later ones or another admin's (GAP-MOD01-24)", async () => {
+    let at = 1_000;
+    const timed = createRedisSignInState(redis, () => at);
+    const adminId = crypto.randomUUID();
+    const other = crypto.randomUUID();
+    const before = await timed.begin({ adminId });
+    const sameInstant = await timed.begin({ adminId });
+    const theirs = await timed.begin({ adminId: other });
+    expect(await timed.read(before)).toEqual({ adminId });
+
+    await timed.voidPending(adminId);
+    expect(await timed.read(before)).toBeNull();
+    // Begun in the same millisecond as the mark: refused, the safe side of the tie.
+    expect(await timed.read(sameInstant)).toBeNull();
+    expect(await timed.read(theirs)).toEqual({ adminId: other });
+    // The refused ones are deleted, not only hidden.
+    expect(await redis.exists(`admin:pending:void:${adminId}`)).toBe(true);
+    const ttl = (await redis.ttl(`admin:pending:void:${adminId}`)) as number;
+    expect(ttl).toBeGreaterThan(PENDING_SIGNIN_SECONDS - 10);
+    expect(ttl).toBeLessThanOrEqual(PENDING_SIGNIN_SECONDS);
+
+    at += 1;
+    const after = await timed.begin({ adminId });
+    expect(await timed.read(after)).toEqual({ adminId });
+    await timed.end(after);
+    await timed.end(theirs);
+    await redis.del(`admin:pending:void:${adminId}`);
   });
 
   test('a TOTP step is claimed once (rule 12)', async () => {

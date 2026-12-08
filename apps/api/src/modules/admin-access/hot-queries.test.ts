@@ -17,7 +17,7 @@ import { createAdminSessionStore } from './infrastructure/session-store';
 // Every request to /admin/v1 runs these two queries, so each must reach `admin_sessions` through
 // an index. The statement checked is the one the repository function really sends: it is
 // recorded from the driver, then explained against a sized synthetic fixture (20 admins, 10,000
-// sessions) that is loaded, analysed and rolled back in one transaction. The plan is read as
+// sessions, most of them ended, and 10,000 sign-in attempts) that is loaded, analysed and rolled back in one transaction. The plan is read as
 // `app_admin_api`, the role these queries run as. Needs a local PostgreSQL
 // (`pnpm services:up && pnpm db:migrate && pnpm db:roles`); away from CI it skips without one.
 const adminUrl = process.env.ADMIN_DATABASE_URL;
@@ -31,7 +31,21 @@ if (!ready && process.env.CI && process.env.CI !== 'false' && process.env.CI !==
 
 const ADMINS = 20;
 const SESSIONS_PER_ADMIN = 500;
-const NOBODY = '00000000-0000-7000-8000-000000000000';
+/**
+ * How many of an admin's fixture sessions are still live; the rest are ended. A session lasts at
+ * most eight hours and its row is kept, so in the real table nearly every row is an ended one.
+ * A fixture of live sessions only made the partial index on live sessions as large as a full one.
+ */
+const LIVE_PER_ADMIN = 5;
+/**
+ * The principal the checks explain with: one admin of the fixture and one of its sessions, under
+ * fixed ids. A plan depends on how many rows the planner expects for the values it is given. An
+ * admin id that is in no row (the earlier `NOBODY`) is expected to match one row, so every index
+ * that leads with `admin_id` looked as good as the primary key, and the plan said nothing about a
+ * real request, which always names an admin that exists and has sessions (MOD-01-API-05d).
+ */
+const FIXTURE_ADMIN = '00000000-0000-7000-8000-00000000a001';
+const FIXTURE_SESSION = '00000000-0000-7000-8000-00000000a002';
 
 class Rollback extends Error {}
 
@@ -72,22 +86,39 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
   const problemsWithFixture = async (
     query: RecordedQuery,
     expected: PlanExpectation,
+    /** An admin outside the fixture (a committed row) that gets fixture sessions too. */
+    alsoFor?: string,
   ): Promise<string[]> => {
     let problems: string[] | undefined;
     await owner
       .begin(async (tx) => {
         await tx`
-          INSERT INTO admin_users (email, full_name, display_name, status, password_hash)
-          SELECT 'explain-' || n || '@example.invalid', 'Explain Fixture', 'Fixture', 'active', 'x'
+          INSERT INTO admin_users (id, email, full_name, display_name, status, password_hash)
+          SELECT CASE WHEN n = 1 THEN ${FIXTURE_ADMIN}::uuid ELSE uuid_v7() END,
+                 'explain-' || n || '@example.invalid', 'Explain Fixture', 'Fixture', 'active', 'x'
           FROM generate_series(1, ${ADMINS}) AS n`;
         await tx`
           INSERT INTO admin_sessions
-            (admin_id, token_hash, mfa_verified_at, created_at, idle_expires_at, expires_at)
-          SELECT a.id, sha256(convert_to(a.id::text || ':' || n, 'UTF8')), now(), now(),
-                 now() + interval '30 minutes', now() + interval '8 hours'
+            (admin_id, token_hash, mfa_verified_at, created_at, idle_expires_at, expires_at,
+             revoked_at, revoke_reason)
+          SELECT a.id, sha256(convert_to(a.id::text || ':' || n, 'UTF8')), now(),
+                 now() - n * interval '1 minute',
+                 now() - n * interval '1 minute' + interval '30 minutes',
+                 now() - n * interval '1 minute' + interval '8 hours',
+                 CASE WHEN n > ${LIVE_PER_ADMIN} THEN now() END,
+                 CASE WHEN n > ${LIVE_PER_ADMIN} THEN 'sign_out' END
+          FROM admin_users a, generate_series(1, ${SESSIONS_PER_ADMIN}) AS n
+          WHERE a.email LIKE 'explain-%@example.invalid' OR a.id = ${alsoFor ?? FIXTURE_ADMIN}::uuid`;
+        await tx`
+          UPDATE admin_sessions SET id = ${FIXTURE_SESSION}::uuid
+          WHERE id = (SELECT id FROM admin_sessions WHERE admin_id = ${FIXTURE_ADMIN}::uuid LIMIT 1)`;
+        await tx`
+          INSERT INTO admin_login_attempts (email_hash, admin_id, step, success, created_at)
+          SELECT sha256(convert_to('explain-' || n, 'UTF8')), a.id, 'password', n % 7 <> 0,
+                 now() - n * interval '1 minute'
           FROM admin_users a, generate_series(1, ${SESSIONS_PER_ADMIN}) AS n
           WHERE a.email LIKE 'explain-%@example.invalid'`;
-        await tx`ANALYZE admin_users, admin_sessions`;
+        await tx`ANALYZE admin_users, admin_sessions, admin_login_attempts`;
         await tx`SET LOCAL ROLE app_admin_api`;
         problems = planProblems(await explain(tx, query), expected);
         throw new Rollback();
@@ -116,7 +147,7 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
   // only the large table, `admin_sessions`, is held to its index.
   test('the status check reaches the session by its primary key', async () => {
     const input = {
-      principal: { adminId: NOBODY, sessionId: NOBODY },
+      principal: { adminId: FIXTURE_ADMIN, sessionId: FIXTURE_SESSION },
       permission: 'explain.check',
       scoped: false,
       request: { method: 'GET', path: '/admin/v1/me', headers: new Headers(), ip: '127.0.0.1' },
@@ -142,7 +173,7 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
       () =>
         createSessionRepository(admin).listSessions(
           { limit: 25, sort: 'created_at' },
-          { adminId: NOBODY, live: true },
+          { adminId: FIXTURE_ADMIN, live: true },
           new Date(),
         ),
       'admin_sessions',
@@ -170,7 +201,7 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
         authority: {
           caller: {},
           adminId: seeded.id,
-          sessionId: NOBODY,
+          sessionId: FIXTURE_SESSION,
           permissionKey: 'admins.sessions.revoke',
           reason: 'EXPLAIN check of the revoke-all lookup',
         } as never,
@@ -179,16 +210,112 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
       });
     }, 'update "admin_sessions"');
     expect(
-      await problemsWithFixture(query, {
+      await problemsWithFixture(
+        query,
+        { uses: ['idx_admin_sessions_live'], noSeqScanOn: ['admin_sessions'] },
+        seeded.id,
+      ),
+    ).toEqual([]);
+  });
+
+  // The lists that include ended sessions (GAP-MOD01-21, MOD-01-API-05d). The partial index on
+  // live sessions cannot serve them; before migration 0010 each was a sequential scan of the
+  // table. `idx_admin_sessions_admin_created` is (admin_id, created_at DESC);
+  // `idx_admin_sessions_created` is (created_at DESC, id DESC), the list order itself.
+  test("an admin's own sessions: the live ones and the newest each read an index", async () => {
+    // The list is two statements (the live sessions, and the newest of all); both are checked.
+    recorded.queries.length = 0;
+    await createSessionRepository(admin).ownSessions(FIXTURE_ADMIN, new Date());
+    const sent = recorded.queries.filter((q) => q.text.includes('"admin_sessions"'));
+    expect(sent).toHaveLength(2);
+    const live = sent.find((q) => q.text.includes('"revoked_at" is null'));
+    const newest = sent.find((q) => !q.text.includes('"revoked_at" is null'));
+    if (!live || !newest) throw new Error('the two statements of the list were not both sent');
+    expect(
+      await problemsWithFixture(live, {
         uses: ['idx_admin_sessions_live'],
+        noSeqScanOn: ['admin_sessions'],
+      }),
+    ).toEqual([]);
+    expect(
+      await problemsWithFixture(newest, {
+        uses: ['idx_admin_sessions_admin_created'],
         noSeqScanOn: ['admin_sessions'],
       }),
     ).toEqual([]);
   });
 
-  // Not checked here: lists that include ended sessions (the own sessions list, and the admin
-  // list without `live=true`) filter on admin_id alone, which the partial index cannot serve.
-  // With this fixture both are planned as a sequential scan; see the gap in the MOD-00 plan.
+  test.each([
+    ['every session of one admin', { adminId: FIXTURE_ADMIN }, 'idx_admin_sessions_admin_created'],
+    [
+      'the ended sessions of one admin',
+      { adminId: FIXTURE_ADMIN, live: false },
+      'idx_admin_sessions_admin_created',
+    ],
+    ['every session of every admin', {}, 'idx_admin_sessions_created'],
+    ['the ended sessions of every admin', { live: false }, 'idx_admin_sessions_created'],
+    // Few sessions are live, so the planner reads them all through the partial index and sorts.
+    ['the live sessions of every admin', { live: true }, 'idx_admin_sessions_live'],
+  ] as const)(
+    'the admin list of %s reads an index, never the whole table',
+    async (_, filter, index) => {
+      const query = await statementOf(
+        () =>
+          createSessionRepository(admin).listSessions(
+            { limit: 25, sort: 'created_at' },
+            filter,
+            new Date(),
+          ),
+        'admin_sessions',
+      );
+      expect(
+        await problemsWithFixture(query, { uses: [index], noSeqScanOn: ['admin_sessions'] }),
+      ).toEqual([]);
+    },
+  );
+
+  test('a later page of the admin list starts from the cursor through the same index', async () => {
+    // The cursor of the newest fixture row: the page after it is found by the row comparison
+    // `(created_at, id) < (...)`, which the (created_at DESC, id DESC) index answers directly.
+    const cursor = Buffer.from(
+      JSON.stringify({
+        v: 1,
+        l: 'admin.sessions',
+        s: 'created_at',
+        t: 'n',
+        k: String(BigInt(Date.now()) * 1000n),
+        i: FIXTURE_SESSION,
+      }),
+    ).toString('base64url');
+    const query = await statementOf(
+      () =>
+        createSessionRepository(admin).listSessions(
+          { limit: 25, sort: 'created_at', cursor },
+          {},
+          new Date(),
+        ),
+      'admin_sessions',
+    );
+    expect(
+      await problemsWithFixture(query, {
+        uses: ['idx_admin_sessions_created'],
+        noSeqScanOn: ['admin_sessions'],
+      }),
+    ).toEqual([]);
+  });
+
+  test('the sign-in log reads its index on time and id (GAP-MOD01-19 c)', async () => {
+    const query = await statementOf(
+      () => createSessionRepository(admin).listLoginAttempts({ limit: 25, sort: 'created_at' }),
+      'admin_login_attempts',
+    );
+    expect(
+      await problemsWithFixture(query, {
+        uses: ['idx_admin_login_created'],
+        noSeqScanOn: ['admin_login_attempts'],
+      }),
+    ).toEqual([]);
+  });
 
   test('the check fails on a lookup with no index (proof that it can fail)', async () => {
     const unindexed: RecordedQuery = {

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { and, sql, type SQL } from 'drizzle-orm';
-import { integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { bigint, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { createDatabase, type Database } from './client';
 import {
   isKeysetId,
@@ -51,6 +51,26 @@ describe('isKeysetKey', () => {
     expect(isKeysetId(null)).toBe(false);
     expect(isKeysetId('0193b1f4-7c2a-7d3e-8f00-000000000001')).toBe(true);
   });
+
+  test.each([
+    ['1', true],
+    ['0', true],
+    ['9007199254740993', true],
+    ['9223372036854775807', true],
+    ['9223372036854775808', false],
+    ['01', false],
+    ['-1', false],
+    ['1.0', false],
+    ['1e3', false],
+    ['', false],
+    ['1; DROP TABLE users', false],
+  ] as const)('a bigint id %s is accepted: %p', (id, ok) => {
+    expect(isKeysetId(id, 'bigint')).toBe(ok);
+    // A bigint id is never taken for a uuid one.
+    expect(isKeysetId(id, 'uuid')).toBe(false);
+    expect(isKeysetId(2 ** 53, 'bigint')).toBe(false);
+    expect(isKeysetId('0193b1f4-7c2a-7d3e-8f00-000000000001', 'bigint')).toBe(false);
+  });
 });
 
 describe('keysetPlan', () => {
@@ -70,6 +90,13 @@ describe('keysetPlan', () => {
     const badId: KeysetPosition = { key: '1', id: 'x', toward: 'next' };
     expect(() => keysetPlan({ sort, id: t.id, limit: 25, position: badId })).toThrow(RangeError);
     expect(() => keysetPlan({ sort, id: t.id, limit: 0 })).toThrow(RangeError);
+    // The id is checked against the list's own id type: a number where a uuid is due, and back.
+    const numberId: KeysetPosition = { key: '1', id: '42', toward: 'next' };
+    expect(() => keysetPlan({ sort, id: t.id, limit: 25, position: numberId })).toThrow(RangeError);
+    const uuidId: KeysetPosition = { key: '1', id: crypto.randomUUID(), toward: 'next' };
+    expect(() =>
+      keysetPlan({ sort, id: t.id, idKind: 'bigint', limit: 25, position: uuidId }),
+    ).toThrow(RangeError);
   });
 });
 
@@ -218,6 +245,52 @@ describe.skipIf(!ready)('keyset pages on PostgreSQL', () => {
     expect(seen.walked.lastPage.hasMore).toBe(false);
     // Backwards from the last page: the four earlier pages, identical to the forward ones.
     expect(seen.walked.backward).toEqual(seen.walked.forward.slice(0, -1));
+  });
+
+  test('a bigint id past 2^53 breaks ties exactly, forwards and backwards', async () => {
+    // Nine rows share one timestamp; their ids are consecutive from 2^53, where neighbouring
+    // values are the same JavaScript number. Only an id carried as text keeps them apart.
+    const logs = pgTable('keyset_logs', {
+      id: bigint({ mode: 'bigint' }).primaryKey(),
+      createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull(),
+    });
+    const sort: KeysetSort = { column: logs.createdAt, kind: 'timestamp', direction: 'desc' };
+    const seen = await rolledBack(async (tx) => {
+      await tx.execute(sql`CREATE TEMP TABLE keyset_logs (
+        id bigint PRIMARY KEY, created_at timestamptz NOT NULL
+      ) ON COMMIT DROP`);
+      await tx.execute(sql`INSERT INTO keyset_logs
+        SELECT 9007199254740992 + i, timestamptz '2026-12-08 10:00:00'
+        FROM generate_series(0, 8) AS i`);
+      const read = async (position?: KeysetPosition) => {
+        const plan = keysetPlan({ sort, id: logs.id, idKind: 'bigint', limit: 2, position });
+        const fetched = await tx
+          .select({ id: sql<string>`(${logs.id})::text`, cursor_key: plan.key })
+          .from(logs)
+          .where(plan.where)
+          .orderBy(...plan.orderBy)
+          .limit(plan.fetch);
+        return keysetPage(fetched, { limit: 2, position, idOf: (r) => r.id });
+      };
+      const forward: string[] = [];
+      let page = await read();
+      forward.push(...page.rows.map((r) => r.id));
+      while (page.next) {
+        page = await read(page.next);
+        forward.push(...page.rows.map((r) => r.id));
+      }
+      const backward: string[] = page.rows.map((r) => r.id);
+      while (page.prev) {
+        page = await read(page.prev);
+        backward.unshift(...page.rows.map((r) => r.id));
+      }
+      return { forward, backward };
+    });
+    const ids = Array.from({ length: 9 }, (_, i) => String(9007199254741000n - BigInt(i)));
+    expect(seen.forward).toEqual(ids);
+    expect(seen.backward).toEqual(ids);
+    // The same ids as numbers collapse: the test would pass by accident with fewer distinct ids.
+    expect(new Set(ids.map(Number)).size).toBeLessThan(ids.length);
   });
 
   test('a timestamp key at either end of its range pages exactly, without a cast error', async () => {

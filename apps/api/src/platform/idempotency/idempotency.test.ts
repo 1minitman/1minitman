@@ -10,6 +10,7 @@ import {
   idempotent,
   IDEMPOTENCY_LEASE_MS,
   IDEMPOTENCY_TTL_MS,
+  WITHHELD_REPLAY_DETAIL,
   type IdempotencyStore,
   type IdempotentOptions,
 } from './index';
@@ -77,6 +78,14 @@ const harness = (
   app.post('/other', idempotent(store), (c) => {
     calls.count += 1;
     return c.body(null, 204);
+  });
+  // A route whose success answer carries a secret shown once.
+  app.post('/secret', idempotent(store, { keepBody: false }), async (c) => {
+    calls.count += 1;
+    const body = await c.req.json<{ fail?: string }>();
+    if (body.fail === 'gone') throw new ProblemError('nothing_to_undo');
+    c.header('X-Secret-Hint', 'hint-of-the-secret');
+    return c.json({ secret: 'shown-once-secret', n: calls.count }, 201);
   });
   app.post('/optional', idempotent(store, { required: false }), (c) => {
     calls.count += 1;
@@ -192,6 +201,48 @@ describe('idempotent()', () => {
     const res = await post(h, { name: 'a' }, KEY, {}, '/things');
     expect(res.status).toBe(409);
     expect(await reason(res)).toBe('idempotency_key_reused');
+    expect(h.calls.count).toBe(1);
+  });
+
+  test('keepBody false: the answer is never stored, and a replay is refused without running the handler', async () => {
+    const complete: unknown[] = [];
+    const memory = createMemoryIdempotencyStore();
+    const spy: IdempotencyStore = {
+      begin: (...args) => memory.begin(...args),
+      release: (...args) => memory.release(...args),
+      complete: (key, fingerprint, owner, response, ttlMs) => {
+        complete.push(response);
+        return memory.complete(key, fingerprint, owner, response, ttlMs);
+      },
+    };
+    const h = harness(spy);
+    const first = await post(h, {}, KEY, {}, '/secret');
+    expect(first.status).toBe(201);
+    expect(await first.json()).toEqual({ secret: 'shown-once-secret', n: 1 });
+    // What went to the store: the status and a marker; no header, no byte of the body.
+    expect(complete).toEqual([{ status: 201, headers: [], body: '', withheld: true }]);
+    expect(JSON.stringify(complete)).not.toContain('secret');
+
+    for (let i = 0; i < 2; i++) {
+      const replay = await post(h, {}, KEY, {}, '/secret');
+      expect(replay.status).toBe(409);
+      const problem = (await replay.json()) as { reason: string; detail: string };
+      expect(problem.reason).toBe('idempotency_key_reused');
+      expect(problem.detail).toBe(WITHHELD_REPLAY_DETAIL);
+      expect(JSON.stringify(problem)).not.toContain('shown-once-secret');
+    }
+    expect(h.calls.count).toBe(1);
+    // A new key runs the handler again.
+    expect((await post(h, {}, OTHER_KEY, {}, '/secret')).status).toBe(201);
+    expect(h.calls.count).toBe(2);
+  });
+
+  test('keepBody false: a refusal carries no secret and is stored and replayed as usual', async () => {
+    const h = harness();
+    const first = await post(h, { fail: 'gone' }, KEY, {}, '/secret');
+    const replay = await post(h, { fail: 'gone' }, KEY, {}, '/secret');
+    expect([first.status, replay.status]).toEqual([409, 409]);
+    expect(await reason(replay)).toBe('nothing_to_undo');
     expect(h.calls.count).toBe(1);
   });
 

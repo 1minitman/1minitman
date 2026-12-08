@@ -629,14 +629,21 @@ tests run in the job `verify` under `pnpm test`, on the PostgreSQL service the j
 
 Queries checked so far (each test sits in the module that owns the query):
 
-| Query                                                                 | Where                                                   | Must use                        | Must not                     |
-| --------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------- | ---------------------------- |
-| Admin session of a cookie (`resolve`)                                 | `apps/api/src/modules/admin-access/hot-queries.test.ts` | `admin_sessions_token_hash_key` | Seq scan on `admin_sessions` |
-| Admin status check of the pipeline                                    | same file                                               | `admin_sessions_pkey`           | Seq scan on `admin_sessions` |
-| An admin's live sessions (`listSessions`, `admin_id` and `live=true`) | same file                                               | `idx_admin_sessions_live`       | Seq scan on `admin_sessions` |
-| Revoke all of an admin's live sessions (`revokeAllFor`, the `UPDATE`) | same file                                               | `idx_admin_sessions_live`       | Seq scan on `admin_sessions` |
+| Query                                                                                                | Where                                                   | Must use                                                                  | Must not                           |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------- |
+| Admin session of a cookie (`resolve`)                                                                | `apps/api/src/modules/admin-access/hot-queries.test.ts` | `admin_sessions_token_hash_key`                                           | Seq scan on `admin_sessions`       |
+| Admin status check of the pipeline                                                                   | same file                                               | `admin_sessions_pkey`                                                     | Seq scan on `admin_sessions`       |
+| An admin's live sessions (`listSessions`, `admin_id` and `live=true`)                                | same file                                               | `idx_admin_sessions_live`                                                 | Seq scan on `admin_sessions`       |
+| Revoke all of an admin's live sessions (`revokeAllFor`, the `UPDATE`)                                | same file                                               | `idx_admin_sessions_live`                                                 | Seq scan on `admin_sessions`       |
+| An admin's own sessions (`ownSessions`): the live ones, and the newest of all                        | same file                                               | `idx_admin_sessions_live`; `idx_admin_sessions_admin_created`             | Seq scan on `admin_sessions`       |
+| One admin's sessions, ended ones included (`listSessions`, `admin_id`, with or without `live=false`) | same file                                               | `idx_admin_sessions_admin_created`                                        | Seq scan on `admin_sessions`       |
+| Every admin's sessions, first and later pages (`listSessions`, no `admin_id`)                        | same file                                               | `idx_admin_sessions_created` (`idx_admin_sessions_live` with `live=true`) | Seq scan on `admin_sessions`       |
+| The sign-in log (`listLoginAttempts`)                                                                | same file                                               | `idx_admin_login_created`                                                 | Seq scan on `admin_login_attempts` |
 
-Not held to an index yet: lists that include ended sessions (`ownSessions`, and `listSessions` without `live=true`) filter on `admin_id` alone, which the partial index `idx_admin_sessions_live` cannot serve; with the 10,000-session fixture both are planned as a sequential scan (GAP-MOD01-21, `MOD-01-API-05d`).
+The checks explain with a principal that is in the fixture: one admin and one of its sessions
+under fixed ids, and most fixture sessions ended, as in the real table. With an admin id that is
+in no row the planner expects one row, and every index led by `admin_id` looks as good as the
+primary key, so the plan says nothing about a real request (`MOD-01-API-05d`, P-0094).
 
 Neither is in the first set below; they are checked because they run on every `/admin/v1`
 request and are the only listed-kind queries that exist yet (GAP-MOD00-69). Not built yet:

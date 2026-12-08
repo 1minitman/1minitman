@@ -8,7 +8,11 @@ export type { PendingSignIn, SignInState };
  * Short-lived sign-in state in Redis (MOD-01-API-04b):
  * - the pending sign-in between the password and the second factor, keyed by the SHA-256 of an
  *   opaque token that travels only in its own cookie;
- * - the TOTP steps already used per factor, so a code works once (rule 12).
+ * - the TOTP steps already used per factor, so a code works once (rule 12);
+ * - per admin, the time their pending sign-ins were last ended (GAP-MOD01-24). A pending sign-in
+ *   is keyed by its token, so the ones of an admin cannot be listed; instead each records when
+ *   it began and is refused if that is not after the admin's mark. The mark lives as long as a
+ *   pending sign-in can, after which nothing it could refuse is left.
  * Nothing here is a credential: the token's hash is the key, and the value names only the admin.
  */
 
@@ -25,6 +29,8 @@ export const CHALLENGE_SECONDS = 300;
 
 const tokenKey = (token: string) =>
   `admin:signin:${createHash('sha256').update(token, 'utf8').digest('hex')}`;
+/** **Recommendation** (GAP-MOD01-24): a key the [DD §14] keyspace does not list yet. */
+const voidKey = (adminId: string) => `admin:pending:void:${adminId}`;
 const stepKey = (factorId: string, step: number) => `admin:totp:${factorId}:${step}`;
 const turnKey = (subject: string) => `admin:signin-turn:${subject}`;
 const challengeKey = (key: string) =>
@@ -32,12 +38,28 @@ const challengeKey = (key: string) =>
 const newToken = () => randomBytes(32).toString('base64url');
 const isToken = (token: string) => /^[A-Za-z0-9_-]{43}$/.test(token);
 
-export const createRedisSignInState = (redis: RedisClient): SignInState => ({
+/** What is stored for a pending sign-in: the admin and when it began (ms since the epoch). */
+interface StoredPending extends PendingSignIn {
+  begunAt?: number;
+}
+
+/**
+ * Whether a pending sign-in was ended by the admin's mark. A record without a time (written
+ * before this rule) counts as begun before any mark. A tie goes to the mark: refusing a sign-in
+ * begun in the same millisecond costs a retry, letting it through could defeat the revoke.
+ */
+const voided = (pending: StoredPending, mark: string | null): boolean =>
+  mark !== null && (pending.begunAt ?? 0) <= Number(mark);
+
+export const createRedisSignInState = (
+  redis: RedisClient,
+  now: () => number = Date.now,
+): SignInState => ({
   async begin(pending) {
     const token = newToken();
     await redis.send('SET', [
       tokenKey(token),
-      JSON.stringify(pending),
+      JSON.stringify({ adminId: pending.adminId, begunAt: now() } satisfies StoredPending),
       'EX',
       String(PENDING_SIGNIN_SECONDS),
     ]);
@@ -46,7 +68,21 @@ export const createRedisSignInState = (redis: RedisClient): SignInState => ({
   async read(token) {
     if (!isToken(token)) return null;
     const value = await redis.get(tokenKey(token));
-    return value ? (JSON.parse(value) as PendingSignIn) : null;
+    if (!value) return null;
+    const pending = JSON.parse(value) as StoredPending;
+    if (voided(pending, await redis.get(voidKey(pending.adminId)))) {
+      await redis.del(tokenKey(token));
+      return null;
+    }
+    return { adminId: pending.adminId };
+  },
+  async voidPending(adminId) {
+    await redis.send('SET', [
+      voidKey(adminId),
+      String(now()),
+      'EX',
+      String(PENDING_SIGNIN_SECONDS),
+    ]);
   },
   async end(token) {
     if (isToken(token)) await redis.del(tokenKey(token));
@@ -106,14 +142,27 @@ export const createMemorySignInState = (now: () => number = Date.now): SignInSta
     begin(pending) {
       const token = newToken();
       entries.set(tokenKey(token), {
-        value: JSON.stringify(pending),
+        value: JSON.stringify({ adminId: pending.adminId, begunAt: now() } satisfies StoredPending),
         until: now() + PENDING_SIGNIN_SECONDS * 1000,
       });
       return Promise.resolve(token);
     },
     read(token) {
       const value = isToken(token) ? live(tokenKey(token)) : null;
-      return Promise.resolve(value ? (JSON.parse(value) as PendingSignIn) : null);
+      if (!value) return Promise.resolve(null);
+      const pending = JSON.parse(value) as StoredPending;
+      if (voided(pending, live(voidKey(pending.adminId)))) {
+        entries.delete(tokenKey(token));
+        return Promise.resolve(null);
+      }
+      return Promise.resolve({ adminId: pending.adminId });
+    },
+    voidPending(adminId) {
+      entries.set(voidKey(adminId), {
+        value: String(now()),
+        until: now() + PENDING_SIGNIN_SECONDS * 1000,
+      });
+      return Promise.resolve();
     },
     end(token) {
       entries.delete(tokenKey(token));

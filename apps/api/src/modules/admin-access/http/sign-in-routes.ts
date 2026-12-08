@@ -17,6 +17,7 @@ import { currentAdmin, type AdminGuards } from '../../../platform/auth/admin';
 import { ProblemError, type ProblemDetails } from '../../../platform/errors';
 import type { AppEnv } from '../../../platform/http/context';
 import type { Router } from '../../../platform/http/router';
+import { idempotent, type IdempotencyStore } from '../../../platform/idempotency';
 import {
   checkRateLimit,
   clientIp,
@@ -110,6 +111,8 @@ export const loginLimiter = (rateLimits: RateLimits, c: Context<AppEnv>): LoginL
 };
 
 export interface SignInRoutesDeps {
+  /** `Idempotency-Key` on the two passkey registration writes (TRX-012). */
+  idempotency: IdempotencyStore;
   appEnv: Environment;
   guards: AdminGuards;
   rateLimits: RateLimits;
@@ -179,6 +182,7 @@ export const mountSignInRoutes = (router: Router, deps: SignInRoutesDeps): Route
   });
 
   router.use(adminPasskeyRegisterOptionsRoute.path, deps.guards.requireAdminSession());
+  router.use(adminPasskeyRegisterOptionsRoute.path, idempotent(deps.idempotency));
   router.openapi(adminPasskeyRegisterOptionsRoute, async (c) => {
     const admin = currentAdmin(c);
     const result = await deps.passkeyEnrolment.options(
@@ -191,6 +195,7 @@ export const mountSignInRoutes = (router: Router, deps: SignInRoutesDeps): Route
   });
 
   router.use(adminPasskeyRegisterVerifyRoute.path, deps.guards.requireAdminSession());
+  router.use(adminPasskeyRegisterVerifyRoute.path, idempotent(deps.idempotency));
   router.openapi(adminPasskeyRegisterVerifyRoute, async (c) => {
     const admin = currentAdmin(c);
     const result = await deps.passkeyEnrolment.verify(

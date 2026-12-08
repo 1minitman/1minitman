@@ -8,11 +8,16 @@ import type { AnyPgColumn } from 'drizzle-orm/pg-core';
  * (`apps/api/src/platform/pagination`); this file only builds the SQL and reads the page back.
  *
  * Requirements on a sort: the column is NOT NULL, and an index leads with `(column, id)` (sort
- * only on indexed columns, MOD-00 plan behaviour 9). The id is a uuid primary key.
+ * only on indexed columns, MOD-00 plan behaviour 9). The id is the primary key: a uuid, or a
+ * bigint identity (`admin_login_attempts`), which a cursor carries as decimal text because a
+ * JavaScript number is exact only up to 2^53 (GAP-MOD01-19 c).
  */
 
 /** How a sort key is carried as text in a cursor and cast back in SQL. */
 export type KeysetKind = 'timestamp' | 'text' | 'citext' | 'integer' | 'numeric' | 'uuid';
+
+/** The type of the primary key that breaks ties. */
+export type KeysetIdKind = 'uuid' | 'bigint';
 
 export interface KeysetSort {
   column: AnyPgColumn;
@@ -30,6 +35,8 @@ export interface KeysetPosition {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const INT8_MAX = 9223372036854775807n;
 const INTEGER = /^-?\d{1,19}$/;
+/** A bigint id as PostgreSQL prints it: no sign, no leading zero, so one id has one spelling. */
+const BIGINT_ID = /^(0|[1-9]\d{0,18})$/;
 const NUMERIC = /^-?\d{1,100}(\.\d{1,100})?$/;
 /** Longest text sort key a cursor carries; keeps a cursor short enough for a URL. */
 export const KEYSET_TEXT_KEY_MAX = 256;
@@ -70,7 +77,11 @@ export const isKeysetKey = (kind: KeysetKind, key: unknown): key is string => {
   }
 };
 
-export const isKeysetId = (id: unknown): id is string => typeof id === 'string' && UUID.test(id);
+export const isKeysetId = (id: unknown, kind: KeysetIdKind = 'uuid'): id is string => {
+  if (typeof id !== 'string') return false;
+  if (kind === 'uuid') return UUID.test(id);
+  return BIGINT_ID.test(id) && BigInt(id) <= INT8_MAX;
+};
 
 /**
  * The sort key of a row as text, to select next to the row (as `cursor_key`). A timestamp is
@@ -119,10 +130,12 @@ export interface KeysetPlan {
 export const keysetPlan = (args: {
   sort: KeysetSort;
   id: AnyPgColumn;
+  /** The type of `id`; a uuid when not given. */
+  idKind?: KeysetIdKind;
   limit: number;
   position?: KeysetPosition;
 }): KeysetPlan => {
-  const { sort, id, limit, position } = args;
+  const { sort, id, idKind = 'uuid', limit, position } = args;
   if (!Number.isInteger(limit) || limit < 1)
     throw new RangeError('limit must be a positive integer');
   // Reading backwards (`prev`) walks the index in the opposite direction; keysetPage restores the order.
@@ -131,11 +144,12 @@ export const keysetPlan = (args: {
   const dir = ascending ? sql`asc` : sql`desc`;
   let where: SQL | undefined;
   if (position) {
-    if (!isKeysetKey(sort.kind, position.key) || !isKeysetId(position.id)) {
+    if (!isKeysetKey(sort.kind, position.key) || !isKeysetId(position.id, idKind)) {
       throw new RangeError('keyset position is not well formed');
     }
     const op = ascending ? sql`>` : sql`<`;
-    where = sql`(${sort.column}, ${id}) ${op} (${keyValue(sort.kind, position.key)}, ${position.id}::uuid)`;
+    const idValue = idKind === 'uuid' ? sql`${position.id}::uuid` : sql`${position.id}::bigint`;
+    where = sql`(${sort.column}, ${id}) ${op} (${keyValue(sort.kind, position.key)}, ${idValue})`;
   }
   return {
     where,

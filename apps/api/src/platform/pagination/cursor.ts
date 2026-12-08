@@ -1,4 +1,10 @@
-import { isKeysetId, isKeysetKey, type KeysetKind, type KeysetPosition } from '@1minitman/db';
+import {
+  isKeysetId,
+  isKeysetKey,
+  type KeysetIdKind,
+  type KeysetKind,
+  type KeysetPosition,
+} from '@1minitman/db';
 import { ProblemError } from '../errors';
 
 /*
@@ -42,14 +48,16 @@ export interface CursorCodec {
 
 /**
  * A codec for one list and one sort. `list` names the list (for example `admin.users`) and must
- * differ between lists; `sort` is the sort value of the request; `kind` is that sort's key type.
+ * differ between lists; `sort` is the sort value of the request; `kind` is that sort's key type;
+ * `idKind` is the type of the id that breaks ties (a uuid when not given).
  */
 export const createCursorCodec = (args: {
   list: string;
   sort: string;
   kind: KeysetKind;
+  idKind?: KeysetIdKind;
 }): CursorCodec => {
-  const { list, sort, kind } = args;
+  const { list, sort, kind, idKind = 'uuid' } = args;
   return {
     encode: (position) =>
       toBase64Url(
@@ -83,7 +91,7 @@ export const createCursorCodec = (args: {
       if (p.l !== list) throw invalid('Cursor was issued by another list');
       if (p.s !== sort)
         throw invalid('Cursor was issued for another sort; start from the first page');
-      if ((p.t !== 'n' && p.t !== 'p') || !isKeysetKey(kind, p.k) || !isKeysetId(p.i)) {
+      if ((p.t !== 'n' && p.t !== 'p') || !isKeysetKey(kind, p.k) || !isKeysetId(p.i, idKind)) {
         throw invalid('Cursor is not an opaque cursor issued by this API');
       }
       return { key: p.k, id: p.i, toward: p.t === 'n' ? 'next' : 'prev' };

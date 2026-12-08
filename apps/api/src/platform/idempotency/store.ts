@@ -10,6 +10,11 @@ export interface StoredResponse {
   status: number;
   headers: [string, string][];
   body: string;
+  /**
+   * True when the answer was a success that carried a secret and was not kept (`keepBody: false`):
+   * `headers` and `body` are empty, and a replay is refused instead of answered.
+   */
+  withheld?: true;
 }
 
 export type IdempotencyRecord =
