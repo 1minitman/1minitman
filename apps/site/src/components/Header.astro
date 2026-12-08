@@ -17,7 +17,7 @@ const links = HEADER_LINKS.filter((link) => link.ready);
     <a
       href={localizedPath(locale, '/')}
       aria-label="1minitman home"
-      class="flex items-center gap-2 text-[20px] font-extrabold tracking-[-0.04em]"
+      class="flex items-center gap-2 text-h3 font-extrabold"
       data-testid="header.brand.home"
     >
       <BrandMark class="h-7 w-auto" />
@@ -27,7 +27,7 @@ const links = HEADER_LINKS.filter((link) => link.ready);
       links.length > 0 && (
         <nav aria-label="Main" class="hidden gap-6 md:flex">
           {links.map((link) => (
-            <a href={localizedPath(locale, link.path)} class="text-[16px] text-fg-2 hover:text-fg">
+            <a href={localizedPath(locale, link.path)} class="text-body text-fg-2 hover:text-fg">
               {link.label}
             </a>
           ))}
@@ -39,7 +39,7 @@ const links = HEADER_LINKS.filter((link) => link.ready);
       <select
         id="theme"
         data-testid="header.theme.select"
-        class="h-11 rounded-sm border border-border-strong bg-bg px-2 text-[14px]"
+        class="h-11 rounded-sm border border-border-strong bg-bg px-2 text-body-sm"
       >
         <option value="system">System</option>
         <option value="light">Light</option>

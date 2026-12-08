@@ -1,10 +1,10 @@
 ---
 import { createTranslator } from '@1minitman/i18n';
-import { fontFamily, themes, type SemanticColor, type ThemeName } from '@1minitman/tokens';
+import { fontFamily, themes, typography, type SemanticColor, type ThemeName } from '@1minitman/tokens';
 
 // W39: the page for a 500 or a 503. It must render with the API, the CMS and every other file of
 // the site unreachable, so it loads nothing: its CSS is in the page (under 20 KB in all) and it
-// uses the system font. Colours come from the tokens. The Content-Security-Policy allows the one
+// uses the system font. Colours and type styles come from the tokens. The Content-Security-Policy allows the one
 // <style> element by its hash (integrations/security-headers.mjs).
 const t = createTranslator('en');
 const year = new Date().getFullYear();
@@ -12,6 +12,11 @@ const HELP_EMAIL = 'help@1minitman.com'; // DN-22.
 
 const COLOURS = ['bg', 'fg', 'fg-2', 'border', 'inverse-bg', 'inverse-fg'] as const satisfies SemanticColor[];
 const vars = (theme: ThemeName) => COLOURS.map((name) => `--${name}:${themes[theme][name]}`).join(';');
+/** One type style of the tokens as CSS declarations (the same values as the `text-*` utilities). */
+const type = (name: Exclude<keyof typeof typography, 'scale'>) => {
+  const { fontSize, lineHeight, letterSpacing, fontWeight } = typography[name];
+  return `font-size:${fontSize};line-height:${lineHeight};letter-spacing:${letterSpacing};font-weight:${fontWeight}`;
+};
 const css = `
 :root{color-scheme:light dark;${vars('light')}}
 @media (prefers-color-scheme:dark){:root{${vars('dark')}}}
@@ -19,21 +24,21 @@ const css = `
 body{margin:0;min-height:100dvh;display:flex;flex-direction:column;background:var(--bg);color:var(--fg);font-family:${fontFamily.sans};font-weight:500;line-height:1.5}
 header,footer{border-color:var(--border);border-style:solid;border-width:0}
 header{border-bottom-width:1px}
-footer{border-top-width:1px;color:var(--fg-2);font-size:.875rem}
+footer{border-top-width:1px;color:var(--fg-2);${type('body-sm')}}
 .wrap{width:100%;max-width:75rem;margin:0 auto;padding:1rem}
-.brand{font-size:1.25rem;font-weight:800;letter-spacing:-.04em}
+.brand{${type('h3')};font-weight:800}
 main{flex:1}
 main .wrap{padding-top:4rem;padding-bottom:4rem}
 .col{max-width:40rem}
-.eyebrow{margin:0;color:var(--fg-2);font-size:.75rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
-h1{margin:1rem 0 0;font-size:2.25rem;line-height:1.1;font-weight:800;letter-spacing:-.03em}
+.eyebrow{margin:0;color:var(--fg-2);${type('label')};text-transform:uppercase}
+h1{margin:1rem 0 0;${type('h1')}}
 p{margin:1rem 0 0}
 .muted{color:var(--fg-2)}
 a{color:inherit}
 .button{display:flex;align-items:center;justify-content:center;min-height:3rem;margin-top:2rem;padding:0 1.25rem;border-radius:.25rem;background:var(--inverse-bg);color:var(--inverse-fg);font-weight:700;text-decoration:none}
-.note{margin-top:2.5rem;padding-top:1.5rem;border-top:1px solid var(--border);font-size:.875rem}
+.note{margin-top:2.5rem;padding-top:1.5rem;border-top:1px solid var(--border);${type('body-sm')}}
 :focus-visible{outline:2px solid var(--fg);outline-offset:2px}
-@media (min-width:48rem){.wrap{padding-left:1.5rem;padding-right:1.5rem}h1{font-size:3rem}.button{display:inline-flex}}
+@media (min-width:48rem){.wrap{padding-left:1.5rem;padding-right:1.5rem}.button{display:inline-flex}}
 `.trim();
 const [before, after] = t('site.serverError.contact').split('{email}');
 ---
