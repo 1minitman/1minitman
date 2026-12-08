@@ -8,8 +8,10 @@ import {
   problemsOf,
   measuredWith,
   otherNode,
+  parseSizes,
   reportOf,
   transferSize,
+  universalLines,
   zipEntries,
 } from './check-app-size.mjs';
 
@@ -186,4 +188,74 @@ test("the figure names the Node and zlib that made it, and says when the Node is
   assert.equal(otherNode('24\n', node24), undefined);
   assert.equal(otherNode('v24.1.0', node24), undefined);
   assert.match(otherNode('24\n', node25), /Node 25\.9\.0, not the repository's Node 24 /);
+});
+
+// bundletool's figure (1MM-ADR-0086). The table is the CSV of
+// `bundletool get-size total --dimensions=ABI`: the dimension, then MIN and MAX in bytes.
+const SIZES = [
+  'ABI,MIN,MAX',
+  'arm64-v8a,15900000,16400000',
+  'armeabi-v7a,14100000,14600000',
+  'x86,17000000,17500000',
+  'x86_64,17200000,17800000',
+].join('\n');
+
+test("reads bundletool's table and holds each processor type at its largest download", () => {
+  const found = parseSizes(SIZES);
+  assert.equal(found['arm64-v8a'].bytes, 16_400_000);
+  assert.equal(found['armeabi-v7a'].bytes, 14_600_000);
+  assert.deepEqual(problemsOf(found, BUDGET), []);
+  assert.deepEqual(reportOf(found, BUDGET), [
+    'arm64-v8a: 16.4 MB of 30 MB (bundletool)',
+    'armeabi-v7a: 14.6 MB of 30 MB (bundletool)',
+  ]);
+});
+
+test('the budget is held on the MAX column, not MIN, and columns are found by name', () => {
+  const found = parseSizes('MAX,ABI,MIN\r\n30000000,arm64-v8a,1\r\n29999999,armeabi-v7a,1\r\n');
+  assert.deepEqual(problemsOf(found, BUDGET), [
+    'arm64-v8a: the download is 30.0 MB; the budget is under 30 MB',
+  ]);
+});
+
+test('a type split by another dimension is held at its largest row', () => {
+  const found = parseSizes(
+    'ABI,SCREEN_DENSITY,MIN,MAX\narm64-v8a,xxhdpi,1,31000000\narm64-v8a,mdpi,1,12000000\n' +
+      'armeabi-v7a,mdpi,1,9000000',
+  );
+  assert.equal(found['arm64-v8a'].bytes, 31_000_000);
+  assert.equal(problemsOf(found, BUDGET).length, 1);
+});
+
+test('a table without a type the budget names fails: nothing was measured for it', () => {
+  assert.deepEqual(problemsOf(parseSizes('ABI,MIN,MAX\narm64-v8a,1,2'), BUDGET), [
+    'armeabi-v7a: the build has no native libraries for it, so nothing was measured',
+  ]);
+});
+
+test('anything that is not a readable size table is an error, never a pass', () => {
+  assert.throws(() => parseSizes(''), /not a bundletool size table/);
+  assert.throws(() => parseSizes('MIN,MAX\n1,2'), /not a bundletool size table/);
+  assert.throws(() => parseSizes('ABI,MIN,MAX\n'), /has no rows/);
+  assert.throws(() => parseSizes('ABI,MIN,MAX\narm64-v8a,1,lots'), /not readable/);
+  assert.throws(() => parseSizes('ABI,MIN,MAX\n,1,2'), /not readable/);
+  assert.throws(() => parseSizes('ABI,MIN,MAX\narm64-v8a,1,-3'), /not readable/);
+  // An empty cell is not a download of 0 bytes.
+  assert.throws(() => parseSizes('ABI,MIN,MAX\narm64-v8a,1,\narmeabi-v7a,1,'), /not readable/);
+  assert.throws(() => parseSizes('ABI,MIN,MAX\narm64-v8a,1'), /not readable/);
+  assert.throws(() => parseSizes('ABI,MIN,MAX\narm64-v8a,1,1e7'), /not readable/);
+});
+
+test('the universal APK is recorded as a file size and an estimate, and is not a budget', () => {
+  const estimate = downloads([
+    { name: 'classes.dex', size: 4 * MB },
+    { name: 'lib/arm64-v8a/libapp.so', size: 9 * MB },
+    { name: 'lib/armeabi-v7a/libapp.so', size: 7 * MB },
+    { name: 'lib/x86/libapp.so', size: 50 * MB },
+  ]);
+  assert.deepEqual(universalLines(115 * MB, estimate, BUDGET), [
+    'universal APK: 115.0 MB as a file (recorded, not a budget)',
+    'estimate from it, arm64-v8a: 13.0 MB of 30 MB (native libraries 9.0 MB, Java and Kotlin code 4.0 MB)',
+    'estimate from it, armeabi-v7a: 11.0 MB of 30 MB (native libraries 7.0 MB, Java and Kotlin code 4.0 MB)',
+  ]);
 });

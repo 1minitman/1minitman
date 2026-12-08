@@ -6,7 +6,9 @@ import type { Router } from '../../../platform/http/router';
 import type { IdempotencyStore } from '../../../platform/idempotency';
 import type { RateLimits } from '../../../platform/rate-limit';
 import type { AdminStreamHub } from '../../../platform/realtime';
+import type { AuditLog } from '../application/audit-log';
 import type { OwnAccount } from '../application/own-account';
+import { mountAuditRoutes } from './audit-routes';
 import type { Sessions } from '../application/sessions';
 import { mountOwnAccountRoutes } from './own-account-routes';
 import { mountSessionRoutes } from './session-routes';
@@ -55,6 +57,7 @@ const unwired: AdminSignInWiring = {
     keepAlive: down,
     ownSessions: down,
     revokeOwn: down,
+    revokeOwnOthers: down,
     listSessions: down,
     listLoginAttempts: down,
     revokeAny: down,
@@ -81,6 +84,14 @@ const unwiredRbac: RbacReader = {
   effectivePermissions: down,
 };
 
+/** Without a database every audit read refuses (the document still lists the operations). */
+const unwiredAuditLog: AuditLog = {
+  list: down,
+  entry: down,
+  chainStatus: down,
+  requestExport: down,
+};
+
 /** What the routes need from the module (`SurfaceDeps.adminAccess`). */
 export interface AdminAccessRoutesDeps {
   guards: AdminGuards;
@@ -95,6 +106,8 @@ export interface AdminAccessRoutesDeps {
   approvals?: ApprovalEngine;
   /** The reads of roles and grants (MOD-01-API-07); without it they answer 503. */
   rbac?: RbacReader;
+  /** The audit log (MOD-01-API-10); absent in tools and tests that do not read it. */
+  auditLog?: AuditLog;
 }
 
 /** MOD-01 routes on the admin surface router (base path `/admin/v1`). */
@@ -138,6 +151,11 @@ export const mountAdminAccessRoutes = (router: Router, deps: AdminAccessRoutesDe
     guards: deps.guards,
     rbac: deps.rbac ?? unwiredRbac,
     approvals: deps.approvals ?? unwiredApprovals,
+    idempotency: deps.idempotency,
+  });
+  mountAuditRoutes(router, {
+    guards: deps.guards,
+    auditLog: deps.auditLog ?? unwiredAuditLog,
     idempotency: deps.idempotency,
   });
   return router;

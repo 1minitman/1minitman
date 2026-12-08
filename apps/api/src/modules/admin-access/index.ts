@@ -20,6 +20,8 @@ import { createPasskeyEnrolment } from './application/passkey-enrolment';
 import { createOwnAccountRepository } from './infrastructure/account-repository';
 import type { BreachCheck } from '../../platform/passwords';
 import { createSessions } from './application/sessions';
+import { createAuditLog, type AuditLog } from './application/audit-log';
+import { createAuditLogRepository } from './infrastructure/audit-repository';
 import { createSignIn } from './application/sign-in';
 import type { PasskeyVerifier, SignInState } from './application/sign-in-ports';
 import type { AdminSignInWiring } from './http/routes';
@@ -72,6 +74,8 @@ export interface AdminAccess {
   approvals: ApprovalEngine;
   /** The reads of roles, permissions and grants (MOD-01-API-07). */
   rbac: RbacReader;
+  /** The audit log: search, one row, chain status, export request (MOD-01-API-10). */
+  auditLog: AuditLog;
 }
 
 export interface AdminAccessDeps {
@@ -216,6 +220,7 @@ export const createAdminAccess = ({
         : {}),
     }),
     rbac: createRbacReader(database),
+    auditLog: createAuditLog({ repository: createAuditLogRepository(database) }),
   };
 };
 
@@ -244,6 +249,7 @@ export { adminScopes, readAdminMe } from './infrastructure/admin-reader';
 export { scopeAllows } from './domain/scope';
 export type { Scope, ScopeKind, ScopeTarget } from './domain/scope';
 export { mountAdminAccessRoutes } from './http/routes';
+export type { AuditLog } from './application/audit-log';
 export { createPasskeyVerifier } from './infrastructure/passkey-verifier';
 export { inviteTokenDigest, newInviteToken } from './application/sign-in';
 export { INVITE_ENROLMENT_ROUTES } from './infrastructure/pipeline-ports';

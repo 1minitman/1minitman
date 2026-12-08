@@ -287,15 +287,26 @@ export const AdminOwnSessionListSchema = z
 // Other admins' sessions (MOD-01-API-05b, rule 21, [ADM A03]).
 
 export const AdminSessionSchema = AdminOwnSessionSchema.omit({ is_current: true })
-  .extend({ admin_id: z.uuid() })
+  .extend({
+    admin_id: z.uuid(),
+    /** `admin_users.display_name` of the session's admin (GAP-MOD01-26 (a)). */
+    admin_display_name: z.string(),
+    /** The admin's e-mail masked, `j***@example.com` (GAP-MOD01-28); never the address itself. */
+    admin_email_masked: z.string(),
+  })
   .openapi('AdminSession');
 
 export const AdminSessionPageSchema = cursorPage(AdminSessionSchema).openapi('AdminSessionPage');
 
-/** `GET /admin-sessions`: newest first; `live=true` keeps only sessions that can still be used. */
+/**
+ * `GET /admin-sessions`: newest first; `live=true` keeps only sessions that can still be used.
+ * `status` keeps the sessions in that one state now, the same value each row carries
+ * (GAP-MOD01-26 (b)). Filters are joined with "and": `live=false&status=live` matches nothing.
+ */
 export const AdminSessionListQuerySchema = listQuerySchema(['created_at'], 'created_at').extend({
   admin_id: z.uuid().optional(),
   live: z.enum(['true', 'false']).optional(),
+  status: z.enum(ADMIN_SESSION_STATES).optional(),
 });
 
 // The sign-in log (MOD-01-API-05d, [ADM A03]).
@@ -630,3 +641,147 @@ export const AdminGrantExtendSchema = z
     ...approvalRequest,
   })
   .openapi('AdminGrantExtend');
+
+/** `POST /me/sessions/revoke-others`: how many of the caller's other sessions were ended. */
+export const AdminOwnSessionsRevokeOthersResultSchema = z
+  .object({ revoked: z.number().int().nonnegative() })
+  .openapi('AdminOwnSessionsRevokeOthersResult');
+
+// The audit log (MOD-01-API-10, rules 39 and 40, [ADM A07]; parameters TRX-117).
+
+export const AUDIT_ACTOR_KINDS = ['system', 'member', 'admin'] as const;
+export const AUDIT_CHAIN_RESULTS = ['ok', 'broken', 'failed'] as const;
+export const AUDIT_EXPORT_FORMATS = ['csv', 'jsonl'] as const;
+export const ADMIN_EXPORT_STATUSES = ['queued', 'building', 'ready', 'expired', 'failed'] as const;
+
+/** A 64-bit number as decimal text: it does not fit a JSON number past 2^53. */
+const BigintTextSchema = z.string().regex(/^\d{1,19}$/);
+/** A SHA-256 digest as 64 lower-case hex characters. */
+const HashHexSchema = z.string().regex(/^[0-9a-f]{64}$/);
+const filterText = z.string().min(1).max(200);
+
+/**
+ * The filters of an audit search and of an audit export (TRX-117). Every value is an exact match
+ * except `action`, a prefix of at least 2 characters (`member.`); `q` is a `request_id`.
+ */
+export const AuditFiltersSchema = z.object({
+  admin_id: z.uuid().optional(),
+  actor_kind: z.enum(AUDIT_ACTOR_KINDS).optional(),
+  action: z.string().min(2).max(200).optional(),
+  target_type: filterText.optional(),
+  target_id: filterText.optional(),
+  permission_key: filterText.optional(),
+  approval_id: z.uuid().optional(),
+  has_reason: z.enum(['true', 'false']).optional(),
+  q: filterText.optional(),
+});
+export type AuditFilters = z.infer<typeof AuditFiltersSchema>;
+
+/**
+ * `GET /audit`: `from` and `to` are required and at most `admin.audit_query_max_days` apart
+ * (rule 39); a wider range is a 422 `out_of_range` on `to`. Newest first unless
+ * `sort=created_at:asc` ([ADM §1.4] `sort=<field>:<asc|desc>`).
+ */
+export const AuditListQuerySchema = listQuerySchema(
+  ['created_at:desc', 'created_at:asc'],
+  'created_at:desc',
+)
+  .extend({ from: z.iso.datetime({ offset: true }), to: z.iso.datetime({ offset: true }) })
+  .extend(AuditFiltersSchema.shape);
+
+export const AuditEntrySchema = z
+  .object({
+    id: BigintTextSchema,
+    created_at: z.iso.datetime(),
+    actor_kind: z.enum(AUDIT_ACTOR_KINDS),
+    /** Null for a system or member actor; the console shows "System" or "Member". */
+    admin_id: z.uuid().nullable(),
+    admin_display_name: z.string().nullable(),
+    session_id: z.uuid().nullable(),
+    permission_key: z.string().nullable(),
+    action: z.string(),
+    target_type: z.string(),
+    target_id: z.string().nullable(),
+    reason: z.string().nullable(),
+    approval_id: z.uuid().nullable(),
+    ip: z.string().nullable(),
+    user_agent: z.string().nullable(),
+    request_id: z.string().nullable(),
+  })
+  .openapi('AuditEntry');
+
+export const AuditEntryPageSchema = cursorPage(AuditEntrySchema).openapi('AuditEntryPage');
+
+/**
+ * Where a row stands in the chain (TRX-117): `verified` when the latest finished run covering
+ * its time found the chain whole; `broken` when a broken run covering it failed at or before its
+ * `chain_seq`; otherwise `unchecked`.
+ */
+export const AuditRowChainSchema = z
+  .object({
+    status: z.enum(['verified', 'broken', 'unchecked']),
+    run_id: z.uuid().nullable(),
+    checked_at: z.iso.datetime().nullable(),
+  })
+  .openapi('AuditRowChain');
+
+export const AuditEntryDetailSchema = AuditEntrySchema.extend({
+  /** Changed fields only; personal fields arrive already masked (rule 37). */
+  before: z.record(z.string(), z.unknown()).nullable(),
+  after: z.record(z.string(), z.unknown()).nullable(),
+  chain_seq: BigintTextSchema.nullable(),
+  prev_hash: HashHexSchema.nullable(),
+  row_hash: HashHexSchema.nullable(),
+  chain: AuditRowChainSchema,
+}).openapi('AuditEntryDetail');
+
+export const AuditChainRunSchema = z
+  .object({
+    id: z.uuid(),
+    started_at: z.iso.datetime(),
+    /** Null while the run is still going; `result` is null then too. */
+    finished_at: z.iso.datetime().nullable(),
+    range_from: z.iso.datetime(),
+    range_to: z.iso.datetime(),
+    rows_checked: z.number().int().nonnegative().nullable(),
+    result: z.enum(AUDIT_CHAIN_RESULTS).nullable(),
+    first_bad_chain_seq: BigintTextSchema.nullable(),
+    first_bad_created_at: z.iso.datetime().nullable(),
+    /** Null for the nightly job; the admin who asked for a manual run otherwise. */
+    run_by: z.uuid().nullable(),
+    incident_id: z.uuid().nullable(),
+  })
+  .openapi('AuditChainRun');
+
+/** `GET /audit/chain-status`: the latest run by start time, or null before the first. */
+export const AuditChainStatusSchema = z
+  .object({ run: AuditChainRunSchema.nullable() })
+  .openapi('AuditChainStatus');
+
+/**
+ * `POST /audit/exports` (rule 40): at most one year, CSV or JSONL. The file always carries
+ * `chain_seq`, `prev_hash` and `row_hash`, so the chain re-verifies offline (no toggle, TRX-117).
+ */
+export const AuditExportRequestSchema = z
+  .object({
+    from: z.iso.datetime({ offset: true }),
+    to: z.iso.datetime({ offset: true }),
+    filters: AuditFiltersSchema.strict().default({}),
+    format: z.enum(AUDIT_EXPORT_FORMATS),
+    reason: AdminReasonSchema,
+  })
+  .openapi('AuditExportRequest');
+
+export const AdminExportSchema = z
+  .object({
+    id: z.uuid(),
+    module: z.string(),
+    kind: z.string(),
+    format: z.string(),
+    status: z.enum(ADMIN_EXPORT_STATUSES),
+    filters: z.record(z.string(), z.unknown()),
+    created_at: z.iso.datetime(),
+    /** Set when the file is ready; the link and file last `admin.export_link_valid_hours`. */
+    expires_at: z.iso.datetime().nullable(),
+  })
+  .openapi('AdminExport');

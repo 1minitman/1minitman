@@ -196,6 +196,7 @@ const app = createApp({
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),
       approvals: adminAccess.approvals,
       rbac: adminAccess.rbac,
+      auditLog: adminAccess.auditLog,
     },
   },
 });

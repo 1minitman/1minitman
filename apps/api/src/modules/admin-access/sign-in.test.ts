@@ -1913,6 +1913,194 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       });
     });
 
+    test('list: each row names its admin; status keeps one state, as the row says it (GAP-MOD01-26 a, b)', async () => {
+      const boss = await manager('as-status');
+      const target = await makeAdmin('as-status-target');
+      const from = nextIp();
+      const bossSession = await signedIn(boss, from);
+      // One session in each state, written as rows: live, idle, past the 8-hour end, revoked.
+      const hour = 3_600_000;
+      const at = clock.getTime();
+      const shapes = {
+        live: { createdAt: at - hour, idle: at + 60_000, revokedAt: null },
+        idle: { createdAt: at - hour, idle: at - 60_000, revokedAt: null },
+        expired: { createdAt: at - 9 * hour, idle: at - hour, revokedAt: null },
+        revoked: { createdAt: at - hour, idle: at + 60_000, revokedAt: new Date(at - 1000) },
+      } as const;
+      const ids: Record<string, string> = {};
+      for (const [state, shape] of Object.entries(shapes)) {
+        const [row] = await withAdminTx(database, (tx) =>
+          tx
+            .insert(adminSessions)
+            .values({
+              adminId: target.adminId,
+              tokenHash: randomBytes(32),
+              mfaVerifiedAt: new Date(shape.createdAt),
+              createdAt: new Date(shape.createdAt),
+              lastSeenAt: new Date(shape.createdAt),
+              idleExpiresAt: new Date(shape.idle),
+              expiresAt: new Date(shape.createdAt + 8 * hour),
+              revokedAt: shape.revokedAt,
+              revokeReason: shape.revokedAt ? 'sign_out' : null,
+            })
+            .returning({ id: adminSessions.id }),
+        );
+        ids[state] = row!.id;
+      }
+      type Row = {
+        id: string;
+        status: string;
+        admin_id: string;
+        admin_display_name: string;
+        admin_email_masked: string;
+      };
+      const list = async (query: string) => {
+        const res = await send(
+          'GET',
+          `/admin-sessions?admin_id=${target.adminId}${query}`,
+          from,
+          bossSession,
+        );
+        expect(res.status).toBe(200);
+        return (await json<{ items: Row[] }>(res)).items;
+      };
+
+      const all = await list('');
+      expect(all).toHaveLength(4);
+      // The name is the admin's own row, on every row; the caller's name is not it.
+      expect(all.map((row) => row.admin_display_name)).toEqual(Array(4).fill('as-status-target'));
+      // The e-mail is masked (GAP-MOD01-28): its first letter and domain, never the address.
+      expect(all.map((row) => row.admin_email_masked)).toEqual(Array(4).fill('a***@1minit.com'));
+      expect(JSON.stringify(all)).not.toContain(target.email);
+      const own = await json<{ items: Row[] }>(
+        await send('GET', `/admin-sessions?admin_id=${boss.adminId}`, from, bossSession),
+      );
+      expect(own.items.map((row) => row.admin_display_name)).toEqual(['as-status']);
+
+      // Each filter returns exactly the session in that state, and the row says the same state:
+      // the SQL of the filter and `sessionState` agree.
+      for (const state of ['live', 'idle', 'expired', 'revoked']) {
+        const rows = await list(`&status=${state}`);
+        expect(rows.map((row) => [row.id, row.status])).toEqual([[ids[state]!, state]]);
+      }
+      // Filters are joined with "and".
+      expect(await list('&live=false&status=live')).toEqual([]);
+      expect((await list('&live=false&status=idle')).map((row) => row.id)).toEqual([ids.idle!]);
+      // Without the admin, the filter still holds for every row of the page.
+      const anyone = await json<{ items: Row[] }>(
+        await send('GET', '/admin-sessions?status=expired&limit=100', from, bossSession),
+      );
+      expect(anyone.items.map((row) => row.id)).toContain(ids.expired!);
+      expect(anyone.items.every((row) => row.status === 'expired')).toBe(true);
+
+      const unknown = await send('GET', '/admin-sessions?status=locked', from, bossSession);
+      expect(unknown.status).toBe(422);
+    });
+
+    test('end my other sessions: all but this one, no step-up, a key, one audit entry (TRX-113)', async () => {
+      const admin = await makeAdmin('as-others');
+      const bystander = await makeAdmin('as-others-by');
+      const [a, b, c] = [nextIp(), nextIp(), nextIp()];
+      const first = await signedIn(admin, a);
+      const second = await signedIn(admin, b, 1);
+      const keep = await signedIn(admin, c, -1);
+      const keepId = await sessionIdOf(c, keep);
+      const other = await signedIn(bystander, nextIp());
+      // Someone with the password is between the password and the factor.
+      const pendingIp = nextIp();
+      const pending = cookiesOf(await signInPassword(admin.email, pendingIp));
+      // No step-up is asked for: the window of the asking session is long past.
+      await withAdminTx(database, (tx) =>
+        tx
+          .update(adminSessions)
+          .set({ reauthAt: new Date(clock.getTime() - 3_600_000) })
+          .where(eq(adminSessions.id, keepId)),
+      );
+
+      const noKey = await app.request('/admin/v1/me/sessions/revoke-others', {
+        method: 'POST',
+        headers: { 'cf-connecting-ip': c, cookie: keep },
+      });
+      expect(noKey.status).toBe(400);
+      expect(await json(noKey)).toMatchObject({ reason: 'idempotency_key_required' });
+      expect((await send('GET', '/me', a, first)).status).toBe(200);
+
+      const key = crypto.randomUUID();
+      const ended = await send('POST', '/me/sessions/revoke-others', c, keep, undefined, key);
+      expect(ended.status).toBe(200);
+      expect(await json(ended)).toEqual({ revoked: 2 });
+      for (const [from, cookie] of [
+        [a, first],
+        [b, second],
+      ] as const) {
+        const gone = await send('GET', '/me', from, cookie);
+        expect(gone.status).toBe(401);
+        expect(await json(gone)).toMatchObject({ reason: 'session_expired', cause: 'revoked' });
+      }
+      // The asking session and another admin's session are untouched.
+      expect((await send('GET', '/me', c, keep)).status).toBe(200);
+      expect((await send('GET', '/me', a, other)).status).toBe(200);
+      // The sign-in that was half-way cannot finish.
+      const factor = await call(
+        '/auth/mfa/totp',
+        { factor_id: admin.factorId, code: code(admin.secret, 2) },
+        pendingIp,
+        pending,
+      );
+      expect(factor.status).toBe(401);
+
+      const rows = await database.db
+        .select({ id: adminSessions.id, reason: adminSessions.revokeReason })
+        .from(adminSessions)
+        .where(eq(adminSessions.adminId, admin.adminId));
+      expect(rows.filter((row) => row.reason === 'sign_out_others')).toHaveLength(2);
+      expect(rows.find((row) => row.id === keepId)?.reason).toBeNull();
+
+      // The replay answers the same and ends nothing more; a new key finds nothing to end.
+      const replay = await send('POST', '/me/sessions/revoke-others', c, keep, undefined, key);
+      expect(await json(replay)).toEqual({ revoked: 2 });
+      const again = await send('POST', '/me/sessions/revoke-others', c, keep);
+      expect(await json(again)).toEqual({ revoked: 0 });
+
+      // One entry per request that ran, with the count, as revoke-all writes it.
+      const audit = await database.db
+        .select({
+          targetType: adminAuditLog.targetType,
+          targetId: adminAuditLog.targetId,
+          sessionId: adminAuditLog.sessionId,
+          after: adminAuditLog.after,
+        })
+        .from(adminAuditLog)
+        .where(
+          and(
+            eq(adminAuditLog.adminId, admin.adminId),
+            eq(adminAuditLog.action, 'admin.sessions.revoke_all'),
+          ),
+        )
+        .orderBy(adminAuditLog.id);
+      expect(audit).toEqual([
+        {
+          targetType: 'admin_user',
+          targetId: admin.adminId,
+          sessionId: keepId,
+          after: { revoke_reason: 'sign_out_others', sessions_ended: 2 },
+        },
+        {
+          targetType: 'admin_user',
+          targetId: admin.adminId,
+          sessionId: keepId,
+          after: { revoke_reason: 'sign_out_others', sessions_ended: 0 },
+        },
+      ]);
+
+      // Without a session: 401, as every admin operation.
+      const anonymous = await app.request('/admin/v1/me/sessions/revoke-others', {
+        method: 'POST',
+        headers: { 'cf-connecting-ip': c, 'idempotency-key': crypto.randomUUID() },
+      });
+      expect(anonymous.status).toBe(401);
+    });
+
     test('the sign-in log: needs audit.read; newest first; ids past 2^53 page exactly', async () => {
       const reader = await manager('log-read', ['audit.read']);
       const plain = await makeAdmin('log-plain');
@@ -2394,6 +2582,30 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       });
       expect(again.status).toBe(401);
       expect(await again.json()).toMatchObject({ reason: 'session_expired', cause: 'revoked' });
+    });
+
+    test('ending my other sessions tells their tabs, not the tab that asked (TRX-113)', async () => {
+      const admin = await makeAdmin('st-others');
+      const a = await signedIn(admin);
+      const b = await signedIn(admin, 1);
+      const tabA = await open(a.from, a.cookie);
+      const tabB = await open(b.from, b.cookie);
+      await tabA.read(': open', 1000);
+      await tabB.read(': open', 1000);
+      const ended = await app.request('/admin/v1/me/sessions/revoke-others', {
+        method: 'POST',
+        headers: {
+          'cf-connecting-ip': b.from,
+          cookie: b.cookie,
+          'idempotency-key': crypto.randomUUID(),
+        },
+      });
+      expect(await ended.json()).toEqual({ revoked: 1 });
+      expect(await tabA.read('event: session.revoked', 2000)).toContain('event: session.revoked');
+      expect(await tabB.read('session.revoked', 300)).not.toContain('session.revoked');
+      expect(await tabA.endedWithin(1000)).toBe(true);
+      tabA.close();
+      tabB.close();
     });
 
     test('a password change ends the other tabs: they hear it, the changing tab does not', async () => {

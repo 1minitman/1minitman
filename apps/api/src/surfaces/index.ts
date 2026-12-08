@@ -66,6 +66,7 @@ export interface SurfaceDeps {
     signIn?: AdminAccessRoutesDeps['signIn'];
     approvals?: AdminAccessRoutesDeps['approvals'];
     rbac?: AdminAccessRoutesDeps['rbac'];
+    auditLog?: AdminAccessRoutesDeps['auditLog'];
   };
 }
 
@@ -82,6 +83,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.adminAccess.signIn ? { signIn: deps.adminAccess.signIn } : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
       ...(deps.adminAccess.rbac ? { rbac: deps.adminAccess.rbac } : {}),
+      ...(deps.adminAccess.auditLog ? { auditLog: deps.adminAccess.auditLog } : {}),
     }),
 };
 
