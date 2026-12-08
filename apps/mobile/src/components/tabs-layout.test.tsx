@@ -198,11 +198,34 @@ describe('tab shell', () => {
     at(0.85);
     await view.rerender(<TabsLayout />);
     expect(mockShell.barStyle).toMatchObject({ height: 56 });
+  });
 
-    const label = mockShell.screens.likes?.tabBarLabel;
-    if (!label) throw new Error('no label');
-    await render(label({ focused: false, color: '#777777', children: 'Likes' }));
-    expect(screen.getByText('Likes').props.maxFontSizeMultiplier).toBe(2);
+  it('draws a label smaller to fit its tab, never below the size the design draws it at', async () => {
+    const labelAt = async (fontScale: number) => {
+      textSize(fontScale);
+      const view = await render(<TabsLayout />);
+      const label = mockShell.screens.likes?.tabBarLabel;
+      if (!label) throw new Error('no label');
+      await view.unmount();
+      const shown = await render(label({ focused: false, color: '#777777', children: 'Likes' }));
+      const props = shown.getByText('Likes').props;
+      await shown.unmount();
+      return props;
+    };
+
+    // Grows to twice, on one line, and shrinks only to fit.
+    expect(await labelAt(2)).toMatchObject({
+      maxFontSizeMultiplier: 2,
+      adjustsFontSizeToFit: true,
+      numberOfLines: 1,
+      minimumFontScale: 0.5,
+    });
+    // The floor times the phone's scale is always the design size: 1.5 × ⅔, 2 × ½ (held at 2).
+    expect((await labelAt(1.5)).minimumFontScale).toBeCloseTo(1 / 1.5);
+    expect((await labelAt(3)).minimumFontScale).toBe(0.5);
+    // At the ordinary size, and below it, a label does not shrink at all.
+    expect((await labelAt(1)).minimumFontScale).toBe(1);
+    expect((await labelAt(0.85)).minimumFontScale).toBe(1);
   });
 
   it('carries the menu drawer, closed', async () => {
