@@ -164,7 +164,7 @@ export function otherNode(wanted, versions = process.versions) {
   if (major(wanted) === major(versions.node)) return undefined;
   return (
     `this is Node ${versions.node}, not the repository's Node ${major(wanted)} (.nvmrc): ` +
-    'its compressor can differ, and with it the estimate, by about 3%'
+    'its compressor can differ, and with it the estimate (one build read 16.0 and 16.5 MB)'
   );
 }
 
