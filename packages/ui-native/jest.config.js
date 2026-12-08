@@ -9,7 +9,8 @@ module.exports = {
   // Runs are one-shot here and in CI; the file crawl does not need Watchman installed.
   watchman: false,
   collectCoverageFrom: ['src/**/*.{ts,tsx}', '!src/**/*.test.{ts,tsx}', '!src/index.ts'],
-  // The floor of 1MM-STD-01 section 4.1 (DEC-004): lines and branches.
-  coverageThreshold: { global: { lines: 70, branches: 65 } },
+  // Lines and branches. 1MM-STD-01 section 4.1 (DEC-004) sets the floor at 70 / 65; this
+  // workspace holds itself to more, so that what is covered now stays covered.
+  coverageThreshold: { global: { lines: 90, branches: 85 } },
   coverageReporters: ['text-summary', 'lcov'],
 };

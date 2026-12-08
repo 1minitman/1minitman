@@ -19,7 +19,8 @@ module.exports = {
     // Routes are covered by the Maestro flows; unit tests cover what they are built from.
     '!src/app/**',
   ],
-  // The floor of 1MM-STD-01 section 4.1 (DEC-004): lines and branches.
-  coverageThreshold: { global: { lines: 70, branches: 65 } },
+  // Lines and branches. 1MM-STD-01 section 4.1 (DEC-004) sets the floor at 70 / 65; this
+  // workspace holds itself to more, so that what is covered now stays covered.
+  coverageThreshold: { global: { lines: 90, branches: 85 } },
   coverageReporters: ['text-summary', 'lcov'],
 };
