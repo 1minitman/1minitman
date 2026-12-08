@@ -163,25 +163,43 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
   });
 
   test('wrong e-mail and wrong password: same answer, same time (rule 8)', async () => {
-    const admin = await makeAdmin('timing');
-    const from = nextIp();
-    const t0 = performance.now();
-    const unknown = await signInPassword(`nobody.${run}@1minit.com`, from);
-    const t1 = performance.now();
-    const wrong = await signInPassword(admin.email, nextIp(), 'not the password at all');
-    const t2 = performance.now();
-    expect(unknown.status).toBe(401);
-    expect(wrong.status).toBe(401);
-    const a = (await unknown.json()) as Record<string, unknown>;
-    const b = (await wrong.json()) as Record<string, unknown>;
+    const admins = [await makeAdmin('timing-a'), await makeAdmin('timing-b')];
+    const timed = async (email: string, password?: string) => {
+      const start = performance.now();
+      const res = await signInPassword(email, nextIp(), password);
+      return { res, ms: performance.now() - start };
+    };
+    const median = (xs: number[]) => [...xs].sort((x, y) => x - y)[Math.floor(xs.length / 2)]!;
+    const unknownMs: number[] = [];
+    const wrongMs: number[] = [];
+    type Problem = Record<string, unknown>;
+    let first: { a: Problem; b: Problem } = { a: {}, b: {} };
+    // Alternate the two paths so drift on a shared runner falls on both alike.
+    for (let i = 0; i < 5; i++) {
+      const unknown = await timed(`nobody.${i}.${run}@1minit.com`);
+      const wrong = await timed(admins[i % 2]!.email, 'not the password at all');
+      expect(unknown.res.status).toBe(401);
+      expect(wrong.res.status).toBe(401);
+      unknownMs.push(unknown.ms);
+      wrongMs.push(wrong.ms);
+      if (i === 0)
+        first = {
+          a: (await unknown.res.json()) as Problem,
+          b: (await wrong.res.json()) as Problem,
+        };
+    }
+    const { a, b } = first;
     expect(a.reason).toBe('invalid_credentials');
-    expect({ ...b, instance: a.instance, request_id: a.request_id } as Record<
-      string,
-      unknown
-    >).toEqual(a);
-    expect(t1 - t0).toBeGreaterThanOrEqual(FLOOR_MS - 5);
-    expect(Math.abs(t2 - t1 - (t1 - t0))).toBeLessThan(50);
-  });
+    expect({ ...b, instance: a.instance, request_id: a.request_id } as Problem).toEqual(a);
+    // Neither path answers before the floor.
+    expect(Math.min(...unknownMs, ...wrongMs)).toBeGreaterThanOrEqual(FLOOR_MS - 5);
+    // Both paths verify one hash and wait the same floor, so their medians match. The bound
+    // scales with this machine (a sixth of the typical time, at least 50 ms): on a runner
+    // where the hash outlasts the floor, a path that skipped the hash would differ by the
+    // hash time over the floor, well past it; five alternating samples keep runner noise under it.
+    const typical = median([...unknownMs, ...wrongMs]);
+    expect(Math.abs(median(unknownMs) - median(wrongMs))).toBeLessThan(Math.max(50, typical / 6));
+  }, 60_000);
 
   test('password, then TOTP: a session that reads GET /me; attempts and audit written (rules 9, 12)', async () => {
     const admin = await makeAdmin('happy');
