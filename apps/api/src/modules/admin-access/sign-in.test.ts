@@ -14,6 +14,11 @@ import {
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { randomBytes } from 'node:crypto';
 import { createApp } from '../../app';
+import {
+  createAdminStreamHub,
+  createMemoryRelay,
+  type AdminStreamHub,
+} from '../../platform/realtime';
 import { createAdminGuards } from '../../platform/auth';
 import { createFieldCipher, localMasterKeySource } from '../../platform/crypto';
 import { testAppDeps } from '../../platform/observability/test-support';
@@ -28,6 +33,7 @@ import { createOwnAccountRepository } from './infrastructure/account-repository'
 import { softwareAuthenticator } from './software-authenticator.test-support';
 import { base32Decode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
 import {
+  SESSION_REVOKED_EVENT,
   createAdminAccess,
   createMemorySignInState,
   createPasskeyVerifier,
@@ -47,6 +53,7 @@ const FLOOR_MS = PASSWORD_STEP_FLOOR_MS;
 describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12, 15)', () => {
   let database: Database;
   let app: ReturnType<typeof createApp>;
+  let hub: AdminStreamHub;
   let access: ReturnType<typeof createAdminAccess>;
   const run = crypto.randomUUID().slice(0, 8);
   const cipher = createFieldCipher(localMasterKeySource(new Uint8Array(randomBytes(32))));
@@ -122,6 +129,8 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       appEnv: 'local',
       database,
       now: () => clock,
+      sessionsEnded: (adminId) =>
+        hub.publishToAdmin(adminId, { type: SESSION_REVOKED_EVENT, data: {}, permission: null }),
       signIn: {
         state: createMemorySignInState(),
         cipher,
@@ -145,10 +154,17 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     );
     await policies.reload();
     const signIn = access.signIn!;
+    hub = createAdminStreamHub({
+      relay: createMemoryRelay(base.logger),
+      filter: access.streamFilter,
+      logger: base.logger,
+      heartbeatMs: 60_000,
+    });
     app = createApp({
       ...base,
       surfaces: {
         ...base.surfaces,
+        realtime: { ...base.surfaces.realtime, adminStream: hub },
         rateLimits: { policies, limiter: createMemoryRateLimiter() },
         auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
         adminAccess: {
@@ -1566,6 +1582,247 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         crypto.randomUUID(),
       );
       expect(none.status).toBe(404);
+    });
+  });
+
+  describe('the admin stream (MOD-01-API-05c, rule 20)', () => {
+    /** Opens `GET /stream` and collects its text until `until` appears or `ms` pass. */
+    const open = async (from: string, cookie: string) => {
+      const ac = new AbortController();
+      const res = await app.request('/admin/v1/stream', {
+        headers: { 'cf-connecting-ip': from, cookie },
+        signal: ac.signal,
+      });
+      const reader = res.body?.getReader();
+      let text = '';
+      let ended = false;
+      const decoder = new TextDecoder();
+      // A read that outlives a timeout is kept for the next call, so no chunk is lost.
+      let pending: ReturnType<NonNullable<typeof reader>['read']> | undefined;
+      const read = async (until: string, ms: number) => {
+        const end = Date.now() + ms;
+        while (reader && !ended && !text.includes(until) && Date.now() < end) {
+          pending ??= reader.read();
+          const chunk = await Promise.race([
+            pending,
+            new Promise<null>((r) => setTimeout(() => r(null), end - Date.now())),
+          ]);
+          if (!chunk) break;
+          pending = undefined;
+          if (chunk.done) {
+            ended = true;
+            break;
+          }
+          text += decoder.decode(chunk.value);
+        }
+        return text;
+      };
+      /** True once the server has ended the stream (read until then, at most `ms`). */
+      const endedWithin = async (ms: number) => {
+        await read('\u0000never', ms);
+        return ended;
+      };
+      return { res, read, endedWithin, close: () => ac.abort() };
+    };
+    const signedIn = async (admin: Awaited<ReturnType<typeof makeAdmin>>, offset = 0) => {
+      const from = nextIp();
+      const pending = cookiesOf(await signInPassword(admin.email, from));
+      const cookie = cookiesOf(
+        await call(
+          '/auth/mfa/totp',
+          { factor_id: admin.factorId, code: code(admin.secret, offset) },
+          from,
+          pending,
+        ),
+      );
+      const me = await app.request('/admin/v1/me', {
+        headers: { 'cf-connecting-ip': from, cookie },
+      });
+      return { from, cookie, id: ((await me.json()) as { session: { id: string } }).session.id };
+    };
+
+    test('ending a session tells its open tab within the request, and only that tab', async () => {
+      const admin = await makeAdmin('st-own');
+      const a = await signedIn(admin);
+      const b = await signedIn(admin, 1);
+      const tabA = await open(a.from, a.cookie);
+      const tabB = await open(b.from, b.cookie);
+      expect(tabA.res.status).toBe(200);
+      expect(tabA.res.headers.get('content-type')).toContain('text/event-stream');
+      await tabA.read(': open', 1000);
+      await tabB.read(': open', 1000);
+
+      const ended = await app.request(`/admin/v1/me/sessions/${a.id}`, {
+        method: 'DELETE',
+        headers: { 'cf-connecting-ip': b.from, cookie: b.cookie },
+      });
+      expect(ended.status).toBe(204);
+      const text = await tabA.read('event: session.revoked', 2000);
+      expect(text).toContain('event: session.revoked');
+      const data = JSON.parse(/data: (.*)/.exec(text)![1]!) as { type: string; data: unknown };
+      expect(data).toMatchObject({ type: 'session.revoked', data: {} });
+      expect(await tabB.read('session.revoked', 300)).not.toContain('session.revoked');
+      // The revoked tab has nothing more to hear: its stream ends.
+      expect(await tabA.endedWithin(1000)).toBe(true);
+      tabA.close();
+      tabB.close();
+
+      // An ended session cannot open a stream.
+      const again = await app.request('/admin/v1/stream', {
+        headers: { 'cf-connecting-ip': a.from, cookie: a.cookie },
+      });
+      expect(again.status).toBe(401);
+      expect(await again.json()).toMatchObject({ reason: 'session_expired', cause: 'revoked' });
+    });
+
+    test('a password change ends the other tabs: they hear it, the changing tab does not', async () => {
+      const admin = await makeAdmin('st-pw');
+      const a = await signedIn(admin);
+      const b = await signedIn(admin, 1);
+      const tabA = await open(a.from, a.cookie);
+      const tabB = await open(b.from, b.cookie);
+      await tabA.read(': open', 1000);
+      await tabB.read(': open', 1000);
+      const changed = await app.request('/admin/v1/me/password', {
+        method: 'POST',
+        headers: {
+          'cf-connecting-ip': b.from,
+          cookie: b.cookie,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ password: 'A brand new passphrase for tests 42' }),
+      });
+      expect(changed.status).toBe(204);
+      expect(await tabA.read('event: session.revoked', 2000)).toContain('event: session.revoked');
+      expect(await tabB.read('session.revoked', 300)).not.toContain('session.revoked');
+      tabA.close();
+      tabB.close();
+    });
+    const send = (
+      method: string,
+      path: string,
+      who: { from: string; cookie: string },
+      body?: unknown,
+      key?: string,
+    ) =>
+      app.request(`/admin/v1${path}`, {
+        method,
+        headers: {
+          'cf-connecting-ip': who.from,
+          cookie: who.cookie,
+          ...(key ? { 'idempotency-key': key } : {}),
+          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    /** A custom role with `permissions`, granted in one scope. */
+    const grant = async (
+      adminId: string,
+      label: string,
+      permissions: string[],
+      scope: { kind: 'global' | 'country'; value?: string } = { kind: 'global' },
+    ) =>
+      withAdminTx(database, async (tx) => {
+        const [role] = await tx
+          .insert(adminRoles)
+          .values({
+            key: `s_${label}_${run}`.replace(/[^a-z]/g, (ch) =>
+              /[0-9]/.test(ch) ? String.fromCharCode(97 + Number(ch)) : '_',
+            ),
+            name: 'Stream test',
+            description: 'Synthetic role for stream tests',
+          })
+          .returning({ id: adminRoles.id });
+        await tx
+          .insert(adminRolePermissions)
+          .values(permissions.map((permissionKey) => ({ roleId: role!.id, permissionKey })));
+        await tx.insert(adminUserRoles).values({
+          adminId,
+          roleId: role!.id,
+          scopeKind: scope.kind,
+          ...(scope.value ? { scopeValue: scope.value } : {}),
+        });
+      });
+
+    test('sign-out tells another tab of the same session, and its stream ends', async () => {
+      const admin = await makeAdmin('st-out');
+      const a = await signedIn(admin);
+      const tab = await open(a.from, a.cookie);
+      await tab.read(': open', 1000);
+      expect((await send('POST', '/auth/sign-out', a, {})).status).toBe(204);
+      expect(await tab.read('event: session.revoked', 2000)).toContain('event: session.revoked');
+      expect(await tab.endedWithin(1000)).toBe(true);
+      tab.close();
+    });
+
+    test("another admin's revoke and revoke-all reach the target's tabs (rule 21)", async () => {
+      const boss = await makeAdmin('st-boss');
+      await grant(boss.adminId, 'st-boss', ['admins.manage', 'admins.sessions.revoke']);
+      const target = await makeAdmin('st-target');
+      const b = await signedIn(boss);
+      const t1 = await signedIn(target);
+      const t2 = await signedIn(target, 1);
+      const tab1 = await open(t1.from, t1.cookie);
+      const tab2 = await open(t2.from, t2.cookie);
+      await tab1.read(': open', 1000);
+      await tab2.read(': open', 1000);
+      const reason = { reason: 'Reported lost device, ending it' };
+      const one = await send('DELETE', `/admin-sessions/${t1.id}`, b, reason, crypto.randomUUID());
+      expect(one.status).toBe(204);
+      expect(await tab1.read('event: session.revoked', 2000)).toContain('event: session.revoked');
+      expect(await tab2.read('session.revoked', 300)).not.toContain('session.revoked');
+      const all = await send(
+        'POST',
+        '/admin-sessions/revoke-all',
+        b,
+        { admin_id: target.adminId, ...reason },
+        crypto.randomUUID(),
+      );
+      expect(await all.json()).toEqual({ revoked: 1 });
+      expect(await tab2.read('event: session.revoked', 2000)).toContain('event: session.revoked');
+      tab1.close();
+      tab2.close();
+    });
+
+    test('removing a factor ends the other tabs, which hear it', async () => {
+      const admin = await makeAdmin('st-factor');
+      const a = await signedIn(admin);
+      const b = await signedIn(admin, 1);
+      const key = softwareAuthenticator(ORIGIN);
+      const options = await send('POST', '/me/mfa/webauthn/register/options', b, { label: 'Key' });
+      const created = await send(
+        'POST',
+        '/me/mfa/webauthn/register/verify',
+        b,
+        key.register((await options.json()) as { challenge: string }),
+      );
+      const factor = (await created.json()) as { id: string };
+      const tabA = await open(a.from, a.cookie);
+      await tabA.read(': open', 1000);
+      expect((await send('DELETE', `/me/mfa/${factor.id}`, b)).status).toBe(204);
+      expect(await tabA.read('event: session.revoked', 2000)).toContain('event: session.revoked');
+      tabA.close();
+    });
+
+    test('events for every admin: global holders only, read from the tables', async () => {
+      const global = await makeAdmin('st-global');
+      const scoped = await makeAdmin('st-scoped');
+      const none = await makeAdmin('st-none');
+      await grant(global.adminId, 'st-global', ['admins.manage']);
+      await grant(scoped.adminId, 'st-scoped', ['admins.manage'], { kind: 'country', value: 'NG' });
+      const event = {
+        type: 'approval.created',
+        data: {},
+        permission: 'admins.manage',
+        at: clock.toISOString(),
+      };
+      const principal = async (admin: Awaited<ReturnType<typeof makeAdmin>>) => ({
+        adminId: admin.adminId,
+        sessionId: (await signedIn(admin)).id,
+      });
+      expect(await access.streamFilter.canReceive(await principal(global), event)).toBe(true);
+      expect(await access.streamFilter.canReceive(await principal(scoped), event)).toBe(false);
+      expect(await access.streamFilter.canReceive(await principal(none), event)).toBe(false);
     });
   });
 });

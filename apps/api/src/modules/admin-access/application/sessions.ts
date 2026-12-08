@@ -82,6 +82,8 @@ export interface SessionRepository {
   stepUpSucceeded(input: Who & { factorId: string; signCount?: number; at: Date }): Promise<void>;
   /** `admin.stepup.fail` with the failure reason. */
   stepUpFailed(input: Who & { reason: string }): Promise<void>;
+  /** Whether a session is live at `at` (the stream filter, MOD-01-API-05c). */
+  sessionLive(sessionId: string, at: Date): Promise<boolean>;
   /** Moves a live session's idle expiry; null when the session is no longer live. */
   keepAlive(sessionId: string, idleExpiresAt: Date, at: Date): Promise<Date | null>;
   /** The admin's newest sessions, live ones first. */
@@ -126,8 +128,23 @@ export interface SessionsDeps {
   cipher: FieldCipher;
   /** Null when passkeys are not configured: passkey step-up answers 503. */
   passkeys: PasskeyVerifier | null;
+  /** After sessions end: tells the admin's open tabs (`session.revoked`, MOD-01-API-05c). */
+  sessionsEnded?: SessionsEnded;
   now?: () => Date;
 }
+
+/**
+ * Announces that some of an admin's sessions have ended. Called after the commit (PostgreSQL
+ * first, then pub/sub, [TR §4.2]); a failure is swallowed, because the write stands and the
+ * ended session is refused on its next request anyway (the console also polls every 30 s).
+ */
+export type SessionsEnded = (adminId: string) => Promise<void>;
+
+export const announcer =
+  (sessionsEnded: SessionsEnded | undefined) =>
+  async (adminId: string): Promise<void> => {
+    await sessionsEnded?.(adminId).catch(() => undefined);
+  };
 
 type Refusal = { ok: false; code: ProblemCode; details?: Record<string, unknown> };
 
@@ -139,6 +156,7 @@ const stepUpChallengeKey = (sessionId: string) => `stepup:${sessionId}`;
 export const createSessions = (deps: SessionsDeps) => {
   const now = deps.now ?? (() => new Date());
   const { repository: repo, signIn } = deps;
+  const announce = announcer(deps.sessionsEnded);
 
   const lockedRefusal = (seconds: number): Refusal => ({
     ok: false,
@@ -257,6 +275,7 @@ export const createSessions = (deps: SessionsDeps) => {
     const result = await repo.revokeOwn({ ...who, targetId, at: now() });
     if (result === 'not_found') return { ok: false, code: 'not_found' };
     if (result === 'ended') return { ok: false, code: 'illegal_state' };
+    await announce(who.adminId);
     return { ok: true };
   };
 
@@ -277,6 +296,7 @@ export const createSessions = (deps: SessionsDeps) => {
     const result = await repo.revokeAny({ authority, targetId, at: now() });
     if (result === 'not_found') return { ok: false, code: 'not_found' };
     if (result === 'ended') return { ok: false, code: 'illegal_state' };
+    await announce(result.adminId);
     return { ok: true };
   };
 
@@ -286,6 +306,7 @@ export const createSessions = (deps: SessionsDeps) => {
   ): Promise<{ ok: true; revoked: number } | Refusal> => {
     const ended = await repo.revokeAllFor({ authority, adminId, at: now() });
     if (!ended) return { ok: false, code: 'not_found' };
+    if (ended.length > 0) await announce(adminId);
     return { ok: true, revoked: ended.length };
   };
 
