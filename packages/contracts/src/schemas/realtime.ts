@@ -113,13 +113,5 @@ export const AdminStreamEventSchema = z.strictObject({
 });
 export type AdminStreamEvent = z.infer<typeof AdminStreamEventSchema>;
 
-/**
- * MOD-01 `session.revoked` (rule 20, [ADM A03]): this tab's session has ended (revoked by the
- * admin elsewhere, by another admin, or by a password change or factor removal). The console
- * leaves for sign-in within 5 s; the next request would be refused with `session_expired` anyway.
- */
-export const ADMIN_SESSION_REVOKED = 'session.revoked';
-export const AdminSessionRevokedDataSchema = z.strictObject({});
-
 /** The client falls back to polling this often while the stream is down [ADM §1.6]. */
 export const ADMIN_STREAM_POLL_SECONDS = 30;

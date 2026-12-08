@@ -9,11 +9,13 @@
     "build": "dotenv -e ../../.env.development -- vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "test": "vitest run --coverage",
     "test:e2e": "playwright test"
   },
   "dependencies": {
     "@1minitman/contracts": "workspace:*",
     "@1minitman/i18n": "workspace:*",
+    "@1minitman/redaction": "workspace:*",
     "@1minitman/ui-web": "workspace:*",
     "@sentry/react": "11.16.0",
     "@tanstack/react-query": "catalog:",
@@ -28,9 +30,11 @@
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "^6.3.0",
+    "@vitest/coverage-v8": "catalog:",
     "dotenv-cli": "^11.1.0",
     "tailwindcss": "catalog:",
     "typescript": "catalog:",
-    "vite": "catalog:"
+    "vite": "catalog:",
+    "vitest": "catalog:"
   }
 }
