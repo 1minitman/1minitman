@@ -17,6 +17,15 @@ import {
 // MOD-00 plan rule 6: a replayed Idempotency-Key never executes the handler twice. Unit tests with
 // the in-memory store; the Redis store and 50 parallel hits are in idempotency.integration.test.ts.
 
+/** Resolves once `ready()` holds; fails the test after `ms` instead of hanging. */
+const until = async (ready: () => boolean, ms = 2000) => {
+  const deadline = Date.now() + ms;
+  while (!ready()) {
+    if (Date.now() > deadline) throw new Error('condition not reached in time');
+    await Bun.sleep(1);
+  }
+};
+
 const KEY = '0193b1f4-7c2a-4d3e-8f00-000000000001';
 const OTHER_KEY = '0193b1f4-7c2a-4d3e-8f00-000000000002';
 
@@ -143,7 +152,7 @@ describe('idempotent()', () => {
   test('a replay while the first request runs is 409 idempotency_in_progress', async () => {
     const h = harness();
     const first = post(h, { wait: true, name: 'a' });
-    await Bun.sleep(5);
+    await until(() => h.calls.count === 1);
     const second = await post(h, { wait: true, name: 'a' });
     expect(second.status).toBe(409);
     expect(await reason(second)).toBe('idempotency_in_progress');
@@ -290,11 +299,13 @@ describe('idempotent()', () => {
     const store = createMemoryIdempotencyStore(() => now);
     const h = harness(store);
     const slow = post(h, { wait: true, name: 'a' });
-    await Bun.sleep(5);
+    // Wait for the handler to run, not for a fixed time: under load 5 ms was not always enough
+    // for the first request to claim the key, and the retry then met a live lease (409).
+    await until(() => h.calls.count === 1);
     now += IDEMPOTENCY_LEASE_MS;
     // The lease lapsed: a retry claims the key and runs (the second run waits on the same gate).
     const retry = post(h, { wait: true, name: 'a' });
-    await Bun.sleep(5);
+    await until(() => h.calls.count === 2);
     h.release();
     const [first, second] = await Promise.all([slow, retry]);
     expect(first.status).toBe(201);
