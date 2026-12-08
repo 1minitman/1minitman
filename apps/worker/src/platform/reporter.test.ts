@@ -12,7 +12,9 @@ test('no DSN means no reporting', async () => {
 // The settings themselves, written out: a change to any of them in `reporter.ts` fails here. The
 // envelope cannot hold them (GAP-MOD00-73): under Bun, Sentry attaches no frame variables and no
 // user to a worker error whether `stackFrameVariables` and `userInfo` are on or off, so the test
-// below would pass with either switched on.
+// below would pass with either switched on. The API's test
+// (`apps/api/src/platform/observability/telemetry.test.ts`) holds its set to these same values,
+// which is what keeps the two equal: an app may not import another app.
 test('nothing personal is collected: every data collection setting is off', () => {
   expect(DATA_COLLECTION).toEqual({
     userInfo: false,
