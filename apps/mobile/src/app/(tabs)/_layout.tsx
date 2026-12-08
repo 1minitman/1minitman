@@ -1,55 +1,132 @@
-import { translate } from '@1minitman/i18n';
+import type { MessageKey } from '@1minitman/i18n';
 import { fontSizes, size } from '@1minitman/tokens';
-import { useThemeColor } from '@1minitman/ui-native';
+import { PairMark, useThemeColor } from '@1minitman/ui-native';
 import Feather from '@expo/vector-icons/Feather';
 import { Tabs } from 'expo-router';
 import type { ComponentProps } from 'react';
+import { Text, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { MenuDrawer } from '@/components/menu/menu-drawer';
+import { useHaptic } from '@/lib/haptics';
+import { useTranslate } from '@/lib/i18n';
+import { FONT } from '@/providers/fonts';
+import { useFlag, type ShellFlags } from '@/stores/flags';
 
 type IconName = ComponentProps<typeof Feather>['name'];
 
-// The five tabs, in the order the product defines: My Specs · Likes · Chats · Groups · Profile.
-const TABS = [
-  { name: 'specs', title: translate('en', 'tabs.specs'), icon: 'layers', testID: 'tabs.specs' },
-  { name: 'likes', title: translate('en', 'tabs.likes'), icon: 'heart', testID: 'tabs.likes' },
-  {
-    name: 'chats',
-    title: translate('en', 'tabs.chats'),
-    icon: 'message-circle',
-    testID: 'tabs.chats',
-  },
-  { name: 'groups', title: translate('en', 'tabs.groups'), icon: 'users', testID: 'tabs.groups' },
-  { name: 'me', title: translate('en', 'tabs.profile'), icon: 'user', testID: 'tabs.profile' },
-] satisfies { name: string; title: string; icon: IconName; testID: string }[];
+interface TabSpec {
+  name: string;
+  label: MessageKey;
+  /** `pair` is the brand's Pair symbol, drawn for My Specs; the others are line icons. */
+  icon: IconName | 'pair';
+  testID: string;
+  /** The public flag that hides the tab when it is off. */
+  flag?: keyof ShellFlags;
+}
 
+// The five tabs, in the order the product defines: My Specs · Likes · Chats · Groups · Profile.
+export const TABS: readonly TabSpec[] = [
+  { name: 'specs', label: 'tabs.specs', icon: 'pair', testID: 'tabs.specs' },
+  { name: 'likes', label: 'tabs.likes', icon: 'heart', testID: 'tabs.likes' },
+  { name: 'chats', label: 'tabs.chats', icon: 'message-circle', testID: 'tabs.chats' },
+  {
+    name: 'groups',
+    label: 'tabs.groups',
+    icon: 'users',
+    testID: 'tabs.groups',
+    flag: 'groups.enabled',
+  },
+  { name: 'me', label: 'tabs.profile', icon: 'user', testID: 'tabs.profile' },
+];
+
+/** Space above the icons inside the bar (design board D1). */
+const BAR_PADDING_TOP = 6;
+/** Line height of a tab label (design board D1): 12 on 14. */
+const LABEL_LINE = 14;
+/** Text grows to twice its size and no further, as everywhere in the app (brand guide). */
+const MAX_TEXT_SCALE = 2;
+
+/**
+ * The tab shell. Labels are in the member's language and change with it; changing tab gives the
+ * `selection` haptic; a tab whose flag is off is not shown and cannot be reached. The D3 menu
+ * drawer lives here, over every tab.
+ *
+ * Screen reader order: the screen's content, then the tabs from first to last. Each tab says
+ * its name, that it is a tab, and whether it is the selected one.
+ */
 export default function TabsLayout() {
+  const t = useTranslate();
+  const insets = useSafeAreaInsets();
+  const select = useHaptic('selection');
+  const groupsEnabled = useFlag('groups.enabled');
+  // The bar grows by what the label grows when the member has asked the phone for larger text,
+  // so the label is never cut off at the bottom.
+  const textScale = Math.min(Math.max(useWindowDimensions().fontScale, 1), MAX_TEXT_SCALE);
+  const labelGrowth = (textScale - 1) * LABEL_LINE;
   const fg = useThemeColor('fg');
   const fg3 = useThemeColor('fg-3');
   const bg = useThemeColor('bg');
   const border = useThemeColor('border');
 
+  const shown = (tab: TabSpec) => tab.flag !== 'groups.enabled' || groupsEnabled;
+
   return (
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: fg,
-        tabBarInactiveTintColor: fg3,
-        tabBarStyle: { backgroundColor: bg, borderTopColor: border },
-        tabBarLabelStyle: { fontFamily: 'Manrope_600SemiBold', fontSize: fontSizes[0] },
-      }}
-    >
-      {TABS.map((tab) => (
-        <Tabs.Screen
-          key={tab.name}
-          name={tab.name}
-          options={{
-            title: tab.title,
-            tabBarButtonTestID: tab.testID,
-            tabBarIcon: ({ focused }) => (
-              <Feather name={tab.icon} size={size.icon} color={focused ? fg : fg3} />
-            ),
-          }}
-        />
-      ))}
-    </Tabs>
+    <>
+      <Tabs
+        screenOptions={{
+          headerShown: false,
+          tabBarActiveTintColor: fg,
+          tabBarInactiveTintColor: fg3,
+          tabBarStyle: {
+            backgroundColor: bg,
+            borderTopColor: border,
+            height: size['tabbar-height'] + labelGrowth + insets.bottom,
+            paddingTop: BAR_PADDING_TOP,
+          },
+        }}
+        screenListeners={({ navigation }) => ({
+          // Only a change of tab is a selection; pressing the tab you are on is not.
+          tabPress: () => {
+            if (!navigation.isFocused()) select();
+          },
+        })}
+      >
+        {TABS.map((tab) => (
+          <Tabs.Screen
+            key={tab.name}
+            name={tab.name}
+            options={{
+              title: t(tab.label),
+              // `href: null` takes the tab out of the bar, and a hidden tab that is open is
+              // replaced by the first one shown. Both are expo-router's doing (read at 58.0.34,
+              // where the option becomes `hidden`): look again when the router is upgraded.
+              ...(shown(tab) ? {} : { href: null }),
+              tabBarButtonTestID: tab.testID,
+              tabBarLabel: ({ focused, color, children }) => (
+                <Text
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={MAX_TEXT_SCALE}
+                  style={{
+                    color,
+                    fontFamily: focused ? FONT.display : FONT.caption,
+                    fontSize: fontSizes[0],
+                    lineHeight: LABEL_LINE,
+                  }}
+                >
+                  {children}
+                </Text>
+              ),
+              tabBarIcon: ({ focused }) =>
+                tab.icon === 'pair' ? (
+                  <PairMark height={size.icon} color={focused ? fg : fg3} openStroke={7} />
+                ) : (
+                  <Feather name={tab.icon} size={size.icon} color={focused ? fg : fg3} />
+                ),
+            }}
+          />
+        ))}
+      </Tabs>
+      <MenuDrawer />
+    </>
   );
 }

@@ -2,6 +2,7 @@ import { QueryClient } from '@tanstack/react-query';
 import * as SecureStore from 'expo-secure-store';
 import { usePreferencesStore } from '@/stores/preferences';
 import { useSessionStore } from '@/stores/session';
+import { useMenuStore } from '@/stores/menu';
 import { outbox, useOutboxStore } from './outbox';
 import { clearLocalData } from './sign-out';
 import { defineKey, kv } from './storage/kv';
@@ -34,6 +35,12 @@ describe('clearLocalData', () => {
     expect(queryClient.getQueryData(['v1', 'me'])).toBeUndefined();
     expect(kv.get(CACHED)).toBe('none');
     expect(usePreferencesStore.getState().hapticsEnabled).toBe(true);
+  });
+
+  it('closes the menu, where sign-out is pressed', async () => {
+    useMenuStore.getState().show();
+    await clearLocalData(new QueryClient());
+    expect(useMenuStore.getState().open).toBe(false);
   });
 
   it('still clears everything else when the refresh token could not be deleted, then says so', async () => {
