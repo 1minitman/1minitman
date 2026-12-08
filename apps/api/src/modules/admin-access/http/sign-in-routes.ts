@@ -48,7 +48,7 @@ export const callerFrom = (c: Context<AppEnv>): Caller => {
 };
 
 /** `admin.login` for the typed e-mail and this address (`account_ip`), failures only. */
-export const loginLimiter = (rateLimits: RateLimits, c: Context<AppEnv>): LoginLimiter => {
+const loginLimiter = (rateLimits: RateLimits, c: Context<AppEnv>): LoginLimiter => {
   const policy = rateLimits.policies.get(ADMIN_LOGIN_POLICY);
   const subjectOf = (email: string) => {
     // A missing or inactive row would leave sign-in without a limit: refuse (review of #64).
@@ -132,15 +132,7 @@ export const mountSignInRoutes = (router: Router, deps: SignInRoutesDeps): Route
     const result = await useCase(c).password(body.email, body.password, callerFrom(c));
     if (!result.ok) return refuse(result);
     c.header('Set-Cookie', signInCookie(deps.appEnv, result.pendingToken, deps.pendingSeconds));
-    return c.json(
-      {
-        factors: result.factors,
-        expires_at: result.expiresAt.toISOString(),
-        passkeys_enabled: result.passkeysEnabled,
-        recovery_codes_enabled: result.recoveryCodesEnabled,
-      },
-      200,
-    );
+    return c.json({ factors: result.factors, expires_at: result.expiresAt.toISOString() }, 200);
   });
 
   const finish = (c: Context<AppEnv>, result: Awaited<ReturnType<SignIn['totp']>>) => {

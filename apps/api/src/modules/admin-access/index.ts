@@ -16,11 +16,9 @@ import { createOwnAccount } from './application/own-account';
 import { createPasskeyEnrolment } from './application/passkey-enrolment';
 import { createOwnAccountRepository } from './infrastructure/account-repository';
 import type { BreachCheck } from '../../platform/passwords';
-import { createSessions } from './application/sessions';
 import { createSignIn } from './application/sign-in';
 import type { PasskeyVerifier, SignInState } from './application/sign-in-ports';
 import type { AdminSignInWiring } from './http/routes';
-import { createSessionRepository } from './infrastructure/session-repository';
 import { createSignInRepository } from './infrastructure/signin-repository';
 import { PENDING_SIGNIN_SECONDS } from './infrastructure/signin-state';
 
@@ -50,7 +48,7 @@ export interface AdminAccess {
   /** Every port of the admin pipeline (MOD-01-API-03). */
   ports: AdminAuthPorts;
   /** `GET /me`. */
-  readMe: (adminId: string, sessionId: string) => Promise<AdminMe | null>;
+  readMe: (adminId: string) => Promise<AdminMe | null>;
   /** Sign-in and sign-out (MOD-01-API-04b); present when `signIn` deps were given. */
   signIn?: AdminSignInWiring;
 }
@@ -88,10 +86,7 @@ export const createAdminAccess = ({
     if (!token || !isWellFormedToken(token)) return { allow: false, code: 'unauthenticated' };
     const found = await sessions.resolve(token, now());
     if (!found) return { allow: false, code: 'unauthenticated' };
-    // `cause` tells the console which screen to show: idle lock, absolute end or revoked.
-    if (found.state !== 'live') {
-      return { allow: false, code: 'session_expired', details: { cause: found.state } };
-    }
+    if (found.state !== 'live') return { allow: false, code: 'session_expired' };
     return { allow: true, principal: { adminId: found.adminId, sessionId: found.sessionId } };
   };
   const ports = { session, ...createPipelinePorts(database, now) };
@@ -118,12 +113,11 @@ export const createAdminAccess = ({
               request: { method: 'POST', path: '', headers: new Headers(), ip: ip ?? '' },
             })
           ).allow,
-        issueSession: ({ adminId, factorId, idleMinutes, caller, verified }) =>
+        issueSession: ({ adminId, factorId, idleMinutes, caller }) =>
           sessions.issue({
             adminId,
             mfaFactorId: factorId,
             idleMinutes,
-            verified,
             ...(caller.ip ? { ip: caller.ip } : {}),
             ...(caller.userAgent ? { userAgent: caller.userAgent } : {}),
             now: now(),
@@ -138,14 +132,6 @@ export const createAdminAccess = ({
       state: signInDeps.state,
       now,
     }),
-    sessions: createSessions({
-      repository: createSessionRepository(database),
-      signIn: repository,
-      state: signInDeps.state,
-      cipher: signInDeps.cipher,
-      passkeys: signInDeps.passkeys,
-      now,
-    }),
     passkeyEnrolment: createPasskeyEnrolment({
       repository,
       state: signInDeps.state,
@@ -157,8 +143,7 @@ export const createAdminAccess = ({
     sessions,
     session,
     ports,
-    readMe: (adminId, sessionId) =>
-      readAdminMe(database, adminId, sessionId, appEnv, Boolean(signInDeps?.passkeys), now()),
+    readMe: (adminId) => readAdminMe(database, adminId, appEnv, now()),
     ...(signIn ? { signIn } : {}),
   };
 };

@@ -2,7 +2,6 @@ import type { Database, Tx } from '@1minitman/db';
 import {
   adminLoginAttempts,
   adminMfaFactors,
-  adminRecoveryCodes,
   adminSecurityAlerts,
   adminSessions,
   adminUsers,
@@ -119,19 +118,6 @@ export const createSignInRepository = (
         }),
       );
     },
-    async recoveryCodesLeft(adminId) {
-      const [row] = await db
-        .select({ left: sql<number>`count(*)::int` })
-        .from(adminRecoveryCodes)
-        .where(
-          and(
-            eq(adminRecoveryCodes.adminId, adminId),
-            isNull(adminRecoveryCodes.usedAt),
-            isNull(adminRecoveryCodes.revokedAt),
-          ),
-        );
-      return row?.left ?? 0;
-    },
     async recordAttempt(attempt) {
       await db.insert(adminLoginAttempts).values({
         emailHash: attempt.emailHash,
@@ -243,7 +229,7 @@ export const createSignInRepository = (
         .where(
           and(
             eq(adminSessions.id, sessionId),
-            gt(adminSessions.reauthAt, new Date(at.getTime() - minutes * 60_000)),
+            gt(adminSessions.mfaVerifiedAt, new Date(at.getTime() - minutes * 60_000)),
           ),
         )
         .limit(1);
@@ -275,11 +261,6 @@ export const createSignInRepository = (
               .update(adminSessions)
               .set({ mfaFactorId: row!.id })
               .where(and(eq(adminSessions.id, sessionId), isNull(adminSessions.mfaFactorId)));
-            // The passkey was just checked: it counts as a fresh factor check (MOD-01-API-05).
-            await tx
-              .update(adminSessions)
-              .set({ mfaVerifiedAt: at, reauthAt: at })
-              .where(eq(adminSessions.id, sessionId));
             await audit({
               action: 'admin.mfa.enrol',
               targetType: 'admin_mfa_factor',

@@ -12,7 +12,6 @@ import { SURFACES } from '@1minitman/contracts';
 /** The routes a session with `password_change_required` may still reach (rule 49). */
 export const PASSWORD_CHANGE_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ['POST', `${SURFACES.admin.basePath}/me/password`],
-  ['POST', `${SURFACES.admin.basePath}/auth/keep-alive`],
   ['POST', `${SURFACES.admin.basePath}/auth/sign-out`],
   ['GET', `${SURFACES.admin.basePath}/me`],
 ];
@@ -27,7 +26,6 @@ export const FACTOR_ENROLMENT_ROUTES: ReadonlyArray<readonly [string, string]> =
   ['POST', `${SURFACES.admin.basePath}/me/mfa/webauthn/register/options`],
   ['POST', `${SURFACES.admin.basePath}/me/mfa/webauthn/register/verify`],
   ['POST', `${SURFACES.admin.basePath}/auth/sign-out`],
-  ['POST', `${SURFACES.admin.basePath}/auth/keep-alive`],
   ['GET', `${SURFACES.admin.basePath}/me`],
 ];
 
@@ -69,7 +67,7 @@ const statusCheck =
       return { allow: false, code: 'locked', details: { until: row.lockedUntil.toISOString() } };
     }
     if (row.sessionFactor === null && !enrolling && !reaches(FACTOR_ENROLMENT_ROUTES, request)) {
-      return { allow: false, code: 'mfa_enrolment_required', details: { cause: 'recovery' } };
+      return { allow: false, code: 'mfa_enrolment_required' };
     }
     if (row.passwordChangeRequired && !reaches(PASSWORD_CHANGE_ROUTES, request)) {
       return { allow: false, code: 'password_change_required' };
@@ -147,9 +145,8 @@ const ipCheck =
   };
 
 /**
- * Step 6: a `requires_reauth` permission needs a factor checked within
- * `admin.reauth_window_minutes` on this session (rule 6): `reauth_at`, set at sign-in, by
- * step-up and when a factor is confirmed; never by an invite. A missing or unreadable window
+ * Step 6: a `requires_reauth` permission needs MFA verified within
+ * `admin.reauth_window_minutes` on this session (rule 6). A missing or unreadable window
  * refuses: step-up is never skipped for want of a setting.
  */
 const reauthCheck =
@@ -164,16 +161,14 @@ const reauthCheck =
     if (!flag) return { allow: false, code: 'permission', details: { permission } };
     if (!flag.requiresReauth) return allow;
     const minutes = Number(await readWindow());
-    // `permission` names the action in the StepUpDialog (MOD-01-API-05).
-    const refused = { allow: false, code: 'reauth_required', details: { permission } } as const;
-    if (!Number.isFinite(minutes) || minutes <= 0) return refused;
+    if (!Number.isFinite(minutes) || minutes <= 0) return { allow: false, code: 'reauth_required' };
     const since = new Date(now().getTime() - minutes * 60_000);
     const [fresh] = await database.db
       .select({ id: adminSessions.id })
       .from(adminSessions)
-      .where(and(eq(adminSessions.id, principal.sessionId), gt(adminSessions.reauthAt, since)))
+      .where(and(eq(adminSessions.id, principal.sessionId), gt(adminSessions.mfaVerifiedAt, since)))
       .limit(1);
-    return fresh ? allow : refused;
+    return fresh ? allow : { allow: false, code: 'reauth_required' };
   };
 
 /** `admin.reauth_window_minutes` from `remote_config`; undefined when the row is missing. */

@@ -14,18 +14,6 @@ export const AdminScopeSchema = z
   })
   .openapi('AdminScope');
 
-export const ADMIN_SESSION_KINDS = ['signed_in', 'enrolment', 'recovery'] as const;
-
-export const AdminOwnFactorSchema = z
-  .object({
-    id: z.uuid(),
-    kind: z.enum(['totp', 'webauthn']),
-    label: z.string(),
-    confirmed_at: z.iso.datetime(),
-    last_used_at: z.iso.datetime().nullable(),
-  })
-  .openapi('AdminOwnFactor');
-
 export const AdminMeSchema = z
   .object({
     admin: z.object({
@@ -64,29 +52,7 @@ export const AdminMeSchema = z
       session_idle_minutes: z.number().int().nullable(),
       session_idle_warning_minutes: z.number().int().nullable(),
       reauth_window_minutes: z.number().int().nullable(),
-      recovery_codes_low_water: z.number().int().nullable(),
     }),
-    /** This session (MOD-01-API-05): the console times its idle warning and lock from it. */
-    session: z.object({
-      id: z.uuid(),
-      /** `enrolment`: an invite; `recovery`: a recovery code, until a new factor is confirmed. */
-      kind: z.enum(ADMIN_SESSION_KINDS),
-      idle_expires_at: z.iso.datetime(),
-      expires_at: z.iso.datetime(),
-      /** Step-up holds until then; null when no fresh factor check is in effect. */
-      reauth_until: z.iso.datetime().nullable(),
-    }),
-    /** What is left to set up (rule 16); all done for an active admin with a factor. */
-    enrolment: z.object({
-      password_set: z.boolean(),
-      confirmed_factors: z.number().int().nonnegative(),
-      must_add_factor: z.boolean(),
-    }),
-    /** Own confirmed factors, most recently used first. */
-    factors: z.array(AdminOwnFactorSchema),
-    recovery_codes_left: z.number().int().nonnegative(),
-    /** False when this environment has no console origin: passkey steps answer 503. */
-    passkeys_enabled: z.boolean(),
   })
   .openapi('AdminMe');
 
@@ -118,10 +84,6 @@ export const AdminSignInChallengeSchema = z
   .object({
     factors: z.array(AdminSignInFactorSchema).min(1),
     expires_at: z.iso.datetime(),
-    /** False when this environment has no console origin: hide "Use your passkey". */
-    passkeys_enabled: z.boolean(),
-    /** True when the account has unused recovery codes: show "Use a recovery code". */
-    recovery_codes_enabled: z.boolean(),
   })
   .openapi('AdminSignInChallenge');
 export type AdminSignInChallenge = z.infer<typeof AdminSignInChallengeSchema>;
@@ -223,48 +185,3 @@ export const AdminTotpConfirmSchema = z
 export const AdminRecoveryCodesSchema = z
   .object({ codes: z.array(z.string()).length(10) })
   .openapi('AdminRecoveryCodes');
-
-// Step-up, keep-alive and own sessions (MOD-01-API-05, [ADM A03]).
-
-/** `POST /auth/step-up`: a TOTP code, or a passkey assertion for the step-up challenge. */
-export const AdminStepUpSchema = z
-  .union([
-    z.object({ factor_id: z.uuid(), code: z.string().trim().max(16) }).strict(),
-    z.object({ webauthn: AdminWebAuthnAssertionSchema }).strict(),
-  ])
-  .openapi('AdminStepUp');
-export type AdminStepUp = z.infer<typeof AdminStepUpSchema>;
-
-export const AdminStepUpResultSchema = z
-  .object({ reauth_until: z.iso.datetime() })
-  .openapi('AdminStepUpResult');
-
-/** `POST /auth/keep-alive`: the moved idle expiry; the absolute end never moves (rule 18). */
-export const AdminSessionTimesSchema = z
-  .object({ idle_expires_at: z.iso.datetime(), expires_at: z.iso.datetime() })
-  .openapi('AdminSessionTimes');
-
-export const ADMIN_SESSION_STATES = ['live', 'idle', 'expired', 'revoked'] as const;
-
-export const AdminOwnSessionSchema = z
-  .object({
-    id: z.uuid(),
-    created_at: z.iso.datetime(),
-    last_seen_at: z.iso.datetime(),
-    idle_expires_at: z.iso.datetime(),
-    expires_at: z.iso.datetime(),
-    factor: z.object({ kind: z.enum(ADMIN_FACTOR_KINDS), label: z.string() }).nullable(),
-    ip: z.string().nullable(),
-    ip_country: z.string().nullable(),
-    ip_city: z.string().nullable(),
-    /** As the browser sent it (at most 512 characters); the console parses it. */
-    user_agent: z.string().nullable(),
-    status: z.enum(ADMIN_SESSION_STATES),
-    revoke_reason: z.string().nullable(),
-    is_current: z.boolean(),
-  })
-  .openapi('AdminOwnSession');
-
-export const AdminOwnSessionListSchema = z
-  .object({ items: z.array(AdminOwnSessionSchema) })
-  .openapi('AdminOwnSessionList');

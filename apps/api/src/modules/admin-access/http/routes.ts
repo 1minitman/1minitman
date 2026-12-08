@@ -5,15 +5,12 @@ import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
 import type { RateLimits } from '../../../platform/rate-limit';
 import type { OwnAccount } from '../application/own-account';
-import type { Sessions } from '../application/sessions';
 import { mountOwnAccountRoutes } from './own-account-routes';
-import { mountSessionRoutes } from './session-routes';
 import { mountSignInRoutes, type SignInRoutesDeps } from './sign-in-routes';
 
 /** Sign-in as wired by the composition root; absent in tools and tests that do not sign in. */
 export type AdminSignInWiring = Omit<SignInRoutesDeps, 'guards' | 'rateLimits'> & {
   ownAccount: OwnAccount;
-  sessions: Sessions;
 };
 
 /** One refusal for every unwired step. */
@@ -43,19 +40,12 @@ const unwired: AdminSignInWiring = {
     options: down,
     verify: down,
   },
-  sessions: {
-    stepUpOptions: down,
-    stepUp: down,
-    keepAlive: down,
-    ownSessions: down,
-    revokeOwn: down,
-  },
 };
 
 /** What the routes need from the module (`SurfaceDeps.adminAccess`). */
 export interface AdminAccessRoutesDeps {
   guards: AdminGuards;
-  readMe: (adminId: string, sessionId: string) => Promise<AdminMe | null>;
+  readMe: (adminId: string) => Promise<AdminMe | null>;
   rateLimits: RateLimits;
   signIn?: AdminSignInWiring;
 }
@@ -64,19 +54,12 @@ export interface AdminAccessRoutesDeps {
 export const mountAdminAccessRoutes = (router: Router, deps: AdminAccessRoutesDeps): Router => {
   router.use(adminMeRoute.path, deps.guards.requireAdminSession());
   router.openapi(adminMeRoute, async (c) => {
-    const admin = currentAdmin(c);
-    const me = await deps.readMe(admin.adminId, admin.sessionId);
+    const me = await deps.readMe(currentAdmin(c).adminId);
     if (!me) throw new ProblemError('unauthenticated');
     return c.json(me, 200);
   });
   const wiring = deps.signIn ?? unwired;
   mountSignInRoutes(router, { ...wiring, guards: deps.guards, rateLimits: deps.rateLimits });
   mountOwnAccountRoutes(router, { guards: deps.guards, ownAccount: wiring.ownAccount });
-  mountSessionRoutes(router, {
-    appEnv: wiring.appEnv,
-    guards: deps.guards,
-    rateLimits: deps.rateLimits,
-    sessions: wiring.sessions,
-  });
   return router;
 };
