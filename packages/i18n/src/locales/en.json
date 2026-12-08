@@ -628,5 +628,6 @@
   "admin.enrol.codes_failed_title": "Your recovery codes weren't made.",
   "admin.enrol.making_codes": "Making your recovery codes…",
   "admin.security.add_method_body": "A passkey, or an authenticator app.",
-  "admin.security.open_page": "Open your security"
+  "admin.security.open_page": "Open your security",
+  "admin.security.start_again": "That request can't be repeated. Start again."
 }

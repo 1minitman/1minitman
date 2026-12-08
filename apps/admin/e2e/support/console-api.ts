@@ -29,7 +29,7 @@ export interface FakeState {
   recentlyVerified: boolean;
   passwordMinLength: number | null;
   /** Every request seen, in order. */
-  calls: { method: string; path: string; body: unknown }[];
+  calls: { method: string; path: string; body: unknown; idempotencyKey: string | null }[];
 }
 
 export interface Answer {
@@ -282,6 +282,8 @@ export interface FakeConsole {
   answer: (operation: string, handler: Handler) => void;
   /** The bodies sent to one operation. */
   sent: (operation: string) => unknown[];
+  /** The `Idempotency-Key` of each request to one operation. */
+  keys: (operation: string) => (string | null)[];
 }
 
 export const fakeConsoleApi = async (
@@ -319,7 +321,12 @@ export const fakeConsoleApi = async (
         return null;
       }
     })();
-    state.calls.push({ method: request.method(), path, body });
+    state.calls.push({
+      method: request.method(),
+      path,
+      body,
+      idempotencyKey: (await request.headerValue('idempotency-key')) ?? null,
+    });
     const handler = overrides[operation] ?? DEFAULTS[operation];
     const answer = handler
       ? await handler(body, state, path)
@@ -340,6 +347,10 @@ export const fakeConsoleApi = async (
     answer: (operation, handler) => {
       overrides[operation] = handler;
     },
+    keys: (operation) =>
+      state.calls
+        .filter((call) => operationOf(call.method, call.path) === operation)
+        .map((call) => call.idempotencyKey),
     sent: (operation) =>
       state.calls
         .filter((call) => operationOf(call.method, call.path) === operation)

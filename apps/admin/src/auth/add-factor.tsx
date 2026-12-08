@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useMemo, useState, type FormEvent } from 'react';
 import { encode } from 'uqr';
 import { api } from '../lib/api';
+import { useActionKey } from '../lib/idempotency';
 import { t } from '../lib/i18n';
 import { call, problemMessage, problemOf, type ApiProblem } from '../lib/problem';
 import { linkClass } from './auth-frame';
@@ -70,6 +71,9 @@ export const AddFactor = ({ passkeysEnabled, onAdded, onProblem, onStep }: AddFa
   const [labelError, setLabelError] = useState<'passkey' | 'app'>();
   const [codeError, setCodeError] = useState<string>();
   const canPasskey = passkeysEnabled && passkeysSupported();
+  const verifyKey = useActionKey();
+  const startKey = useActionKey();
+  const confirmKey = useActionKey();
 
   const fail = (error: unknown, fallbackTitle: string) => {
     const problem = problemOf(error);
@@ -83,10 +87,13 @@ export const AddFactor = ({ passkeysEnabled, onAdded, onProblem, onStep }: AddFa
         api.POST('/admin/v1/me/mfa/webauthn/register/options', { body: { label } }),
       );
       const attestation = await createPasskey(options);
-      return call(
-        api.POST('/admin/v1/me/mfa/webauthn/register/verify', {
-          body: attestation as never,
-        }),
+      return verifyKey.run(attestation, (headers) =>
+        call(
+          api.POST('/admin/v1/me/mfa/webauthn/register/verify', {
+            body: attestation as never,
+            headers,
+          }),
+        ),
       );
     },
     onSuccess: onAdded,
@@ -106,8 +113,12 @@ export const AddFactor = ({ passkeysEnabled, onAdded, onProblem, onStep }: AddFa
   });
 
   const start = useMutation({
-    mutationFn: (label: string) =>
-      call<TotpSetup>(api.POST('/admin/v1/me/mfa/totp/start', { body: { label } })),
+    mutationFn: (label: string) => {
+      const body = { label };
+      return startKey.run(body, (headers) =>
+        call<TotpSetup>(api.POST('/admin/v1/me/mfa/totp/start', { body, headers })),
+      );
+    },
     onSuccess: (data) => {
       setSetup(data);
       setCode('');
@@ -119,7 +130,9 @@ export const AddFactor = ({ passkeysEnabled, onAdded, onProblem, onStep }: AddFa
 
   const confirm = useMutation({
     mutationFn: (input: { factor_id: string; code: string }) =>
-      call(api.POST('/admin/v1/me/mfa/totp/confirm', { body: input })),
+      confirmKey.run(input, (headers) =>
+        call(api.POST('/admin/v1/me/mfa/totp/confirm', { body: input, headers })),
+      ),
     onSuccess: onAdded,
     onError: (error) => {
       const problem = problemOf(error);

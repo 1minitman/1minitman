@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import { Check, Circle, X } from 'lucide-react';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { api } from '../lib/api';
+import { useActionKey } from '../lib/idempotency';
 import { t, type MessageKey } from '../lib/i18n';
 import { call, problemMessage, problemOf, type ApiProblem } from '../lib/problem';
 import { PasswordInput } from './password-input';
@@ -79,6 +80,7 @@ export const NewPasswordForm = ({
   const [breached, setBreached] = useState(false);
   const [formError, setFormError] = useState<string>();
   const rulesId = useId();
+  const passwordKey = useActionKey();
 
   const context = { email, minLength };
   const rules = checkPassword(password, context);
@@ -86,8 +88,12 @@ export const NewPasswordForm = ({
   const allowed = password !== '' && rulesAllow(rules);
 
   const save = useMutation({
-    mutationFn: (value: string) =>
-      call(api.POST('/admin/v1/me/password', { body: { password: value } })),
+    mutationFn: (value: string) => {
+      const body = { password: value };
+      return passwordKey.run(body, (headers) =>
+        call(api.POST('/admin/v1/me/password', { body, headers })),
+      );
+    },
     onSuccess: onDone,
     onError: (error) => {
       const problem = problemOf(error);

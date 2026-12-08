@@ -8,6 +8,7 @@ import { formatDay, formatDayTime } from '../auth/format';
 import { NewPasswordForm } from '../auth/new-password-form';
 import { RecoveryCodes } from '../auth/recovery-codes';
 import { api } from '../lib/api';
+import { useActionKey } from '../lib/idempotency';
 import { t } from '../lib/i18n';
 import { call, problemMessage, problemOf, type ApiProblem } from '../lib/problem';
 import { meQuery, signOut } from '../lib/session';
@@ -54,6 +55,8 @@ function Security() {
   const [reauth, setReauth] = useState(false);
   const [done, setDone] = useState<string>();
   const [failure, setFailure] = useState<string>();
+  const removeKey = useActionKey();
+  const codesKey = useActionKey();
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: meQuery.queryKey });
   const clear = () => {
@@ -84,8 +87,13 @@ function Security() {
 
   const remove = useMutation({
     mutationFn: (factor: Factor) =>
-      call(
-        api.DELETE('/admin/v1/me/mfa/{factor_id}', { params: { path: { factor_id: factor.id } } }),
+      removeKey.run(factor.id, (headers) =>
+        call(
+          api.DELETE('/admin/v1/me/mfa/{factor_id}', {
+            params: { path: { factor_id: factor.id } },
+            headers,
+          }),
+        ),
       ),
     onSuccess: () => {
       setRemoving(undefined);
@@ -96,7 +104,10 @@ function Security() {
   });
 
   const makeCodes = useMutation({
-    mutationFn: () => call<{ codes: string[] }>(api.POST('/admin/v1/me/recovery-codes/regenerate')),
+    mutationFn: () =>
+      codesKey.run(null, (headers) =>
+        call<{ codes: string[] }>(api.POST('/admin/v1/me/recovery-codes/regenerate', { headers })),
+      ),
     onSuccess: (data) => {
       setOpen(undefined);
       setNewCodes(data.codes);

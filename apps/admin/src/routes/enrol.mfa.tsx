@@ -7,6 +7,7 @@ import { AuthFrame } from '../auth/auth-frame';
 import { Stepper } from '../auth/stepper';
 import { api } from '../lib/api';
 import { requireSession } from '../lib/guard';
+import { useActionKey } from '../lib/idempotency';
 import { t } from '../lib/i18n';
 import { call, problemMessage, problemOf } from '../lib/problem';
 import { meQuery, setFreshRecoveryCodes } from '../lib/session';
@@ -29,10 +30,14 @@ function AddSecondFactor() {
   const { data: me } = useSuspenseQuery(meQuery);
   const [step, setStep] = useState<'choose' | 'app'>('choose');
   const [added, setAdded] = useState(false);
+  const codesKey = useActionKey();
 
   // A confirmed factor counts as a fresh check, so the first set of codes needs no step-up.
   const codes = useMutation({
-    mutationFn: () => call<{ codes: string[] }>(api.POST('/admin/v1/me/recovery-codes/regenerate')),
+    mutationFn: () =>
+      codesKey.run(null, (headers) =>
+        call<{ codes: string[] }>(api.POST('/admin/v1/me/recovery-codes/regenerate', { headers })),
+      ),
     onSuccess: (data) => {
       setFreshRecoveryCodes(data.codes);
       void queryClient.invalidateQueries({ queryKey: meQuery.queryKey });

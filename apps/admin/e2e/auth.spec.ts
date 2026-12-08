@@ -628,6 +628,117 @@ test.describe('your security', () => {
   });
 });
 
+test.describe('idempotency keys', () => {
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+  test('every own-account write carries its own key', async ({ page }) => {
+    await addPasskeyDevice(page);
+    const console = await open(page, '/account/security');
+
+    // Authenticator app: start and confirm.
+    await page.getByTestId('security.add').click();
+    await page.getByTestId('factor.app.label').fill('New phone');
+    await page.getByTestId('factor.app.start').click();
+    await page.getByTestId('factor.code').fill(GOOD_CODE);
+    await page.getByTestId('factor.confirm').click();
+    await expect(page.getByText('Sign-in method added.')).toBeVisible();
+    // Passkey: verify.
+    await page.getByTestId('security.add').click();
+    await page.getByTestId('factor.passkey.label').fill('New key');
+    await page.getByTestId('factor.passkey.create').click();
+    await expect(page.getByTestId('security.add.dialog')).toHaveCount(0);
+    // Remove a method.
+    await page.getByRole('button', { name: 'Remove Laptop' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Remove Laptop' }).click();
+    await expect(page.getByText('Sign-in method removed.')).toBeVisible();
+    // New recovery codes, twice: two actions, two keys.
+    for (let round = 0; round < 2; round += 1) {
+      await page.getByTestId('security.codes.make').click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Make new codes' }).click();
+      await page.getByTestId('security.codes.done').click();
+    }
+    // Password.
+    await page.getByTestId('security.password.change').click();
+    await page.getByTestId('password.new').fill(GOOD_PASSWORD);
+    await page.getByTestId('password.submit').click();
+    await expect(page.getByText('Password changed.')).toBeVisible();
+
+    const keys = [
+      'POST /admin/v1/me/mfa/totp/start',
+      'POST /admin/v1/me/mfa/totp/confirm',
+      'POST /admin/v1/me/mfa/webauthn/register/verify',
+      'DELETE /admin/v1/me/mfa/{factor_id}',
+      'POST /admin/v1/me/recovery-codes/regenerate',
+      'POST /admin/v1/me/password',
+    ].flatMap((operation) => {
+      const sent = console.keys(operation);
+      expect(sent.length, operation).toBeGreaterThan(0);
+      for (const key of sent) expect(key, operation).toMatch(UUID);
+      return sent;
+    });
+    expect(keys).toHaveLength(7);
+    expect(new Set(keys).size).toBe(7);
+  });
+
+  test('a write that got no answer is retried with the same key, and a new action gets a new one', async ({
+    page,
+  }) => {
+    const console = await open(page, '/account/security');
+    let lost = true;
+    await page.route('**/admin/v1/me/password', (route) => {
+      if (!lost) return route.fallback();
+      lost = false;
+      return route.abort();
+    });
+    await page.getByTestId('security.password.change').click();
+    await page.getByTestId('password.new').fill(GOOD_PASSWORD);
+    const sent = page.waitForRequest('**/admin/v1/me/password');
+    await page.getByTestId('password.submit').click();
+    const first = await (await sent).headerValue('idempotency-key');
+    await expect(
+      page.getByText("You're offline. Check your connection and try again."),
+    ).toBeVisible();
+
+    await page.getByTestId('password.submit').click();
+    await expect(page.getByText('Password changed.')).toBeVisible();
+    expect(console.keys('POST /admin/v1/me/password')).toEqual([first]);
+
+    await page.getByTestId('security.password.change').click();
+    await page.getByTestId('password.new').fill(GOOD_PASSWORD);
+    await page.getByTestId('password.submit').click();
+    await expect(page.getByTestId('security.password.dialog')).toHaveCount(0);
+    const keys = console.keys('POST /admin/v1/me/password');
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).not.toBe(first);
+  });
+
+  test('a key the API will not answer twice says to start again, and the next try has a new key', async ({
+    page,
+  }) => {
+    const console = await open(page, '/account/security');
+    let refuse = true;
+    console.answer('POST /admin/v1/me/recovery-codes/regenerate', (_body, state) => {
+      if (refuse) {
+        refuse = false;
+        return problem(409, 'idempotency_key_reused');
+      }
+      state.codesLeft = CODES.length;
+      return { status: 200, json: { codes: CODES } };
+    });
+    const make = async () => {
+      await page.getByTestId('security.codes.make').click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Make new codes' }).click();
+    };
+    await make();
+    await expect(page.getByText("That request can't be repeated. Start again.")).toBeVisible();
+    await make();
+    await expect(page.getByTestId('security.codes.dialog')).toBeVisible();
+    const keys = console.keys('POST /admin/v1/me/recovery-codes/regenerate');
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).not.toBe(keys[1]);
+  });
+});
+
 test.describe('signed-out page', () => {
   for (const [reason, title] of [
     ['signed-out', "You're signed out"],

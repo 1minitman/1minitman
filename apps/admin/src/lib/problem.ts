@@ -82,6 +82,9 @@ export const problemOf = (error: unknown): ApiProblem =>
 /** The catalogue sentence for a refusal the screen has no wording of its own for. */
 export const problemMessage = (problem: ApiProblem): string => {
   const { reason } = problem;
+  // A key the API will not answer twice (a secret is never stored): the action starts again,
+  // with a new key, which the caller's next press makes.
+  if (reason === 'idempotency_key_reused') return t('admin.security.start_again');
   if (reason === 'rate_limited') {
     return t('error.rate_limited', { seconds: problem.retryAfterSeconds ?? 1 });
   }
