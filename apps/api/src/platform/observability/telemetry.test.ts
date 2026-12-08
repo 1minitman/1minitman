@@ -102,7 +102,7 @@ describe('Sentry in the API with an in-memory transport', () => {
       data: { url: 'https://vendor.example/x?sig=secret-sig', password: 'hunter2', phone: PHONE },
     });
     const failing = (_email: string, _phone: string) => {
-      throw new Error(`vendor refused ${EMAIL} (${BEARER})`);
+      throw new Error(`vendor refused ${EMAIL} (${BEARER}) at ${PHONE} {"pin":"4821"}`);
     };
     try {
       failing(EMAIL, PHONE);
@@ -133,7 +133,8 @@ describe('Sentry in the API with an in-memory transport', () => {
     expect(event?.modules).toBeUndefined();
     expect(Object.keys(event?.contexts ?? {}).sort()).toEqual(['runtime', 'trace']);
     expect(event?.exception.values[0]?.value).toBe(
-      `vendor refused ${REDACTED} (Bearer ${REDACTED})`,
+      // The number and the value of a sensitive key inside the text go too (GAP-MOD00-75).
+      `vendor refused ${REDACTED} (Bearer ${REDACTED}) at ${REDACTED} {"pin":${REDACTED}}`,
     );
     const crumb = event?.breadcrumbs?.find((b) => b.data?.url !== undefined);
     expect(crumb?.data).toEqual({

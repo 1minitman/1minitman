@@ -111,13 +111,13 @@ export const scrubText = (text: string, options: ScrubTextOptions = {}): string 
 };
 
 /** Stack frame fields that hold a script address: needed whole to place the fault. */
-const SCRIPT_ADDRESS_KEYS = new Set(['filename', 'abs_path']);
+export const SCRIPT_ADDRESS_KEYS = new Set(['filename', 'abs_path']);
 
 /**
  * Fields the SDK writes itself, whose names the rule would drop for one word (`code`) or whose
  * values are identifiers of the build, not of a person.
  */
-const STRUCTURAL_KEYS = new Set(['status_code', 'release', 'environment', 'sdk', 'debug_meta']);
+export const BUILD_KEYS = new Set(['status_code', 'release', 'environment', 'sdk', 'debug_meta']);
 
 const MAX_DEPTH = 12;
 
@@ -135,7 +135,7 @@ export const scrubDeep = (value: unknown, depth = 0, key = ''): unknown => {
   if (Array.isArray(value)) return value.map((item) => scrubDeep(item, depth + 1, key));
   const out: Record<string, unknown> = {};
   for (const [name, item] of Object.entries(value)) {
-    if (STRUCTURAL_KEYS.has(name)) out[name] = item;
+    if (BUILD_KEYS.has(name)) out[name] = item;
     else out[name] = isSensitiveKey(name) ? REDACTED : scrubDeep(item, depth + 1, name);
   }
   return out;
