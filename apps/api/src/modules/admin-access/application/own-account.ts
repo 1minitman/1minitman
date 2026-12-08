@@ -110,6 +110,8 @@ export const createOwnAccount = (deps: OwnAccountDeps) => {
     }
     // A list that cannot be read throws 503: a password is never accepted unchecked.
     if (await deps.breach.isBreached(password)) return fieldRefusal('password', 'breached');
+    // The write moves `password_set_at`, which ends every sign-in that proved the old password
+    // and has not finished: the factor step compares it (GAP-MOD01-24, review of #123).
     await repo.setPassword({
       caller,
       adminId,

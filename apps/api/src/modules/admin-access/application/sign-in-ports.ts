@@ -6,6 +6,8 @@ export interface SignInAdmin {
   email: string;
   status: string;
   passwordHash: string | null;
+  /** `admin_users.password_set_at`: when the password was last set; null when never. */
+  passwordSetAt: Date | null;
 }
 
 export interface SignInFactor {
@@ -125,12 +127,26 @@ export interface SignInRepository {
   }): Promise<void>;
   /** `admin.lockout.start`, written when a failure starts a lockout. */
   lockoutStarted(input: { caller: Caller; adminId: string; until: Date }): Promise<void>;
+  /**
+   * `admin_users.password_set_at` as committed, in ms (null when empty or no such admin). The
+   * read takes a share lock on the row, so it waits for a password change that is being written
+   * and then sees it: with the read made after the session exists, either this sees the new
+   * time, or the change runs afterwards and ends the session with the others (review of #123).
+   */
+  settledPasswordSetAt(adminId: string): Promise<number | null>;
   /** Revokes the session with `revoke_reason = 'sign_out'`, with its audit row. */
   signOut(input: { caller: Caller; adminId: string; sessionId: string; at: Date }): Promise<void>;
 }
 
 export interface PendingSignIn {
   adminId: string;
+  /**
+   * `admin_users.password_set_at` of the row the password was checked against, in ms since the
+   * epoch (null when the column is empty). A factor step refuses when the row no longer says
+   * the same: the password this sign-in proved has been replaced (review of #123). A time, not
+   * anything derived from the password.
+   */
+  passwordSetAt: number | null;
 }
 
 export interface SignInState {
@@ -145,9 +161,10 @@ export interface SignInState {
   end(token: string): Promise<void>;
   /**
    * Ends every pending sign-in of an admin that has begun so far: one that passed the password
-   * step can no longer finish with a second factor (GAP-MOD01-24). Called by revoke-all; written
-   * so a password change and "This wasn't me" can call it too. A sign-in begun afterwards is
-   * not affected.
+   * step can no longer finish with a second factor (GAP-MOD01-24). Called by revoke-all; "This
+   * wasn't me" (`MOD-01-API-09`) calls it too when it is built. A sign-in begun afterwards is
+   * not affected. A password change needs no mark: it moves `password_set_at`, which a
+   * pending sign-in carries and the factor step compares.
    */
   voidPending(adminId: string): Promise<void>;
   /** True the first time a factor's step is claimed, false after (rule 12). */
