@@ -629,16 +629,16 @@ tests run in the job `verify` under `pnpm test`, on the PostgreSQL service the j
 
 Queries checked so far (each test sits in the module that owns the query):
 
-| Query                                                                                                | Where                                                   | Must use                                                                  | Must not                           |
-| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------- |
-| Admin session of a cookie (`resolve`)                                                                | `apps/api/src/modules/admin-access/hot-queries.test.ts` | `admin_sessions_token_hash_key`                                           | Seq scan on `admin_sessions`       |
-| Admin status check of the pipeline                                                                   | same file                                               | `admin_sessions_pkey`                                                     | Seq scan on `admin_sessions`       |
-| An admin's live sessions (`listSessions`, `admin_id` and `live=true`)                                | same file                                               | `idx_admin_sessions_live`                                                 | Seq scan on `admin_sessions`       |
-| Revoke all of an admin's live sessions (`revokeAllFor`, the `UPDATE`)                                | same file                                               | `idx_admin_sessions_live`                                                 | Seq scan on `admin_sessions`       |
-| An admin's own sessions (`ownSessions`): the live ones, and the newest of all                        | same file                                               | `idx_admin_sessions_live`; `idx_admin_sessions_admin_created`             | Seq scan on `admin_sessions`       |
-| One admin's sessions, ended ones included (`listSessions`, `admin_id`, with or without `live=false`) | same file                                               | `idx_admin_sessions_admin_created`                                        | Seq scan on `admin_sessions`       |
-| Every admin's sessions, first and later pages (`listSessions`, no `admin_id`)                        | same file                                               | `idx_admin_sessions_created` (`idx_admin_sessions_live` with `live=true`) | Seq scan on `admin_sessions`       |
-| The sign-in log (`listLoginAttempts`)                                                                | same file                                               | `idx_admin_login_created`                                                 | Seq scan on `admin_login_attempts` |
+| Query                                                                                                | Where                                                   | Must use                                             | Must not                           |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | ---------------------------------------------------- | ---------------------------------- |
+| Admin session of a cookie (`resolve`)                                                                | `apps/api/src/modules/admin-access/hot-queries.test.ts` | `admin_sessions_token_hash_key`                      | Seq scan on `admin_sessions`       |
+| Admin status check of the pipeline                                                                   | same file                                               | `admin_sessions_pkey`                                | Seq scan on `admin_sessions`       |
+| An admin's live sessions (`listSessions`, `admin_id` and `live=true`)                                | same file                                               | `idx_admin_sessions_admin_created`                   | Seq scan on `admin_sessions`       |
+| Revoke all of an admin's live sessions (`revokeAllFor`, the `UPDATE`)                                | same file                                               | `idx_admin_sessions_admin_created`                   | Seq scan on `admin_sessions`       |
+| An admin's own sessions (`ownSessions`): the live ones, and the newest of all                        | same file                                               | `idx_admin_sessions_admin_created` (both statements) | Seq scan on `admin_sessions`       |
+| One admin's sessions, ended ones included (`listSessions`, `admin_id`, with or without `live=false`) | same file                                               | `idx_admin_sessions_admin_created`                   | Seq scan on `admin_sessions`       |
+| Every admin's sessions, first and later pages (`listSessions`, no `admin_id`)                        | same file                                               | `idx_admin_sessions_created` (with `live=true` too)  | Seq scan on `admin_sessions`       |
+| The sign-in log (`listLoginAttempts`)                                                                | same file                                               | `idx_admin_login_created`                            | Seq scan on `admin_login_attempts` |
 
 The checks explain with a principal that is in the fixture: one admin and one of its sessions
 under fixed ids, and most fixture sessions ended, as in the real table. With an admin id that is
@@ -647,9 +647,17 @@ primary key, so the plan says nothing about a real request (`MOD-01-API-05d`, P-
 
 Each check loads its fixture after a `VACUUM` of the tables it fills. A load is rolled back and
 leaves its rows behind as dead ones; in a database that lives long they made the tables look
-larger than they are and a plan flipped from run to run. Not yet reflected in the fixture: a
-session that only expired keeps `revoked_at` empty, so `idx_admin_sessions_live` grows with the
-table (GAP-MOD01-25).
+larger than they are and a plan flipped from run to run.
+
+A session that ends by time keeps `revoked_at` empty, so "not revoked" matches most of a table
+that has lived a while and `idx_admin_sessions_live` grows with it (GAP-MOD01-25). Every live
+query therefore also says `created_at > now − 8 h`, which follows from the table's CHECK
+(`expires_at <= created_at + 8 h`) and changes no answer: it lets the planner bound the read by
+`created_at` through the two indexes of migration 0010. The condition is one function
+(`liveSessionAt`) and the eight hours are the one constant `ADMIN_SESSION_ABSOLUTE_MS`. The
+fixture reflects the table: ended sessions spread over ten days, half of them never revoked.
+`idx_admin_sessions_live` is no longer the path of any checked query; dropping it would be a
+schema change and is not part of this.
 
 Neither is in the first set below; they are checked because they run on every `/admin/v1`
 request and are the only listed-kind queries that exist yet (GAP-MOD00-69). Not built yet:
