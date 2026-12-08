@@ -17,8 +17,14 @@ export const api = createAdminClient({
   client,
 });
 
-let redirect = ({ to, next }: SessionRedirect) =>
-  window.location.assign(next ? `${to}?next=${encodeURIComponent(next)}` : to);
+const query = (target: SessionRedirect) => {
+  const params = new URLSearchParams();
+  if (target.next) params.set('next', target.next);
+  if (target.reason) params.set('reason', target.reason);
+  const text = params.toString();
+  return text ? `?${text}` : '';
+};
+let redirect = (target: SessionRedirect) => window.location.assign(target.to + query(target));
 /** The router takes over the redirect once it exists, so no page reload is needed. */
 export const onSessionRedirect = (handler: (target: SessionRedirect) => void) => {
   redirect = handler;
@@ -30,12 +36,12 @@ api.use({
     const problem = (await response
       .clone()
       .json()
-      .catch(() => undefined)) as { reason?: unknown } | undefined;
-    const reason = typeof problem?.reason === 'string' ? problem.reason : undefined;
+      .catch(() => undefined)) as { reason?: unknown; cause?: unknown } | undefined;
     const target = sessionRedirect(
       response.status,
-      reason,
+      typeof problem?.reason === 'string' ? problem.reason : undefined,
       window.location.pathname + window.location.search,
+      typeof problem?.cause === 'string' ? problem.cause : undefined,
     );
     if (target) redirect(target);
   },
