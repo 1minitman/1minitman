@@ -21,6 +21,7 @@ import {
 } from './platform/auth';
 import { createRedisIdempotencyStore } from './platform/idempotency';
 import { createLogger } from './platform/logger';
+import { createR2Storage, r2ConfigFromEnv } from './platform/storage';
 import {
   createRequestMetrics,
   createSentryTelemetry,
@@ -127,9 +128,21 @@ if (!fieldKeys) {
 }
 
 // Admin access (MOD-01): the session cookie and pipeline (API-01, API-03) and sign-in (API-04).
+// Console export links (GAP-MOD01-05 (d)): signed in the `exports` bucket when storage is set.
+// Without it the API still starts and a link answers `dependency_unavailable`.
+const exportsStorage =
+  (env.R2_ENDPOINT || env.R2_ACCOUNT_ID) && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY
+    ? createR2Storage(r2ConfigFromEnv(env))
+    : null;
+if (!exportsStorage) {
+  logger.warn('console export links are off: storage not set', {
+    missing: ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'],
+  });
+}
 const adminAccess = createAdminAccess({
   appEnv: env.APP_ENV,
   database: adminDatabase,
+  exportsStorage,
   // Called after a commit, never during start-up, so `adminStream` below is defined by then.
   sessionsEnded: (adminId) =>
     adminStream.publishToAdmin(adminId, {
@@ -197,6 +210,7 @@ const app = createApp({
       approvals: adminAccess.approvals,
       rbac: adminAccess.rbac,
       auditLog: adminAccess.auditLog,
+      exports: adminAccess.exports,
     },
   },
 });

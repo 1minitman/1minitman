@@ -25,7 +25,7 @@ export const MAX_SINGLE_PUT_BYTES = 5 * 1024 ** 3 - 5 * 1024 ** 2;
 export class ObjectStoreError extends Error {
   override readonly name = 'ObjectStoreError';
   constructor(
-    readonly operation: 'head' | 'put',
+    readonly operation: 'head' | 'put' | 'delete',
     readonly status: number,
   ) {
     super(`object store ${operation} answered ${status}`);
@@ -67,6 +67,28 @@ export interface PutBody {
   sha256: string;
   contentType: string;
 }
+
+/** Deletes the object; deleting one that is not there succeeds, as in S3 and R2. */
+export const deleteObject = async (
+  target: ObjectTarget,
+  key: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<void> => {
+  const url = urlOf(target, key);
+  const headers = signRequest(target.credentials, {
+    method: 'DELETE',
+    url,
+    now: (target.now ?? (() => new Date()))(),
+  });
+  const res = await (target.fetch ?? fetch)(url, {
+    method: 'DELETE',
+    headers,
+    signal: options.signal,
+  });
+  // Drain the answer so the connection is released.
+  await res.text();
+  if (!res.ok && res.status !== 404) throw new ObjectStoreError('delete', res.status);
+};
 
 /** One signed PUT of a file, streamed. The store refuses it when the body's hash differs. */
 export const putObject = async (

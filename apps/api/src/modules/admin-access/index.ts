@@ -1,3 +1,6 @@
+import type { ObjectStorage } from '../../platform/storage';
+import { createExports, type Exports } from './application/exports';
+import { createExportsRepository } from './infrastructure/exports-repository';
 // Public face of the module: other code imports from here, never from inner folders.
 // MOD-01 admin access and governance. MOD-01-API-01: the console-to-API routing of TRX-009 (the
 // edge gate lives in platform/auth/admin-edge.ts) and the session cookie, issued and verified.
@@ -76,6 +79,8 @@ export interface AdminAccess {
   rbac: RbacReader;
   /** The audit log: search, one row, chain status, export request (MOD-01-API-10). */
   auditLog: AuditLog;
+  /** The caller's own exports and their download links (GAP-MOD01-05 (d), TRX-118). */
+  exports: Exports;
 }
 
 export interface AdminAccessDeps {
@@ -83,6 +88,11 @@ export interface AdminAccessDeps {
   /** The admin pool (`ADMIN_DATABASE_URL`). */
   database: Database;
   now?: () => Date;
+  /**
+   * Signs download links in the `exports` bucket; null or absent when the API has no storage
+   * settings, and a link then answers `dependency_unavailable`.
+   */
+  exportsStorage?: Pick<ObjectStorage, 'presignDownload'> | null;
   /** After sessions end, `session.revoked` to the admin's tabs (MOD-01-API-05c); none in tools. */
   sessionsEnded?: SessionsEnded;
   /**
@@ -112,6 +122,7 @@ export const createAdminAccess = ({
   appEnv,
   database,
   now = () => new Date(),
+  exportsStorage,
   sessionsEnded,
   approvalEvents,
   signIn: signInDeps,
@@ -221,6 +232,17 @@ export const createAdminAccess = ({
     }),
     rbac: createRbacReader(database),
     auditLog: createAuditLog({ repository: createAuditLogRepository(database) }),
+    exports: createExports({
+      repository: createExportsRepository(database),
+      sign: exportsStorage
+        ? (key, seconds) =>
+            exportsStorage.presignDownload(
+              { bucket: 'exports', key },
+              { expiresInSeconds: seconds },
+            )
+        : null,
+      now,
+    }),
   };
 };
 

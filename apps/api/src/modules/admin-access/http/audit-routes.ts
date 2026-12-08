@@ -9,6 +9,7 @@ import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
 import { idempotent, type IdempotencyStore } from '../../../platform/idempotency';
 import type { AuditChainRunRow, AuditEntryRow, AuditLog } from '../application/audit-log';
+import { exportItem } from './export-routes';
 import { callerFrom } from './sign-in-routes';
 
 // The audit log (MOD-01-API-10, rules 39 and 40, [ADM A07]; parameters TRX-117).
@@ -77,19 +78,7 @@ export const mountAuditRoutes = (
       { caller: callerFrom(c), adminId: admin.adminId, sessionId: admin.sessionId, reason },
       request,
     );
-    return c.json(
-      {
-        id: row.id,
-        module: row.module,
-        kind: row.kind,
-        format: row.format,
-        status: row.status,
-        filters: row.filters,
-        created_at: iso(row.createdAt),
-        expires_at: isoOrNull(row.expiresAt),
-      },
-      202,
-    );
+    return c.json(exportItem(row), 202);
   });
 
   // `/audit/:created_at/:id`: two segments, so neither `chain-status` nor `exports` reaches it.
