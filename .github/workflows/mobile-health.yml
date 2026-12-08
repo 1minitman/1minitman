@@ -25,6 +25,7 @@ on:
       - packages/contracts/**
       - packages/entitlements/**
       - packages/i18n/**
+      - packages/redaction/**
       - pnpm-lock.yaml
       - budgets.json
       - .github/workflows/mobile-health.yml
