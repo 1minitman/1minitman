@@ -11,6 +11,7 @@
     "typecheck": "tsr generate && tsc --noEmit",
     "test": "vitest run --coverage",
     "e2e": "pnpm -w exec turbo run build --filter=@1minitman/admin^... --output-logs=errors-only && playwright test",
+    "e2e:api": "pnpm -w exec turbo run build --filter=@1minitman/admin^... --filter=@1minitman/api^... --output-logs=errors-only && playwright test -c playwright.api.config.ts",
     "check:production-bundle": "node scripts/check-production-bundle.mjs"
   },
   "dependencies": {
