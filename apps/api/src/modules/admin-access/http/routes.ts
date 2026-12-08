@@ -16,32 +16,32 @@ export type AdminSignInWiring = Omit<SignInRoutesDeps, 'guards' | 'rateLimits'> 
   sessions: Sessions;
 };
 
+/** One refusal for every unwired step. */
+const down = (): Promise<never> => Promise.reject(new ProblemError('dependency_unavailable'));
+
 /** Without wiring, every sign-in step refuses (the document still lists the operations). */
 const unwired: AdminSignInWiring = {
   appEnv: 'local',
   pendingSeconds: 0,
-  signIn: () => {
-    const down = () => Promise.reject(new ProblemError('dependency_unavailable'));
-    return {
-      password: down,
-      totp: down,
-      recoveryCode: down,
-      passkeyOptions: down,
-      passkey: down,
-      acceptInvite: down,
-    };
-  },
-  signOut: () => Promise.reject(new ProblemError('dependency_unavailable')),
+  signIn: () => ({
+    password: down,
+    totp: down,
+    recoveryCode: down,
+    passkeyOptions: down,
+    passkey: down,
+    acceptInvite: down,
+  }),
+  signOut: down,
   ownAccount: {
-    setPassword: () => Promise.reject(new ProblemError('dependency_unavailable')),
-    startTotp: () => Promise.reject(new ProblemError('dependency_unavailable')),
-    confirmTotp: () => Promise.reject(new ProblemError('dependency_unavailable')),
-    removeFactor: () => Promise.reject(new ProblemError('dependency_unavailable')),
-    regenerateRecoveryCodes: () => Promise.reject(new ProblemError('dependency_unavailable')),
+    setPassword: down,
+    startTotp: down,
+    confirmTotp: down,
+    removeFactor: down,
+    regenerateRecoveryCodes: down,
   },
   passkeyEnrolment: {
-    options: () => Promise.reject(new ProblemError('dependency_unavailable')),
-    verify: () => Promise.reject(new ProblemError('dependency_unavailable')),
+    options: down,
+    verify: down,
   },
   sessions: {
     stepUpOptions: () => Promise.reject(new ProblemError('dependency_unavailable')),

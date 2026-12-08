@@ -7,6 +7,23 @@
   --font-sans: 'Manrope Variable', var(--font-sans-stack);
 }
 
+/*
+ * The display style: tokens.json `typography.display` (40/44, weight 800, -0.04em; "Web: 64/68").
+ * The tokens build emits no utility for it and has no token for the web size, so the values are
+ * held here, in one place (GAP-MOD00-62). Every other type style is a `text-*` utility of the
+ * tokens; arbitrary type values in a class are refused by `pnpm check:colours`.
+ */
+@utility text-display {
+  font-size: 40px;
+  line-height: 44px;
+  letter-spacing: -0.04em;
+  font-weight: 800;
+  @variant md {
+    font-size: 64px;
+    line-height: 68px;
+  }
+}
+
 @layer base {
   html {
     font-family: var(--font-sans);
