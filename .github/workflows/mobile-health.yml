@@ -1,11 +1,18 @@
 name: Mobile health
 
-# The member app's Expo packages agree with each other (GAP-MOD00-55). `expo-doctor` asks Expo's
+# Two checks of the member app that do not belong in `verify`.
+#
+# `expo-doctor`: the member app's Expo packages agree with each other (GAP-MOD00-55). `expo-doctor` asks Expo's
 # servers which versions the SDK expects, so its answer can change on a day when nothing here
 # did. It is therefore its own job and not part of `verify`: it runs when the app, its component
 # package, the tokens or the lockfile changes, and weekly so that drift is seen without a pull
 # request. It is not a required check; a red run is fixed in `apps/mobile` with
 # `npx expo install --fix`.
+#
+# `app-size` (MOD-00-OPS-05): the Android download stays under the budget in budgets.json
+# (1MM-STD-01 §4.2, [TR §15.1]). It needs a native release build, which takes far longer than
+# anything in `verify`, so it runs only when the app or what it is built from changes. The build
+# is made here on the runner: no EAS, no store, no secret. iOS is not measured (GAP-MOD00-68).
 on:
   pull_request:
     branches: [develop, production]
@@ -15,6 +22,7 @@ on:
       # The check loads the app's Tailwind config, which reads the built token preset.
       - packages/tokens/**
       - pnpm-lock.yaml
+      - budgets.json
       - .github/workflows/mobile-health.yml
   schedule:
     - cron: '0 6 * * 1'
@@ -49,3 +57,37 @@ jobs:
         env:
           APP_ENV: local
         run: pnpm --filter @1minitman/mobile run expo:doctor
+
+  app-size:
+    name: app-size
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build the packages the app depends on
+        run: pnpm turbo run build --filter='@1minitman/mobile^...' --output-logs=errors-only
+      # The native project is generated, never committed. APP_ENV=local gives the build the
+      # simulator-only application id, so no store id is needed here (GAP-MOD00-53).
+      - name: Generate the Android project
+        env:
+          APP_ENV: local
+        run: pnpm --filter @1minitman/mobile exec expo prebuild --platform android --no-install
+      # The two ARM processor types are the ones phones have; the x86 types are for emulators
+      # and are not in the budget. The API address is the local default of .env.example: it is
+      # only written into a build that is measured and thrown away.
+      - name: Release build (Android, ARM)
+        working-directory: apps/mobile/android
+        env:
+          APP_ENV: local
+          EXPO_PUBLIC_API_URL: http://localhost:4000
+        run: |
+          JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew :app:assembleRelease --console=plain \
+            -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+      - name: Download size against the budget
+        run: pnpm --filter @1minitman/mobile check:size -- --report
