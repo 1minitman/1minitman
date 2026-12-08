@@ -39,9 +39,20 @@ const ownSessions = () => [
   }),
   fakeSession({ id: THEIRS_ENDED, status: 'revoked', revoke_reason: 'sign_out' }),
 ];
+// Made-up admins: a display name and the masked e-mail the API serves (never the address).
+const ME = {
+  admin_id: ADMIN_ID,
+  admin_display_name: 'Kemi Admin',
+  admin_email_masked: 'k***@example.com',
+};
+const THEM = {
+  admin_id: OTHER_ADMIN_ID,
+  admin_display_name: 'Bola Admin',
+  admin_email_masked: 'b***@example.com',
+};
 const everyone = () => [
-  { ...fakeSession(), admin_id: ADMIN_ID },
-  { ...fakeSession({ id: OWN_OTHER, user_agent: SAFARI_IPHONE }), admin_id: ADMIN_ID },
+  { ...fakeSession(), ...ME },
+  { ...fakeSession({ id: OWN_OTHER, user_agent: SAFARI_IPHONE }), ...ME },
   {
     ...fakeSession({
       id: THEIRS_LIVE,
@@ -50,12 +61,12 @@ const everyone = () => [
       ip_city: 'London',
       ip_country: 'GB',
     }),
-    admin_id: OTHER_ADMIN_ID,
+    ...THEM,
   },
-  { ...fakeSession({ id: THEIRS_IDLE, status: 'idle', factor: null }), admin_id: OTHER_ADMIN_ID },
+  { ...fakeSession({ id: THEIRS_IDLE, status: 'idle', factor: null }), ...THEM },
   {
     ...fakeSession({ id: THEIRS_ENDED, status: 'revoked', revoke_reason: 'password_changed' }),
-    admin_id: OTHER_ADMIN_ID,
+    ...THEM,
   },
 ];
 
@@ -115,6 +126,22 @@ test.describe('your sessions on Your security', () => {
     );
   });
 
+  test('"Sign out other sessions" on the card ends the others; with none, it is not offered', async ({
+    page,
+  }) => {
+    const console = await open(page, '/account/security', { ownSessions: ownSessions() });
+    const card = page.getByTestId('security.sessions');
+    await card.getByTestId('sessions.sign-out-others').click();
+    await page
+      .getByRole('alertdialog', { name: 'Sign out your other sessions?' })
+      .getByRole('button', { name: 'Sign out other sessions' })
+      .click();
+    await expect(page.getByText('Other sessions signed out: 1.')).toBeVisible();
+    expect(console.keys('POST /admin/v1/me/sessions/revoke-others')).toHaveLength(1);
+    await expect(page.getByTestId('security.sessions.only-this')).toBeVisible();
+    await expect(card.getByTestId('sessions.sign-out-others')).toHaveCount(0);
+  });
+
   test('a session that already ended says so and the list is read again', async ({ page }) => {
     const console = await open(page, '/account/security', { ownSessions: ownSessions() });
     console.answer('DELETE /admin/v1/me/sessions/{session_id}', (_body, state) => {
@@ -163,7 +190,7 @@ test.describe('your own sessions', () => {
     // Nothing of everyone's list was asked for.
     expect(console.sent('GET /admin/v1/admin-sessions')).toHaveLength(0);
 
-    await page.getByTestId('sessions.live-only').uncheck();
+    await page.getByTestId('sessions.status').selectOption('any');
     await expect(table.locator('tbody tr')).toHaveCount(3);
     await expect(table).toContainText('Ended · signed out');
     // Only a live session that is not this one can be ended.
@@ -210,6 +237,35 @@ test.describe('your own sessions', () => {
     await end();
     await expect(page.getByText('Session ended.')).toBeVisible();
     expect(console.keys(operation)).toEqual([first]);
+  });
+
+  test('"Sign out other sessions" ends them all at once, with a key and no reason', async ({
+    page,
+  }) => {
+    const console = await open(page, '/access/sessions', { ownSessions: ownSessions() });
+    await page.getByTestId('sessions.sign-out-others').click();
+    const dialog = page.getByRole('alertdialog', { name: 'Sign out your other sessions?' });
+    await expect(dialog).toContainText('This session stays signed in.');
+    await expect(dialog.getByRole('textbox')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Sign out other sessions' }).click();
+    await expect(page.getByText('Other sessions signed out: 1.')).toBeVisible();
+    await expect(page.getByTestId('step-up')).toHaveCount(0);
+    const keys = console.keys('POST /admin/v1/me/sessions/revoke-others');
+    expect(keys).toHaveLength(1);
+    expect(keys[0]).toMatch(UUID);
+    await expect(page.getByTestId('sessions.table').locator('tbody tr')).toHaveCount(1);
+    await expect(page.getByTestId('sessions.only-this')).toBeVisible();
+
+    // Nothing left to end: the API says none, and so does the page.
+    await page.getByTestId('sessions.sign-out-others').click();
+    await page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: 'Sign out other sessions' })
+      .click();
+    await expect(page.getByText('No other session was signed in.')).toBeVisible();
+    const both = console.keys('POST /admin/v1/me/sessions/revoke-others');
+    expect(both).toHaveLength(2);
+    expect(both[1]).not.toBe(both[0]);
   });
 
   test('with one session only, the page says so', async ({ page }) => {
@@ -264,15 +320,42 @@ test.describe("everyone's sessions", () => {
     ]);
   });
 
+  test('the status filter is sent to the API, live by default', async ({ page }) => {
+    const console = await open(page, '/access/sessions', superAdmin());
+    const table = page.getByTestId('sessions.table');
+    await expect(page.getByTestId('sessions.status')).toHaveValue('live');
+    await expect(table.locator('tbody tr')).toHaveCount(3);
+    const asked = () =>
+      console.state.calls
+        .filter((call) => call.method === 'GET' && call.path === '/admin/v1/admin-sessions')
+        .map((call) => new URLSearchParams(call.query).get('status'));
+    expect(asked().at(-1)).toBe('live');
+
+    await page.getByTestId('sessions.status').selectOption('idle');
+    await expect(table.locator('tbody tr')).toHaveCount(1);
+    await expect(table).toContainText('Locked (idle)');
+    expect(asked().at(-1)).toBe('idle');
+
+    await page.getByTestId('sessions.status').selectOption('revoked');
+    await expect(table.locator('tbody tr')).toHaveCount(1);
+    await expect(table).toContainText('Ended · password changed');
+
+    await page.getByTestId('sessions.status').selectOption('any');
+    await expect(table.locator('tbody tr')).toHaveCount(5);
+    expect(asked().at(-1)).toBeNull();
+  });
+
   test('rows say whose they are, how they stand, and what can be done', async ({ page }) => {
     await open(page, '/access/sessions', superAdmin());
     const table = page.getByTestId('sessions.table');
     await expect(table.locator('tbody tr')).toHaveCount(3);
-    await page.getByTestId('sessions.live-only').uncheck();
+    await page.getByTestId('sessions.status').selectOption('any');
     await expect(table.locator('tbody tr')).toHaveCount(5);
-    // The API serves no name: "You", or the admin's id.
+    // "You", or the admin's name and masked e-mail; never the id or the address.
     await expect(table.getByText('You', { exact: true })).toHaveCount(2);
-    await expect(table.getByText(OTHER_ADMIN_ID)).toHaveCount(3);
+    await expect(table.getByText('Bola Admin')).toHaveCount(3);
+    await expect(table.getByText('b***@example.com')).toHaveCount(3);
+    await expect(table).not.toContainText(OTHER_ADMIN_ID);
     await expect(table).toContainText('Edge on Windows');
     await expect(table).toContainText('198.51.100.9');
     await expect(table).toContainText('London, GB');
@@ -607,7 +690,7 @@ test.describe('idle warning and lock', () => {
     await expect(page.getByTestId('sessions.table')).toBeVisible();
     console.state.ended = 'idle';
     // Any request finds out: here, the list read again with another filter.
-    await page.getByTestId('sessions.live-only').uncheck();
+    await page.getByTestId('sessions.status').selectOption('any');
     await expect(page.getByTestId('idle.locked')).toBeVisible();
     await expect(page).toHaveURL(/\/access\/sessions$/);
   });
@@ -714,7 +797,7 @@ test.describe('accessibility', () => {
         expect(await violations(page)).toEqual([]);
         await confirmWithCode(page);
         await expect(page.getByTestId('sessions.table')).toBeVisible();
-        await page.getByTestId('sessions.live-only').uncheck();
+        await page.getByTestId('sessions.status').selectOption('any');
         await expect(page.getByTestId('sessions.table')).toContainText('Locked (idle)');
         expect(await violations(page)).toEqual([]);
         await page.getByTestId('sessions.end').last().click();
