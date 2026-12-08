@@ -110,6 +110,19 @@ describe('scrubText', () => {
       'in src/components/billing/checkout/summary/planRow2',
       'in src/components/billing/checkout/summary/planRow2',
     ],
+    // The key and value rule and the query step are written to read a long token once
+    // (GAP-MOD00-71). These rows pin what they gave before.
+    ['a key that starts with a digit', '9token=abc ok', `9token=${R} ok`],
+    ['a key inside a longer name is one name', 'x9token=abc ok', 'x9token=abc ok'],
+    ['a dotted key', 'a.token: abc, b', `a.token: ${R}, b`],
+    ['a key after a hyphen', '-otp=1234 x', `-otp=${R} x`],
+    ['a quoted key with spaces round the colon', '"token" : "a b" x', `"token" : ${R} x`],
+    ['a single-quoted key and value', "'otp'='12' x", `'otp'=${R} x`],
+    ['a quoted key right after a letter', 'x"token"=abc', `x"token"=${R}`],
+    ['a key after an untouched pair', 'count=3 token=abc', `count=3 token=${R}`],
+    ['a path with no query string is untouched', 'see /a/b/c for it', 'see /a/b/c for it'],
+    ['a query string after many slashes', 'at +/+/x?y=1 z', 'at +/+/x z'],
+    ['a fragment after a closing slash', 'GET /v1/plans/#top now', 'GET /v1/plans/ now'],
   ];
   for (const [name, input, expected] of cases) {
     test(name, () => expect(scrubText(input)).toBe(expected));
