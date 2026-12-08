@@ -30,6 +30,7 @@ export const PROBLEM_EXTENSION_MEMBERS = [
   'tries_left',
   'limit',
   'used',
+  'cause',
 ] as const;
 export type ProblemExtensionMember = (typeof PROBLEM_EXTENSION_MEMBERS)[number];
 

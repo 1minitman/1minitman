@@ -283,12 +283,13 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
     await withAdminTx(database, (tx) =>
       tx
         .update(adminSessions)
-        .set({ mfaVerifiedAt: new Date(Date.now() - 6 * 60_000) })
+        .set({ reauthAt: new Date(Date.now() - 6 * 60_000) })
         .where(eq(adminSessions.id, holder.sessionId)),
     );
     expect(await ports().reauth(input(holder, 'users.erase'))).toEqual({
       allow: false,
       code: 'reauth_required',
+      details: { permission: 'users.erase' },
     });
     expect(await ports().reauth(input(holder, 'audit.read'))).toEqual({ allow: true });
   });
@@ -344,6 +345,7 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
     expect(await noWindow.reauth(input(holder, 'users.erase'))).toEqual({
       allow: false,
       code: 'reauth_required',
+      details: { permission: 'users.erase' },
     });
     const badWindow = createPipelinePorts(
       database,
@@ -353,12 +355,13 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
     expect(await badWindow.reauth(input(holder, 'users.erase'))).toEqual({
       allow: false,
       code: 'reauth_required',
+      details: { permission: 'users.erase' },
     });
   });
 
   test('GET /me returns the admin, roles, permissions with flags and scopes, and environment', async () => {
     const access = createAdminAccess({ appEnv: 'staging', database });
-    const me = await access.readMe(holder.adminId);
+    const me = await access.readMe(holder.adminId, holder.sessionId);
     expect(me?.admin).toMatchObject({
       id: holder.adminId,
       status: 'active',
@@ -382,8 +385,13 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
       session_idle_minutes: 30,
       session_idle_warning_minutes: 5,
       reauth_window_minutes: 5,
+      recovery_codes_low_water: 2,
     });
-    expect((await access.readMe(bare.adminId))?.permissions).toEqual([]);
+    expect(me?.session).toMatchObject({ id: holder.sessionId, kind: 'signed_in' });
+    expect(me?.passkeys_enabled).toBe(false);
+    expect((await access.readMe(bare.adminId, bare.sessionId))?.permissions).toEqual([]);
+    // Another admin's session is not this admin's: no answer.
+    expect(await access.readMe(bare.adminId, holder.sessionId)).toBeNull();
   });
 
   test('every admin operation: 401 without the cookie, and refused without its permission', async () => {
