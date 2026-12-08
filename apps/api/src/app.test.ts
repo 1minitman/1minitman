@@ -192,3 +192,15 @@ describe('admin edge gate in the app (TRX-009, MOD-01-API-01)', () => {
     },
   );
 });
+
+describe('admin sign-in without wiring (MOD-01-API-04b)', () => {
+  test('every step answers 503: a tool or test without sign-in never signs anyone in', async () => {
+    const res = await build().request('/admin/v1/auth/password', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'nobody@example.com', password: 'x' }),
+    });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ reason: 'dependency_unavailable' });
+  });
+});
