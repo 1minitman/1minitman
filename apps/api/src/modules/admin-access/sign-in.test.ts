@@ -37,7 +37,7 @@ import {
   createAdminAccess,
   createMemorySignInState,
   createPasskeyVerifier,
-  inviteTokenDigest,
+  newInviteToken,
   PASSWORD_STEP_FLOOR_MS,
   TOTP_SECRET_COLUMN,
 } from './index';
@@ -820,7 +820,7 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       ((await res.json()) as { errors: { code: string }[] }).errors[0]?.code;
 
     const invite = async (label: string, expiresInHours = 72) => {
-      const token = randomBytes(32).toString('base64url');
+      const { token, tokenHash } = newInviteToken();
       const email = `${label}.${run}@1minit.com`;
       const [user] = await withAdminTx(database, (tx) =>
         tx
@@ -830,7 +830,7 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
             fullName: 'Synthetic Invited Admin',
             displayName: label,
             status: 'invited',
-            inviteTokenHash: inviteTokenDigest(token),
+            inviteTokenHash: tokenHash,
             inviteExpiresAt: new Date(clock.getTime() + expiresInHours * 3_600_000),
           })
           .returning({ id: adminUsers.id }),
@@ -1336,7 +1336,7 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     });
 
     test('an invite session is not a fresh factor check; confirming a factor is', async () => {
-      const token = randomBytes(32).toString('base64url');
+      const { token, tokenHash } = newInviteToken();
       const [user] = await withAdminTx(database, (tx) =>
         tx
           .insert(adminUsers)
@@ -1345,7 +1345,7 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
             fullName: 'Synthetic Invited Admin',
             displayName: 'su-invite',
             status: 'invited',
-            inviteTokenHash: inviteTokenDigest(token),
+            inviteTokenHash: tokenHash,
             inviteExpiresAt: new Date(clock.getTime() + 3_600_000),
           })
           .returning({ id: adminUsers.id }),
