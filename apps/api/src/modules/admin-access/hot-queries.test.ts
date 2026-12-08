@@ -158,8 +158,9 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
   test("revoke-all finds an admin's live sessions through the index on live sessions", async () => {
     // The update is sent only for an admin that exists, and the call writes its audit row, which
     // cannot be deleted: one synthetic admin with an address unique to this run stays behind, as
-    // in the sign-in tests. It has no session, so nothing is revoked.
-    const email = `explain-revoke-${crypto.randomUUID()}@example.invalid`;
+    // in the sign-in tests. It has no session, so nothing is revoked. Its address does not match
+    // the fixture's `explain-%` pattern, so it never gets fixture sessions in a later run.
+    const email = `revoke-all-plan-${crypto.randomUUID()}@example.invalid`;
     const [seeded] = await owner<{ id: string }[]>`
       INSERT INTO admin_users (email, full_name, display_name, status, password_hash)
       VALUES (${email}, 'Explain Fixture', 'Fixture', 'active', 'x') RETURNING id`;
