@@ -9,10 +9,11 @@ name: Mobile health
 # request. It is not a required check; a red run is fixed in `apps/mobile` with
 # `npx expo install --fix`.
 #
-# `app-size` (MOD-00-OPS-05): the Android download stays under the budget in budgets.json
-# (1MM-STD-01 §4.2, [TR §15.1]). It needs a native release build, which takes far longer than
-# anything in `verify`, so it runs only when the app or what it is built from changes. The build
-# is made here on the runner: no EAS, no store, no secret. iOS is not measured (GAP-MOD00-68).
+# `app-size` (MOD-00-OPS-05, 1MM-ADR-0086): the Android download each phone gets stays under the
+# budget in budgets.json (1MM-STD-01 §4.2, [TR §15.1]), by bundletool's own figure for the
+# release bundle. It needs a native release build, which takes far longer than anything in
+# `verify`, so it runs only when the app or what it is built from changes. The build is made here
+# on the runner: no EAS, no store, no secret. iOS is not measured yet (GAP-MOD00-68).
 on:
   pull_request:
     branches: [develop, production]
@@ -66,7 +67,7 @@ jobs:
   app-size:
     name: app-size
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -83,16 +84,45 @@ jobs:
         env:
           APP_ENV: local
         run: pnpm --filter @1minitman/mobile exec expo prebuild --platform android --no-install
-      # The two ARM processor types are the ones phones have; the x86 types are for emulators
-      # and are not in the budget. The API address is the local default of .env.example: it is
-      # only written into a build that is measured and thrown away.
-      - name: Release build (Android, ARM)
+      # All four processor types, as the `preview` build has them, so the universal APK made
+      # below stands in for that file. The budget is held on the two ARM types only: they are the
+      # ones phones have; the x86 types are for emulators. The API address is the local default
+      # of .env.example: it is only written into a build that is measured and thrown away.
+      - name: Release bundle (Android, all processor types)
         working-directory: apps/mobile/android
         env:
           APP_ENV: local
           EXPO_PUBLIC_API_URL: http://localhost:4000
         run: |
-          JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew :app:assembleRelease --console=plain \
-            -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+          JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew :app:bundleRelease --console=plain \
+            -PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86,x86_64
+      # bundletool is Google's tool for the store's split APKs (1MM-ADR-0086). It is the release
+      # jar, checked against a pinned hash before it is run, as Trivy and gitleaks are: never an
+      # action, never a moving tag. The version and the hash change together in one reviewed
+      # pull request. It runs only here, in CI.
+      - name: Install bundletool
+        env:
+          BUNDLETOOL_VERSION: 1.18.3
+          BUNDLETOOL_SHA256: a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/bundletool.jar" "https://github.com/google/bundletool/releases/download/${BUNDLETOOL_VERSION}/bundletool-all-${BUNDLETOOL_VERSION}.jar"
+          echo "${BUNDLETOOL_SHA256}  $RUNNER_TEMP/bundletool.jar" | sha256sum --check
+      # The APKs the store would make from the bundle, one set per phone, and the one universal
+      # APK. They are not signed (bundletool warns so): signing does not change their size, and
+      # nothing is installed or leaves the run.
+      - name: Split and universal APKs from the bundle
+        run: |
+          bundle=apps/mobile/android/app/build/outputs/bundle/release/app-release.aab
+          bundletool() { "$JAVA_HOME_17_X64/bin/java" -jar "$RUNNER_TEMP/bundletool.jar" "$@"; }
+          bundletool build-apks --bundle="$bundle" --output="$RUNNER_TEMP/split.apks" --mode=default
+          bundletool build-apks --bundle="$bundle" --output="$RUNNER_TEMP/universal.apks" --mode=universal
+          unzip -p "$RUNNER_TEMP/universal.apks" universal.apk > "$RUNNER_TEMP/universal.apk"
+          bundletool get-size total --apks="$RUNNER_TEMP/split.apks" --dimensions=ABI \
+            > "$RUNNER_TEMP/sizes.csv"
+          cat "$RUNNER_TEMP/sizes.csv"
+      # Fails when a phone's download is 30 MB or more. The universal APK's file size and the
+      # estimate made from it are recorded in the log and the job summary, and fail nothing.
       - name: Download size against the budget
-        run: pnpm --filter @1minitman/mobile check:size -- --report
+        run: |
+          pnpm --filter @1minitman/mobile check:size -- --report \
+            --sizes "$RUNNER_TEMP/sizes.csv" --apk "$RUNNER_TEMP/universal.apk"

@@ -252,7 +252,11 @@ build (section 7), `pnpm --filter @1minitman/mobile check:size` works out what o
 for each ARM processor type (the shared files plus that type's native libraries, each counted
 gzip-compressed) and fails at 30 MB or more; add `-- --report` to see what the total is made of,
 or `-- --apk <file>` to measure another build. It is an estimate from the build, not the store's
-figure, and iOS is not measured (GAP-MOD00-68). Run it with the repository's Node (`.nvmrc`):
+figure, and iOS is not measured (GAP-MOD00-68). CI holds the budget on the store's figure
+instead: the job `app-size` builds the release bundle, makes the split APKs with `bundletool`
+(a pinned, checked jar that runs only in CI, 1MM-ADR-0086) and passes its table with
+`-- --sizes <csv>`; with `--apk` beside it, the universal APK's file size and the estimate are
+recorded, and fail nothing. Run it with the repository's Node (`.nvmrc`):
 the figure depends on the zlib library inside Node, so another Node can read differently on the
 same build (one build read 16.0 MB and 16.5 MB on 8 Dec 2026). The script prints the Node and
 zlib versions with the figure and says when the Node is not the repository's. The CI job `app-size` (workflow `Mobile health`)
