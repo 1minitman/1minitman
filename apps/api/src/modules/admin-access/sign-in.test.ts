@@ -1347,7 +1347,12 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     const me = async (from: string, cookie: string) =>
       json<{
         session: { id: string; kind: string; reauth_until: string | null; idle_expires_at: string };
-        enrolment: { password_set: boolean; confirmed_factors: number; must_add_factor: boolean };
+        enrolment: {
+          password_set: boolean;
+          password_set_at: string | null;
+          confirmed_factors: number;
+          must_add_factor: boolean;
+        };
         factors: { id: string; kind: string }[];
         recovery_codes_left: number;
         passkeys_enabled: boolean;
@@ -1369,6 +1374,24 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       });
     });
 
+    test('GET /me: the password date follows a password change (GAP-MOD01-22 b)', async () => {
+      const admin = await makeAdmin('su-date');
+      const from = nextIp();
+      const session = await signedIn(admin, from);
+      const before = (await me(from, session)).enrolment.password_set_at;
+      const changed = await send('POST', '/me/password', from, session, {
+        password: 'a later long synthetic phrase',
+      });
+      expect(changed.status).toBeLessThan(300);
+      const after = (await me(from, session)).enrolment.password_set_at;
+      expect(after).not.toBe(before);
+      const [row] = await database.db
+        .select({ at: adminUsers.passwordSetAt })
+        .from(adminUsers)
+        .where(eq(adminUsers.id, admin.adminId));
+      expect(after).toBe(row!.at!.toISOString());
+    });
+
     test('GET /me: the session, enrolment, factors and step-up window', async () => {
       const admin = await makeAdmin('su-me');
       const from = nextIp();
@@ -1377,8 +1400,14 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       expect(body.session.kind).toBe('signed_in');
       // Sign-in checked a factor: step-up holds for the window (5 minutes).
       expect(body.session.reauth_until).toBe(new Date(clock.getTime() + 5 * 60_000).toISOString());
+      // The date is the row's own (GAP-MOD01-22 b), not the time of this request.
+      const [row] = await database.db
+        .select({ at: adminUsers.passwordSetAt })
+        .from(adminUsers)
+        .where(eq(adminUsers.id, admin.adminId));
       expect(body.enrolment).toEqual({
         password_set: true,
+        password_set_at: row!.at!.toISOString(),
         confirmed_factors: 1,
         must_add_factor: false,
       });
@@ -1736,6 +1765,7 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       expect(before.session).toMatchObject({ kind: 'enrolment', reauth_until: null });
       expect(before.enrolment).toEqual({
         password_set: false,
+        password_set_at: null,
         confirmed_factors: 0,
         must_add_factor: true,
       });

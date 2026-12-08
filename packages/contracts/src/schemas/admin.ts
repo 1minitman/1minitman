@@ -43,6 +43,8 @@ export const AdminMeSchema = z
     roles: z.array(
       z.object({
         key: z.string(),
+        /** `admin_roles.name`: what the console shows instead of the key. */
+        name: z.string(),
         scope: AdminScopeSchema,
         expires_at: z.string().datetime({ offset: true }).nullable(),
         is_break_glass: z.boolean(),
@@ -67,6 +69,15 @@ export const AdminMeSchema = z
       session_idle_warning_minutes: z.number().int().nullable(),
       reauth_window_minutes: z.number().int().nullable(),
       recovery_codes_low_water: z.number().int().nullable(),
+      /**
+       * The password rules that are fixed in the API, not in `remote_config` (rule 17,
+       * GAP-MOD01-27): the console reads them here so its checklist never repeats a constant.
+       */
+      password_max_length: z.number().int().positive(),
+      /** A password containing this word, in any letter case, is refused. */
+      password_banned_word: z.string(),
+      /** The e-mail name is matched against the password only when it is at least this long. */
+      password_email_name_match_min_length: z.number().int().positive(),
     }),
     /** This session (MOD-01-API-05): the console times its idle warning and lock from it. */
     session: z.object({
@@ -81,6 +92,8 @@ export const AdminMeSchema = z
     /** What is left to set up (rule 16); all done for an active admin with a factor. */
     enrolment: z.object({
       password_set: z.boolean(),
+      /** `admin_users.password_set_at`: when the current password was set; null when none is. */
+      password_set_at: z.iso.datetime().nullable(),
       confirmed_factors: z.number().int().nonnegative(),
       must_add_factor: z.boolean(),
     }),
