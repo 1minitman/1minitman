@@ -5,8 +5,9 @@ import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { api } from '../lib/api';
 import { useActionKey } from '../lib/idempotency';
 import { t, type MessageKey } from '../lib/i18n';
-import { call, problemMessage, problemOf, type ApiProblem } from '../lib/problem';
+import { call, problemMessage, problemOf } from '../lib/problem';
 import { PasswordInput } from './password-input';
+import { isStepUpCancelled, useStepUpRun } from './step-up';
 import {
   BRAND_WORD,
   checkPassword,
@@ -58,8 +59,6 @@ export interface NewPasswordFormProps {
   /** A second button beside submit (Cancel in a dialog). */
   secondary?: ReactNode;
   onDone: () => void;
-  /** A refusal that is not about the password itself (for example `reauth_required`). */
-  onProblem?: (problem: ApiProblem) => boolean;
 }
 
 /**
@@ -73,7 +72,6 @@ export const NewPasswordForm = ({
   lockedHint,
   secondary,
   onDone,
-  onProblem,
 }: NewPasswordFormProps) => {
   const [password, setPassword] = useState('');
   const [fieldError, setFieldError] = useState<string>();
@@ -81,6 +79,7 @@ export const NewPasswordForm = ({
   const [formError, setFormError] = useState<string>();
   const rulesId = useId();
   const passwordKey = useActionKey();
+  const fresh = useStepUpRun();
 
   const context = { email, minLength };
   const rules = checkPassword(password, context);
@@ -90,12 +89,19 @@ export const NewPasswordForm = ({
   const save = useMutation({
     mutationFn: (value: string) => {
       const body = { password: value };
-      return passwordKey.run(body, (header) =>
-        call(api.POST('/admin/v1/me/password', { body, params: { header } })),
+      // On "Your security" the API may first ask for a fresh check (admin spec A03).
+      return fresh(
+        () =>
+          passwordKey.run(body, (header) =>
+            call(api.POST('/admin/v1/me/password', { body, params: { header } })),
+          ),
+        t('admin.step_up.action_change_password'),
       );
     },
     onSuccess: onDone,
     onError: (error) => {
+      // "Confirm it's you" was closed: nothing was done, and the form is as it was.
+      if (isStepUpCancelled(error)) return;
       const problem = problemOf(error);
       const code = problem.errors.find((item) => item.path === 'password')?.code;
       const label = t('admin.enrol.new_password');
@@ -110,7 +116,7 @@ export const NewPasswordForm = ({
         // `not_allowed` (the e-mail name, the product name or the current password) and any
         // code this screen has no finer wording for.
         setFieldError(t('admin.enrol.password_not_allowed', { word: BRAND_WORD }));
-      } else if (!onProblem?.(problem)) {
+      } else {
         setFormError(problemMessage(problem));
       }
     },

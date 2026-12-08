@@ -6,17 +6,20 @@ import { useState, type ReactNode } from 'react';
 import { AddFactor } from '../auth/add-factor';
 import { formatDay, formatDayTime } from '../auth/format';
 import { NewPasswordForm } from '../auth/new-password-form';
+import { OwnSessions } from '../auth/own-sessions';
 import { RecoveryCodes } from '../auth/recovery-codes';
+import { isStepUpCancelled, useStepUp } from '../auth/step-up';
 import { api } from '../lib/api';
 import { useActionKey } from '../lib/idempotency';
 import { t } from '../lib/i18n';
-import { call, problemMessage, problemOf, type ApiProblem } from '../lib/problem';
+import { call, problemMessage, problemOf } from '../lib/problem';
 import { meQuery, signOut } from '../lib/session';
 import { PageHeader } from '../shell/page-header';
 
-// Admin spec A02 `/account/security`: the admin's own sign-in methods, recovery codes and
-// password. Slice 1 (MOD-01-ADM-01): the sessions list and the step-up dialog arrive with
-// slice 2; until then an action the API refuses with `reauth_required` offers a fresh sign-in.
+// Admin spec A02 `/account/security`: the admin's own sign-in methods, recovery codes,
+// password and sessions. An action the API refuses with `reauth_required` opens "Confirm it's
+// you" (admin spec A03) and is then sent again with the same key; closing that dialog returns
+// to the dialog that asked.
 export const Route = createFileRoute('/account/security')({ component: Security });
 
 // The size of a set of recovery codes (AdminRecoveryCodes).
@@ -52,32 +55,24 @@ function Security() {
   const [open, setOpen] = useState<Open>();
   const [removing, setRemoving] = useState<Factor>();
   const [newCodes, setNewCodes] = useState<string[]>();
-  const [reauth, setReauth] = useState(false);
   const [done, setDone] = useState<string>();
   const [failure, setFailure] = useState<string>();
   const removeKey = useActionKey();
   const codesKey = useActionKey();
+  const stepUp = useStepUp();
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: meQuery.queryKey });
   const clear = () => {
     setDone(undefined);
     setFailure(undefined);
-    setReauth(false);
   };
 
-  /** True when the refusal was `reauth_required`: every dialog closes and the notice says why. */
-  const needsReauth = (problem: ApiProblem) => {
-    if (problem.reason !== 'reauth_required') return false;
-    setOpen(undefined);
-    setRemoving(undefined);
-    setReauth(true);
-    return true;
-  };
   const failed = (error: unknown) => {
+    // "Confirm it's you" was closed: the confirmation that asked stays open.
+    if (isStepUpCancelled(error)) return;
     const problem = problemOf(error);
     setOpen(undefined);
     setRemoving(undefined);
-    if (needsReauth(problem)) return;
     setFailure(
       problem.reason === 'last_method'
         ? `${t('admin.security.last_method_title')} ${t('admin.security.last_method_body')}`
@@ -87,12 +82,16 @@ function Security() {
 
   const remove = useMutation({
     mutationFn: (factor: Factor) =>
-      removeKey.run(factor.id, (header) =>
-        call(
-          api.DELETE('/admin/v1/me/mfa/{factor_id}', {
-            params: { path: { factor_id: factor.id }, header },
-          }),
-        ),
+      stepUp.run(
+        () =>
+          removeKey.run(factor.id, (header) =>
+            call(
+              api.DELETE('/admin/v1/me/mfa/{factor_id}', {
+                params: { path: { factor_id: factor.id }, header },
+              }),
+            ),
+          ),
+        t('admin.step_up.action_remove_method'),
       ),
     onSuccess: () => {
       setRemoving(undefined);
@@ -104,10 +103,14 @@ function Security() {
 
   const makeCodes = useMutation({
     mutationFn: () =>
-      codesKey.run(null, (header) =>
-        call<{ codes: string[] }>(
-          api.POST('/admin/v1/me/recovery-codes/regenerate', { params: { header } }),
-        ),
+      stepUp.run(
+        () =>
+          codesKey.run(null, (header) =>
+            call<{ codes: string[] }>(
+              api.POST('/admin/v1/me/recovery-codes/regenerate', { params: { header } }),
+            ),
+          ),
+        t('admin.step_up.action_make_codes'),
       ),
     onSuccess: (data) => {
       setOpen(undefined);
@@ -120,12 +123,7 @@ function Security() {
   const leave = useMutation({
     mutationFn: () => signOut(queryClient),
     // Signed out on this side either way; the signed-out page is where it ends.
-    onSettled: (_data, _error, back: boolean) =>
-      void navigate(
-        back
-          ? { to: '/sign-in', search: { next: '/account/security' } }
-          : { to: '/signed-out', search: { reason: 'signed-out' } },
-      ),
+    onSettled: () => void navigate({ to: '/signed-out', search: { reason: 'signed-out' } }),
   });
 
   const confirmed = me.factors.filter((factor) => factor.confirmed_at !== null);
@@ -153,25 +151,6 @@ function Security() {
         }
       />
       <div className="flex max-w-3xl flex-col gap-4">
-        {reauth ? (
-          <Notice
-            tone="warning"
-            title={t('admin.security.reauth_title')}
-            action={
-              <Button
-                variant="secondary"
-                size="compact"
-                loading={leave.isPending}
-                data-testid="security.reauth"
-                onClick={() => leave.mutate(true)}
-              >
-                {t('admin.security.reauth_action')}
-              </Button>
-            }
-          >
-            {t('admin.security.reauth_body')}
-          </Notice>
-        ) : null}
         {failure ? (
           <Notice tone="error" title={t('admin.security.action_failed')}>
             {failure}
@@ -294,6 +273,10 @@ function Security() {
           </div>
         </Card>
 
+        <Card title={t('admin.security.sessions_title')} testId="security.sessions">
+          <OwnSessions idleMinutes={me.settings.session_idle_minutes} />
+        </Card>
+
         {/* Until the user menu arrives (MOD-01-ADM-03), sign-out lives here. */}
         <Card title={t('admin.security.session_title')} testId="security.session">
           <p className="text-body-sm text-fg-2">
@@ -304,7 +287,7 @@ function Security() {
               variant="secondary"
               loading={leave.isPending}
               data-testid="security.sign-out"
-              onClick={() => leave.mutate(false)}
+              onClick={() => leave.mutate()}
             >
               {t('admin.security.sign_out')}
             </Button>
@@ -322,7 +305,6 @@ function Security() {
       >
         <AddFactor
           passkeysEnabled={me.passkeys_enabled}
-          onProblem={needsReauth}
           onAdded={() => {
             setOpen(undefined);
             setDone(t('admin.security.added'));
@@ -342,7 +324,6 @@ function Security() {
           email={me.admin.email}
           minLength={me.settings.password_min_length}
           submitLabel={t('admin.security.save_password')}
-          onProblem={needsReauth}
           secondary={
             <Button variant="secondary" onClick={() => setOpen(undefined)}>
               {t('admin.common.cancel')}

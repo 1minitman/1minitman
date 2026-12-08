@@ -54,6 +54,15 @@ export const useStepUp = (): StepUp => {
   return value;
 };
 
+/**
+ * `run` for a part that is also used during setup (admin spec A02), where there is no session
+ * to confirm and the API asks for no fresh check: there the work is just done.
+ */
+export const useStepUpRun = (): StepUp['run'] => {
+  const value = useContext(StepUpContext);
+  return value ? value.run : (work) => work();
+};
+
 interface Message {
   title: string;
   body?: string;
