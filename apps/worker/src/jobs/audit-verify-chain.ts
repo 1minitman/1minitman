@@ -166,6 +166,10 @@ const notifyBroken = async (database: Database, chainSeq: string): Promise<numbe
  * A break records the first bad row, opens (or links) a security incident and raises
  * `chain.broken`; a walk that stops half-way is `failed` and keeps the rows it reached. Schedule:
  * `worker_jobs.cron` (migration 0012). Not run on demand (`run_now_allowed` is false).
+ *
+ * Retry later: a full walk can pass pg-boss's 15-minute default expiry. When the runner offers a
+ * per-job `expireInSeconds` (#133), this job takes 10800 (3 h, TRX-119 (7)). Until then a walk cut
+ * short is `failed` with its `last_chain_seq`, and the rows after it stay unchecked.
  */
 export const auditVerifyChain = defineJob({
   name: 'audit.verify_chain',
