@@ -18,7 +18,6 @@ import {
   staticPolicySource,
 } from '../platform/rate-limit';
 import {
-  enrolmentNotes,
   isTestAddress,
   nonLocalDatabase,
   runDevAdminInvite,
@@ -35,31 +34,6 @@ const capture = () => {
   const io: Io = { out: (l) => out.push(l), err: (l) => err.push(l) };
   return { io, out, err };
 };
-
-describe('dev-admin-invite enrolment notes (P-0101)', () => {
-  test('nothing to say when both settings are present', () => {
-    expect(
-      enrolmentNotes({ FIELD_ENCRYPTION_KEY: 'k', ADMIN_CONSOLE_ORIGIN: 'http://localhost:5173' }),
-    ).toEqual([]);
-  });
-
-  test('each missing setting is named with the factor it turns off', () => {
-    const noKey = enrolmentNotes({ ADMIN_CONSOLE_ORIGIN: 'http://localhost:5173' });
-    expect(noKey).toHaveLength(1);
-    expect(noKey[0]).toContain('FIELD_ENCRYPTION_KEY');
-    expect(noKey[0]).toContain('authenticator app');
-    const noOrigin = enrolmentNotes({ FIELD_ENCRYPTION_KEY: 'k' });
-    expect(noOrigin).toHaveLength(1);
-    expect(noOrigin[0]).toContain('ADMIN_CONSOLE_ORIGIN');
-    expect(noOrigin[0]).toContain('passkeys are off');
-  });
-
-  test('with neither, it says the admin cannot finish enrolling', () => {
-    const notes = enrolmentNotes({ FIELD_ENCRYPTION_KEY: '', ADMIN_CONSOLE_ORIGIN: '' });
-    expect(notes).toHaveLength(3);
-    expect(notes[2]).toContain('cannot finish enrolling');
-  });
-});
 
 describe('dev-admin-invite refusals (MOD-01-API-dev-invite)', () => {
   test('only reserved test addresses', () => {
@@ -220,15 +194,7 @@ describe.skipIf(!url)('dev-admin-invite on PostgreSQL (MOD-01-API-dev-invite)', 
     const email = `dev-accept.${run}@console.test`;
     const minted = await mint(email);
     expect(minted.code).toBe(0);
-    // Standard output is only the link and the expiry; standard error carries only the
-    // enrolment notes this machine's settings call for (P-0101), never the token.
-    expect(minted.err).toEqual(
-      enrolmentNotes({
-        FIELD_ENCRYPTION_KEY: process.env.FIELD_ENCRYPTION_KEY,
-        ADMIN_CONSOLE_ORIGIN: process.env.ADMIN_CONSOLE_ORIGIN,
-      }),
-    );
-    expect(minted.err.join('\n')).not.toContain(minted.token ?? '-');
+    expect(minted.err).toEqual([]);
     expect(minted.out).toHaveLength(2);
     expect(minted.link).toMatch(/^https?:\/\/[^/]+\/invite\/[A-Za-z0-9_-]{43}$/);
     const expires = /^Expires: +(\S+)$/.exec(minted.out[1] ?? '')?.[1];
