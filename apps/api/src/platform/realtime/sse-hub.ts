@@ -55,11 +55,6 @@ export type AdminAllEventInput = Omit<z.infer<typeof AdminAllChannelMessageSchem
 /** Decides whether one admin's stream receives one event. MOD-01 implements it. */
 export interface AdminStreamFilter {
   canReceive(principal: AdminPrincipal, event: AdminChannelMessage): Promise<boolean>;
-  /**
-   * True for an event after which the tab has nothing more to receive (MOD-01 `session.revoked`):
-   * the hub ends the stream once it is written, instead of holding it open on heartbeats.
-   */
-  isLast?(event: AdminChannelMessage): boolean;
 }
 
 /** Deny by default: no event reaches any stream until MOD-01 supplies the real filter. */
@@ -146,10 +141,7 @@ export const createAdminStreamHub = ({
             error: message(error),
           });
         }
-        if (allowed && write) {
-          await write(event);
-          if (filter.isLast?.(event)) end?.();
-        }
+        if (allowed && write) await write(event);
       };
       const listenerFor =
         (schema: z.ZodType<AdminChannelMessage>): RelayListener =>

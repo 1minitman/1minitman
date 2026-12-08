@@ -76,7 +76,6 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       readMe: deps.adminAccess.readMe,
       rateLimits: deps.rateLimits,
       idempotency: deps.idempotency,
-      stream: (c, principal) => deps.realtime.adminStream.stream(c, principal),
       ...(deps.adminAccess.signIn ? { signIn: deps.adminAccess.signIn } : {}),
     }),
 };

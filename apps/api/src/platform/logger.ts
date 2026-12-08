@@ -1,4 +1,4 @@
-import { redactFields, redactText } from './redact';
+import { redactFields, redactText } from '@1minitman/redaction';
 
 type Level = 'debug' | 'info' | 'warn' | 'error';
 const ORDER: Record<Level, number> = { debug: 10, info: 20, warn: 30, error: 40 };
