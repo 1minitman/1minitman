@@ -18,11 +18,12 @@ import { dataTableLabels, errorStateLabels } from '../lib/labels';
 import { call, problemMessage, problemOf } from '../lib/problem';
 import { formatDayTime } from './format';
 import { deviceText, methodText, placeText, sessionLabel } from './session-text';
+import { SignOutOthers } from './sign-out-others';
 
 // Admin spec A03 on "Your security" (board A02d, "Where you're signed in"): the admin's own
 // live sessions, and ending any but this one. The API takes no reason for an own session and
-// asks for no fresh check. What the API does not serve is left out (GAP-MOD01-26, item 10): "Sign out
-// other sessions" in one action. Ended sessions are on `/access/sessions`.
+// asks for no fresh check; "Sign out other sessions" ends all the others at once. Ended sessions
+// are on `/access/sessions`.
 
 /** The query `/access/sessions` reads too, so ending a session on either page updates both. */
 const OWN_SESSIONS = ['me', 'sessions'] as const;
@@ -166,6 +167,10 @@ export const OwnSessions = ({ idleMinutes }: { idleMinutes: number | null | unde
         <p className="text-body-sm text-fg-2" data-testid="security.sessions.only-this">
           {t('admin.sessions.only_this')}
         </p>
+      ) : sessions.isSuccess ? (
+        <div>
+          <SignOutOthers />
+        </div>
       ) : null}
       {idleMinutes ? (
         <p className="text-caption text-fg-2">
