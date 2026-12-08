@@ -346,18 +346,20 @@ export const createApprovalEngine = ({
     row: ApprovalRow,
     statuses: readonly ApprovalStatus[],
   ): Promise<{ executor: ApprovalExecutor; change: ApprovalFields }> => {
+    // The requester knows their own request; anyone else learns nothing of its state until the
+    // scope check has passed: outside it the request does not exist for them (rule 2).
     if (row.requestedBy === actor.adminId) return refuse('approval_self');
-    if (!statuses.includes(row.status)) return refuse('not_pending');
-    // Past its expiry and not yet marked by the job: not decidable, and left for the job.
-    if (row.status === 'pending' && row.expiresAt <= now()) return refuse('not_pending');
-    if (row.approverId && row.approverId !== actor.adminId) {
-      return refuse('permission', { permission: DECIDE_PERMISSION });
-    }
     const executor = executorOf(row.action);
     const change = executor.parse(row.payload.after);
     if (!change) throw new Error(`the stored change of approval ${row.id} no longer parses`);
     const refusal = await mayDecide(tx, actor.adminId, row, executor, change);
     if (refusal) return refuse(refusal.code, refusal.details);
+    if (row.approverId && row.approverId !== actor.adminId) {
+      return refuse('permission', { permission: DECIDE_PERMISSION });
+    }
+    if (!statuses.includes(row.status)) return refuse('not_pending');
+    // Past its expiry and not yet marked by the job: not decidable, and left for the job.
+    if (row.status === 'pending' && row.expiresAt <= now()) return refuse('not_pending');
     return { executor, change };
   };
 
@@ -414,6 +416,15 @@ export const createApprovalEngine = ({
           try {
             // A savepoint: a provider failure undoes the change and nothing else.
             await tx.transaction(async (inner) => {
+              // A retry runs as an approved request: in production the config tables' trigger
+              // (`enforce_config_approval`) accepts a write only under an `approved` approval.
+              // If this try fails too, the savepoint puts `failed` back.
+              if (row.status === 'failed') {
+                await inner
+                  .update(adminApprovals)
+                  .set({ status: 'approved', executionError: null })
+                  .where(eq(adminApprovals.id, row.id));
+              }
               const done = await executor.execute(inner, {
                 approvalId: row.id,
                 targetId: row.targetId,

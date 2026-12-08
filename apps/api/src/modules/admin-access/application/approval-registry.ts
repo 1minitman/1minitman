@@ -15,6 +15,9 @@ export type ApprovalFields = Record<string, unknown>;
  * request was made, and as the change sets them (coordinator's decision, 8 Dec 2026). Approval
  * compares `before` with the target now and refuses on any difference (rule 34); the console's
  * diff shows `before`, `after` and the live values.
+ *
+ * Served as stored, to everyone who may open the request (`GET /approvals/:id`). An executor
+ * whose touched fields hold personal data must not be registered until the detail masks them.
  */
 export interface ApprovalPayload {
   before: ApprovalFields;
@@ -44,8 +47,12 @@ export interface ApprovalExecutor<Change extends ApprovalFields = ApprovalFields
   parse(change: unknown): Change | null;
   /**
    * The fields `change` touches, as they are now in the target; null when the target does not
-   * exist. An action that creates its target (no `targetId`) returns `{}`. Only those fields: an edit to another field of the target does not block approval.
-   * Read in `tx`, which holds the approval row locked.
+   * exist. An action that creates its target (no `targetId`) returns `{}`. Only those fields: an
+   * edit to another field of the target does not block approval.
+   *
+   * **Lock what you read** (`SELECT … FOR UPDATE`): on approval, the comparison with `before`
+   * and the change run in one transaction, and only a lock keeps another writer out between
+   * them (rule 34). `tx` already holds the approval row locked.
    */
   current(tx: Tx, targetId: string | null, change: Change): Promise<ApprovalFields | null>;
   /** Where the target sits, for the approver's scope (rule 33). Global when omitted. */
@@ -60,7 +67,13 @@ export interface ApprovalExecutor<Change extends ApprovalFields = ApprovalFields
    * approval" as success. A provider failure is thrown as a `ProblemError` (`provider_error`,
    * …): the engine rolls back this call only, marks the approval `failed` with the code as
    * `execution_error`, and answers that code. Any other error is a bug and rolls back the
-   * decision too.
+   * decision too. A `failed` request has no time limit: it can be retried until someone
+   * succeeds (its `expires_at` bounds only the decision, not the retry).
+   *
+   * During `execute` the approval row reads `approved`, on a retry too, so a table guarded by
+   * `enforce_config_approval` accepts the write when the row names this approval in
+   * `approval_id`, with `target_type` the table and `target_id` the key; that trigger then marks
+   * the approval executed itself.
    */
   execute(
     tx: Tx,

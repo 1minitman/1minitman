@@ -12,7 +12,7 @@ import {
   adminUsers,
   remoteConfig,
 } from '@1minitman/db/schema';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
 import { ProblemError } from '../../platform/errors';
@@ -102,7 +102,8 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
       const [row] = await tx
         .select({ description: adminRoles.description })
         .from(adminRoles)
-        .where(eq(adminRoles.id, targetId ?? ''));
+        .where(eq(adminRoles.id, targetId ?? ''))
+        .for('update');
       return row ? { description: row.description } : null;
     },
     scopeOf: (_tx, _id, change) => Promise.resolve({ country: change.country }),
@@ -125,6 +126,40 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
         after: { description: change.description },
         plain: ['description'],
       };
+    },
+  };
+
+  /**
+   * A config change as a module would make it: `remote_config` in production, where
+   * `enforce_config_approval` accepts the write only under an `approved` approval named in
+   * `approval_id` (AD-05). The executor turns production on for its own transaction.
+   */
+  const configKey = `test.approval_${run}`;
+  type ConfigChange = { value: number };
+  const configExecutor: ApprovalExecutor<ConfigChange> = {
+    action: `test_${run}.config`,
+    permissionKey: 'config.remote',
+    targetType: 'remote_config',
+    parse: (change) => {
+      const value = (change as Partial<ConfigChange> | null)?.value;
+      return typeof value === 'number' ? { value } : null;
+    },
+    current: async (tx, targetId) => {
+      const [row] = await tx
+        .select({ value: remoteConfig.value })
+        .from(remoteConfig)
+        .where(eq(remoteConfig.key, targetId ?? ''))
+        .for('update');
+      return row ? { value: row.value } : null;
+    },
+    execute: async (tx, { approvalId, targetId, change }) => {
+      await tx.execute(sql`SELECT set_config('app.env', 'production', true)`);
+      await tx
+        .update(remoteConfig)
+        .set({ value: change.value, approvalId })
+        .where(eq(remoteConfig.key, targetId ?? ''));
+      if (mode === 'provider') throw new ProblemError('provider_error');
+      return { before: null, after: { value: change.value }, plain: ['value'] };
     },
   };
 
@@ -223,16 +258,19 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
   /** `approvals.decide` everywhere, the request's permission only in Ghana. */
   let splitDecider: Who;
   let reader: Who;
+  let configDecider: Who;
   let bare: Who;
 
   beforeAll(async () => {
     database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 4 });
     access = createAdminAccess({ appEnv: 'local', database });
     access.approvalRegistry.register(executor);
+    access.approvalRegistry.register(configExecutor);
     const asks = await role('asks', ['users.suspend']);
     const decides = await role('decides', ['approvals.decide', 'users.suspend']);
     const reads = await role('reads', ['approvals.read']);
     const decidesOnly = await role('decidesonly', ['approvals.decide']);
+    const decidesConfig = await role('decidesconfig', ['approvals.decide', 'config.remote']);
     target = await role('target', []);
     requester = await makeAdmin('requester', [{ roleId: asks }]);
     decider = await makeAdmin('decider', [{ roleId: decides }]);
@@ -245,6 +283,16 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
       { roleId: asks, kind: 'country', value: 'GH' },
     ]);
     reader = await makeAdmin('reader', [{ roleId: reads }]);
+    configDecider = await makeAdmin('config-decider', [{ roleId: decidesConfig }]);
+    // Written outside production: the trigger only enforces there.
+    await withAdminTx(database, (tx) =>
+      tx.insert(remoteConfig).values({
+        key: configKey,
+        value: 1,
+        valueType: 'int',
+        description: 'A synthetic key for the approval test',
+      }),
+    );
     bare = await makeAdmin('bare');
     const base = testAppDeps();
     app = createApp({
@@ -265,6 +313,7 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
       await tx.delete(adminUserRoles).where(inArray(adminUserRoles.roleId, roleIds));
       await tx.delete(adminRolePermissions).where(inArray(adminRolePermissions.roleId, roleIds));
       await tx.delete(adminRoles).where(inArray(adminRoles.id, roleIds));
+      await tx.delete(remoteConfig).where(eq(remoteConfig.key, configKey));
       await tx
         .update(adminSessions)
         .set({ revokedAt: new Date(), revokeReason: 'test_cleanup' })
@@ -417,6 +466,21 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
       code: 'not_found',
     });
     expect((await rowOf(id))?.status).toBe('pending');
+    // Nor does its state show: decided or named to another admin, it is still 404 (rule 2).
+    const named = await asked('rule 33 named', { approverId: decider.adminId });
+    expect(await access.approvals.approve(actor(ghanaDecider), named, null)).toEqual({
+      ok: false,
+      code: 'not_found',
+    });
+    await access.approvals.reject(actor(decider), id, 'decided before the scope check');
+    expect(await access.approvals.approve(actor(ghanaDecider), id, null)).toEqual({
+      ok: false,
+      code: 'not_found',
+    });
+    expect(await access.approvals.reject(actor(ghanaDecider), id, 'too late anyway')).toEqual({
+      ok: false,
+      code: 'not_found',
+    });
     // In scope: a Ghanaian change is theirs to decide.
     const ghana = await asked('rule 33 GH', { country: 'GH' });
     const result = await access.approvals.approve(actor(ghanaDecider), ghana, null);
@@ -546,6 +610,41 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
       `${executor.action}:users.suspend`,
       'approval.execute:approvals.decide',
     ]);
+  });
+
+  test('in production, a failed config change is retried under the four-eyes trigger', async () => {
+    const result = await access.approvals.request(actor(requester), {
+      action: configExecutor.action,
+      targetId: configKey,
+      change: { value: 2 },
+      reason: 'a synthetic change for the approval test',
+    });
+    if (!result.ok) throw new Error(result.code);
+    const valueOf = async () =>
+      (
+        await database.db
+          .select({ value: remoteConfig.value })
+          .from(remoteConfig)
+          .where(eq(remoteConfig.key, configKey))
+      )[0]?.value;
+    mode = 'provider';
+    try {
+      expect(await access.approvals.approve(actor(configDecider), result.approvalId, null)).toEqual(
+        { ok: false, code: 'provider_error', details: {} },
+      );
+    } finally {
+      mode = 'ok';
+    }
+    expect((await rowOf(result.approvalId))?.status).toBe('failed');
+    expect(await valueOf()).toBe(1);
+    // The retry: the trigger sees an approved approval, accepts the write and marks it executed.
+    const retried = await access.approvals.approve(actor(configDecider), result.approvalId, null);
+    expect(retried.ok).toBe(true);
+    expect(await valueOf()).toBe(2);
+    expect(await rowOf(result.approvalId)).toMatchObject({
+      status: 'executed',
+      executionError: null,
+    });
   });
 
   test('a bug in the executor rolls back the decision too: the request stays pending', async () => {
