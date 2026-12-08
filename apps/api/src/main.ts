@@ -141,7 +141,7 @@ const adminAccess = createAdminAccess({
     state: createRedisSignInState(redis),
     cipher: createFieldCipher(fieldKeys),
     passkeys: createPasskeyVerifier(env.ADMIN_CONSOLE_ORIGIN),
-    breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
+    breach: createRangeBreachCheck(),
   },
 });
 // The admin event stream (MOD-00-API-07): MOD-01 decides who receives each event.
