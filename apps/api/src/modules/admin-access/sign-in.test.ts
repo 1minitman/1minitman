@@ -2,6 +2,9 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
 import {
   adminAuditLog,
+  adminRolePermissions,
+  adminRoles,
+  adminUserRoles,
   adminLoginAttempts,
   adminMfaFactors,
   adminSecurityAlerts,
@@ -1269,6 +1272,209 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       });
       expect(confirmed.status).toBe(201);
       expect((await me(from, session)).session.reauth_until).not.toBeNull();
+    });
+  });
+
+  describe("other admins' sessions (MOD-01-API-05b, rule 21)", () => {
+    const send = (
+      method: string,
+      path: string,
+      from: string,
+      cookie: string,
+      body?: unknown,
+      key?: string,
+    ) =>
+      app.request(`/admin/v1${path}`, {
+        method,
+        headers: {
+          'cf-connecting-ip': from,
+          cookie,
+          ...(key ? { 'idempotency-key': key } : {}),
+          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    const json = async <T>(res: Response) => (await res.json()) as T;
+    const signedIn = async (
+      admin: Awaited<ReturnType<typeof makeAdmin>>,
+      from: string,
+      offset = 0,
+    ) => {
+      const pending = cookiesOf(await signInPassword(admin.email, from));
+      return cookiesOf(
+        await call(
+          '/auth/mfa/totp',
+          { factor_id: admin.factorId, code: code(admin.secret, offset) },
+          from,
+          pending,
+        ),
+      );
+    };
+    const sessionIdOf = async (from: string, cookie: string) =>
+      (await json<{ session: { id: string } }>(await send('GET', '/me', from, cookie))).session.id;
+
+    /** An admin holding a custom role with the two permissions, globally. */
+    const manager = async (label: string) => {
+      const admin = await makeAdmin(label);
+      await withAdminTx(database, async (tx) => {
+        const [role] = await tx
+          .insert(adminRoles)
+          .values({
+            // `admin_roles.key` takes a-z and _ only, 3–40 characters.
+            key: `t_${label}_${run}`.replace(/[^a-z]/g, (ch) =>
+              /[0-9]/.test(ch) ? String.fromCharCode(97 + Number(ch)) : '_',
+            ),
+            name: 'Test sessions',
+            description: 'Synthetic role for session tests',
+          })
+          .returning({ id: adminRoles.id });
+        await tx.insert(adminRolePermissions).values([
+          { roleId: role!.id, permissionKey: 'admins.manage' },
+          { roleId: role!.id, permissionKey: 'admins.sessions.revoke' },
+        ]);
+        await tx.insert(adminUserRoles).values({ adminId: admin.adminId, roleId: role!.id });
+      });
+      return admin;
+    };
+
+    test('list: needs admins.manage and step-up; filters by admin and live', async () => {
+      const boss = await manager('as-list');
+      const target = await makeAdmin('as-list-target');
+      const plain = await makeAdmin('as-list-plain');
+      const from = nextIp();
+      const bossSession = await signedIn(boss, from);
+      const t1 = await signedIn(target, nextIp());
+      await signedIn(target, nextIp(), 1);
+      const ended = await sessionIdOf(from, t1);
+      await send('DELETE', `/me/sessions/${ended}`, from, t1);
+
+      const denied = await send('GET', '/admin-sessions', from, await signedIn(plain, nextIp()));
+      expect(await json(denied)).toMatchObject({
+        reason: 'permission',
+        permission: 'admins.manage',
+      });
+
+      const all = await json<{ items: { admin_id: string; status: string }[]; has_more: boolean }>(
+        await send('GET', `/admin-sessions?admin_id=${target.adminId}`, from, bossSession),
+      );
+      expect(all.items).toHaveLength(2);
+      expect(all.items.every((s) => s.admin_id === target.adminId)).toBe(true);
+      const live = await json<{ items: { status: string }[] }>(
+        await send(
+          'GET',
+          `/admin-sessions?admin_id=${target.adminId}&live=true`,
+          from,
+          bossSession,
+        ),
+      );
+      expect(live.items.map((s) => s.status)).toEqual(['live']);
+
+      const page = await json<{ items: unknown[]; next_cursor: string | null }>(
+        await send('GET', '/admin-sessions?limit=25', from, bossSession),
+      );
+      expect(page.items.length).toBeLessThanOrEqual(25);
+
+      await withAdminTx(database, (tx) =>
+        tx
+          .update(adminSessions)
+          .set({ reauthAt: new Date(clock.getTime() - 3_600_000) })
+          .where(eq(adminSessions.adminId, boss.adminId)),
+      );
+      const stale = await send('GET', '/admin-sessions', from, bossSession);
+      expect(stale.status).toBe(403);
+      expect(await json(stale)).toMatchObject({
+        reason: 'reauth_required',
+        permission: 'admins.manage',
+      });
+    });
+
+    test('end one: a reason and a key; refused on its next request; 409 and 404', async () => {
+      const boss = await manager('as-one');
+      const target = await makeAdmin('as-one-target');
+      const from = nextIp();
+      const bossSession = await signedIn(boss, from);
+      const targetFrom = nextIp();
+      const targetSession = await signedIn(target, targetFrom);
+      const id = await sessionIdOf(targetFrom, targetSession);
+      const reason = { reason: 'Lost laptop reported by the admin' };
+
+      const noKey = await send('DELETE', `/admin-sessions/${id}`, from, bossSession, reason);
+      expect(await json(noKey)).toMatchObject({ reason: 'idempotency_key_required' });
+      const short = await send(
+        'DELETE',
+        `/admin-sessions/${id}`,
+        from,
+        bossSession,
+        { reason: 'no' },
+        crypto.randomUUID(),
+      );
+      expect(short.status).toBe(422);
+
+      const done = await send(
+        'DELETE',
+        `/admin-sessions/${id}`,
+        from,
+        bossSession,
+        reason,
+        crypto.randomUUID(),
+      );
+      expect(done.status).toBe(204);
+      const gone = await send('GET', '/me', targetFrom, targetSession);
+      expect(await json(gone)).toMatchObject({ reason: 'session_expired', cause: 'revoked' });
+      const [row] = await database.db
+        .select({ reason: adminAuditLog.reason, permission: adminAuditLog.permissionKey })
+        .from(adminAuditLog)
+        .where(
+          and(
+            eq(adminAuditLog.adminId, boss.adminId),
+            eq(adminAuditLog.action, 'admin.session.revoke'),
+          ),
+        );
+      expect(row).toEqual({ reason: reason.reason, permission: 'admins.sessions.revoke' });
+
+      const again = await send(
+        'DELETE',
+        `/admin-sessions/${id}`,
+        from,
+        bossSession,
+        reason,
+        crypto.randomUUID(),
+      );
+      expect(again.status).toBe(409);
+      const unknown = await send(
+        'DELETE',
+        `/admin-sessions/${crypto.randomUUID()}`,
+        from,
+        bossSession,
+        reason,
+        crypto.randomUUID(),
+      );
+      expect(unknown.status).toBe(404);
+    });
+
+    test('end all of an admin: counted once, the replay answers the same', async () => {
+      const boss = await manager('as-all');
+      const target = await makeAdmin('as-all-target');
+      const from = nextIp();
+      const bossSession = await signedIn(boss, from);
+      await signedIn(target, nextIp());
+      await signedIn(target, nextIp(), 1);
+      const key = crypto.randomUUID();
+      const body = { admin_id: target.adminId, reason: 'Account compromised, ending everything' };
+      const first = await send('POST', '/admin-sessions/revoke-all', from, bossSession, body, key);
+      expect(first.status).toBe(200);
+      expect(await json(first)).toEqual({ revoked: 2 });
+      const replay = await send('POST', '/admin-sessions/revoke-all', from, bossSession, body, key);
+      expect(await json(replay)).toEqual({ revoked: 2 });
+      const none = await send(
+        'POST',
+        '/admin-sessions/revoke-all',
+        from,
+        bossSession,
+        { ...body, admin_id: crypto.randomUUID() },
+        crypto.randomUUID(),
+      );
+      expect(none.status).toBe(404);
     });
   });
 });
