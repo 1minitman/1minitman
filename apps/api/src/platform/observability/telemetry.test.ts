@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import * as Sentry from '@sentry/bun';
 import { REDACTED } from '@1minitman/redaction';
 import { noopRequestMetrics } from './request-metrics';
-import { createSentryTelemetry, noopTelemetry, scrubTelemetry } from './telemetry';
+import { createSentryTelemetry, DATA_COLLECTION, noopTelemetry, scrubTelemetry } from './telemetry';
 import { buildTestApp, FAKE_DSN, memoryTransport, sentSpans } from './test-support';
 
 // Values built at run time, so they are not in the source lines Sentry may attach as context.
@@ -42,6 +42,27 @@ describe('scrubTelemetry', () => {
   });
 });
 
+// The settings themselves, written out: a change to any of them in `telemetry.ts` fails here
+// (GAP-MOD00-73). The envelope cannot hold them: under Bun, Sentry attaches no frame variables and
+// no user to an error whether `stackFrameVariables` and `userInfo` are on or off. The worker's
+// test (`apps/worker/src/platform/reporter.test.ts`) holds its set to these same values, which is
+// what keeps the two equal: an app may not import another app.
+test('nothing personal is collected: every data collection setting is off', () => {
+  expect(DATA_COLLECTION).toEqual({
+    userInfo: false,
+    cookies: false,
+    httpHeaders: false,
+    httpBodies: [],
+    urlQueryParams: false,
+    graphQL: { document: false, variables: false },
+    genAI: { inputs: false, outputs: false },
+    mcp: { inputs: false, outputs: false },
+    databaseQueryData: false,
+    queues: false,
+    stackFrameVariables: false,
+  });
+});
+
 test('no DSN means no telemetry', async () => {
   const telemetry = createSentryTelemetry({
     environment: 'local',
@@ -73,6 +94,10 @@ describe('Sentry in the API with an in-memory transport', () => {
     random: () => roll,
   });
   afterAll(() => Sentry.close(100));
+
+  test('the client is started with the data collection settings', () => {
+    expect(Sentry.getClient()?.getOptions().dataCollection).toEqual(DATA_COLLECTION);
+  });
 
   test('a request is one http.server span named by its route, continuing the caller trace', async () => {
     const app = buildTestApp({ metrics: noopRequestMetrics, telemetry });
