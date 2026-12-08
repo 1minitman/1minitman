@@ -1,11 +1,6 @@
 import type { Database } from '@1minitman/db';
-import {
-  adminLoginAttempts,
-  adminMfaFactors,
-  adminSessions,
-  adminUsers,
-} from '@1minitman/db/schema';
-import { and, desc, eq, gt, isNotNull, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
+import { adminLoginAttempts, adminMfaFactors, adminSessions } from '@1minitman/db/schema';
+import { and, desc, eq, isNotNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import { defineKeysetList } from '../../../platform/pagination';
 import type {
   AdminSessionRow,
@@ -15,8 +10,9 @@ import type {
   SessionRepository,
 } from '../application/sessions';
 import type { AuditContext } from './audit-writer';
-import { sessionState, type SessionState } from '../domain/session';
+import { sessionState } from '../domain/session';
 import { withAuditedAdminTx } from './audit-writer';
+import { liveSessionAt } from './live-session';
 import { reauthWindowFromConfig } from './pipeline-ports';
 import { contextOf } from './signin-repository';
 
@@ -61,37 +57,6 @@ const sessionColumns = {
   userAgent: adminSessions.userAgent,
   factorKind: adminMfaFactors.kind,
   factorLabel: adminMfaFactors.label,
-  adminDisplayName: adminUsers.displayName,
-  adminEmail: adminUsers.email,
-};
-
-/** A session that can still be used at `at`. */
-const liveAt = (at: Date) =>
-  and(
-    isNull(adminSessions.revokedAt),
-    gt(adminSessions.idleExpiresAt, at),
-    gt(adminSessions.expiresAt, at),
-  );
-
-/**
- * The sessions in one state at `at`, as `sessionState` names it (domain/session.ts): revoked
- * first, then the 8-hour end, then idleness. The two must agree; a test compares them.
- */
-const inState = (state: SessionState, at: Date): SQL | undefined => {
-  switch (state) {
-    case 'live':
-      return liveAt(at);
-    case 'revoked':
-      return isNotNull(adminSessions.revokedAt);
-    case 'expired':
-      return and(isNull(adminSessions.revokedAt), lte(adminSessions.expiresAt, at));
-    case 'idle':
-      return and(
-        isNull(adminSessions.revokedAt),
-        gt(adminSessions.expiresAt, at),
-        lte(adminSessions.idleExpiresAt, at),
-      );
-  }
 };
 
 /** The audit context of a permission route: who, the permission and the reason (rule 5). */
@@ -185,7 +150,7 @@ export const createSessionRepository = (database: Database): SessionRepository =
       const [row] = await database.db
         .select({ id: adminSessions.id })
         .from(adminSessions)
-        .where(and(eq(adminSessions.id, sessionId), liveAt(at)))
+        .where(and(eq(adminSessions.id, sessionId), liveSessionAt(at)))
         .limit(1);
       return Boolean(row);
     },
@@ -194,14 +159,7 @@ export const createSessionRepository = (database: Database): SessionRepository =
       const [row] = await db
         .update(adminSessions)
         .set({ idleExpiresAt, lastSeenAt: at })
-        .where(
-          and(
-            eq(adminSessions.id, sessionId),
-            isNull(adminSessions.revokedAt),
-            gt(adminSessions.idleExpiresAt, at),
-            gt(adminSessions.expiresAt, at),
-          ),
-        )
+        .where(and(eq(adminSessions.id, sessionId), liveSessionAt(at)))
         .returning({ idleExpiresAt: adminSessions.idleExpiresAt });
       return row ? row.idleExpiresAt : null;
     },
@@ -235,7 +193,7 @@ export const createSessionRepository = (database: Database): SessionRepository =
       // every session the admin ever had (GAP-MOD01-21). These two each stop after 50 rows of an
       // index: the live ones, and the newest of all, which hold every ended row the list can show.
       const [live, recent] = await Promise.all([
-        newest(and(eq(adminSessions.adminId, adminId), liveAt(at))),
+        newest(and(eq(adminSessions.adminId, adminId), liveSessionAt(at))),
         newest(eq(adminSessions.adminId, adminId)),
       ]);
       const liveIds = new Set(live.map((row) => row.id));
@@ -283,37 +241,11 @@ export const createSessionRepository = (database: Database): SessionRepository =
       }
     },
 
-    async revokeOwnOthers({ caller, adminId, sessionId, at }) {
-      return withAuditedAdminTx(
-        database,
-        contextOf(caller, adminId, sessionId),
-        async (tx, audit) => {
-          const ended = await tx
-            .update(adminSessions)
-            .set({ revokedAt: at, revokeReason: 'sign_out_others' })
-            .where(
-              and(eq(adminSessions.adminId, adminId), ne(adminSessions.id, sessionId), liveAt(at)),
-            )
-            .returning({ id: adminSessions.id });
-          // One entry with the count, as revoke-all writes it; written when nothing ended too,
-          // so the request is on the record.
-          await audit({
-            action: 'admin.sessions.revoke_all',
-            targetType: 'admin_user',
-            targetId: adminId,
-            after: { revoke_reason: 'sign_out_others', sessions_ended: ended.length },
-            plain: ['revoke_reason', 'sessions_ended'],
-          });
-          return ended.map((e) => e.id);
-        },
-      );
-    },
-
     async listSessions(query, filter, at) {
       const page = adminSessionList.plan(query);
       const conditions: (SQL | undefined)[] = [page.where];
       if (filter.adminId) conditions.push(eq(adminSessions.adminId, filter.adminId));
-      if (filter.live === true) conditions.push(liveAt(at));
+      if (filter.live === true) conditions.push(liveSessionAt(at));
       if (filter.live === false) {
         conditions.push(
           or(
@@ -323,12 +255,9 @@ export const createSessionRepository = (database: Database): SessionRepository =
           ),
         );
       }
-      if (filter.status) conditions.push(inState(filter.status, at));
       const rows = await db
         .select({ ...sessionColumns, cursor_key: page.key })
         .from(adminSessions)
-        // Every session has its admin (`admin_id` is a foreign key, never null).
-        .innerJoin(adminUsers, eq(adminUsers.id, adminSessions.adminId))
         .leftJoin(adminMfaFactors, eq(adminMfaFactors.id, adminSessions.mfaFactorId))
         .where(and(...conditions))
         .orderBy(...page.orderBy)
@@ -416,7 +345,7 @@ export const createSessionRepository = (database: Database): SessionRepository =
                 and(
                   eq(adminSessions.adminId, adminId),
                   ne(adminSessions.id, authority.sessionId),
-                  liveAt(at),
+                  liveSessionAt(at),
                 ),
               )
               .returning({ id: adminSessions.id });

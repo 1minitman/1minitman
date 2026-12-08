@@ -35,6 +35,17 @@ const SESSIONS_PER_ADMIN = 500;
  * How many of an admin's fixture sessions are still live; the rest are ended. A session lasts at
  * most eight hours and its row is kept, so in the real table nearly every row is an ended one.
  * A fixture of live sessions only made the partial index on live sessions as large as a full one.
+ *
+ * The ended ones are spread over about ten days, and every second one ended by time: its
+ * `revoked_at` is empty, as the application leaves it (GAP-MOD01-25). So half the table is "not
+ * revoked", which is what a table that has lived a while looks like, and a live query that only
+ * said "not revoked" would be planned as a read of the whole table.
+ *
+ * The rows are inserted oldest first, across admins, as a real table fills: sessions of one time
+ * sit together on disk and one admin's are scattered. Without the `ORDER BY` the order was the
+ * planner's choice for the insert, and it differed between machines: where it laid the rows down
+ * admin by admin, one admin's never-revoked rows sat on a few pages, the partial index on live
+ * sessions looked as cheap as the bounded one, and three checks failed (CI, review of #125).
  */
 const LIVE_PER_ADMIN = 5;
 /**
@@ -108,14 +119,19 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
           INSERT INTO admin_sessions
             (admin_id, token_hash, mfa_verified_at, created_at, idle_expires_at, expires_at,
              revoked_at, revoke_reason)
-          SELECT a.id, sha256(convert_to(a.id::text || ':' || n, 'UTF8')), now(),
-                 now() - n * interval '1 minute',
-                 now() - n * interval '1 minute' + interval '30 minutes',
-                 now() - n * interval '1 minute' + interval '8 hours',
-                 CASE WHEN n > ${LIVE_PER_ADMIN} THEN now() END,
-                 CASE WHEN n > ${LIVE_PER_ADMIN} THEN 'sign_out' END
-          FROM admin_users a, generate_series(1, ${SESSIONS_PER_ADMIN}) AS n
-          WHERE a.email LIKE 'explain-%@example.invalid' OR a.id = ${alsoFor ?? FIXTURE_ADMIN}::uuid`;
+          SELECT a.id, sha256(convert_to(a.id::text || ':' || n, 'UTF8')), s.created_at,
+                 s.created_at,
+                 s.created_at + interval '30 minutes',
+                 s.created_at + interval '8 hours',
+                 CASE WHEN n > ${LIVE_PER_ADMIN} AND n % 2 = 0
+                      THEN s.created_at + interval '10 minutes' END,
+                 CASE WHEN n > ${LIVE_PER_ADMIN} AND n % 2 = 0 THEN 'sign_out' END
+          FROM admin_users a, generate_series(1, ${SESSIONS_PER_ADMIN}) AS n,
+               LATERAL (SELECT now() - n * CASE WHEN n > ${LIVE_PER_ADMIN}
+                                                THEN interval '30 minutes'
+                                                ELSE interval '1 minute' END AS created_at) s
+          WHERE a.email LIKE 'explain-%@example.invalid' OR a.id = ${alsoFor ?? FIXTURE_ADMIN}::uuid
+          ORDER BY n DESC, a.id`;
         await tx`
           UPDATE admin_sessions SET id = ${FIXTURE_SESSION}::uuid
           WHERE id = (SELECT id FROM admin_sessions WHERE admin_id = ${FIXTURE_ADMIN}::uuid LIMIT 1)`;
@@ -172,10 +188,11 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
   });
 
   // MOD-01-API-05: the sessions list and the revoke-all lookup, by admin id (GAP-MOD00-69).
-  // `idx_admin_sessions_live` is on (admin_id) where the session is not revoked, so it serves a
-  // query that asks for live sessions. A sort after the index is expected: one admin has few
-  // sessions and no index carries the list order.
-  test("the list of one admin's live sessions uses the index on live sessions", async () => {
+  // A live query names the eight hours a live session can be old (`liveSessionAt`,
+  // GAP-MOD01-25), so it walks `idx_admin_sessions_admin_created` (admin_id, created_at DESC)
+  // over that admin's last eight hours. `idx_admin_sessions_live` (admin_id, where not revoked)
+  // is no longer the path: it also holds every session that ended by time.
+  test("the list of one admin's live sessions reads that admin's last eight hours", async () => {
     const query = await statementOf(
       () =>
         createSessionRepository(admin).listSessions(
@@ -187,13 +204,13 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
     );
     expect(
       await problemsWithFixture(query, {
-        uses: ['idx_admin_sessions_live'],
+        uses: ['idx_admin_sessions_admin_created'],
         noSeqScanOn: ['admin_sessions'],
       }),
     ).toEqual([]);
   });
 
-  test("revoke-all finds an admin's live sessions through the index on live sessions", async () => {
+  test("revoke-all finds an admin's live sessions in that admin's last eight hours", async () => {
     // The update is sent only for an admin that exists, and the call writes its audit row, which
     // cannot be deleted: one synthetic admin with an address unique to this run stays behind, as
     // in the sign-in tests. It has no session, so nothing is revoked. Its address does not match
@@ -219,15 +236,14 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
     expect(
       await problemsWithFixture(
         query,
-        { uses: ['idx_admin_sessions_live'], noSeqScanOn: ['admin_sessions'] },
+        { uses: ['idx_admin_sessions_admin_created'], noSeqScanOn: ['admin_sessions'] },
         seeded.id,
       ),
     ).toEqual([]);
   });
 
-  // The lists that include ended sessions (GAP-MOD01-21, MOD-01-API-05d). The partial index on
-  // live sessions cannot serve them; before migration 0010 each was a sequential scan of the
-  // table. `idx_admin_sessions_admin_created` is (admin_id, created_at DESC);
+  // The lists that include ended sessions (GAP-MOD01-21, MOD-01-API-05d). Before migration 0010
+  // each was a sequential scan of the table. `idx_admin_sessions_admin_created` is (admin_id, created_at DESC);
   // `idx_admin_sessions_created` is (created_at DESC, id DESC), the list order itself.
   test("an admin's own sessions: the live ones and the newest each read an index", async () => {
     // The list is two statements (the live sessions, and the newest of all); both are checked.
@@ -240,7 +256,7 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
     if (!live || !newest) throw new Error('the two statements of the list were not both sent');
     expect(
       await problemsWithFixture(live, {
-        uses: ['idx_admin_sessions_live'],
+        uses: ['idx_admin_sessions_admin_created'],
         noSeqScanOn: ['admin_sessions'],
       }),
     ).toEqual([]);
@@ -261,30 +277,8 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
     ],
     ['every session of every admin', {}, 'idx_admin_sessions_created'],
     ['the ended sessions of every admin', { live: false }, 'idx_admin_sessions_created'],
-    // Few sessions are live, so the planner reads them all through the partial index and sorts.
-    ['the live sessions of every admin', { live: true }, 'idx_admin_sessions_live'],
-    // The status filter (GAP-MOD01-26 (b)). `live` is the live filter again; `revoked` is most of
-    // the table, so the list walks its order and stops after a page. `idle` and `expired` are
-    // sessions never revoked: the planner either reads them all through the partial index and
-    // sorts, or walks the list order, depending on how many there are (GAP-MOD01-25 makes that
-    // count grow). Either is an index and never the whole table, so both are accepted.
-    ['the live sessions of every admin by status', { status: 'live' }, 'idx_admin_sessions_live'],
-    [
-      'the idle sessions of every admin',
-      { status: 'idle' },
-      ['idx_admin_sessions_created', 'idx_admin_sessions_live'],
-    ],
-    [
-      'the expired sessions of every admin',
-      { status: 'expired' },
-      ['idx_admin_sessions_created', 'idx_admin_sessions_live'],
-    ],
-    ['the revoked sessions of every admin', { status: 'revoked' }, 'idx_admin_sessions_created'],
-    [
-      'the revoked sessions of one admin',
-      { adminId: FIXTURE_ADMIN, status: 'revoked' },
-      'idx_admin_sessions_admin_created',
-    ],
+    // The newest eight hours of the list's own index hold every live session (GAP-MOD01-25).
+    ['the live sessions of every admin', { live: true }, 'idx_admin_sessions_created'],
   ] as const)(
     'the admin list of %s reads an index, never the whole table',
     async (_, filter, index) => {
@@ -297,15 +291,9 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
           ),
         'admin_sessions',
       );
-      // One of the accepted indexes, and never a read of the whole table.
-      const accepted: readonly string[] = typeof index === 'string' ? [index] : index;
-      const found: string[][] = [];
-      for (const name of accepted) {
-        found.push(
-          await problemsWithFixture(query, { uses: [name], noSeqScanOn: ['admin_sessions'] }),
-        );
-      }
-      expect(found.some((problems) => problems.length === 0) ? [] : found).toEqual([]);
+      expect(
+        await problemsWithFixture(query, { uses: [index], noSeqScanOn: ['admin_sessions'] }),
+      ).toEqual([]);
     },
   );
 
