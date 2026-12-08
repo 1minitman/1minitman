@@ -11,7 +11,7 @@ import {
 
 // Admin sessions in `admin_sessions` (MOD-01-API-01). Only the token's hash is stored. Sign-in
 // (MOD-01-API-04) calls `issue` after the second factor; every guarded request calls `resolve`.
-// Keep-alive, revocation and the sessions list come with MOD-01-API-05.
+// Keep-alive, revocation and the sessions list: `session-repository.ts` (MOD-01-API-05).
 
 export interface IssueSessionInput {
   adminId: string;
@@ -24,6 +24,11 @@ export interface IssueSessionInput {
   asn?: number;
   /** `admin.session_idle_minutes`, read by the caller. */
   idleMinutes: number;
+  /**
+   * False for an invite's enrolment session: no factor was checked, so the session does not count
+   * as a fresh factor check for step-up (MOD-01-API-05).
+   */
+  verified?: boolean;
   now?: Date;
 }
 
@@ -60,6 +65,8 @@ export const createAdminSessionStore = (database: Database): AdminSessionStore =
           tokenHash: hashSessionToken(token),
           mfaFactorId: input.mfaFactorId,
           mfaVerifiedAt: now,
+          // Step-up freshness (rule 6) is read from `reauth_at`: an invite checked no factor.
+          reauthAt: input.verified === false ? null : now,
           ip: input.ip,
           userAgent: input.userAgent,
           ipCountry: input.ipCountry,
