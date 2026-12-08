@@ -26,9 +26,12 @@ resource "cloudflare_zero_trust_access_policy" "allow" {
 # A service token for an automated reader that cannot sign in by e-mail: the deploy's header
 # check (`check:deployed-headers`, MOD-00-OPS-03 follow-up). Off unless service_token_name is
 # set. The token gets through with a Service Auth policy (decision "non_identity"): Access checks
-# the two request headers and asks for no sign-in. It reaches every destination of this
-# application, static files only. The client secret is shown once, at creation, and is kept in
-# the Terraform state: read it from the sensitive output and store it as a CI secret.
+# the two request headers and asks for no sign-in. The token passes Access on every destination
+# of this application and on everything served under those hosts, so give it an application of
+# its own that lists only the hosts the reader needs: never one that also covers a host with
+# more behind it (the console host forwards /admin/v1 to the API). The client secret is shown
+# once, at creation, and is kept in the Terraform state: read it from the sensitive output and
+# store it as a CI secret.
 resource "cloudflare_zero_trust_access_service_token" "reader" {
   count = var.service_token_name == null ? 0 : 1
 

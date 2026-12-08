@@ -169,21 +169,63 @@ module "pages" {
 # Staging protection [WEB §7], GAP-MOD00-44 (e): nothing of staging's three apps is public. Access
 # covers each custom host, each project's pages.dev host and every preview under it. The API host
 # stays outside Access: the member app, the smoke check and the origin lock need it.
+#
+# With access_header_check_token on, the website's custom host leaves this application for one
+# of its own (module access_site, below), because a service token passes Access on every host
+# of the application it is attached to, and the console host forwards /admin/v1 to the API.
+locals {
+  site_host         = try(var.pages_hosts["site"].hostname, null)
+  site_own_access   = var.access_header_check_token && local.site_host != null
+  site_access_hosts = local.site_own_access ? [local.site_host] : []
+}
+
 module "access" {
   source = "../../modules/access_app"
 
   account_id = var.cloudflare_account_id
   name       = "1minitman ${local.env}"
   destinations = concat(
-    [for app, host in var.pages_hosts : host.hostname],
+    [for app, host in var.pages_hosts : host.hostname if !contains(local.site_access_hosts, host.hostname)],
     flatten([for app, subdomain in module.pages.subdomains : [subdomain, "*.${subdomain}"]]),
   )
   allowed_emails        = var.access_allowed_emails
   allowed_email_domains = var.access_allowed_email_domains
   session_duration      = var.access_session_duration
-  # The deploy's header check reads the staging site through Access with this token
-  # (MOD-00-OPS-03 follow-up). Off by default.
-  service_token_name = var.access_header_check_token ? "header-check" : null
+  # No service token here, ever: this application covers the console host.
+}
+
+# The website's custom host alone, with the same e-mail allow list plus the Service Auth policy
+# of the deploy's header check (MOD-00-OPS-03 follow-up). Off by default.
+module "access_site" {
+  source = "../../modules/access_app"
+  count  = var.access_header_check_token ? 1 : 0
+
+  account_id            = var.cloudflare_account_id
+  name                  = "1minitman ${local.env} site"
+  destinations          = local.site_access_hosts
+  allowed_emails        = var.access_allowed_emails
+  allowed_email_domains = var.access_allowed_email_domains
+  session_duration      = var.access_session_duration
+  service_token_name    = "header-check"
+}
+
+# The reach of the header check's token, checked at every plan: it is attached to the site's own
+# application only, and that application lists the website's custom host and nothing else.
+check "header_check_token_reach" {
+  assert {
+    condition     = !module.access.has_service_token
+    error_message = "The staging Access application that covers the console must not let a service token through."
+  }
+  assert {
+    condition = alltrue([
+      for site in module.access_site : site.has_service_token && site.destinations == [local.site_host]
+    ])
+    error_message = "The header-check token may reach the website's custom host only: access_header_check_token needs pages_hosts.site, and the site application must list that host alone."
+  }
+  assert {
+    condition     = !var.access_header_check_token || !contains(module.access.destinations, coalesce(local.site_host, "-"))
+    error_message = "With the header-check token on, the website's custom host must not also be in the shared staging Access application."
+  }
 }
 
 # Admin edge (TRX-009, GAP-MOD01-01, MOD-01-API-01): the console calls its own origin, and this

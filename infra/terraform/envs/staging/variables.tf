@@ -94,7 +94,7 @@ variable "access_session_duration" {
 }
 
 variable "access_header_check_token" {
-  description = "Create the Access service token \"header-check\" and its Service Auth policy, so the deploy's header check can read the staging site. Off by default: nothing changes until the owner turns it on."
+  description = "Give the website's custom host (pages_hosts.site) its own Access application with the service token \"header-check\" and its Service Auth policy, so the deploy's header check can read the staging site. The token reaches that host only. Off by default: nothing changes until the owner turns it on."
   type        = bool
   default     = false
 }

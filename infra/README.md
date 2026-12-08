@@ -548,33 +548,43 @@ instead (GAP-MOD00-44 (e)).
 
 **A service token for the deploy's header check** (`MOD-00-OPS-01` follow-up). The deploy reads
 the staging site to check its headers (`check:deployed-headers`), and a program cannot sign in by
-e-mail. With `access_header_check_token = true` in `envs/staging/terraform.tfvars`, module
-`access_app` creates the Access service token `header-check` (valid one year) and a Service Auth
-policy for it on the staging Access application. It is off by default, so nothing changes until
-it is turned on. The token reaches every staging Pages host of that application (static files
-only), not the API. Its client secret exists once, at creation, and is kept in the Terraform
-state (the state bucket is private; treat the state as a secret).
+e-mail. With `access_header_check_token = true` in `envs/staging/terraform.tfvars` (it needs
+`pages_hosts.site`), the website's custom host leaves the shared Access application and gets one
+of its own, `1minitman staging site`, with the same e-mail allow list plus a Service Auth policy
+for a new service token, `header-check` (valid one year). It is off by default, so nothing
+changes until it is turned on.
 
-Owner, once, in `infra/terraform/envs/staging`:
+**Reach: the website's custom host only.** A service token passes Access on every host of the
+application it is attached to. The console host forwards `/admin/v1` to the API, so the token is
+never attached to the application that covers the console; a `check` block in the staging root
+fails the plan's checks if it ever is, and the module's tests
+(`modules/access_app/tests`, `terraform test`) cover both cases. The token's client secret exists
+once, at creation, and is kept in the Terraform state (the state bucket is private; treat the
+state as a secret).
+
+Owner, once, in `infra/terraform/envs/staging`. Do not start a staging deploy between steps 3
+and 4: the old token stops working on the site at step 3.
 
 1. Terraform's `CLOUDFLARE_API_TOKEN` also needs **Account, Access: Service Tokens, Edit**; add it
    if `plan` reports a permission error.
-2. Replace the token made by hand (recommended): in the Zero Trust dashboard delete the
-   hand-made Service Auth policy and the `header-check` service token, so two do not coexist.
-   Importing it instead is possible
-   (`terraform import 'module.access.cloudflare_zero_trust_access_service_token.reader[0]' <id>`;
-   the id format is in the Cloudflare provider's documentation for that resource), but an imported
-   token has no client secret in the state, so the outputs below stay empty and the hand-made
-   policy must still be deleted. Replacement is simpler.
-3. Set `access_header_check_token = true` in `terraform.tfvars`.
-4. `terraform plan`: expect two resources to add (the service token and its policy) and the
-   Access application to change in place (a second policy). Nothing else. Then `terraform apply`.
-5. Copy the two values into the GitHub `staging` environment's secrets without printing them to
+2. Set `access_header_check_token = true` in `terraform.tfvars`.
+3. `terraform plan`: expect four resources to add (the site application, its allow-list policy,
+   the service token and its policy) and the shared Access application to change in place (the
+   website's host leaves its destinations; a policy added by hand in the dashboard leaves its
+   policies). Nothing else. Then `terraform apply`. For a moment during the apply the website's
+   host may be in neither application; it is staging and `noindex`.
+4. Copy the two values into the GitHub `staging` environment's secrets without printing them to
    a shared log, for example:
    `terraform output -raw access_header_check_client_id | gh secret set CF_ACCESS_CLIENT_ID --env staging`
    and the same with `access_header_check_client_secret` and `CF_ACCESS_CLIENT_SECRET`.
-6. `terraform output access_header_check_expires_at` says when it stops working. Before then,
-   replace it: `terraform apply -replace='module.access.cloudflare_zero_trust_access_service_token.reader[0]'`,
-   then step 5 again.
+5. Only now delete the service token and the Service Auth policy that were made by hand in the
+   Zero Trust dashboard; nothing uses them any more. (Importing the hand-made token instead is
+   not offered: an imported token has no client secret in the state.)
+6. `terraform output access_header_check_expires_at` gives the day the token stops working. Put
+   that date in the owner's calendar and in the open items
+   ([1MM-LOG-04](../docs/1MM-LOG-04-OPEN-DECISIONS-AND-FOLLOW-UPS.md)); nothing in the repository
+   can warn before it. To replace it:
+   `terraform apply -replace='module.access_site[0].cloudflare_zero_trust_access_service_token.reader[0]'`,
+   then step 4 again. An expired token shows as a failed header check in the staging deploy.
 
 The local equivalents (PostgreSQL 16 + PostGIS, Redis) are in `docker-compose.yml` at the repo root.

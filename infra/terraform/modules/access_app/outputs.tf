@@ -24,3 +24,13 @@ output "service_token_expires_at" {
   description = "When the service token stops working; null when no token is asked for."
   value       = one(cloudflare_zero_trust_access_service_token.reader[*].expires_at)
 }
+
+output "has_service_token" {
+  description = "Whether this application lets a service token through. Known at plan time, for checks in the root."
+  value       = var.service_token_name != null
+}
+
+output "destinations" {
+  description = "The hosts this application protects, as given."
+  value       = var.destinations
+}

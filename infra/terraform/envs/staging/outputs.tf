@@ -76,17 +76,17 @@ output "access_application_aud" {
 # GitHub `staging` environment's secret of the same purpose. Null while the token is off.
 output "access_header_check_client_id" {
   description = "GitHub staging secret CF_ACCESS_CLIENT_ID."
-  value       = module.access.service_token_client_id
+  value       = one(module.access_site[*].service_token_client_id)
   sensitive   = true
 }
 
 output "access_header_check_client_secret" {
   description = "GitHub staging secret CF_ACCESS_CLIENT_SECRET."
-  value       = module.access.service_token_client_secret
+  value       = one(module.access_site[*].service_token_client_secret)
   sensitive   = true
 }
 
 output "access_header_check_expires_at" {
   description = "When the header check's service token expires and must be replaced."
-  value       = module.access.service_token_expires_at
+  value       = one(module.access_site[*].service_token_expires_at)
 }
