@@ -11,7 +11,8 @@ import { reportError } from './sentry';
 
 /**
  * What the network banner (ES5) shows. `offline` while the phone has no connection; `backOnline`
- * for a short while after it returns, with how many of the member's queued actions were sent.
+ * for a short while after it returns, with how many of the member's queued actions were sent
+ * since it returned, whoever started the send (the outbox's own count, GAP-MOD00-80).
  */
 export type BannerState =
   { status: 'hidden' } | { status: 'offline' } | { status: 'backOnline'; sent: number };
@@ -29,7 +30,8 @@ export const BACK_ONLINE_MS = duration['undo-toast'];
 /**
  * Follows the connection: shows the banner, and sends the outbox when there is a reason to
  * think it will go through: the connection came back, the app came to the front, a session
- * token arrived (sign-in or refresh), and a few times after a run that left items behind.
+ * token arrived (sign-in or refresh), and a few times after a run that left items behind,
+ * including a run the outbox started by itself.
  * Call once when the app starts; returns the function that stops it.
  */
 export const watchReconnect = (outbox: Outbox = appOutbox): (() => void) => {
@@ -38,6 +40,13 @@ export const watchReconnect = (outbox: Outbox = appOutbox): (() => void) => {
   let stopped = false;
   /** Counts connection changes, so an answer that belongs to an older one is ignored. */
   let change = 0;
+  /**
+   * The outbox's count of visible items sent, read when the connection was lost. It is not read
+   * again while a count is still owed: the connection came back and went before "Back online"
+   * could show, so what was sent then belongs to the next time it shows.
+   */
+  let sentBefore = 0;
+  let owed = false;
   const show = (banner: BannerState) => {
     if (!stopped) useBannerStore.setState({ banner });
   };
@@ -56,18 +65,33 @@ export const watchReconnect = (outbox: Outbox = appOutbox): (() => void) => {
       reportError(thrown);
       return { sent: 0, visibleSent: 0, dropped: 0, left: 0 };
     }
-    if (!stopped && result.left > 0 && online() && attempt < REQUEST_POLICY.maxTries - 1) {
-      clearTimeout(again);
-      again = setTimeout(() => void send(attempt + 1), retryDelay(attempt));
-    }
+    planRetry(result, attempt);
     return result;
   };
+  const planRetry = (result: FlushResult, attempt: number) => {
+    if (stopped || result.left === 0 || !online()) return;
+    if (attempt >= REQUEST_POLICY.maxTries - 1) return;
+    clearTimeout(again);
+    again = setTimeout(() => void send(attempt + 1), retryDelay(attempt));
+  };
+
+  const stopRuns = outbox.onRun((result, selfStarted) => {
+    // A run the outbox started by itself has nobody else to try again for what it left.
+    if (selfStarted) planRetry(result, 0);
+    // While "Back online" shows, it counts everything sent since the connection came back.
+    const { banner } = useBannerStore.getState();
+    if (banner.status !== 'backOnline') return;
+    const sent = outbox.visibleSent() - sentBefore;
+    if (sent !== banner.sent) show({ status: 'backOnline', sent });
+  });
 
   const onChange = (isOnline: boolean | null, before: boolean | null) => {
     if (isOnline === before || isOnline === null) return;
     const mine = ++change;
     clearTimeout(hide);
     if (!isOnline) {
+      if (!owed) sentBefore = outbox.visibleSent();
+      owed = true;
       clearTimeout(again);
       show({ status: 'offline' });
       return;
@@ -77,7 +101,8 @@ export const watchReconnect = (outbox: Outbox = appOutbox): (() => void) => {
     void send().then((result) => {
       // The connection changed again while this ran: the newer change owns the banner.
       if (result === null || mine !== change || !wasOffline) return;
-      show({ status: 'backOnline', sent: result.visibleSent });
+      owed = false;
+      show({ status: 'backOnline', sent: outbox.visibleSent() - sentBefore });
       clearTimeout(hide);
       hide = setTimeout(() => show({ status: 'hidden' }), BACK_ONLINE_MS);
     });
@@ -99,6 +124,7 @@ export const watchReconnect = (outbox: Outbox = appOutbox): (() => void) => {
     clearTimeout(hide);
     clearTimeout(again);
     stopNetwork();
+    stopRuns();
     focus.remove();
     stopSession();
   };
