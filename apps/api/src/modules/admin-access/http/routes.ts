@@ -13,6 +13,8 @@ import type { Sessions } from '../application/sessions';
 import { mountOwnAccountRoutes } from './own-account-routes';
 import { mountSessionRoutes } from './session-routes';
 import { mountApprovalRoutes } from './approval-routes';
+import { mountRbacRoutes } from './rbac-routes';
+import type { RbacReader } from '../infrastructure/rbac-reader';
 import type { ApprovalEngine } from '../infrastructure/approval-engine';
 import { mountSignInRoutes, type SignInRoutesDeps } from './sign-in-routes';
 
@@ -73,6 +75,15 @@ const unwiredApprovals: ApprovalEngine = {
   get: down,
 };
 
+const unwiredRbac: RbacReader = {
+  permissions: down,
+  roles: down,
+  role: down,
+  matrix: down,
+  grants: down,
+  effectivePermissions: down,
+};
+
 /** Without a database every audit read refuses (the document still lists the operations). */
 const unwiredAuditLog: AuditLog = {
   list: down,
@@ -93,6 +104,8 @@ export interface AdminAccessRoutesDeps {
   signIn?: AdminSignInWiring;
   /** The approval engine (MOD-01-API-06); without it the approval routes answer 503. */
   approvals?: ApprovalEngine;
+  /** The reads of roles and grants (MOD-01-API-07); without it they answer 503. */
+  rbac?: RbacReader;
   /** The audit log (MOD-01-API-10); absent in tools and tests that do not read it. */
   auditLog?: AuditLog;
 }
@@ -131,6 +144,12 @@ export const mountAdminAccessRoutes = (router: Router, deps: AdminAccessRoutesDe
   });
   mountApprovalRoutes(router, {
     guards: deps.guards,
+    approvals: deps.approvals ?? unwiredApprovals,
+    idempotency: deps.idempotency,
+  });
+  mountRbacRoutes(router, {
+    guards: deps.guards,
+    rbac: deps.rbac ?? unwiredRbac,
     approvals: deps.approvals ?? unwiredApprovals,
     idempotency: deps.idempotency,
   });

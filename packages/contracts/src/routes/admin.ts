@@ -33,6 +33,21 @@ import {
   AdminApprovalPageSchema,
   AdminApprovalRejectSchema,
   AdminApprovalSchema,
+  AdminPermissionListSchema,
+  AdminRoleListSchema,
+  AdminRoleDetailSchema,
+  AdminRoleMatrixSchema,
+  AdminGrantPageSchema,
+  AdminGrantListQuerySchema,
+  AdminEffectivePermissionListSchema,
+  AdminRoleCreateSchema,
+  AdminRoleCloneSchema,
+  AdminRoleUpdateSchema,
+  AdminRolePermissionsSchema,
+  AdminApprovalReasonSchema,
+  AdminGrantCreateSchema,
+  AdminGrantExtendSchema,
+  AdminApprovalAcceptedSchema,
   AdminExportSchema,
   AuditChainStatusSchema,
   AuditEntryDetailSchema,
@@ -915,5 +930,212 @@ export const adminApprovalCancelRoute = createRoute({
       description: 'Cancelled.',
       content: { 'application/json': { schema: AdminApprovalSchema } },
     },
+  },
+});
+
+// Roles, permissions and grants (MOD-01-API-07, [ADM A05]; rules 25–31).
+
+const roleParams = z.object({ role_id: z.uuid() });
+const grantParams = z.object({ grant_id: z.uuid() });
+
+const readResponses = <T extends z.ZodType>(summary: string, schema: T) => ({
+  ...problemResponses(...PERMISSION_PROBLEMS, 'validation', 'not_found'),
+  200: { description: summary, content: { 'application/json': { schema } } },
+});
+
+const readBase = {
+  method: 'get' as const,
+  tags: ['Admin roles'],
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: 'roles.read',
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+};
+
+export const adminPermissionsListRoute = createRoute({
+  ...readBase,
+  path: '/permissions',
+  summary: 'The permission catalogue, with flags, scopes and dependencies',
+  responses: readResponses('The catalogue.', AdminPermissionListSchema),
+});
+
+export const adminRolesListRoute = createRoute({
+  ...readBase,
+  path: '/roles',
+  summary: 'Every role, with permission and holder counts',
+  responses: readResponses('The roles.', AdminRoleListSchema),
+});
+
+export const adminRoleRoute = createRoute({
+  ...readBase,
+  path: '/roles/{role_id}',
+  summary: 'One role and its permissions',
+  request: { params: roleParams },
+  responses: readResponses('The role.', AdminRoleDetailSchema),
+});
+
+export const adminRoleMatrixRoute = createRoute({
+  ...readBase,
+  path: '/matrix',
+  summary: 'Every role against every permission',
+  responses: readResponses('The matrix.', AdminRoleMatrixSchema),
+});
+
+export const adminGrantsListRoute = createRoute({
+  ...readBase,
+  path: '/grants',
+  summary: 'Role grants, newest first',
+  description: 'Filter by `admin_id`, `role_id` and `status`. Keyset pages of 25, 50 or 100.',
+  request: { query: AdminGrantListQuerySchema },
+  responses: readResponses('One page of grants.', AdminGrantPageSchema),
+});
+
+export const adminEffectivePermissionsRoute = createRoute({
+  ...readBase,
+  path: '/admins/{admin_id}/effective-permissions',
+  summary: "An admin's effective permissions now, with scope and the role that gives each",
+  request: { params: z.object({ admin_id: z.uuid() }) },
+  responses: readResponses(
+    'The rows of `v_admin_effective_permissions`.',
+    AdminEffectivePermissionListSchema,
+  ),
+});
+
+const requestResponses = {
+  ...problemResponses(
+    ...PERMISSION_PROBLEMS,
+    ...IDEMPOTENT_WRITE_PROBLEMS,
+    'not_found',
+    'illegal_state',
+    'duplicate',
+  ),
+  202: {
+    description: 'Sent for approval; nothing has changed yet.',
+    content: { 'application/json': { schema: AdminApprovalAcceptedSchema } },
+  },
+};
+
+/** An A05 write: `roles.manage` (reason, step-up, approval); 202 with the request (rule 7). */
+const requestBase = (summary: string, description: string) => ({
+  tags: ['Admin roles'],
+  summary,
+  description:
+    description +
+    " Needs `roles.manage` with step-up, and a second admin's approval: the answer is 202 " +
+    'with the request (`GET /approvals/{approval_id}`).',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: 'roles.manage',
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  responses: requestResponses,
+});
+
+export const adminRoleCreateRoute = createRoute({
+  ...requestBase(
+    'Create a custom role',
+    'A key `^[a-z_]{3,40}$` not in use, and a permission set that includes every dependency.',
+  ),
+  method: 'post',
+  path: '/roles',
+  request: { headers: IdempotencyHeadersSchema, body: json(AdminRoleCreateSchema) },
+});
+
+export const adminRoleUpdateRoute = createRoute({
+  ...requestBase(
+    'Rename a custom role, or change its description or holder limit',
+    'System roles are never changed (409 `illegal_state`).',
+  ),
+  method: 'patch',
+  path: '/roles/{role_id}',
+  request: {
+    params: roleParams,
+    headers: IdempotencyHeadersSchema,
+    body: json(AdminRoleUpdateSchema),
+  },
+});
+
+export const adminRolePermissionsRoute = createRoute({
+  ...requestBase(
+    'Set the permissions of a custom role',
+    'The whole set, with every dependency. Nobody changes the permissions of a role they hold (rule 28).',
+  ),
+  method: 'put',
+  path: '/roles/{role_id}/permissions',
+  request: {
+    params: roleParams,
+    headers: IdempotencyHeadersSchema,
+    body: json(AdminRolePermissionsSchema),
+  },
+});
+
+export const adminRoleCloneRoute = createRoute({
+  ...requestBase(
+    'Copy a role, system or custom, into a new custom role',
+    'The permissions are copied as they are when the request is made.',
+  ),
+  method: 'post',
+  path: '/roles/{role_id}/clone',
+  request: {
+    params: roleParams,
+    headers: IdempotencyHeadersSchema,
+    body: json(AdminRoleCloneSchema),
+  },
+});
+
+export const adminRoleRetireRoute = createRoute({
+  ...requestBase('Retire a custom role', 'Its permissions leave every holder at once (rule 31).'),
+  method: 'post',
+  path: '/roles/{role_id}/retire',
+  request: {
+    params: roleParams,
+    headers: IdempotencyHeadersSchema,
+    body: json(AdminApprovalReasonSchema),
+  },
+});
+
+export const adminRoleRestoreRoute = createRoute({
+  ...requestBase(
+    'Restore a retired custom role',
+    'A role that is not retired answers 409 `illegal_state`.',
+  ),
+  method: 'post',
+  path: '/roles/{role_id}/restore',
+  request: {
+    params: roleParams,
+    headers: IdempotencyHeadersSchema,
+    body: json(AdminApprovalReasonSchema),
+  },
+});
+
+export const adminGrantCreateRoute = createRoute({
+  ...requestBase(
+    'Grant a role to an admin',
+    "Not to yourself (rule 28); not past the role's `max_holders` (409 with `limit` and `used`); the scope allowed by at least one permission of the role (rule 29).",
+  ),
+  method: 'post',
+  path: '/grants',
+  request: { headers: IdempotencyHeadersSchema, body: json(AdminGrantCreateSchema) },
+});
+
+export const adminGrantRevokeRoute = createRoute({
+  ...requestBase('Revoke a grant', 'Not your own (rule 28).'),
+  method: 'post',
+  path: '/grants/{grant_id}/revoke',
+  request: {
+    params: grantParams,
+    headers: IdempotencyHeadersSchema,
+    body: json(AdminApprovalReasonSchema),
+  },
+});
+
+export const adminGrantExtendRoute = createRoute({
+  ...requestBase(
+    'Extend a time-boxed grant',
+    'A new grant with the later expiry replaces it. Not your own, not a break-glass grant, not one already revoked or expired.',
+  ),
+  method: 'post',
+  path: '/grants/{grant_id}/extend',
+  request: {
+    params: grantParams,
+    headers: IdempotencyHeadersSchema,
+    body: json(AdminGrantExtendSchema),
   },
 });
