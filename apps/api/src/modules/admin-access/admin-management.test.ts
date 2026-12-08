@@ -636,11 +636,15 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
             UPDATE admin_user_roles SET revoked_at = now()
             WHERE role_id = ${superRole}::uuid AND admin_id <> ${superAdmin.adminId}::uuid
               AND revoked_at IS NULL`);
+          outcome.other = await suspend?.check?.(tx, decider.adminId, {});
+          // A break-glass grant ends within 4 hours, so it never counts as another super admin.
+          await tx.execute(sql`
+            INSERT INTO admin_user_roles (admin_id, role_id, is_break_glass, expires_at)
+            VALUES (${decider.adminId}::uuid, ${superRole}::uuid, true, now() + interval '1 hour')`);
           outcome.suspend = await suspend?.check?.(tx, superAdmin.adminId, {});
           outcome.deactivate = await deactivate?.check?.(tx, superAdmin.adminId, {
             reassign_to: null,
           });
-          outcome.other = await suspend?.check?.(tx, decider.adminId, {});
           throw new Rollback();
         })
         .catch((error: unknown) => {
@@ -679,6 +683,17 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
                   ${JSON.stringify({ before: { display_name: `decider ${letters}`.slice(0, 40) }, after: { display_name: 'Fail' } })}::jsonb,
                   ${REASON}, ${leaver.adminId}::uuid, 'failed', ${manager.adminId}::uuid, now(),
                   'dependency_unavailable')
+          RETURNING id::text AS id`);
+        return row?.id ?? '';
+      });
+      // Someone else's request naming the leaver as its only approver.
+      const namedId = await withAdminTx(database, async (tx) => {
+        const [row] = await tx.execute<{ id: string }>(sql`
+          INSERT INTO admin_approvals (permission_key, action, target_type, target_id, payload,
+                                       reason, requested_by, approver_id)
+          VALUES ('admins.manage', 'admin.update', 'admin_user', ${taker.adminId},
+                  ${JSON.stringify({ before: { display_name: 'Taker' }, after: { display_name: 'Named' } })}::jsonb,
+                  ${REASON}, ${manager.adminId}::uuid, ${leaver.adminId}::uuid)
           RETURNING id::text AS id`);
         return row?.id ?? '';
       });
@@ -722,6 +737,15 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
         SELECT status::text AS status, decision_note FROM admin_approvals
         WHERE id = ${pending.ok ? pending.approvalId : ''}::uuid`);
       expect(cancelled).toEqual({ status: 'cancelled', decision_note: 'requester_deactivated' });
+      // The request that named the leaver is open to any eligible approver again, and audited.
+      const [named] = await database.db.execute<{ status: string; approver_id: string | null }>(sql`
+        SELECT status::text AS status, approver_id::text AS approver_id FROM admin_approvals
+        WHERE id = ${namedId}::uuid`);
+      expect(named).toEqual({ status: 'pending', approver_id: null });
+      const [released] = await database.db.execute<{ action: string }>(sql`
+        SELECT action FROM admin_audit_log
+        WHERE target_type = 'admin_approval' AND target_id = ${namedId} AND action = 'approval.reassign'`);
+      expect(released?.action).toBe('approval.reassign');
       // The failed request of the leaver can no longer be retried.
       const retry = await access.approvals.approve(actor(superDecider), failedId, null);
       expect(retry).toMatchObject({ ok: false, code: 'illegal_state' });
@@ -853,8 +877,16 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
       );
       expect(asReader.status).toBe(200);
       const readerPage = (await asReader.json()) as { items: { id: string; email: string }[] };
-      expect(readerPage.items.map((i) => i.id)).toEqual([manager.adminId]);
-      expect(readerPage.items[0]?.email).toBe(`m***@1minit.com`);
+      // An address cannot be looked up by a reader who sees it masked: `q` is a name prefix.
+      expect(readerPage.items).toEqual([]);
+      const readerByName = await call(
+        reader,
+        'GET',
+        `/admins?q=${encodeURIComponent(`manager ${letters}`.slice(0, 40))}`,
+      );
+      const namePage = (await readerByName.json()) as { items: { id: string; email: string }[] };
+      expect(namePage.items.map((i) => i.id)).toEqual([manager.adminId]);
+      expect(namePage.items[0]?.email).toBe(`m***@1minit.com`);
 
       const asManager = await call(
         manager,

@@ -689,6 +689,23 @@ const deactivateExecutor = (
         plain: ['status', 'cause'],
       });
     }
+    // Others' requests that name the leaver as their approver go back to any eligible approver
+    // (rule 41): only the named approver may decide them, and the leaver can no longer sign in.
+    const released = await tx.execute<{ id: string }>(sql`
+      UPDATE admin_approvals SET approver_id = NULL
+      WHERE approver_id = ${adminId}::uuid AND status = 'pending'
+      RETURNING id::text AS id`);
+    for (const { id } of released) {
+      await audit({
+        action: 'approval.reassign',
+        targetType: 'admin_approval',
+        targetId: id,
+        approvalId: id,
+        before: { approver_id: adminId },
+        after: { approver_id: null, cause: 'approver_deactivated' },
+        plain: ['approver_id', 'cause'],
+      });
+    }
     return {
       before: { status: admin.status },
       after: {
@@ -699,6 +716,7 @@ const deactivateExecutor = (
         recovery_codes_revoked: revoked.codes,
         devices_revoked: revoked.devices + devices.length,
         requests_cancelled: cancelled.length,
+        approvals_released: released.length,
         reassign_to: change.reassign_to,
       },
       plain: [
@@ -709,6 +727,7 @@ const deactivateExecutor = (
         'recovery_codes_revoked',
         'devices_revoked',
         'requests_cancelled',
+        'approvals_released',
         'reassign_to',
       ],
       afterCommit: () => announce(adminId),

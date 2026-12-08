@@ -192,7 +192,7 @@ export const createAdminDirectory = (database: Database, now: () => Date = () =>
         WHERE admin_id = ${readerId}::uuid AND permission_key = ${MANAGE_PERMISSION} LIMIT 1`)
     ).length > 0;
 
-  const filters = (filter: AdminListFilter): SQL[] => {
+  const filters = (filter: AdminListFilter, showEmail: boolean): SQL[] => {
     const where: SQL[] = [];
     if (filter.status) where.push(sql`admin_users.status = ${filter.status}::admin_status_t`);
     if (filter.role) {
@@ -214,8 +214,10 @@ export const createAdminDirectory = (database: Database, now: () => Date = () =>
         AND a.created_at > now() - make_interval(days => ${filter.inactiveDays}::int))`);
     }
     if (filter.q) {
-      const email = filter.q.includes('@') ? normaliseEmail(filter.q) : null;
-      if (filter.q.includes('@')) {
+      // The e-mail form is for readers who see addresses; anyone else could confirm a guess at a
+      // masked address with it, so for them `q` is only ever a name prefix (TRX-120).
+      if (showEmail && filter.q.includes('@')) {
+        const email = normaliseEmail(filter.q);
         where.push(email ? sql`admin_users.email = ${email}::citext` : sql`false`);
       } else {
         const prefix = `${escapeLike(filter.q)}%`;
@@ -235,7 +237,10 @@ export const createAdminDirectory = (database: Database, now: () => Date = () =>
       filter: AdminListFilter,
     ): Promise<ListPage & { items: AdminListItem[] }> {
       const page = adminUserList.plan(query);
-      const conditions = [page.where, ...filters(filter)].filter((c): c is SQL => Boolean(c));
+      const showEmail = await managesAdmins(readerId);
+      const conditions = [page.where, ...filters(filter, showEmail)].filter((c): c is SQL =>
+        Boolean(c),
+      );
       const where = conditions.length > 0 ? sql`WHERE ${sql.join(conditions, sql` AND `)}` : sql``;
       const rows = await db.execute<ItemRow & { cursor_key: string }>(sql`
         SELECT ${itemColumns}, ${page.key} AS cursor_key
@@ -243,7 +248,6 @@ export const createAdminDirectory = (database: Database, now: () => Date = () =>
         ${where}
         ORDER BY ${sql.join(page.orderBy, sql`, `)}
         LIMIT ${page.fetch}`);
-      const showEmail = await managesAdmins(readerId);
       return page.toResponse(rows, ({ cursor_key: _key, ...row }) => toItem(row, showEmail));
     },
 
