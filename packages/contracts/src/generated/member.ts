@@ -139,6 +139,7 @@ export interface components {
             tries_left?: number;
             limit?: number;
             used?: number;
+            cause?: string;
         };
         Readiness: {
             /** @enum {string} */
