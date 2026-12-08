@@ -1,6 +1,6 @@
 import type { Database } from '@1minitman/db';
 import { adminLoginAttempts, adminMfaFactors, adminSessions } from '@1minitman/db/schema';
-import { and, desc, eq, gt, isNotNull, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import { defineKeysetList } from '../../../platform/pagination';
 import type {
   AdminSessionRow,
@@ -12,6 +12,7 @@ import type {
 import type { AuditContext } from './audit-writer';
 import { sessionState } from '../domain/session';
 import { withAuditedAdminTx } from './audit-writer';
+import { liveSessionAt } from './live-session';
 import { reauthWindowFromConfig } from './pipeline-ports';
 import { contextOf } from './signin-repository';
 
@@ -57,14 +58,6 @@ const sessionColumns = {
   factorKind: adminMfaFactors.kind,
   factorLabel: adminMfaFactors.label,
 };
-
-/** A session that can still be used at `at`. */
-const liveAt = (at: Date) =>
-  and(
-    isNull(adminSessions.revokedAt),
-    gt(adminSessions.idleExpiresAt, at),
-    gt(adminSessions.expiresAt, at),
-  );
 
 /** The audit context of a permission route: who, the permission and the reason (rule 5). */
 const authorityContext = ({ caller, adminId, sessionId, permissionKey, reason }: Authority) =>
@@ -157,7 +150,7 @@ export const createSessionRepository = (database: Database): SessionRepository =
       const [row] = await database.db
         .select({ id: adminSessions.id })
         .from(adminSessions)
-        .where(and(eq(adminSessions.id, sessionId), liveAt(at)))
+        .where(and(eq(adminSessions.id, sessionId), liveSessionAt(at)))
         .limit(1);
       return Boolean(row);
     },
@@ -166,14 +159,7 @@ export const createSessionRepository = (database: Database): SessionRepository =
       const [row] = await db
         .update(adminSessions)
         .set({ idleExpiresAt, lastSeenAt: at })
-        .where(
-          and(
-            eq(adminSessions.id, sessionId),
-            isNull(adminSessions.revokedAt),
-            gt(adminSessions.idleExpiresAt, at),
-            gt(adminSessions.expiresAt, at),
-          ),
-        )
+        .where(and(eq(adminSessions.id, sessionId), liveSessionAt(at)))
         .returning({ idleExpiresAt: adminSessions.idleExpiresAt });
       return row ? row.idleExpiresAt : null;
     },
@@ -207,7 +193,7 @@ export const createSessionRepository = (database: Database): SessionRepository =
       // every session the admin ever had (GAP-MOD01-21). These two each stop after 50 rows of an
       // index: the live ones, and the newest of all, which hold every ended row the list can show.
       const [live, recent] = await Promise.all([
-        newest(and(eq(adminSessions.adminId, adminId), liveAt(at))),
+        newest(and(eq(adminSessions.adminId, adminId), liveSessionAt(at))),
         newest(eq(adminSessions.adminId, adminId)),
       ]);
       const liveIds = new Set(live.map((row) => row.id));
@@ -259,7 +245,7 @@ export const createSessionRepository = (database: Database): SessionRepository =
       const page = adminSessionList.plan(query);
       const conditions: (SQL | undefined)[] = [page.where];
       if (filter.adminId) conditions.push(eq(adminSessions.adminId, filter.adminId));
-      if (filter.live === true) conditions.push(liveAt(at));
+      if (filter.live === true) conditions.push(liveSessionAt(at));
       if (filter.live === false) {
         conditions.push(
           or(
@@ -359,7 +345,7 @@ export const createSessionRepository = (database: Database): SessionRepository =
                 and(
                   eq(adminSessions.adminId, adminId),
                   ne(adminSessions.id, authority.sessionId),
-                  liveAt(at),
+                  liveSessionAt(at),
                 ),
               )
               .returning({ id: adminSessions.id });

@@ -5,8 +5,9 @@ import { encode } from 'uqr';
 import { api } from '../lib/api';
 import { useActionKey } from '../lib/idempotency';
 import { t } from '../lib/i18n';
-import { call, problemMessage, problemOf, type ApiProblem } from '../lib/problem';
+import { call, problemMessage, problemOf } from '../lib/problem';
 import { linkClass } from './auth-frame';
+import { isStepUpCancelled, useStepUpRun } from './step-up';
 import { PasskeyError, createPasskey, passkeysSupported } from './webauthn';
 
 // The API's bound on a factor label (AdminPasskeyRegisterStart, AdminTotpStart).
@@ -51,17 +52,16 @@ export interface AddFactorProps {
   passkeysEnabled: boolean;
   /** Called once a factor is confirmed. */
   onAdded: () => void;
-  /** A refusal the caller words itself (`reauth_required`). Return true when handled. */
-  onProblem?: (problem: ApiProblem) => boolean;
   /** Reports the step shown, so the page can change its title. */
   onStep?: (step: 'choose' | 'app') => void;
 }
 
 /**
  * Adding a sign-in method (admin spec A02): a passkey, or an authenticator app with its QR
- * code and setup key. Used during setup and on "Your security".
+ * code and setup key. Used during setup and on "Your security", where the API may first ask
+ * for a fresh check ("Confirm it's you", admin spec A03): the write is then sent again.
  */
-export const AddFactor = ({ passkeysEnabled, onAdded, onProblem, onStep }: AddFactorProps) => {
+export const AddFactor = ({ passkeysEnabled, onAdded, onStep }: AddFactorProps) => {
   const [passkeyLabel, setPasskeyLabel] = useState('');
   const [appLabel, setAppLabel] = useState('');
   const [code, setCode] = useState('');
@@ -75,36 +75,47 @@ export const AddFactor = ({ passkeysEnabled, onAdded, onProblem, onStep }: AddFa
   const verifyKey = useActionKey();
   const startKey = useActionKey();
   const confirmKey = useActionKey();
+  const fresh = useStepUpRun();
+  const action = t('admin.step_up.action_add_method');
 
   const fail = (error: unknown, fallbackTitle: string) => {
-    const problem = problemOf(error);
-    if (onProblem?.(problem)) return;
-    setNotice({ title: fallbackTitle, body: problemMessage(problem) });
+    // "Confirm it's you" was closed: nothing was done, and the form is as it was.
+    if (isStepUpCancelled(error)) return;
+    setNotice({ title: fallbackTitle, body: problemMessage(problemOf(error)) });
   };
 
   const passkey = useMutation({
     mutationFn: async (label: string) => {
       const start = { label };
-      const options = await optionsKey.run(start, (header) =>
-        call(
-          api.POST('/admin/v1/me/mfa/webauthn/register/options', {
-            body: start,
-            params: { header },
-          }),
-        ),
+      const options = await fresh(
+        () =>
+          optionsKey.run(start, (header) =>
+            call(
+              api.POST('/admin/v1/me/mfa/webauthn/register/options', {
+                body: start,
+                params: { header },
+              }),
+            ),
+          ),
+        action,
       );
       const attestation = await createPasskey(options);
-      return verifyKey.run(attestation, (header) =>
-        call(
-          api.POST('/admin/v1/me/mfa/webauthn/register/verify', {
-            body: attestation as never,
-            params: { header },
-          }),
-        ),
+      return fresh(
+        () =>
+          verifyKey.run(attestation, (header) =>
+            call(
+              api.POST('/admin/v1/me/mfa/webauthn/register/verify', {
+                body: attestation as never,
+                params: { header },
+              }),
+            ),
+          ),
+        action,
       );
     },
     onSuccess: onAdded,
-    onError: (error) => {
+    onError: (error: unknown) => {
+      if (isStepUpCancelled(error)) return;
       if (error instanceof PasskeyError || problemOf(error).reason === 'duplicate') {
         const duplicate = !(error instanceof PasskeyError) || error.failure === 'duplicate';
         setNotice({
@@ -122,8 +133,12 @@ export const AddFactor = ({ passkeysEnabled, onAdded, onProblem, onStep }: AddFa
   const start = useMutation({
     mutationFn: (label: string) => {
       const body = { label };
-      return startKey.run(body, (header) =>
-        call<TotpSetup>(api.POST('/admin/v1/me/mfa/totp/start', { body, params: { header } })),
+      return fresh(
+        () =>
+          startKey.run(body, (header) =>
+            call<TotpSetup>(api.POST('/admin/v1/me/mfa/totp/start', { body, params: { header } })),
+          ),
+        action,
       );
     },
     onSuccess: (data) => {
@@ -137,11 +152,16 @@ export const AddFactor = ({ passkeysEnabled, onAdded, onProblem, onStep }: AddFa
 
   const confirm = useMutation({
     mutationFn: (input: { factor_id: string; code: string }) =>
-      confirmKey.run(input, (header) =>
-        call(api.POST('/admin/v1/me/mfa/totp/confirm', { body: input, params: { header } })),
+      fresh(
+        () =>
+          confirmKey.run(input, (header) =>
+            call(api.POST('/admin/v1/me/mfa/totp/confirm', { body: input, params: { header } })),
+          ),
+        action,
       ),
     onSuccess: onAdded,
     onError: (error) => {
+      if (isStepUpCancelled(error)) return;
       const problem = problemOf(error);
       if (problem.reason === 'code_wrong' || problem.reason === 'validation') {
         setCodeError(t('admin.auth.code_wrong_title'));

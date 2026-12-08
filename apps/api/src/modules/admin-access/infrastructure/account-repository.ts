@@ -3,6 +3,7 @@ import { adminMfaFactors, adminSessions, adminUsers, remoteConfig } from '@1mini
 import { and, eq, gt, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import type { OwnAccountRepository } from '../application/own-account';
 import { ADMIN_PASSWORD_MAX_LENGTH } from '../domain/password-policy';
+import { ADMIN_SESSION_ABSOLUTE_MS } from '../domain/session';
 import { withAuditedAdminTx } from './audit-writer';
 import { activateIfReady, contextOf, createSignInRepository } from './signin-repository';
 
@@ -39,6 +40,8 @@ const endOtherSessions = async (
         ne(adminSessions.id, keepSessionId),
         isNull(adminSessions.revokedAt),
         gt(adminSessions.expiresAt, at),
+        // Follows from the 8-hour end and bounds the read by `created_at` (GAP-MOD01-25).
+        gt(adminSessions.createdAt, new Date(at.getTime() - ADMIN_SESSION_ABSOLUTE_MS)),
       ),
     )
     .returning({ id: adminSessions.id });

@@ -81,6 +81,68 @@ const confirmWithCode = async (page: Page, code = GOOD_CODE) => {
   await page.getByTestId('step-up.confirm').click();
 };
 
+// Board A02d "Where you're signed in": the same list on "Your security", live sessions only.
+test.describe('your sessions on Your security', () => {
+  test('lists the live sessions and ends another one, with a key', async ({ page }) => {
+    const console = await open(page, '/account/security', { ownSessions: ownSessions() });
+    const card = page.getByTestId('security.sessions');
+    await expect(card.getByRole('heading', { level: 2 })).toHaveText("Where you're signed in");
+    const table = page.getByTestId('security.sessions.table');
+    // The ended session is not listed here.
+    await expect(table.locator('tbody tr')).toHaveCount(2);
+    await expect(table).toContainText('Chrome on macOS');
+    await expect(table).toContainText('Laptop · Passkey');
+    await expect(table).toContainText('Safari on iPhone');
+    await expect(table).toContainText('Work phone · Authenticator app');
+    await expect(table.getByText('This session')).toHaveCount(1);
+    await expect(card).toContainText('Sessions lock after 30 minutes idle.');
+    // Only the other session can be ended.
+    await expect(page.getByTestId('security.sessions.end')).toHaveCount(1);
+
+    await page.getByTestId('security.sessions.end').click();
+    const dialog = page.getByRole('alertdialog', { name: 'End your session on Safari on iPhone?' });
+    // No reason and no fresh check for an own session (the API asks for neither).
+    await expect(dialog.getByRole('textbox')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'End session' }).click();
+    await expect(page.getByText('Session ended.')).toBeVisible();
+    await expect(page.getByTestId('step-up')).toHaveCount(0);
+    const keys = console.keys('DELETE /admin/v1/me/sessions/{session_id}');
+    expect(keys).toHaveLength(1);
+    expect(keys[0]).toMatch(UUID);
+    await expect(table.locator('tbody tr')).toHaveCount(1);
+    await expect(page.getByTestId('security.sessions.only-this')).toHaveText(
+      'Only this session is signed in.',
+    );
+  });
+
+  test('a session that already ended says so and the list is read again', async ({ page }) => {
+    const console = await open(page, '/account/security', { ownSessions: ownSessions() });
+    console.answer('DELETE /admin/v1/me/sessions/{session_id}', (_body, state) => {
+      for (const item of state.ownSessions) if (item.id === OWN_OTHER) item.status = 'expired';
+      return problem(409, 'illegal_state');
+    });
+    await page.getByTestId('security.sessions.end').click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'End session' }).click();
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await expect(page.getByTestId('security.sessions.table').locator('tbody tr')).toHaveCount(1);
+    await expect(page.getByTestId('security.sessions.end')).toHaveCount(0);
+  });
+
+  test('when the list does not load, the card says so and can try again', async ({ page }) => {
+    const console = await open(page, '/account/security');
+    console.answer('GET /admin/v1/me/sessions', () => problem(500, 'internal'));
+    await page.reload();
+    const card = page.getByTestId('security.sessions');
+    await expect(card).toContainText("The sessions didn't load.");
+    console.answer('GET /admin/v1/me/sessions', (_body, state) => ({
+      status: 200,
+      json: { items: state.ownSessions },
+    }));
+    await card.getByRole('button', { name: /again|retry/i }).click();
+    await expect(page.getByTestId('security.sessions.table')).toBeVisible();
+  });
+});
+
 test.describe('your own sessions', () => {
   test('an admin without the permission sees their own sessions and can end another one', async ({
     page,
