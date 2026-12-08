@@ -27,6 +27,12 @@ import {
   AdminSessionRevokeAllResultSchema,
   AdminSessionRevokeAllSchema,
   AdminSessionRevokeSchema,
+  AdminApprovalApproveSchema,
+  AdminApprovalDetailSchema,
+  AdminApprovalListQuerySchema,
+  AdminApprovalPageSchema,
+  AdminApprovalRejectSchema,
+  AdminApprovalSchema,
   AdminExportSchema,
   AuditChainStatusSchema,
   AuditEntryDetailSchema,
@@ -770,6 +776,144 @@ export const adminStreamRoute = createRoute({
     200: {
       description: 'The event stream; each `data` line is one event.',
       content: { 'text/event-stream': { schema: AdminStreamEventSchema } },
+    },
+  },
+});
+
+// Approvals (MOD-01-API-06, [ADM A06]; rules 32–36). The request itself is made by each
+// approval-gated route, which answers 202 with `AdminApprovalAccepted` (rule 7).
+
+const approvalParams = z.object({ approval_id: z.uuid() });
+
+export const adminApprovalsListRoute = createRoute({
+  method: 'get',
+  path: '/approvals',
+  tags: ['Admin approvals'],
+  summary: 'Approval requests, newest first',
+  description:
+    '`tab=waiting`: pending requests you could decide; `tab=mine` (default): your requests; ' +
+    '`tab=all`: every request, with `approvals.read`. Filter by `status` and `permission_key`. ' +
+    'Keyset pages of 25, 50 or 100.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { query: AdminApprovalListQuerySchema },
+  responses: {
+    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'permission', 'validation'),
+    200: {
+      description: 'One page of requests.',
+      content: { 'application/json': { schema: AdminApprovalPageSchema } },
+    },
+  },
+});
+
+export const adminApprovalRoute = createRoute({
+  method: 'get',
+  path: '/approvals/{approval_id}',
+  tags: ['Admin approvals'],
+  summary: 'One approval request, with the target now and its audit rows',
+  description:
+    'Shown to the requester, to an admin who may decide it, and to holders of ' +
+    '`approvals.read`; anyone else gets 404.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { params: approvalParams },
+  responses: {
+    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'not_found'),
+    200: {
+      description: 'The request.',
+      content: { 'application/json': { schema: AdminApprovalDetailSchema } },
+    },
+  },
+});
+
+export const adminApprovalApproveRoute = createRoute({
+  method: 'post',
+  path: '/approvals/{approval_id}/approve',
+  tags: ['Admin approvals'],
+  summary: 'Approve a request and execute it once',
+  description:
+    "Needs `approvals.decide` (step-up) and the request's own permission in the target's " +
+    'scope; never the requester (403 `approval_self`), and only the named approver when there ' +
+    'is one. The target must still be as the request saw it (409 `approval_target_changed`). ' +
+    'The change runs in the transaction that records it. If the change fails at a provider, ' +
+    "the request becomes `failed` and the answer is the provider's problem; approving a " +
+    '`failed` request retries it.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: 'approvals.decide',
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: {
+    params: approvalParams,
+    headers: IdempotencyHeadersSchema,
+    body: json(AdminApprovalApproveSchema),
+  },
+  responses: {
+    ...problemResponses(
+      ...PERMISSION_PROBLEMS,
+      ...IDEMPOTENT_WRITE_PROBLEMS,
+      'not_found',
+      'approval_self',
+      'not_pending',
+      'approval_target_changed',
+      'provider_error',
+    ),
+    200: {
+      description: 'Executed.',
+      content: { 'application/json': { schema: AdminApprovalSchema } },
+    },
+  },
+});
+
+export const adminApprovalRejectRoute = createRoute({
+  method: 'post',
+  path: '/approvals/{approval_id}/reject',
+  tags: ['Admin approvals'],
+  summary: 'Reject a pending request',
+  description: 'The same gate as approve; a note of 5–2,000 characters.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: 'approvals.decide',
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: {
+    params: approvalParams,
+    headers: IdempotencyHeadersSchema,
+    body: json(AdminApprovalRejectSchema),
+  },
+  responses: {
+    ...problemResponses(
+      ...PERMISSION_PROBLEMS,
+      ...IDEMPOTENT_WRITE_PROBLEMS,
+      'not_found',
+      'approval_self',
+      'not_pending',
+    ),
+    200: {
+      description: 'Rejected.',
+      content: { 'application/json': { schema: AdminApprovalSchema } },
+    },
+  },
+});
+
+export const adminApprovalCancelRoute = createRoute({
+  method: 'post',
+  path: '/approvals/{approval_id}/cancel',
+  tags: ['Admin approvals'],
+  summary: 'Withdraw your own pending request',
+  description: 'Only the requester, while the request is pending; anyone else gets 404.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { params: approvalParams, headers: IdempotencyHeadersSchema },
+  responses: {
+    ...problemResponses(
+      ...ADMIN_SESSION_PROBLEMS,
+      ...IDEMPOTENT_WRITE_PROBLEMS,
+      'not_found',
+      'not_pending',
+    ),
+    200: {
+      description: 'Cancelled.',
+      content: { 'application/json': { schema: AdminApprovalSchema } },
     },
   },
 });
