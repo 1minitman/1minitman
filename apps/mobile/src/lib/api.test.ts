@@ -1,4 +1,5 @@
-import { createApiFetch, parseResponse } from './api';
+import { useSessionStore } from '@/stores/session';
+import { api, createApiFetch, healthQuery, parseResponse } from './api';
 import { z } from 'zod';
 
 const problem = {
@@ -188,5 +189,48 @@ describe('parseResponse', () => {
     expect(() => parseResponse(Schema, { status: 'maybe' })).toThrow(
       expect.objectContaining({ reason: 'bad_response' }),
     );
+  });
+});
+
+describe("the app's client", () => {
+  const realFetch = globalThis.fetch;
+  const signal = new AbortController().signal;
+  type QueryFn = (context: { signal: AbortSignal }) => Promise<unknown>;
+  const health = () => (healthQuery.queryFn as unknown as QueryFn)({ signal });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    useSessionStore.setState({ accessToken: null });
+  });
+
+  it('asks the configured API for /health, as this build and as the signed-in member', async () => {
+    const fetch = jest.fn(async (_request: Request) => json(200, { status: 'ok' }));
+    globalThis.fetch = fetch as unknown as typeof globalThis.fetch;
+    useSessionStore.setState({ accessToken: 'access-1' });
+
+    await expect(health()).resolves.toEqual({ status: 'ok' });
+
+    const sent = fetch.mock.calls[0]?.[0];
+    expect(new URL(sent?.url ?? '').pathname).toBe('/health');
+    expect(sent?.headers.get('Authorization')).toBe('Bearer access-1');
+    expect(sent?.headers.get('X-Client-Version')).toBeTruthy();
+  });
+
+  it('uses the fetch that is in place when the call is made, not the one at start-up', async () => {
+    const later = jest.fn(async (_request: Request) => json(200, { status: 'ok' }));
+    globalThis.fetch = later as unknown as typeof globalThis.fetch;
+
+    await api.GET('/health', { signal });
+
+    expect(later).toHaveBeenCalledTimes(1);
+    expect(later.mock.calls[0]?.[0].headers.has('Authorization')).toBe(false);
+  });
+
+  it('throws bad_response when /health answers with no body', async () => {
+    globalThis.fetch = jest.fn(
+      async () => new Response(null, { status: 204 }),
+    ) as unknown as typeof globalThis.fetch;
+
+    await expect(health()).rejects.toMatchObject({ reason: 'bad_response' });
   });
 });
