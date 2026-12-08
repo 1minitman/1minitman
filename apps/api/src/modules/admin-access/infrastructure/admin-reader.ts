@@ -11,6 +11,11 @@ import {
   remoteConfig,
 } from '@1minitman/db/schema';
 import { and, desc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import {
+  ADMIN_PASSWORD_MAX_LENGTH,
+  BRAND_WORD,
+  MIN_LOCAL_PART_MATCH,
+} from '../domain/password-policy';
 import type { Scope } from '../domain/scope';
 
 // Reads for `GET /me` and for routes that need the scopes a permission is held in.
@@ -196,6 +201,10 @@ export const readAdminMe = async (
       session_idle_warning_minutes: configValue(settingKeys.session_idle_warning_minutes),
       reauth_window_minutes: window,
       recovery_codes_low_water: configValue(settingKeys.recovery_codes_low_water),
+      // Fixed in `password-policy.ts`, the same values `passwordProblem` judges by (GAP-MOD01-27).
+      password_max_length: ADMIN_PASSWORD_MAX_LENGTH,
+      password_banned_word: BRAND_WORD,
+      password_email_name_match_min_length: MIN_LOCAL_PART_MATCH,
     },
     admin: { ...adminRow, status: admin.status as AdminMe['admin']['status'] },
     roles: roles.map((role) => ({

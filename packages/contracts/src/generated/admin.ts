@@ -2668,6 +2668,9 @@ export interface components {
                 session_idle_warning_minutes: number | null;
                 reauth_window_minutes: number | null;
                 recovery_codes_low_water: number | null;
+                password_max_length: number;
+                password_banned_word: string;
+                password_email_name_match_min_length: number;
             };
             session: {
                 /** Format: uuid */
