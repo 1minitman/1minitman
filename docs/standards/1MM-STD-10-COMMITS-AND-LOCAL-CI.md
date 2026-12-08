@@ -251,6 +251,13 @@ PostgreSQL 16 + PostGIS container (`postgis/postgis:16-3.4`) and a Redis contain
 | 18  | `pnpm build`                                                           | Every app builds for production                                                                                                                               | `pnpm build`                                                                                              | No               |
 | 19  | No server-only settings in client bundles: `pnpm check:client-bundles` | No server-only variable name or value in `apps/admin/dist`, `apps/web/dist`, `apps/site/dist`                                                                 | `pnpm check:client-bundles` (after `pnpm build`)                                                          | No               |
 
+The job `image-scan` (`MOD-00-OPS-05`,
+[1MM-ADR-0085](../adrs/1MM-ADR-0085-CONTAINER-IMAGE-SCAN-TRIVY-PINNED-BINARY.md)) builds the API and
+worker images from `infra/docker/service.Dockerfile` and scans them with Trivy. It fails on a high
+or critical finding that has a fixed version and lists the ones that have none. It has no local
+script: to see it locally, build the image as the Dockerfile's first lines show and run the same
+`trivy image` command as the workflow.
+
 The job `site` runs the website's own gates (`MOD-00-WEB-01`): no raw colour in the source, a
 build that refuses inline code, links, JSON-LD and `security.txt` on the built pages, the size
 budgets of [1MM-STD-01 §4.2](1MM-STD-01-TESTING-STRATEGY.md) (`pnpm check:budgets`,
