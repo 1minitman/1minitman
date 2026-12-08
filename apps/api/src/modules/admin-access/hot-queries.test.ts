@@ -6,7 +6,7 @@ import {
   recordQueries,
   type PlanExpectation,
   type RecordedQuery,
-} from '@1minitman/db/testing';
+} from '@1minitman/db/test-support';
 import postgres from 'postgres';
 import type { AdminCheckInput } from '../../platform/auth/admin';
 import { createPipelinePorts } from './infrastructure/pipeline-ports';

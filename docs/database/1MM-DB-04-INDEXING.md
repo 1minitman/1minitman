@@ -621,7 +621,7 @@ and alert on the slow-query log above 200 ms.
 
 [TR §15.2] lists "EXPLAIN checks in CI for hot queries". **The mechanism is built**
 (`MOD-00-OPS-05`, 8 Dec 2026, P-0083): `packages/db/src/test-explain.ts`, imported by tests as
-`@1minitman/db/testing`. A test records the statement a real repository function sends
+`@1minitman/db/test-support`. A test records the statement a real repository function sends
 (`recordQueries`), loads a sized synthetic fixture in a transaction that is rolled back, runs
 `ANALYZE`, switches to the role the query runs as, and asserts on the plan (`explain`,
 `planProblems`): the named index is used and no listed table is read by a sequential scan. The

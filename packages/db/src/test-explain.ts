@@ -5,7 +5,7 @@ import type postgres from 'postgres';
 // synthetic fixture inside a transaction that is rolled back, runs ANALYZE, and asserts on the
 // plan PostgreSQL chooses: the expected index is used and no large table is read whole. Plans
 // are asserted, never timings.
-// Test support: imported by tests only, as `@1minitman/db/testing`.
+// Test support: imported by tests only, as `@1minitman/db/test-support`.
 
 /** One statement as it reached the driver: the text with $n placeholders, and its values. */
 export interface RecordedQuery {

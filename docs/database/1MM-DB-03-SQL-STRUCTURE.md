@@ -574,7 +574,7 @@ function) is reviewed against this list. `packages/db` has code owners.
 ### 8.1 EXPLAIN checks on hot queries
 
 "EXPLAIN checks in CI for hot queries" is a stated technique [TR §15.2] and part of the engineering
-workflow [TR §17.3]. The mechanism is built (`MOD-00-OPS-05`, 8 Dec 2026): `@1minitman/db/testing`, described in
+workflow [TR §17.3]. The mechanism is built (`MOD-00-OPS-05`, 8 Dec 2026): `@1minitman/db/test-support`, described in
 [1MM-DB-04 §12](1MM-DB-04-INDEXING.md), with the list of queries checked so far. The contract:
 
 1. A **hot query** is one on a member's critical path or on a large table: the discovery candidate
