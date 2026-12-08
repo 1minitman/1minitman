@@ -28,6 +28,12 @@ export class CatalogueMismatchError extends Error {
  */
 export const RETRY_POLICY = { retryBackoff: true } as const;
 
+/** The queue options of one job: the retry policy, and its own expiry when it sets one. */
+export const queuePolicy = (job: Pick<JobDefinition, 'expireInSeconds'>) =>
+  job.expireInSeconds === undefined
+    ? RETRY_POLICY
+    : { ...RETRY_POLICY, expireInSeconds: job.expireInSeconds };
+
 /**
  * Applies the catalogue schedule of every registered job: `cron` when the row is active and has
  * one (UTC), otherwise no schedule. pg-boss keeps one schedule per queue in PostgreSQL, so two
@@ -82,8 +88,9 @@ export const startRunner = async (
   }
 
   for (const job of jobs) {
-    if (await queue.getQueue(job.name)) await queue.updateQueue(job.name, RETRY_POLICY);
-    else await queue.createQueue(job.name, RETRY_POLICY);
+    const policy = queuePolicy(job);
+    if (await queue.getQueue(job.name)) await queue.updateQueue(job.name, policy);
+    else await queue.createQueue(job.name, policy);
     await queue.work(
       job.name,
       {

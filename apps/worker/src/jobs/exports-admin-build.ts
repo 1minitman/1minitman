@@ -29,6 +29,11 @@ import { errorLabel, type Logger } from '../platform/logger';
  * because the worker that took it stopped half-way. A constant of the job, not a setting.
  */
 export const EXPORT_LEASE_MS = 30 * 60_000;
+/**
+ * How long one build attempt may run (TRX-118): below the lease, so the queue stops a stuck
+ * attempt before another worker may claim the export again. Checked by a test.
+ */
+export const EXPORT_BUILD_EXPIRE_SECONDS = 25 * 60;
 /** Rows read per statement; each read is its own short statement, never one long transaction. */
 export const EXPORT_BATCH_ROWS = 1000;
 /** `admin_exports.module` and `kind` of an audit export (TRX-117). */
@@ -236,9 +241,11 @@ const finish = async (
     return true;
   });
 
+/** Ends the claim as failed; false when another worker has taken the export over since. */
 const fail = async (database: Database, claim: Claim, error: string, logger: Logger) => {
   const ended = await finish(database, claim, { status: 'failed', error }, false);
   logger.warn('audit export failed', { export_id: claim.id, error, ended });
+  return ended;
 };
 
 /**
@@ -250,6 +257,7 @@ const fail = async (database: Database, claim: Claim, error: string, logger: Log
 export const createExportsAdminBuild = (deps: ExportsBuildDeps) =>
   defineJob({
     name: 'exports.admin.build',
+    expireInSeconds: EXPORT_BUILD_EXPIRE_SECONDS,
     async handle(_payload, { database, logger, signal }) {
       const now = deps.now ?? (() => new Date());
       const claim = await claimExport(database, now());
@@ -307,9 +315,11 @@ export const createExportsAdminBuild = (deps: ExportsBuildDeps) =>
           bytes: file.bytes,
         });
       } catch (error) {
-        // A file that was stored but cannot be offered is removed (best effort) before failing.
-        await deleteStored(storage.target, key);
-        await fail(database, claim, errorLabel(error), logger);
+        // The claim is ended first. Only when it was still ours is a file that may have been
+        // stored removed (best effort): after a takeover the key belongs to the new claim.
+        if (await fail(database, claim, errorLabel(error), logger)) {
+          await deleteStored(storage.target, key);
+        }
       } finally {
         await rm(dir, { recursive: true, force: true });
       }

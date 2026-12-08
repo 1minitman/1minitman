@@ -248,6 +248,55 @@ describe.skipIf(!ready)('console exports', () => {
     await owner`DELETE FROM admin_exports WHERE id = ${id}`;
   });
 
+  test('a worker that fails after a takeover leaves the new claim and its file alone', async () => {
+    const id = await queue('csv');
+    const key = `audit/${id}.csv`;
+    const base = storage();
+    if (!base.ok) throw new Error('unreachable');
+    // The PUT fails after a second worker has taken the export over and stored its own file.
+    await build({
+      storage: () => ({
+        ok: true,
+        target: {
+          ...base.target,
+          fetch: (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+            if (init?.method !== 'PUT') return fetch(input, init);
+            await owner`UPDATE admin_exports SET claimed_at = now() + interval '1 second'
+                         WHERE id = ${id}`;
+            s3.seed('exports', key, new TextEncoder().encode('new claim'), 'text/csv');
+            return new Response('<Error><Code>InternalError</Code></Error>', { status: 500 });
+          }) as typeof fetch,
+        },
+      }),
+    });
+    expect(await exportRow(id)).toMatchObject({ status: 'building', error: null });
+    expect(stored(key)).toBeDefined();
+    await owner`DELETE FROM admin_exports WHERE id = ${id}`;
+  });
+
+  test('a failed upload of its own claim fails the export and removes any stored file', async () => {
+    const id = await queue('csv');
+    const key = `audit/${id}.csv`;
+    const base = storage();
+    if (!base.ok) throw new Error('unreachable');
+    await build({
+      storage: () => ({
+        ok: true,
+        target: {
+          ...base.target,
+          fetch: (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+            if (init?.method !== 'PUT') return fetch(input, init);
+            // Stored, but the answer is lost: the job sees a failure.
+            s3.seed('exports', key, new TextEncoder().encode('partial'), 'text/csv');
+            return new Response('<Error><Code>InternalError</Code></Error>', { status: 500 });
+          }) as typeof fetch,
+        },
+      }),
+    });
+    expect((await exportRow(id)).status).toBe('failed');
+    expect(stored(key)).toBeUndefined();
+  });
+
   test('without storage settings the export fails with a reason', async () => {
     const id = await queue('csv');
     await build({ storage: () => ({ ok: false, missing: ['R2_ACCESS_KEY_ID'] }) });

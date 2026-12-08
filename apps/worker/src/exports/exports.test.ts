@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { parseLinkHours, requestOf } from '../jobs/exports-admin-build';
+import {
+  createExportsAdminBuild,
+  EXPORT_BUILD_EXPIRE_SECONDS,
+  EXPORT_LEASE_MS,
+  parseLinkHours,
+  requestOf,
+} from '../jobs/exports-admin-build';
 import {
   AUDIT_EXPORT_COLUMNS,
   auditExportKey,
@@ -56,6 +62,12 @@ describe('the audit export file', () => {
 });
 
 describe('the build checks', () => {
+  test('an attempt expires before its lease ends, so two workers never build one export', () => {
+    const job = createExportsAdminBuild({ storage: () => ({ ok: false, missing: [] }) });
+    expect(job.expireInSeconds).toBe(EXPORT_BUILD_EXPIRE_SECONDS);
+    expect(EXPORT_BUILD_EXPIRE_SECONDS * 1000).toBeLessThan(EXPORT_LEASE_MS);
+  });
+
   test('link hours: a whole number within 1–24, else none', () => {
     expect(parseLinkHours(24)).toBe(24);
     expect(parseLinkHours(1)).toBe(1);
