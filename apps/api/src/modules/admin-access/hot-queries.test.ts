@@ -94,8 +94,9 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
     // lives long (a developer's, not CI's) they pile up, the table and its indexes look larger
     // to the planner than they are, and a plan can flip from run to run (review of #113: the
     // live list read the whole table in 2 runs of 18). Clearing them first makes each check
-    // start from the same state.
-    await owner`VACUUM admin_users, admin_sessions, admin_login_attempts`;
+    // start from the same state. `PARALLEL 0`: on a database whose indexes have grown, a parallel
+    // vacuum asks for shared memory that a small local container cannot give, and fails.
+    await owner`VACUUM (PARALLEL 0) admin_users, admin_sessions, admin_login_attempts`;
     await owner
       .begin(async (tx) => {
         await tx`
