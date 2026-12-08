@@ -1,5 +1,5 @@
 import type { ProblemCode } from '@1minitman/contracts';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { FieldEncryptionError, type FieldCipher } from '../../../platform/crypto';
 import {
   dummyPasswordHash,
@@ -39,6 +39,15 @@ export const INVITE_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 /** `admin_users.invite_token_hash`: SHA-256 of the token as sent (rule 48). */
 export const inviteTokenDigest = (token: string) =>
   new Uint8Array(createHash('sha256').update(token, 'utf8').digest());
+
+/**
+ * A new invite token in the form `INVITE_TOKEN` accepts, and the digest to store. The token is
+ * sent once and never stored.
+ */
+export const newInviteToken = () => {
+  const token = randomBytes(32).toString('base64url');
+  return { token, tokenHash: inviteTokenDigest(token) };
+};
 
 /** Invite guesses have no account to name: they count per address under this subject. */
 const INVITE_SUBJECT = 'invite:';
