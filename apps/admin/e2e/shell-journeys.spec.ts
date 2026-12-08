@@ -274,31 +274,54 @@ test.describe('theme', () => {
 });
 
 test.describe('reduced motion', () => {
-  test('nothing in the shell moves for longer than a 150 ms fade', async ({ page }) => {
+  /** The longest transition and animation set on any element in the page, in milliseconds. */
+  const durations = (page: Page) =>
+    page.evaluate(() => {
+      const ms = (value: string) =>
+        Math.max(
+          ...value.split(',').map((part) => {
+            const text = part.trim();
+            return text.endsWith('ms') ? parseFloat(text) : parseFloat(text) * 1000;
+          }),
+        );
+      let transition = 0;
+      let animation = 0;
+      for (const element of document.querySelectorAll('*')) {
+        const style = getComputedStyle(element);
+        transition = Math.max(transition, ms(style.transitionDuration));
+        animation = Math.max(animation, ms(style.animationDuration));
+      }
+      return { transition, animation, elements: document.querySelectorAll('*').length };
+    });
+
+  test('with reduced motion nothing animates and no fade is longer than 150 ms', async ({
+    page,
+  }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize({ width: 375, height: 800 });
     await openShell(page);
-    // The longest animation or transition running in the page, in milliseconds.
-    const longest = () =>
-      page.evaluate(() =>
-        Math.max(
-          0,
-          ...document
-            .getAnimations()
-            .map((animation) => Number(animation.effect?.getComputedTiming().duration ?? 0)),
-        ),
-      );
+    // The rule is in force: every element's animation is cut to 0.01 ms, none is left at 0.
+    expect(await page.evaluate(() => getComputedStyle(document.body).animationDuration)).toBe(
+      '1e-05s',
+    );
 
+    const check = async (what: string) => {
+      const found = await durations(page);
+      expect(found.elements, what).toBeGreaterThan(20);
+      expect(found.transition, what).toBeLessThanOrEqual(150);
+      expect(found.animation, what).toBeLessThanOrEqual(0.011);
+    };
+    await check('page');
     await page.getByTestId('shell.menu.open').click();
-    await expect(page.getByTestId('shell.nav.drawer')).toBeVisible();
-    expect(await longest()).toBeLessThanOrEqual(150);
-    await page.getByTestId('shell.nav.drawer').getByRole('button', { name: 'Members' }).click();
-    expect(await longest()).toBeLessThanOrEqual(150);
+    const drawer = page.getByTestId('shell.nav.drawer');
+    await expect(drawer).toBeVisible();
+    await drawer.getByRole('button', { name: 'Members' }).click();
+    await expect(drawer.getByRole('link', { name: 'Member directory' })).toBeVisible();
+    await check('drawer with a group open');
     await page.keyboard.press('Escape');
-
     await page.getByTestId('shell.palette.open').click();
     await expect(page.getByTestId('shell.palette')).toBeVisible();
-    expect(await longest()).toBeLessThanOrEqual(150);
+    await check('command palette');
   });
 });
 
@@ -329,6 +352,8 @@ test.describe('failures', () => {
     await page.getByRole('button', { name: 'Try again' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Preferences' })).toBeVisible();
     await expect(page.getByRole('heading', { name: "This page didn't load" })).toHaveCount(0);
+    // The button that had focus is gone: focus is on the page's heading, not lost.
+    await expect(page.getByRole('heading', { level: 1, name: 'Preferences' })).toBeFocused();
   });
 
   test('after a page fails, the navigation still opens other pages', async ({ page }) => {
@@ -362,13 +387,16 @@ test.describe('failures', () => {
   test('with browser storage blocked the shell loads and choices last for the visit', async ({
     page,
   }) => {
+    // Blocked storage throws when `localStorage` itself is read, before any method is called.
     await page.addInitScript(() => {
-      const refuse = () => {
-        throw new DOMException('blocked', 'SecurityError');
-      };
-      Storage.prototype.getItem = refuse;
-      Storage.prototype.setItem = refuse;
-      Storage.prototype.removeItem = refuse;
+      for (const name of ['localStorage', 'sessionStorage'] as const) {
+        Object.defineProperty(window, name, {
+          configurable: true,
+          get: () => {
+            throw new DOMException('The operation is insecure.', 'SecurityError');
+          },
+        });
+      }
     });
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));

@@ -85,8 +85,13 @@ export const AppShell = ({ children }: { children: ReactNode }) => {
     if (currentGroup && !chosen.has(currentGroup.label)) open.add(currentGroup.label);
     return open;
   }, [chosen, currentGroup]);
+  // Reads the group's state from the choices being updated, not from this render, so two
+  // toggles before a render still undo each other.
   const toggleGroup = (group: NavGroup) =>
-    setChosen((current) => new Map(current).set(group.label, !expanded.has(group.label)));
+    setChosen((current) => {
+      const open = current.get(group.label) ?? group === currentGroup;
+      return new Map(current).set(group.label, !open);
+    });
 
   // A new page: focus moves to its heading, so a keyboard or screen-reader user starts there
   // and hears the page (WCAG 2.4.3). It follows the path the router has finished loading, not
@@ -111,9 +116,10 @@ export const AppShell = ({ children }: { children: ReactNode }) => {
   }, [loadedPath]);
 
   // A page without a PageHeader (an error, a redirect) still gets the environment in its title.
+  // Like the focus move, it follows the path that has finished loading.
   useEffect(() => {
     if (!document.querySelector('main h1')) document.title = documentTitle(undefined, environment);
-  }, [environment, path]);
+  }, [environment, loadedPath]);
 
   // The navigation drawer belongs to the narrow layout and to the rail, never the full sidebar.
   if (small && !rail && drawerOpen) setDrawerOpen(false);
