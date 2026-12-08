@@ -28,15 +28,78 @@ export interface FakeState {
   /** False: step-up actions answer `reauth_required`, as an old sign-in does. */
   recentlyVerified: boolean;
   passwordMinLength: number | null;
+  /** The permission keys `GET /me` lists (all with `requires_reauth`). */
+  permissions: string[];
+  /** The session's idle expiry and absolute end, as times on the clock (ms). */
+  idleExpiresAt: number;
+  expiresAt: number;
+  idleMinutes: number | null;
+  idleWarningMinutes: number | null;
+  /** How the next request of this session is refused, as the API does for an ended session. */
+  ended: 'idle' | 'expired' | 'revoked' | null;
+  /** The signed-in admin's sessions, and everyone's (A03). */
+  ownSessions: FakeSession[];
+  adminSessions: (FakeSession & { admin_id: string })[];
+  /** How far the page's clock was moved ahead of this process's (`forwardClock`), in ms. */
+  clockAhead: number;
+  /** Sent on the stream when a tab connects: `session.revoked` ends the tab's session. */
+  streamEvents: string[];
   /** Every request seen, in order. */
   calls: { method: string; path: string; body: unknown; idempotencyKey: string | null }[];
 }
+
+export interface FakeSession {
+  id: string;
+  created_at: string;
+  last_seen_at: string;
+  idle_expires_at: string;
+  expires_at: string;
+  factor: { kind: 'totp' | 'webauthn'; label: string } | null;
+  ip: string | null;
+  ip_country: string | null;
+  ip_city: string | null;
+  user_agent: string | null;
+  status: 'live' | 'idle' | 'expired' | 'revoked';
+  revoke_reason: string | null;
+  is_current?: boolean;
+}
+
+export const ADMIN_ID = '00000000-0000-4000-8000-000000000001';
+export const SESSION_ID = '00000000-0000-4000-8000-000000000002';
+export const OTHER_ADMIN_ID = '00000000-0000-4000-8000-0000000000a1';
+export const CHROME_MAC =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+export const SAFARI_IPHONE =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
+export const EDGE_WINDOWS =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0';
+
+export const fakeSession = (change: Partial<FakeSession> = {}): FakeSession => ({
+  id: SESSION_ID,
+  created_at: '2026-03-01T14:02:00.000Z',
+  last_seen_at: '2026-03-01T21:12:00.000Z',
+  idle_expires_at: '2026-03-01T21:42:00.000Z',
+  expires_at: '2026-03-01T22:02:00.000Z',
+  factor: { kind: 'webauthn', label: 'Laptop' },
+  ip: '203.0.113.7',
+  ip_country: 'NG',
+  ip_city: 'Lagos',
+  user_agent: CHROME_MAC,
+  status: 'live',
+  revoke_reason: null,
+  ...change,
+});
 
 export interface Answer {
   status: number;
   json?: unknown;
 }
-type Handler = (body: unknown, state: FakeState, path: string) => Answer | Promise<Answer>;
+type Handler = (
+  body: unknown,
+  state: FakeState,
+  path: string,
+  query: URLSearchParams,
+) => Answer | Promise<Answer>;
 
 export const TOTP_ID = '11111111-1111-4111-8111-111111111111';
 export const PASSKEY_ID = '22222222-2222-4222-8222-222222222222';
@@ -81,7 +144,7 @@ const me = (state: FakeState) => {
   const confirmed = state.factors.filter((factor) => factor.confirmed_at !== null);
   return {
     admin: {
-      id: '00000000-0000-4000-8000-000000000001',
+      id: ADMIN_ID,
       email: state.email,
       full_name: 'Ada Obi',
       display_name: state.displayName,
@@ -97,20 +160,27 @@ const me = (state: FakeState) => {
         is_break_glass: false,
       },
     ],
-    permissions: [],
+    permissions: state.permissions.map((key) => ({
+      key,
+      is_sensitive: true,
+      requires_reason: true,
+      requires_approval: false,
+      requires_reauth: true,
+      scopes: [{ kind: 'global', value: null }],
+    })),
     environment: 'staging',
     settings: {
       password_min_length: state.passwordMinLength,
-      session_idle_minutes: 30,
-      session_idle_warning_minutes: 2,
+      session_idle_minutes: state.idleMinutes,
+      session_idle_warning_minutes: state.idleWarningMinutes,
       reauth_window_minutes: 10,
       recovery_codes_low_water: 3,
     },
     session: {
-      id: '00000000-0000-4000-8000-000000000002',
+      id: SESSION_ID,
       kind: state.session === 'none' || state.session === 'pending' ? 'signed_in' : state.session,
-      idle_expires_at: '2026-03-01T10:30:00.000Z',
-      expires_at: '2026-03-01T18:00:00.000Z',
+      idle_expires_at: new Date(state.idleExpiresAt).toISOString(),
+      expires_at: new Date(state.expiresAt).toISOString(),
       reauth_until: null,
     },
     enrolment: {
@@ -143,9 +213,128 @@ const finishFactor = (state: FakeState, factor: FakeFactor) => {
   state.recentlyVerified = true;
 };
 
+/** The refusal of a session that is over, as every signed-in operation gives it. */
+const over = (state: FakeState) =>
+  state.ended ? problem(401, 'session_expired', { cause: state.ended }) : undefined;
+/** A permission route: the key, then the fresh check (the pipeline's order). */
+const permitted = (state: FakeState, key: string) => {
+  const gone = over(state);
+  if (gone) return gone;
+  if (!signedIn(state)) return problem(401, 'unauthenticated');
+  if (!state.permissions.includes(key)) return problem(403, 'permission', { permission: key });
+  return state.recentlyVerified ? undefined : problem(403, 'reauth_required', { permission: key });
+};
+const REASON_BOUNDS = { min: 5, max: 2000 };
+const badReason = (body: unknown) => {
+  const length = text(body, 'reason').trim().length;
+  return length < REASON_BOUNDS.min || length > REASON_BOUNDS.max
+    ? problem(422, 'validation', {
+        errors: [{ path: 'reason', code: length < REASON_BOUNDS.min ? 'too_short' : 'too_long' }],
+      })
+    : undefined;
+};
+
 const DEFAULTS: Record<string, Handler> = {
   'GET /admin/v1/me': (_body, state) =>
-    signedIn(state) ? { status: 200, json: me(state) } : problem(401, 'unauthenticated'),
+    over(state) ??
+    (signedIn(state) ? { status: 200, json: me(state) } : problem(401, 'unauthenticated')),
+
+  'POST /admin/v1/auth/keep-alive': (_body, state) => {
+    const refused = over(state);
+    if (refused) return refused;
+    if (!signedIn(state)) return problem(401, 'unauthenticated');
+    // Rule 18: the idle expiry moves on, never past the absolute end.
+    const now = Date.now() + state.clockAhead;
+    state.idleExpiresAt = Math.min(now + (state.idleMinutes ?? 30) * 60_000, state.expiresAt);
+    return {
+      status: 200,
+      json: {
+        idle_expires_at: new Date(state.idleExpiresAt).toISOString(),
+        expires_at: new Date(state.expiresAt).toISOString(),
+      },
+    };
+  },
+  'POST /admin/v1/auth/step-up/webauthn/options': (_body, state) =>
+    signedIn(state)
+      ? {
+          status: 200,
+          json: {
+            challenge: CHALLENGE,
+            rpId: 'localhost',
+            userVerification: 'required',
+            allowCredentials: [],
+            timeout: 60_000,
+          },
+        }
+      : problem(401, 'unauthenticated'),
+  'POST /admin/v1/auth/step-up': (body, state) => {
+    if (!signedIn(state)) return problem(401, 'unauthenticated');
+    const passkey = (body as { webauthn?: unknown } | null)?.webauthn !== undefined;
+    const known = state.factors.some((factor) => factor.id === text(body, 'factor_id'));
+    if (!passkey && (!known || text(body, 'code') !== GOOD_CODE)) {
+      return problem(422, 'code_wrong', { tries_left: 4 });
+    }
+    state.recentlyVerified = true;
+    return { status: 200, json: { reauth_until: new Date(Date.now() + 600_000).toISOString() } };
+  },
+  'GET /admin/v1/me/sessions': (_body, state) =>
+    signedIn(state)
+      ? {
+          status: 200,
+          json: {
+            items: state.ownSessions.map((item) => ({
+              ...item,
+              is_current: item.id === SESSION_ID,
+            })),
+          },
+        }
+      : problem(401, 'unauthenticated'),
+  'DELETE /admin/v1/me/sessions/{session_id}': (_body, state, path) => {
+    const found = state.ownSessions.find((item) => path.endsWith(item.id));
+    if (!found) return problem(404, 'not_found');
+    if (found.status !== 'live') return problem(409, 'illegal_state');
+    found.status = 'revoked';
+    found.revoke_reason = 'sign_out_others';
+    return { status: 204 };
+  },
+  'GET /admin/v1/admin-sessions': (_body, state, path, query) => {
+    const refused = permitted(state, 'admins.manage');
+    if (refused) return refused;
+    const live = query.get('live');
+    const admin = query.get('admin_id');
+    const items = state.adminSessions.filter(
+      (item) =>
+        (live === null || (item.status === 'live') === (live === 'true')) &&
+        (admin === null || item.admin_id === admin),
+    );
+    return {
+      status: 200,
+      json: { items, next_cursor: null, prev_cursor: null, has_more: false },
+    };
+  },
+  'DELETE /admin/v1/admin-sessions/{session_id}': (body, state, path) => {
+    const refused = permitted(state, 'admins.sessions.revoke') ?? badReason(body);
+    if (refused) return refused;
+    const found = state.adminSessions.find((item) => path.endsWith(item.id));
+    if (!found) return problem(404, 'not_found');
+    if (found.status !== 'live') return problem(409, 'illegal_state');
+    found.status = 'revoked';
+    found.revoke_reason = 'admin';
+    return { status: 204 };
+  },
+  'POST /admin/v1/admin-sessions/revoke-all': (body, state) => {
+    const refused = permitted(state, 'admins.sessions.revoke') ?? badReason(body);
+    if (refused) return refused;
+    const target = text(body, 'admin_id');
+    const live = state.adminSessions.filter(
+      (item) => item.admin_id === target && item.status === 'live' && item.id !== SESSION_ID,
+    );
+    live.forEach((item) => {
+      item.status = 'revoked';
+      item.revoke_reason = 'admin';
+    });
+    return { status: 200, json: { revoked: live.length } };
+  },
 
   'POST /admin/v1/auth/password': (body, state) => {
     if (text(body, 'email') !== state.email || text(body, 'password') !== GOOD_PASSWORD) {
@@ -274,6 +463,8 @@ const DEFAULTS: Record<string, Handler> = {
 const PATTERNS: [RegExp, string][] = [
   [/^\/admin\/v1\/invites\/[^/]+\/accept$/, '/admin/v1/invites/{token}/accept'],
   [/^\/admin\/v1\/me\/mfa\/[0-9a-f-]{36}$/, '/admin/v1/me/mfa/{factor_id}'],
+  [/^\/admin\/v1\/me\/sessions\/[0-9a-f-]{36}$/, '/admin/v1/me/sessions/{session_id}'],
+  [/^\/admin\/v1\/admin-sessions\/[0-9a-f-]{36}$/, '/admin/v1/admin-sessions/{session_id}'],
 ];
 
 export interface FakeConsole {
@@ -285,6 +476,17 @@ export interface FakeConsole {
   /** The `Idempotency-Key` of each request to one operation. */
   keys: (operation: string) => (string | null)[];
 }
+
+const states = new WeakMap<Page, FakeState>();
+/**
+ * Moves the page's clock on (`page.clock.install()` first) and tells the fake API, so the
+ * times it answers with stay on the page's clock.
+ */
+export const forwardClock = async (page: Page, ms: number) => {
+  const state = states.get(page);
+  if (state) state.clockAhead += ms;
+  await page.clock.fastForward(ms);
+};
 
 export const fakeConsoleApi = async (
   page: Page,
@@ -301,9 +503,21 @@ export const fakeConsoleApi = async (
     passkeysEnabled: true,
     recentlyVerified: true,
     passwordMinLength: 12,
+    permissions: [],
+    // Far enough ahead that no test meets the idle clock unless it sets these itself.
+    idleExpiresAt: Date.now() + 30 * 60_000,
+    expiresAt: Date.now() + 8 * 3_600_000,
+    idleMinutes: 30,
+    idleWarningMinutes: 2,
+    ended: null,
+    ownSessions: [fakeSession()],
+    adminSessions: [],
+    clockAhead: 0,
+    streamEvents: [],
     calls: [],
     ...initial,
   };
+  states.set(page, state);
   const overrides: Record<string, Handler> = {};
   const operationOf = (method: string, path: string) => {
     const template = PATTERNS.find(([pattern]) => pattern.test(path))?.[1] ?? path;
@@ -312,8 +526,22 @@ export const fakeConsoleApi = async (
 
   await page.route('**/admin/v1/**', async (route: Route) => {
     const request = route.request();
-    const path = new URL(request.url()).pathname;
+    const url = new URL(request.url());
+    const path = url.pathname;
     const operation = operationOf(request.method(), path);
+    // One answer and the connection closes; `retry` keeps the browser from asking again.
+    if (operation === 'GET /admin/v1/stream' && !overrides[operation]) {
+      const events = state.streamEvents.map(
+        (type) =>
+          `event: ${type}\ndata: ${JSON.stringify({ type, data: {}, at: new Date().toISOString() })}\n\n`,
+      );
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/event-stream',
+        body: `retry: 3600000\n\n${events.join('')}`,
+      });
+      return;
+    }
     const body = ((): unknown => {
       try {
         return request.postDataJSON() as unknown;
@@ -329,10 +557,12 @@ export const fakeConsoleApi = async (
     });
     const handler = overrides[operation] ?? DEFAULTS[operation];
     const answer = handler
-      ? await handler(body, state, path)
+      ? await handler(body, state, path, url.searchParams)
       : problem(404, 'not_found', { detail: `No fake for ${operation}` });
     await route.fulfill({
       status: answer.status,
+      // The API's clock: this process's, moved on with the page's by `forwardClock`.
+      headers: { date: new Date(Date.now() + state.clockAhead).toUTCString() },
       ...(answer.json === undefined
         ? {}
         : {

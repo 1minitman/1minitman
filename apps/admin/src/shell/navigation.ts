@@ -11,7 +11,8 @@ export interface NavItem {
   to: string;
   module: string;
   milestone: 'M1' | 'M2' | 'M3' | 'M4' | 'M5' | 'M6' | 'M7' | 'M8';
-  permission: string;
+  /** The permission that shows the item; null when every admin has the page. */
+  permission: string | null;
 }
 export interface NavGroup {
   /** Catalogue key of the group's name. */
@@ -280,6 +281,14 @@ export const NAVIGATION: NavGroup[] = [
         module: 'A07',
         milestone: 'M2',
         permission: 'audit.read',
+      },
+      {
+        // Every admin sees their own sessions here; everyone's needs `admins.manage` (A03).
+        label: 'admin.nav.access_sessions',
+        to: '/access/sessions',
+        module: 'A03',
+        milestone: 'M2',
+        permission: null,
       },
     ],
   },
