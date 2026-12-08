@@ -650,6 +650,24 @@ describe('outbox', () => {
     expect(server.received()).toEqual(['a']);
   });
 
+  it('gives a caller the result of its own run when a listener starts the next one at once', async () => {
+    const server = fakeServer();
+    const outbox = make();
+    outbox.enqueue('test.late', { target: 'a' });
+    let next: Promise<unknown> | undefined;
+    const stopListening = outbox.onRun(() => {
+      // The first run found the item held and ended without waiting; the listener registers
+      // the sender and asks for another send in the same step.
+      stopListening();
+      outbox.registerSender('test.late', { send: server.send });
+      next = outbox.flush();
+    });
+
+    await expect(outbox.flush()).resolves.toMatchObject({ sent: 0, left: 1 });
+    await expect(next).resolves.toMatchObject({ sent: 1, left: 0 });
+    expect(server.calls()).toHaveLength(1);
+  });
+
   it('a run listener that throws is reported, and the run still succeeds for everyone else', async () => {
     const server = fakeServer();
     const later = jest.fn();

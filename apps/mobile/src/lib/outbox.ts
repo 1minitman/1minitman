@@ -291,8 +291,11 @@ export const createOutbox = ({
     running = new Promise<FlushResult>((resolve) => {
       settle = resolve;
     });
+    // A run that ends in its first stretch may have a listener that starts the next run: the
+    // caller is given this run, not that one.
+    const mine = running;
     settle(run(selfStarted));
-    return running;
+    return mine;
   };
 
   /**
