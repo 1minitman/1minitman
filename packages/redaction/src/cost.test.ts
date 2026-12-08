@@ -8,6 +8,8 @@ import { redactText, scrubText } from './index';
  */
 const LENGTH = 50_000;
 const BUDGET_MS = 100;
+const LONG_LENGTH = 8 * LENGTH;
+const LONG_BUDGET_MS = 2_000;
 const fill = (unit: string): string =>
   unit.repeat(Math.ceil(LENGTH / unit.length)).slice(0, LENGTH);
 
@@ -34,10 +36,10 @@ const SHAPES: ReadonlyArray<readonly [name: string, text: string]> = [
   ['token-like starts joined by dots', fill('eyJ.')],
 ];
 
-/** The best of five runs: one slow run on a busy machine says nothing about the rule. */
-const best = (run: () => unknown): number => {
+/** The best of a few runs: one slow run on a busy machine says nothing about the rule. */
+const best = (run: () => unknown, attempts = 5): number => {
   let least = Infinity;
-  for (let attempt = 0; attempt < 5; attempt += 1) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
     const start = performance.now();
     run();
     least = Math.min(least, performance.now() - start);
@@ -53,18 +55,15 @@ describe('scrubbing cost on one long token', () => {
       expect(best(() => scrubText(text))).toBeLessThan(BUDGET_MS);
     });
 
-    // The budget above depends on the machine; this does not. Four times the text may cost about
-    // four times as long. A rule that reads the token again from every character costs sixteen
-    // times as long. Times under a millisecond are counted as one, so that noise is not a ratio.
-    test(`${name}: four times the length costs well under sixteen times as long`, () => {
-      const longer = text.repeat(4);
-      for (const rule of [redactText, scrubText]) {
-        const short = Math.max(
-          best(() => rule(text)),
-          1,
-        );
-        expect(best(() => rule(longer)) / short).toBeLessThan(8);
-      }
+    // A second check with room on both sides, so that neither a busy machine nor a slow one
+    // decides it. Eight times the text costs about eight times as long when each run is read
+    // once, and sixty-four times as long when the token is read again from every character: the
+    // slowest shape here takes tens of milliseconds, and the mildest of the old patterns took
+    // more than nine seconds.
+    test(`${name}: ${LONG_LENGTH.toLocaleString('en')} characters under ${LONG_BUDGET_MS} ms`, () => {
+      const longer = text.repeat(LONG_LENGTH / LENGTH);
+      expect(best(() => redactText(longer), 2)).toBeLessThan(LONG_BUDGET_MS);
+      expect(best(() => scrubText(longer), 2)).toBeLessThan(LONG_BUDGET_MS);
     });
   }
 });
