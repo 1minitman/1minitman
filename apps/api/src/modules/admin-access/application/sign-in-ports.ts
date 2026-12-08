@@ -60,7 +60,7 @@ export interface LoginAttempt {
   adminId: string | null;
   ip: string | null;
   userAgent: string | null;
-  step: 'password' | 'mfa';
+  step: 'password' | 'mfa' | 'invite';
   success: boolean;
   failureReason: string | null;
 }
@@ -77,6 +77,8 @@ export interface SignInRepository {
   findById(adminId: string): Promise<SignInAdmin | null>;
   /** Confirmed, not revoked; most recently used first (the default factor, [ADM A02]). */
   confirmedFactors(adminId: string): Promise<SignInFactor[]>;
+  /** Unused, unrevoked recovery codes of the admin (MOD-01-API-05). */
+  recoveryCodesLeft(adminId: string): Promise<number>;
   recordAttempt(attempt: LoginAttempt): Promise<void>;
   /** `admin_consume_recovery_code()`: true once per live code. */
   consumeRecoveryCode(adminId: string, digest: Uint8Array, ip: string | null): Promise<boolean>;
@@ -94,6 +96,15 @@ export interface SignInRepository {
     /** A passkey's new signature counter, stored with the sign-in. */
     signCount?: number;
   }): Promise<void>;
+  /**
+   * Rule 16: spends a live invite (status `invited`, not expired) whose token hashes to
+   * `tokenHash`, with its `admin.invite.accept` audit row; the admin, or null.
+   */
+  acceptInvite(input: {
+    caller: Caller;
+    tokenHash: Uint8Array;
+    at: Date;
+  }): Promise<SignInAdmin | null>;
   /** A `passkey_anomaly` alert: the counter did not go up (rule 13). */
   passkeyAnomaly(input: {
     caller: Caller;

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
-import { databaseReady } from './test-env';
+import { databaseReady, withSharedTablesLock } from './test-env';
 
 // Proves schema change set 0007 (migration 0007_trx_schema_change_set.sql, changes SC-01 to SC-11)
 // on a real database: `pnpm services:up && pnpm db:migrate && pnpm db:roles`.
@@ -92,7 +92,7 @@ afterAll(async () => {
     await worker`DELETE FROM conversations WHERE user_a = ANY(${ids}) OR user_b = ANY(${ids})`;
     // reaction_history has no foreign key to users, so the cascade does not reach it.
     await worker`DELETE FROM reaction_history WHERE actor_id = ANY(${ids})`;
-    await worker`DELETE FROM users WHERE id = ANY(${ids})`;
+    await withSharedTablesLock(() => worker`DELETE FROM users WHERE id = ANY(${ids})`);
   }
   await Promise.all([api.end(), worker.end(), admin.end(), queue.end()]);
 });

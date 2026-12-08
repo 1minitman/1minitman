@@ -13,7 +13,8 @@ import type {
  * 2. the attestation, with user verification → a confirmed `webauthn` factor, audited
  *    `admin.mfa.enrol`. Reachable from a recovery-code session (rule 15).
  * Both steps need a factor verified on this session within the step-up window, so a taken-over
- * session cannot add a lasting factor of its own; a fresh sign-in counts (GAP-MOD01-16 (g)).
+ * session cannot add a lasting factor of its own; a fresh sign-in counts (GAP-MOD01-16 (g)). An
+ * invited admin's enrolment session needs none: it reaches only enrolment (GAP-MOD01-17 (c)).
  */
 
 export interface PasskeyEnrolmentRepository {
@@ -51,17 +52,24 @@ export const createPasskeyEnrolment = (deps: PasskeyEnrolmentDeps) => {
   const now = deps.now ?? (() => new Date());
   const { repository: repo } = deps;
 
+  /** The admin after step-up; an invited admin's enrolment session needs none (GAP-MOD01-17 (c)). */
+  const signedIn = async (adminId: string, sessionId: string) => {
+    const admin = await repo.findById(adminId);
+    if (!admin) return { ok: false, code: 'unauthenticated' } as Refusal;
+    if (admin.status !== 'invited' && !(await repo.recentlyVerified(sessionId, now()))) {
+      return { ok: false, code: 'reauth_required' } as Refusal;
+    }
+    return admin;
+  };
+
   const options = async (
     adminId: string,
     sessionId: string,
     label: string,
   ): Promise<{ ok: true; options: object } | Refusal> => {
     if (!deps.passkeys) return { ok: false, code: 'dependency_unavailable' };
-    if (!(await repo.recentlyVerified(sessionId, now()))) {
-      return { ok: false, code: 'reauth_required' };
-    }
-    const admin = await repo.findById(adminId);
-    if (!admin) return { ok: false, code: 'unauthenticated' };
+    const admin = await signedIn(adminId, sessionId);
+    if ('ok' in admin) return admin;
     // Every factor of the account, so the same authenticator is not added twice.
     const exclude = (await repo.confirmedFactors(adminId)).flatMap((f) =>
       f.passkey ? [f.passkey] : [],
@@ -85,9 +93,8 @@ export const createPasskeyEnrolment = (deps: PasskeyEnrolmentDeps) => {
     caller: Caller,
   ): Promise<{ ok: true; factor: { id: string; kind: 'webauthn'; label: string } } | Refusal> => {
     if (!deps.passkeys) return { ok: false, code: 'dependency_unavailable' };
-    if (!(await repo.recentlyVerified(sessionId, now()))) {
-      return { ok: false, code: 'reauth_required' };
-    }
+    const admin = await signedIn(adminId, sessionId);
+    if ('ok' in admin) return admin;
     const kept = await deps.state.takeChallenge(challengeKey(sessionId));
     if (!kept) return { ok: false, code: 'code_wrong' };
     const { challenge, label } = JSON.parse(kept) as { challenge: string; label: string };

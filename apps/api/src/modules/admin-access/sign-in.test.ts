@@ -21,12 +21,14 @@ import {
   staticPolicySource,
 } from '../../platform/rate-limit';
 import { newRecoveryCodes } from './domain/recovery-codes';
+import { createOwnAccountRepository } from './infrastructure/account-repository';
 import { softwareAuthenticator } from './software-authenticator.test-support';
-import { generateTotpSecret, totpCode, totpStep } from './domain/totp';
+import { base32Decode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
 import {
   createAdminAccess,
   createMemorySignInState,
   createPasskeyVerifier,
+  inviteTokenDigest,
   PASSWORD_STEP_FLOOR_MS,
   TOTP_SECRET_COLUMN,
 } from './index';
@@ -34,6 +36,9 @@ import {
 const url = process.env.ADMIN_DATABASE_URL;
 const PASSWORD = 'a long synthetic passphrase';
 const ORIGIN = 'http://localhost:5173';
+/** The breached list, faked: one known-breached password; the range API is tested in 04a. */
+const BREACHED = 'a breached synthetic passphrase';
+const breach = { isBreached: (p: string) => Promise.resolve(p === BREACHED) };
 const FLOOR_MS = PASSWORD_STEP_FLOOR_MS;
 
 describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12, 15)', () => {
@@ -114,7 +119,12 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       appEnv: 'local',
       database,
       now: () => clock,
-      signIn: { state: createMemorySignInState(), cipher, passkeys: createPasskeyVerifier(ORIGIN) },
+      signIn: {
+        state: createMemorySignInState(),
+        cipher,
+        passkeys: createPasskeyVerifier(ORIGIN),
+        breach,
+      },
     });
     const base = testAppDeps();
     const policies = createPolicyStore(
@@ -332,7 +342,11 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       scoped: false,
       request: { method: 'GET', path: '/admin/v1/audit', headers: new Headers(), ip: from },
     });
-    expect(narrowed).toEqual({ allow: false, code: 'mfa_enrolment_required' });
+    expect(narrowed).toEqual({
+      allow: false,
+      code: 'mfa_enrolment_required',
+      details: { cause: 'recovery' },
+    });
     // The code is spent.
     const again = cookiesOf(await signInPassword(admin.email, from));
     const reuse = await call('/auth/recovery-code', { code: codes[0] }, from, again);
@@ -348,6 +362,11 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     expect(await reasons(suspended.email)).toBe('suspended');
     expect(await reasons(invited.email)).toBe('mfa_enrolment_required');
     expect(await reasons(nofactor.email)).toBe('mfa_enrolment_required');
+    // `cause` tells the console which words to show (MOD-01-API-05).
+    const cause = async (email: string) =>
+      ((await (await signInPassword(email, nextIp())).json()) as { cause?: string }).cause;
+    expect(await cause(invited.email)).toBe('invited');
+    expect(await cause(nofactor.email)).toBe('no_factor');
   });
 
   test('no pending sign-in: the second step is 401', async () => {
@@ -679,7 +698,7 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       await withAdminTx(database, (tx) =>
         tx
           .update(adminSessions)
-          .set({ mfaVerifiedAt: new Date(clock.getTime() - 24 * 3_600_000) })
+          .set({ reauthAt: new Date(clock.getTime() - 24 * 3_600_000) })
           .where(eq(adminSessions.adminId, admin.adminId)),
       );
       const res = await call(
@@ -750,7 +769,7 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         appEnv: 'local',
         database,
         now: () => clock,
-        signIn: { state: createMemorySignInState(), cipher, passkeys: null },
+        signIn: { state: createMemorySignInState(), cipher, passkeys: null, breach },
       });
       const result = await off
         .signIn!.signIn({
@@ -760,6 +779,577 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         } as never)
         .passkeyOptions('token', { ip: null, userAgent: null });
       expect(result).toEqual({ ok: false, code: 'dependency_unavailable' });
+    });
+  });
+
+  describe('invites and the own account (MOD-01-API-04d, rules 14–17)', () => {
+    const NEW_PASSWORD = 'another long synthetic phrase';
+
+    const request = (method: string, path: string, from: string, cookie: string, body?: unknown) =>
+      app.request(`/admin/v1${path}`, {
+        method,
+        headers: {
+          'cf-connecting-ip': from,
+          cookie,
+          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+
+    const reasonOf = async (res: Response) => ((await res.json()) as { reason: string }).reason;
+    const fieldOf = async (res: Response) =>
+      ((await res.json()) as { errors: { code: string }[] }).errors[0]?.code;
+
+    const invite = async (label: string, expiresInHours = 72) => {
+      const token = randomBytes(32).toString('base64url');
+      const email = `${label}.${run}@1minit.com`;
+      const [user] = await withAdminTx(database, (tx) =>
+        tx
+          .insert(adminUsers)
+          .values({
+            email,
+            fullName: 'Synthetic Invited Admin',
+            displayName: label,
+            status: 'invited',
+            inviteTokenHash: inviteTokenDigest(token),
+            inviteExpiresAt: new Date(clock.getTime() + expiresInHours * 3_600_000),
+          })
+          .returning({ id: adminUsers.id }),
+      );
+      return { token, email, adminId: user!.id };
+    };
+
+    const statusOf = async (adminId: string) =>
+      (
+        await database.db
+          .select({ status: adminUsers.status })
+          .from(adminUsers)
+          .where(eq(adminUsers.id, adminId))
+      )[0]?.status;
+
+    const actionsOf = async (adminId: string) =>
+      (
+        await database.db
+          .select({ action: adminAuditLog.action })
+          .from(adminAuditLog)
+          .where(eq(adminAuditLog.adminId, adminId))
+      ).map((r) => r.action);
+
+    /** An active admin signed in with TOTP: the session cookie. */
+    const sessionFor = async (admin: Awaited<ReturnType<typeof makeAdmin>>, from: string) => {
+      const pending = cookiesOf(await signInPassword(admin.email, from));
+      return cookiesOf(
+        await call(
+          '/auth/mfa/totp',
+          { factor_id: admin.factorId, code: code(admin.secret) },
+          from,
+          pending,
+        ),
+      );
+    };
+
+    const addTotp = async (from: string, session: string, label = 'Second phone') => {
+      const started = await request('POST', '/me/mfa/totp/start', from, session, { label });
+      expect(started.status).toBe(200);
+      expect(started.headers.get('cache-control')).toBe('no-store');
+      const body = (await started.json()) as {
+        factor_id: string;
+        secret: string;
+        otpauth_uri: string;
+      };
+      const secret = base32Decode(body.secret);
+      return { ...body, secretBytes: secret, code: (offset = 0) => code(secret, offset) };
+    };
+
+    test('invite → password → app code: active; the token works once (rule 16)', async () => {
+      const invited = await invite('inv-happy');
+      const from = nextIp();
+      const accepted = await call(`/invites/${invited.token}/accept`, {}, from);
+      expect(accepted.status).toBe(204);
+      const session = cookiesOf(accepted);
+      expect(session).toStartWith('mm_admin=');
+      expect((await call(`/invites/${invited.token}/accept`, {}, nextIp())).status).toBe(410);
+
+      // The enrolment session reaches enrolment only.
+      expect((await request('GET', '/me', from, session)).status).toBe(200);
+      const outside = await request('POST', '/me/recovery-codes/regenerate', from, session);
+      expect(outside.status).toBe(403);
+
+      expect(
+        (await request('POST', '/me/password', from, session, { password: NEW_PASSWORD })).status,
+      ).toBe(204);
+      expect(await statusOf(invited.adminId)).toBe('invited');
+      const app2 = await addTotp(from, session, 'Phone');
+      const confirmed = await request('POST', '/me/mfa/totp/confirm', from, session, {
+        factor_id: app2.factor_id,
+        code: app2.code(),
+      });
+      expect(confirmed.status).toBe(201);
+      expect(await statusOf(invited.adminId)).toBe('active');
+
+      const codes = await request('POST', '/me/recovery-codes/regenerate', from, session);
+      expect(codes.status).toBe(200);
+      expect(codes.headers.get('cache-control')).toBe('no-store');
+      expect(((await codes.json()) as { codes: string[] }).codes).toHaveLength(10);
+      expect(await actionsOf(invited.adminId)).toEqual(
+        expect.arrayContaining([
+          'admin.invite.accept',
+          'admin.password.set',
+          'admin.mfa.enrol',
+          'admin.recovery_codes.issue',
+        ]),
+      );
+    });
+
+    test('an expired, unknown or malformed invite token gets one answer: 410', async () => {
+      const expired = await invite('inv-old', -1);
+      for (const token of [expired.token, randomBytes(32).toString('base64url'), 'short']) {
+        const res = await call(`/invites/${token}/accept`, {}, nextIp());
+        expect(res.status).toBe(410);
+        expect(await reasonOf(res)).toBe('expired');
+      }
+    });
+
+    test('password rules: length, words, breached, not the current one (rule 17)', async () => {
+      const admin = await makeAdmin('pw-rules');
+      const from = nextIp();
+      const session = await sessionFor(admin, from);
+      const set = (password: string) =>
+        request('POST', '/me/password', from, session, { password });
+      expect(await fieldOf(await set('too short'))).toBe('too_short');
+      expect(await fieldOf(await set('a long password with 1minit inside'))).toBe('not_allowed');
+      expect(await fieldOf(await set(`${admin.email.split('@')[0]} is my password`))).toBe(
+        'not_allowed',
+      );
+      expect(await fieldOf(await set(BREACHED))).toBe('breached');
+      expect(await fieldOf(await set(PASSWORD))).toBe('not_allowed');
+      expect((await set(NEW_PASSWORD)).status).toBe(204);
+      expect((await signInPassword(admin.email, nextIp(), NEW_PASSWORD)).status).toBe(200);
+    });
+
+    test('a stale session needs step-up for every own-account write', async () => {
+      const admin = await makeAdmin('stale-own');
+      const from = nextIp();
+      const session = await sessionFor(admin, from);
+      await withAdminTx(database, (tx) =>
+        tx
+          .update(adminSessions)
+          .set({ reauthAt: new Date(clock.getTime() - 24 * 3_600_000) })
+          .where(eq(adminSessions.adminId, admin.adminId)),
+      );
+      for (const [method, path, body] of [
+        ['POST', '/me/password', { password: NEW_PASSWORD }],
+        ['POST', '/me/mfa/totp/start', { label: 'x' }],
+        ['DELETE', `/me/mfa/${admin.factorId}`, undefined],
+        ['POST', '/me/recovery-codes/regenerate', undefined],
+      ] as const) {
+        const res = await request(method, path, from, session, body);
+        expect(res.status).toBe(403);
+        expect(await reasonOf(res)).toBe('reauth_required');
+      }
+    });
+
+    test('the last factor cannot be removed; another one can (rule 14)', async () => {
+      const admin = await makeAdmin('remove');
+      const from = nextIp();
+      const session = await sessionFor(admin, from);
+      const last = await request('DELETE', `/me/mfa/${admin.factorId}`, from, session);
+      expect(last.status).toBe(409);
+      expect(await reasonOf(last)).toBe('last_method');
+
+      const second = await addTotp(from, session);
+      expect(
+        (
+          await request('POST', '/me/mfa/totp/confirm', from, session, {
+            factor_id: second.factor_id,
+            code: second.code(),
+          })
+        ).status,
+      ).toBe(201);
+      expect((await request('DELETE', `/me/mfa/${admin.factorId}`, from, session)).status).toBe(
+        204,
+      );
+      expect((await request('DELETE', `/me/mfa/${admin.factorId}`, from, session)).status).toBe(
+        404,
+      );
+      expect((await request('DELETE', `/me/mfa/${second.factor_id}`, from, session)).status).toBe(
+        409,
+      );
+      expect(await actionsOf(admin.adminId)).toContain('admin.mfa.remove');
+    });
+
+    test('confirming checks the row itself: another admin or a replaced secret is not_found', async () => {
+      const owner = await makeAdmin('confirm-owner');
+      const other = await makeAdmin('confirm-other');
+      const from = nextIp();
+      const session = await sessionFor(owner, from);
+      const first = await addTotp(from, session);
+      await addTotp(from, session); // replaces `first`
+      const repo = createOwnAccountRepository(database);
+      const [row] = await database.db
+        .select({ id: adminSessions.id })
+        .from(adminSessions)
+        .where(eq(adminSessions.adminId, owner.adminId));
+      const confirm = (adminId: string, factorId: string) =>
+        repo.confirmTotp({
+          caller: { ip: null, userAgent: null },
+          adminId,
+          sessionId: row!.id,
+          factorId,
+          at: clock,
+        });
+      expect(await confirm(owner.adminId, first.factor_id)).toBe('not_found');
+      const third = await addTotp(from, session);
+      expect(await confirm(other.adminId, third.factor_id)).toBe('not_found');
+      expect(await confirm(owner.adminId, third.factor_id)).toBe('confirmed');
+    });
+
+    test('app enrolment: a wrong code is refused, a new start replaces the unconfirmed secret', async () => {
+      const admin = await makeAdmin('totp-enrol');
+      const from = nextIp();
+      const session = await sessionFor(admin, from);
+      const first = await addTotp(from, session);
+      const wrong = await request('POST', '/me/mfa/totp/confirm', from, session, {
+        factor_id: first.factor_id,
+        code: '000000' === first.code() ? '111111' : '000000',
+      });
+      expect(wrong.status).toBe(422);
+      const second = await addTotp(from, session);
+      const stale = await request('POST', '/me/mfa/totp/confirm', from, session, {
+        factor_id: first.factor_id,
+        code: first.code(),
+      });
+      expect(stale.status).toBe(404);
+      const ok = await request('POST', '/me/mfa/totp/confirm', from, session, {
+        factor_id: second.factor_id,
+        code: second.code(),
+      });
+      expect(ok.status).toBe(201);
+      expect(second.otpauth_uri).toStartWith('otpauth://totp/');
+    });
+  });
+
+  describe('step-up, keep-alive and own sessions (MOD-01-API-05, rules 6, 18–20)', () => {
+    const send = (method: string, path: string, from: string, cookie: string, body?: unknown) =>
+      app.request(`/admin/v1${path}`, {
+        method,
+        headers: {
+          'cf-connecting-ip': from,
+          cookie,
+          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    const json = async <T>(res: Response) => (await res.json()) as T;
+
+    const signedIn = async (
+      admin: Awaited<ReturnType<typeof makeAdmin>>,
+      from: string,
+      offset = 0,
+    ) => {
+      const pending = cookiesOf(await signInPassword(admin.email, from));
+      return cookiesOf(
+        await call(
+          '/auth/mfa/totp',
+          { factor_id: admin.factorId, code: code(admin.secret, offset) },
+          from,
+          pending,
+        ),
+      );
+    };
+    const me = async (from: string, cookie: string) =>
+      json<{
+        session: { id: string; kind: string; reauth_until: string | null; idle_expires_at: string };
+        enrolment: { password_set: boolean; confirmed_factors: number; must_add_factor: boolean };
+        factors: { id: string; kind: string }[];
+        recovery_codes_left: number;
+        passkeys_enabled: boolean;
+      }>(await send('GET', '/me', from, cookie));
+    const stale = (sessionId: string) =>
+      withAdminTx(database, (tx) =>
+        tx
+          .update(adminSessions)
+          .set({ reauthAt: new Date(clock.getTime() - 3_600_000) })
+          .where(eq(adminSessions.id, sessionId)),
+      );
+
+    test('the password step says whether passkeys and recovery codes are offered', async () => {
+      const admin = await makeAdmin('su-flags');
+      const res = await signInPassword(admin.email, nextIp());
+      expect(await json(res)).toMatchObject({
+        passkeys_enabled: true,
+        recovery_codes_enabled: false,
+      });
+    });
+
+    test('GET /me: the session, enrolment, factors and step-up window', async () => {
+      const admin = await makeAdmin('su-me');
+      const from = nextIp();
+      const session = await signedIn(admin, from);
+      const body = await me(from, session);
+      expect(body.session.kind).toBe('signed_in');
+      // Sign-in checked a factor: step-up holds for the window (5 minutes).
+      expect(body.session.reauth_until).toBe(new Date(clock.getTime() + 5 * 60_000).toISOString());
+      expect(body.enrolment).toEqual({
+        password_set: true,
+        confirmed_factors: 1,
+        must_add_factor: false,
+      });
+      expect(body.factors.map((f) => f.id)).toEqual([admin.factorId!]);
+      expect(body.recovery_codes_left).toBe(0);
+      expect(body.passkeys_enabled).toBe(true);
+      await stale(body.session.id);
+      expect((await me(from, session)).session.reauth_until).toBeNull();
+    });
+
+    test('step-up: a wrong code counts, a right one opens the window, a password never does', async () => {
+      const admin = await makeAdmin('su-step');
+      const from = nextIp();
+      const session = await signedIn(admin, from);
+      await stale((await me(from, session)).session.id);
+
+      const wrong = await send('POST', '/auth/step-up', from, session, {
+        factor_id: admin.factorId,
+        code: '000000',
+      });
+      expect(wrong.status).toBe(422);
+      expect(await json(wrong)).toMatchObject({ reason: 'code_wrong', tries_left: 9 });
+
+      const password = await send('POST', '/auth/step-up', from, session, { password: PASSWORD });
+      expect(password.status).toBe(422);
+
+      // The sign-in used this step's code; the next step is still inside ±1 (rule 12).
+      const right = await send('POST', '/auth/step-up', from, session, {
+        factor_id: admin.factorId,
+        code: code(admin.secret, 1),
+      });
+      expect(right.status).toBe(200);
+      expect(await json(right)).toEqual({
+        reauth_until: new Date(clock.getTime() + 5 * 60_000).toISOString(),
+      });
+      expect((await me(from, session)).session.reauth_until).not.toBeNull();
+
+      // Each code works once.
+      const replay = await send('POST', '/auth/step-up', from, session, {
+        factor_id: admin.factorId,
+        code: code(admin.secret, 1),
+      });
+      expect(replay.status).toBe(422);
+
+      const actions = (
+        await database.db
+          .select({ action: adminAuditLog.action })
+          .from(adminAuditLog)
+          .where(eq(adminAuditLog.adminId, admin.adminId))
+      ).map((r) => r.action);
+      expect(actions).toEqual(
+        expect.arrayContaining(['admin.stepup.fail', 'admin.stepup.success']),
+      );
+    });
+
+    test('step-up with a passkey: options, then the assertion opens the window once', async () => {
+      const admin = await makeAdmin('su-passkey');
+      const from = nextIp();
+      const session = await signedIn(admin, from);
+      const key = softwareAuthenticator(ORIGIN);
+      const options = await send('POST', '/me/mfa/webauthn/register/options', from, session, {
+        label: 'Laptop',
+      });
+      const created = await send(
+        'POST',
+        '/me/mfa/webauthn/register/verify',
+        from,
+        session,
+        key.register((await options.json()) as { challenge: string }),
+      );
+      expect(created.status).toBe(201);
+      const id = (await me(from, session)).session.id;
+      await stale(id);
+
+      const request = await send('POST', '/auth/step-up/webauthn/options', from, session, {});
+      expect(request.status).toBe(200);
+      key.counter = 3;
+      const assertion = key.assert((await request.json()) as { challenge: string });
+      const passed = await send('POST', '/auth/step-up', from, session, { webauthn: assertion });
+      expect(passed.status).toBe(200);
+      expect(Date.parse((await json<{ reauth_until: string }>(passed)).reauth_until)).toBe(
+        clock.getTime() + 5 * 60_000,
+      );
+      // The challenge was taken: the same assertion again is refused and counted.
+      const replay = await send('POST', '/auth/step-up', from, session, { webauthn: assertion });
+      expect(replay.status).toBe(422);
+    });
+
+    test('step-up when the factor secret cannot be read: 503, audited, nothing opened', async () => {
+      const admin = await makeAdmin('su-cipher');
+      const from = nextIp();
+      const session = await signedIn(admin, from);
+      const id = (await me(from, session)).session.id;
+      await stale(id);
+      await withAdminTx(database, (tx) =>
+        tx
+          .update(adminMfaFactors)
+          .set({ totpSecretEnc: new Uint8Array([1]) })
+          .where(eq(adminMfaFactors.id, admin.factorId ?? '')),
+      );
+      const res = await send('POST', '/auth/step-up', from, session, {
+        factor_id: admin.factorId,
+        code: code(admin.secret, 1),
+      });
+      expect(res.status).toBe(503);
+      const rows = await database.db
+        .select({ after: adminAuditLog.after })
+        .from(adminAuditLog)
+        .where(
+          and(
+            eq(adminAuditLog.adminId, admin.adminId),
+            eq(adminAuditLog.action, 'admin.stepup.fail'),
+          ),
+        );
+      expect(rows).toEqual([{ after: { failure_reason: 'field_encryption' } }]);
+      expect((await me(from, session)).session.reauth_until).toBeNull();
+    });
+
+    test('step-up refuses during a sign-in lockout of the account and address', async () => {
+      const admin = await makeAdmin('su-lock');
+      const from = nextIp();
+      const session = await signedIn(admin, from);
+      let last: Response | undefined;
+      for (let i = 0; i < 10; i++) {
+        last = await send('POST', '/auth/step-up', from, session, {
+          factor_id: admin.factorId,
+          code: '000000',
+        });
+      }
+      expect(last!.status).toBe(423);
+      const locked = await send('POST', '/auth/step-up', from, session, {
+        factor_id: admin.factorId,
+        code: code(admin.secret, 1),
+      });
+      expect(locked.status).toBe(423);
+    });
+
+    test('keep-alive moves the idle expiry, never past the absolute end (rule 18)', async () => {
+      const admin = await makeAdmin('su-keep');
+      const from = nextIp();
+      const session = await signedIn(admin, from);
+      const id = (await me(from, session)).session.id;
+      await withAdminTx(database, (tx) =>
+        tx
+          .update(adminSessions)
+          .set({ idleExpiresAt: new Date(clock.getTime() + 60_000) })
+          .where(eq(adminSessions.id, id)),
+      );
+      const moved = await send('POST', '/auth/keep-alive', from, session);
+      expect(moved.status).toBe(200);
+      expect(await json(moved)).toMatchObject({
+        idle_expires_at: new Date(clock.getTime() + 30 * 60_000).toISOString(),
+      });
+
+      // One minute before the 8-hour end: the idle expiry stops there.
+      const createdAt = new Date(clock.getTime() - 8 * 3_600_000 + 60_000);
+      const end = new Date(createdAt.getTime() + 8 * 3_600_000);
+      await withAdminTx(database, (tx) =>
+        tx
+          .update(adminSessions)
+          .set({ createdAt, expiresAt: end, idleExpiresAt: end })
+          .where(eq(adminSessions.id, id)),
+      );
+      const capped = await send('POST', '/auth/keep-alive', from, session);
+      expect(await json(capped)).toEqual({
+        idle_expires_at: end.toISOString(),
+        expires_at: end.toISOString(),
+      });
+    });
+
+    test('own sessions: listed, one ended, an ended one 409, another admin 404, current clears the cookie', async () => {
+      const admin = await makeAdmin('su-list');
+      const other = await makeAdmin('su-other');
+      const a = nextIp();
+      const b = nextIp();
+      const first = await signedIn(admin, a);
+      const second = await signedIn(admin, b, 1);
+      const otherSession = await signedIn(other, nextIp());
+      const firstId = (await me(a, first)).session.id;
+      const otherId = (await me(a, otherSession)).session.id;
+
+      const list = await json<{
+        items: { id: string; is_current: boolean; status: string; ip: string }[];
+      }>(await send('GET', '/me/sessions', b, second));
+      expect(list.items).toHaveLength(2);
+      expect(list.items.find((s) => s.is_current)?.ip).toBe(b);
+
+      expect((await send('DELETE', `/me/sessions/${firstId}`, b, second)).status).toBe(204);
+      const gone = await send('GET', '/me', a, first);
+      expect(gone.status).toBe(401);
+      expect(await json(gone)).toMatchObject({ reason: 'session_expired', cause: 'revoked' });
+      const again = await send('DELETE', `/me/sessions/${firstId}`, b, second);
+      expect(again.status).toBe(409);
+      expect((await send('DELETE', `/me/sessions/${otherId}`, b, second)).status).toBe(404);
+
+      const listed = await json<{
+        items: { id: string; status: string; revoke_reason: string | null }[];
+      }>(await send('GET', '/me/sessions', b, second));
+      expect(listed.items.find((s) => s.id === firstId)).toMatchObject({
+        status: 'revoked',
+        revoke_reason: 'sign_out_others',
+      });
+
+      const secondId = (await me(b, second)).session.id;
+      const self = await send('DELETE', `/me/sessions/${secondId}`, b, second);
+      expect(self.status).toBe(204);
+      expect(self.headers.getSetCookie().join()).toContain('Max-Age=0');
+    });
+
+    test('a password change ends the other sessions (GAP-MOD01-17 (d))', async () => {
+      const admin = await makeAdmin('su-pw');
+      const a = nextIp();
+      const b = nextIp();
+      const keep = await signedIn(admin, a);
+      const lose = await signedIn(admin, b, 1);
+      const changed = await send('POST', '/me/password', a, keep, {
+        password: 'a different long synthetic phrase',
+      });
+      expect(changed.status).toBe(204);
+      expect((await send('GET', '/me', a, keep)).status).toBe(200);
+      const ended = await send('GET', '/me', b, lose);
+      expect(await json(ended)).toMatchObject({ reason: 'session_expired', cause: 'revoked' });
+    });
+
+    test('an invite session is not a fresh factor check; confirming a factor is', async () => {
+      const token = randomBytes(32).toString('base64url');
+      const [user] = await withAdminTx(database, (tx) =>
+        tx
+          .insert(adminUsers)
+          .values({
+            email: `su-invite.${run}@1minit.com`,
+            fullName: 'Synthetic Invited Admin',
+            displayName: 'su-invite',
+            status: 'invited',
+            inviteTokenHash: inviteTokenDigest(token),
+            inviteExpiresAt: new Date(clock.getTime() + 3_600_000),
+          })
+          .returning({ id: adminUsers.id }),
+      );
+      expect(user).toBeDefined();
+      const from = nextIp();
+      const session = cookiesOf(await call(`/invites/${token}/accept`, {}, from));
+      const before = await me(from, session);
+      expect(before.session).toMatchObject({ kind: 'enrolment', reauth_until: null });
+      expect(before.enrolment).toEqual({
+        password_set: false,
+        confirmed_factors: 0,
+        must_add_factor: true,
+      });
+      const started = await json<{ factor_id: string; secret: string }>(
+        await send('POST', '/me/mfa/totp/start', from, session, { label: 'Phone' }),
+      );
+      const confirmed = await send('POST', '/me/mfa/totp/confirm', from, session, {
+        factor_id: started.factor_id,
+        code: code(base32Decode(started.secret)),
+      });
+      expect(confirmed.status).toBe(201);
+      expect((await me(from, session)).session.reauth_until).not.toBeNull();
     });
   });
 });

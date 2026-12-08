@@ -8,7 +8,7 @@ import {
   verifyPassword,
 } from '../../../platform/passwords';
 import { looksLikeRecoveryCode, recoveryCodeDigest } from '../domain/recovery-codes';
-import { matchTotp } from '../domain/totp';
+import { checkPasskey, checkTotp, type CheckResult } from './factor-checks';
 import type {
   Caller,
   IssuedAdminSession,
@@ -30,7 +30,20 @@ import type {
  * factor (rule 11).
  */
 
-export const TOTP_SECRET_COLUMN = 'admin_mfa_factors.totp_secret_enc';
+/**
+ * **Recommendation** (GAP-MOD01-17 (a)): an invite token is 32 random bytes in base64url (43
+ * characters), made by `MOD-01-API-08`; anything else is refused before any lookup.
+ */
+export const INVITE_TOKEN = /^[A-Za-z0-9_-]{43}$/;
+
+/** `admin_users.invite_token_hash`: SHA-256 of the token as sent (rule 48). */
+export const inviteTokenDigest = (token: string) =>
+  new Uint8Array(createHash('sha256').update(token, 'utf8').digest());
+
+/** Invite guesses have no account to name: they count per address under this subject. */
+const INVITE_SUBJECT = 'invite:';
+
+export { TOTP_SECRET_COLUMN } from './factor-checks';
 
 /**
  * **Recommendation** (GAP-MOD01-15 (h)): every answer of the password step takes at least this
@@ -47,6 +60,8 @@ export type PasswordStepResult =
       pendingToken: string;
       expiresAt: Date;
       factors: { id: string; kind: SignInFactor['kind']; label: string }[];
+      passkeysEnabled: boolean;
+      recoveryCodesEnabled: boolean;
     }
   | Refusal;
 
@@ -64,6 +79,8 @@ export interface SignInDeps {
     factorId: string | null;
     idleMinutes: number;
     caller: Caller;
+    /** False for an invite: no factor was checked, so no step-up freshness (rule 6). */
+    verified: boolean;
   }) => Promise<IssuedAdminSession>;
   now?: () => Date;
   passwordFloorMs?: number;
@@ -72,12 +89,6 @@ export interface SignInDeps {
   /** Null when passkeys are not configured: the passkey step answers 503 (TOTP still works). */
   passkeys: PasskeyVerifier | null;
 }
-
-/** What a factor check gives: the factor that passed, or the failure reason for the attempt row. */
-type CheckResult = { factorId: string | null; signCount?: number } | string;
-
-const sameBytes = (a: Uint8Array, b: Uint8Array) =>
-  a.length === b.length && a.every((byte, i) => byte === b[i]);
 
 const emailDigest = (email: string) =>
   new Uint8Array(createHash('sha256').update(email.trim().toLowerCase(), 'utf8').digest());
@@ -92,7 +103,7 @@ export const createSignIn = (deps: SignInDeps) => {
     email: string,
     admin: SignInAdmin | null,
     caller: Caller,
-    step: 'password' | 'mfa',
+    step: 'password' | 'mfa' | 'invite',
     failureReason: string | null,
   ) =>
     repo.recordAttempt({
@@ -134,7 +145,10 @@ export const createSignIn = (deps: SignInDeps) => {
 
   /** The account's own state, re-checked at every step. */
   const blocked = (admin: SignInAdmin): Refusal | null => {
-    if (admin.status === 'invited') return { ok: false, code: 'mfa_enrolment_required' };
+    // `cause` tells the console which words to show (MOD-01-API-05).
+    if (admin.status === 'invited') {
+      return { ok: false, code: 'mfa_enrolment_required', details: { cause: 'invited' } };
+    }
     if (admin.status !== 'active') return { ok: false, code: 'suspended' };
     return null;
   };
@@ -190,7 +204,7 @@ export const createSignIn = (deps: SignInDeps) => {
     const factors = await repo.confirmedFactors(admin.id);
     if (factors.length === 0) {
       await attempt(email, admin, caller, 'password', 'no_factor');
-      return { ok: false, code: 'mfa_enrolment_required' };
+      return { ok: false, code: 'mfa_enrolment_required', details: { cause: 'no_factor' } };
     }
     if (needsRehash(admin.passwordHash!)) {
       await repo.setPasswordHash(admin.id, await hashPassword(password));
@@ -202,6 +216,8 @@ export const createSignIn = (deps: SignInDeps) => {
       pendingToken,
       expiresAt: new Date(now().getTime() + deps.pendingSeconds * 1000),
       factors: factors.map(({ id, kind, label }) => ({ id, kind, label })),
+      passkeysEnabled: deps.passkeys !== null,
+      recoveryCodesEnabled: (await repo.recoveryCodesLeft(admin.id)) > 0,
     };
   };
 
@@ -270,6 +286,7 @@ export const createSignIn = (deps: SignInDeps) => {
         factorId: passed.factorId,
         idleMinutes,
         caller,
+        verified: true,
       });
       await repo.completeSignIn({
         caller,
@@ -290,26 +307,13 @@ export const createSignIn = (deps: SignInDeps) => {
     secondStep(
       pendingToken,
       caller,
-      async (admin) => {
-        const factor = (await repo.confirmedFactors(admin.id)).find(
-          (f) => f.id === factorId && f.kind === 'totp' && f.totpSecretEnc,
-        );
-        if (!factor) return 'wrong_totp';
-        const secret = await deps.cipher.decrypt(
-          TOTP_SECRET_COLUMN,
-          factor.id,
-          factor.totpSecretEnc!,
-        );
-        try {
-          const step = matchTotp(secret, code, now());
-          if (step === null) return 'wrong_totp';
-          return (await deps.state.claimTotpStep(factor.id, step))
-            ? { factorId: factor.id }
-            : 'wrong_totp';
-        } finally {
-          secret.fill(0);
-        }
-      },
+      async (admin) =>
+        checkTotp(
+          { cipher: deps.cipher, state: deps.state, now: now() },
+          await repo.confirmedFactors(admin.id),
+          factorId,
+          code,
+        ),
       'admin.session.create',
     );
 
@@ -361,41 +365,56 @@ export const createSignIn = (deps: SignInDeps) => {
     return secondStep(
       pendingToken,
       caller,
-      async (admin) => {
-        const challenge = await deps.state.takeChallenge(signInChallengeKey(pendingToken!));
-        if (!challenge) return 'passkey_no_challenge';
-        const id = verifier.credentialIdOf(response);
-        const factor = id
-          ? (await repo.confirmedFactors(admin.id)).find(
-              (f) => f.kind === 'webauthn' && f.passkey && sameBytes(f.passkey.id, id),
-            )
-          : undefined;
-        if (!factor?.passkey) return 'wrong_passkey';
-        const verified = await verifier.verifyAuthentication({
+      async (admin) =>
+        checkPasskey(
+          { verifier, repository: repo, caller },
+          admin.id,
+          await repo.confirmedFactors(admin.id),
+          await deps.state.takeChallenge(signInChallengeKey(pendingToken!)),
           response,
-          challenge,
-          credential: factor.passkey,
-        });
-        if (!verified) return 'wrong_passkey';
-        const stored = factor.passkey.signCount;
-        const received = verified.signCount;
-        if ((stored > 0 || received > 0) && received <= stored) {
-          await repo.passkeyAnomaly({
-            caller,
-            adminId: admin.id,
-            factorId: factor.id,
-            stored,
-            received,
-          });
-          return 'passkey_sign_count';
-        }
-        return { factorId: factor.id, signCount: received };
-      },
+        ),
       'admin.session.create',
     );
   };
 
-  return { password, totp, recoveryCode, passkeyOptions, passkey };
+  /**
+   * Rule 16: an invite link → an enrolment session (no factor; the admin stays `invited` until a
+   * factor is confirmed). The token is spent on first use. Wrong or expired tokens count on
+   * `admin.login` for the address, under the same turn as sign-in, and all get one answer.
+   */
+  const acceptInvite = async (token: string, caller: Caller): Promise<FactorStepResult> => {
+    if (!(await deps.ipAllowed(caller.ip))) {
+      await attempt('', null, caller, 'invite', 'ip_not_allowed');
+      return { ok: false, code: 'ip_not_allowed' };
+    }
+    return inTurn<{ ok: true; session: IssuedAdminSession }>(INVITE_SUBJECT, async () => {
+      const lockSeconds = await deps.limiter.lockedFor(INVITE_SUBJECT);
+      if (lockSeconds > 0) {
+        await attempt('', null, caller, 'invite', 'locked');
+        return lockedRefusal(lockSeconds);
+      }
+      const idleMinutes = await repo.idleMinutes();
+      if (idleMinutes === null) return { ok: false, code: 'dependency_unavailable' };
+      const admin = INVITE_TOKEN.test(token)
+        ? await repo.acceptInvite({ caller, tokenHash: inviteTokenDigest(token), at: now() })
+        : null;
+      if (!admin) {
+        await attempt('', null, caller, 'invite', 'invite_invalid');
+        return failure(INVITE_SUBJECT, null, caller, { ok: false, code: 'expired' });
+      }
+      const session = await deps.issueSession({
+        adminId: admin.id,
+        factorId: null,
+        idleMinutes,
+        caller,
+        verified: false,
+      });
+      await attempt(admin.email, admin, caller, 'invite', null);
+      return { ok: true, session };
+    });
+  };
+
+  return { password, totp, recoveryCode, passkeyOptions, passkey, acceptInvite };
 };
 
 export type SignIn = ReturnType<typeof createSignIn>;

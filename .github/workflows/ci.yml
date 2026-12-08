@@ -269,6 +269,9 @@ jobs:
         run: pnpm turbo run build --filter=@1minitman/site
       - name: Links, JSON-LD and security.txt on the built pages
         run: pnpm --filter @1minitman/site check:dist
+      # MOD-00-OPS-05: the transfer budgets of 1MM-STD-01 §4.2 (budgets.json) on the built pages.
+      - name: Size budgets
+        run: pnpm check:budgets -- --report
       # The browser only. `--with-deps` also installs system packages through apt, which can take
       # minutes on a slow mirror; the runner image already has the libraries headless Chromium
       # needs, and no test here compares screenshots, so the extra fonts are not needed either.

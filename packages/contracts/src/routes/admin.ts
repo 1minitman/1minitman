@@ -1,4 +1,4 @@
-import { createRoute } from '@hono/zod-openapi';
+import { createRoute, z } from '@hono/zod-openapi';
 import {
   AdminMeSchema,
   AdminMfaFactorSchema,
@@ -6,10 +6,19 @@ import {
   AdminPasswordSignInSchema,
   AdminRecoverySignInSchema,
   AdminSignInChallengeSchema,
+  AdminPasswordSetSchema,
+  AdminRecoveryCodesSchema,
+  AdminTotpConfirmSchema,
+  AdminTotpEnrolmentSchema,
   AdminTotpSignInSchema,
+  AdminTotpStartSchema,
   AdminWebAuthnAssertionSchema,
   AdminWebAuthnAttestationSchema,
   AdminWebAuthnOptionsSchema,
+  AdminOwnSessionListSchema,
+  AdminSessionTimesSchema,
+  AdminStepUpResultSchema,
+  AdminStepUpSchema,
 } from '../schemas/admin';
 import { problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
 
@@ -32,6 +41,7 @@ export const ADMIN_PRE_SIGN_IN_OPERATIONS: readonly string[] = [
   'POST /admin/v1/auth/recovery-code',
   'POST /admin/v1/auth/mfa/webauthn/options',
   'POST /admin/v1/auth/mfa/webauthn/verify',
+  'POST /admin/v1/invites/{token}/accept',
 ];
 
 /** The seeded policy on every sign-in step: 10 failures per 15 min per account and IP. */
@@ -236,5 +246,224 @@ export const adminPasskeyRegisterVerifyRoute = createRoute({
       description: 'The confirmed passkey factor.',
       content: { 'application/json': { schema: AdminMfaFactorSchema } },
     },
+  },
+});
+
+/** Own-account writes: the session refusals, plus step-up and the server's dependencies. */
+const OWN_ACCOUNT_PROBLEMS = [
+  ...ADMIN_SESSION_PROBLEMS,
+  'validation',
+  'reauth_required',
+  'dependency_unavailable',
+] as const;
+
+export const adminInviteAcceptRoute = createRoute({
+  method: 'post',
+  path: '/invites/{token}/accept',
+  tags: ['Admin access'],
+  summary: 'Accept an invite: an enrolment session',
+  description:
+    'The token works once and until `admin.invite_valid_hours` after it was sent. The session ' +
+    'reaches only password and factor enrolment; the account becomes active once both are done ' +
+    '(rule 16). An unknown, used or expired token gets one answer.',
+  security: [],
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: ADMIN_LOGIN_POLICY,
+  request: { params: z.object({ token: z.string().max(128) }) },
+  responses: {
+    ...problemResponses(...SIGN_IN_PROBLEMS, 'ip_not_allowed', 'expired'),
+    204: { description: 'The enrolment session cookie is set.' },
+  },
+});
+
+export const adminPasswordSetRoute = createRoute({
+  method: 'post',
+  path: '/me/password',
+  tags: ['Admin access'],
+  summary: 'Set or change the password',
+  description:
+    'Rule 17. Needs a factor verified within the step-up window, except during invite enrolment.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { body: json(AdminPasswordSetSchema) },
+  responses: {
+    ...problemResponses(...OWN_ACCOUNT_PROBLEMS),
+    204: { description: 'Password set.' },
+  },
+});
+
+export const adminTotpStartRoute = createRoute({
+  method: 'post',
+  path: '/me/mfa/totp/start',
+  tags: ['Admin access'],
+  summary: 'Add an authenticator app: a new secret',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { body: json(AdminTotpStartSchema) },
+  responses: {
+    ...problemResponses(...OWN_ACCOUNT_PROBLEMS),
+    200: {
+      description: 'The secret, shown once. Not stored by the client.',
+      content: { 'application/json': { schema: AdminTotpEnrolmentSchema } },
+    },
+  },
+});
+
+export const adminTotpConfirmRoute = createRoute({
+  method: 'post',
+  path: '/me/mfa/totp/confirm',
+  tags: ['Admin access'],
+  summary: 'Add an authenticator app: confirm with a code',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { body: json(AdminTotpConfirmSchema) },
+  responses: {
+    ...problemResponses(...OWN_ACCOUNT_PROBLEMS, 'not_found', 'code_wrong'),
+    201: {
+      description: 'The confirmed factor.',
+      content: { 'application/json': { schema: AdminMfaFactorSchema } },
+    },
+  },
+});
+
+export const adminFactorRemoveRoute = createRoute({
+  method: 'delete',
+  path: '/me/mfa/{factor_id}',
+  tags: ['Admin access'],
+  summary: 'Remove a second factor',
+  description: 'Never the last confirmed one (rule 14). Needs step-up.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { params: z.object({ factor_id: z.uuid() }) },
+  responses: {
+    ...problemResponses(...OWN_ACCOUNT_PROBLEMS, 'not_found', 'last_method'),
+    204: { description: 'Removed.' },
+  },
+});
+
+export const adminRecoveryCodesRoute = createRoute({
+  method: 'post',
+  path: '/me/recovery-codes/regenerate',
+  tags: ['Admin access'],
+  summary: 'A new batch of recovery codes',
+  description: 'Rule 15. The previous unused codes stop working. Needs step-up.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  responses: {
+    ...problemResponses(...OWN_ACCOUNT_PROBLEMS),
+    200: {
+      description: 'The ten codes, shown once.',
+      content: { 'application/json': { schema: AdminRecoveryCodesSchema } },
+    },
+  },
+});
+
+// Step-up, keep-alive and own sessions (MOD-01-API-05, rules 6 and 18–20, [ADM A03]).
+
+export const adminKeepAliveRoute = createRoute({
+  method: 'post',
+  path: '/auth/keep-alive',
+  tags: ['Admin access'],
+  summary: 'Move the idle expiry forward',
+  description:
+    'The only request that moves the idle expiry (rule 18). The console sends it on real user ' +
+    'activity, at most once a minute; background requests never move it. The absolute end of ' +
+    'the session never moves.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  responses: {
+    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'dependency_unavailable'),
+    200: {
+      description: 'The new idle expiry and the unchanged absolute end.',
+      content: { 'application/json': { schema: AdminSessionTimesSchema } },
+    },
+  },
+});
+
+export const adminStepUpOptionsRoute = createRoute({
+  method: 'post',
+  path: '/auth/step-up/webauthn/options',
+  tags: ['Admin access'],
+  summary: 'Step-up with a passkey: the request options',
+  description: 'A challenge kept for this session. Answers 503 when passkeys are not configured.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: ADMIN_LOGIN_POLICY,
+  responses: {
+    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'dependency_unavailable'),
+    200: {
+      description: "Options for the browser's passkey prompt.",
+      content: { 'application/json': { schema: AdminWebAuthnOptionsSchema } },
+    },
+  },
+});
+
+export const adminStepUpRoute = createRoute({
+  method: 'post',
+  path: '/auth/step-up',
+  tags: ['Admin access'],
+  summary: "Step-up: confirm it's you with a second factor",
+  description:
+    'A TOTP code or a passkey; a password never satisfies step-up (rule 6). Wrong codes count ' +
+    'towards admin.login like sign-in. After success, resend the refused request with the same ' +
+    'Idempotency-Key.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: ADMIN_LOGIN_POLICY,
+  request: { body: json(AdminStepUpSchema) },
+  responses: {
+    ...problemResponses(
+      ...ADMIN_SESSION_PROBLEMS,
+      'validation',
+      'code_wrong',
+      'rate_limited',
+      'dependency_unavailable',
+    ),
+    200: {
+      description: 'Step-up holds until `reauth_until`.',
+      content: { 'application/json': { schema: AdminStepUpResultSchema } },
+    },
+  },
+});
+
+export const adminOwnSessionsRoute = createRoute({
+  method: 'get',
+  path: '/me/sessions',
+  tags: ['Admin access'],
+  summary: 'Own sessions, newest first',
+  description: 'The 50 most recent sessions of the signed-in admin, live and ended.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  responses: {
+    ...problemResponses(...ADMIN_SESSION_PROBLEMS),
+    200: {
+      description: 'Own sessions.',
+      content: { 'application/json': { schema: AdminOwnSessionListSchema } },
+    },
+  },
+});
+
+export const adminOwnSessionRevokeRoute = createRoute({
+  method: 'delete',
+  path: '/me/sessions/{session_id}',
+  tags: ['Admin access'],
+  summary: 'End one of your own sessions',
+  description:
+    'No step-up. Ending the current session is the same as signing out and clears the cookie. ' +
+    'A session that has already ended answers 409 illegal_state.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { params: z.object({ session_id: z.uuid() }) },
+  responses: {
+    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'not_found', 'illegal_state'),
+    204: { description: 'Ended.' },
   },
 });
