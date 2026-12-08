@@ -1,6 +1,6 @@
 import type { Database } from '@1minitman/db';
 import { adminMfaFactors, adminSessions } from '@1minitman/db/schema';
-import { and, desc, eq, gt, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, gt, isNotNull, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import { defineKeysetList } from '../../../platform/pagination';
 import type {
   AdminSessionRow,
@@ -230,9 +230,9 @@ export const createSessionRepository = (database: Database): SessionRepository =
       if (filter.live === false) {
         conditions.push(
           or(
-            sql`${adminSessions.revokedAt} IS NOT NULL`,
-            sql`${adminSessions.idleExpiresAt} <= ${at}`,
-            sql`${adminSessions.expiresAt} <= ${at}`,
+            isNotNull(adminSessions.revokedAt),
+            lte(adminSessions.idleExpiresAt, at),
+            lte(adminSessions.expiresAt, at),
           ),
         );
       }

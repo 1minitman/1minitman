@@ -1368,6 +1368,16 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         ),
       );
       expect(live.items.map((s) => s.status)).toEqual(['live']);
+      const endedOnly = await send(
+        'GET',
+        `/admin-sessions?admin_id=${target.adminId}&live=false`,
+        from,
+        bossSession,
+      );
+      expect(endedOnly.status).toBe(200);
+      expect(
+        (await json<{ items: { status: string }[] }>(endedOnly)).items.map((s) => s.status),
+      ).toEqual(['revoked']);
 
       const page = await json<{ items: unknown[]; next_cursor: string | null }>(
         await send('GET', '/admin-sessions?limit=25', from, bossSession),
