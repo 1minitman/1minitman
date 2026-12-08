@@ -22,7 +22,7 @@ This is the list of every architecture decision record. Open it to find the deci
 
 ## Adding an ADR
 
-1. Copy the [template](1MM-ADR-0000-TEMPLATE.md) to `1MM-ADR-<next number>-<UPPER-KEBAB-TITLE>.md`. The next free number is **0085**.
+1. Copy the [template](1MM-ADR-0000-TEMPLATE.md) to `1MM-ADR-<next number>-<UPPER-KEBAB-TITLE>.md`. The next free number is **0086**.
 2. Record the decision first in the Technical Reference extensions log when it extends the Technical Reference ([1MM-LOG-03](../1MM-LOG-03-TECHNICAL-REFERENCE-EXTENSIONS.md)).
 3. Add its row to this index in the same pull request. Never renumber or delete an ADR: supersede it.
 
@@ -134,14 +134,16 @@ This is the list of every architecture decision record. Open it to find the deci
 | [0082](1MM-ADR-0082-BACKUP-KEY-PAIR-BEFORE-PRODUCTION-KMS-IN-PRODUCTION.md)                | Backup data keys: a key pair before production, KMS in production                                 | Proposed | 29 Nov 2026 (proposed) | Owner decision of 29 Nov 2026 (amends TRX-011); awaiting a code owner's approving review                   |
 | [0083](1MM-ADR-0083-FIELD-ENCRYPTION-LOCAL-MASTER-KEY-BEFORE-PRODUCTION-AWS-AT-GO-LIVE.md) | Field encryption and staging infrastructure: a local master key before production, AWS at go-live | Proposed | 29 Nov 2026 (proposed) | Owner decision of 29 Nov 2026 (amends TRX-057 and MOD-00-OPS-01); awaiting a code owner's approving review |
 | [0084](1MM-ADR-0084-ADMIN-PASSKEYS-SIMPLEWEBAUTHN-RELYING-PARTY-FROM-CONSOLE-ORIGIN.md)    | Admin passkeys: `@simplewebauthn/server`, relying party from the console's origin                 | Proposed | 7 Dec 2026 (proposed)  | Engineering recommendation (1MM-RES-01 approved library); awaiting a code owner's approving review         |
+| [0085](1MM-ADR-0085-CONTAINER-IMAGE-SCAN-TRIVY-PINNED-BINARY.md)                           | Container image scan: Trivy as a checksum-pinned binary in CI                                     | Accepted | 8 Dec 2026             | Owner decision of 8 Dec 2026 (TRX-061 leaves the tool to an ADR)                                           |
 
 ## Change log
 
-| Version | Date        | Change                                                                                |
-| ------- | ----------- | ------------------------------------------------------------------------------------- |
-| v1.0    | 24 Nov 2026 | First index: 79 records (0001 to 0079).                                               |
-| v1.1    | 25 Nov 2026 | 0080 added (client input validation).                                                 |
-| v1.2    | 26 Nov 2026 | 0081 added (OpenAPI operation declarations).                                          |
-| v1.3    | 29 Nov 2026 | 0082 added (backup data keys: key pair before production, KMS in production).         |
-| v1.4    | 29 Nov 2026 | 0083 added (field encryption: local master key before production; no AWS in staging). |
-| v1.5    | 7 Dec 2026  | 0084 added (admin passkeys: library and relying party).                               |
+| Version | Date        | Change                                                                                           |
+| ------- | ----------- | ------------------------------------------------------------------------------------------------ |
+| v1.0    | 24 Nov 2026 | First index: 79 records (0001 to 0079).                                                          |
+| v1.1    | 25 Nov 2026 | 0080 added (client input validation).                                                            |
+| v1.2    | 26 Nov 2026 | 0081 added (OpenAPI operation declarations).                                                     |
+| v1.3    | 29 Nov 2026 | 0082 added (backup data keys: key pair before production, KMS in production).                    |
+| v1.4    | 29 Nov 2026 | 0083 added (field encryption: local master key before production; no AWS in staging).            |
+| v1.5    | 7 Dec 2026  | 0084 added (admin passkeys: library and relying party).                                          |
+| v1.6    | 8 Dec 2026  | 0085 added (container image scan: Trivy as a pinned binary), accepted by the owner the same day. |
