@@ -21,10 +21,15 @@ test('an error reaches Sentry with the job tags and nothing personal', async () 
   const delivered = Promise.withResolvers<void>();
   // Built at run time so the value is not in the source lines Sentry attaches as context.
   const userEmail = ['member', 'example.com'].join('@');
+  const RELEASE = '0123456789abcdef0123456789abcdef01234567';
+  // A synthetic phone number and secret, for the text rule of GAP-MOD00-75.
+  const phone = ['+234', '803', '555', '0147'].join(' ');
+  const secret = ['correct', 'horse', 'battery'].join('-');
   const reporter = createSentryReporter({
     dsn: 'https://publickey@sentry.example.invalid/1',
     environment: 'staging',
-    release: '1.2.3',
+    // As a deploy sets it: the 40-character commit hash, which must arrive whole.
+    release: RELEASE,
     transport: (options) =>
       Sentry.createTransport(options, (request) => {
         const envelope =
@@ -49,9 +54,14 @@ test('an error reaches Sentry with the job tags and nothing personal', async () 
   // logger (Sentry would keep it as a breadcrumb), the error's own message, and a variable of the
   // frame that throws.
   console.info(`retrying the charge for ${userEmail}`);
+  // A breadcrumb that is kept (not a console line), holding a JSON body with a secret in it.
+  Sentry.addBreadcrumb({
+    category: 'vendor',
+    message: `sent ${JSON.stringify({ to: 'sms', password: secret })}`,
+  });
   const failing = (email: string) => {
     const recipient = { email };
-    throw new Error(`vendor refused ${recipient.email}`);
+    throw new Error(`vendor refused ${recipient.email} at ${phone}`);
   };
   try {
     failing(userEmail);
@@ -81,16 +91,22 @@ test('an error reaches Sentry with the job tags and nothing personal', async () 
   };
   expect(event.tags).toMatchObject({ job: 'billing.sync', job_id: 'abc', attempt: 2 });
   expect(event.environment).toBe('staging');
-  expect(event.release).toBe('1.2.3');
+  expect(event.release).toBe(RELEASE);
   expect(event.user).toBeUndefined();
-  // The message arrives with the address replaced, and the console line sends no breadcrumb
-  // (GAP-MOD00-74).
-  expect(event.exception.values[0]?.value).toBe(`vendor refused ${REDACTED}`);
-  expect(event.breadcrumbs ?? []).toEqual([]);
+  // The message arrives with the address and the number replaced, and the console line sends
+  // no breadcrumb (GAP-MOD00-74, GAP-MOD00-75).
+  expect(event.exception.values[0]?.value).toBe(`vendor refused ${REDACTED} at ${REDACTED}`);
+  // The one breadcrumb is the vendor one, with the secret inside its JSON replaced.
+  expect(event.breadcrumbs).toMatchObject([
+    { category: 'vendor', message: `sent {"to":"sms","password":${REDACTED}}` },
+  ]);
   // Nothing about the machine: no host name, module list, device, system or locale.
   expect(event.server_name).toBeUndefined();
   expect(event.modules).toBeUndefined();
   expect(Object.keys(event.contexts ?? {}).sort()).toEqual(['runtime', 'trace']);
   // And the address is nowhere in what was sent.
   expect(envelopes.join('')).not.toContain(userEmail);
+  // Nor the phone number or the secret (GAP-MOD00-75).
+  expect(envelopes.join('')).not.toContain('0147');
+  expect(envelopes.join('')).not.toContain(secret);
 });
