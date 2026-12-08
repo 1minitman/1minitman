@@ -4,6 +4,7 @@ import { Link, createFileRoute, redirect, useNavigate } from '@tanstack/react-ro
 import { useState, type FormEvent } from 'react';
 import { AuthFrame, linkClass } from '../auth/auth-frame';
 import { formatClock } from '../auth/format';
+import { usePause } from '../auth/use-pause';
 import { PasskeyError, askForPasskey, passkeysSupported } from '../auth/webauthn';
 import { api } from '../lib/api';
 import { t } from '../lib/i18n';
@@ -19,7 +20,7 @@ export const Route = createFileRoute('/sign-in/mfa')({
   component: SecondStep,
 });
 
-type Mode = 'passkey' | 'app' | 'recovery';
+type Mode = 'passkey' | 'app' | 'recovery' | 'none';
 interface Message {
   title: string;
   body?: string;
@@ -39,15 +40,19 @@ function SecondStep() {
   const hasRecovery = pending?.challenge.recovery_codes_enabled ?? false;
 
   // The API lists the factor used most recently first: that kind is offered first.
-  const [mode, setMode] = useState<Mode>(() =>
-    factors[0]?.kind === 'webauthn' && hasPasskey ? 'passkey' : hasApp ? 'app' : 'passkey',
-  );
+  // Only a method that can work here is offered; none at all is said plainly.
+  const [mode, setMode] = useState<Mode>(() => {
+    if (factors[0]?.kind === 'webauthn' && hasPasskey) return 'passkey';
+    if (hasApp) return 'app';
+    if (hasPasskey) return 'passkey';
+    return hasRecovery ? 'recovery' : 'none';
+  });
   const [factorId, setFactorId] = useState(apps[0]?.id ?? '');
   const [code, setCode] = useState('');
   const [recovery, setRecovery] = useState('');
   const [fieldError, setFieldError] = useState<string>();
   const [message, setMessage] = useState<Message>();
-  const [lockedUntil, setLockedUntil] = useState<string>();
+  const [lockedUntil, setLockedUntil] = usePause();
 
   const done = () => {
     const next = pending?.next;
@@ -194,6 +199,12 @@ function SecondStep() {
         </Notice>
       ) : null}
 
+      {mode === 'none' ? (
+        <Notice tone="warning" title={t('admin.auth.mfa_missing_title')}>
+          {t('admin.auth.mfa_missing_body')}
+        </Notice>
+      ) : null}
+
       {mode === 'passkey' ? (
         <div className="flex flex-col gap-3">
           <Button
@@ -321,14 +332,16 @@ function SecondStep() {
           >
             {t('admin.auth.recovery_submit')}
           </Button>
-          <button
-            type="button"
-            className={`${linkClass} self-start`}
-            data-testid="mfa.recovery.back"
-            onClick={() => change(hasPasskey ? 'passkey' : 'app')}
-          >
-            {t(hasPasskey ? 'admin.auth.back_to_passkey' : 'admin.auth.back_to_app')}
-          </button>
+          {hasPasskey || hasApp ? (
+            <button
+              type="button"
+              className={`${linkClass} self-start`}
+              data-testid="mfa.recovery.back"
+              onClick={() => change(hasPasskey ? 'passkey' : 'app')}
+            >
+              {t(hasPasskey ? 'admin.auth.back_to_passkey' : 'admin.auth.back_to_app')}
+            </button>
+          ) : null}
         </form>
       ) : null}
 

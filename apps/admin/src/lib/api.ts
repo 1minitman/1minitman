@@ -30,8 +30,24 @@ export const onSessionRedirect = (handler: (target: SessionRedirect) => void) =>
   redirect = handler;
 };
 
+/**
+ * While a route guard is reading the session it decides where to go itself, from the page
+ * being opened. This middleware reads the page being left, so the two could name different
+ * return addresses: during a guard it stands down.
+ */
+let guards = 0;
+export const withoutSessionRedirect = async <T>(work: () => Promise<T>): Promise<T> => {
+  guards += 1;
+  try {
+    return await work();
+  } finally {
+    guards -= 1;
+  }
+};
+
 api.use({
   onResponse: async ({ response }) => {
+    if (guards > 0) return;
     if (response.status !== 401 && response.status !== 403) return;
     const problem = (await response
       .clone()

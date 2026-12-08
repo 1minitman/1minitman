@@ -1,10 +1,11 @@
 import { Button, Field, Notice, TextInput } from '@1minitman/ui-web';
 import { useMutation } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { AuthFrame } from '../auth/auth-frame';
 import { formatClock } from '../auth/format';
 import { PasswordInput } from '../auth/password-input';
+import { usePause } from '../auth/use-pause';
 import { api } from '../lib/api';
 import { t } from '../lib/i18n';
 import { call, problemMessage, problemOf, type ApiProblem } from '../lib/problem';
@@ -106,15 +107,7 @@ function SignIn() {
         }
       : undefined,
   );
-  const [lockedUntil, setLockedUntil] = useState<string>();
-
-  // The pause ends by itself: the fields come back at the time the API gave.
-  useEffect(() => {
-    if (!lockedUntil) return;
-    const wait = Math.max(0, new Date(lockedUntil).getTime() - Date.now());
-    const timer = window.setTimeout(() => setLockedUntil(undefined), wait);
-    return () => window.clearTimeout(timer);
-  }, [lockedUntil]);
+  const [lockedUntil, setLockedUntil] = usePause();
 
   const signIn = useMutation({
     mutationFn: (body: { email: string; password: string }) =>

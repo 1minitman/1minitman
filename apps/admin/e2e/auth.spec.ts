@@ -309,6 +309,64 @@ test.describe('second step', () => {
     expect(console.sent('POST /admin/v1/me/mfa/totp/start')).toEqual([{ label: 'New phone' }]);
   });
 
+  test('with no passkey or app usable here, the recovery code is the first thing offered', async ({
+    page,
+  }) => {
+    await toSecondStep(page, { factors: [passkeyFactor()], passkeysEnabled: false });
+    await expect(page.getByTestId('mfa.recovery.code')).toBeVisible();
+    await expect(page.getByTestId('mfa.passkey')).toHaveCount(0);
+    await expect(page.getByTestId('mfa.recovery.back')).toHaveCount(0);
+  });
+
+  test('with no method usable at all, the page says so instead of offering a dead button', async ({
+    page,
+  }) => {
+    await toSecondStep(page, { factors: [passkeyFactor()], passkeysEnabled: false, codesLeft: 0 });
+    await expect(page.getByText('A second factor is required.')).toBeVisible();
+    await expect(page.getByRole('button')).toHaveCount(0);
+  });
+
+  test('a pause on the second step lifts by itself', async ({ page }) => {
+    const console = await toSecondStep(page, { factors: [totpFactor()] });
+    const until = new Date(Date.now() + 1500).toISOString();
+    console.answer('POST /admin/v1/auth/mfa/totp', () => problem(423, 'locked', { until }));
+    await page.getByTestId('mfa.code').fill(GOOD_CODE);
+    await page.getByTestId('mfa.confirm').click();
+    await expect(page.getByTestId('mfa.confirm')).toBeDisabled();
+    await expect(page.getByTestId('mfa.confirm')).toBeEnabled({ timeout: 5000 });
+  });
+
+  test('recovery codes made for one session are not shown to the next one in the tab', async ({
+    page,
+  }) => {
+    const console = await open(page, '/enrol/mfa', {
+      session: 'enrolment',
+      factors: [],
+      codesLeft: 0,
+    });
+    const go = (path: string) =>
+      page.evaluate((to) => {
+        window.history.pushState(null, '', to);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      }, path);
+    await page.getByTestId('factor.app.label').fill('Phone');
+    await page.getByTestId('factor.app.start').click();
+    await page.getByTestId('factor.code').fill(GOOD_CODE);
+    await page.getByTestId('factor.confirm').click();
+    await expect(page.getByTestId('recovery.codes')).toBeVisible();
+
+    // Leave without finishing and sign out. No reload: the tab's memory is what is tested.
+    await go('/account/security');
+    await page.getByTestId('security.sign-out').click();
+    await expect(page).toHaveURL(/\/signed-out/);
+
+    // The next session in this tab asks for the codes page.
+    console.state.session = 'signed_in';
+    await go('/enrol/recovery-codes');
+    await expect(page).toHaveURL(/\/account\/security$/);
+    await expect(page.getByTestId('recovery.codes')).toHaveCount(0);
+  });
+
   test('no recovery link when the account has no codes left', async ({ page }) => {
     await toSecondStep(page, { factors: [totpFactor()], codesLeft: 0 });
     await expect(page.getByTestId('mfa.use-recovery')).toHaveCount(0);

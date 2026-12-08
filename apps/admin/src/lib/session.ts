@@ -42,9 +42,21 @@ export const setPendingSignIn = (value: PendingSignIn | undefined) => {
 };
 export const pendingSignIn = () => pending;
 
+/**
+ * Recovery codes just made, on their way to the page that shows them once. Memory only:
+ * a reload drops them, and the admin makes a new set on "Your security".
+ */
+let freshCodes: string[] | undefined;
+export const setFreshRecoveryCodes = (codes: string[] | undefined) => {
+  freshCodes = codes;
+};
+export const freshRecoveryCodes = () => freshCodes;
+
 /** After a sign-in, a sign-out or a change of factors: nothing cached about the last session. */
 export const forgetSession = (queryClient: QueryClient) => {
   pending = undefined;
+  // Codes made for one session are never shown to the next one in this tab.
+  freshCodes = undefined;
   queryClient.removeQueries({ queryKey: meQuery.queryKey });
 };
 
@@ -58,13 +70,3 @@ export const signOut = async (queryClient: QueryClient) => {
     forgetSession(queryClient);
   }
 };
-
-/**
- * Recovery codes just made, on their way to the page that shows them once. Memory only:
- * a reload drops them, and the admin makes a new set on "Your security".
- */
-let freshCodes: string[] | undefined;
-export const setFreshRecoveryCodes = (codes: string[] | undefined) => {
-  freshCodes = codes;
-};
-export const freshRecoveryCodes = () => freshCodes;

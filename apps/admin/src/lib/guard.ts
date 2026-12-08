@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { redirect } from '@tanstack/react-router';
+import { withoutSessionRedirect } from './api';
 import { ApiError } from './problem';
 import { meQuery, pendingSetupPath } from './session';
 import { SIGN_IN_PATH, sessionRedirect, type SignedOutReason } from './session-redirect';
@@ -21,7 +22,7 @@ const go = (target: { to: string; next?: string; reason?: SignedOutReason }) =>
 export const requireSignedIn = async (queryClient: QueryClient, current: string) => {
   let me;
   try {
-    me = await queryClient.ensureQueryData(meQuery);
+    me = await withoutSessionRedirect(() => queryClient.ensureQueryData(meQuery));
   } catch (error) {
     const target =
       error instanceof ApiError
@@ -41,7 +42,7 @@ export const requireSignedIn = async (queryClient: QueryClient, current: string)
  */
 export const requireSession = async (queryClient: QueryClient) => {
   try {
-    return await queryClient.ensureQueryData(meQuery);
+    return await withoutSessionRedirect(() => queryClient.ensureQueryData(meQuery));
   } catch (error) {
     if (error instanceof ApiError && error.problem.status === 401) throw go({ to: SIGN_IN_PATH });
     throw error;
