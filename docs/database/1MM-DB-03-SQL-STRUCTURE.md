@@ -574,8 +574,8 @@ function) is reviewed against this list. `packages/db` has code owners.
 ### 8.1 EXPLAIN checks on hot queries
 
 "EXPLAIN checks in CI for hot queries" is a stated technique [TR §15.2] and part of the engineering
-workflow [TR §17.3]. They are not built yet (tracked in
-[1MM-STD-01](../standards/1MM-STD-01-TESTING-STRATEGY.md) as a MOD-00 gap). The contract:
+workflow [TR §17.3]. The mechanism is built (`MOD-00-OPS-05`, 8 Dec 2026): `@1minitman/db/testing`, described in
+[1MM-DB-04 §12](1MM-DB-04-INDEXING.md), with the list of queries checked so far. The contract:
 
 1. A **hot query** is one on a member's critical path or on a large table: the discovery candidate
    query [TR §8.5], the chat thread and chat list, likes received, unread counts, the inbox, the
@@ -632,4 +632,5 @@ Dispositions are recorded in [1MM-LOG-03](../1MM-LOG-03-TECHNICAL-REFERENCE-EXTE
 
 | Version | Date        | Change                                                                           |
 | ------- | ----------- | -------------------------------------------------------------------------------- |
+| v1.1    | 8 Dec 2026  | Section 8.1: the EXPLAIN check mechanism is built (`MOD-00-OPS-05`).             |
 | v1.0    | 24 Nov 2026 | First issue, against schema v3.4 (`0001_baseline_v3_4.sql`) and migration `0006` |

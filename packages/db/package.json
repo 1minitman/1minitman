@@ -6,7 +6,8 @@
   "description": "PostgreSQL 16 + PostGIS schema (v3.4), numbered SQL migrations, the migration runner and the Drizzle client.",
   "exports": {
     ".": "./src/index.ts",
-    "./schema": "./src/schema/index.ts"
+    "./schema": "./src/schema/index.ts",
+    "./testing": "./src/test-explain.ts"
   },
   "scripts": {
     "migrate": "bun --env-file=../../.env.development src/cli/migrate.ts up",

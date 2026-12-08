@@ -824,7 +824,7 @@ named; "no task yet" means the coordinator adds one to
 - **Task:** `MOD-00-DB-02`; also listed under `MOD-00-OPS-05`
 - **Size:** medium
 - **Gaps:** GAP-DB04-03
-- **Status:** Open
+- **Status:** Partly done (8 Dec 2026, `MOD-00-OPS-05`, P-0083): the plan-assertion helper (`@1minitman/db/testing`) and the first two checks (admin session lookups) are built and run in `verify`. Open: the first set of 1MM-DB-04 §12, added by each owning module with its queries
 
 **REP-006** · `app_migrator` owns the schema; migrator and read-only logins
 
