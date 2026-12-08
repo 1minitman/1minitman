@@ -209,7 +209,7 @@ export { scopeAllows } from './domain/scope';
 export type { Scope, ScopeKind, ScopeTarget } from './domain/scope';
 export { mountAdminAccessRoutes } from './http/routes';
 export { createPasskeyVerifier } from './infrastructure/passkey-verifier';
-export { inviteTokenDigest } from './application/sign-in';
+export { inviteTokenDigest, newInviteToken } from './application/sign-in';
 export { INVITE_ENROLMENT_ROUTES } from './infrastructure/pipeline-ports';
 export type { AdminAccessRoutesDeps, AdminSignInWiring } from './http/routes';
 
