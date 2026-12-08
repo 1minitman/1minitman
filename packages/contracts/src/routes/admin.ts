@@ -26,6 +26,7 @@ import {
   AdminSessionRevokeSchema,
 } from '../schemas/admin';
 import { IdempotencyHeadersSchema } from '../schemas/headers';
+import { AdminStreamEventSchema } from '../schemas/realtime';
 import { problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
 
 // Admin surface operations (MOD-01). Every operation needs the admin session cookie
@@ -551,6 +552,33 @@ export const adminSessionsRevokeAllRoute = createRoute({
     200: {
       description: 'The number of sessions ended.',
       content: { 'application/json': { schema: AdminSessionRevokeAllResultSchema } },
+    },
+  },
+});
+
+// The admin event stream (MOD-01-API-05c, [ADM §1.6]).
+
+export const adminStreamRoute = createRoute({
+  method: 'get',
+  path: '/stream',
+  tags: ['Admin access'],
+  summary: 'Server-sent events for this tab',
+  description:
+    "One `text/event-stream` per console tab. Each event's SSE `event` field is its type and its " +
+    '`data` field is an `AdminStreamEvent` as JSON; a comment every 25 s keeps the connection ' +
+    'open. Events are filtered on the server by the session, the permission and the scope. ' +
+    '`session.revoked` reaches only a tab whose own session was ended (sign-out, revoke, a ' +
+    'password change or factor removal), and the stream closes after it; a session that ends by ' +
+    'time is not announced (the next request answers `session_expired`). While the stream is down ' +
+    '(503 or a dropped connection) the console polls every 30 s.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  responses: {
+    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'dependency_unavailable'),
+    200: {
+      description: 'The event stream; each `data` line is one event.',
+      content: { 'text/event-stream': { schema: AdminStreamEventSchema } },
     },
   },
 });
