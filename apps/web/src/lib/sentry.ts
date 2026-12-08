@@ -1,7 +1,7 @@
 import * as Sentry from '@sentry/react';
 import type { ErrorInfo } from 'react';
 import type { Reporter } from './telemetry';
-import { scrubDeep } from './scrub';
+import { scrubDeep } from '@1minitman/redaction';
 
 /**
  * The Sentry SDK for the web app [TR §14], 1MM-ADR-0036, DEC-003. This file is its own chunk:
