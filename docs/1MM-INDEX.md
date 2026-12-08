@@ -108,7 +108,7 @@ Every derived document is named `1MM-<SERIES>-<NN>-<UPPER-KEBAB-TITLE>.md`.
 
 ## Architecture decision records (`docs/adrs/`)
 
-83 records, numbered 0001 to 0083. The list with status and date is in the [ADR index](adrs/1MM-ADR-0000-INDEX.md); new records start from the [template](adrs/1MM-ADR-0000-TEMPLATE.md).
+84 records, numbered 0001 to 0084. The list with status and date is in the [ADR index](adrs/1MM-ADR-0000-INDEX.md); new records start from the [template](adrs/1MM-ADR-0000-TEMPLATE.md).
 
 | Range        | Subject                                                                 |
 | ------------ | ----------------------------------------------------------------------- |
@@ -148,6 +148,7 @@ The product specification (Technical Reference, admin and website specifications
 | Version | Date        | Change                                |
 | ------- | ----------- | ------------------------------------- |
 | v1.3    | 29 Nov 2026 | ADR count 83 (1MM-ADR-0083 added).    |
+| v1.4    | 7 Dec 2026  | ADR count 84 (1MM-ADR-0084 added).    |
 | v1.2    | 29 Nov 2026 | ADR count 82 (1MM-ADR-0082 added).    |
 | v1.1    | 26 Nov 2026 | Added 1MM-DEFERRED-GO-LIVE-DECISIONS. |
 | v1.0    | 24 Nov 2026 | First map of the documentation set.   |
