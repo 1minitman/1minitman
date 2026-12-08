@@ -245,6 +245,9 @@ importers:
       '@1minitman/messaging':
         specifier: workspace:*
         version: link:../../packages/messaging
+      '@1minitman/redaction':
+        specifier: workspace:*
+        version: link:../../packages/redaction
       '@1minitman/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -476,6 +479,9 @@ importers:
       '@1minitman/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
+      '@1minitman/redaction':
+        specifier: workspace:*
+        version: link:../../packages/redaction
       '@1minitman/ui-web':
         specifier: workspace:*
         version: link:../../packages/ui-web
@@ -540,6 +546,9 @@ importers:
       '@1minitman/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@1minitman/redaction':
+        specifier: workspace:*
+        version: link:../../packages/redaction
       '@1minitman/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -638,6 +647,18 @@ importers:
         version: 6.0.3
 
   packages/messaging:
+    devDependencies:
+      '@types/bun':
+        specifier: 'catalog:'
+        version: 1.4.5
+      bun:
+        specifier: 'catalog:'
+        version: 1.4.5
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+
+  packages/redaction:
     devDependencies:
       '@types/bun':
         specifier: 'catalog:'

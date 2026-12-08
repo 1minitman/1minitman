@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'vitest';
-import { isSensitiveKey, REDACTED, scrubDeep, scrubText } from './scrub';
+import { describe, expect, test } from 'bun:test';
+import { isReportSensitiveKey as isSensitiveKey, REDACTED, scrubDeep, scrubText } from './index';
 
 const R = REDACTED;
 
@@ -58,6 +58,31 @@ describe('scrubText', () => {
     ['a date before a phone number does not save it', 'on 2026-12-07 08031234567', `on ${R}`],
     ['a number that only starts like a date', 'ref 2026-12-07 4242 4242', `ref ${R}`],
     ['an impossible date is a number', 'no 2026-13-07 03:59', `no ${R}:59`],
+    // A number is read wherever it starts and to its end (MOD-00-API-11).
+    ['a number after a dot', 'id user.08031234567 failed', `id user.${R} failed`],
+    ['a number after a date and a time with dots', 'at 2026-12-07 03.59.13.08031234567', `at ${R}`],
+    [
+      'a run longer than a card number leaves no tail',
+      'n 1234567890123456789012345 end',
+      `n ${R} end`,
+    ],
+    [
+      'a long run with separators leaves no tail',
+      'n 1234 5678 9012 3456 7890 1234 end',
+      `n ${R} end`,
+    ],
+    ['a number that ends against a word gives the word back', 'no 0803 123 4567 9x', `no ${R} 9x`],
+    [
+      'digits that are part of a word are kept',
+      'build 20261207123456abc',
+      'build 20261207123456abc',
+    ],
+    ['a decimal fraction is still one number', 'took 0.123456789 s', `took ${R} s`],
+    [
+      'a version number is short and kept',
+      'react 19.2.1 and vite 8.0.3',
+      'react 19.2.1 and vite 8.0.3',
+    ],
     // By design, as on the server [TR §14]: sign-in and one-time codes travel under the name
     // `code`, so an error code written as `code: VALUE` goes too. Losing a harmless value is the
     // right trade; this row keeps the behaviour from changing unnoticed.
