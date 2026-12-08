@@ -1,10 +1,10 @@
+import { scrubDeep } from '@1minitman/redaction';
 import * as Sentry from '@sentry/react-native';
 import * as Updates from 'expo-updates';
 import type { ComponentType } from 'react';
 import { appInfo } from './app-info';
 import { env } from './env';
 import { shouldReport, toAppError, withoutCause } from './errors';
-import { scrubDeep } from './scrub';
 
 type SentryEvent = Parameters<NonNullable<Sentry.ReactNativeOptions['beforeSend']>>[0];
 type SentryBreadcrumb = Parameters<NonNullable<Sentry.ReactNativeOptions['beforeBreadcrumb']>>[0];
@@ -13,7 +13,7 @@ type SentryBreadcrumb = Parameters<NonNullable<Sentry.ReactNativeOptions['before
  * Crash reports carry ids only: no names, e-mails, phone numbers, message text, tokens or
  * coordinates (1MM-STD-12 section 3.1). Before an event leaves the device the request, the
  * person and the device name are removed, and everything that remains (the exception text,
- * breadcrumbs, tags, extra data) goes through the shared scrubbing rule (`scrub.ts`): fields
+ * breadcrumbs, tags, extra data) goes through the scrubbing rule every runtime shares (`@1minitman/redaction`): fields
  * with a sensitive name are dropped, and addresses, e-mail addresses, credentials and long
  * numbers are cut out of every string. Stack frames keep their file names.
  */
