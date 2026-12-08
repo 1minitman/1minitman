@@ -14,6 +14,11 @@ import {
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { randomBytes } from 'node:crypto';
 import { createApp } from '../../app';
+import {
+  createAdminStreamHub,
+  createMemoryRelay,
+  type AdminStreamHub,
+} from '../../platform/realtime';
 import { createAdminGuards } from '../../platform/auth';
 import { createFieldCipher, localMasterKeySource } from '../../platform/crypto';
 import { testAppDeps } from '../../platform/observability/test-support';
@@ -28,6 +33,7 @@ import { createOwnAccountRepository } from './infrastructure/account-repository'
 import { softwareAuthenticator } from './software-authenticator.test-support';
 import { base32Decode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
 import {
+  SESSION_REVOKED_EVENT,
   createAdminAccess,
   createMemorySignInState,
   createPasskeyVerifier,
@@ -47,6 +53,7 @@ const FLOOR_MS = PASSWORD_STEP_FLOOR_MS;
 describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12, 15)', () => {
   let database: Database;
   let app: ReturnType<typeof createApp>;
+  let hub: AdminStreamHub;
   let access: ReturnType<typeof createAdminAccess>;
   const run = crypto.randomUUID().slice(0, 8);
   const cipher = createFieldCipher(localMasterKeySource(new Uint8Array(randomBytes(32))));
@@ -122,6 +129,8 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       appEnv: 'local',
       database,
       now: () => clock,
+      sessionsEnded: (adminId) =>
+        hub.publishToAdmin(adminId, { type: SESSION_REVOKED_EVENT, data: {}, permission: null }),
       signIn: {
         state: createMemorySignInState(),
         cipher,
@@ -145,10 +154,17 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     );
     await policies.reload();
     const signIn = access.signIn!;
+    hub = createAdminStreamHub({
+      relay: createMemoryRelay(base.logger),
+      filter: access.streamFilter,
+      logger: base.logger,
+      heartbeatMs: 60_000,
+    });
     app = createApp({
       ...base,
       surfaces: {
         ...base.surfaces,
+        realtime: { ...base.surfaces.realtime, adminStream: hub },
         rateLimits: { policies, limiter: createMemoryRateLimiter() },
         auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
         adminAccess: {
@@ -1566,6 +1582,105 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         crypto.randomUUID(),
       );
       expect(none.status).toBe(404);
+    });
+  });
+
+  describe('the admin stream (MOD-01-API-05c, rule 20)', () => {
+    /** Opens `GET /stream` and collects its text until `until` appears or `ms` pass. */
+    const open = async (from: string, cookie: string) => {
+      const ac = new AbortController();
+      const res = await app.request('/admin/v1/stream', {
+        headers: { 'cf-connecting-ip': from, cookie },
+        signal: ac.signal,
+      });
+      const reader = res.body?.getReader();
+      let text = '';
+      const decoder = new TextDecoder();
+      const read = async (until: string, ms: number) => {
+        const end = Date.now() + ms;
+        while (reader && !text.includes(until) && Date.now() < end) {
+          const chunk = await Promise.race([
+            reader.read(),
+            new Promise<null>((r) => setTimeout(() => r(null), end - Date.now())),
+          ]);
+          if (!chunk || chunk.done) break;
+          text += decoder.decode(chunk.value);
+        }
+        return text;
+      };
+      return { res, read, close: () => ac.abort() };
+    };
+    const signedIn = async (admin: Awaited<ReturnType<typeof makeAdmin>>, offset = 0) => {
+      const from = nextIp();
+      const pending = cookiesOf(await signInPassword(admin.email, from));
+      const cookie = cookiesOf(
+        await call(
+          '/auth/mfa/totp',
+          { factor_id: admin.factorId, code: code(admin.secret, offset) },
+          from,
+          pending,
+        ),
+      );
+      const me = await app.request('/admin/v1/me', {
+        headers: { 'cf-connecting-ip': from, cookie },
+      });
+      return { from, cookie, id: ((await me.json()) as { session: { id: string } }).session.id };
+    };
+
+    test('ending a session tells its open tab within the request, and only that tab', async () => {
+      const admin = await makeAdmin('st-own');
+      const a = await signedIn(admin);
+      const b = await signedIn(admin, 1);
+      const tabA = await open(a.from, a.cookie);
+      const tabB = await open(b.from, b.cookie);
+      expect(tabA.res.status).toBe(200);
+      expect(tabA.res.headers.get('content-type')).toContain('text/event-stream');
+      await tabA.read(': open', 1000);
+      await tabB.read(': open', 1000);
+
+      const ended = await app.request(`/admin/v1/me/sessions/${a.id}`, {
+        method: 'DELETE',
+        headers: { 'cf-connecting-ip': b.from, cookie: b.cookie },
+      });
+      expect(ended.status).toBe(204);
+      const text = await tabA.read('event: session.revoked', 2000);
+      expect(text).toContain('event: session.revoked');
+      const data = JSON.parse(/data: (.*)/.exec(text)![1]!) as { type: string; data: unknown };
+      expect(data).toMatchObject({ type: 'session.revoked', data: {} });
+      expect(await tabB.read('session.revoked', 300)).not.toContain('session.revoked');
+      tabA.close();
+      tabB.close();
+
+      // An ended session cannot open a stream.
+      const again = await app.request('/admin/v1/stream', {
+        headers: { 'cf-connecting-ip': a.from, cookie: a.cookie },
+      });
+      expect(again.status).toBe(401);
+      expect(await again.json()).toMatchObject({ reason: 'session_expired', cause: 'revoked' });
+    });
+
+    test('a password change ends the other tabs: they hear it, the changing tab does not', async () => {
+      const admin = await makeAdmin('st-pw');
+      const a = await signedIn(admin);
+      const b = await signedIn(admin, 1);
+      const tabA = await open(a.from, a.cookie);
+      const tabB = await open(b.from, b.cookie);
+      await tabA.read(': open', 1000);
+      await tabB.read(': open', 1000);
+      const changed = await app.request('/admin/v1/me/password', {
+        method: 'POST',
+        headers: {
+          'cf-connecting-ip': b.from,
+          cookie: b.cookie,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ password: 'A brand new passphrase for tests 42' }),
+      });
+      expect(changed.status).toBe(204);
+      expect(await tabA.read('event: session.revoked', 2000)).toContain('event: session.revoked');
+      expect(await tabB.read('session.revoked', 300)).not.toContain('session.revoked');
+      tabA.close();
+      tabB.close();
     });
   });
 });
