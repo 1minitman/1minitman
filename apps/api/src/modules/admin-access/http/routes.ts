@@ -6,7 +6,9 @@ import type { Router } from '../../../platform/http/router';
 import type { IdempotencyStore } from '../../../platform/idempotency';
 import type { RateLimits } from '../../../platform/rate-limit';
 import type { AdminStreamHub } from '../../../platform/realtime';
+import type { AuditLog } from '../application/audit-log';
 import type { OwnAccount } from '../application/own-account';
+import { mountAuditRoutes } from './audit-routes';
 import type { Sessions } from '../application/sessions';
 import { mountOwnAccountRoutes } from './own-account-routes';
 import { mountSessionRoutes } from './session-routes';
@@ -59,6 +61,14 @@ const unwired: AdminSignInWiring = {
   },
 };
 
+/** Without a database every audit read refuses (the document still lists the operations). */
+const unwiredAuditLog: AuditLog = {
+  list: down,
+  entry: down,
+  chainStatus: down,
+  requestExport: down,
+};
+
 /** What the routes need from the module (`SurfaceDeps.adminAccess`). */
 export interface AdminAccessRoutesDeps {
   guards: AdminGuards;
@@ -69,6 +79,8 @@ export interface AdminAccessRoutesDeps {
   /** The SSE response for one tab: `realtime.adminStream.stream` (MOD-01-API-05c). */
   stream: AdminStreamHub['stream'];
   signIn?: AdminSignInWiring;
+  /** The audit log (MOD-01-API-10); absent in tools and tests that do not read it. */
+  auditLog?: AuditLog;
 }
 
 /** MOD-01 routes on the admin surface router (base path `/admin/v1`). */
@@ -101,6 +113,11 @@ export const mountAdminAccessRoutes = (router: Router, deps: AdminAccessRoutesDe
     guards: deps.guards,
     rateLimits: deps.rateLimits,
     sessions: wiring.sessions,
+    idempotency: deps.idempotency,
+  });
+  mountAuditRoutes(router, {
+    guards: deps.guards,
+    auditLog: deps.auditLog ?? unwiredAuditLog,
     idempotency: deps.idempotency,
   });
   return router;
