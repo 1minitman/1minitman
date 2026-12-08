@@ -175,6 +175,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Server-sent events for this tab
+         * @description One `text/event-stream` per console tab. Each event's SSE `event` field is its type and its `data` field is an `AdminStreamEvent` as JSON; a comment every 25 s keeps the connection open. Events are filtered on the server by the session, the permission and the scope. `session.revoked` reaches only a tab whose own session was ended (sign-out, revoke, a password change or factor removal), and the stream closes after it; a session that ends by time is not announced (the next request answers `session_expired`). While the stream is down (503 or a dropped connection) the console polls every 30 s.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The event stream; each `data` line is one event. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/event-stream": {
+                            type: string;
+                            data?: unknown;
+                            /** Format: date-time */
+                            at: string;
+                        };
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/auth/password": {
         parameters: {
             query?: never;
