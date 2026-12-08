@@ -1,34 +1,14 @@
 import { afterAll, expect, test } from 'bun:test';
 import * as Sentry from '@sentry/bun';
-import { createSentryReporter, DATA_COLLECTION, noopReporter } from './reporter';
+import { REDACTED } from '@1minitman/redaction';
+import { SENTRY_DATA_COLLECTION } from '@1minitman/redaction/telemetry';
+import { createSentryReporter, noopReporter } from './reporter';
 
 test('no DSN means no reporting', async () => {
   const reporter = createSentryReporter({ environment: 'local', release: '0.1.0' });
   expect(reporter).toBe(noopReporter);
   reporter.capture(new Error('ignored'), { job: 'a.b', job_id: '1', attempt: 0 });
   expect(await reporter.flush(10)).toBe(true);
-});
-
-// The settings themselves, written out: a change to any of them in `reporter.ts` fails here. The
-// envelope cannot hold them (GAP-MOD00-73): under Bun, Sentry attaches no frame variables and no
-// user to a worker error whether `stackFrameVariables` and `userInfo` are on or off, so the test
-// below would pass with either switched on. The API's test
-// (`apps/api/src/platform/observability/telemetry.test.ts`) holds its set to these same values,
-// which is what keeps the two equal: an app may not import another app.
-test('nothing personal is collected: every data collection setting is off', () => {
-  expect(DATA_COLLECTION).toEqual({
-    userInfo: false,
-    cookies: false,
-    httpHeaders: false,
-    httpBodies: [],
-    urlQueryParams: false,
-    graphQL: { document: false, variables: false },
-    genAI: { inputs: false, outputs: false },
-    mcp: { inputs: false, outputs: false },
-    databaseQueryData: false,
-    queues: false,
-    stackFrameVariables: false,
-  });
 });
 
 const envelopes: string[] = [];
@@ -39,6 +19,8 @@ test('an error reaches Sentry with the job tags and nothing personal', async () 
   // a length of time: how long Sentry takes to build the event depends on how busy the machine is
   // (GAP-MOD00-72).
   const delivered = Promise.withResolvers<void>();
+  // Built at run time so the value is not in the source lines Sentry attaches as context.
+  const userEmail = ['member', 'example.com'].join('@');
   const reporter = createSentryReporter({
     dsn: 'https://publickey@sentry.example.invalid/1',
     environment: 'staging',
@@ -53,16 +35,23 @@ test('an error reaches Sentry with the job tags and nothing personal', async () 
       }),
   });
   expect(reporter).not.toBe(noopReporter);
-  // The client was started with those settings.
+  // The settings and the scrubbing are one definition for the API and the worker, tested in
+  // `packages/redaction` (`telemetry.test.ts`); here, that this client is started with them.
   const options = Sentry.getClient()?.getOptions();
-  expect(options?.dataCollection).toEqual(DATA_COLLECTION);
-  // Built at run time so the value is not in the source lines Sentry attaches as context.
-  const userEmail = ['member', 'example.com'].join('@');
-  // The address is held in a variable of the frame that throws, where frame variables would
-  // pick it up if a runtime collected them.
+  expect(options?.dataCollection).toEqual(SENTRY_DATA_COLLECTION);
+  // A breadcrumb is scrubbed when it is recorded, not only when an event carries it out: the
+  // event's own scrubbing would hide a missing hook, so the hook is called here.
+  expect(options?.beforeBreadcrumb?.({ category: 'vendor', message: `to ${userEmail}` })).toEqual({
+    category: 'vendor',
+    message: `to ${REDACTED}`,
+  });
+  // The address is in three places a report could carry it: a `console` line written past the
+  // logger (Sentry would keep it as a breadcrumb), the error's own message, and a variable of the
+  // frame that throws.
+  console.info(`retrying the charge for ${userEmail}`);
   const failing = (email: string) => {
     const recipient = { email };
-    if (recipient.email.length > 0) throw new Error('vendor unavailable');
+    throw new Error(`vendor refused ${recipient.email}`);
   };
   try {
     failing(userEmail);
@@ -84,11 +73,24 @@ test('an error reaches Sentry with the job tags and nothing personal', async () 
     environment: string;
     release: string;
     user?: unknown;
+    server_name?: unknown;
+    modules?: unknown;
+    contexts?: Record<string, unknown>;
+    breadcrumbs?: Array<{ category?: string; message?: string }>;
+    exception: { values: Array<{ value: string }> };
   };
   expect(event.tags).toMatchObject({ job: 'billing.sync', job_id: 'abc', attempt: 2 });
   expect(event.environment).toBe('staging');
   expect(event.release).toBe('1.2.3');
   expect(event.user).toBeUndefined();
-  // No frame variable and no user field carries the address.
+  // The message arrives with the address replaced, and the console line sends no breadcrumb
+  // (GAP-MOD00-74).
+  expect(event.exception.values[0]?.value).toBe(`vendor refused ${REDACTED}`);
+  expect(event.breadcrumbs ?? []).toEqual([]);
+  // Nothing about the machine: no host name, module list, device, system or locale.
+  expect(event.server_name).toBeUndefined();
+  expect(event.modules).toBeUndefined();
+  expect(Object.keys(event.contexts ?? {}).sort()).toEqual(['runtime', 'trace']);
+  // And the address is nowhere in what was sent.
   expect(envelopes.join('')).not.toContain(userEmail);
 });

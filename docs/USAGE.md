@@ -89,16 +89,6 @@ tool mints the invite on your own machine:
 pnpm --filter @1minitman/api admin:dev-invite --email you@console.test   # --role super_admin by default
 ```
 
-Before running it, set two settings in `.env.development`, or the admin cannot enrol a second factor:
-
-| Setting                | Value                              | Without it                 |
-| ---------------------- | ---------------------------------- | -------------------------- |
-| `FIELD_ENCRYPTION_KEY` | your own `openssl rand -base64 32` | no authenticator app (503) |
-| `ADMIN_CONSOLE_ORIGIN` | `http://localhost:5173`            | no passkeys                |
-
-The key is local to your machine: never share or commit it. The tool notes either one when it is
-missing.
-
 It prints the invite link and its expiry (`admin.invite_valid_hours`, 72 h). Open the link, set a
 password and enrol an authenticator app or a passkey; from then on sign in with that address. The
 address must end in `.test`, `example.com` or `example.org`. The tool refuses unless `APP_ENV` is
@@ -539,7 +529,13 @@ secrets and variables.
 Terraform creates one Direct Upload project per app (`1minitman-staging-site`, `-admin`,
 `-web`); Cloudflare builds nothing. After the API deploy and smoke check, the staging run builds
 the three apps with the `staging` environment's `VITE_API_URL`, `PUBLIC_API_URL` and
-`PUBLIC_SITE_URL`, checks the bundles and uploads them. Every pull request that touches the
+`PUBLIC_SITE_URL`, checks the bundles and uploads them. The job then fails unless Pages took each
+upload as the project's production deployment (a preview would leave the custom host on an older
+one), and unless the website at `PUBLIC_SITE_URL` answers with the headers of this build
+(`check:deployed-headers`, above; five tries). On staging every page also carries
+`X-Robots-Tag: noindex`, which `scripts/add-noindex-header.mjs` writes inside the `/*` rule of each
+`_headers` file: Pages keeps one rule per path, so a second `/*` block would replace the first.
+Every pull request that touches the
 console, the web app or a package gets preview links for both in a comment
 (`.github/workflows/preview.yml`); fork pull requests get none. Everything on staging, previews
 included, is behind Cloudflare Access: sign in with a one-time code sent to an allowed address.
@@ -551,8 +547,10 @@ Owner inputs for this step (names only; the steps are in [infra/README.md](../in
   Edit and Access Apps and Policies Edit; a separate CI token with Pages Edit only.
 - `envs/staging/terraform.tfvars`: `access_allowed_emails` or `access_allowed_email_domains`;
   optionally `pages_hosts` (GAP-MOD00-13).
-- GitHub `staging`: secret `CLOUDFLARE_PAGES_API_TOKEN`; variables `VITE_API_URL`,
-  `PUBLIC_API_URL`, `PUBLIC_SITE_URL`.
+- GitHub `staging`: secrets `CLOUDFLARE_PAGES_API_TOKEN`, `CF_ACCESS_CLIENT_ID` and
+  `CF_ACCESS_CLIENT_SECRET` (a Cloudflare Access service token that may read the staging site;
+  the deploy's header check sends it); variables `VITE_API_URL`, `PUBLIC_API_URL`,
+  `PUBLIC_SITE_URL`.
 - GitHub `preview` environment: secrets `CLOUDFLARE_PAGES_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`;
   variable `VITE_API_URL`.
 - Repository variable `STAGING_DEPLOY_ENABLED` = `true`, last.
