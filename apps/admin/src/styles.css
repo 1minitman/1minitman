@@ -18,3 +18,10 @@
   background: var(--inverse-bg);
   color: var(--inverse-fg);
 }
+
+/* A tab locked for inactivity (admin spec A03): what is under the lock cannot be read. */
+html[data-console-locked] #root {
+  filter: blur(6px);
+  pointer-events: none;
+  user-select: none;
+}
