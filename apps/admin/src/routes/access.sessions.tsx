@@ -1,6 +1,5 @@
 import {
   Button,
-  Checkbox,
   ConfirmDialog,
   DataTable,
   EmptyState,
@@ -8,6 +7,7 @@ import {
   LoadingRegion,
   Skeleton,
   Notice,
+  Select,
   StatusBadge,
   useToast,
   type DataTableColumn,
@@ -17,6 +17,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { formatDayTime } from '../auth/format';
 import { deviceText, methodText, placeText, sessionLabel } from '../auth/session-text';
+import { SignOutOthers } from '../auth/sign-out-others';
 import { isStepUpCancelled, needsStepUp, useStepUp } from '../auth/step-up';
 import { api } from '../lib/api';
 import { t, type MessageKey } from '../lib/i18n';
@@ -28,9 +29,10 @@ import { PageHeader } from '../shell/page-header';
 
 // Admin spec A03 `/access/sessions` (MOD-01-ADM-02, slice 2). Every admin sees their own
 // sessions; `admins.manage` shows everyone's, behind a fresh check (the list carries every
-// admin's devices and networks), and `admins.sessions.revoke` ends them, with a reason.
-// What the API does not serve is left out (GAP-MOD01-26): the admin's name, search, the other
-// filters, bulk ending.
+// admin's devices and networks), and `admins.sessions.revoke` ends them, with a reason. Rows
+// name their admin (name and masked e-mail) and filter by status; "Sign out other sessions" ends
+// the admin's own others at once. Search, the role, method and country filters and bulk ending
+// of ticked rows are not served (GAP-MOD01-26, closed with those as decisions).
 export const Route = createFileRoute('/access/sessions')({ component: Sessions });
 
 const SEE_ALL = 'admins.manage';
@@ -41,7 +43,8 @@ const REASON_MIN = 5;
 const REASON_MAX = 2000;
 
 const fetchOwn = () => call(api.GET('/admin/v1/me/sessions'));
-const fetchAll = (query: { live?: 'true'; admin_id?: string; cursor?: string }) =>
+type Status = 'live' | 'idle' | 'expired' | 'revoked';
+const fetchAll = (query: { status?: Status; admin_id?: string; cursor?: string }) =>
   call(api.GET('/admin/v1/admin-sessions', { params: { query: { limit: PAGE_SIZE, ...query } } }));
 
 type OwnSession = Awaited<ReturnType<typeof fetchOwn>>['items'][number];
@@ -50,6 +53,9 @@ interface Row {
   session: OwnSession | AnySession;
   /** Null in the own list, where every row is the signed-in admin's. */
   adminId: string | null;
+  /** The admin's display name and masked e-mail; null in the own list. */
+  adminName?: string;
+  adminEmail?: string;
   mine: boolean;
   current: boolean;
 }
@@ -83,7 +89,8 @@ function Sessions() {
   const seesAll = holds(SEE_ALL);
   const endsOthers = holds(END_OTHERS);
 
-  const [liveOnly, setLiveOnly] = useState(true);
+  // Live only by default (admin spec A03); "any" sends no filter.
+  const [status, setStatus] = useState<Status | 'any'>('live');
   const [adminId, setAdminId] = useState<string>();
   const [cursor, setCursor] = useState<string>();
   const [ending, setEnding] = useState<Ending>();
@@ -95,10 +102,10 @@ function Sessions() {
     retry: false,
   });
   const all = useQuery({
-    queryKey: ['admin-sessions', { liveOnly, adminId, cursor }],
+    queryKey: ['admin-sessions', { status, adminId, cursor }],
     queryFn: () =>
       fetchAll({
-        ...(liveOnly ? { live: 'true' as const } : {}),
+        ...(status === 'any' ? {} : { status }),
         ...(adminId ? { admin_id: adminId } : {}),
         ...(cursor ? { cursor } : {}),
       }),
@@ -115,14 +122,16 @@ function Sessions() {
       return (all.data?.items ?? []).map((session) => ({
         session,
         adminId: session.admin_id,
+        adminName: session.admin_display_name,
+        adminEmail: session.admin_email_masked,
         mine: session.admin_id === me.admin.id,
         current: session.id === me.session.id,
       }));
     }
     return (own.data?.items ?? [])
-      .filter((session) => !liveOnly || session.status === 'live')
+      .filter((session) => status === 'any' || session.status === status)
       .map((session) => ({ session, adminId: null, mine: true, current: session.is_current }));
-  }, [me, seesAll, all.data, own.data, liveOnly]);
+  }, [me, seesAll, all.data, own.data, status]);
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['admin-sessions'] });
@@ -216,7 +225,10 @@ function Sessions() {
                 row.mine ? (
                   <span className="font-bold">{t('admin.sessions.you')}</span>
                 ) : (
-                  <span className="font-code text-body-sm break-all">{row.adminId}</span>
+                  <>
+                    <span className="font-bold">{row.adminName}</span>
+                    <span className="block text-body-sm break-all text-fg-2">{row.adminEmail}</span>
+                  </>
                 ),
             },
           ]
@@ -352,6 +364,7 @@ function Sessions() {
         description={t(
           seesAll ? 'admin.sessions.description_all' : 'admin.sessions.description_own',
         )}
+        actions={<SignOutOthers />}
       />
 
       {gated ? (
@@ -377,16 +390,23 @@ function Sessions() {
       ) : (
         <>
           <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-2">
-            <label className="inline-flex cursor-pointer items-center gap-1 text-body-sm font-bold">
-              <Checkbox
-                checked={liveOnly}
-                data-testid="sessions.live-only"
+            <label className="inline-flex items-center gap-2 text-body-sm font-bold">
+              {t('admin.sessions.status_filter')}
+              <Select
+                value={status}
+                data-testid="sessions.status"
+                frameClassName="w-56"
                 onChange={(event) => {
                   setCursor(undefined);
-                  setLiveOnly(event.target.checked);
+                  setStatus(event.target.value as Status | 'any');
                 }}
-              />
-              {t('admin.sessions.live_only')}
+              >
+                <option value="live">{t('admin.sessions.status_live')}</option>
+                <option value="idle">{t('admin.sessions.status_idle')}</option>
+                <option value="expired">{t('admin.sessions.status_expired')}</option>
+                <option value="revoked">{t('admin.sessions.status_revoked')}</option>
+                <option value="any">{t('admin.sessions.status_any')}</option>
+              </Select>
             </label>
             {adminId ? (
               <p className="flex flex-wrap items-center gap-2 text-body-sm" role="status">
