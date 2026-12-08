@@ -13,15 +13,20 @@ const envelopes: string[] = [];
 afterAll(() => Sentry.close(100));
 
 test('an error reaches Sentry with the job tags and nothing personal', async () => {
+  // Resolved by the transport when the error's envelope arrives. The test waits for that, not for
+  // a length of time: how long Sentry takes to build the event depends on how busy the machine is
+  // (GAP-MOD00-72).
+  const delivered = Promise.withResolvers<void>();
   const reporter = createSentryReporter({
     dsn: 'https://publickey@sentry.example.invalid/1',
     environment: 'staging',
     release: '1.2.3',
     transport: (options) =>
       Sentry.createTransport(options, (request) => {
-        envelopes.push(
-          typeof request.body === 'string' ? request.body : new TextDecoder().decode(request.body),
-        );
+        const envelope =
+          typeof request.body === 'string' ? request.body : new TextDecoder().decode(request.body);
+        envelopes.push(envelope);
+        if (envelope.includes('"exception"')) delivered.resolve();
         return Promise.resolve({ statusCode: 200 });
       }),
   });
@@ -36,6 +41,8 @@ test('an error reaches Sentry with the job tags and nothing personal', async () 
   } catch (error) {
     reporter.capture(error, { job: 'billing.sync', job_id: 'abc', attempt: 2 });
   }
+  await delivered.promise;
+  // Nothing is left to send, so the flush the worker runs on shutdown reports success.
   expect(await reporter.flush(2_000)).toBe(true);
 
   const events = envelopes
