@@ -25,6 +25,21 @@ export const DEFAULT_ROLE = 'super_admin';
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 
 /**
+ * What a local database login reports from `app_env()`: `development` is the function's default
+ * when no `app.env` is set, and `local` when a developer sets it. A hosted login carries its own
+ * `app.env` (TRX-056). Anything else is refused, not only `staging` and `production`. A hosted
+ * login reached through a tunnel with no `app.env` set would report `development`; the host check
+ * above (localhost or 127.0.0.1 only) is the guard that catches that case.
+ */
+const LOCAL_REPORTED_ENVS = new Set(['development', 'local']);
+
+/** The refusal message for what the database reported, or null when it is a local database. */
+export const reportedEnvRefusal = (reported: string): string | null =>
+  LOCAL_REPORTED_ENVS.has(reported)
+    ? null
+    : `refused: the database reports app_env() = ${reported || 'nothing'}; only development or local`;
+
+/**
  * The console's local origin, from `apps/admin/vite.config.ts` (port 5173), when
  * `ADMIN_CONSOLE_ORIGIN` is empty.
  */
@@ -218,10 +233,9 @@ export const runDevAdminInvite = async (
     applicationName: 'dev-admin-invite',
   });
   try {
-    // A hosted login carries its own app.env (TRX-056); a local one reports none.
-    const reported = await assertAppEnv(database);
-    if (reported === 'staging' || reported === 'production') {
-      io.err(`refused: the database reports app_env() = ${reported}`);
+    const refusal = reportedEnvRefusal(await assertAppEnv(database));
+    if (refusal) {
+      io.err(refusal);
       return 1;
     }
     const invite = await mintDevInvite(database, {

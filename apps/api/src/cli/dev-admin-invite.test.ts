@@ -17,7 +17,13 @@ import {
   createPolicyStore,
   staticPolicySource,
 } from '../platform/rate-limit';
-import { isTestAddress, nonLocalDatabase, runDevAdminInvite, type Io } from './dev-admin-invite';
+import {
+  isTestAddress,
+  nonLocalDatabase,
+  runDevAdminInvite,
+  type Io,
+  reportedEnvRefusal,
+} from './dev-admin-invite';
 
 const url = process.env.ADMIN_DATABASE_URL;
 
@@ -261,4 +267,12 @@ describe.skipIf(!url)('dev-admin-invite on PostgreSQL (MOD-01-API-dev-invite)', 
     expect(minted.err.join('\n')).toContain('no role with the key');
     expect(await adminOf(email)).toBeUndefined();
   });
+});
+
+test('accepts only the app_env() a local database reports', () => {
+  expect(reportedEnvRefusal('development')).toBeNull();
+  expect(reportedEnvRefusal('local')).toBeNull();
+  for (const reported of ['staging', 'production', 'preview', 'Development', '']) {
+    expect(reportedEnvRefusal(reported)).toContain('refused');
+  }
 });
