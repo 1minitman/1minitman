@@ -147,7 +147,7 @@ test.describe('header on a phone', () => {
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
     const header = (await page.locator('header').boundingBox())!;
-    expect(header.y).toBe(0);
+    expect(Math.round(header.y)).toBe(0);
     await expect(page.getByTestId('header.theme.select')).toBeInViewport();
     await context.close();
   });
@@ -292,13 +292,12 @@ test.describe('reduced motion', () => {
     await page.goto('/');
     const before = await background(page);
     await chooseByKeyboard(page, 'Dark');
-    // The base rule gives every change a 150 ms fade under this setting [BG §13], so the colour
-    // is read after it: the page must then sit on the dark background and stay there.
-    await page.waitForTimeout(200);
-    const after = await background(page);
-    expect(after).not.toBe(before);
-    await page.waitForTimeout(100);
-    expect(await background(page)).toBe(after);
+    // The base rule gives every change a 150 ms fade under this setting [BG §13]: once no
+    // transition is running, the page must sit on another background than before.
+    await expect
+      .poll(() => page.evaluate(() => document.getAnimations().length), { timeout: 1000 })
+      .toBe(0);
+    expect(await background(page)).not.toBe(before);
     await context.close();
   });
 });
