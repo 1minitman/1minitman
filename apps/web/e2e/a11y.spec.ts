@@ -36,7 +36,10 @@ const holdHealth = async (page: Page) => {
  * WCAG contrast ratio between an element's text colour and the page background. The browser
  * paints both colours to a canvas first, so any CSS colour form reads as plain red, green, blue.
  */
-const contrastWithPage = (locator: Locator, property: 'color' | 'outlineColor' = 'color') =>
+const contrastWithPage = (
+  locator: Locator,
+  property: 'color' | 'outlineColor' | 'borderTopColor' = 'color',
+) =>
   locator.evaluate((element, cssProperty) => {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 1;
@@ -69,8 +72,8 @@ test.describe('accessibility of the shell', () => {
     await answerHealth(page, HEALTH);
     await page.goto('/');
 
-    await expect(page.locator('html')).toHaveAttribute('lang', /^[a-z]{2}/);
-    expect((await page.title()).trim()).not.toBe('');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await expect(page).toHaveTitle('Billing · 1minitman');
     await expect(page.getByRole('main')).toHaveCount(1);
     await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
     await expect(page.getByRole('heading')).toHaveCount(1);
@@ -121,20 +124,32 @@ test.describe('accessibility of the shell', () => {
     await expect(page.getByRole('alert')).toHaveCount(0);
   });
 
-  test('meets the contrast floors of the brand guide', async ({ page }) => {
-    await answerHealth(page, HEALTH);
-    await page.goto('/');
-    await expect(page.getByTestId('web.status.api')).toContainText(HEALTH.environment);
+  for (const [name, health] of [
+    ['running', HEALTH],
+    ['not reachable', null],
+  ] as const) {
+    test(`meets the contrast floors of the brand guide with the service ${name}`, async ({
+      page,
+    }) => {
+      await answerHealth(page, health);
+      await page.goto('/');
+      const status = page.getByTestId('web.status.api');
+      // Both answered states carry an icon; the state before the answer has none.
+      await expect(status.locator('svg')).toBeVisible();
 
-    // 1MM-STD-04 section 15: body text at least 7:1, secondary text at least 4.5:1.
-    expect(await contrastWithPage(page.getByRole('heading', { level: 1 }))).toBeGreaterThanOrEqual(
-      7,
-    );
-    expect(await contrastWithPage(page.locator('main > p'))).toBeGreaterThanOrEqual(4.5);
-    expect(
-      await contrastWithPage(page.getByTestId('web.status.api').locator('span span')),
-    ).toBeGreaterThanOrEqual(7);
-  });
+      // 1MM-STD-04 section 15: body text at least 7:1, secondary text at least 4.5:1.
+      expect(
+        await contrastWithPage(page.getByRole('heading', { level: 1 })),
+      ).toBeGreaterThanOrEqual(7);
+      expect(await contrastWithPage(page.locator('main > p'))).toBeGreaterThanOrEqual(4.5);
+      expect(await contrastWithPage(status.locator('span span'))).toBeGreaterThanOrEqual(7);
+      // The signal colour of the state is not text: the icon and the border, at least 3:1.
+      expect(await contrastWithPage(status.locator('svg'))).toBeGreaterThanOrEqual(3);
+      expect(
+        await contrastWithPage(status.locator('> span'), 'borderTopColor'),
+      ).toBeGreaterThanOrEqual(3);
+    });
+  }
 
   test('has no hidden stop for the keyboard', async ({ page }) => {
     await answerHealth(page, HEALTH);
@@ -208,11 +223,20 @@ test.describe('accessibility of the error fallback', () => {
     expect(ring).toEqual({ style: 'solid', width: '2px', offset: '2px' });
     // The ring's colour is eased in over 150 ms with the button's other colours.
     await expect.poll(() => contrastWithPage(button, 'outlineColor')).toBeGreaterThanOrEqual(3);
+    // Once the fade is over the ring is the page's own text colour, not a shade on the way.
+    await expect
+      .poll(() =>
+        button.evaluate(
+          (element) =>
+            getComputedStyle(element).outlineColor === getComputedStyle(document.body).color,
+        ),
+      )
+      .toBe(true);
     await expectNoAxeViolations(page);
 
     // Nothing else takes focus: the next Tab leaves the page, and Shift+Tab comes back.
     await page.keyboard.press('Tab');
-    expect(await focusedTestId(page)).toBeNull();
+    expect(await focusIsOnThePage(page)).toBe(true);
     await page.keyboard.press('Shift+Tab');
     expect(await focusedTestId(page)).toBe('web.error.retry');
   });
