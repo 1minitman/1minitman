@@ -159,12 +159,17 @@ function Sessions() {
     refresh();
   };
 
+  const ownKey = useActionKey();
   const oneKey = useActionKey();
   const allKey = useActionKey();
   const endOwn = useMutation({
     mutationFn: (id: string) =>
-      call(
-        api.DELETE('/admin/v1/me/sessions/{session_id}', { params: { path: { session_id: id } } }),
+      ownKey.run({ id }, (header) =>
+        call(
+          api.DELETE('/admin/v1/me/sessions/{session_id}', {
+            params: { path: { session_id: id }, header },
+          }),
+        ),
       ),
     onSuccess: () => finished(t('admin.sessions.ended_own')),
     onError: failed,

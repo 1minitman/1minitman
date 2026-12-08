@@ -119,6 +119,37 @@ test.describe('your own sessions', () => {
     await expect(page.getByTestId('sessions.end')).toHaveCount(0);
   });
 
+  test('ending an own session carries a key, kept when the answer is lost', async ({ page }) => {
+    const console = await open(page, '/access/sessions', { ownSessions: ownSessions() });
+    const operation = 'DELETE /admin/v1/me/sessions/{session_id}';
+    let lost = true;
+    await page.route('**/admin/v1/me/sessions/*', (route) => {
+      if (route.request().method() !== 'DELETE' || !lost) return route.fallback();
+      lost = false;
+      return route.abort();
+    });
+    const end = async () => {
+      await page.getByTestId('sessions.end').click();
+      await page
+        .getByRole('alertdialog', { name: 'End your session on Safari on iPhone?' })
+        .getByRole('button', { name: 'End session' })
+        .click();
+    };
+    const sent = page.waitForRequest(
+      (request) => request.method() === 'DELETE' && request.url().includes('/me/sessions/'),
+    );
+    await end();
+    const first = await (await sent).headerValue('idempotency-key');
+    expect(first).toMatch(UUID);
+    await expect(
+      page.getByText("You're offline. Check your connection and try again."),
+    ).toBeVisible();
+    // The request may have arrived: the same action again carries the same key.
+    await end();
+    await expect(page.getByText('Session ended.')).toBeVisible();
+    expect(console.keys(operation)).toEqual([first]);
+  });
+
   test('with one session only, the page says so', async ({ page }) => {
     await open(page, '/access/sessions');
     await expect(page.getByTestId('sessions.only-this')).toHaveText(
