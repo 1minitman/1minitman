@@ -20,13 +20,16 @@ onFlowComplete:
     visible:
       id: 'offline.message'
     timeout: 30000
-# Try again with no connection: still offline, and the button comes back to be pressed again.
+# Try again with no connection: the banner does not claim to be back online, it still says
+# offline, and the button answers a second press.
 - tapOn:
     id: 'offline.retry'
-- extendedWaitUntil:
-    visible:
-      id: 'offline.retry'
-    timeout: 20000
+- assertNotVisible:
+    id: 'offline.backOnline'
+- assertVisible:
+    id: 'offline.message'
+- tapOn:
+    id: 'offline.retry'
 - assertVisible:
     id: 'offline.message'
 # Every tab carries the banner.
@@ -67,6 +70,10 @@ onFlowComplete:
     id: 'offline.message'
 - setAirplaneMode: disabled
 - extendedWaitUntil:
+    visible:
+      id: 'offline.backOnline'
+    timeout: 45000
+- extendedWaitUntil:
     notVisible:
       id: 'offline'
-    timeout: 60000
+    timeout: 15000

@@ -23,9 +23,9 @@ onFlowComplete:
       id: 'splash.offline'
     timeout: 15000
 - takeScreenshot: offline-start-settings
-# Back to the app, which was not stopped: still A0·E, with both buttons.
-- launchApp:
-    stopApp: false
+# Back with the back button, which only returns to the app if it is still alive behind the
+# settings: after a crash there would be nothing to go back to, and A0·E would not come up.
+- back
 - extendedWaitUntil:
     visible:
       id: 'splash.offline'
