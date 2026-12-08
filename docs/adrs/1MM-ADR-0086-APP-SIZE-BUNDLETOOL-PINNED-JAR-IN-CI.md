@@ -60,8 +60,8 @@ owner's answer (GAP-MOD00-68).
 - The split and universal APKs are **not signed**: the runner has no debug keystore and the job
   passes none, so `bundletool` warns that they are not installable. Signing does not change what
   is measured, and nothing is installed or leaves the run.
-- The job took 32 minutes on its first run (the bundle build 30.5 of them), against 45 minutes for
-  the APK build before; the time limit is 60 minutes.
+- The job took 32 minutes on its first run (the bundle build 30.5 of them), against 15 to 17
+  minutes for the APK build it replaces; the time limit goes from 45 to 60 minutes.
 - Whether `app-size` becomes a required check on `develop` is the owner's decision, not this one.
 
 ## How it is applied

@@ -108,7 +108,8 @@ jobs:
           curl -sSfL -o "$RUNNER_TEMP/bundletool.jar" "https://github.com/google/bundletool/releases/download/${BUNDLETOOL_VERSION}/bundletool-all-${BUNDLETOOL_VERSION}.jar"
           echo "${BUNDLETOOL_SHA256}  $RUNNER_TEMP/bundletool.jar" | sha256sum --check
       # The APKs the store would make from the bundle, one set per phone, and the one universal
-      # APK. Neither is signed with anything but a throwaway debug key, and neither leaves the run.
+      # APK. They are not signed (bundletool warns so): signing does not change their size, and
+      # nothing is installed or leaves the run.
       - name: Split and universal APKs from the bundle
         run: |
           bundle=apps/mobile/android/app/build/outputs/bundle/release/app-release.aab
