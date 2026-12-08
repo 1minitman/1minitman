@@ -26,6 +26,8 @@ import type { AdminSignInWiring } from './http/routes';
 import { createSessionRepository } from './infrastructure/session-repository';
 import { createSignInRepository } from './infrastructure/signin-repository';
 import { PENDING_SIGNIN_SECONDS } from './infrastructure/signin-state';
+import { createApprovalRegistry, type ApprovalRegistry } from './application/approval-registry';
+import { createApprovalEngine, type ApprovalEngine } from './infrastructure/approval-engine';
 
 export {
   ADMIN_SESSION_ABSOLUTE_MS,
@@ -58,6 +60,10 @@ export interface AdminAccess {
   signIn?: AdminSignInWiring;
   /** Who receives an admin stream event (MOD-01-API-05c); the composition root gives it to the hub. */
   streamFilter: AdminStreamFilter;
+  /** Modules register the executor of each approval-gated action here (MOD-01-API-06). */
+  approvalRegistry: ApprovalRegistry;
+  /** Requests, decisions and reads of approvals (rules 7, 32–36). */
+  approvals: ApprovalEngine;
 }
 
 export interface AdminAccessDeps {
@@ -93,6 +99,7 @@ export const createAdminAccess = ({
   signIn: signInDeps,
 }: AdminAccessDeps): AdminAccess => {
   const sessions = createAdminSessionStore(database);
+  const approvalRegistry = createApprovalRegistry();
   const session: AdminAccess['session'] = async (request) => {
     const token = readSessionToken(appEnv, request.headers.get('cookie'));
     if (!token || !isWellFormedToken(token)) return { allow: false, code: 'unauthenticated' };
@@ -183,6 +190,8 @@ export const createAdminAccess = ({
       readAdminMe(database, adminId, sessionId, appEnv, Boolean(signInDeps?.passkeys), now()),
     ...(signIn ? { signIn } : {}),
     streamFilter,
+    approvalRegistry,
+    approvals: createApprovalEngine({ database, registry: approvalRegistry, now }),
   };
 };
 
@@ -227,3 +236,20 @@ export {
 export { FACTOR_ENROLMENT_ROUTES } from './infrastructure/pipeline-ports';
 export { SESSION_REVOKED_EVENT, createAdminStreamFilter } from './application/stream-filter';
 export type { SessionsEnded } from './application/sessions';
+
+// MOD-01-API-06: the approval engine and the executor registry.
+export {
+  ApprovalRegistryError,
+  createApprovalRegistry,
+  sameFields,
+} from './application/approval-registry';
+export type {
+  ApprovalExecution,
+  ApprovalExecutor,
+  ApprovalFields,
+  ApprovalPayload,
+  ApprovalRegistry,
+} from './application/approval-registry';
+export { APPROVAL_EXPIRY_KEY, createApprovalEngine } from './infrastructure/approval-engine';
+export type { ApprovalEngine, ApprovalRow, ApprovalStatus } from './infrastructure/approval-engine';
+export { approvalAccepted } from './http/approval-routes';

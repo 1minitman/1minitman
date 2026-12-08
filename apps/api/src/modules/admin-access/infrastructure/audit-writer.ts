@@ -47,6 +47,13 @@ export interface AuditEntry {
   revealed?: readonly string[];
   /** Overrides the context's reason for this row. */
   reason?: string;
+  /**
+   * Overrides the context's permission for this row: one approval transaction records the
+   * decision under `approvals.decide` and the change it executes under the request's own key.
+   */
+  permissionKey?: string;
+  /** Overrides the context's approval for this row (a request learns its id inside the tx). */
+  approvalId?: string;
 }
 
 export interface AuditedRow {
@@ -78,7 +85,8 @@ export const writeAudit = async (
 ): Promise<AuditedRow> => {
   if (!ACTION_PATTERN.test(entry.action))
     throw new AuditEntryError(`malformed audit action: ${entry.action}`);
-  const permissionKey = context.actorKind === 'admin' ? context.permissionKey : undefined;
+  const permissionKey =
+    context.actorKind === 'admin' ? (entry.permissionKey ?? context.permissionKey) : undefined;
   if (permissionKey) {
     const [known] = await tx
       .select({ key: adminPermissions.key })
@@ -97,12 +105,12 @@ export const writeAudit = async (
       actorKind: context.actorKind,
       adminId: admin?.adminId,
       sessionId: admin?.sessionId,
-      permissionKey: admin?.permissionKey,
+      permissionKey,
       action: entry.action,
       targetType: entry.targetType,
       targetId: entry.targetId === undefined ? undefined : String(entry.targetId),
       reason: entry.reason ?? context.reason,
-      approvalId: context.approvalId,
+      approvalId: entry.approvalId ?? context.approvalId,
       before,
       after,
       ip: admin?.ip,

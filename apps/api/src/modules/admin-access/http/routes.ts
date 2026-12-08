@@ -10,6 +10,8 @@ import type { OwnAccount } from '../application/own-account';
 import type { Sessions } from '../application/sessions';
 import { mountOwnAccountRoutes } from './own-account-routes';
 import { mountSessionRoutes } from './session-routes';
+import { mountApprovalRoutes } from './approval-routes';
+import type { ApprovalEngine } from '../infrastructure/approval-engine';
 import { mountSignInRoutes, type SignInRoutesDeps } from './sign-in-routes';
 
 /** Sign-in as wired by the composition root; absent in tools and tests that do not sign in. */
@@ -58,6 +60,16 @@ const unwired: AdminSignInWiring = {
   },
 };
 
+/** Without an engine, every approval route refuses (the document still lists them). */
+const unwiredApprovals: ApprovalEngine = {
+  request: down,
+  approve: down,
+  reject: down,
+  cancel: down,
+  list: down,
+  get: down,
+};
+
 /** What the routes need from the module (`SurfaceDeps.adminAccess`). */
 export interface AdminAccessRoutesDeps {
   guards: AdminGuards;
@@ -68,6 +80,8 @@ export interface AdminAccessRoutesDeps {
   /** The SSE response for one tab: `realtime.adminStream.stream` (MOD-01-API-05c). */
   stream: AdminStreamHub['stream'];
   signIn?: AdminSignInWiring;
+  /** The approval engine (MOD-01-API-06); without it the approval routes answer 503. */
+  approvals?: ApprovalEngine;
 }
 
 /** MOD-01 routes on the admin surface router (base path `/admin/v1`). */
@@ -100,6 +114,11 @@ export const mountAdminAccessRoutes = (router: Router, deps: AdminAccessRoutesDe
     guards: deps.guards,
     rateLimits: deps.rateLimits,
     sessions: wiring.sessions,
+    idempotency: deps.idempotency,
+  });
+  mountApprovalRoutes(router, {
+    guards: deps.guards,
+    approvals: deps.approvals ?? unwiredApprovals,
     idempotency: deps.idempotency,
   });
   return router;

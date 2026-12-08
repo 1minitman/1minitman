@@ -339,3 +339,102 @@ export const AdminSessionRevokeAllSchema = z
 export const AdminSessionRevokeAllResultSchema = z
   .object({ revoked: z.number().int().nonnegative() })
   .openapi('AdminSessionRevokeAllResult');
+
+// Approvals (MOD-01-API-06, [ADM A06]; rules 7 and 32–36).
+
+export const ADMIN_APPROVAL_STATUSES = [
+  'pending',
+  'approved',
+  'rejected',
+  'expired',
+  'executed',
+  'cancelled',
+  'failed',
+] as const;
+
+/** Waiting for me · My requests · All (`approvals.read`). */
+export const ADMIN_APPROVAL_TABS = ['waiting', 'mine', 'all'] as const;
+
+/**
+ * Rule 7: an action that needs four eyes does not run; the answer is 202 with the request
+ * ([1MM-STD-13 §4.6], GAP-MOD01-11). Every approval-gated route answers with this.
+ */
+export const AdminApprovalAcceptedSchema = z
+  .object({
+    approval_id: z.uuid(),
+    status: z.literal('pending'),
+    expires_at: z.iso.datetime(),
+  })
+  .openapi('AdminApprovalAccepted');
+
+/**
+ * What a request holds: the fields of the target the change touches, as they were when it was
+ * asked (`before`) and as the change sets them (`after`). Approval refuses with 409
+ * `approval_target_changed` when the target's fields no longer equal `before` (rule 34).
+ */
+export const AdminApprovalPayloadSchema = z
+  .object({
+    before: z.record(z.string(), z.unknown()),
+    after: z.record(z.string(), z.unknown()),
+  })
+  .openapi('AdminApprovalPayload');
+
+export const AdminApprovalSchema = z
+  .object({
+    id: z.uuid(),
+    permission_key: z.string(),
+    action: z.string(),
+    target_type: z.string(),
+    target_id: z.string().nullable(),
+    payload: AdminApprovalPayloadSchema,
+    reason: z.string(),
+    requested_by: z.uuid(),
+    requested_at: z.iso.datetime(),
+    status: z.enum(ADMIN_APPROVAL_STATUSES),
+    decided_by: z.uuid().nullable(),
+    decided_at: z.iso.datetime().nullable(),
+    decision_note: z.string().nullable(),
+    executed_at: z.iso.datetime().nullable(),
+    /** The problem code of the last failed execution (`status = 'failed'`). */
+    execution_error: z.string().nullable(),
+    expires_at: z.iso.datetime(),
+    /** The named approver (GAP-MOD01-10 (b)); null when any eligible admin may decide. */
+    approver_id: z.uuid().nullable(),
+  })
+  .openapi('AdminApproval');
+
+export const AdminApprovalPageSchema = cursorPage(AdminApprovalSchema).openapi('AdminApprovalPage');
+
+export const AdminApprovalDetailSchema = AdminApprovalSchema.extend({
+  /** The touched fields of the target now; null when it is gone. The console diffs it. */
+  current: z.record(z.string(), z.unknown()).nullable(),
+  /** The audit rows that carry this approval's id, oldest first. */
+  audit: z.array(
+    z.object({
+      id: z.string().regex(/^\d{1,19}$/),
+      action: z.string(),
+      admin_id: z.uuid().nullable(),
+      created_at: z.iso.datetime(),
+    }),
+  ),
+}).openapi('AdminApprovalDetail');
+
+/** `GET /approvals`: newest first. `tab=all` needs `approvals.read`. */
+export const AdminApprovalListQuerySchema = listQuerySchema(
+  ['requested_at'],
+  'requested_at',
+).extend({
+  tab: z.enum(ADMIN_APPROVAL_TABS).default('mine'),
+  status: z.enum(ADMIN_APPROVAL_STATUSES).optional(),
+  permission_key: z.string().min(1).max(100).optional(),
+});
+
+/** Approve: the note is optional; the request's reason stands for the decision without one. */
+export const AdminApprovalApproveSchema = z
+  .object({ note: AdminReasonSchema.optional() })
+  .openapi('AdminApprovalApprove');
+
+/** Reject: a note of 5–2,000 characters. */
+export const AdminApprovalRejectSchema = z
+  .object({ note: AdminReasonSchema })
+  .openapi('AdminApprovalReject');
