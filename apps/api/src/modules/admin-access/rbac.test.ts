@@ -718,6 +718,110 @@ describe.skipIf(!url)('roles and grants on PostgreSQL (rules 25–31)', () => {
       ).toBe(404);
     });
 
+    test('every write route stores the request it names, and passes refusals through', async () => {
+      const custom = await role('httpwrites', ['users.read']);
+      const subject = await makeAdmin('http-subject');
+      const day = 86_400_000;
+      const [grant] = await withAdminTx(database, (tx) =>
+        tx
+          .insert(adminUserRoles)
+          .values({
+            adminId: subject.adminId,
+            roleId: custom,
+            expiresAt: new Date(Date.now() + day),
+          })
+          .returning({ id: adminUserRoles.id }),
+      );
+      const grantId = grant?.id ?? '';
+      const later = new Date(Date.now() + 2 * day).toISOString();
+      /** Calls a write, expects 202, and reads back what was stored. */
+      const stored = async (method: string, path: string, body: object) => {
+        const res = await call(manager, method, path, { ...body, reason: REASON });
+        expect(res.status).toBe(202);
+        const { approval_id: id } = (await res.json()) as { approval_id: string };
+        const [row] = await database.db.execute<{
+          action: string;
+          target_id: string | null;
+          after: Record<string, unknown>;
+        }>(sql`SELECT action, target_id::text AS target_id, payload->'after' AS after
+               FROM admin_approvals WHERE id = ${id}::uuid`);
+        return row;
+      };
+      expect(await stored('PATCH', `/roles/${custom}`, { name: 'Renamed over HTTP' })).toEqual({
+        action: 'role.update',
+        target_id: custom,
+        after: { name: 'Renamed over HTTP' },
+      });
+      expect(
+        await stored('PUT', `/roles/${custom}/permissions`, {
+          permissions: ['users.read', 'users.ban'],
+        }),
+      ).toEqual({
+        action: 'role.permissions.set',
+        target_id: custom,
+        // Stored sorted, as the executor compares it.
+        after: { permissions: ['users.ban', 'users.read'] },
+      });
+      expect(
+        await stored('POST', `/roles/${custom}/clone`, {
+          key: `x_http_${letters}`,
+          name: 'Copied over HTTP',
+          description: 'A copy asked for over HTTP',
+        }),
+      ).toEqual({
+        action: 'role.clone',
+        target_id: null,
+        after: {
+          key: `x_http_${letters}`,
+          name: 'Copied over HTTP',
+          description: 'A copy asked for over HTTP',
+          max_holders: null,
+          permissions: ['users.read'],
+          source_role_id: custom,
+        },
+      });
+      expect(await stored('POST', `/roles/${custom}/retire`, {})).toEqual({
+        action: 'role.retire',
+        target_id: custom,
+        after: {},
+      });
+      expect(
+        await stored('POST', '/grants', {
+          admin_id: subject.adminId,
+          role_id: custom,
+          scope_kind: 'country',
+          scope_value: 'GH',
+        }),
+      ).toEqual({
+        action: 'grant.create',
+        target_id: subject.adminId,
+        after: { role_id: custom, scope_kind: 'country', scope_value: 'GH', expires_at: null },
+      });
+      expect(await stored('POST', `/grants/${grantId}/extend`, { expires_at: later })).toEqual({
+        action: 'grant.extend',
+        target_id: grantId,
+        after: { expires_at: later },
+      });
+      expect(await stored('POST', `/grants/${grantId}/revoke`, {})).toEqual({
+        action: 'grant.revoke',
+        target_id: grantId,
+        after: {},
+      });
+      // Restore of a role that is not retired: the executor's refusal, as the problem.
+      const live = await role('httplive', ['users.read']);
+      const restore = await call(manager, 'POST', `/roles/${live}/restore`, { reason: REASON });
+      expect(restore.status).toBe(409);
+      expect(((await restore.json()) as { reason: string }).reason).toBe('illegal_state');
+      // Clone of no such role: 404 before any request is stored.
+      const missing = await call(manager, 'POST', `/roles/${crypto.randomUUID()}/clone`, {
+        key: `y_http_${letters}`,
+        name: 'Nothing to copy',
+        description: 'A copy of a role that does not exist',
+        reason: REASON,
+      });
+      expect(missing.status).toBe(404);
+    });
+
     test('a write answers 202 with the request and changes nothing yet (rule 7)', async () => {
       const key = `h_role_${letters}`;
       const res = await call(manager, 'POST', '/roles', {
