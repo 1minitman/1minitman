@@ -1,0 +1,237 @@
+import type { AuditFilters } from '@1minitman/contracts';
+import type { Database } from '@1minitman/db';
+import {
+  adminAuditChainRuns,
+  adminAuditLog,
+  adminExports,
+  adminUsers,
+  remoteConfig,
+} from '@1minitman/db/schema';
+import { and, desc, eq, gte, isNotNull, isNull, like, lte, sql, type SQL } from 'drizzle-orm';
+import { defineKeysetList } from '../../../platform/pagination';
+import type {
+  AuditChainRunRow,
+  AuditEntryDetailRow,
+  AuditEntryRow,
+  AuditLogRepository,
+  AuditRange,
+  QueuedExportRow,
+} from '../application/audit-log';
+import { withAuditedAdminTx } from './audit-writer';
+
+// Database side of the audit log (MOD-01-API-10, rules 39 and 40; TRX-117).
+
+/** `admin_exports.module` and `kind` for an audit export (TRX-117). */
+export const AUDIT_EXPORT_MODULE = 'A07';
+export const AUDIT_EXPORT_KIND = 'audit_log';
+
+/**
+ * `GET /audit`: by `created_at` then the bigint id, newest first by default. Both keys are the
+ * primary key of every monthly partition, so a page reads that index inside the pruned range.
+ */
+export const auditList = defineKeysetList({
+  list: 'admin.audit',
+  sorts: {
+    'created_at:desc': { column: adminAuditLog.createdAt, kind: 'timestamp', direction: 'desc' },
+    'created_at:asc': { column: adminAuditLog.createdAt, kind: 'timestamp', direction: 'asc' },
+  },
+  id: adminAuditLog.id,
+  idKind: 'bigint',
+});
+
+/** `created_at` as ISO 8601 in UTC with microseconds: a JavaScript Date would drop them. */
+const isoMicros = (column: typeof adminAuditLog.createdAt) =>
+  sql<string>`to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+
+const hex = (column: typeof adminAuditLog.prevHash | typeof adminAuditLog.rowHash) =>
+  sql<string | null>`encode(${column}, 'hex')`;
+
+const entryColumns = {
+  id: sql<string>`(${adminAuditLog.id})::text`,
+  createdAt: isoMicros(adminAuditLog.createdAt),
+  actorKind: adminAuditLog.actorKind,
+  adminId: adminAuditLog.adminId,
+  adminDisplayName: adminUsers.displayName,
+  sessionId: adminAuditLog.sessionId,
+  permissionKey: adminAuditLog.permissionKey,
+  action: adminAuditLog.action,
+  targetType: adminAuditLog.targetType,
+  targetId: adminAuditLog.targetId,
+  reason: adminAuditLog.reason,
+  approvalId: adminAuditLog.approvalId,
+  ip: adminAuditLog.ip,
+  userAgent: adminAuditLog.userAgent,
+  requestId: adminAuditLog.requestId,
+};
+
+const runColumns = {
+  id: adminAuditChainRuns.id,
+  startedAt: adminAuditChainRuns.startedAt,
+  finishedAt: adminAuditChainRuns.finishedAt,
+  rangeFrom: adminAuditChainRuns.rangeFrom,
+  rangeTo: adminAuditChainRuns.rangeTo,
+  rowsChecked: adminAuditChainRuns.rowsChecked,
+  result: adminAuditChainRuns.result,
+  firstBadChainSeq: sql<string | null>`(${adminAuditChainRuns.firstBadChainSeq})::text`,
+  firstBadCreatedAt: adminAuditChainRuns.firstBadCreatedAt,
+  runBy: adminAuditChainRuns.runBy,
+  incidentId: adminAuditChainRuns.incidentId,
+};
+
+/** `LIKE` metacharacters taken literally, so `member_` is a prefix and not a pattern. */
+export const likePrefix = (prefix: string): string => `${prefix.replace(/[\\%_]/g, '\\$&')}%`;
+
+/** The filters of TRX-117: exact matches, except the `action` prefix and `q` (`request_id`). */
+export const auditConditions = (range: AuditRange, filters: AuditFilters): SQL[] => {
+  const conditions: (SQL | undefined)[] = [
+    gte(adminAuditLog.createdAt, range.from),
+    lte(adminAuditLog.createdAt, range.to),
+    filters.admin_id ? eq(adminAuditLog.adminId, filters.admin_id) : undefined,
+    filters.actor_kind ? eq(adminAuditLog.actorKind, filters.actor_kind) : undefined,
+    filters.action ? like(adminAuditLog.action, likePrefix(filters.action)) : undefined,
+    filters.target_type ? eq(adminAuditLog.targetType, filters.target_type) : undefined,
+    filters.target_id ? eq(adminAuditLog.targetId, filters.target_id) : undefined,
+    filters.permission_key ? eq(adminAuditLog.permissionKey, filters.permission_key) : undefined,
+    filters.approval_id ? eq(adminAuditLog.approvalId, filters.approval_id) : undefined,
+    filters.has_reason === 'true' ? isNotNull(adminAuditLog.reason) : undefined,
+    filters.has_reason === 'false' ? isNull(adminAuditLog.reason) : undefined,
+    filters.q ? eq(adminAuditLog.requestId, filters.q) : undefined,
+  ];
+  return conditions.filter((condition): condition is SQL => condition !== undefined);
+};
+
+export const createAuditLogRepository = (database: Database): AuditLogRepository => {
+  const { db } = database;
+  return {
+    async queryMaxDays() {
+      const [row] = await db
+        .select({ value: remoteConfig.value })
+        .from(remoteConfig)
+        .where(eq(remoteConfig.key, 'admin.audit_query_max_days'))
+        .limit(1);
+      return row?.value;
+    },
+
+    async list(query, range, filters) {
+      const page = auditList.plan(query);
+      const rows = await db
+        .select({ ...entryColumns, cursor_key: page.key })
+        .from(adminAuditLog)
+        .leftJoin(adminUsers, eq(adminUsers.id, adminAuditLog.adminId))
+        .where(and(...auditConditions(range, filters), page.where))
+        .orderBy(...page.orderBy)
+        .limit(page.fetch);
+      return page.toResponse(rows, ({ cursor_key: _key, ...row }) => row as AuditEntryRow);
+    },
+
+    async entry(createdAt, id) {
+      const [row] = await db
+        .select({
+          ...entryColumns,
+          before: adminAuditLog.before,
+          after: adminAuditLog.after,
+          chainSeq: sql<string | null>`(${adminAuditLog.chainSeq})::text`,
+          prevHash: hex(adminAuditLog.prevHash),
+          rowHash: hex(adminAuditLog.rowHash),
+        })
+        .from(adminAuditLog)
+        .leftJoin(adminUsers, eq(adminUsers.id, adminAuditLog.adminId))
+        .where(
+          and(
+            eq(adminAuditLog.createdAt, sql`${createdAt}::timestamptz`),
+            eq(adminAuditLog.id, sql`${id}::bigint`),
+          ),
+        )
+        .limit(1);
+      return (row as AuditEntryDetailRow | undefined) ?? null;
+    },
+
+    async coveringRun(createdAt) {
+      const at = sql`${createdAt}::timestamptz`;
+      const [row] = await db
+        .select(runColumns)
+        .from(adminAuditChainRuns)
+        .where(
+          and(
+            isNotNull(adminAuditChainRuns.finishedAt),
+            isNotNull(adminAuditChainRuns.result),
+            lte(adminAuditChainRuns.rangeFrom, at),
+            gte(adminAuditChainRuns.rangeTo, at),
+          ),
+        )
+        .orderBy(desc(adminAuditChainRuns.startedAt), desc(adminAuditChainRuns.id))
+        .limit(1);
+      return (row as AuditChainRunRow | undefined) ?? null;
+    },
+
+    async latestRun() {
+      const [row] = await db
+        .select(runColumns)
+        .from(adminAuditChainRuns)
+        .orderBy(desc(adminAuditChainRuns.startedAt), desc(adminAuditChainRuns.id))
+        .limit(1);
+      return (row as AuditChainRunRow | undefined) ?? null;
+    },
+
+    async queueExport(authority, { range, filters, format }) {
+      const { caller } = authority;
+      return withAuditedAdminTx(
+        database,
+        {
+          actorKind: 'admin',
+          adminId: authority.adminId,
+          sessionId: authority.sessionId,
+          permissionKey: 'audit.export',
+          reason: authority.reason,
+          ...(caller.ip ? { ip: caller.ip } : {}),
+          ...(caller.userAgent ? { userAgent: caller.userAgent } : {}),
+          ...(caller.requestId ? { requestId: caller.requestId } : {}),
+        },
+        async (tx, audit) => {
+          // The range travels in `filters` (the table has no range columns); the hashes are
+          // always in the file (rule 40), so the build job is told so rather than asked.
+          const stored = {
+            ...filters,
+            from: range.from.toISOString(),
+            to: range.to.toISOString(),
+            include_hashes: true,
+          };
+          const [row] = await tx
+            .insert(adminExports)
+            .values({
+              requestedBy: authority.adminId,
+              permissionKey: 'audit.export',
+              module: AUDIT_EXPORT_MODULE,
+              kind: AUDIT_EXPORT_KIND,
+              filters: stored,
+              format,
+            })
+            .returning({
+              id: adminExports.id,
+              module: adminExports.module,
+              kind: adminExports.kind,
+              format: adminExports.format,
+              status: adminExports.status,
+              filters: adminExports.filters,
+              createdAt: adminExports.createdAt,
+              expiresAt: adminExports.expiresAt,
+            });
+          if (!row) throw new Error('admin_exports insert returned no row');
+          await audit({
+            action: 'audit.export',
+            targetType: 'admin_export',
+            targetId: row.id,
+            after: {
+              format,
+              from: stored.from,
+              to: stored.to,
+              filters: Object.keys(filters).sort(),
+            },
+            plain: ['format', 'from', 'to', 'filters'],
+          });
+          return row as QueuedExportRow;
+        },
+      );
+    },
+  };
+};

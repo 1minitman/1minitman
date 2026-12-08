@@ -20,6 +20,8 @@ import { createPasskeyEnrolment } from './application/passkey-enrolment';
 import { createOwnAccountRepository } from './infrastructure/account-repository';
 import type { BreachCheck } from '../../platform/passwords';
 import { createSessions } from './application/sessions';
+import { createAuditLog, type AuditLog } from './application/audit-log';
+import { createAuditLogRepository } from './infrastructure/audit-repository';
 import { createSignIn } from './application/sign-in';
 import type { PasskeyVerifier, SignInState } from './application/sign-in-ports';
 import type { AdminSignInWiring } from './http/routes';
@@ -58,6 +60,8 @@ export interface AdminAccess {
   signIn?: AdminSignInWiring;
   /** Who receives an admin stream event (MOD-01-API-05c); the composition root gives it to the hub. */
   streamFilter: AdminStreamFilter;
+  /** The audit log: search, one row, chain status, export request (MOD-01-API-10). */
+  auditLog: AuditLog;
 }
 
 export interface AdminAccessDeps {
@@ -183,6 +187,7 @@ export const createAdminAccess = ({
       readAdminMe(database, adminId, sessionId, appEnv, Boolean(signInDeps?.passkeys), now()),
     ...(signIn ? { signIn } : {}),
     streamFilter,
+    auditLog: createAuditLog({ repository: createAuditLogRepository(database) }),
   };
 };
 
@@ -211,6 +216,7 @@ export { adminScopes, readAdminMe } from './infrastructure/admin-reader';
 export { scopeAllows } from './domain/scope';
 export type { Scope, ScopeKind, ScopeTarget } from './domain/scope';
 export { mountAdminAccessRoutes } from './http/routes';
+export type { AuditLog } from './application/audit-log';
 export { createPasskeyVerifier } from './infrastructure/passkey-verifier';
 export { inviteTokenDigest, newInviteToken } from './application/sign-in';
 export { INVITE_ENROLMENT_ROUTES } from './infrastructure/pipeline-ports';
