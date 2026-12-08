@@ -1,6 +1,6 @@
-import type { Database } from '@1minitman/db';
+import type { Database, Tx } from '@1minitman/db';
 import { adminMfaFactors, adminSessions, adminUsers, remoteConfig } from '@1minitman/db/schema';
-import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import type { OwnAccountRepository } from '../application/own-account';
 import { ADMIN_PASSWORD_MAX_LENGTH } from '../domain/password-policy';
 import { withAuditedAdminTx } from './audit-writer';
@@ -18,6 +18,32 @@ class Refused extends Error {
 
 /** The floor of `admin.password_min_length` ([ADM A02], OD-07). */
 const PASSWORD_MIN_FLOOR = 12;
+
+/**
+ * Ends the admin's other live sessions (GAP-MOD01-17 (d), MOD-01-API-05): after a password
+ * change or a factor removal, a session someone else may hold no longer works. Returns how many.
+ */
+const endOtherSessions = async (
+  tx: Tx,
+  adminId: string,
+  keepSessionId: string,
+  reason: 'password_changed' | 'sign_out_others',
+  at: Date,
+): Promise<number> => {
+  const ended = await tx
+    .update(adminSessions)
+    .set({ revokedAt: at, revokeReason: reason })
+    .where(
+      and(
+        eq(adminSessions.adminId, adminId),
+        ne(adminSessions.id, keepSessionId),
+        isNull(adminSessions.revokedAt),
+        gt(adminSessions.expiresAt, at),
+      ),
+    )
+    .returning({ id: adminSessions.id });
+  return ended.length;
+};
 
 export const createOwnAccountRepository = (database: Database): OwnAccountRepository => {
   const { db } = database;
@@ -49,6 +75,7 @@ export const createOwnAccountRepository = (database: Database): OwnAccountReposi
             .set({ passwordHash: hash, passwordSetAt: at, passwordChangeRequired: false })
             .where(eq(adminUsers.id, adminId));
           const activated = await activateIfReady(tx, adminId);
+          const ended = await endOtherSessions(tx, adminId, sessionId, 'password_changed', at);
           await audit({
             action: 'admin.password.set',
             targetType: 'admin_user',
@@ -56,8 +83,9 @@ export const createOwnAccountRepository = (database: Database): OwnAccountReposi
             after: {
               password_set_at: at.toISOString(),
               ...(activated ? { status: 'active' } : {}),
+              ...(ended ? { sessions_ended: ended } : {}),
             },
-            plain: ['password_set_at', 'status'],
+            plain: ['password_set_at', 'status', 'sessions_ended'],
           });
         },
       );
@@ -127,6 +155,11 @@ export const createOwnAccountRepository = (database: Database): OwnAccountReposi
               .update(adminSessions)
               .set({ mfaFactorId: factorId })
               .where(and(eq(adminSessions.id, sessionId), isNull(adminSessions.mfaFactorId)));
+            // The code was just checked: a fresh factor check on this session (MOD-01-API-05).
+            await tx
+              .update(adminSessions)
+              .set({ mfaVerifiedAt: at, reauthAt: at })
+              .where(eq(adminSessions.id, sessionId));
             const activated = await activateIfReady(tx, adminId);
             await audit({
               action: 'admin.mfa.enrol',
@@ -167,12 +200,13 @@ export const createOwnAccountRepository = (database: Database): OwnAccountReposi
               .update(adminMfaFactors)
               .set({ revokedAt: at })
               .where(eq(adminMfaFactors.id, factorId));
+            const ended = await endOtherSessions(tx, adminId, sessionId, 'sign_out_others', at);
             await audit({
               action: 'admin.mfa.remove',
               targetType: 'admin_mfa_factor',
               targetId: factorId,
-              after: { revoked_at: at.toISOString() },
-              plain: ['revoked_at'],
+              after: { revoked_at: at.toISOString(), ...(ended ? { sessions_ended: ended } : {}) },
+              plain: ['revoked_at', 'sessions_ended'],
             });
             return 'removed' as const;
           },
