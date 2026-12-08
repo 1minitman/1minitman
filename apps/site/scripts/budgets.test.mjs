@@ -5,6 +5,7 @@ import {
   checkSite,
   references,
   staticImports,
+  styleImages,
   transferSize,
 } from '../../../scripts/check-bundle-budgets.mjs';
 
@@ -21,6 +22,7 @@ test('budgets.json holds the website numbers of 1MM-STD-01 §4.2', () => {
     jsKb: { home: 50, other: 80 },
     fontKb: 60,
     heroKb: 60,
+    heroPattern: '/hero[^/]*\\.(?:svg|png|jpe?g|webp|avif)$',
     firstViewKb: 500,
   });
 });
@@ -42,6 +44,31 @@ test('a page’s stylesheets, scripts and eager images are found; lazy images an
     js: ['/_astro/chunk.js', '/_astro/b.js'],
     images: ['/art/hero.svg'],
   });
+});
+
+test('images named by srcset, source, preload, poster and stylesheet url() are found', () => {
+  const html = `<img src="/a.png" srcset="/a.png 1x, /a2.png 2x">
+    <img loading="lazy" src="/lazy.png" srcset="/lazy2.png 2x">
+    <picture><source srcset="/b.avif 1x, /b2.avif 2x" type="image/avif"><img src="/b.png"></picture>
+    <link rel="preload" as="image" href="/c.png" imagesrcset="/c2.png 2x">
+    <link rel="preload" as="font" href="/f.woff2"><video poster="/poster.jpg" src="/v.mp4"></video>`;
+  assert.deepEqual(references(html).images, [
+    '/a.png',
+    '/a.png',
+    '/a2.png',
+    '/b.avif',
+    '/b2.avif',
+    '/b.png',
+    '/c.png',
+    '/c2.png',
+    '/poster.jpg',
+  ]);
+  assert.deepEqual(
+    styleImages(
+      `@font-face{src:url(/f.woff2) format("woff2")}.a{background:url("/bg.png")}.b{background:url( '../art/x.svg' )}`,
+    ),
+    ['/bg.png', '../art/x.svg'],
+  );
 });
 
 test('modules imported by a fixed address are followed', () => {
@@ -151,4 +178,30 @@ test('a missing file, a missing home page and a build without fonts are problems
   const { '/fr/index.html': _fr, ...noFr } = good();
   assert.deepEqual(problemsOf(noFr), ['home page /fr/ is not in the build']);
   assert.match(problemsOf({ '/index.html': '' }).join('\n'), /no Latin font file found/);
+  const { '/art/hero-a.png': _hero, ...noHero } = good();
+  assert.match(
+    problemsOf({ ...noHero, '/art/banner.png': noise(10) }).join('\n'),
+    /hero images: no file matches the pattern/,
+  );
+});
+
+test('an image a stylesheet or a srcset names counts in the first view', () => {
+  const big = noise(480_000);
+  assert.deepEqual(problemsOf({ ...good(), '/art/bg.png': big }), []);
+  assert.match(
+    problemsOf({
+      ...good(),
+      '/art/bg.png': big,
+      '/_astro/a.css': 'body{background:url(/art/bg.png)}',
+    })[0],
+    /first view .* over the 500 KB budget$/,
+  );
+  const wide = page.replace(
+    '<img src="/art/hero-a.png">',
+    '<img src="/art/hero-a.png" srcset="/art/bg.png 2x">',
+  );
+  assert.match(
+    problemsOf({ ...good(), '/art/bg.png': big, '/help/index.html': wide })[0],
+    /^\/help\/ first view .* over the 500 KB budget$/,
+  );
 });

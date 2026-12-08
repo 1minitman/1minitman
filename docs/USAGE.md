@@ -217,7 +217,7 @@ builds the site and runs the colour, link, JSON-LD, size and browser tests.
 
 Size budgets are in `budgets.json` at the repository root. After a build, `pnpm check:budgets`
 measures every page of the website against them (HTML, CSS, first-view JavaScript, the text font,
-hero images, and the first view as a whole); add `-- --report` to see each measure. Text files
+hero images, which are the files matching `heroPattern` there, and the first view as a whole); add `-- --report` to see each measure. Text files
 are counted gzip-compressed, and 1 KB is 1,000 bytes.
 
 The website has a service worker (production builds only). It keeps the offline page, the legal

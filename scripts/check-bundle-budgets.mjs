@@ -7,7 +7,9 @@
 //   - the text font (Manrope, Latin and Latin Extended together) and each hero image;
 //   - the first view as a whole: the page with its CSS, JavaScript, text font and every image
 //     that is not lazy-loaded. That is at least what is above the fold, so the check is on the
-//     strict side of "above the fold < 500 KB".
+//     strict side of "above the fold < 500 KB". Images count wherever a page can name them:
+//     `src`, every candidate of a `srcset` (the browser takes one; all are counted), `<source>`,
+//     an image preload, a video poster, and `url()` in the page's stylesheets (fonts apart).
 // How sizes are counted: 1 KB is 1,000 bytes. Text files (HTML, CSS, JavaScript, SVG) are counted
 // as they travel, gzip-compressed; the host may compress harder (Brotli), never less. Files that
 // are compressed already (fonts, raster images) are counted as they are.
@@ -34,24 +36,55 @@ const attr = (tag, name) =>
     ?.slice(1)
     .find((value) => value !== undefined);
 
-/** What one built page asks for: stylesheets, scripts, and images that are not lazy-loaded. */
+/** Every address of a `srcset`: "a.png 1x, b.png 2x" → a.png, b.png. */
+const candidates = (srcset) =>
+  (srcset ?? '')
+    .split(',')
+    .map((candidate) => candidate.trim().split(/\s+/)[0])
+    .filter(Boolean);
+
+/**
+ * What one built page asks for: stylesheets, scripts, and images that are not lazy-loaded.
+ * Images: `<img>` (src and srcset) unless loading="lazy", `<source>` with a srcset (its
+ * picture's laziness is not read, so it always counts), an image preload, a video poster.
+ */
 export function references(html) {
   const found = { css: [], js: [], images: [] };
-  for (const [tag] of html.matchAll(/<(?:link|script|img)\b[^>]*>/gi)) {
+  for (const [tag] of html.matchAll(/<(?:link|script|img|source|video)\b[^>]*>/gi)) {
     const name = /^<(\w+)/.exec(tag)[1].toLowerCase();
     if (name === 'link') {
       const rel = (attr(tag, 'rel') ?? '').toLowerCase().split(/\s+/);
       const href = attr(tag, 'href');
+      if (rel.includes('preload') && (attr(tag, 'as') ?? '').toLowerCase() === 'image') {
+        if (href) found.images.push(href);
+        found.images.push(...candidates(attr(tag, 'imagesrcset')));
+      }
       if (!href) continue;
       if (rel.includes('stylesheet')) found.css.push(href);
       else if (rel.includes('modulepreload')) found.js.push(href);
     } else if (name === 'script') {
       const src = attr(tag, 'src');
       if (src) found.js.push(src);
+    } else if (name === 'video') {
+      const poster = attr(tag, 'poster');
+      if (poster) found.images.push(poster);
+    } else if (name === 'source') {
+      found.images.push(...candidates(attr(tag, 'srcset')));
     } else if ((attr(tag, 'loading') ?? '').toLowerCase() !== 'lazy') {
       const src = attr(tag, 'src');
       if (src) found.images.push(src);
+      found.images.push(...candidates(attr(tag, 'srcset')));
     }
+  }
+  return found;
+}
+
+/** What a stylesheet loads with url(…), fonts apart: the text font has its own budget. */
+export function styleImages(css) {
+  const found = [];
+  for (const [, quoted, bare] of css.matchAll(/url\(\s*(?:["']([^"']*)["']|([^)\s]*))\s*\)/gi)) {
+    const address = quoted ?? bare;
+    if (address && !/\.(?:woff2?|ttf|otf|eot)(?:[?#]|$)/i.test(address)) found.push(address);
   }
   return found;
 }
@@ -125,7 +158,13 @@ export function checkSite(files, budget) {
   if (fonts.length === 0) problems.push('fonts: no Latin font file found in the build');
   measure('text font (Latin and Latin Extended)', fontBytes, budget.fontKb);
 
-  for (const name of [...files.keys()].filter((name) => /\/hero[^/]*$/.test(name)).sort()) {
+  // Hero images are the files whose path matches budget.heroPattern; none is a failure, so a
+  // renamed hero cannot leave its budget unchecked.
+  const hero = new RegExp(budget.heroPattern);
+  const heroes = [...files.keys()].filter((name) => hero.test(name)).sort();
+  if (heroes.length === 0)
+    problems.push(`hero images: no file matches the pattern ${budget.heroPattern} (budgets.json)`);
+  for (const name of heroes) {
     measure(`hero image ${name}`, files.get(name).transfer, budget.heroKb);
   }
 
@@ -141,6 +180,14 @@ export function checkSite(files, budget) {
     const refs = references(html.bytes.toString('utf8'));
     const css = refs.css.map((address) => local(address, page)).filter(Boolean);
     const images = refs.images.map((address) => local(address, page)).filter(Boolean);
+    for (const sheet of css) {
+      const file = files.get(sheet);
+      if (!file) continue;
+      for (const address of styleImages(file.bytes.toString('utf8'))) {
+        const path = local(address, sheet);
+        if (path) images.push(path);
+      }
+    }
     // Scripts, with every module they import by a fixed address.
     const js = new Set();
     const queue = refs.js.map((address) => local(address, page)).filter(Boolean);
