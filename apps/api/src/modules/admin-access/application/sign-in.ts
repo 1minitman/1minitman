@@ -13,6 +13,7 @@ import type {
   Caller,
   IssuedAdminSession,
   LoginLimiter,
+  PasskeyVerifier,
   SignInAdmin,
   SignInFactor,
   SignInRepository,
@@ -68,7 +69,15 @@ export interface SignInDeps {
   passwordFloorMs?: number;
   sleep?: (ms: number) => Promise<void>;
   pendingSeconds: number;
+  /** Null when passkeys are not configured: the passkey step answers 503 (TOTP still works). */
+  passkeys: PasskeyVerifier | null;
 }
+
+/** What a factor check gives: the factor that passed, or the failure reason for the attempt row. */
+type CheckResult = { factorId: string | null; signCount?: number } | string;
+
+const sameBytes = (a: Uint8Array, b: Uint8Array) =>
+  a.length === b.length && a.every((byte, i) => byte === b[i]);
 
 const emailDigest = (email: string) =>
   new Uint8Array(createHash('sha256').update(email.trim().toLowerCase(), 'utf8').digest());
@@ -215,9 +224,8 @@ export const createSignIn = (deps: SignInDeps) => {
   const secondStep = async (
     pendingToken: string | undefined,
     caller: Caller,
-    check: (admin: SignInAdmin) => Promise<{ factorId: string | null } | null>,
+    check: (admin: SignInAdmin) => Promise<CheckResult>,
     action: 'admin.session.create' | 'admin.recovery_code.use',
-    failureReason: string,
   ): Promise<FactorStepResult> => {
     const pending = pendingToken ? await deps.state.read(pendingToken) : null;
     if (!pending) return { ok: false, code: 'unauthenticated' };
@@ -244,7 +252,7 @@ export const createSignIn = (deps: SignInDeps) => {
         await attempt(admin.email, admin, caller, 'mfa', 'idle_setting_missing');
         return { ok: false, code: 'dependency_unavailable' };
       }
-      let passed: { factorId: string | null } | null;
+      let passed: CheckResult;
       try {
         passed = await check(admin);
       } catch (error) {
@@ -253,8 +261,8 @@ export const createSignIn = (deps: SignInDeps) => {
         await attempt(admin.email, admin, caller, 'mfa', 'field_encryption');
         return { ok: false, code: 'dependency_unavailable' };
       }
-      if (!passed) {
-        await attempt(admin.email, admin, caller, 'mfa', failureReason);
+      if (typeof passed === 'string') {
+        await attempt(admin.email, admin, caller, 'mfa', passed);
         return failure(admin.email, admin, caller, { ok: false, code: 'code_wrong' });
       }
       const session = await deps.issueSession({
@@ -270,6 +278,7 @@ export const createSignIn = (deps: SignInDeps) => {
         factorId: passed.factorId,
         action,
         at: now(),
+        ...(passed.signCount === undefined ? {} : { signCount: passed.signCount }),
       });
       await deps.state.end(pendingToken!);
       await attempt(admin.email, admin, caller, 'mfa', null);
@@ -285,7 +294,7 @@ export const createSignIn = (deps: SignInDeps) => {
         const factor = (await repo.confirmedFactors(admin.id)).find(
           (f) => f.id === factorId && f.kind === 'totp' && f.totpSecretEnc,
         );
-        if (!factor) return null;
+        if (!factor) return 'wrong_totp';
         const secret = await deps.cipher.decrypt(
           TOTP_SECRET_COLUMN,
           factor.id,
@@ -293,14 +302,15 @@ export const createSignIn = (deps: SignInDeps) => {
         );
         try {
           const step = matchTotp(secret, code, now());
-          if (step === null) return null;
-          return (await deps.state.claimTotpStep(factor.id, step)) ? { factorId: factor.id } : null;
+          if (step === null) return 'wrong_totp';
+          return (await deps.state.claimTotpStep(factor.id, step))
+            ? { factorId: factor.id }
+            : 'wrong_totp';
         } finally {
           secret.fill(0);
         }
       },
       'admin.session.create',
-      'wrong_totp',
     );
 
   const recoveryCode = (pendingToken: string | undefined, code: string, caller: Caller) =>
@@ -311,12 +321,81 @@ export const createSignIn = (deps: SignInDeps) => {
         looksLikeRecoveryCode(code) &&
         (await repo.consumeRecoveryCode(admin.id, recoveryCodeDigest(code), caller.ip))
           ? { factorId: null }
-          : null,
+          : 'wrong_recovery_code',
       'admin.recovery_code.use',
-      'wrong_recovery_code',
     );
 
-  return { password, totp, recoveryCode };
+  /** The challenge of a passkey sign-in lives with its pending sign-in. */
+  const signInChallengeKey = (pendingToken: string) => `signin:${pendingToken}`;
+
+  /**
+   * Passkey step, part 1: request options for the account's own passkeys. Checks nothing secret,
+   * so nothing is counted; the address is still checked first.
+   */
+  const passkeyOptions = async (
+    pendingToken: string | undefined,
+    caller: Caller,
+  ): Promise<{ ok: true; options: object } | Refusal> => {
+    if (!deps.passkeys) return { ok: false, code: 'dependency_unavailable' };
+    const pending = pendingToken ? await deps.state.read(pendingToken) : null;
+    if (!pending) return { ok: false, code: 'unauthenticated' };
+    if (!(await deps.ipAllowed(caller.ip))) return { ok: false, code: 'ip_not_allowed' };
+    const passkeys = (await repo.confirmedFactors(pending.adminId)).flatMap((f) =>
+      f.kind === 'webauthn' && f.passkey ? [f.passkey] : [],
+    );
+    const { options, challenge } = await deps.passkeys.authenticationOptions(passkeys);
+    await deps.state.putChallenge(signInChallengeKey(pendingToken!), challenge);
+    return { ok: true, options };
+  };
+
+  /**
+   * Passkey step, part 2 (rule 13): the assertion, with user verification, against the
+   * challenge of this pending sign-in (used once). A counter that did not go up refuses and
+   * raises `passkey_anomaly`; a counter of 0 on both sides is an authenticator without one.
+   */
+  const passkey = (pendingToken: string | undefined, response: unknown, caller: Caller) => {
+    const verifier = deps.passkeys;
+    if (!verifier) {
+      return Promise.resolve<FactorStepResult>({ ok: false, code: 'dependency_unavailable' });
+    }
+    return secondStep(
+      pendingToken,
+      caller,
+      async (admin) => {
+        const challenge = await deps.state.takeChallenge(signInChallengeKey(pendingToken!));
+        if (!challenge) return 'passkey_no_challenge';
+        const id = verifier.credentialIdOf(response);
+        const factor = id
+          ? (await repo.confirmedFactors(admin.id)).find(
+              (f) => f.kind === 'webauthn' && f.passkey && sameBytes(f.passkey.id, id),
+            )
+          : undefined;
+        if (!factor?.passkey) return 'wrong_passkey';
+        const verified = await verifier.verifyAuthentication({
+          response,
+          challenge,
+          credential: factor.passkey,
+        });
+        if (!verified) return 'wrong_passkey';
+        const stored = factor.passkey.signCount;
+        const received = verified.signCount;
+        if ((stored > 0 || received > 0) && received <= stored) {
+          await repo.passkeyAnomaly({
+            caller,
+            adminId: admin.id,
+            factorId: factor.id,
+            stored,
+            received,
+          });
+          return 'passkey_sign_count';
+        }
+        return { factorId: factor.id, signCount: received };
+      },
+      'admin.session.create',
+    );
+  };
+
+  return { password, totp, recoveryCode, passkeyOptions, passkey };
 };
 
 export type SignIn = ReturnType<typeof createSignIn>;

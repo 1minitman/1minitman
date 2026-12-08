@@ -98,3 +98,26 @@ describe('ADMIN_EDGE_SECRET (MOD-01-API-01)', () => {
     );
   });
 });
+
+describe('ADMIN_CONSOLE_ORIGIN (passkey relying party, MOD-01-API-04c)', () => {
+  const staging = { ...base, APP_ENV: 'staging', ORIGIN_SHARED_SECRET: 'a'.repeat(64) };
+
+  test('http is allowed in local only; https outside it', () => {
+    expect(
+      loadEnv({ ...base, ADMIN_CONSOLE_ORIGIN: 'http://localhost:5173' }).ADMIN_CONSOLE_ORIGIN,
+    ).toBe('http://localhost:5173');
+    expect(() => loadEnv({ ...staging, ADMIN_CONSOLE_ORIGIN: 'http://admin.example.com' })).toThrow(
+      /ADMIN_CONSOLE_ORIGIN/,
+    );
+    expect(
+      loadEnv({ ...staging, ADMIN_CONSOLE_ORIGIN: 'https://admin.example.com' })
+        .ADMIN_CONSOLE_ORIGIN,
+    ).toBe('https://admin.example.com');
+  });
+
+  test('refuses a path', () => {
+    expect(() => loadEnv({ ...base, ADMIN_CONSOLE_ORIGIN: 'https://admin.example.com/x' })).toThrow(
+      /ADMIN_CONSOLE_ORIGIN/,
+    );
+  });
+});

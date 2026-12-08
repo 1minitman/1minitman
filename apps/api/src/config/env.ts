@@ -86,6 +86,17 @@ const EnvSchema = z
     /** The account's secret key: Termii signs its delivery receipts with it. */
     TERMII_SECRET_KEY: z.string().default(''),
     /**
+     * The admin console's origin (`https://<admin host>`), whose host is the passkey relying-party
+     * id (WebAuthn, MOD-01 rule 13; GAP-MOD01-01 fixed the host). Empty: the passkey endpoints
+     * answer 503 and TOTP stays available.
+     */
+    ADMIN_CONSOLE_ORIGIN: z
+      .string()
+      .default('')
+      .refine((v) => v === '' || /^https?:\/\/[^/]+$/.test(v), {
+        message: 'must be an origin such as https://admin.example.com, with no path',
+      }),
+    /**
      * Field encryption of `_enc` columns (TRX-057 as amended, 1MM-ADR-0083). Before production:
      * the local master key, 32 random bytes in base64 (`openssl rand -base64 32`), one per
      * environment, set on the host only. Refused in production, which uses the KMS key below.
@@ -120,6 +131,14 @@ const EnvSchema = z
       .pipe(z.number().min(0).max(1)),
   })
   .superRefine((env, ctx) => {
+    // Browsers refuse WebAuthn on a plain-http origin other than localhost (review of #68).
+    if (env.APP_ENV !== 'local' && env.ADMIN_CONSOLE_ORIGIN.startsWith('http:')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ADMIN_CONSOLE_ORIGIN'],
+        message: 'must be https outside local',
+      });
+    }
     if (env.APP_ENV === 'production' && env.FIELD_ENCRYPTION_KEY) {
       ctx.addIssue({
         code: 'custom',
