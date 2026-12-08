@@ -40,6 +40,12 @@ const SESSIONS_PER_ADMIN = 500;
  * `revoked_at` is empty, as the application leaves it (GAP-MOD01-25). So half the table is "not
  * revoked", which is what a table that has lived a while looks like, and a live query that only
  * said "not revoked" would be planned as a read of the whole table.
+ *
+ * The rows are inserted oldest first, across admins, as a real table fills: sessions of one time
+ * sit together on disk and one admin's are scattered. Without the `ORDER BY` the order was the
+ * planner's choice for the insert, and it differed between machines: where it laid the rows down
+ * admin by admin, one admin's never-revoked rows sat on a few pages, the partial index on live
+ * sessions looked as cheap as the bounded one, and three checks failed (CI, review of #125).
  */
 const LIVE_PER_ADMIN = 5;
 /**
@@ -124,7 +130,8 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
                LATERAL (SELECT now() - n * CASE WHEN n > ${LIVE_PER_ADMIN}
                                                 THEN interval '30 minutes'
                                                 ELSE interval '1 minute' END AS created_at) s
-          WHERE a.email LIKE 'explain-%@example.invalid' OR a.id = ${alsoFor ?? FIXTURE_ADMIN}::uuid`;
+          WHERE a.email LIKE 'explain-%@example.invalid' OR a.id = ${alsoFor ?? FIXTURE_ADMIN}::uuid
+          ORDER BY n DESC, a.id`;
         await tx`
           UPDATE admin_sessions SET id = ${FIXTURE_SESSION}::uuid
           WHERE id = (SELECT id FROM admin_sessions WHERE admin_id = ${FIXTURE_ADMIN}::uuid LIMIT 1)`;

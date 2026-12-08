@@ -655,7 +655,10 @@ query therefore also says `created_at > now − 8 h`, which follows from the tab
 (`expires_at <= created_at + 8 h`) and changes no answer: it lets the planner bound the read by
 `created_at` through the two indexes of migration 0010. The condition is one function
 (`liveSessionAt`) and the eight hours are the one constant `ADMIN_SESSION_ABSOLUTE_MS`. The
-fixture reflects the table: ended sessions spread over ten days, half of them never revoked.
+fixture reflects the table: ended sessions spread over ten days, half of them never revoked,
+inserted oldest first across admins, as a real table fills. The physical order matters to the
+plan: laid down admin by admin, one admin's never-revoked rows sit on a few pages and the partial
+index looks as cheap as the bounded one, so the fixture fixes the order with an `ORDER BY`.
 `idx_admin_sessions_live` is no longer the path of any checked query; dropping it would be a
 schema change and is not part of this.
 

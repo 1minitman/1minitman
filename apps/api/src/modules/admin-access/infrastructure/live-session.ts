@@ -13,6 +13,10 @@ import { ADMIN_SESSION_ABSOLUTE_MS } from '../domain/session';
  * less than eight hours before `at`. Saying so lets the planner bound every live query by
  * `created_at`, which the indexes of migration 0010 lead with or follow `admin_id` with: a live
  * list reads eight hours of sessions, never the history.
+ *
+ * `ADMIN_SESSION_ABSOLUTE_MS` must never be less than the eight hours of that CHECK: a shorter
+ * window here would drop sessions that are still live. If the absolute length ever changes, the
+ * CHECK and the constant change together.
  */
 export const liveSessionAt = (at: Date) =>
   and(
