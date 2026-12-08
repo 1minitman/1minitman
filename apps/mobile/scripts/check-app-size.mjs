@@ -3,6 +3,16 @@
 // and fails when it is broken.
 //   pnpm --filter @1minitman/mobile check:size            (after a release build, USAGE §7)
 //   pnpm --filter @1minitman/mobile check:size -- --report --apk <path to an .apk>
+//   pnpm --filter @1minitman/mobile check:size -- --sizes <csv> --apk <universal .apk>  (CI)
+//
+// In CI (job `app-size`, 1MM-ADR-0086) the budget is held on bundletool's own figure: the
+// maximum download, per processor type, of the APKs the store would send a phone from the
+// release bundle (`bundletool get-size total --dimensions=ABI`, given with --sizes). The
+// universal APK made from the same bundle is then only recorded: its file size and the estimate
+// below, for comparison, neither of which fails the check (GAP-MOD00-68 (a), (b)).
+//
+// Without --sizes, the estimate below is what is held against the budget (a machine with no
+// bundletool).
 //
 // The budget is "download under 30 MB" (1MM-STD-01 §4.2, [TR §15.1]). What a member downloads is
 // not the APK file: the store sends each phone the files every phone needs and the native
@@ -17,7 +27,7 @@
 // 8 Dec 2026. The repository's Node (.nvmrc), which CI runs, is the one the budget is held on;
 // the script prints the versions with the figure and says when the Node is another one.
 // iOS is not measured: the per-device size comes from a signed archive thinned by the App Store.
-import { existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync, inflateRawSync } from 'node:zlib';
@@ -123,6 +133,38 @@ export function downloads(files) {
 const mb = (bytes) => `${(bytes / MB).toFixed(1)} MB`;
 
 /**
+ * Reads the CSV of `bundletool get-size total --dimensions=ABI`: a header naming the columns
+ * (the dimensions, then MIN and MAX, in bytes) and one row per processor type. Gives each type's
+ * largest download in the shape `downloads` gives, so the same budget check applies. Anything
+ * that is not that table is an error: a check that read nothing must not pass.
+ */
+export function parseSizes(csv) {
+  const rows = csv
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => line.split(','));
+  const header = rows.shift() ?? [];
+  const abiAt = header.indexOf('ABI');
+  const maxAt = header.indexOf('MAX');
+  if (abiAt < 0 || maxAt < 0) {
+    throw new Error(`not a bundletool size table with ABI and MAX columns: "${header.join(',')}"`);
+  }
+  if (rows.length === 0) throw new Error('the bundletool size table has no rows');
+  const found = {};
+  for (const row of rows) {
+    const abi = row[abiAt];
+    const max = Number(row[maxAt]);
+    if (!abi || !Number.isSafeInteger(max) || max < 0) {
+      throw new Error(`a row of the bundletool size table is not readable: "${row.join(',')}"`);
+    }
+    // A type listed twice (another dimension split it) is held at its largest download.
+    found[abi] = { bytes: Math.max(found[abi]?.bytes ?? 0, max), parts: {} };
+  }
+  return found;
+}
+
+/**
  * What is wrong with a build's downloads under a budget of `{ abis, downloadMb }`. A processor
  * type the budget names and the build lacks is a failure, not a pass: nothing was measured.
  */
@@ -141,7 +183,10 @@ export function problemsOf(found, budget) {
   return problems;
 }
 
-/** One line per processor type, with what the total is made of, largest first. */
+/**
+ * One line per processor type, with what the total is made of, largest first. A figure from
+ * bundletool has no parts, and its line says where it came from.
+ */
 export function reportOf(found, budget) {
   return budget.abis
     .filter((abi) => found[abi])
@@ -150,8 +195,16 @@ export function reportOf(found, budget) {
         .sort(([, a], [, b]) => b - a)
         .map(([part, size]) => `${part} ${mb(size)}`)
         .join(', ');
-      return `${abi}: ${mb(found[abi].bytes)} of ${budget.downloadMb} MB (${parts})`;
+      return `${abi}: ${mb(found[abi].bytes)} of ${budget.downloadMb} MB (${parts || 'bundletool'})`;
     });
+}
+
+/** The lines recorded about the universal APK: its file size and the estimate made from it. */
+export function universalLines(fileBytes, estimate, budget) {
+  return [
+    `universal APK: ${mb(fileBytes)} as a file (recorded, not a budget)`,
+    ...reportOf(estimate, budget).map((line) => `estimate from it, ${line}`),
+  ];
 }
 
 /** What made the figure: the estimate is only comparable between runs with the same zlib. */
@@ -168,47 +221,81 @@ export function otherNode(wanted, versions = process.versions) {
   );
 }
 
+/** The value after `flag`, or undefined when the flag is absent; exits when it has no value. */
+function valueOf(args, flag) {
+  if (!args.includes(flag)) return undefined;
+  const value = args[args.indexOf(flag) + 1];
+  if (!value || value.startsWith('--')) {
+    console.error(`app size: ${flag} needs a path after it`);
+    process.exit(1);
+  }
+  return resolve(value);
+}
+
+const estimateOf = (apk) =>
+  downloads(
+    zipEntries(readFileSync(apk)).map((entry) => ({
+      name: entry.name,
+      size: transferSize(entry.read()),
+    })),
+  );
+
+/** Also into the job summary when GitHub Actions gives one, so the figures stay with the run. */
+function record(lines, { print = true } = {}) {
+  if (print) for (const line of lines) console.log(`  ${line}`);
+  const summary = process.env.GITHUB_STEP_SUMMARY;
+  if (summary) appendFileSync(summary, lines.map((line) => `- ${line}\n`).join(''));
+}
+
 function main() {
   const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../..');
   const args = process.argv.slice(2);
   const budgets = JSON.parse(readFileSync(join(root, 'budgets.json'), 'utf8'));
-  const budget = budgets.app?.android;
+  // One section per platform. iOS gets its own when a signed build can be measured (GAP-MOD00-68).
+  const platform = 'android';
+  const budget = budgets.app?.[platform];
   if (!budget) {
-    console.error('app size: budgets.json has no app.android section');
+    console.error(`app size: budgets.json has no app.${platform} section`);
     process.exit(1);
   }
-  const given = args.includes('--apk') ? args[args.indexOf('--apk') + 1] : undefined;
-  if (args.includes('--apk') && (!given || given.startsWith('--'))) {
-    console.error('app size: --apk needs the path of a build after it');
+  const sizes = valueOf(args, '--sizes');
+  const given = valueOf(args, '--apk');
+  const apk = given ?? join(root, budget.apk);
+  for (const file of sizes ? [sizes, ...(given ? [given] : [])] : [apk]) {
+    if (!existsSync(file)) {
+      console.error(`app size: nothing at ${file}. Make a release build first (docs/USAGE.md §7).`);
+      process.exit(1);
+    }
+  }
+
+  let found;
+  try {
+    found = sizes ? parseSizes(readFileSync(sizes, 'utf8')) : estimateOf(apk);
+  } catch (error) {
+    console.error(`app size: ${error.message}`);
     process.exit(1);
   }
-  const apk = given ? resolve(given) : join(root, budget.apk);
-  if (!existsSync(apk)) {
-    console.error(`app size: no build at ${apk}. Make a release build first (docs/USAGE.md §7).`);
-    process.exit(1);
-  }
-  const files = zipEntries(readFileSync(apk)).map((entry) => ({
-    name: entry.name,
-    size: transferSize(entry.read()),
-  }));
-  const found = downloads(files);
   const problems = problemsOf(found, budget);
   if (args.includes('--report') || problems.length > 0) {
     for (const line of reportOf(found, budget)) console.log(`  ${line}`);
   }
+  if (sizes && given) record(universalLines(statSync(given).size, estimateOf(given), budget));
   if (problems.length > 0) {
     console.error(`app size: ${problems.length} over budget or not measured`);
     for (const problem of problems) console.error(`  ${problem}`);
     process.exit(1);
   }
   const largest = Math.max(...budget.abis.map((abi) => found[abi].bytes));
-  console.log(
-    `app size: Android download at most ${mb(largest)} of ${budget.downloadMb} MB ` +
-      `(${budget.abis.join(', ')}; estimated from the build with ${measuredWith()}, ` +
-      'iOS not measured)',
-  );
+  const how = sizes
+    ? "bundletool's figure for the release bundle"
+    : `estimated from the build with ${measuredWith()}`;
+  const line =
+    `Android download at most ${mb(largest)} of ${budget.downloadMb} MB ` +
+    `(${budget.abis.join(', ')}; ${how}, iOS not measured)`;
+  console.log(`app size: ${line}`);
+  if (sizes) record([line], { print: false });
   const note = otherNode(readFileSync(join(root, '.nvmrc'), 'utf8'));
-  if (note) console.log(`app size: ${note}`);
+  if (note && (!sizes || given)) console.log(`app size: ${note}`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

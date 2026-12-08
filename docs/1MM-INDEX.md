@@ -147,6 +147,7 @@ The product specification (Technical Reference, admin and website specifications
 
 | Version | Date        | Change                                |
 | ------- | ----------- | ------------------------------------- |
+| v1.5    | 8 Dec 2026  | ADR count 86 (1MM-ADR-0086 added).    |
 | v1.4    | 8 Dec 2026  | ADR count 85 (1MM-ADR-0085 added).    |
 | v1.3    | 29 Nov 2026 | ADR count 83 (1MM-ADR-0083 added).    |
 | v1.4    | 7 Dec 2026  | ADR count 84 (1MM-ADR-0084 added).    |
