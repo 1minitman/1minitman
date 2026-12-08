@@ -24,7 +24,7 @@ const saved = FOOTER_LINKS.filter((link) => link.ready);
 >
   <section class="mx-auto max-w-(--container-page) px-4 py-16 md:px-6 md:py-24">
     <div class="max-w-[640px]">
-      <h1 class="text-[36px] leading-[40px] font-extrabold tracking-[-0.03em] md:text-[48px] md:leading-[52px]">
+      <h1 class="text-h1">
         {t('site.offline.title')}
       </h1>
       <p class="mt-4 text-fg-2">{t('site.offline.body')}</p>
@@ -42,7 +42,7 @@ const saved = FOOTER_LINKS.filter((link) => link.ready);
       {
         saved.length > 0 && (
           <>
-            <h2 class="mt-12 text-[20px] leading-[28px] font-extrabold">{t('site.offline.availableTitle')}</h2>
+            <h2 class="mt-12 text-h3 font-extrabold">{t('site.offline.availableTitle')}</h2>
             <p class="mt-2 text-fg-2">{t('site.offline.availableBody')}</p>
             <ul class="mt-4 divide-y divide-border border-y border-border">
               {saved.map((link) => (

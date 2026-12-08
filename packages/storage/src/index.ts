@@ -25,3 +25,11 @@ export {
   type SignedRequestInput,
   type SigningCredentials,
 } from './sigv4';
+export {
+  createKmsDataKeyClient,
+  DEFAULT_KMS_TIMEOUT_MS,
+  KmsError,
+  type KmsConfig,
+  type KmsDataKey,
+  type KmsDataKeyClient,
+} from './kms';
