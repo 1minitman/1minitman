@@ -97,6 +97,16 @@ export interface SignInRepository {
     signCount?: number;
   }): Promise<void>;
   /**
+   * Ends a session that a second-factor step issued while a revoke-all was ending the admin's
+   * pending sign-ins (GAP-MOD01-24): `revoke_reason = 'admin'`, with the audit row.
+   */
+  endVoidedSession(input: {
+    caller: Caller;
+    adminId: string;
+    sessionId: string;
+    at: Date;
+  }): Promise<void>;
+  /**
    * Rule 16: spends a live invite (status `invited`, not expired) whose token hashes to
    * `tokenHash`, with its `admin.invite.accept` audit row; the admin, or null.
    */
@@ -124,9 +134,22 @@ export interface PendingSignIn {
 }
 
 export interface SignInState {
+  /** Starts a pending sign-in; the store records when it began. */
   begin(pending: PendingSignIn): Promise<string>;
+  /**
+   * The pending sign-in of a token; null when there is none, it has expired, or it began at or
+   * before the admin's pending sign-ins were last ended (`voidPending`), in which case it is
+   * deleted too.
+   */
   read(token: string): Promise<PendingSignIn | null>;
   end(token: string): Promise<void>;
+  /**
+   * Ends every pending sign-in of an admin that has begun so far: one that passed the password
+   * step can no longer finish with a second factor (GAP-MOD01-24). Called by revoke-all; written
+   * so a password change and "This wasn't me" can call it too. A sign-in begun afterwards is
+   * not affected.
+   */
+  voidPending(adminId: string): Promise<void>;
   /** True the first time a factor's step is claimed, false after (rule 12). */
   claimTotpStep(factorId: string, step: number): Promise<boolean>;
   /**

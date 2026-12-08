@@ -19,6 +19,8 @@ import {
   AdminSessionTimesSchema,
   AdminStepUpResultSchema,
   AdminStepUpSchema,
+  AdminLoginAttemptListQuerySchema,
+  AdminLoginAttemptPageSchema,
   AdminSessionListQuerySchema,
   AdminSessionPageSchema,
   AdminSessionRevokeAllResultSchema,
@@ -205,6 +207,21 @@ export const adminWebAuthnSignInVerifyRoute = createRoute({
   },
 });
 
+/**
+ * The refusals of the `Idempotency-Key` itself (TRX-012). Every admin write takes the key; the
+ * own-account and own-session writes since MOD-01-API-05d (GAP-MOD01-19 d).
+ */
+const IDEMPOTENCY_KEY_PROBLEMS = [
+  'idempotency_key_required',
+  'idempotency_key_reused',
+  'idempotency_in_progress',
+] as const;
+
+/** On the two writes whose answer is a secret shown once. */
+const SECRET_ANSWER_NOTE =
+  'The answer is shown once and is not kept for replay: the same `Idempotency-Key` sent again ' +
+  'answers 409 `idempotency_key_reused` and nothing runs twice.';
+
 export const adminPasskeyRegisterOptionsRoute = createRoute({
   method: 'post',
   path: '/me/mfa/webauthn/register/options',
@@ -216,13 +233,14 @@ export const adminPasskeyRegisterOptionsRoute = createRoute({
   security: ADMIN_SESSION_SECURITY,
   [ADMIN_PERMISSION_EXTENSION]: null,
   [RATE_LIMIT_POLICY_EXTENSION]: null,
-  request: { body: json(AdminPasskeyRegisterStartSchema) },
+  request: { headers: IdempotencyHeadersSchema, body: json(AdminPasskeyRegisterStartSchema) },
   responses: {
     ...problemResponses(
       ...ADMIN_SESSION_PROBLEMS,
       'validation',
       'dependency_unavailable',
       'reauth_required',
+      ...IDEMPOTENCY_KEY_PROBLEMS,
     ),
     200: {
       description: 'Pass to `startRegistration` in the browser.',
@@ -239,7 +257,7 @@ export const adminPasskeyRegisterVerifyRoute = createRoute({
   security: ADMIN_SESSION_SECURITY,
   [ADMIN_PERMISSION_EXTENSION]: null,
   [RATE_LIMIT_POLICY_EXTENSION]: null,
-  request: { body: json(AdminWebAuthnAttestationSchema) },
+  request: { headers: IdempotencyHeadersSchema, body: json(AdminWebAuthnAttestationSchema) },
   responses: {
     ...problemResponses(
       ...ADMIN_SESSION_PROBLEMS,
@@ -248,6 +266,7 @@ export const adminPasskeyRegisterVerifyRoute = createRoute({
       'code_wrong',
       'duplicate',
       'reauth_required',
+      ...IDEMPOTENCY_KEY_PROBLEMS,
     ),
     201: {
       description: 'The confirmed passkey factor.',
@@ -293,9 +312,9 @@ export const adminPasswordSetRoute = createRoute({
   security: ADMIN_SESSION_SECURITY,
   [ADMIN_PERMISSION_EXTENSION]: null,
   [RATE_LIMIT_POLICY_EXTENSION]: null,
-  request: { body: json(AdminPasswordSetSchema) },
+  request: { headers: IdempotencyHeadersSchema, body: json(AdminPasswordSetSchema) },
   responses: {
-    ...problemResponses(...OWN_ACCOUNT_PROBLEMS),
+    ...problemResponses(...OWN_ACCOUNT_PROBLEMS, ...IDEMPOTENCY_KEY_PROBLEMS),
     204: { description: 'Password set.' },
   },
 });
@@ -305,12 +324,13 @@ export const adminTotpStartRoute = createRoute({
   path: '/me/mfa/totp/start',
   tags: ['Admin access'],
   summary: 'Add an authenticator app: a new secret',
+  description: SECRET_ANSWER_NOTE,
   security: ADMIN_SESSION_SECURITY,
   [ADMIN_PERMISSION_EXTENSION]: null,
   [RATE_LIMIT_POLICY_EXTENSION]: null,
-  request: { body: json(AdminTotpStartSchema) },
+  request: { headers: IdempotencyHeadersSchema, body: json(AdminTotpStartSchema) },
   responses: {
-    ...problemResponses(...OWN_ACCOUNT_PROBLEMS),
+    ...problemResponses(...OWN_ACCOUNT_PROBLEMS, ...IDEMPOTENCY_KEY_PROBLEMS),
     200: {
       description: 'The secret, shown once. Not stored by the client.',
       content: { 'application/json': { schema: AdminTotpEnrolmentSchema } },
@@ -326,9 +346,14 @@ export const adminTotpConfirmRoute = createRoute({
   security: ADMIN_SESSION_SECURITY,
   [ADMIN_PERMISSION_EXTENSION]: null,
   [RATE_LIMIT_POLICY_EXTENSION]: null,
-  request: { body: json(AdminTotpConfirmSchema) },
+  request: { headers: IdempotencyHeadersSchema, body: json(AdminTotpConfirmSchema) },
   responses: {
-    ...problemResponses(...OWN_ACCOUNT_PROBLEMS, 'not_found', 'code_wrong'),
+    ...problemResponses(
+      ...OWN_ACCOUNT_PROBLEMS,
+      'not_found',
+      'code_wrong',
+      ...IDEMPOTENCY_KEY_PROBLEMS,
+    ),
     201: {
       description: 'The confirmed factor.',
       content: { 'application/json': { schema: AdminMfaFactorSchema } },
@@ -345,9 +370,14 @@ export const adminFactorRemoveRoute = createRoute({
   security: ADMIN_SESSION_SECURITY,
   [ADMIN_PERMISSION_EXTENSION]: null,
   [RATE_LIMIT_POLICY_EXTENSION]: null,
-  request: { params: z.object({ factor_id: z.uuid() }) },
+  request: { params: z.object({ factor_id: z.uuid() }), headers: IdempotencyHeadersSchema },
   responses: {
-    ...problemResponses(...OWN_ACCOUNT_PROBLEMS, 'not_found', 'last_method'),
+    ...problemResponses(
+      ...OWN_ACCOUNT_PROBLEMS,
+      'not_found',
+      'last_method',
+      ...IDEMPOTENCY_KEY_PROBLEMS,
+    ),
     204: { description: 'Removed.' },
   },
 });
@@ -357,12 +387,13 @@ export const adminRecoveryCodesRoute = createRoute({
   path: '/me/recovery-codes/regenerate',
   tags: ['Admin access'],
   summary: 'A new batch of recovery codes',
-  description: 'Rule 15. The previous unused codes stop working. Needs step-up.',
+  description: `Rule 15. The previous unused codes stop working. Needs step-up. ${SECRET_ANSWER_NOTE}`,
   security: ADMIN_SESSION_SECURITY,
   [ADMIN_PERMISSION_EXTENSION]: null,
   [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { headers: IdempotencyHeadersSchema },
   responses: {
-    ...problemResponses(...OWN_ACCOUNT_PROBLEMS),
+    ...problemResponses(...OWN_ACCOUNT_PROBLEMS, ...IDEMPOTENCY_KEY_PROBLEMS),
     200: {
       description: 'The ten codes, shown once.',
       content: { 'application/json': { schema: AdminRecoveryCodesSchema } },
@@ -468,9 +499,15 @@ export const adminOwnSessionRevokeRoute = createRoute({
   security: ADMIN_SESSION_SECURITY,
   [ADMIN_PERMISSION_EXTENSION]: null,
   [RATE_LIMIT_POLICY_EXTENSION]: null,
-  request: { params: z.object({ session_id: z.uuid() }) },
+  request: { params: z.object({ session_id: z.uuid() }), headers: IdempotencyHeadersSchema },
   responses: {
-    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'not_found', 'illegal_state'),
+    ...problemResponses(
+      ...ADMIN_SESSION_PROBLEMS,
+      'not_found',
+      'illegal_state',
+      ...IDEMPOTENCY_KEY_PROBLEMS,
+      'dependency_unavailable',
+    ),
     204: { description: 'Ended.' },
   },
 });
@@ -483,9 +520,7 @@ const PERMISSION_PROBLEMS = [...ADMIN_SESSION_PROBLEMS, 'permission', 'reauth_re
 /** Writes take an `Idempotency-Key`, so a write resent after step-up runs once (rule 6). */
 const IDEMPOTENT_WRITE_PROBLEMS = [
   'validation',
-  'idempotency_key_required',
-  'idempotency_key_reused',
-  'idempotency_in_progress',
+  ...IDEMPOTENCY_KEY_PROBLEMS,
   'dependency_unavailable',
 ] as const;
 
@@ -552,6 +587,29 @@ export const adminSessionsRevokeAllRoute = createRoute({
     200: {
       description: 'The number of sessions ended.',
       content: { 'application/json': { schema: AdminSessionRevokeAllResultSchema } },
+    },
+  },
+});
+
+// The sign-in log (MOD-01-API-05d, [ADM A03]).
+
+export const adminLoginAttemptsListRoute = createRoute({
+  method: 'get',
+  path: '/admin-login-attempts',
+  tags: ['Admin access'],
+  summary: 'The sign-in log, newest first',
+  description:
+    'Every sign-in step of every admin: password, second factor and invite. Keyset pages of ' +
+    '25, 50 or 100. The id is a 64-bit number sent as text.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: 'audit.read',
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { query: AdminLoginAttemptListQuerySchema },
+  responses: {
+    ...problemResponses(...PERMISSION_PROBLEMS, 'validation'),
+    200: {
+      description: 'One page of sign-in attempts.',
+      content: { 'application/json': { schema: AdminLoginAttemptPageSchema } },
     },
   },
 });

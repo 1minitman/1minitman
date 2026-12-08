@@ -94,6 +94,8 @@ export interface SignInDeps {
   now?: () => Date;
   passwordFloorMs?: number;
   sleep?: (ms: number) => Promise<void>;
+  /** The password check; tests count its calls to prove rule 8 without a clock. */
+  verifyPassword?: (password: string, hash: string) => Promise<boolean>;
   pendingSeconds: number;
   /** Null when passkeys are not configured: the passkey step answers 503 (TOTP still works). */
   passkeys: PasskeyVerifier | null;
@@ -106,6 +108,7 @@ export const createSignIn = (deps: SignInDeps) => {
   const now = deps.now ?? (() => new Date());
   const sleep = deps.sleep ?? ((ms: number) => Bun.sleep(ms));
   const floor = deps.passwordFloorMs ?? PASSWORD_STEP_FLOOR_MS;
+  const checkPassword = deps.verifyPassword ?? verifyPassword;
   const { repository: repo } = deps;
 
   const attempt = (
@@ -200,7 +203,7 @@ export const createSignIn = (deps: SignInDeps) => {
     // An unknown e-mail, or one with no password yet, is checked against a hash of a random
     // password, so the work done is the same as for a wrong password.
     const hash = admin?.passwordHash ?? (await dummyPasswordHash());
-    const right = (await verifyPassword(password, hash)) && admin?.passwordHash != null;
+    const right = (await checkPassword(password, hash)) && admin?.passwordHash != null;
     if (!admin || !right) {
       await attempt(email, admin, caller, 'password', admin ? 'wrong_password' : 'unknown_email');
       return failure(email, admin, caller, { ok: false, code: 'invalid_credentials' });
@@ -297,6 +300,21 @@ export const createSignIn = (deps: SignInDeps) => {
         caller,
         verified: true,
       });
+      // The pending sign-in was read once, before the factor check. A revoke-all that landed
+      // during the check ended it without touching this session, which did not exist yet
+      // (review of #113). So it is read again now that the session does: revoke-all writes its
+      // mark before it ends sessions, so either this read sees the mark, or the session was
+      // already there for the revoke-all to end.
+      if (!(await deps.state.read(pendingToken!))) {
+        await repo.endVoidedSession({
+          caller,
+          adminId: admin.id,
+          sessionId: session.sessionId,
+          at: now(),
+        });
+        await attempt(admin.email, admin, caller, 'mfa', 'pending_ended');
+        return { ok: false, code: 'unauthenticated' };
+      }
       await repo.completeSignIn({
         caller,
         adminId: admin.id,

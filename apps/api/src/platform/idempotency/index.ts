@@ -1,4 +1,9 @@
-export { IDEMPOTENCY_LEASE_MS, IDEMPOTENCY_TTL_MS, idempotent } from './middleware';
+export {
+  IDEMPOTENCY_LEASE_MS,
+  IDEMPOTENCY_TTL_MS,
+  idempotent,
+  WITHHELD_REPLAY_DETAIL,
+} from './middleware';
 export type { IdempotentOptions } from './middleware';
 export { createRedisIdempotencyStore, IDEMPOTENCY_STORE_TIMEOUT_MS } from './redis-store';
 export { createMemoryIdempotencyStore } from './store';

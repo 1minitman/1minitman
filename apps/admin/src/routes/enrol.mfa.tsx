@@ -35,8 +35,10 @@ function AddSecondFactor() {
   // A confirmed factor counts as a fresh check, so the first set of codes needs no step-up.
   const codes = useMutation({
     mutationFn: () =>
-      codesKey.run(null, (headers) =>
-        call<{ codes: string[] }>(api.POST('/admin/v1/me/recovery-codes/regenerate', { headers })),
+      codesKey.run(null, (header) =>
+        call<{ codes: string[] }>(
+          api.POST('/admin/v1/me/recovery-codes/regenerate', { params: { header } }),
+        ),
       ),
     onSuccess: (data) => {
       setFreshRecoveryCodes(data.codes);

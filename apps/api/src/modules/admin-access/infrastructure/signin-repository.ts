@@ -307,6 +307,25 @@ export const createSignInRepository = (
         });
       });
     },
+    async endVoidedSession({ caller, adminId, sessionId, at }) {
+      await withAuditedAdminTx(
+        database,
+        contextOf(caller, adminId, sessionId),
+        async (tx, audit) => {
+          await tx
+            .update(adminSessions)
+            .set({ revokedAt: at, revokeReason: 'admin' })
+            .where(and(eq(adminSessions.id, sessionId), isNull(adminSessions.revokedAt)));
+          await audit({
+            action: 'admin.session.revoke',
+            targetType: 'admin_session',
+            targetId: sessionId,
+            after: { revoke_reason: 'admin', cause: 'pending_sign_in_ended' },
+            plain: ['revoke_reason', 'cause'],
+          });
+        },
+      );
+    },
     async signOut({ caller, adminId, sessionId, at }) {
       await withAuditedAdminTx(
         database,
