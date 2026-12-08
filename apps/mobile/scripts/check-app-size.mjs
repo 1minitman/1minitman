@@ -154,8 +154,10 @@ export function parseSizes(csv) {
   const found = {};
   for (const row of rows) {
     const abi = row[abiAt];
-    const max = Number(row[maxAt]);
-    if (!abi || !Number.isSafeInteger(max) || max < 0) {
+    // Digits only: Number('') is 0, and an empty cell must never read as a download of nothing.
+    const cell = (row[maxAt] ?? '').trim();
+    const max = /^\d+$/.test(cell) ? Number(cell) : Number.NaN;
+    if (!abi || !Number.isSafeInteger(max)) {
       throw new Error(`a row of the bundletool size table is not readable: "${row.join(',')}"`);
     }
     // A type listed twice (another dimension split it) is held at its largest download.

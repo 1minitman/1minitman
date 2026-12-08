@@ -240,6 +240,10 @@ test('anything that is not a readable size table is an error, never a pass', () 
   assert.throws(() => parseSizes('ABI,MIN,MAX\narm64-v8a,1,lots'), /not readable/);
   assert.throws(() => parseSizes('ABI,MIN,MAX\n,1,2'), /not readable/);
   assert.throws(() => parseSizes('ABI,MIN,MAX\narm64-v8a,1,-3'), /not readable/);
+  // An empty cell is not a download of 0 bytes.
+  assert.throws(() => parseSizes('ABI,MIN,MAX\narm64-v8a,1,\narmeabi-v7a,1,'), /not readable/);
+  assert.throws(() => parseSizes('ABI,MIN,MAX\narm64-v8a,1'), /not readable/);
+  assert.throws(() => parseSizes('ABI,MIN,MAX\narm64-v8a,1,1e7'), /not readable/);
 });
 
 test('the universal APK is recorded as a file size and an estimate, and is not a budget', () => {

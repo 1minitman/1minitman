@@ -53,13 +53,15 @@ owner's answer (GAP-MOD00-68).
 
 ## Consequences
 
-- The job builds a bundle where it built an APK, with two more processor types, so it takes
-  longer; its time limit goes from 45 to 60 minutes. It still runs only when the app changes,
-  weekly, and by hand.
+- The job builds a bundle where it built an APK, with two more processor types. It still runs
+  only when the app changes, weekly, and by hand.
 - The jar is fetched from GitHub on every run, without credentials. If the download or the hash
   check fails, the job fails; it never passes unmeasured.
-- The split APKs are signed with no key of ours (a throwaway debug key at most). Nothing leaves
-  the run.
+- The split and universal APKs are **not signed**: the runner has no debug keystore and the job
+  passes none, so `bundletool` warns that they are not installable. Signing does not change what
+  is measured, and nothing is installed or leaves the run.
+- The job took 32 minutes on its first run (the bundle build 30.5 of them), against 45 minutes for
+  the APK build before; the time limit is 60 minutes.
 - Whether `app-size` becomes a required check on `develop` is the owner's decision, not this one.
 
 ## How it is applied
@@ -68,6 +70,13 @@ owner's answer (GAP-MOD00-68).
 -- --sizes <csv> --apk <universal apk>` reads `bundletool`'s table and records the universal APK.
 Without `--sizes` the script holds the budget on its estimate, as before, for a machine without
 `bundletool` (`docs/USAGE.md`).
+
+## First run
+
+8 Dec 2026, pull request #127: `bundletool`'s largest download is 15.9 MB for `arm64-v8a` and
+14.7 MB for `armeabi-v7a` (15,867,310 and 14,731,090 bytes); the universal APK is 115.1 MB as a
+file. The estimate made from that APK reads 16.6 MB and 15.3 MB: it overstates the download by
+about 0.6 to 0.7 MB, so it errs on the safe side.
 
 ## Revisit when
 
