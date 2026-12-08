@@ -24,6 +24,8 @@ access_allowed_emails = []
 # It needs pages_hosts.admin in zone_name.
 # access_allowed_email_domains = []
 # access_session_duration      = "24h"
+# The deploy's header check reads the staging site with an Access service token (off by default).
+# access_header_check_token    = true
 
 # Messaging vendors (MOD-11-OPS-01). Nothing here is a secret: the API keys and signing secrets
 # are sealed variables on Railway. Copy each record exactly as the Resend dashboard shows it

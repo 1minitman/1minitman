@@ -546,4 +546,35 @@ If Cloudflare refuses an Access destination on `pages.dev` at `apply`, remove th
 and turn on the project's own "Enable access policy" for previews in the Pages dashboard
 instead (GAP-MOD00-44 (e)).
 
+**A service token for the deploy's header check** (`MOD-00-OPS-01` follow-up). The deploy reads
+the staging site to check its headers (`check:deployed-headers`), and a program cannot sign in by
+e-mail. With `access_header_check_token = true` in `envs/staging/terraform.tfvars`, module
+`access_app` creates the Access service token `header-check` (valid one year) and a Service Auth
+policy for it on the staging Access application. It is off by default, so nothing changes until
+it is turned on. The token reaches every staging Pages host of that application (static files
+only), not the API. Its client secret exists once, at creation, and is kept in the Terraform
+state (the state bucket is private; treat the state as a secret).
+
+Owner, once, in `infra/terraform/envs/staging`:
+
+1. Terraform's `CLOUDFLARE_API_TOKEN` also needs **Account, Access: Service Tokens, Edit**; add it
+   if `plan` reports a permission error.
+2. Replace the token made by hand (recommended): in the Zero Trust dashboard delete the
+   hand-made Service Auth policy and the `header-check` service token, so two do not coexist.
+   Importing it instead is possible
+   (`terraform import 'module.access.cloudflare_zero_trust_access_service_token.reader[0]' <id>`;
+   the id format is in the Cloudflare provider's documentation for that resource), but an imported
+   token has no client secret in the state, so the outputs below stay empty and the hand-made
+   policy must still be deleted. Replacement is simpler.
+3. Set `access_header_check_token = true` in `terraform.tfvars`.
+4. `terraform plan`: expect two resources to add (the service token and its policy) and the
+   Access application to change in place (a second policy). Nothing else. Then `terraform apply`.
+5. Copy the two values into the GitHub `staging` environment's secrets without printing them to
+   a shared log, for example:
+   `terraform output -raw access_header_check_client_id | gh secret set CF_ACCESS_CLIENT_ID --env staging`
+   and the same with `access_header_check_client_secret` and `CF_ACCESS_CLIENT_SECRET`.
+6. `terraform output access_header_check_expires_at` says when it stops working. Before then,
+   replace it: `terraform apply -replace='module.access.cloudflare_zero_trust_access_service_token.reader[0]'`,
+   then step 5 again.
+
 The local equivalents (PostgreSQL 16 + PostGIS, Redis) are in `docker-compose.yml` at the repo root.

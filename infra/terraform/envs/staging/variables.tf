@@ -93,6 +93,12 @@ variable "access_session_duration" {
   default     = "24h"
 }
 
+variable "access_header_check_token" {
+  description = "Create the Access service token \"header-check\" and its Service Auth policy, so the deploy's header check can read the staging site. Off by default: nothing changes until the owner turns it on."
+  type        = bool
+  default     = false
+}
+
 variable "mail_dns_records" {
   description = "DNS records of the sending domain, copied from the Resend dashboard (Domains, the domain, DNS records), plus the DMARC record (MOD-11-OPS-01). All public values. Names are full names inside zone_name; the map key is any label. Owner input."
   type = map(object({

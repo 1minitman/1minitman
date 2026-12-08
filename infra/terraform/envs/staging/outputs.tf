@@ -70,3 +70,23 @@ output "access_application_aud" {
   description = "Audience tag of the staging Access application."
   value       = module.access.aud
 }
+
+# The header check's service token (MOD-00-OPS-03 follow-up). Sensitive: `terraform output` shows
+# "<sensitive>"; read one value with `terraform output -raw <name>` and put it straight into the
+# GitHub `staging` environment's secret of the same purpose. Null while the token is off.
+output "access_header_check_client_id" {
+  description = "GitHub staging secret CF_ACCESS_CLIENT_ID."
+  value       = module.access.service_token_client_id
+  sensitive   = true
+}
+
+output "access_header_check_client_secret" {
+  description = "GitHub staging secret CF_ACCESS_CLIENT_SECRET."
+  value       = module.access.service_token_client_secret
+  sensitive   = true
+}
+
+output "access_header_check_expires_at" {
+  description = "When the header check's service token expires and must be replaced."
+  value       = module.access.service_token_expires_at
+}

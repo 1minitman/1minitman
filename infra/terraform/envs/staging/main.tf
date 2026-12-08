@@ -181,6 +181,9 @@ module "access" {
   allowed_emails        = var.access_allowed_emails
   allowed_email_domains = var.access_allowed_email_domains
   session_duration      = var.access_session_duration
+  # The deploy's header check reads the staging site through Access with this token
+  # (MOD-00-OPS-03 follow-up). Off by default.
+  service_token_name = var.access_header_check_token ? "header-check" : null
 }
 
 # Admin edge (TRX-009, GAP-MOD01-01, MOD-01-API-01): the console calls its own origin, and this
