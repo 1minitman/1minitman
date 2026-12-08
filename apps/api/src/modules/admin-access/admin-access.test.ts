@@ -217,6 +217,7 @@ describe.skipIf(!url)('the session port on PostgreSQL (MOD-01 rule 1, first step
     expect(await now.session(request(cookieOf(revoked.token)))).toEqual({
       allow: false,
       code: 'session_expired',
+      details: { cause: 'revoked' },
     });
 
     const idle = await issue();
@@ -228,6 +229,7 @@ describe.skipIf(!url)('the session port on PostgreSQL (MOD-01 rule 1, first step
     expect(await later.session(request(cookieOf(idle.token)))).toEqual({
       allow: false,
       code: 'session_expired',
+      details: { cause: 'idle' },
     });
 
     const muchLater = createAdminAccess({
@@ -238,6 +240,7 @@ describe.skipIf(!url)('the session port on PostgreSQL (MOD-01 rule 1, first step
     expect(await muchLater.session(request(cookieOf(idle.token)))).toEqual({
       allow: false,
       code: 'session_expired',
+      details: { cause: 'expired' },
     });
   });
 });

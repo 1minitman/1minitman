@@ -15,6 +15,10 @@ import {
   AdminWebAuthnAssertionSchema,
   AdminWebAuthnAttestationSchema,
   AdminWebAuthnOptionsSchema,
+  AdminOwnSessionListSchema,
+  AdminSessionTimesSchema,
+  AdminStepUpResultSchema,
+  AdminStepUpSchema,
 } from '../schemas/admin';
 import { problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
 
@@ -356,5 +360,110 @@ export const adminRecoveryCodesRoute = createRoute({
       description: 'The ten codes, shown once.',
       content: { 'application/json': { schema: AdminRecoveryCodesSchema } },
     },
+  },
+});
+
+// Step-up, keep-alive and own sessions (MOD-01-API-05, rules 6 and 18–20, [ADM A03]).
+
+export const adminKeepAliveRoute = createRoute({
+  method: 'post',
+  path: '/auth/keep-alive',
+  tags: ['Admin access'],
+  summary: 'Move the idle expiry forward',
+  description:
+    'The only request that moves the idle expiry (rule 18). The console sends it on real user ' +
+    'activity, at most once a minute; background requests never move it. The absolute end of ' +
+    'the session never moves.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  responses: {
+    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'dependency_unavailable'),
+    200: {
+      description: 'The new idle expiry and the unchanged absolute end.',
+      content: { 'application/json': { schema: AdminSessionTimesSchema } },
+    },
+  },
+});
+
+export const adminStepUpOptionsRoute = createRoute({
+  method: 'post',
+  path: '/auth/step-up/webauthn/options',
+  tags: ['Admin access'],
+  summary: 'Step-up with a passkey: the request options',
+  description: 'A challenge kept for this session. Answers 503 when passkeys are not configured.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: ADMIN_LOGIN_POLICY,
+  responses: {
+    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'dependency_unavailable'),
+    200: {
+      description: "Options for the browser's passkey prompt.",
+      content: { 'application/json': { schema: AdminWebAuthnOptionsSchema } },
+    },
+  },
+});
+
+export const adminStepUpRoute = createRoute({
+  method: 'post',
+  path: '/auth/step-up',
+  tags: ['Admin access'],
+  summary: "Step-up: confirm it's you with a second factor",
+  description:
+    'A TOTP code or a passkey; a password never satisfies step-up (rule 6). Wrong codes count ' +
+    'towards admin.login like sign-in. After success, resend the refused request with the same ' +
+    'Idempotency-Key.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: ADMIN_LOGIN_POLICY,
+  request: { body: json(AdminStepUpSchema) },
+  responses: {
+    ...problemResponses(
+      ...ADMIN_SESSION_PROBLEMS,
+      'validation',
+      'code_wrong',
+      'rate_limited',
+      'dependency_unavailable',
+    ),
+    200: {
+      description: 'Step-up holds until `reauth_until`.',
+      content: { 'application/json': { schema: AdminStepUpResultSchema } },
+    },
+  },
+});
+
+export const adminOwnSessionsRoute = createRoute({
+  method: 'get',
+  path: '/me/sessions',
+  tags: ['Admin access'],
+  summary: 'Own sessions, newest first',
+  description: 'The 50 most recent sessions of the signed-in admin, live and ended.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  responses: {
+    ...problemResponses(...ADMIN_SESSION_PROBLEMS),
+    200: {
+      description: 'Own sessions.',
+      content: { 'application/json': { schema: AdminOwnSessionListSchema } },
+    },
+  },
+});
+
+export const adminOwnSessionRevokeRoute = createRoute({
+  method: 'delete',
+  path: '/me/sessions/{session_id}',
+  tags: ['Admin access'],
+  summary: 'End one of your own sessions',
+  description:
+    'No step-up. Ending the current session is the same as signing out and clears the cookie. ' +
+    'A session that has already ended answers 409 illegal_state.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { params: z.object({ session_id: z.uuid() }) },
+  responses: {
+    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'not_found', 'illegal_state'),
+    204: { description: 'Ended.' },
   },
 });
