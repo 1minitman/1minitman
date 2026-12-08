@@ -14,21 +14,37 @@ export interface RecordedQuery {
 }
 
 /**
- * Records every statement a pool sends. Pass `instrument` to `createDatabase`; call the
- * repository function; read `queries`. The statements still run.
+ * Records every statement a pool sends, inside transactions too. Pass `instrument` to
+ * `createDatabase`; call the repository function; read `queries`. The statements still run.
  */
 export const recordQueries = () => {
   const queries: RecordedQuery[] = [];
-  const instrument = (sql: postgres.Sql): postgres.Sql =>
-    new Proxy(sql, {
+  type Callable = (...args: unknown[]) => unknown;
+  // postgres.js hands a transaction its own client (`begin`, `savepoint`), so those are wrapped
+  // the same way: a statement sent inside a transaction is recorded like any other.
+  const wrap = <T extends object>(client: T): T =>
+    new Proxy(client, {
       get(target, property, receiver) {
-        if (property !== 'unsafe') return Reflect.get(target, property, receiver) as unknown;
-        return (text: string, params: unknown[] = [], ...rest: unknown[]) => {
-          queries.push({ text, params });
-          return (target.unsafe as (...args: unknown[]) => unknown)(text, params, ...rest);
-        };
+        const value = Reflect.get(target, property, receiver) as unknown;
+        if (property === 'unsafe') {
+          return (text: string, params: unknown[] = [], ...rest: unknown[]) => {
+            queries.push({ text, params });
+            return (value as Callable).call(target, text, params, ...rest);
+          };
+        }
+        if (property === 'begin' || property === 'savepoint') {
+          return (...args: unknown[]) => {
+            const last = args.length - 1;
+            const run = args[last] as (inner: object) => unknown;
+            return (value as Callable).call(target, ...args.slice(0, last), (inner: object) =>
+              run(wrap(inner)),
+            );
+          };
+        }
+        return value;
       },
     });
+  const instrument = (sql: postgres.Sql): postgres.Sql => wrap(sql);
   return { instrument, queries };
 };
 

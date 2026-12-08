@@ -629,10 +629,14 @@ tests run in the job `verify` under `pnpm test`, on the PostgreSQL service the j
 
 Queries checked so far (each test sits in the module that owns the query):
 
-| Query                                 | Where                                                   | Must use                        | Must not                     |
-| ------------------------------------- | ------------------------------------------------------- | ------------------------------- | ---------------------------- |
-| Admin session of a cookie (`resolve`) | `apps/api/src/modules/admin-access/hot-queries.test.ts` | `admin_sessions_token_hash_key` | Seq scan on `admin_sessions` |
-| Admin status check of the pipeline    | same file                                               | `admin_sessions_pkey`           | Seq scan on `admin_sessions` |
+| Query                                                                 | Where                                                   | Must use                        | Must not                     |
+| --------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------- | ---------------------------- |
+| Admin session of a cookie (`resolve`)                                 | `apps/api/src/modules/admin-access/hot-queries.test.ts` | `admin_sessions_token_hash_key` | Seq scan on `admin_sessions` |
+| Admin status check of the pipeline                                    | same file                                               | `admin_sessions_pkey`           | Seq scan on `admin_sessions` |
+| An admin's live sessions (`listSessions`, `admin_id` and `live=true`) | same file                                               | `idx_admin_sessions_live`       | Seq scan on `admin_sessions` |
+| Revoke all of an admin's live sessions (`revokeAllFor`, the `UPDATE`) | same file                                               | `idx_admin_sessions_live`       | Seq scan on `admin_sessions` |
+
+Not held to an index yet: lists that include ended sessions (`ownSessions`, and `listSessions` without `live=true`) filter on `admin_id` alone, which the partial index `idx_admin_sessions_live` cannot serve; with the 10,000-session fixture both are planned as a sequential scan (GAP-MOD01-21, `MOD-01-API-05d`).
 
 Neither is in the first set below; they are checked because they run on every `/admin/v1`
 request and are the only listed-kind queries that exist yet (GAP-MOD00-69). Not built yet:
@@ -702,7 +706,8 @@ detach).
 
 ## Change log
 
-| Version | Date        | Change                                                                                                                                     |
-| ------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| v1.1    | 8 Dec 2026  | Section 12: the EXPLAIN check mechanism is built and two admin session lookups are checked (`MOD-00-OPS-05`); GAP-DB04-03 partly resolved. |
-| v1.0    | 24 Nov 2026 | First issue: inventory counted from schema v3.4, hot paths, rules, budgets, planned EXPLAIN checks                                         |
+| Version | Date        | Change                                                                                                                                                  |
+| ------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v1.2    | 8 Dec 2026  | Section 12: the sessions list by admin id (live) and the revoke-all update are checked; lists that include ended sessions have no index (GAP-MOD01-21). |
+| v1.1    | 8 Dec 2026  | Section 12: the EXPLAIN check mechanism is built and two admin session lookups are checked (`MOD-00-OPS-05`); GAP-DB04-03 partly resolved.              |
+| v1.0    | 24 Nov 2026 | First issue: inventory counted from schema v3.4, hot paths, rules, budgets, planned EXPLAIN checks                                                      |
