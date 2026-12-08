@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { isSensitiveKey, REDACTED, redactFields, redactText } from './redact';
+import { isSensitiveKey, REDACTED, redactFields, redactText } from './index';
 
 describe('isSensitiveKey', () => {
   test.each([

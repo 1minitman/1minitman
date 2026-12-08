@@ -255,15 +255,15 @@ lowering one also needs the reason in the pull request.
 The sources set no coverage numbers. These are **Decided** (DEC-004, 26 Nov 2026), measured on lines and
 branches, enforced per workspace so a well-tested package cannot hide an untested one.
 
-| Workspace                                                          | Floor (lines / branches)              | Configured in                                       |
-| ------------------------------------------------------------------ | ------------------------------------- | --------------------------------------------------- |
-| `apps/api` `domain/` and `application/`                            | 90% / 85%                             | `apps/api/bunfig.toml` (`[test] coverageThreshold`) |
-| `apps/api` overall, `apps/worker`                                  | 80% / 75%                             | `apps/api/bunfig.toml`, `apps/worker/bunfig.toml`   |
-| `packages/entitlements`, `packages/contracts`, `packages/i18n`     | 90% / 85%                             | `bunfig.toml` in each package                       |
-| `packages/db` (TypeScript only; SQL is covered by behaviour tests) | 80% / 75%                             | `packages/db/bunfig.toml`                           |
-| `apps/admin`, `apps/web`, `packages/ui-web`                        | 70% / 65%                             | `vitest.config.ts` (`coverage.thresholds`) in each  |
-| `apps/mobile`, `packages/ui-native`                                | 70% / 65%                             | `jest.config.js` (`coverageThreshold`) in each      |
-| `apps/site`                                                        | none; covered by Playwright templates | n/a                                                 |
+| Workspace                                                                            | Floor (lines / branches)              | Configured in                                       |
+| ------------------------------------------------------------------------------------ | ------------------------------------- | --------------------------------------------------- |
+| `apps/api` `domain/` and `application/`                                              | 90% / 85%                             | `apps/api/bunfig.toml` (`[test] coverageThreshold`) |
+| `apps/api` overall, `apps/worker`                                                    | 80% / 75%                             | `apps/api/bunfig.toml`, `apps/worker/bunfig.toml`   |
+| `packages/entitlements`, `packages/contracts`, `packages/i18n`, `packages/redaction` | 90% / 85%                             | `bunfig.toml` in each package                       |
+| `packages/db` (TypeScript only; SQL is covered by behaviour tests)                   | 80% / 75%                             | `packages/db/bunfig.toml`                           |
+| `apps/admin`, `apps/web`, `packages/ui-web`                                          | 70% / 65%                             | `vitest.config.ts` (`coverage.thresholds`) in each  |
+| `apps/mobile`, `packages/ui-native`                                                  | 70% / 65%                             | `jest.config.js` (`coverageThreshold`) in each      |
+| `apps/site`                                                                          | none; covered by Playwright templates | n/a                                                 |
 
 Coverage is a floor, not a goal: the three conditions of section 1 and the rule-by-rule tests of
 the API gate decide whether a change is tested. `packages/contracts`, `packages/i18n` and
@@ -454,3 +454,4 @@ follow-ups).
 | v1.3    | 7 Dec 2026  | `MOD-00-ADM-01`: Vitest, Testing Library and jsdom with the 70% / 65% floors in `packages/ui-web` and `apps/admin`; Playwright and axe for `apps/admin` with the CI job `admin-e2e` (GAP-STD01-01 and GAP-STD01-04 done for those workspaces)     |
 | v1.4    | 7 Dec 2026  | `MOD-00-MOB-01`: Jest and React Native Testing Library in `apps/mobile` and `packages/ui-native` with the 70% / 65% floor (GAP-STD01-02 closed); Maestro workspace and smoke flow, run locally and not in CI (GAP-STD01-05 closed, GAP-MOD00-48). |
 | v1.5    | 8 Dec 2026  | "`MOD-00-WEB-03` follow-up 3": Vitest in `apps/web` with the 70% / 65% floor; its rule tables moved there from the Playwright suite (GAP-STD01-01 closed)                                                                                         |
+| v1.6    | 8 Dec 2026  | `MOD-00-API-11`: `packages/redaction` joins the 90% floor (lines and functions, `bunfig.toml`); the redaction tests of the API, the worker and the web app now live there                                                                         |

@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import * as Sentry from '@sentry/bun';
-import { REDACTED } from '../redact';
+import { REDACTED } from '@1minitman/redaction';
 import { noopRequestMetrics } from './request-metrics';
 import { createSentryTelemetry, noopTelemetry, scrubTelemetry } from './telemetry';
 import { buildTestApp, FAKE_DSN, memoryTransport, sentSpans } from './test-support';
