@@ -35,4 +35,18 @@ describe('planProblems', () => {
       planProblems(indexScan, { uses: ['b_key'], noSeqScanOn: ['remote_config', 'users'] }),
     ).toEqual(['index b_key is not used', 'sequential scan on remote_config']);
   });
+  test('a sequential scan of a partition counts as a scan of its table', () => {
+    const partitioned: PlanNode = {
+      'Node Type': 'Append',
+      Plans: [
+        { 'Node Type': 'Seq Scan', 'Relation Name': 'messages_2026_11' },
+        { 'Node Type': 'Seq Scan', 'Relation Name': 'messages_2026_12' },
+        { 'Node Type': 'Seq Scan', 'Relation Name': 'message_reads' },
+      ],
+    };
+    expect(planProblems(partitioned, { uses: [], noSeqScanOn: ['messages'] })).toEqual([
+      'sequential scan on messages_2026_11',
+      'sequential scan on messages_2026_12',
+    ]);
+  });
 });

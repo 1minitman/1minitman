@@ -68,7 +68,12 @@ export const explain = async (
 export interface PlanExpectation {
   /** Indexes the plan must use, by name. */
   uses: string[];
-  /** Tables the plan must not read with a sequential scan. */
+  /**
+   * Tables the plan must not read with a sequential scan. A partition is reported under its own
+   * name, `<table>_<suffix>`, so a relation whose name starts with a listed table and an
+   * underscore counts as that table. That also catches an unrelated table named that way, which
+   * errs on the side of failing.
+   */
   noSeqScanOn: string[];
 }
 
@@ -81,8 +86,11 @@ export const planProblems = (plan: PlanNode, expected: PlanExpectation): string[
     .map((index) => `index ${index} is not used`);
   for (const node of nodes) {
     const table = node['Relation Name'];
-    if (node['Node Type'] === 'Seq Scan' && table && expected.noSeqScanOn.includes(table))
-      problems.push(`sequential scan on ${table}`);
+    if (node['Node Type'] !== 'Seq Scan' || !table) continue;
+    const listed = expected.noSeqScanOn.find(
+      (name) => table === name || table.startsWith(`${name}_`),
+    );
+    if (listed) problems.push(`sequential scan on ${table}`);
   }
   return problems;
 };
