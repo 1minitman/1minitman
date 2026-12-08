@@ -265,6 +265,12 @@ branches, enforced per workspace so a well-tested package cannot hide an unteste
 | `apps/mobile`, `packages/ui-native`                                                  | 70% / 65%                             | `jest.config.js` (`coverageThreshold`) in each      |
 | `apps/site`                                                                          | none; covered by Playwright templates | n/a                                                 |
 
+`apps/mobile` and `packages/ui-native` enforce **90% / 85%** in their `jest.config.js`, above their
+floor in the table, since `MOD-00-MOB-followup-coverage-thresholds` (measured then: 100% / 98.65%
+and 99.03% / 96.72%). The floor itself is unchanged at 70% / 65%: the higher number is the
+workspace's own threshold, and lowering it back towards the floor needs the reason in the pull
+request, as for any threshold here.
+
 Coverage is a floor, not a goal: the three conditions of section 1 and the rule-by-rule tests of
 the API gate decide whether a change is tested. `packages/contracts`, `packages/i18n` and
 `apps/api` have their `bunfig.toml` since `MOD-00-API-01`, and `apps/worker` since `MOD-00-WRK-01`; Bun measures lines and functions per
@@ -462,3 +468,4 @@ follow-ups).
 | v1.7    | 8 Dec 2026  | `MOD-00-OPS-05` (EXPLAIN checks): the mechanism and the first two checks are built and run in `verify` under `pnpm test`.                                                                                                                                                     |
 | v1.8    | 8 Dec 2026  | `MOD-00-API-11`: `packages/redaction` joins the 90% floor (lines and functions, `bunfig.toml`); the redaction tests of the API, the worker and the web app now live there                                                                                                     |
 | v1.9    | 8 Dec 2026  | `MOD-00-OPS-05` (app size): the Android download is estimated from a release build and held to the 30 MB budget of section 4.2 by the CI job `app-size`; the budget is the `app` section of `budgets.json` (GAP-STD01-07: app part resolved for Android; iOS is GAP-MOD00-68) |
+| v1.10   | 8 Dec 2026  | `MOD-00-MOB-followup-coverage-thresholds`: `apps/mobile` and `packages/ui-native` enforce 90% / 85% in their Jest configuration, above the 70% / 65% floor of section 4.1, which is unchanged                                                                                 |
