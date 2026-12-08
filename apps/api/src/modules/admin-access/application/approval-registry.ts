@@ -1,3 +1,4 @@
+import type { ProblemCode } from '@1minitman/contracts';
 import type { Tx } from '@1minitman/db';
 import type { ScopeTarget } from '../domain/scope';
 
@@ -32,6 +33,29 @@ export interface ApprovalExecution {
   plain?: readonly string[];
 }
 
+/** A refusal of an executor's own rule: the problem code and its extension members. */
+export interface ApprovalCheckRefusal {
+  code: ProblemCode;
+  details?: Record<string, unknown>;
+}
+
+/**
+ * One executor per approvable action. Choosing the target and the touched fields is the design
+ * decision; the A05 executors (`rbac-executors.ts`) set the pattern for every module
+ * (coordinator, 8 Dec 2026, TRX-115):
+ *
+ * - **A change to a row** (role update): target `<table>/<row id>`; touched fields are the
+ *   columns the change sets, and nothing else.
+ * - **A set owned by a row** (role permissions): target the owning row; the touched field is the
+ *   whole set, sorted, so any edit to it in between refuses approval.
+ * - **A new row under a parent** (grant to an admin): target the parent (`admin_user/<id>`); the
+ *   touched field is the parent's live children of that kind, so a grant made in between refuses.
+ * - **A new row with no parent** (role create, clone): no target, `current` is `{}`; a clash
+ *   found at execution (a key taken in between) throws a `ProblemError` (409 `duplicate`).
+ *
+ * Revoke and extend of a grant are changes to a row: `admin_user_role/<id>`, touching
+ * `revoked_at` and `expires_at`.
+ */
 export interface ApprovalExecutor<Change extends ApprovalFields = ApprovalFields> {
   /**
    * The audited verb of the change, e.g. `role.update`. The request is audited as
@@ -55,6 +79,18 @@ export interface ApprovalExecutor<Change extends ApprovalFields = ApprovalFields
    * them (rule 34). `tx` already holds the approval row locked.
    */
   current(tx: Tx, targetId: string | null, change: Change): Promise<ApprovalFields | null>;
+  /**
+   * The action's own rules that the state of the database decides (a holder limit, a key
+   * already taken): run when the request is made, and again when it is approved, just before
+   * the change. A refusal changes nothing: the request is refused, or stays as it was.
+   */
+  check?(tx: Tx, targetId: string | null, change: Change): Promise<ApprovalCheckRefusal | null>;
+  /**
+   * True when `adminId` may take no part in this change, neither asking nor deciding, beyond
+   * rule 32: e.g. their own grants, or the permissions of a role they hold (MOD-01 rule 28).
+   * Asking answers 403 `permission`; deciding answers 403 `permission`, after the scope check.
+   */
+  barred?(tx: Tx, adminId: string, targetId: string | null, change: Change): Promise<boolean>;
   /** Where the target sits, for the approver's scope (rule 33). Global when omitted. */
   scopeOf?(tx: Tx, targetId: string | null, change: Change): Promise<ScopeTarget>;
   /**
@@ -77,7 +113,7 @@ export interface ApprovalExecutor<Change extends ApprovalFields = ApprovalFields
    */
   execute(
     tx: Tx,
-    input: { approvalId: string; targetId: string | null; change: Change },
+    input: { approvalId: string; targetId: string | null; change: Change; requestedBy: string },
   ): Promise<ApprovalExecution>;
 }
 
