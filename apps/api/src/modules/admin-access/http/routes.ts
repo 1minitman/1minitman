@@ -7,6 +7,8 @@ import type { IdempotencyStore } from '../../../platform/idempotency';
 import type { RateLimits } from '../../../platform/rate-limit';
 import type { AdminStreamHub } from '../../../platform/realtime';
 import type { AuditLog } from '../application/audit-log';
+import type { Exports } from '../application/exports';
+import { mountExportRoutes } from './export-routes';
 import type { OwnAccount } from '../application/own-account';
 import { mountAuditRoutes } from './audit-routes';
 import type { Sessions } from '../application/sessions';
@@ -92,6 +94,13 @@ const unwiredAuditLog: AuditLog = {
   requestExport: down,
 };
 
+const unwiredExports: Exports = {
+  list: down,
+  get: down,
+  permissionOf: down,
+  downloadLink: down,
+};
+
 /** What the routes need from the module (`SurfaceDeps.adminAccess`). */
 export interface AdminAccessRoutesDeps {
   guards: AdminGuards;
@@ -108,6 +117,8 @@ export interface AdminAccessRoutesDeps {
   rbac?: RbacReader;
   /** The audit log (MOD-01-API-10); absent in tools and tests that do not read it. */
   auditLog?: AuditLog;
+  /** The caller's own exports and their links (GAP-MOD01-05 (d)); absent as `auditLog` is. */
+  exports?: Exports;
 }
 
 /** MOD-01 routes on the admin surface router (base path `/admin/v1`). */
@@ -156,6 +167,11 @@ export const mountAdminAccessRoutes = (router: Router, deps: AdminAccessRoutesDe
   mountAuditRoutes(router, {
     guards: deps.guards,
     auditLog: deps.auditLog ?? unwiredAuditLog,
+    idempotency: deps.idempotency,
+  });
+  mountExportRoutes(router, {
+    guards: deps.guards,
+    exports: deps.exports ?? unwiredExports,
     idempotency: deps.idempotency,
   });
   return router;

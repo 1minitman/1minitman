@@ -1,6 +1,7 @@
 import type { AuditFilters } from '@1minitman/contracts';
 import { ProblemError } from '../../../platform/errors';
 import type { ListPage, ListQuery } from '../../../platform/pagination/keyset-list';
+import type { ExportRow } from './exports';
 import type { Caller } from './sign-in-ports';
 
 // The audit log: search, one row, chain status and the export request (MOD-01-API-10,
@@ -64,16 +65,8 @@ export interface AuditRowChain {
   checkedAt: Date | null;
 }
 
-export interface QueuedExportRow {
-  id: string;
-  module: string;
-  kind: string;
-  format: string;
-  status: 'queued' | 'building' | 'ready' | 'expired' | 'failed';
-  filters: Record<string, unknown>;
-  createdAt: Date;
-  expiresAt: Date | null;
-}
+/** The queued export as `POST /audit/exports` answers it. */
+export type QueuedExportRow = ExportRow;
 
 export interface ExportAuthority {
   caller: Caller;

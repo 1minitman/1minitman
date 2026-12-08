@@ -1,0 +1,402 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
+import {
+  adminAuditLog,
+  adminExports,
+  adminMfaFactors,
+  adminRolePermissions,
+  adminRoles,
+  adminUserRoles,
+  adminUsers,
+} from '@1minitman/db/schema';
+import { startLocalS3 } from '@1minitman/storage/testing';
+import { and, eq, inArray } from 'drizzle-orm';
+import { createApp } from '../../app';
+import { createAdminGuards } from '../../platform/auth';
+import { createMemoryIdempotencyStore } from '../../platform/idempotency';
+import { hashPassword } from '../../platform/passwords';
+import { testAppDeps } from '../../platform/observability/test-support';
+import { createR2Storage } from '../../platform/storage';
+import { createExports, type ExportsRepository, type LockedExport } from './application/exports';
+import { adminCookieName, createAdminAccess } from './index';
+
+// Console exports (GAP-MOD01-05 (d), rule 40, TRX-118): the caller's own files, and a link that
+// lives exactly as long as the file. Links are signed for the local S3 stand-in, never R2.
+
+const HOUR_MS = 3_600_000;
+const authority = {
+  caller: { ip: null, userAgent: null, requestId: 'r' },
+  adminId: 'a',
+  sessionId: 's',
+};
+
+describe('the download link without a database', () => {
+  const at = new Date('2026-12-08T12:00:00Z');
+  const withRow = (row: Partial<LockedExport> | null) => {
+    let counted = 0;
+    const repository = {
+      recordDownload: (
+        _authority: unknown,
+        _id: string,
+        decide: (row: LockedExport) => unknown,
+      ) => {
+        if (!row) return Promise.resolve(null);
+        const result = decide({
+          status: 'ready',
+          permissionKey: 'audit.export',
+          module: 'A07',
+          storageKey: 'audit/x.csv',
+          expiresAt: new Date(at.getTime() + HOUR_MS),
+          ...row,
+        });
+        counted += 1;
+        return Promise.resolve(result);
+      },
+    } as unknown as ExportsRepository;
+    const signed: number[] = [];
+    const exports = createExports({
+      repository,
+      sign: (key, seconds) => {
+        signed.push(seconds);
+        return { url: `https://store.example/${key}` };
+      },
+      now: () => at,
+    });
+    return { exports, signed, counted: () => counted };
+  };
+
+  test('signed for the time the file has left, and ending with it', async () => {
+    const { exports, signed, counted } = withRow({});
+    const link = await exports.downloadLink(authority, 'x');
+    expect(signed).toEqual([3600]);
+    expect(link).toEqual({
+      url: 'https://store.example/audit/x.csv',
+      expiresAt: new Date(at.getTime() + HOUR_MS),
+    });
+    expect(counted()).toBe(1);
+  });
+
+  test('not ready is illegal_state; expired, or ready past its life, is expired; none counted', async () => {
+    for (const status of ['queued', 'building', 'failed'] as const) {
+      const { exports, counted } = withRow({ status, storageKey: null, expiresAt: null });
+      await expect(exports.downloadLink(authority, 'x')).rejects.toMatchObject({
+        code: 'illegal_state',
+      });
+      expect(counted()).toBe(0);
+    }
+    const expired = withRow({ status: 'expired', storageKey: null });
+    await expect(expired.exports.downloadLink(authority, 'x')).rejects.toMatchObject({
+      code: 'expired',
+    });
+    const late = withRow({ expiresAt: new Date(at.getTime() + 500) });
+    await expect(late.exports.downloadLink(authority, 'x')).rejects.toMatchObject({
+      code: 'expired',
+    });
+    expect(late.signed).toEqual([]);
+  });
+
+  test('none of mine is not_found; no storage is dependency_unavailable', async () => {
+    await expect(withRow(null).exports.downloadLink(authority, 'x')).rejects.toMatchObject({
+      code: 'not_found',
+    });
+    const unsigned = createExports({ repository: {} as ExportsRepository, sign: null });
+    await expect(unsigned.downloadLink(authority, 'x')).rejects.toMatchObject({
+      code: 'dependency_unavailable',
+    });
+  });
+});
+
+const url = process.env.ADMIN_DATABASE_URL;
+
+describe.skipIf(!url)('console exports on PostgreSQL (GAP-MOD01-05 (d))', () => {
+  let database: Database;
+  let app: ReturnType<typeof createApp>;
+  let access: ReturnType<typeof createAdminAccess>;
+  const s3 = startLocalS3();
+  const run = crypto.randomUUID().slice(0, 8);
+  const admins: string[] = [];
+  const roles: string[] = [];
+  let passwordHash = '';
+  let ip = 0;
+
+  const makeAdmin = async (label: string, permissions: string[]) =>
+    withAdminTx(database, async (tx) => {
+      const [user] = await tx
+        .insert(adminUsers)
+        .values({
+          email: `${label}.${run}@1minit.com`,
+          fullName: 'Synthetic Export Admin',
+          displayName: `${label} ${run}`,
+          status: 'active',
+          passwordHash,
+          passwordSetAt: new Date(),
+        })
+        .returning({ id: adminUsers.id });
+      admins.push(user!.id);
+      const [factor] = await tx
+        .insert(adminMfaFactors)
+        .values({
+          adminId: user!.id,
+          kind: 'totp',
+          label: 'Phone',
+          totpSecretEnc: new Uint8Array(48),
+          confirmedAt: new Date(),
+        })
+        .returning({ id: adminMfaFactors.id });
+      if (permissions.length > 0) {
+        const [role] = await tx
+          .insert(adminRoles)
+          .values({
+            key: `t_exp_${label}_${run}`.replace(/[^a-z_]/g, (ch) =>
+              /[0-9]/.test(ch) ? String.fromCharCode(97 + Number(ch)) : '_',
+            ),
+            name: 'Test exports',
+            description: 'Synthetic role for export tests',
+          })
+          .returning({ id: adminRoles.id });
+        roles.push(role!.id);
+        await tx
+          .insert(adminRolePermissions)
+          .values(permissions.map((permissionKey) => ({ roleId: role!.id, permissionKey })));
+        await tx.insert(adminUserRoles).values({ adminId: user!.id, roleId: role!.id });
+      }
+      return { adminId: user!.id, factorId: factor!.id };
+    });
+
+  const sessionOf = async (admin: { adminId: string; factorId: string }, fresh = true) => {
+    const issued = await access.sessions.issue({
+      adminId: admin.adminId,
+      mfaFactorId: admin.factorId,
+      idleMinutes: 30,
+      verified: fresh,
+    });
+    return `${adminCookieName('local')}=${issued.token}`;
+  };
+
+  const send = (path: string, cookie: string, key?: string) =>
+    app.request(`/admin/v1${path}`, {
+      method: key === undefined ? 'GET' : 'POST',
+      headers: {
+        'cf-connecting-ip': `198.51.100.${++ip}`,
+        cookie,
+        ...(key ? { 'idempotency-key': key } : {}),
+      },
+    });
+  const json = async <T>(res: Response) => (await res.json()) as T;
+
+  /** An export of `adminId`, written as the build job leaves it. */
+  const makeExport = async (
+    adminId: string,
+    values: Partial<typeof adminExports.$inferInsert> = {},
+  ) => {
+    const [row] = await withAdminTx(database, (tx) =>
+      tx
+        .insert(adminExports)
+        .values({
+          requestedBy: adminId,
+          permissionKey: 'audit.export',
+          module: 'A07',
+          kind: 'audit_log',
+          format: 'csv',
+          filters: { from: '2026-12-01T00:00:00.000Z', to: '2026-12-02T00:00:00.000Z' },
+          ...values,
+        })
+        .returning({ id: adminExports.id }),
+    );
+    return row!.id;
+  };
+  const ready = (id: string, hours = 24) => ({
+    status: 'ready' as const,
+    storageKey: `audit/${id}.csv`,
+    rowCount: 2,
+    bytes: 10,
+    expiresAt: new Date(Date.now() + hours * HOUR_MS),
+  });
+  const counted = async (id: string) => {
+    const [row] = await database.db
+      .select({ count: adminExports.downloadCount, at: adminExports.downloadedAt })
+      .from(adminExports)
+      .where(eq(adminExports.id, id));
+    return row!;
+  };
+
+  let owner: { adminId: string; factorId: string };
+  let ownerCookie: string;
+  let other: { adminId: string; factorId: string };
+
+  beforeAll(async () => {
+    database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 4 });
+    const storage = createR2Storage({
+      endpoint: s3.endpoint,
+      accessKeyId: s3.credentials.accessKeyId,
+      secretAccessKey: s3.credentials.secretAccessKey,
+      buckets: {
+        quarantine: 'q',
+        originals: 'o',
+        variants: 'v',
+        exports: 'exports',
+        backups: 'b',
+      },
+    });
+    access = createAdminAccess({ appEnv: 'local', database, exportsStorage: storage });
+    passwordHash = await hashPassword('a long synthetic passphrase');
+    const base = testAppDeps();
+    app = createApp({
+      ...base,
+      surfaces: {
+        ...base.surfaces,
+        idempotency: createMemoryIdempotencyStore(),
+        auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
+        adminAccess: { readMe: access.readMe, exports: access.exports },
+      },
+    });
+    owner = await makeAdmin('exp_owner', ['audit.export']);
+    ownerCookie = await sessionOf(owner);
+    other = await makeAdmin('exp_other', ['audit.export']);
+  });
+
+  afterAll(async () => {
+    await withAdminTx(database, async (tx) => {
+      await tx.delete(adminExports).where(inArray(adminExports.requestedBy, admins));
+      await tx.delete(adminUserRoles).where(inArray(adminUserRoles.roleId, roles));
+      await tx.delete(adminRolePermissions).where(inArray(adminRolePermissions.roleId, roles));
+      await tx.delete(adminRoles).where(inArray(adminRoles.id, roles));
+    });
+    // The admins stay: their audit rows reference them, and the log cannot be deleted.
+    await Promise.all([database.close(), s3.stop()]);
+  });
+
+  type Item = { id: string; status: string; row_count: string | null; download_count: number };
+  type Page = { items: Item[]; next_cursor: string | null; has_more: boolean };
+
+  test('the list and one export: mine only, newest first, by status', async () => {
+    const first = await makeExport(owner.adminId);
+    const second = await makeExport(owner.adminId, ready(crypto.randomUUID()));
+    const theirs = await makeExport(other.adminId);
+
+    const page = await json<Page>(await send('/exports?limit=25', ownerCookie));
+    const ids = page.items.map((item) => item.id);
+    expect(ids).toEqual([second, first]);
+    expect(page.items[0]).toMatchObject({ status: 'ready', row_count: '2', download_count: 0 });
+
+    const readyOnly = await json<Page>(await send('/exports?status=ready', ownerCookie));
+    expect(readyOnly.items.map((item) => item.id)).toEqual([second]);
+    expect(page).toMatchObject({ has_more: false, next_cursor: null });
+
+    const one = await send(`/exports/${first}`, ownerCookie);
+    expect(one.status).toBe(200);
+    expect(await json(one)).toMatchObject({
+      id: first,
+      module: 'A07',
+      kind: 'audit_log',
+      status: 'queued',
+      expires_at: null,
+      error: null,
+      downloaded_at: null,
+    });
+    expect((await send(`/exports/${theirs}`, ownerCookie)).status).toBe(404);
+    expect((await send('/exports/not-a-uuid', ownerCookie)).status).toBe(422);
+  });
+
+  test('the link: a GET of the file, ending with the file, counted and audited, replayed by key', async () => {
+    const id = await makeExport(owner.adminId);
+    await withAdminTx(database, (tx) =>
+      tx.update(adminExports).set(ready(id, 2)).where(eq(adminExports.id, id)),
+    );
+    s3.seed('exports', `audit/${id}.csv`, new TextEncoder().encode('a,b\r\n'), 'text/csv');
+    const key = crypto.randomUUID();
+    const res = await send(`/exports/${id}/download-link`, ownerCookie, key);
+    expect(res.status).toBe(200);
+    const link = await json<{ url: string; expires_at: string }>(res);
+    const [stored] = await database.db
+      .select({ expiresAt: adminExports.expiresAt })
+      .from(adminExports)
+      .where(eq(adminExports.id, id));
+    const gap = stored!.expiresAt!.getTime() - new Date(link.expires_at).getTime();
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThan(5_000);
+    expect(new URL(link.url).searchParams.get('X-Amz-Expires')).toMatch(/^7[12]\d\d$/);
+    const file = await fetch(link.url);
+    expect(file.status).toBe(200);
+    expect(await file.text()).toBe('a,b\r\n');
+
+    const after = await counted(id);
+    expect(after.count).toBe(1);
+    expect(after.at).not.toBeNull();
+    const audits = await database.db
+      .select({
+        action: adminAuditLog.action,
+        permissionKey: adminAuditLog.permissionKey,
+        adminId: adminAuditLog.adminId,
+      })
+      .from(adminAuditLog)
+      .where(and(eq(adminAuditLog.targetType, 'admin_export'), eq(adminAuditLog.targetId, id)));
+    expect(audits).toEqual([
+      { action: 'audit.export.download', permissionKey: 'audit.export', adminId: owner.adminId },
+    ]);
+
+    const replay = await send(`/exports/${id}/download-link`, ownerCookie, key);
+    expect(replay.status).toBe(200);
+    expect((await json<{ url: string }>(replay)).url).toBe(link.url);
+    expect((await counted(id)).count).toBe(1);
+  });
+
+  test('refusals: step-up, a lost permission, another admin, not ready, expired; none counted', async () => {
+    const stale = await sessionOf(owner, false);
+    const id = await makeExport(owner.adminId);
+    await withAdminTx(database, (tx) =>
+      tx.update(adminExports).set(ready(id)).where(eq(adminExports.id, id)),
+    );
+    const key = crypto.randomUUID();
+    const refused = await send(`/exports/${id}/download-link`, stale, key);
+    expect(refused.status).toBe(403);
+    expect(await json(refused)).toMatchObject({
+      reason: 'reauth_required',
+      permission: 'audit.export',
+    });
+    // The step-up refusal did not spend the key.
+    expect((await send(`/exports/${id}/download-link`, ownerCookie, key)).status).toBe(200);
+
+    // The export's maker no longer holds the permission it was made under.
+    const former = await makeAdmin('exp_former', []);
+    const kept = await makeExport(former.adminId, ready(crypto.randomUUID()));
+    const lost = await send(
+      `/exports/${kept}/download-link`,
+      await sessionOf(former),
+      crypto.randomUUID(),
+    );
+    expect(lost.status).toBe(403);
+    expect(await json(lost)).toMatchObject({ reason: 'permission', permission: 'audit.export' });
+
+    const theirs = await makeExport(other.adminId, ready(crypto.randomUUID()));
+    const foreign = await send(
+      `/exports/${theirs}/download-link`,
+      ownerCookie,
+      crypto.randomUUID(),
+    );
+    expect(foreign.status).toBe(404);
+
+    const queued = await makeExport(owner.adminId);
+    const notReady = await send(
+      `/exports/${queued}/download-link`,
+      ownerCookie,
+      crypto.randomUUID(),
+    );
+    expect(notReady.status).toBe(409);
+    expect(await json(notReady)).toMatchObject({ reason: 'illegal_state' });
+
+    const gone = await makeExport(owner.adminId, { status: 'expired' });
+    const expired = await send(`/exports/${gone}/download-link`, ownerCookie, crypto.randomUUID());
+    expect(expired.status).toBe(410);
+    expect(await json(expired)).toMatchObject({ reason: 'expired' });
+
+    const late = await makeExport(owner.adminId, ready(crypto.randomUUID(), -1));
+    expect(
+      (await send(`/exports/${late}/download-link`, ownerCookie, crypto.randomUUID())).status,
+    ).toBe(410);
+
+    for (const unchanged of [kept, theirs, queued, gone, late]) {
+      expect((await counted(unchanged)).count).toBe(0);
+    }
+  });
+});

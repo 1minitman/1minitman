@@ -1,5 +1,11 @@
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
-import { headObject, ObjectStoreError, putObject, type ObjectTarget } from './objects';
+import {
+  deleteObject,
+  headObject,
+  ObjectStoreError,
+  putObject,
+  type ObjectTarget,
+} from './objects';
 import { sha256Hex } from './sigv4';
 import { startLocalS3 } from './testing/local-s3';
 
@@ -55,5 +61,20 @@ describe('putObject', () => {
     const body = { file, sha256: 'abc', contentType: 'application/octet-stream' };
     await expect(putObject(target(), 'daily/d.bin', body)).rejects.toThrow(/sha256/);
     await expect(headObject(target(), '../x')).rejects.toThrow('invalid object key');
+  });
+});
+
+describe('deleteObject', () => {
+  test('removes the object; a missing one is not an error; a wrong secret is', async () => {
+    local.seed('backups', 'exports/a.csv', bytes, 'text/csv');
+    await deleteObject(target(), 'exports/a.csv');
+    expect(local.objects.has('backups/exports/a.csv')).toBe(false);
+    await deleteObject(target(), 'exports/a.csv');
+    local.seed('backups', 'exports/b.csv', bytes, 'text/csv');
+    await expect(deleteObject(target('not-the-secret'), 'exports/b.csv')).rejects.toMatchObject({
+      operation: 'delete',
+    });
+    expect(local.objects.has('backups/exports/b.csv')).toBe(true);
+    await expect(deleteObject(target(), '../x')).rejects.toThrow('invalid object key');
   });
 });
