@@ -220,6 +220,14 @@ measures every page of the website against them (HTML, CSS, first-view JavaScrip
 hero images, which are the files matching `heroPattern` there, and the first view as a whole); add `-- --report` to see each measure. Text files
 are counted gzip-compressed, and 1 KB is 1,000 bytes.
 
+The member app's download size is the `app` section of the same file. After an Android release
+build (section 7), `pnpm --filter @1minitman/mobile check:size` works out what one phone downloads
+for each ARM processor type (the shared files plus that type's native libraries, each counted
+gzip-compressed) and fails at 30 MB or more; add `-- --report` to see what the total is made of,
+or `-- --apk <file>` to measure another build. It is an estimate from the build, not the store's
+figure, and iOS is not measured (GAP-MOD00-68). The CI job `app-size` (workflow `Mobile health`)
+makes the build and runs it when the app changes.
+
 The website has a service worker (production builds only). It keeps the offline page, the legal
 pages and the help articles a visitor has read, and nothing else.
 
