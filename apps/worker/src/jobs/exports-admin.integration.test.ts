@@ -47,6 +47,8 @@ describe.skipIf(!ready)('console exports', () => {
   let dir = '';
   let from = '';
   let to = '';
+  /** `created_at` of this file's first and last audit row, with microseconds. */
+  const span = { first: '', last: '' };
 
   const queue = async (
     format: string,
@@ -94,7 +96,8 @@ describe.skipIf(!ready)('console exports', () => {
       INSERT INTO admin_users (email, full_name, display_name)
       VALUES (${`${marker}@example.test`}, 'Export Test', 'Export Test') RETURNING id`;
     adminId = admin!.id;
-    from = new Date(Date.now() - 60_000).toISOString();
+    // A narrow range: on CI other suites write audit rows into the same database meanwhile.
+    from = new Date(Date.now() - 1_000).toISOString();
     // Text that needs quoting, a formula, a quote in JSON, a large number and an address: the
     // file must still hash to the stored row_hash.
     // JSON as text, so the large number reaches the database unrounded.
@@ -109,15 +112,20 @@ describe.skipIf(!ready)('console exports', () => {
       ['wrk02.fourth', '-1', '{"é": "ü"}'],
       ['wrk02.fifth', '@mention', '{}'],
     ];
+    const times: string[] = [];
     for (const [action, reason, after] of rows) {
-      await owner`
+      const [written] = await owner<{ at: string }[]>`
         INSERT INTO admin_audit_log
           (actor_kind, action, target_type, target_id, reason, after, ip, user_agent, request_id)
         VALUES ('system', ${action}, 'wrk02_test', ${marker}, ${reason},
                 ${after}::jsonb,
-                '192.0.2.10', 'Test, "agent"', ${`req-${action}`})`;
+                '192.0.2.10', 'Test, "agent"', ${`req-${action}`})
+        RETURNING to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at`;
+      times.push(written!.at);
     }
-    to = new Date(Date.now() + 60_000).toISOString();
+    span.first = times[0]!;
+    span.last = times.at(-1)!;
+    to = new Date(Date.now() + 1_000).toISOString();
   });
   afterAll(async () => {
     await owner`DELETE FROM admin_notifications WHERE admin_id = ${adminId}`;
@@ -182,8 +190,10 @@ describe.skipIf(!ready)('console exports', () => {
   }
 
   test('an export of the whole range re-verifies, chain links included', async () => {
-    const id = await queue('jsonl', {});
-    await build();
+    // No filters, over exactly the span of this file's rows: whatever else was written in that
+    // span is in the file too, and the chain must link through it.
+    const id = await queue('jsonl', { from: span.first, to: span.last });
+    await build({ batchRows: 1000 });
     const row = await exportRow(id);
     expect(row.status).toBe('ready');
     const path = join(dir, 'all.jsonl');
