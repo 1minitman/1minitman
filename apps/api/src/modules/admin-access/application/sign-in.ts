@@ -94,8 +94,6 @@ export interface SignInDeps {
   now?: () => Date;
   passwordFloorMs?: number;
   sleep?: (ms: number) => Promise<void>;
-  /** The password check; tests count its calls to prove rule 8 without a clock. */
-  verifyPassword?: (password: string, hash: string) => Promise<boolean>;
   pendingSeconds: number;
   /** Null when passkeys are not configured: the passkey step answers 503 (TOTP still works). */
   passkeys: PasskeyVerifier | null;
@@ -108,7 +106,6 @@ export const createSignIn = (deps: SignInDeps) => {
   const now = deps.now ?? (() => new Date());
   const sleep = deps.sleep ?? ((ms: number) => Bun.sleep(ms));
   const floor = deps.passwordFloorMs ?? PASSWORD_STEP_FLOOR_MS;
-  const checkPassword = deps.verifyPassword ?? verifyPassword;
   const { repository: repo } = deps;
 
   const attempt = (
@@ -203,7 +200,7 @@ export const createSignIn = (deps: SignInDeps) => {
     // An unknown e-mail, or one with no password yet, is checked against a hash of a random
     // password, so the work done is the same as for a wrong password.
     const hash = admin?.passwordHash ?? (await dummyPasswordHash());
-    const right = (await checkPassword(password, hash)) && admin?.passwordHash != null;
+    const right = (await verifyPassword(password, hash)) && admin?.passwordHash != null;
     if (!admin || !right) {
       await attempt(email, admin, caller, 'password', admin ? 'wrong_password' : 'unknown_email');
       return failure(email, admin, caller, { ok: false, code: 'invalid_credentials' });

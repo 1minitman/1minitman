@@ -75,8 +75,6 @@ export interface AdminAccessDeps {
     passkeys: PasskeyVerifier | null;
     /** The breached-password list (rule 17); a list that cannot be read refuses with 503. */
     breach: BreachCheck;
-    /** Tests only: wraps the password check to count calls (rule 8). */
-    verifyPassword?: (password: string, hash: string) => Promise<boolean>;
   };
 }
 
@@ -121,7 +119,6 @@ export const createAdminAccess = ({
         state: signInDeps.state,
         cipher: signInDeps.cipher,
         passkeys: signInDeps.passkeys,
-        verifyPassword: signInDeps.verifyPassword,
         limiter,
         now,
         pendingSeconds: PENDING_SIGNIN_SECONDS,
