@@ -127,6 +127,59 @@ jobs:
       - name: The design gallery is in staging builds only
         run: pnpm --filter @1minitman/admin check:production-bundle
 
+  # The console against the real API (MOD-01-ADM-01-followup-real-api-e2e): one browser journey
+  # through invite, setup, sign-in by each method and "Your security", with Chromium's virtual
+  # authenticator as the passkey. The API runs here on this job's PostgreSQL and Redis with
+  # APP_ENV=local; the invite comes from the developer tool (`admin:dev-invite`). No secret is
+  # used: the env file is the example file, the field-encryption key is made for the run and kept
+  # in memory, and the breached-password range API is answered by a local stand-in
+  # (PWNED_RANGE_URL), so the job calls no outside service. Not a required check: making it one
+  # is the owner's decision.
+  admin-e2e-api:
+    name: admin-e2e-api
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: minitman
+          POSTGRES_PASSWORD: minitman
+          POSTGRES_DB: minitman
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U minitman -d minitman"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The same file layout as a laptop: the example values are the local defaults.
+      - run: cp .env.example .env.development
+      - name: Apply schema to PostgreSQL 16 + PostGIS
+        run: pnpm db:migrate
+      - name: Apply database roles (least privilege)
+        run: pnpm db:roles
+      # The browser only, without `--with-deps` (see admin-e2e above).
+      - name: Install Chromium for Playwright
+        run: pnpm --filter @1minitman/admin exec playwright install chromium
+      # The script builds the workspace packages the console and the API import, then starts the
+      # range stand-in, the API and the built console itself.
+      - name: Admin console journey against the real API
+        run: pnpm --filter @1minitman/admin e2e:api
+
   # End-to-end tests of the billing web app (MOD-00-WEB-03, 1MM-STD-01 section 3.5): Playwright
   # and axe against the production build, at phone and desktop widths in light and dark. The
   # tests answer every API and Sentry request themselves, so the job needs no service, no env
