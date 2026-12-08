@@ -12,6 +12,13 @@ import type { PasskeyCredential, PasskeyVerifier } from '../application/sign-in-
 
 /** The relying-party name shown by the authenticator. */
 export const PASSKEY_RP_NAME = '1minitman admin';
+/**
+ * The COSE algorithms offered and accepted (GAP-MOD01-23): EdDSA, ES256, RS256. Passed
+ * explicitly, because the library's default adds ML-DSA whenever the runtime supports it, and an
+ * ML-DSA signature (2,420 bytes and up) is larger than the assertion schema's `signature` bound,
+ * so such a passkey would enrol and then never sign in. Widen this only with that bound.
+ */
+export const PASSKEY_ALGORITHMS: readonly number[] = [-8, -7, -257];
 /** **Recommendation** (GAP-MOD01-16): the browser's own ceremony time-out. */
 export const PASSKEY_TIMEOUT_MS = 120_000;
 
@@ -71,6 +78,7 @@ export const createPasskeyVerifier = (origin: string): PasskeyVerifier | null =>
         userID: new Uint8Array(Buffer.from(adminId.replaceAll('-', ''), 'hex')),
         excludeCredentials: exclude.map(descriptor),
         attestationType: 'none',
+        supportedAlgorithmIDs: [...PASSKEY_ALGORITHMS],
         authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
         timeout: PASSKEY_TIMEOUT_MS,
       });
@@ -84,6 +92,7 @@ export const createPasskeyVerifier = (origin: string): PasskeyVerifier | null =>
           expectedOrigin: origin,
           expectedRPID: rpID,
           requireUserVerification: true,
+          supportedAlgorithmIDs: [...PASSKEY_ALGORITHMS],
         });
         if (!result.verified) return null;
         const { credential, aaguid } = result.registrationInfo;

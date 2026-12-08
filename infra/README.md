@@ -86,10 +86,10 @@ five logins.
 
 **11. GitHub `staging` environment**
 
-| Kind     | Name                                                                                                                                                 |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Secret   | `DATABASE_MIGRATION_URL`, `RAILWAY_PROJECT_TOKEN`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_PAGES_API_TOKEN` |
-| Variable | `STAGING_API_URL`, `STAGING_ORIGIN_URL`, `R2_ENDPOINT`, `R2_BUCKET_QUARANTINE`, `VITE_API_URL`, `PUBLIC_API_URL`, `PUBLIC_SITE_URL`                  |
+| Kind     | Name                                                                                                                                                                                                   |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Secret   | `DATABASE_MIGRATION_URL`, `RAILWAY_PROJECT_TOKEN`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_PAGES_API_TOKEN`, `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` |
+| Variable | `STAGING_API_URL`, `STAGING_ORIGIN_URL`, `R2_ENDPOINT`, `R2_BUCKET_QUARANTINE`, `VITE_API_URL`, `PUBLIC_API_URL`, `PUBLIC_SITE_URL`                                                                    |
 
 **12. GitHub `preview` environment**: secrets `CLOUDFLARE_PAGES_API_TOKEN`,
 `CLOUDFLARE_ACCOUNT_ID`; variable `VITE_API_URL`.
@@ -529,16 +529,17 @@ Owner, once:
    `access_allowed_email_domains`; then `plan` and `apply`.
 5. GitHub environments (names only; values never in the repository):
 
-| Environment | Kind     | Name                         | Value                                                             |
-| ----------- | -------- | ---------------------------- | ----------------------------------------------------------------- |
-| `staging`   | Secret   | `CLOUDFLARE_PAGES_API_TOKEN` | CI's Pages token (step 3)                                         |
-| `staging`   | Variable | `VITE_API_URL`               | `https://<staging api host>` (same as `STAGING_API_URL`)          |
-| `staging`   | Variable | `PUBLIC_API_URL`             | The same value                                                    |
-| `staging`   | Variable | `PUBLIC_SITE_URL`            | The site's first entry of the Terraform output `pages_origins`    |
-| `preview`   | Secret   | `CLOUDFLARE_PAGES_API_TOKEN` | The same token                                                    |
-| `preview`   | Secret   | `CLOUDFLARE_ACCOUNT_ID`      | The account id                                                    |
-| `preview`   | Variable | `VITE_API_URL`               | `https://<staging api host>`                                      |
-| `preview`   | Rule     | Deployment branches          | None (pull request branches have any name); no required reviewers |
+| Environment | Kind     | Name                                             | Value                                                                                                                              |
+| ----------- | -------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `staging`   | Secret   | `CLOUDFLARE_PAGES_API_TOKEN`                     | CI's Pages token (step 3)                                                                                                          |
+| `staging`   | Secret   | `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` | A Cloudflare Access service token allowed to read the staging site; the deploy's header check sends it (`MOD-00-OPS-03` follow-up) |
+| `staging`   | Variable | `VITE_API_URL`                                   | `https://<staging api host>` (same as `STAGING_API_URL`)                                                                           |
+| `staging`   | Variable | `PUBLIC_API_URL`                                 | The same value                                                                                                                     |
+| `staging`   | Variable | `PUBLIC_SITE_URL`                                | The site's first entry of the Terraform output `pages_origins`                                                                     |
+| `preview`   | Secret   | `CLOUDFLARE_PAGES_API_TOKEN`                     | The same token                                                                                                                     |
+| `preview`   | Secret   | `CLOUDFLARE_ACCOUNT_ID`                          | The account id                                                                                                                     |
+| `preview`   | Variable | `VITE_API_URL`                                   | `https://<staging api host>`                                                                                                       |
+| `preview`   | Rule     | Deployment branches                              | None (pull request branches have any name); no required reviewers                                                                  |
 
 6. Repository variable `STAGING_DEPLOY_ENABLED` = `true` (above).
 
