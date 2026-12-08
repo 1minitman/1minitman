@@ -1,0 +1,214 @@
+import type { ProblemCode } from '@1minitman/contracts';
+import { FieldEncryptionError, type FieldCipher } from '../../../platform/crypto';
+import { sessionState, sessionTimes, type SessionState } from '../domain/session';
+import { checkPasskey, checkTotp, type CheckResult } from './factor-checks';
+import type {
+  Caller,
+  LoginLimiter,
+  PasskeyVerifier,
+  SignInRepository,
+  SignInState,
+} from './sign-in-ports';
+
+/*
+ * Step-up, keep-alive and own sessions (MOD-01-API-05, rules 6 and 18–20, [ADM A03]).
+ * Step-up checks a second factor on a live session: never a password (rule 6). Wrong codes count
+ * on `admin.login` for the account and address, under the same turn as sign-in, so step-up is
+ * not a way round the sign-in lockout (rule 10).
+ */
+
+export interface SessionRow {
+  id: string;
+  mfaFactorId: string | null;
+  reauthAt: Date | null;
+  createdAt: Date;
+  idleExpiresAt: Date;
+  expiresAt: Date;
+}
+
+export interface OwnSessionRow {
+  id: string;
+  createdAt: Date;
+  lastSeenAt: Date;
+  idleExpiresAt: Date;
+  expiresAt: Date;
+  revokedAt: Date | null;
+  revokeReason: string | null;
+  ip: string | null;
+  ipCountry: string | null;
+  ipCity: string | null;
+  userAgent: string | null;
+  factorKind: 'totp' | 'webauthn' | null;
+  factorLabel: string | null;
+}
+
+interface Who {
+  caller: Caller;
+  adminId: string;
+  sessionId: string;
+}
+
+export interface SessionRepository {
+  /** `admin.reauth_window_minutes`, or null when missing or not a positive whole number. */
+  reauthWindowMinutes(): Promise<number | null>;
+  session(sessionId: string): Promise<SessionRow | null>;
+  /** Sets `mfa_verified_at` and `reauth_at`, marks the factor used; `admin.stepup.success`. */
+  stepUpSucceeded(input: Who & { factorId: string; signCount?: number; at: Date }): Promise<void>;
+  /** `admin.stepup.fail` with the failure reason. */
+  stepUpFailed(input: Who & { reason: string }): Promise<void>;
+  /** Moves a live session's idle expiry; null when the session is no longer live. */
+  keepAlive(sessionId: string, idleExpiresAt: Date, at: Date): Promise<Date | null>;
+  ownSessions(adminId: string): Promise<OwnSessionRow[]>;
+  /** Ends one of the admin's own live sessions (`admin.session.revoke`). */
+  revokeOwn(
+    input: Who & { targetId: string; at: Date },
+  ): Promise<'revoked' | 'not_found' | 'ended'>;
+}
+
+export interface SessionsDeps {
+  repository: SessionRepository;
+  signIn: Pick<
+    SignInRepository,
+    'findById' | 'confirmedFactors' | 'passkeyAnomaly' | 'lockoutStarted' | 'idleMinutes'
+  >;
+  state: Pick<
+    SignInState,
+    'takeTurn' | 'endTurn' | 'claimTotpStep' | 'putChallenge' | 'takeChallenge'
+  >;
+  cipher: FieldCipher;
+  /** Null when passkeys are not configured: passkey step-up answers 503. */
+  passkeys: PasskeyVerifier | null;
+  now?: () => Date;
+}
+
+type Refusal = { ok: false; code: ProblemCode; details?: Record<string, unknown> };
+
+export type StepUpInput = { factorId: string; code: string } | { webauthn: unknown };
+
+/** The challenge of a passkey step-up lives with the session. */
+const stepUpChallengeKey = (sessionId: string) => `stepup:${sessionId}`;
+
+export const createSessions = (deps: SessionsDeps) => {
+  const now = deps.now ?? (() => new Date());
+  const { repository: repo, signIn } = deps;
+
+  const lockedRefusal = (seconds: number): Refusal => ({
+    ok: false,
+    code: 'locked',
+    details: { until: new Date(now().getTime() + seconds * 1000).toISOString() },
+  });
+
+  /** Part 1 of a passkey step-up: options for the admin's own passkeys. */
+  const stepUpOptions = async (
+    adminId: string,
+    sessionId: string,
+  ): Promise<{ ok: true; options: object } | Refusal> => {
+    if (!deps.passkeys) return { ok: false, code: 'dependency_unavailable' };
+    const passkeys = (await signIn.confirmedFactors(adminId)).flatMap((f) =>
+      f.kind === 'webauthn' && f.passkey ? [f.passkey] : [],
+    );
+    const { options, challenge } = await deps.passkeys.authenticationOptions(passkeys);
+    await deps.state.putChallenge(stepUpChallengeKey(sessionId), challenge);
+    return { ok: true, options };
+  };
+
+  /** Rule 6: a TOTP code or a passkey → `reauth_at` now; the answer says until when. */
+  const stepUp = async (
+    who: Who,
+    input: StepUpInput,
+    limiter: LoginLimiter,
+  ): Promise<{ ok: true; reauthUntil: Date } | Refusal> => {
+    const admin = await signIn.findById(who.adminId);
+    if (!admin) return { ok: false, code: 'unauthenticated' };
+    const verifier = deps.passkeys;
+    if ('webauthn' in input && !verifier) return { ok: false, code: 'dependency_unavailable' };
+    const subject = limiter.subject(admin.email);
+    const turn = await deps.state.takeTurn(subject);
+    if (!turn) return { ok: false, code: 'rate_limited', details: { retry_after_seconds: 1 } };
+    try {
+      const lockSeconds = await limiter.lockedFor(admin.email);
+      if (lockSeconds > 0) return lockedRefusal(lockSeconds);
+      const minutes = await repo.reauthWindowMinutes();
+      if (minutes === null) return { ok: false, code: 'dependency_unavailable' };
+      const factors = await signIn.confirmedFactors(admin.id);
+      let passed: CheckResult;
+      try {
+        passed =
+          'webauthn' in input
+            ? await checkPasskey(
+                { verifier: verifier!, repository: signIn, caller: who.caller },
+                admin.id,
+                factors,
+                await deps.state.takeChallenge(stepUpChallengeKey(who.sessionId)),
+                input.webauthn,
+              )
+            : await checkTotp(
+                { cipher: deps.cipher, state: deps.state, now: now() },
+                factors,
+                input.factorId,
+                input.code,
+              );
+      } catch (error) {
+        if (!(error instanceof FieldEncryptionError)) throw error;
+        await repo.stepUpFailed({ ...who, reason: 'field_encryption' });
+        return { ok: false, code: 'dependency_unavailable' };
+      }
+      if (typeof passed === 'string' || passed.factorId === null) {
+        await repo.stepUpFailed({ ...who, reason: typeof passed === 'string' ? passed : 'none' });
+        const counted = await limiter.fail(admin.email);
+        if (counted.outcome === 'unavailable') return { ok: false, code: 'dependency_unavailable' };
+        if (counted.outcome !== 'allowed') {
+          const until = new Date(now().getTime() + counted.retryAfterSeconds * 1000);
+          await signIn.lockoutStarted({ caller: who.caller, adminId: admin.id, until });
+          return lockedRefusal(counted.retryAfterSeconds);
+        }
+        return { ok: false, code: 'code_wrong', details: { tries_left: counted.remaining } };
+      }
+      const at = now();
+      await repo.stepUpSucceeded({
+        ...who,
+        factorId: passed.factorId,
+        at,
+        ...(passed.signCount === undefined ? {} : { signCount: passed.signCount }),
+      });
+      return { ok: true, reauthUntil: new Date(at.getTime() + minutes * 60_000) };
+    } finally {
+      await deps.state.endTurn(subject, turn);
+    }
+  };
+
+  /** Rule 18: the idle expiry moves to now + `admin.session_idle_minutes`, capped by the end. */
+  const keepAlive = async (
+    sessionId: string,
+  ): Promise<{ ok: true; idleExpiresAt: Date; expiresAt: Date } | Refusal> => {
+    const minutes = await signIn.idleMinutes();
+    if (minutes === null) return { ok: false, code: 'dependency_unavailable' };
+    const session = await repo.session(sessionId);
+    if (!session) return { ok: false, code: 'unauthenticated' };
+    const at = now();
+    const { idleExpiresAt } = sessionTimes(at, minutes, session.createdAt);
+    const moved = await repo.keepAlive(sessionId, idleExpiresAt, at);
+    if (!moved) return { ok: false, code: 'session_expired' };
+    return { ok: true, idleExpiresAt: moved, expiresAt: session.expiresAt };
+  };
+
+  const ownSessions = async (adminId: string, sessionId: string) => {
+    const at = now();
+    return (await repo.ownSessions(adminId)).map((row) => ({
+      ...row,
+      status: sessionState(row, at) as SessionState,
+      isCurrent: row.id === sessionId,
+    }));
+  };
+
+  const revokeOwn = async (who: Who, targetId: string): Promise<{ ok: true } | Refusal> => {
+    const result = await repo.revokeOwn({ ...who, targetId, at: now() });
+    if (result === 'not_found') return { ok: false, code: 'not_found' };
+    if (result === 'ended') return { ok: false, code: 'illegal_state' };
+    return { ok: true };
+  };
+
+  return { stepUpOptions, stepUp, keepAlive, ownSessions, revokeOwn };
+};
+
+export type Sessions = ReturnType<typeof createSessions>;
