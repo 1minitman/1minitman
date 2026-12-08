@@ -26,6 +26,9 @@ import {
   AdminSessionRevokeAllResultSchema,
   AdminSessionRevokeAllSchema,
   AdminSessionRevokeSchema,
+  AdminExportLinkSchema,
+  AdminExportListQuerySchema,
+  AdminExportPageSchema,
   AdminExportSchema,
   AuditChainStatusSchema,
   AuditEntryDetailSchema,
@@ -712,6 +715,81 @@ export const auditExportRoute = createRoute({
     202: {
       description: 'The queued export.',
       content: { 'application/json': { schema: AdminExportSchema } },
+    },
+  },
+});
+
+// Console exports (GAP-MOD01-05 (d), rule 40, TRX-118): the caller's own files.
+
+const ExportIdParamsSchema = z.object({ id: z.uuid() });
+
+export const adminExportListRoute = createRoute({
+  method: 'get',
+  path: '/exports',
+  tags: ['Admin access'],
+  summary: 'My exports',
+  description:
+    "The caller's own exports, newest first, in every state. Another admin's exports are never " +
+    'listed.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { query: AdminExportListQuerySchema },
+  responses: {
+    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'validation'),
+    200: {
+      description: 'One page of exports.',
+      content: { 'application/json': { schema: AdminExportPageSchema } },
+    },
+  },
+});
+
+export const adminExportRoute = createRoute({
+  method: 'get',
+  path: '/exports/{id}',
+  tags: ['Admin access'],
+  summary: 'One of my exports',
+  description: "Another admin's export answers `not_found`.",
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { params: ExportIdParamsSchema },
+  responses: {
+    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'validation', 'not_found'),
+    200: {
+      description: 'The export.',
+      content: { 'application/json': { schema: AdminExportSchema } },
+    },
+  },
+});
+
+export const adminExportDownloadLinkRoute = createRoute({
+  method: 'post',
+  path: '/exports/{id}/download-link',
+  tags: ['Admin access'],
+  summary: 'A download link for one of my exports',
+  description:
+    'Requester only, and only while the caller still holds the permission the export was made ' +
+    'under (`permission_key`, step-up when that permission requires it; for an audit export ' +
+    '`audit.export`). The link ends when the file does (`expires_at`, at most ' +
+    '`admin.export_link_valid_hours`). Not ready yet: `illegal_state`; past its life: `expired`. ' +
+    'Counts the download and writes `<module>.export.download` (`audit.export.download`).',
+  security: ADMIN_SESSION_SECURITY,
+  // The permission is the export's own, checked per export.
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { headers: IdempotencyHeadersSchema, params: ExportIdParamsSchema },
+  responses: {
+    ...problemResponses(
+      ...PERMISSION_PROBLEMS,
+      ...IDEMPOTENT_WRITE_PROBLEMS,
+      'not_found',
+      'illegal_state',
+      'expired',
+    ),
+    200: {
+      description: 'The signed link.',
+      content: { 'application/json': { schema: AdminExportLinkSchema } },
     },
   },
 });

@@ -1,0 +1,114 @@
+import { describe, expect, test } from 'bun:test';
+import { parseLinkHours, requestOf } from '../jobs/exports-admin-build';
+import {
+  AUDIT_EXPORT_COLUMNS,
+  auditExportKey,
+  csvHeader,
+  csvLine,
+  guardCell,
+  jsonLine,
+  type AuditExportRow,
+} from './audit-file';
+import { exportStorageFromEnv } from './settings';
+
+const row = (values: Partial<AuditExportRow>): AuditExportRow =>
+  ({
+    ...Object.fromEntries(AUDIT_EXPORT_COLUMNS.map((column) => [column, null])),
+    ...values,
+  }) as AuditExportRow;
+
+describe('the audit export file', () => {
+  test('guards display cells that a spreadsheet would run as a formula', () => {
+    for (const value of ['=1+1', '+1', '-1', '@x', '\tx', '\rx', "'x"]) {
+      expect(guardCell(value)).toBe(`'${value}`);
+    }
+    expect(guardCell('plain')).toBe('plain');
+    expect(guardCell('')).toBe('');
+  });
+
+  test('CSV: RFC 4180 quoting, NULL as an empty cell, hash columns never guarded', () => {
+    const line = csvLine(
+      row({ chain_seq: '7', reason: '=a, "b"', hash_input: '=["v2"]', row_hash: 'ab' }),
+    );
+    const cells = line.slice(0, -2).split(',');
+    expect(cells[0]).toBe('7');
+    expect(line).toContain(`"'=a, ""b"""`);
+    expect(line).toContain(`"=[""v2""]"`);
+    expect(line.endsWith('\r\n')).toBe(true);
+    expect(csvHeader()).toBe(`${AUDIT_EXPORT_COLUMNS.join(',')}\r\n`);
+  });
+
+  test('JSONL: text as JSON strings, before and after as the JSON they hold', () => {
+    const line = jsonLine(
+      row({ chain_seq: '1', after: '{"n": 12345678901234567890}', reason: '=x' }),
+    );
+    expect(line.endsWith('}\n')).toBe(true);
+    expect(line).toContain('"chain_seq":"1"');
+    expect(line).toContain('"after":{"n": 12345678901234567890}');
+    expect(line).toContain('"reason":"=x"');
+    expect(line).toContain('"before":null');
+  });
+
+  test('one object key per export', () => {
+    expect(auditExportKey('0193', 'csv')).toBe('audit/0193.csv');
+    expect(auditExportKey('0193', 'jsonl')).toBe('audit/0193.jsonl');
+  });
+});
+
+describe('the build checks', () => {
+  test('link hours: a whole number within 1–24, else none', () => {
+    expect(parseLinkHours(24)).toBe(24);
+    expect(parseLinkHours(1)).toBe(1);
+    for (const value of [0, 25, 1.5, '24', null, undefined])
+      expect(parseLinkHours(value)).toBeNull();
+  });
+
+  const claim = (filters: Record<string, unknown>, format = 'csv') => ({
+    id: 'x',
+    format,
+    filters: { from: '2026-01-01T00:00:00Z', to: '2026-02-01T00:00:00Z', ...filters },
+    claimedAt: new Date(),
+  });
+
+  test('the stored request is checked again', () => {
+    expect(requestOf(claim({ action: 'member.', include_hashes: true }))).toMatchObject({
+      format: 'csv',
+      filters: { action: 'member.' },
+    });
+    expect(() => requestOf(claim({}, 'xlsx'))).toThrow('format');
+    expect(() => requestOf(claim({ to: 'soon' }))).toThrow('range');
+    expect(() => requestOf(claim({ admin_id: 5 }))).toThrow('filters');
+  });
+});
+
+describe('export storage settings', () => {
+  test('names what is missing, never values', () => {
+    expect(exportStorageFromEnv({})).toEqual({
+      ok: false,
+      missing: ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'],
+    });
+  });
+
+  test('the account endpoint and the exports bucket by default; an endpoint overrides', () => {
+    const settings = exportStorageFromEnv({
+      R2_ACCOUNT_ID: 'acct',
+      R2_ACCESS_KEY_ID: 'id',
+      R2_SECRET_ACCESS_KEY: 'secret',
+    });
+    expect(settings).toMatchObject({
+      ok: true,
+      target: { endpoint: 'https://acct.r2.cloudflarestorage.com', bucket: 'exports' },
+    });
+    expect(
+      exportStorageFromEnv({
+        R2_ENDPOINT: 'http://127.0.0.1:9000',
+        R2_ACCESS_KEY_ID: 'id',
+        R2_SECRET_ACCESS_KEY: 'secret',
+        R2_BUCKET_EXPORTS: 'exports-staging',
+      }),
+    ).toMatchObject({
+      ok: true,
+      target: { endpoint: 'http://127.0.0.1:9000', bucket: 'exports-staging' },
+    });
+  });
+});

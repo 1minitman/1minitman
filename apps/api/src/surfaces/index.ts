@@ -65,6 +65,7 @@ export interface SurfaceDeps {
     readMe: AdminAccessRoutesDeps['readMe'];
     signIn?: AdminAccessRoutesDeps['signIn'];
     auditLog?: AdminAccessRoutesDeps['auditLog'];
+    exports?: AdminAccessRoutesDeps['exports'];
   };
 }
 
@@ -80,6 +81,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       stream: (c, principal) => deps.realtime.adminStream.stream(c, principal),
       ...(deps.adminAccess.signIn ? { signIn: deps.adminAccess.signIn } : {}),
       ...(deps.adminAccess.auditLog ? { auditLog: deps.adminAccess.auditLog } : {}),
+      ...(deps.adminAccess.exports ? { exports: deps.adminAccess.exports } : {}),
     }),
 };
 
