@@ -27,6 +27,11 @@ const databaseName = (() => {
   }
 })();
 const throwaway = ci || /^t_[a-z0-9_]+$/.test(databaseName);
+// Under CI the break tests are part of the required check: a skip there would hide a lost check,
+// so a missing migration login fails the file instead (as GAP-STD01-09 does for the others).
+if (ci && !ready) {
+  throw new Error('audit.verify_chain: the chain-break tests need DATABASE_MIGRATION_URL in CI');
+}
 if (ready && !throwaway) {
   console.warn(
     `audit.verify_chain: the chain-break tests are skipped on "${databaseName}". They rewrite ` +
@@ -81,13 +86,14 @@ const tearDown = async ({ worker, owner, admin, runs, incidents }: Fixture) => {
 };
 
 /**
- * A run killed mid-break leaves its row rewritten: tampered reasons carry a prefix, and every row
- * of this file's action is re-linked and re-hashed in chain order, which changes nothing on a
+ * A run killed mid-break leaves its row rewritten, or a row with no chain_seq: those rows of this
+ * file's action are deleted, tampered reasons carry a prefix, and every row of this file's action is re-linked and re-hashed in chain order, which changes nothing on a
  * whole row. Throwaway databases only: nothing else ever rewrites these rows.
  */
 const repairLeftovers = (owner: postgres.Sql) =>
   owner.begin(async (tx) => {
     await tx`SET LOCAL session_replication_role = replica`;
+    await tx`DELETE FROM admin_audit_log WHERE action = ${ACTION} AND chain_seq IS NULL`;
     await tx`
       UPDATE admin_audit_log SET reason = substr(reason, length('tampered: ') + 1)
        WHERE action = ${ACTION} AND reason LIKE 'tampered: %'`;
@@ -308,6 +314,52 @@ describe.skipIf(!ready || !throwaway)(
           expect(outcome.firstBad?.chainSeq).toBe(original.chainSeq);
         },
       );
+      expect((await verifyWith(fixture)).result).toBe('ok');
+    });
+
+    test('a row written around the chain trigger breaks the run, which still walks the chain', async () => {
+      // With triggers off the row gets no chain_seq, prev_hash or row_hash.
+      await rewrite(
+        (tx) => tx`
+          INSERT INTO admin_audit_log (actor_kind, action, target_type, target_id, reason)
+          VALUES ('system', ${ACTION}, 'test', ${fixture.admin}, 'written around the trigger')`,
+      );
+      try {
+        const outcome = await verifyWith(fixture);
+        expect(outcome).toMatchObject({
+          result: 'broken',
+          breakCause: 'null_chain_seq',
+          nullChainSeqRows: 1,
+          firstBad: null,
+        });
+        // The walk ran to the end all the same.
+        expect(BigInt(outcome.lastChainSeq ?? '0')).toBeGreaterThanOrEqual(
+          BigInt(fixture.rows[2]!),
+        );
+        const [run] = await fixture.worker.sql<Record<string, unknown>[]>`
+          SELECT result, break_cause, null_chain_seq_rows::int AS null_chain_seq_rows,
+                 first_bad_chain_seq, last_chain_seq::text, incident_id
+            FROM admin_audit_chain_runs WHERE id = ${outcome.runId}`;
+        expect(run).toEqual({
+          result: 'broken',
+          break_cause: 'null_chain_seq',
+          null_chain_seq_rows: 1,
+          first_bad_chain_seq: null,
+          last_chain_seq: outcome.lastChainSeq,
+          incident_id: outcome.incidentId,
+        });
+        const key = `${CHAIN_BROKEN_TYPE}:null_chain_seq:1`;
+        const bellRow = { type: CHAIN_BROKEN_TYPE, priority: 1, link: '/audit', dedupe_key: key };
+        expect([...(await bell())].filter((row) => row.dedupe_key === key)).toEqual([bellRow]);
+        // The same count found again: the same incident, no second bell row.
+        const again = await verifyWith(fixture);
+        expect(again.incidentId).toBe(outcome.incidentId);
+        expect([...(await bell())].filter((row) => row.dedupe_key === key)).toEqual([bellRow]);
+      } finally {
+        await rewrite(
+          (tx) => tx`DELETE FROM admin_audit_log WHERE action = ${ACTION} AND chain_seq IS NULL`,
+        );
+      }
       expect((await verifyWith(fixture)).result).toBe('ok');
     });
   },

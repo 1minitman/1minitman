@@ -22,12 +22,18 @@ interface FirstBad {
   createdAt: string;
 }
 
+/** Why a run is broken (TRX-119): a row that fails its link or hash, or rows with no place. */
+export type BreakCause = 'chain_mismatch' | 'null_chain_seq';
+
 export interface VerifyOutcome {
   runId: string;
   result: 'ok' | 'broken';
   rowsChecked: number;
   lastChainSeq: string | null;
   firstBad: FirstBad | null;
+  /** Rows with no `chain_seq`: the chain trigger always sets one, so each was written around it. */
+  nullChainSeqRows: number;
+  breakCause: BreakCause | null;
   incidentId: string | null;
 }
 
@@ -36,6 +42,12 @@ export interface VerifyOutcome {
  * Each row must point at the row before it (`prev_hash` equals the previous `row_hash`; the first
  * row has none) and its `row_hash` must equal `admin_audit_row_hash()` recomputed over the row.
  * Rows written during the walk are left to the next run. The walk stops at the first bad row.
+ *
+ * First the run counts rows with no `chain_seq`. Since migration 0001 the chain trigger gives
+ * every row one, so any such row was written with the trigger bypassed: the run ends `broken`
+ * with cause `null_chain_seq` and the count, and the walk still runs, so `last_chain_seq` is
+ * recorded (coordinator, 8 Dec 2026; TRX-119). A row that fails the walk is cause
+ * `chain_mismatch`, which wins when both are found.
  */
 export const verifyChain = async (
   database: Database,
@@ -46,12 +58,15 @@ export const verifyChain = async (
     SELECT (SELECT max(chain_seq) FROM admin_audit_log)::text AS max_seq,
            (SELECT min(created_at) FROM admin_audit_log WHERE chain_seq IS NOT NULL) AS first_at`;
   const maxSeq = bounds?.max_seq ?? null;
+  const [nulls] = await sql<{ rows: string }[]>`
+    SELECT count(*)::text AS rows FROM admin_audit_log WHERE chain_seq IS NULL`;
+  const nullChainSeqRows = Number(nulls?.rows ?? '0');
   // The range is the time the walk covers: the first chained row to the start of the run. An
   // empty log still needs range_to > range_from (CHECK), hence the microsecond.
   const [run] = await sql<{ id: string }[]>`
-    INSERT INTO admin_audit_chain_runs (range_from, range_to)
+    INSERT INTO admin_audit_chain_runs (range_from, range_to, null_chain_seq_rows)
     VALUES (least(${bounds?.first_at ?? null}::timestamptz, now() - interval '1 microsecond'),
-            now())
+            now(), ${nullChainSeqRows})
     RETURNING id`;
   const runId = run!.id;
 
@@ -96,57 +111,111 @@ export const verifyChain = async (
     throw error;
   }
 
-  if (firstBad === null) {
+  const breakCause: BreakCause | null = firstBad
+    ? 'chain_mismatch'
+    : nullChainSeqRows > 0
+      ? 'null_chain_seq'
+      : null;
+  if (breakCause === null) {
     await sql`
       UPDATE admin_audit_chain_runs
          SET finished_at = now(), result = 'ok', rows_checked = ${rowsChecked},
              last_chain_seq = ${lastChainSeq}::bigint
        WHERE id = ${runId}`;
-    return { runId, result: 'ok', rowsChecked, lastChainSeq, firstBad, incidentId: null };
+    return {
+      runId,
+      result: 'ok',
+      rowsChecked,
+      lastChainSeq,
+      firstBad,
+      nullChainSeqRows,
+      breakCause,
+      incidentId: null,
+    };
   }
 
-  const incidentId = await openIncident(database, firstBad);
+  const incidentId = await openIncident(database, firstBad, nullChainSeqRows);
   await sql`
     UPDATE admin_audit_chain_runs
-       SET finished_at = now(), result = 'broken', rows_checked = ${rowsChecked},
-           last_chain_seq = ${lastChainSeq}::bigint,
-           first_bad_chain_seq = ${firstBad.chainSeq}::bigint,
-           first_bad_created_at = ${firstBad.createdAt}::timestamptz, incident_id = ${incidentId}
+       SET finished_at = now(), result = 'broken', break_cause = ${breakCause},
+           rows_checked = ${rowsChecked}, last_chain_seq = ${lastChainSeq}::bigint,
+           first_bad_chain_seq = ${firstBad?.chainSeq ?? null}::bigint,
+           first_bad_created_at = ${firstBad?.createdAt ?? null}::timestamptz,
+           incident_id = ${incidentId}
      WHERE id = ${runId}`;
-  await notifyBroken(database, firstBad.chainSeq);
-  return { runId, result: 'broken', rowsChecked, lastChainSeq, firstBad, incidentId };
+  if (firstBad) await notifyBroken(database, firstBad.chainSeq, firstBad.chainSeq);
+  if (nullChainSeqRows > 0) {
+    await notifyBroken(
+      database,
+      `null_chain_seq:${nullChainSeqRows}`,
+      `null chain_seq ${nullChainSeqRows}`,
+    );
+  }
+  return {
+    runId,
+    result: 'broken',
+    rowsChecked,
+    lastChainSeq,
+    firstBad,
+    nullChainSeqRows,
+    breakCause,
+    incidentId,
+  };
 };
 
 /**
- * One security incident per first bad row: a later run that finds the same break links the
- * incident an earlier run opened instead of opening another (TRX-119).
+ * One security incident per break, deduplicated by cause (TRX-119): per first bad `chain_seq`
+ * for `chain_mismatch`, per count for `null_chain_seq`. A later run that finds the same break
+ * links the incident an earlier run opened instead of opening another.
  */
-const openIncident = async (database: Database, firstBad: FirstBad): Promise<string> => {
+const openIncident = async (
+  database: Database,
+  firstBad: FirstBad | null,
+  nullChainSeqRows: number,
+): Promise<string> => {
   const sql = database.sql;
-  const [known] = await sql<{ incident_id: string }[]>`
-    SELECT incident_id FROM admin_audit_chain_runs
-     WHERE result = 'broken' AND first_bad_chain_seq = ${firstBad.chainSeq}::bigint
-       AND incident_id IS NOT NULL
-     ORDER BY started_at LIMIT 1`;
+  const [known] = firstBad
+    ? await sql<{ incident_id: string }[]>`
+        SELECT incident_id FROM admin_audit_chain_runs
+         WHERE result = 'broken' AND break_cause = 'chain_mismatch'
+           AND first_bad_chain_seq = ${firstBad.chainSeq}::bigint AND incident_id IS NOT NULL
+         ORDER BY started_at LIMIT 1`
+    : await sql<{ incident_id: string }[]>`
+        SELECT incident_id FROM admin_audit_chain_runs
+         WHERE result = 'broken' AND break_cause = 'null_chain_seq'
+           AND null_chain_seq_rows = ${nullChainSeqRows} AND incident_id IS NOT NULL
+         ORDER BY started_at LIMIT 1`;
   if (known) return known.incident_id;
+  const title = firstBad
+    ? `Audit chain broken at chain_seq ${firstBad.chainSeq}`
+    : `Audit chain broken: ${nullChainSeqRows} rows with no chain_seq`;
+  const summary = [
+    firstBad
+      ? `audit.verify_chain found the first bad row at chain_seq ${firstBad.chainSeq}, written ${firstBad.createdAt}.`
+      : null,
+    nullChainSeqRows > 0
+      ? `${nullChainSeqRows} audit rows have no chain_seq: they were written with the chain trigger bypassed.`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(' ');
   const [incident] = await sql<{ id: string }[]>`
     INSERT INTO security_incidents (title, severity, category, summary)
-    VALUES (${`Audit chain broken at chain_seq ${firstBad.chainSeq}`}, 1, 'admin_access_abuse',
-            ${`audit.verify_chain found the first bad row at chain_seq ${firstBad.chainSeq}, written ${firstBad.createdAt}.`})
+    VALUES (${title}, 1, 'admin_access_abuse', ${summary})
     RETURNING id`;
   return incident!.id;
 };
 
 /**
  * `chain.broken` to every active admin who holds `audit.read` through a live role, priority 1,
- * once per first bad row (the dedupe key). The title is an identifier, as for `job.failed`: the
- * console renders the type.
+ * once per break (the dedupe key: `chain.broken:{chain_seq}` or `chain.broken:null_chain_seq:{n}`).
+ * The title is an identifier, as for `job.failed`: the console renders the type.
  */
-const notifyBroken = async (database: Database, chainSeq: string): Promise<number> => {
+const notifyBroken = async (database: Database, key: string, title: string): Promise<number> => {
   const rows = await database.sql<{ admin_id: string }[]>`
     INSERT INTO admin_notifications (admin_id, type, priority, title, link, dedupe_key)
-    SELECT DISTINCT u.id, ${CHAIN_BROKEN_TYPE}, 1, ${`chain_seq ${chainSeq}`}, '/audit',
-           ${`${CHAIN_BROKEN_TYPE}:${chainSeq}`}
+    SELECT DISTINCT u.id, ${CHAIN_BROKEN_TYPE}, 1, ${title}, '/audit',
+           ${`${CHAIN_BROKEN_TYPE}:${key}`}
       FROM admin_users u
       JOIN admin_user_roles ur ON ur.admin_id = u.id
                               AND ur.revoked_at IS NULL
@@ -181,6 +250,8 @@ export const auditVerifyChain = defineJob({
       rowsChecked: outcome.rowsChecked,
       lastChainSeq: outcome.lastChainSeq,
       firstBadChainSeq: outcome.firstBad?.chainSeq ?? null,
+      breakCause: outcome.breakCause,
+      nullChainSeqRows: outcome.nullChainSeqRows,
     });
   },
 });

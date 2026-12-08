@@ -1888,6 +1888,24 @@
             ],
             "pattern": "^\\d{1,19}$"
           },
+          "break_cause": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "chain_mismatch",
+              "null_chain_seq",
+              null
+            ]
+          },
+          "null_chain_seq_rows": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
           "run_by": {
             "type": [
               "string",
@@ -1914,6 +1932,8 @@
           "first_bad_chain_seq",
           "first_bad_created_at",
           "last_chain_seq",
+          "break_cause",
+          "null_chain_seq_rows",
           "run_by",
           "incident_id"
         ]

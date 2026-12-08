@@ -75,6 +75,8 @@ const runColumns = {
   firstBadChainSeq: sql<string | null>`(${adminAuditChainRuns.firstBadChainSeq})::text`,
   firstBadCreatedAt: adminAuditChainRuns.firstBadCreatedAt,
   lastChainSeq: sql<string | null>`(${adminAuditChainRuns.lastChainSeq})::text`,
+  breakCause: adminAuditChainRuns.breakCause,
+  nullChainSeqRows: adminAuditChainRuns.nullChainSeqRows,
   runBy: adminAuditChainRuns.runBy,
   incidentId: adminAuditChainRuns.incidentId,
 };

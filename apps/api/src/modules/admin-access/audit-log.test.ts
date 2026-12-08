@@ -54,6 +54,8 @@ describe('audit log rules without a database (TRX-117)', () => {
     firstBadChainSeq: null,
     firstBadCreatedAt: null,
     lastChainSeq: '10',
+    breakCause: null,
+    nullChainSeqRows: 0,
     runBy: null,
     incidentId: null,
     ...over,
@@ -74,6 +76,7 @@ describe('audit log rules without a database (TRX-117)', () => {
     // Compared as 64-bit integers: as JavaScript numbers 2^53 + 1 and 2^53 are equal.
     const broken = run({
       result: 'broken',
+      breakCause: 'chain_mismatch',
       firstBadChainSeq: '9007199254740993',
       lastChainSeq: '9007199254740993',
     });
@@ -84,6 +87,10 @@ describe('audit log rules without a database (TRX-117)', () => {
     const failed = run({ result: 'failed', lastChainSeq: '7' });
     expect(rowChain('7', failed).status).toBe('verified');
     expect(rowChain('8', failed).status).toBe('unchecked');
+    // Broken only by rows with no chain_seq: the walk itself found every row whole.
+    const unplaced = run({ result: 'broken', breakCause: 'null_chain_seq', nullChainSeqRows: 1 });
+    expect(rowChain('10', unplaced).status).toBe('verified');
+    expect(rowChain('11', unplaced).status).toBe('unchecked');
     // The time a run covered plays no part.
     const elsewhere = run({
       rangeFrom: new Date('2020-01-01T00:00:00Z'),
@@ -445,6 +452,7 @@ describe.skipIf(!url)('the audit log on PostgreSQL (MOD-01-API-10, rules 39 and 
             rowsChecked: 6,
             result,
             firstBadChainSeq: firstBad,
+            breakCause: result === 'broken' ? 'chain_mismatch' : null,
             lastChainSeq: lastSeq,
             runBy,
           })
@@ -503,6 +511,8 @@ describe.skipIf(!url)('the audit log on PostgreSQL (MOD-01-API-10, rules 39 and 
       result: null,
       rows_checked: null,
       last_chain_seq: null,
+      break_cause: null,
+      null_chain_seq_rows: null,
       run_by: null,
     });
   });

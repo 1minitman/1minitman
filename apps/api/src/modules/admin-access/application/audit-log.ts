@@ -56,6 +56,10 @@ export interface AuditChainRunRow {
   firstBadCreatedAt: Date | null;
   /** The highest `chain_seq` the run checked, as decimal text (TRX-119). */
   lastChainSeq: string | null;
+  /** Why a broken run is broken (TRX-119); null unless `result` is `broken`. */
+  breakCause: 'chain_mismatch' | 'null_chain_seq' | null;
+  /** Rows with no `chain_seq` when the run started; null for runs before migration 0012. */
+  nullChainSeqRows: number | null;
   runBy: string | null;
   incidentId: string | null;
 }

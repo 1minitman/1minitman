@@ -459,6 +459,7 @@ export const AdminOwnSessionsRevokeOthersResultSchema = z
 
 export const AUDIT_ACTOR_KINDS = ['system', 'member', 'admin'] as const;
 export const AUDIT_CHAIN_RESULTS = ['ok', 'broken', 'failed'] as const;
+export const AUDIT_CHAIN_BREAK_CAUSES = ['chain_mismatch', 'null_chain_seq'] as const;
 export const AUDIT_EXPORT_FORMATS = ['csv', 'jsonl'] as const;
 export const ADMIN_EXPORT_STATUSES = ['queued', 'building', 'ready', 'expired', 'failed'] as const;
 
@@ -558,6 +559,14 @@ export const AuditChainRunSchema = z
     first_bad_created_at: z.iso.datetime().nullable(),
     /** The highest `chain_seq` the run checked (TRX-119); null before its first row. */
     last_chain_seq: BigintTextSchema.nullable(),
+    /**
+     * Why a broken run is broken (TRX-119): `chain_mismatch`, a row failing its link or hash (at
+     * `first_bad_chain_seq`), or `null_chain_seq`, rows written around the chain trigger. Null
+     * unless `result` is `broken`.
+     */
+    break_cause: z.enum(AUDIT_CHAIN_BREAK_CAUSES).nullable(),
+    /** Rows with no `chain_seq` when the run started; null for runs before this was counted. */
+    null_chain_seq_rows: z.number().int().nonnegative().nullable(),
     /** Null for the nightly job; the admin who asked for a manual run otherwise. */
     run_by: z.uuid().nullable(),
     incident_id: z.uuid().nullable(),

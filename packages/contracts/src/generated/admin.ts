@@ -4105,6 +4105,9 @@ export interface components {
             /** Format: date-time */
             first_bad_created_at: string | null;
             last_chain_seq: string | null;
+            /** @enum {string|null} */
+            break_cause: "chain_mismatch" | "null_chain_seq" | null;
+            null_chain_seq_rows: number | null;
             /** Format: uuid */
             run_by: string | null;
             /** Format: uuid */
