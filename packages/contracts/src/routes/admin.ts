@@ -16,6 +16,7 @@ import {
   AdminWebAuthnAttestationSchema,
   AdminWebAuthnOptionsSchema,
   AdminOwnSessionListSchema,
+  AdminOwnSessionsRevokeOthersResultSchema,
   AdminSessionTimesSchema,
   AdminStepUpResultSchema,
   AdminStepUpSchema,
@@ -26,12 +27,12 @@ import {
   AdminSessionRevokeAllResultSchema,
   AdminSessionRevokeAllSchema,
   AdminSessionRevokeSchema,
-  AdminApprovalApproveSchema,
-  AdminApprovalDetailSchema,
-  AdminApprovalListQuerySchema,
-  AdminApprovalPageSchema,
-  AdminApprovalRejectSchema,
-  AdminApprovalSchema,
+  AdminExportSchema,
+  AuditChainStatusSchema,
+  AuditEntryDetailSchema,
+  AuditEntryPageSchema,
+  AuditExportRequestSchema,
+  AuditListQuerySchema,
 } from '../schemas/admin';
 import { IdempotencyHeadersSchema } from '../schemas/headers';
 import { AdminStreamEventSchema } from '../schemas/realtime';
@@ -518,6 +519,33 @@ export const adminOwnSessionRevokeRoute = createRoute({
   },
 });
 
+export const adminOwnSessionsRevokeOthersRoute = createRoute({
+  method: 'post',
+  path: '/me/sessions/revoke-others',
+  tags: ['Admin access'],
+  summary: 'End all of your own sessions but this one',
+  description:
+    'TRX-113. No step-up, as for ending one of your own sessions. Every other live session of ' +
+    'the signed-in admin ends, and so does a sign-in of theirs that has passed the password ' +
+    'step; the session that sends the request is kept. Answers how many sessions were ended, ' +
+    'which may be none.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { headers: IdempotencyHeadersSchema },
+  responses: {
+    ...problemResponses(
+      ...ADMIN_SESSION_PROBLEMS,
+      ...IDEMPOTENCY_KEY_PROBLEMS,
+      'dependency_unavailable',
+    ),
+    200: {
+      description: 'The number of sessions ended.',
+      content: { 'application/json': { schema: AdminOwnSessionsRevokeOthersResultSchema } },
+    },
+  },
+});
+
 // Other admins' sessions (MOD-01-API-05b, rule 21, [ADM A03]).
 
 /** The refusals of a permission route: the session ones, the permission and step-up. */
@@ -535,7 +563,10 @@ export const adminSessionsListRoute = createRoute({
   path: '/admin-sessions',
   tags: ['Admin access'],
   summary: "Admins' sessions, newest first",
-  description: 'Filter by `admin_id` and by `live`. Keyset pages of 25, 50 or 100.',
+  description:
+    'Filter by `admin_id`, by `live` and by `status` (one of the four states a row carries). ' +
+    'Each row names its admin: `admin_display_name`, and `admin_email_masked`, never the ' +
+    'address. Keyset pages of 25, 50 or 100.',
   security: ADMIN_SESSION_SECURITY,
   [ADMIN_PERMISSION_EXTENSION]: 'admins.manage',
   [RATE_LIMIT_POLICY_EXTENSION]: null,
@@ -620,6 +651,102 @@ export const adminLoginAttemptsListRoute = createRoute({
   },
 });
 
+// The audit log (MOD-01-API-10, rules 39 and 40, [ADM A07]; parameters TRX-117).
+
+export const auditListRoute = createRoute({
+  method: 'get',
+  path: '/audit',
+  tags: ['Admin access'],
+  summary: 'Search the audit log',
+  description:
+    'Rule 39: `from` and `to` are required and at most `admin.audit_query_max_days` (31) days ' +
+    'apart, so partitions are pruned; a wider or reversed range is a 422 on `to`. `action` is a ' +
+    'prefix of at least 2 characters, `q` an exact `request_id`, every other filter an exact ' +
+    'match. Keyset pages of 25, 50 or 100; the id is a 64-bit number sent as text. 503 when the ' +
+    'range limit cannot be read.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: 'audit.read',
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { query: AuditListQuerySchema },
+  responses: {
+    ...problemResponses(...PERMISSION_PROBLEMS, 'validation', 'dependency_unavailable'),
+    200: {
+      description: 'One page of audit rows.',
+      content: { 'application/json': { schema: AuditEntryPageSchema } },
+    },
+  },
+});
+
+export const auditEntryRoute = createRoute({
+  method: 'get',
+  path: '/audit/{created_at}/{id}',
+  tags: ['Admin access'],
+  summary: 'One audit row with its changes and hashes',
+  description:
+    'The row is addressed by its partition key and id. `chain` says whether the latest finished ' +
+    'verification covering the row found the chain whole.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: 'audit.read',
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: {
+    params: z.object({
+      created_at: z.iso.datetime({ offset: true }),
+      // At most the largest bigint: a longer number would fail the cast, not miss a row.
+      id: z
+        .string()
+        .regex(/^\d{1,19}$/)
+        .refine((id) => BigInt(id) <= 9223372036854775807n, 'Past the largest 64-bit id'),
+    }),
+  },
+  responses: {
+    ...problemResponses(...PERMISSION_PROBLEMS, 'validation', 'not_found'),
+    200: {
+      description: 'The audit row.',
+      content: { 'application/json': { schema: AuditEntryDetailSchema } },
+    },
+  },
+});
+
+export const auditChainStatusRoute = createRoute({
+  method: 'get',
+  path: '/audit/chain-status',
+  tags: ['Admin access'],
+  summary: 'The latest audit chain verification',
+  description: 'The newest `admin_audit_chain_runs` row by start time, running or finished.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: 'audit.read',
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  responses: {
+    ...problemResponses(...PERMISSION_PROBLEMS),
+    200: {
+      description: 'The latest run, or null before the first.',
+      content: { 'application/json': { schema: AuditChainStatusSchema } },
+    },
+  },
+});
+
+export const auditExportRoute = createRoute({
+  method: 'post',
+  path: '/audit/exports',
+  tags: ['Admin access'],
+  summary: 'Ask for an audit export',
+  description:
+    'Rule 40: a reason and step-up; at most one year, CSV or JSONL. The export is queued for ' +
+    '`exports.admin.build`; the file always carries `chain_seq`, `prev_hash` and `row_hash`. ' +
+    'Writes `audit.export`.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: 'audit.export',
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { headers: IdempotencyHeadersSchema, body: json(AuditExportRequestSchema) },
+  responses: {
+    ...problemResponses(...PERMISSION_PROBLEMS, ...IDEMPOTENT_WRITE_PROBLEMS),
+    202: {
+      description: 'The queued export.',
+      content: { 'application/json': { schema: AdminExportSchema } },
+    },
+  },
+});
+
 // The admin event stream (MOD-01-API-05c, [ADM §1.6]).
 
 export const adminStreamRoute = createRoute({
@@ -643,144 +770,6 @@ export const adminStreamRoute = createRoute({
     200: {
       description: 'The event stream; each `data` line is one event.',
       content: { 'text/event-stream': { schema: AdminStreamEventSchema } },
-    },
-  },
-});
-
-// Approvals (MOD-01-API-06, [ADM A06]; rules 32–36). The request itself is made by each
-// approval-gated route, which answers 202 with `AdminApprovalAccepted` (rule 7).
-
-const approvalParams = z.object({ approval_id: z.uuid() });
-
-export const adminApprovalsListRoute = createRoute({
-  method: 'get',
-  path: '/approvals',
-  tags: ['Admin approvals'],
-  summary: 'Approval requests, newest first',
-  description:
-    '`tab=waiting`: pending requests you could decide; `tab=mine` (default): your requests; ' +
-    '`tab=all`: every request, with `approvals.read`. Filter by `status` and `permission_key`. ' +
-    'Keyset pages of 25, 50 or 100.',
-  security: ADMIN_SESSION_SECURITY,
-  [ADMIN_PERMISSION_EXTENSION]: null,
-  [RATE_LIMIT_POLICY_EXTENSION]: null,
-  request: { query: AdminApprovalListQuerySchema },
-  responses: {
-    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'permission', 'validation'),
-    200: {
-      description: 'One page of requests.',
-      content: { 'application/json': { schema: AdminApprovalPageSchema } },
-    },
-  },
-});
-
-export const adminApprovalRoute = createRoute({
-  method: 'get',
-  path: '/approvals/{approval_id}',
-  tags: ['Admin approvals'],
-  summary: 'One approval request, with the target now and its audit rows',
-  description:
-    'Shown to the requester, to an admin who may decide it, and to holders of ' +
-    '`approvals.read`; anyone else gets 404.',
-  security: ADMIN_SESSION_SECURITY,
-  [ADMIN_PERMISSION_EXTENSION]: null,
-  [RATE_LIMIT_POLICY_EXTENSION]: null,
-  request: { params: approvalParams },
-  responses: {
-    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'not_found'),
-    200: {
-      description: 'The request.',
-      content: { 'application/json': { schema: AdminApprovalDetailSchema } },
-    },
-  },
-});
-
-export const adminApprovalApproveRoute = createRoute({
-  method: 'post',
-  path: '/approvals/{approval_id}/approve',
-  tags: ['Admin approvals'],
-  summary: 'Approve a request and execute it once',
-  description:
-    "Needs `approvals.decide` (step-up) and the request's own permission in the target's " +
-    'scope; never the requester (403 `approval_self`), and only the named approver when there ' +
-    'is one. The target must still be as the request saw it (409 `approval_target_changed`). ' +
-    'The change runs in the transaction that records it. If the change fails at a provider, ' +
-    "the request becomes `failed` and the answer is the provider's problem; approving a " +
-    '`failed` request retries it.',
-  security: ADMIN_SESSION_SECURITY,
-  [ADMIN_PERMISSION_EXTENSION]: 'approvals.decide',
-  [RATE_LIMIT_POLICY_EXTENSION]: null,
-  request: {
-    params: approvalParams,
-    headers: IdempotencyHeadersSchema,
-    body: json(AdminApprovalApproveSchema),
-  },
-  responses: {
-    ...problemResponses(
-      ...PERMISSION_PROBLEMS,
-      ...IDEMPOTENT_WRITE_PROBLEMS,
-      'not_found',
-      'approval_self',
-      'not_pending',
-      'approval_target_changed',
-      'provider_error',
-    ),
-    200: {
-      description: 'Executed.',
-      content: { 'application/json': { schema: AdminApprovalSchema } },
-    },
-  },
-});
-
-export const adminApprovalRejectRoute = createRoute({
-  method: 'post',
-  path: '/approvals/{approval_id}/reject',
-  tags: ['Admin approvals'],
-  summary: 'Reject a pending request',
-  description: 'The same gate as approve; a note of 5–2,000 characters.',
-  security: ADMIN_SESSION_SECURITY,
-  [ADMIN_PERMISSION_EXTENSION]: 'approvals.decide',
-  [RATE_LIMIT_POLICY_EXTENSION]: null,
-  request: {
-    params: approvalParams,
-    headers: IdempotencyHeadersSchema,
-    body: json(AdminApprovalRejectSchema),
-  },
-  responses: {
-    ...problemResponses(
-      ...PERMISSION_PROBLEMS,
-      ...IDEMPOTENT_WRITE_PROBLEMS,
-      'not_found',
-      'approval_self',
-      'not_pending',
-    ),
-    200: {
-      description: 'Rejected.',
-      content: { 'application/json': { schema: AdminApprovalSchema } },
-    },
-  },
-});
-
-export const adminApprovalCancelRoute = createRoute({
-  method: 'post',
-  path: '/approvals/{approval_id}/cancel',
-  tags: ['Admin approvals'],
-  summary: 'Withdraw your own pending request',
-  description: 'Only the requester, while the request is pending; anyone else gets 404.',
-  security: ADMIN_SESSION_SECURITY,
-  [ADMIN_PERMISSION_EXTENSION]: null,
-  [RATE_LIMIT_POLICY_EXTENSION]: null,
-  request: { params: approvalParams, headers: IdempotencyHeadersSchema },
-  responses: {
-    ...problemResponses(
-      ...ADMIN_SESSION_PROBLEMS,
-      ...IDEMPOTENT_WRITE_PROBLEMS,
-      'not_found',
-      'not_pending',
-    ),
-    200: {
-      description: 'Cancelled.',
-      content: { 'application/json': { schema: AdminApprovalSchema } },
     },
   },
 });

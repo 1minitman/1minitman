@@ -1108,6 +1108,18 @@
           "is_current"
         ]
       },
+      "AdminOwnSessionsRevokeOthersResult": {
+        "type": "object",
+        "properties": {
+          "revoked": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "revoked"
+        ]
+      },
       "AdminSessionPage": {
         "type": "object",
         "properties": {
@@ -1233,6 +1245,12 @@
           "admin_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "admin_display_name": {
+            "type": "string"
+          },
+          "admin_email_masked": {
+            "type": "string"
           }
         },
         "required": [
@@ -1248,7 +1266,9 @@
           "user_agent",
           "status",
           "revoke_reason",
-          "admin_id"
+          "admin_id",
+          "admin_display_name",
+          "admin_email_masked"
         ]
       },
       "AdminLoginAttemptPage": {
@@ -1401,13 +1421,13 @@
           "reason"
         ]
       },
-      "AdminApprovalPage": {
+      "AuditEntryPage": {
         "type": "object",
         "properties": {
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/AdminApproval"
+              "$ref": "#/components/schemas/AuditEntry"
             }
           },
           "next_cursor": {
@@ -1439,15 +1459,50 @@
           "has_more"
         ]
       },
-      "AdminApproval": {
+      "AuditEntry": {
         "type": "object",
         "properties": {
           "id": {
             "type": "string",
+            "pattern": "^\\d{1,19}$"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actor_kind": {
+            "type": "string",
+            "enum": [
+              "system",
+              "member",
+              "admin"
+            ]
+          },
+          "admin_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "admin_display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "session_id": {
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
           },
           "permission_key": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "action": {
             "type": "string"
@@ -1461,70 +1516,137 @@
               "null"
             ]
           },
-          "payload": {
-            "$ref": "#/components/schemas/AdminApprovalPayload"
-          },
           "reason": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
-          "requested_by": {
+          "approval_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "ip": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user_agent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "request_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "actor_kind",
+          "admin_id",
+          "admin_display_name",
+          "session_id",
+          "permission_key",
+          "action",
+          "target_type",
+          "target_id",
+          "reason",
+          "approval_id",
+          "ip",
+          "user_agent",
+          "request_id"
+        ]
+      },
+      "AuditChainStatus": {
+        "type": "object",
+        "properties": {
+          "run": {
+            "$ref": "#/components/schemas/AuditChainRun"
+          }
+        },
+        "required": [
+          "run"
+        ]
+      },
+      "AuditChainRun": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "id": {
             "type": "string",
             "format": "uuid"
           },
-          "requested_at": {
+          "started_at": {
             "type": "string",
             "format": "date-time"
           },
-          "status": {
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "range_from": {
             "type": "string",
+            "format": "date-time"
+          },
+          "range_to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "rows_checked": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "result": {
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
-              "pending",
-              "approved",
-              "rejected",
-              "expired",
-              "executed",
-              "cancelled",
-              "failed"
+              "ok",
+              "broken",
+              "failed",
+              null
             ]
           },
-          "decided_by": {
+          "first_bad_chain_seq": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^\\d{1,19}$"
+          },
+          "first_bad_created_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "run_by": {
             "type": [
               "string",
               "null"
             ],
             "format": "uuid"
           },
-          "decided_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "decision_note": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "executed_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "execution_error": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "approver_id": {
+          "incident_id": {
             "type": [
               "string",
               "null"
@@ -1534,113 +1656,243 @@
         },
         "required": [
           "id",
-          "permission_key",
-          "action",
-          "target_type",
-          "target_id",
-          "payload",
-          "reason",
-          "requested_by",
-          "requested_at",
-          "status",
-          "decided_by",
-          "decided_at",
-          "decision_note",
-          "executed_at",
-          "execution_error",
-          "expires_at",
-          "approver_id"
+          "started_at",
+          "finished_at",
+          "range_from",
+          "range_to",
+          "rows_checked",
+          "result",
+          "first_bad_chain_seq",
+          "first_bad_created_at",
+          "run_by",
+          "incident_id"
         ]
       },
-      "AdminApprovalPayload": {
+      "AdminExport": {
         "type": "object",
         "properties": {
-          "before": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "module": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "building",
+              "ready",
+              "expired",
+              "failed"
+            ]
+          },
+          "filters": {
             "type": "object",
             "additionalProperties": {}
           },
-          "after": {
-            "type": "object",
-            "additionalProperties": {}
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         },
         "required": [
-          "before",
-          "after"
+          "id",
+          "module",
+          "kind",
+          "format",
+          "status",
+          "filters",
+          "created_at",
+          "expires_at"
         ]
       },
-      "AdminApprovalDetail": {
+      "AuditExportRequest": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "filters": {
+            "type": "object",
+            "properties": {
+              "admin_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "actor_kind": {
+                "type": "string",
+                "enum": [
+                  "system",
+                  "member",
+                  "admin"
+                ]
+              },
+              "action": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 200
+              },
+              "target_type": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "target_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "permission_key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "approval_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "has_reason": {
+                "type": "string",
+                "enum": [
+                  "true",
+                  "false"
+                ]
+              },
+              "q": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            "default": {},
+            "additionalProperties": false
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "csv",
+              "jsonl"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "format",
+          "reason"
+        ]
+      },
+      "AuditEntryDetail": {
         "allOf": [
           {
-            "$ref": "#/components/schemas/AdminApproval"
+            "$ref": "#/components/schemas/AuditEntry"
           },
           {
             "type": "object",
             "properties": {
-              "current": {
+              "before": {
                 "type": [
                   "object",
                   "null"
                 ],
                 "additionalProperties": {}
               },
-              "audit": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "pattern": "^\\d{1,19}$"
-                    },
-                    "action": {
-                      "type": "string"
-                    },
-                    "admin_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "format": "uuid"
-                    },
-                    "created_at": {
-                      "type": "string",
-                      "format": "date-time"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "action",
-                    "admin_id",
-                    "created_at"
-                  ]
-                }
+              "after": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "additionalProperties": {}
+              },
+              "chain_seq": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^\\d{1,19}$"
+              },
+              "prev_hash": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "row_hash": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "chain": {
+                "$ref": "#/components/schemas/AuditRowChain"
               }
             },
             "required": [
-              "current",
-              "audit"
+              "before",
+              "after",
+              "chain_seq",
+              "prev_hash",
+              "row_hash",
+              "chain"
             ]
           }
         ]
       },
-      "AdminApprovalApprove": {
+      "AuditRowChain": {
         "type": "object",
         "properties": {
-          "note": {
-            "type": "string"
-          }
-        }
-      },
-      "AdminApprovalReject": {
-        "type": "object",
-        "properties": {
-          "note": {
-            "type": "string"
+          "status": {
+            "type": "string",
+            "enum": [
+              "verified",
+              "broken",
+              "unchecked"
+            ]
+          },
+          "run_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "checked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         },
         "required": [
-          "note"
+          "status",
+          "run_id",
+          "checked_at"
         ]
       }
     },
@@ -4266,13 +4518,148 @@
         }
       }
     },
+    "/admin/v1/me/sessions/revoke-others": {
+      "post": {
+        "tags": [
+          "Admin access"
+        ],
+        "summary": "End all of your own sessions but this one",
+        "description": "TRX-113. No step-up, as for ending one of your own sessions. Every other live session of the signed-in admin ends, and so does a sign-in of theirs that has passed the password step; the session that sends the request is kept. Answers how many sessions were ended, which may be none.",
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": null,
+        "x-rate-limit-policy": null,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The number of sessions ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOwnSessionsRevokeOthersResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "x-problem-codes": [
+              "idempotency_key_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/v1/admin-sessions": {
       "get": {
         "tags": [
           "Admin access"
         ],
         "summary": "Admins' sessions, newest first",
-        "description": "Filter by `admin_id` and by `live`. Keyset pages of 25, 50 or 100.",
+        "description": "Filter by `admin_id`, by `live` and by `status` (one of the four states a row carries). Each row names its admin: `admin_display_name`, and `admin_email_masked`, never the address. Keyset pages of 25, 50 or 100.",
         "security": [
           {
             "adminSession": []
@@ -4330,6 +4717,20 @@
             },
             "required": false,
             "name": "live",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "live",
+                "idle",
+                "expired",
+                "revoked"
+              ]
+            },
+            "required": false,
+            "name": "status",
             "in": "query"
           }
         ],
@@ -4898,19 +5299,19 @@
         }
       }
     },
-    "/admin/v1/approvals": {
+    "/admin/v1/audit": {
       "get": {
         "tags": [
-          "Admin approvals"
+          "Admin access"
         ],
-        "summary": "Approval requests, newest first",
-        "description": "`tab=waiting`: pending requests you could decide; `tab=mine` (default): your requests; `tab=all`: every request, with `approvals.read`. Filter by `status` and `permission_key`. Keyset pages of 25, 50 or 100.",
+        "summary": "Search the audit log",
+        "description": "Rule 39: `from` and `to` are required and at most `admin.audit_query_max_days` (31) days apart, so partitions are pruned; a wider or reversed range is a 422 on `to`. `action` is a prefix of at least 2 characters, `q` an exact `request_id`, every other filter an exact match. Keyset pages of 25, 50 or 100; the id is a 64-bit number sent as text. 503 when the range limit cannot be read.",
         "security": [
           {
             "adminSession": []
           }
         ],
-        "x-admin-permission": null,
+        "x-admin-permission": "audit.read",
         "x-rate-limit-policy": null,
         "parameters": [
           {
@@ -4935,9 +5336,10 @@
             "schema": {
               "type": "string",
               "enum": [
-                "requested_at"
+                "created_at:desc",
+                "created_at:asc"
               ],
-              "default": "requested_at"
+              "default": "created_at:desc"
             },
             "required": false,
             "name": "sort",
@@ -4946,52 +5348,122 @@
           {
             "schema": {
               "type": "string",
-              "enum": [
-                "waiting",
-                "mine",
-                "all"
-              ],
-              "default": "mine"
+              "format": "date-time"
+            },
+            "required": true,
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": true,
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             },
             "required": false,
-            "name": "tab",
+            "name": "admin_id",
             "in": "query"
           },
           {
             "schema": {
               "type": "string",
               "enum": [
-                "pending",
-                "approved",
-                "rejected",
-                "expired",
-                "executed",
-                "cancelled",
-                "failed"
+                "system",
+                "member",
+                "admin"
               ]
             },
             "required": false,
-            "name": "status",
+            "name": "actor_kind",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 200
+            },
+            "required": false,
+            "name": "action",
             "in": "query"
           },
           {
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 100
+              "maxLength": 200
+            },
+            "required": false,
+            "name": "target_type",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "required": false,
+            "name": "target_id",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
             },
             "required": false,
             "name": "permission_key",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "approval_id",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "required": false,
+            "name": "has_reason",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "required": false,
+            "name": "q",
             "in": "query"
           }
         ],
         "responses": {
           "200": {
-            "description": "One page of requests.",
+            "description": "One page of audit rows.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminApprovalPage"
+                  "$ref": "#/components/schemas/AuditEntryPage"
                 }
               }
             }
@@ -5011,13 +5483,14 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required",
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
             "x-problem-codes": [
               "suspended",
               "password_change_required",
               "mfa_enrolment_required",
               "ip_not_allowed",
-              "permission"
+              "permission",
+              "reauth_required"
             ],
             "content": {
               "application/problem+json": {
@@ -5065,42 +5538,44 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       }
     },
-    "/admin/v1/approvals/{approval_id}": {
+    "/admin/v1/audit/chain-status": {
       "get": {
         "tags": [
-          "Admin approvals"
+          "Admin access"
         ],
-        "summary": "One approval request, with the target now and its audit rows",
-        "description": "Shown to the requester, to an admin who may decide it, and to holders of `approvals.read`; anyone else gets 404.",
+        "summary": "The latest audit chain verification",
+        "description": "The newest `admin_audit_chain_runs` row by start time, running or finished.",
         "security": [
           {
             "adminSession": []
           }
         ],
-        "x-admin-permission": null,
+        "x-admin-permission": "audit.read",
         "x-rate-limit-policy": null,
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "approval_id",
-            "in": "path"
-          }
-        ],
         "responses": {
           "200": {
-            "description": "The request.",
+            "description": "The latest run, or null before the first.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminApprovalDetail"
+                  "$ref": "#/components/schemas/AuditChainStatus"
                 }
               }
             }
@@ -5120,25 +5595,14 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed",
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
             "x-problem-codes": [
               "suspended",
               "password_change_required",
               "mfa_enrolment_required",
-              "ip_not_allowed"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`not_found`: Not found",
-            "x-problem-codes": [
-              "not_found"
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
             ],
             "content": {
               "application/problem+json": {
@@ -5177,30 +5641,21 @@
         }
       }
     },
-    "/admin/v1/approvals/{approval_id}/approve": {
+    "/admin/v1/audit/exports": {
       "post": {
         "tags": [
-          "Admin approvals"
+          "Admin access"
         ],
-        "summary": "Approve a request and execute it once",
-        "description": "Needs `approvals.decide` (step-up) and the request's own permission in the target's scope; never the requester (403 `approval_self`), and only the named approver when there is one. The target must still be as the request saw it (409 `approval_target_changed`). The change runs in the transaction that records it. If the change fails at a provider, the request becomes `failed` and the answer is the provider's problem; approving a `failed` request retries it.",
+        "summary": "Ask for an audit export",
+        "description": "Rule 40: a reason and step-up; at most one year, CSV or JSONL. The export is queued for `exports.admin.build`; the file always carries `chain_seq`, `prev_hash` and `row_hash`. Writes `audit.export`.",
         "security": [
           {
             "adminSession": []
           }
         ],
-        "x-admin-permission": "approvals.decide",
+        "x-admin-permission": "audit.export",
         "x-rate-limit-policy": null,
         "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "approval_id",
-            "in": "path"
-          },
           {
             "schema": {
               "type": "string",
@@ -5216,18 +5671,18 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AdminApprovalApprove"
+                "$ref": "#/components/schemas/AuditExportRequest"
               }
             }
           }
         },
         "responses": {
-          "200": {
-            "description": "Executed.",
+          "202": {
+            "description": "The queued export.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminApproval"
+                  "$ref": "#/components/schemas/AdminExport"
                 }
               }
             }
@@ -5260,28 +5715,14 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required; `approval_self`: Approver is the requester",
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
             "x-problem-codes": [
               "suspended",
               "password_change_required",
               "mfa_enrolment_required",
               "ip_not_allowed",
               "permission",
-              "reauth_required",
-              "approval_self"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`not_found`: Not found",
-            "x-problem-codes": [
-              "not_found"
+              "reauth_required"
             ],
             "content": {
               "application/problem+json": {
@@ -5292,209 +5733,10 @@
             }
           },
           "409": {
-            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `not_pending`: Not pending; `approval_target_changed`: Approval target changed",
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
             "x-problem-codes": [
               "idempotency_key_reused",
-              "idempotency_in_progress",
-              "not_pending",
-              "approval_target_changed"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`validation`: Validation failed",
-            "x-problem-codes": [
-              "validation"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "423": {
-            "description": "`locked`: Locked",
-            "x-problem-codes": [
-              "locked"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "`provider_error`: Provider error",
-            "x-problem-codes": [
-              "provider_error"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
-            "x-problem-codes": [
-              "dependency_unavailable"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/admin/v1/approvals/{approval_id}/reject": {
-      "post": {
-        "tags": [
-          "Admin approvals"
-        ],
-        "summary": "Reject a pending request",
-        "description": "The same gate as approve; a note of 5–2,000 characters.",
-        "security": [
-          {
-            "adminSession": []
-          }
-        ],
-        "x-admin-permission": "approvals.decide",
-        "x-rate-limit-policy": null,
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "approval_id",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "idempotency-key",
-            "in": "header"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AdminApprovalReject"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Rejected.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AdminApproval"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "`idempotency_key_required`: Idempotency-Key required",
-            "x-problem-codes": [
-              "idempotency_key_required"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required; `approval_self`: Approver is the requester",
-            "x-problem-codes": [
-              "suspended",
-              "password_change_required",
-              "mfa_enrolment_required",
-              "ip_not_allowed",
-              "permission",
-              "reauth_required",
-              "approval_self"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`not_found`: Not found",
-            "x-problem-codes": [
-              "not_found"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `not_pending`: Not pending",
-            "x-problem-codes": [
-              "idempotency_key_reused",
-              "idempotency_in_progress",
-              "not_pending"
+              "idempotency_in_progress"
             ],
             "content": {
               "application/problem+json": {
@@ -5559,60 +5801,47 @@
         }
       }
     },
-    "/admin/v1/approvals/{approval_id}/cancel": {
-      "post": {
+    "/admin/v1/audit/{created_at}/{id}": {
+      "get": {
         "tags": [
-          "Admin approvals"
+          "Admin access"
         ],
-        "summary": "Withdraw your own pending request",
-        "description": "Only the requester, while the request is pending; anyone else gets 404.",
+        "summary": "One audit row with its changes and hashes",
+        "description": "The row is addressed by its partition key and id. `chain` says whether the latest finished verification covering the row found the chain whole.",
         "security": [
           {
             "adminSession": []
           }
         ],
-        "x-admin-permission": null,
+        "x-admin-permission": "audit.read",
         "x-rate-limit-policy": null,
         "parameters": [
           {
             "schema": {
               "type": "string",
-              "format": "uuid"
+              "format": "date-time"
             },
             "required": true,
-            "name": "approval_id",
+            "name": "created_at",
             "in": "path"
           },
           {
             "schema": {
               "type": "string",
-              "format": "uuid"
+              "pattern": "^\\d{1,19}$"
             },
             "required": true,
-            "name": "idempotency-key",
-            "in": "header"
+            "name": "id",
+            "in": "path"
           }
         ],
         "responses": {
           "200": {
-            "description": "Cancelled.",
+            "description": "The audit row.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminApproval"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "`idempotency_key_required`: Idempotency-Key required",
-            "x-problem-codes": [
-              "idempotency_key_required"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/AuditEntryDetail"
                 }
               }
             }
@@ -5632,12 +5861,14 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed",
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
             "x-problem-codes": [
               "suspended",
               "password_change_required",
               "mfa_enrolment_required",
-              "ip_not_allowed"
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
             ],
             "content": {
               "application/problem+json": {
@@ -5651,21 +5882,6 @@
             "description": "`not_found`: Not found",
             "x-problem-codes": [
               "not_found"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `not_pending`: Not pending",
-            "x-problem-codes": [
-              "idempotency_key_reused",
-              "idempotency_in_progress",
-              "not_pending"
             ],
             "content": {
               "application/problem+json": {
@@ -5705,19 +5921,6 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
-            "x-problem-codes": [
-              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {

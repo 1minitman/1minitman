@@ -6,12 +6,12 @@ import type { Router } from '../../../platform/http/router';
 import type { IdempotencyStore } from '../../../platform/idempotency';
 import type { RateLimits } from '../../../platform/rate-limit';
 import type { AdminStreamHub } from '../../../platform/realtime';
+import type { AuditLog } from '../application/audit-log';
 import type { OwnAccount } from '../application/own-account';
+import { mountAuditRoutes } from './audit-routes';
 import type { Sessions } from '../application/sessions';
 import { mountOwnAccountRoutes } from './own-account-routes';
 import { mountSessionRoutes } from './session-routes';
-import { mountApprovalRoutes } from './approval-routes';
-import type { ApprovalEngine } from '../infrastructure/approval-engine';
 import { mountSignInRoutes, type SignInRoutesDeps } from './sign-in-routes';
 
 /** Sign-in as wired by the composition root; absent in tools and tests that do not sign in. */
@@ -53,6 +53,7 @@ const unwired: AdminSignInWiring = {
     keepAlive: down,
     ownSessions: down,
     revokeOwn: down,
+    revokeOwnOthers: down,
     listSessions: down,
     listLoginAttempts: down,
     revokeAny: down,
@@ -60,14 +61,12 @@ const unwired: AdminSignInWiring = {
   },
 };
 
-/** Without an engine, every approval route refuses (the document still lists them). */
-const unwiredApprovals: ApprovalEngine = {
-  request: down,
-  approve: down,
-  reject: down,
-  cancel: down,
+/** Without a database every audit read refuses (the document still lists the operations). */
+const unwiredAuditLog: AuditLog = {
   list: down,
-  get: down,
+  entry: down,
+  chainStatus: down,
+  requestExport: down,
 };
 
 /** What the routes need from the module (`SurfaceDeps.adminAccess`). */
@@ -80,8 +79,8 @@ export interface AdminAccessRoutesDeps {
   /** The SSE response for one tab: `realtime.adminStream.stream` (MOD-01-API-05c). */
   stream: AdminStreamHub['stream'];
   signIn?: AdminSignInWiring;
-  /** The approval engine (MOD-01-API-06); without it the approval routes answer 503. */
-  approvals?: ApprovalEngine;
+  /** The audit log (MOD-01-API-10); absent in tools and tests that do not read it. */
+  auditLog?: AuditLog;
 }
 
 /** MOD-01 routes on the admin surface router (base path `/admin/v1`). */
@@ -116,9 +115,9 @@ export const mountAdminAccessRoutes = (router: Router, deps: AdminAccessRoutesDe
     sessions: wiring.sessions,
     idempotency: deps.idempotency,
   });
-  mountApprovalRoutes(router, {
+  mountAuditRoutes(router, {
     guards: deps.guards,
-    approvals: deps.approvals ?? unwiredApprovals,
+    auditLog: deps.auditLog ?? unwiredAuditLog,
     idempotency: deps.idempotency,
   });
   return router;
