@@ -1,0 +1,42 @@
+import { useState } from 'react';
+import { ApiError } from './problem';
+
+/** The request header of 1MM-STD-13: a UUID the client makes when an action starts. */
+export const IDEMPOTENCY_HEADER = 'Idempotency-Key';
+
+export interface ActionKey {
+  /**
+   * Sends one write with its key. A new action gets a new key. The key is kept only while
+   * the last try got no answer at all (the request may or may not have arrived), and only for
+   * the same body: the retry of that same action then carries the same key, so the API runs
+   * it once. Any answer, success or refusal, ends the action.
+   */
+  run: <T>(body: unknown, send: (headers: Record<string, string>) => Promise<T>) => Promise<T>;
+}
+
+export const createActionKey = (newKey: () => string = () => crypto.randomUUID()): ActionKey => {
+  // Memory only. The body is kept as text just to tell "the same action again" from a new one.
+  let pending: { key: string; body: string } | undefined;
+  return {
+    run: async (body, send) => {
+      const text = JSON.stringify(body ?? null);
+      if (pending?.body !== text) pending = { key: newKey(), body: text };
+      const { key } = pending;
+      try {
+        const result = await send({ [IDEMPOTENCY_HEADER]: key });
+        pending = undefined;
+        return result;
+      } catch (error) {
+        const unanswered = error instanceof ApiError && error.problem.status === 0;
+        if (!unanswered) pending = undefined;
+        throw error;
+      }
+    },
+  };
+};
+
+/** One key holder per write, for the life of the component. */
+export const useActionKey = (): ActionKey => useState(() => createActionKey())[0];
+
+/** The API refused a key it has seen with another body, or whose answer it cannot repeat. */
+export const KEY_REUSED = 'idempotency_key_reused';
