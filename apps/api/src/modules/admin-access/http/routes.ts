@@ -45,14 +45,14 @@ const unwired: AdminSignInWiring = {
     verify: down,
   },
   sessions: {
-    stepUpOptions: () => Promise.reject(new ProblemError('dependency_unavailable')),
-    stepUp: () => Promise.reject(new ProblemError('dependency_unavailable')),
-    keepAlive: () => Promise.reject(new ProblemError('dependency_unavailable')),
-    ownSessions: () => Promise.reject(new ProblemError('dependency_unavailable')),
-    revokeOwn: () => Promise.reject(new ProblemError('dependency_unavailable')),
-    listSessions: () => Promise.reject(new ProblemError('dependency_unavailable')),
-    revokeAny: () => Promise.reject(new ProblemError('dependency_unavailable')),
-    revokeAll: () => Promise.reject(new ProblemError('dependency_unavailable')),
+    stepUpOptions: down,
+    stepUp: down,
+    keepAlive: down,
+    ownSessions: down,
+    revokeOwn: down,
+    listSessions: down,
+    revokeAny: down,
+    revokeAll: down,
   },
 };
 
