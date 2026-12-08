@@ -112,15 +112,12 @@ describe('outbox', () => {
     expect(current.received()).toEqual(['a']);
     expect(old.calls()).toEqual([]);
 
-    // With the current one removed too, the kind has no sender: its item cannot be sent from
-    // here, so it is dropped and reported, as for a kind this build never knew.
+    // With the current one removed too, the kind has no sender: its item waits for one.
     removeCurrent();
     outbox.enqueue('test.reaction', { target: 'b', action: 'like' });
-    await expect(outbox.flush()).resolves.toMatchObject({ sent: 0, dropped: 1, left: 0 });
+    await expect(outbox.flush()).resolves.toMatchObject({ sent: 0, dropped: 0, left: 1 });
     expect(current.calls()).toHaveLength(1);
-    expect(report).toHaveBeenCalledWith(
-      expect.objectContaining({ message: expect.stringContaining('unknown kind "test.reaction"') }),
-    );
+    expect(report).not.toHaveBeenCalled();
   });
 
   it('works without being told whom to tell about changes', async () => {
@@ -393,16 +390,62 @@ describe('outbox', () => {
     expect(outbox.pending()).toHaveLength(OUTBOX_MAX_ITEMS);
   });
 
-  it('drops and reports an item of a kind this build cannot send', async () => {
+  // GAP-MOD00-77: the app starts sending before every module has registered its sender.
+  it('keeps an item whose kind has no sender yet, and sends it once the sender registers', async () => {
+    const server = fakeServer();
+    const outbox = make();
+    const queued = outbox.enqueue('test.reaction', { target: 'a' });
+
+    // The first send after a restart runs before the owning module has registered.
+    await expect(outbox.flush()).resolves.toEqual({ sent: 0, visibleSent: 0, dropped: 0, left: 1 });
+    await expect(outbox.flush()).resolves.toMatchObject({ dropped: 0, left: 1 });
+    expect(outbox.pending()).toEqual([queued]);
+    expect(report).not.toHaveBeenCalled();
+
+    outbox.registerSender('test.reaction', { send: server.send });
+    await expect(outbox.flush()).resolves.toMatchObject({ sent: 1, dropped: 0, left: 0 });
+    expect(server.received()).toEqual(['a']);
+    expect(server.calls()).toEqual([queued?.id]);
+  });
+
+  it('holds everything behind an item with no sender, so the order is kept', async () => {
+    const server = fakeServer();
+    const outbox = make();
+    outbox.registerSender('test.reaction', { send: server.send });
+    outbox.enqueue('test.reaction', { target: 'a' });
+    outbox.enqueue('test.late', { target: 'b' });
+    outbox.enqueue('test.reaction', { target: 'c' });
+
+    // 'a' goes; 'b' has no sender, so 'c' waits behind it instead of overtaking.
+    await expect(outbox.flush()).resolves.toMatchObject({ sent: 1, dropped: 0, left: 2 });
+    expect(server.received()).toEqual(['a']);
+
+    outbox.registerSender('test.late', { send: server.send });
+    await expect(outbox.flush()).resolves.toMatchObject({ sent: 2, dropped: 0, left: 0 });
+    expect(server.received()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('a kind this build never learns leaves by the age limit, reported, and frees the queue', async () => {
     const server = fakeServer();
     const outbox = make();
     outbox.registerSender('test.reaction', { send: server.send });
     outbox.enqueue('from.another.build', { target: 'x' });
+    clock += OUTBOX_MAX_AGE_MS - 1;
     outbox.enqueue('test.reaction', { target: 'a' });
 
+    // Not yet seven days old: still waiting, and holding 'a'.
+    await expect(outbox.flush()).resolves.toMatchObject({ sent: 0, dropped: 0, left: 2 });
+    expect(report).not.toHaveBeenCalled();
+
+    clock += 2;
     await expect(outbox.flush()).resolves.toMatchObject({ sent: 1, dropped: 1, left: 0 });
-    expect(report).toHaveBeenCalledTimes(1);
     expect(server.received()).toEqual(['a']);
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: 'Outbox item of kind "from.another.build" expired with no sender',
+      }),
+    );
   });
 
   it('counts only what the member did in "N reactions sent"', async () => {

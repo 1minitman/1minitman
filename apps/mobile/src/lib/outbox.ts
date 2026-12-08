@@ -92,9 +92,12 @@ export interface FlushResult {
   sent: number;
   /** Of `sent`, the items whose sender is marked `visible`. */
   visibleSent: number;
-  /** Refused by the server, too old, faulty, another member's, or of a kind unknown here. */
+  /** Refused by the server, too old, faulty or another member's. */
   dropped: number;
-  /** Still queued, because the connection or the session failed part-way. */
+  /**
+   * Still queued: the connection or the session failed part-way, or the item at the front is of
+   * a kind that has no sender yet.
+   */
   left: number;
 }
 
@@ -177,15 +180,18 @@ export const createOutbox = ({
         continue;
       }
       if (now() - item.queuedAt > OUTBOX_MAX_AGE_MS) {
+        // With no sender there is nobody to tell, so it is said here: nothing leaves unseen.
+        if (sender === undefined) {
+          report(new Error(`Outbox item of kind "${item.kind}" expired with no sender`));
+        }
         drop('expired');
         continue;
       }
       if (sender === undefined) {
-        // Written by a build that knew a kind this one does not: it can never be sent from here.
-        remove(item.id);
-        result.dropped += 1;
-        report(new Error(`Outbox item of unknown kind "${item.kind}" dropped`));
-        continue;
+        // Nobody has registered for this kind yet. The module that owns it may register a
+        // moment after the app starts, so the item is kept and the run stops here, which also
+        // keeps the order behind it. A kind this build never learns leaves by the age limit.
+        break;
       }
 
       try {
