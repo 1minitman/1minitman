@@ -20,24 +20,21 @@ const down = (): Promise<never> => Promise.reject(new ProblemError('dependency_u
 const unwired: AdminSignInWiring = {
   appEnv: 'local',
   pendingSeconds: 0,
-  signIn: () => {
-    const down = () => Promise.reject(new ProblemError('dependency_unavailable'));
-    return {
-      password: down,
-      totp: down,
-      recoveryCode: down,
-      passkeyOptions: down,
-      passkey: down,
-      acceptInvite: down,
-    };
-  },
-  signOut: () => Promise.reject(new ProblemError('dependency_unavailable')),
+  signIn: () => ({
+    password: down,
+    totp: down,
+    recoveryCode: down,
+    passkeyOptions: down,
+    passkey: down,
+    acceptInvite: down,
+  }),
+  signOut: down,
   ownAccount: {
-    setPassword: () => Promise.reject(new ProblemError('dependency_unavailable')),
-    startTotp: () => Promise.reject(new ProblemError('dependency_unavailable')),
-    confirmTotp: () => Promise.reject(new ProblemError('dependency_unavailable')),
-    removeFactor: () => Promise.reject(new ProblemError('dependency_unavailable')),
-    regenerateRecoveryCodes: () => Promise.reject(new ProblemError('dependency_unavailable')),
+    setPassword: down,
+    startTotp: down,
+    confirmTotp: down,
+    removeFactor: down,
+    regenerateRecoveryCodes: down,
   },
   passkeyEnrolment: {
     options: down,
