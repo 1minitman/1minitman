@@ -12,7 +12,7 @@ import {
   adminSessions,
   adminUsers,
 } from '@1minitman/db/schema';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import * as passwordHashing from '../../platform/passwords/hash';
 import { randomBytes } from 'node:crypto';
 import { createApp } from '../../app';
@@ -74,6 +74,8 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
   /** The sign-in state, with a hook that runs once in the middle of the next TOTP check. */
   const signInState = createMemorySignInState();
   let duringFactorCheck: (() => Promise<void>) | undefined;
+  /** Runs once, right after the next password of a sign-in has been found right. */
+  let afterPasswordCheck: (() => Promise<void>) | undefined;
   const idempotencyStore = createMemoryIdempotencyStore();
 
   const makeAdmin = async (
@@ -165,9 +167,15 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         cipher,
         passkeys: createPasskeyVerifier(ORIGIN),
         breach,
-        verifyPassword: (password, hash) => {
+        verifyPassword: async (password, hash) => {
           passwordChecks += 1;
-          return verifyPassword(password, hash);
+          const right = await verifyPassword(password, hash);
+          const hook = afterPasswordCheck;
+          if (right && hook) {
+            afterPasswordCheck = undefined;
+            await hook();
+          }
+          return right;
         },
       },
     });
@@ -1624,6 +1632,117 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       expect(await json(ended)).toMatchObject({ reason: 'session_expired', cause: 'revoked' });
     });
 
+    test('a password change ends a sign-in that passed the password step before it (GAP-MOD01-24)', async () => {
+      const admin = await makeAdmin('su-pw-pending');
+      const a = nextIp();
+      const b = nextIp();
+      const keep = await signedIn(admin, a);
+      // Someone with the old password is between the password and the factor.
+      const pending = cookiesOf(await signInPassword(admin.email, b));
+      expect(pending).not.toBe('');
+      const next = 'a different long synthetic phrase';
+      const changed = await send('POST', '/me/password', a, keep, { password: next });
+      expect(changed.status).toBe(204);
+
+      // The right code no longer finishes that sign-in: the answer of an expired one.
+      const factor = await call(
+        '/auth/mfa/totp',
+        { factor_id: admin.factorId, code: code(admin.secret, 1) },
+        b,
+        pending,
+      );
+      expect(factor.status).toBe(401);
+      expect(await json(factor)).toMatchObject({ reason: 'unauthenticated' });
+      expect(cookiesOf(factor)).toBe('');
+      const live = await database.db
+        .select({ id: adminSessions.id })
+        .from(adminSessions)
+        .where(and(eq(adminSessions.adminId, admin.adminId), isNull(adminSessions.revokedAt)));
+      expect(live).toHaveLength(1);
+
+      // A sign-in begun afterwards, with the new password, works.
+      const later = cookiesOf(await signInPassword(admin.email, b, next));
+      const done = await call(
+        '/auth/mfa/totp',
+        { factor_id: admin.factorId, code: code(admin.secret, 1) },
+        b,
+        later,
+      );
+      expect(done.status).toBe(204);
+    });
+
+    test('a password change during the password step of a sign-in ends that sign-in (review of #123)', async () => {
+      const admin = await makeAdmin('su-pw-inflight');
+      const a = nextIp();
+      const b = nextIp();
+      const keep = await signedIn(admin, a);
+      const sessions = async () =>
+        database.db
+          .select({ id: adminSessions.id, revokedAt: adminSessions.revokedAt })
+          .from(adminSessions)
+          .where(eq(adminSessions.adminId, admin.adminId));
+      expect(await sessions()).toHaveLength(1);
+
+      // The old password has just been found right, and the sign-in is not yet recorded, when
+      // the whole password change runs: its mark is older than the sign-in that follows.
+      let changed: Response | undefined;
+      afterPasswordCheck = async () => {
+        changed = await send('POST', '/me/password', a, keep, {
+          password: 'a different long synthetic phrase',
+        });
+      };
+      const pending = cookiesOf(await signInPassword(admin.email, b));
+      expect(changed?.status).toBe(204);
+      expect(pending).not.toBe('');
+
+      // The factor step sees that the password it rests on has been replaced: the answer of an
+      // expired sign-in, and no session is made for it.
+      const factor = await call(
+        '/auth/mfa/totp',
+        { factor_id: admin.factorId, code: code(admin.secret, 1) },
+        b,
+        pending,
+      );
+      expect(factor.status).toBe(401);
+      expect(await json(factor)).toMatchObject({ reason: 'unauthenticated' });
+      expect(cookiesOf(factor)).toBe('');
+      expect(await sessions()).toHaveLength(1);
+      // The pending sign-in is gone, so the passkey step is refused as well.
+      expect((await call('/auth/mfa/webauthn/options', {}, b, pending)).status).toBe(401);
+    });
+
+    test('a password change during the factor check of a sign-in ends that sign-in (review of #123)', async () => {
+      const admin = await makeAdmin('su-pw-factor');
+      const a = nextIp();
+      const b = nextIp();
+      const keep = await signedIn(admin, a);
+      const pending = cookiesOf(await signInPassword(admin.email, b));
+
+      // The factor step has compared the password time and is checking the code when the
+      // password changes: the session it then makes must not be handed out.
+      let changed: Response | undefined;
+      duringFactorCheck = async () => {
+        changed = await send('POST', '/me/password', a, keep, {
+          password: 'a different long synthetic phrase',
+        });
+      };
+      const factor = await call(
+        '/auth/mfa/totp',
+        { factor_id: admin.factorId, code: code(admin.secret, 1) },
+        b,
+        pending,
+      );
+      expect(changed?.status).toBe(204);
+      expect(factor.status).toBe(401);
+      expect(cookiesOf(factor)).toBe('');
+      const live = await database.db
+        .select({ id: adminSessions.id })
+        .from(adminSessions)
+        .where(and(eq(adminSessions.adminId, admin.adminId), isNull(adminSessions.revokedAt)));
+      expect(live).toHaveLength(1);
+      expect((await send('GET', '/me', a, keep)).status).toBe(200);
+    });
+
     test('an invite session is not a fresh factor check; confirming a factor is', async () => {
       const { token, tokenHash } = newInviteToken();
       const [user] = await withAdminTx(database, (tx) =>
@@ -2059,6 +2178,85 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       expect(session).not.toBe('');
       expect((await send('GET', '/me', from, session)).status).toBe(200);
       expect(await sessionsOf()).toBe(1);
+    });
+
+    test('revoke-all ends a sign-in waiting at the passkey step: the assertion is refused (GAP-MOD01-24)', async () => {
+      const boss = await manager('as-pending-pk');
+      const target = await makeAdmin('as-pending-pk-target');
+      const from = nextIp();
+      const bossSession = await signedIn(boss, from);
+      const targetIp = nextIp();
+      // The target has a passkey, added from a session of their own.
+      const targetSession = await signedIn(target, targetIp);
+      const key = softwareAuthenticator(ORIGIN);
+      const registration = await send(
+        'POST',
+        '/me/mfa/webauthn/register/options',
+        targetIp,
+        targetSession,
+        { label: 'Laptop' },
+        crypto.randomUUID(),
+      );
+      expect(registration.status).toBe(200);
+      const added = await send(
+        'POST',
+        '/me/mfa/webauthn/register/verify',
+        targetIp,
+        targetSession,
+        key.register((await registration.json()) as { challenge: string }),
+        crypto.randomUUID(),
+      );
+      expect(added.status).toBe(201);
+      const liveSessions = async () =>
+        (
+          await database.db
+            .select({ id: adminSessions.id })
+            .from(adminSessions)
+            .where(and(eq(adminSessions.adminId, target.adminId), isNull(adminSessions.revokedAt)))
+        ).length;
+      expect(await liveSessions()).toBe(1);
+
+      // A new sign-in has passed the password step and holds its passkey challenge.
+      const pending = cookiesOf(await signInPassword(target.email, targetIp));
+      const options = await call('/auth/mfa/webauthn/options', {}, targetIp, pending);
+      expect(options.status).toBe(200);
+      const request = (await options.json()) as { challenge: string };
+
+      const ended = await send(
+        'POST',
+        '/admin-sessions/revoke-all',
+        from,
+        bossSession,
+        { admin_id: target.adminId, reason: 'Password known to someone else' },
+        crypto.randomUUID(),
+      );
+      expect(await json(ended)).toEqual({ revoked: 1 });
+
+      // The right assertion for that challenge no longer finishes the sign-in.
+      key.counter = 1;
+      const verify = await call(
+        '/auth/mfa/webauthn/verify',
+        key.assert(request),
+        targetIp,
+        pending,
+      );
+      expect(verify.status).toBe(401);
+      expect(await json(verify)).toMatchObject({ reason: 'unauthenticated' });
+      expect(cookiesOf(verify)).toBe('');
+      expect(await liveSessions()).toBe(0);
+
+      // A sign-in begun after the revoke-all works with the same passkey.
+      const laterPending = cookiesOf(await signInPassword(target.email, targetIp));
+      const laterOptions = await call('/auth/mfa/webauthn/options', {}, targetIp, laterPending);
+      key.counter = 2;
+      const later = await call(
+        '/auth/mfa/webauthn/verify',
+        key.assert((await laterOptions.json()) as { challenge: string }),
+        targetIp,
+        laterPending,
+      );
+      expect(later.status).toBe(204);
+      expect(await liveSessions()).toBe(1);
     });
 
     test('a revoke-all that lands while the factor is being checked still wins (review of #113)', async () => {
