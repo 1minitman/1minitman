@@ -60,7 +60,7 @@ export interface OwnAccountDeps {
   repository: OwnAccountRepository;
   breach: BreachCheck;
   cipher: FieldCipher;
-  state: Pick<SignInState, 'claimTotpStep' | 'voidPending'>;
+  state: Pick<SignInState, 'claimTotpStep'>;
   /** A password change or a factor removal ends the other sessions (`session.revoked`). */
   sessionsEnded?: SessionsEnded;
   now?: () => Date;
@@ -110,9 +110,8 @@ export const createOwnAccount = (deps: OwnAccountDeps) => {
     }
     // A list that cannot be read throws 503: a password is never accepted unchecked.
     if (await deps.breach.isBreached(password)) return fieldRefusal('password', 'breached');
-    // A sign-in that passed the password step with the old password ends too (GAP-MOD01-24):
-    // first the mark, then the other sessions, as revoke-all does.
-    await deps.state.voidPending(adminId);
+    // The write moves `password_set_at`, which ends every sign-in that proved the old password
+    // and has not finished: the factor step compares it (GAP-MOD01-24, review of #123).
     await repo.setPassword({
       caller,
       adminId,

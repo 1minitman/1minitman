@@ -4,6 +4,8 @@ import { createRedisSignInState } from './index';
 import { PENDING_SIGNIN_SECONDS } from './infrastructure/signin-state';
 
 const url = process.env.REDIS_URL;
+/** `password_set_at` of the row a pending sign-in was checked against, in ms. */
+const SET_AT = Date.UTC(2026, 11, 1);
 
 describe.skipIf(!url)('sign-in state in Redis (MOD-01-API-04b)', () => {
   const redis = new RedisClient(url ?? '');
@@ -12,11 +14,30 @@ describe.skipIf(!url)('sign-in state in Redis (MOD-01-API-04b)', () => {
 
   test('a pending sign-in is read back until it is ended; a malformed token reads nothing', async () => {
     const adminId = crypto.randomUUID();
-    const token = await state.begin({ adminId });
-    expect(await state.read(token)).toEqual({ adminId });
+    const token = await state.begin({ adminId, passwordSetAt: SET_AT });
+    expect(await state.read(token)).toEqual({ adminId, passwordSetAt: SET_AT });
     expect(await state.read('not-a-token')).toBeNull();
     await state.end(token);
     expect(await state.read(token)).toBeNull();
+  });
+
+  test('a pending sign-in stored before the password time existed reads it as null', async () => {
+    const adminId = crypto.randomUUID();
+    const token = await state.begin({ adminId, passwordSetAt: SET_AT });
+    // Rewrite it as an older release wrote it: the admin and the start time only.
+    const names = (await redis.send('KEYS', ['admin:signin:*'])) as string[];
+    let rewritten = 0;
+    for (const name of names) {
+      const value = await redis.get(name);
+      if (!value?.includes(adminId)) continue;
+      const stored = JSON.parse(value) as Record<string, unknown>;
+      delete stored.passwordSetAt;
+      await redis.send('SET', [name, JSON.stringify(stored), 'KEEPTTL']);
+      rewritten += 1;
+    }
+    expect(rewritten).toBe(1);
+    expect(await state.read(token)).toEqual({ adminId, passwordSetAt: null });
+    await state.end(token);
   });
 
   test("the times are the Redis server's, not this process's (review of #113)", async () => {
@@ -31,7 +52,7 @@ describe.skipIf(!url)('sign-in state in Redis (MOD-01-API-04b)', () => {
     const from = await timeOf();
     Date.now = () => realNow() - 3_600_000;
     try {
-      const token = await state.begin({ adminId });
+      const token = await state.begin({ adminId, passwordSetAt: SET_AT });
       await state.voidPending(adminId);
       const mark = Number(await redis.get(`admin:signin:revoked:${adminId}`));
       const to = await timeOf();
@@ -49,16 +70,16 @@ describe.skipIf(!url)('sign-in state in Redis (MOD-01-API-04b)', () => {
     const timed = createRedisSignInState(redis, () => at);
     const adminId = crypto.randomUUID();
     const other = crypto.randomUUID();
-    const before = await timed.begin({ adminId });
-    const sameInstant = await timed.begin({ adminId });
-    const theirs = await timed.begin({ adminId: other });
-    expect(await timed.read(before)).toEqual({ adminId });
+    const before = await timed.begin({ adminId, passwordSetAt: SET_AT });
+    const sameInstant = await timed.begin({ adminId, passwordSetAt: SET_AT });
+    const theirs = await timed.begin({ adminId: other, passwordSetAt: SET_AT });
+    expect(await timed.read(before)).toEqual({ adminId, passwordSetAt: SET_AT });
 
     await timed.voidPending(adminId);
     expect(await timed.read(before)).toBeNull();
     // Begun in the same millisecond as the mark: refused, the safe side of the tie.
     expect(await timed.read(sameInstant)).toBeNull();
-    expect(await timed.read(theirs)).toEqual({ adminId: other });
+    expect(await timed.read(theirs)).toEqual({ adminId: other, passwordSetAt: SET_AT });
     // The refused ones are deleted, not only hidden.
     expect(await redis.exists(`admin:signin:revoked:${adminId}`)).toBe(true);
     const ttl = (await redis.ttl(`admin:signin:revoked:${adminId}`)) as number;
@@ -66,8 +87,8 @@ describe.skipIf(!url)('sign-in state in Redis (MOD-01-API-04b)', () => {
     expect(ttl).toBeLessThanOrEqual(PENDING_SIGNIN_SECONDS);
 
     at += 1;
-    const after = await timed.begin({ adminId });
-    expect(await timed.read(after)).toEqual({ adminId });
+    const after = await timed.begin({ adminId, passwordSetAt: SET_AT });
+    expect(await timed.read(after)).toEqual({ adminId, passwordSetAt: SET_AT });
     await timed.end(after);
     await timed.end(theirs);
     await redis.del(`admin:signin:revoked:${adminId}`);

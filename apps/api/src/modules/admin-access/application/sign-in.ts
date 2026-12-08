@@ -221,7 +221,12 @@ export const createSignIn = (deps: SignInDeps) => {
     if (needsRehash(admin.passwordHash!)) {
       await repo.setPasswordHash(admin.id, await hashPassword(password));
     }
-    const pendingToken = await deps.state.begin({ adminId: admin.id });
+    // The time is the one of the row whose hash was just checked, not a later read: a password
+    // change that lands from here on makes the factor step refuse this sign-in.
+    const pendingToken = await deps.state.begin({
+      adminId: admin.id,
+      passwordSetAt: admin.passwordSetAt?.getTime() ?? null,
+    });
     await attempt(email, admin, caller, 'password', null);
     return {
       ok: true,
@@ -259,6 +264,11 @@ export const createSignIn = (deps: SignInDeps) => {
     if (!pending) return { ok: false, code: 'unauthenticated' };
     const admin = await repo.findById(pending.adminId);
     if (!admin) return { ok: false, code: 'unauthenticated' };
+    // The password this sign-in proved has since been replaced: the answer of an expired one.
+    if ((admin.passwordSetAt?.getTime() ?? null) !== pending.passwordSetAt) {
+      await deps.state.end(pendingToken!);
+      return { ok: false, code: 'unauthenticated' };
+    }
     if (!(await deps.ipAllowed(caller.ip))) {
       await attempt(admin.email, admin, caller, 'mfa', 'ip_not_allowed');
       return { ok: false, code: 'ip_not_allowed' };
@@ -304,8 +314,13 @@ export const createSignIn = (deps: SignInDeps) => {
       // during the check ended it without touching this session, which did not exist yet
       // (review of #113). So it is read again now that the session does: revoke-all writes its
       // mark before it ends sessions, so either this read sees the mark, or the session was
-      // already there for the revoke-all to end.
-      if (!(await deps.state.read(pendingToken!))) {
+      // already there for the revoke-all to end. The password is read again for the same
+      // reason (review of #123): a change that was being written during the check is waited
+      // for and seen here, and one that starts later ends this session with the others.
+      if (
+        !(await deps.state.read(pendingToken!)) ||
+        (await repo.settledPasswordSetAt(admin.id)) !== pending.passwordSetAt
+      ) {
         await repo.endVoidedSession({
           caller,
           adminId: admin.id,

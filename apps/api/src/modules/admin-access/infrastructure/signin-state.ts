@@ -51,6 +51,12 @@ interface StoredPending extends PendingSignIn {
  * before this rule) counts as begun before any mark. A tie goes to the mark: refusing a sign-in
  * begun in the same millisecond costs a retry, letting it through could defeat the revoke.
  */
+/** The fields of a pending sign-in; one stored before `passwordSetAt` existed reads as null. */
+const pendingOf = (pending: PendingSignIn): PendingSignIn => ({
+  adminId: pending.adminId,
+  passwordSetAt: pending.passwordSetAt ?? null,
+});
+
 const voided = (pending: StoredPending, mark: string | null): boolean =>
   mark !== null && (pending.begunAt ?? 0) <= Number(mark);
 
@@ -73,7 +79,7 @@ export const createRedisSignInState = (redis: RedisClient, clock?: () => number)
       const begunAt = await now();
       await redis.send('SET', [
         tokenKey(token),
-        JSON.stringify({ adminId: pending.adminId, begunAt } satisfies StoredPending),
+        JSON.stringify({ ...pendingOf(pending), begunAt } satisfies StoredPending),
         'EX',
         String(PENDING_SIGNIN_SECONDS),
       ]);
@@ -88,7 +94,7 @@ export const createRedisSignInState = (redis: RedisClient, clock?: () => number)
         await redis.del(tokenKey(token));
         return null;
       }
-      return { adminId: pending.adminId };
+      return pendingOf(pending);
     },
     async voidPending(adminId) {
       await redis.send('SET', [
@@ -157,7 +163,7 @@ export const createMemorySignInState = (now: () => number = Date.now): SignInSta
     begin(pending) {
       const token = newToken();
       entries.set(tokenKey(token), {
-        value: JSON.stringify({ adminId: pending.adminId, begunAt: now() } satisfies StoredPending),
+        value: JSON.stringify({ ...pendingOf(pending), begunAt: now() } satisfies StoredPending),
         until: now() + PENDING_SIGNIN_SECONDS * 1000,
       });
       return Promise.resolve(token);
@@ -170,7 +176,7 @@ export const createMemorySignInState = (now: () => number = Date.now): SignInSta
         entries.delete(tokenKey(token));
         return Promise.resolve(null);
       }
-      return Promise.resolve({ adminId: pending.adminId });
+      return Promise.resolve(pendingOf(pending));
     },
     voidPending(adminId) {
       entries.set(voidKey(adminId), {
