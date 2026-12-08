@@ -3,7 +3,6 @@ import { adminMeRoute } from '@1minitman/contracts/routes';
 import { currentAdmin, type AdminGuards } from '../../../platform/auth/admin';
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
-import type { IdempotencyStore } from '../../../platform/idempotency';
 import type { RateLimits } from '../../../platform/rate-limit';
 import type { OwnAccount } from '../application/own-account';
 import type { Sessions } from '../application/sessions';
@@ -17,42 +16,39 @@ export type AdminSignInWiring = Omit<SignInRoutesDeps, 'guards' | 'rateLimits'> 
   sessions: Sessions;
 };
 
+/** One refusal for every unwired step. */
+const down = (): Promise<never> => Promise.reject(new ProblemError('dependency_unavailable'));
+
 /** Without wiring, every sign-in step refuses (the document still lists the operations). */
 const unwired: AdminSignInWiring = {
   appEnv: 'local',
   pendingSeconds: 0,
-  signIn: () => {
-    const down = () => Promise.reject(new ProblemError('dependency_unavailable'));
-    return {
-      password: down,
-      totp: down,
-      recoveryCode: down,
-      passkeyOptions: down,
-      passkey: down,
-      acceptInvite: down,
-    };
-  },
-  signOut: () => Promise.reject(new ProblemError('dependency_unavailable')),
+  signIn: () => ({
+    password: down,
+    totp: down,
+    recoveryCode: down,
+    passkeyOptions: down,
+    passkey: down,
+    acceptInvite: down,
+  }),
+  signOut: down,
   ownAccount: {
-    setPassword: () => Promise.reject(new ProblemError('dependency_unavailable')),
-    startTotp: () => Promise.reject(new ProblemError('dependency_unavailable')),
-    confirmTotp: () => Promise.reject(new ProblemError('dependency_unavailable')),
-    removeFactor: () => Promise.reject(new ProblemError('dependency_unavailable')),
-    regenerateRecoveryCodes: () => Promise.reject(new ProblemError('dependency_unavailable')),
+    setPassword: down,
+    startTotp: down,
+    confirmTotp: down,
+    removeFactor: down,
+    regenerateRecoveryCodes: down,
   },
   passkeyEnrolment: {
-    options: () => Promise.reject(new ProblemError('dependency_unavailable')),
-    verify: () => Promise.reject(new ProblemError('dependency_unavailable')),
+    options: down,
+    verify: down,
   },
   sessions: {
-    stepUpOptions: () => Promise.reject(new ProblemError('dependency_unavailable')),
-    stepUp: () => Promise.reject(new ProblemError('dependency_unavailable')),
-    keepAlive: () => Promise.reject(new ProblemError('dependency_unavailable')),
-    ownSessions: () => Promise.reject(new ProblemError('dependency_unavailable')),
-    revokeOwn: () => Promise.reject(new ProblemError('dependency_unavailable')),
-    listSessions: () => Promise.reject(new ProblemError('dependency_unavailable')),
-    revokeAny: () => Promise.reject(new ProblemError('dependency_unavailable')),
-    revokeAll: () => Promise.reject(new ProblemError('dependency_unavailable')),
+    stepUpOptions: down,
+    stepUp: down,
+    keepAlive: down,
+    ownSessions: down,
+    revokeOwn: down,
   },
 };
 
@@ -61,8 +57,6 @@ export interface AdminAccessRoutesDeps {
   guards: AdminGuards;
   readMe: (adminId: string, sessionId: string) => Promise<AdminMe | null>;
   rateLimits: RateLimits;
-  /** `Idempotency-Key` replays for admin writes (TRX-012). */
-  idempotency: IdempotencyStore;
   signIn?: AdminSignInWiring;
 }
 
@@ -83,7 +77,6 @@ export const mountAdminAccessRoutes = (router: Router, deps: AdminAccessRoutesDe
     guards: deps.guards,
     rateLimits: deps.rateLimits,
     sessions: wiring.sessions,
-    idempotency: deps.idempotency,
   });
   return router;
 };
