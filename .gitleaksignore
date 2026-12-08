@@ -7,3 +7,5 @@ f7ed29e868e3a45082bf05814a161ff2de6863d1:packages/contracts/src/schemas/primitiv
 3fb31399eb710f95e8cf466688503d87a69bf87e:apps/web/e2e/rules/scrub.spec.ts:stripe-access-token:59
 # An invented invite token in a redaction test fixture (#70, MOD-01-API-04d); replaced in f509af9.
 3e1a7fb26d21793c6e912ea6f37e63ef5d4ebcf5:apps/api/src/platform/redact.test.ts:generic-api-key:88
+# The SHA-1 of the fixed test password of the real-API console run (#116, MOD-01-ADM-01-followup-real-api-e2e); the constant was renamed in 79dde1c.
+d75bead780ae8773c683289f6403c4b5af3fb675:apps/admin/e2e-api/settings.ts:generic-api-key:14
