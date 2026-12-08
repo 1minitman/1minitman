@@ -23,6 +23,12 @@ RUN pnpm --filter "@1minitman/${SERVICE}" build
 
 FROM oven/bun:${BUN_VERSION}-slim AS run
 ARG SERVICE
+# The base image lags behind Debian's security fixes, so they are installed here for both
+# services. The CI job image-scan (1MM-ADR-0085) fails when a high or critical finding with a
+# fix is left in either image.
+RUN apt-get update \
+    && apt-get -y upgrade --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 # The worker's backups.dump needs pg_dump of the server's major version, and the restore runbook
 # pg_restore (GAP-MOD00-40, MOD-00-OPS-02). Debian ships an older major, so the client comes from
 # the PostgreSQL project's own apt repository (PGDG), whose signing key the postgresql-common

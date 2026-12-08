@@ -186,6 +186,61 @@ jobs:
             echo "::endgroup::"
           done
 
+  # Container image scan (MOD-00-OPS-05, [TR §13.4], THR-67 in 1MM-STD-11, 1MM-ADR-0085). Builds
+  # the two service images from infra/docker/service.Dockerfile, the file Railway builds at
+  # deploy, and scans them with Trivy. Trivy is the release binary, checked against a pinned
+  # hash, as for gitleaks above: never the marketplace action and never a moving tag (an action
+  # tag and a release of Trivy were compromised in March 2026). The job fails on a high or
+  # critical finding that has a fixed version; findings with no fix yet are listed and do not
+  # fail, because nothing in this repository can clear them. Holds no secret, pushes no image.
+  image-scan:
+    name: image-scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the API and worker images
+        run: |
+          for service in api worker; do
+            echo "::group::build ${service}"
+            docker build -f infra/docker/service.Dockerfile --build-arg "SERVICE=${service}" -t "1minitman-${service}:scan" .
+            echo "::endgroup::"
+          done
+      - name: Install Trivy
+        env:
+          TRIVY_VERSION: 0.77.0
+          TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/trivy.tar.gz" "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  $RUNNER_TEMP/trivy.tar.gz" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/trivy-bin"
+          tar -xzf "$RUNNER_TEMP/trivy.tar.gz" -C "$RUNNER_TEMP/trivy-bin" trivy
+          echo "$RUNNER_TEMP/trivy-bin" >> "$GITHUB_PATH"
+      # One download of the vulnerability database, used by every scan below.
+      - name: Fetch the vulnerability database
+        run: trivy image --download-db-only --no-progress
+      - name: High and critical findings that have a fix (fails the job)
+        run: |
+          failed=0
+          for service in api worker; do
+            echo "::group::scan ${service}"
+            trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+              --skip-db-update --no-progress "1minitman-${service}:scan" || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"
+      - name: High and critical findings with no fix yet (listed, does not fail)
+        if: always()
+        run: |
+          for service in api worker; do
+            echo "::group::unfixed ${service}"
+            trivy image --scanners vuln --severity HIGH,CRITICAL --exit-code 0 \
+              --skip-db-update --no-progress "1minitman-${service}:scan"
+            echo "::endgroup::"
+          done
+
   # The website's own gates (MOD-00-WEB-01, [WEB §7]): no raw colour in the source, a build that
   # refuses inline code, links, JSON-LD and security.txt on the built pages, then the browser
   # tests (Playwright and axe: three locales, four widths, both themes) against the build served
