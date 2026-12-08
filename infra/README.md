@@ -571,8 +571,11 @@ and 4: the old token stops working on the site at step 3.
 3. `terraform plan`: expect four resources to add (the site application, its allow-list policy,
    the service token and its policy) and the shared Access application to change in place (the
    website's host leaves its destinations; a policy added by hand in the dashboard leaves its
-   policies). Nothing else. Then `terraform apply`. For a moment during the apply the website's
-   host may be in neither application; it is staging and `noindex`.
+   policies). Nothing else. Then `terraform apply`. The website's host is never without Access:
+   Terraform creates the site's application first and only then takes the host out of the shared
+   one, so for a moment both list it. If Cloudflare refuses a host in two applications, the
+   apply stops at the first step with nothing changed and the host still protected: stop there
+   and report it; do not remove the host from the shared application by hand to get past it.
 4. Copy the two values into the GitHub `staging` environment's secrets without printing them to
    a shared log, for example:
    `terraform output -raw access_header_check_client_id | gh secret set CF_ACCESS_CLIENT_ID --env staging`

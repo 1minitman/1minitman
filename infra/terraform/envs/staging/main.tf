@@ -192,6 +192,13 @@ module "access" {
   allowed_email_domains = var.access_allowed_email_domains
   session_duration      = var.access_session_duration
   # No service token here, ever: this application covers the console host.
+
+  # Order, so the website's host is never without Access: the site's own application exists
+  # before the host leaves this one, and when the variable is turned off the host is back here
+  # before the site's application is destroyed. For a moment both list the host. If Cloudflare
+  # refuses that overlap the apply stops before this application changes, with the host still
+  # protected here; do not work around it (infra/README.md).
+  depends_on = [module.access_site]
 }
 
 # The website's custom host alone, with the same e-mail allow list plus the Service Auth policy
