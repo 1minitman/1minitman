@@ -70,6 +70,10 @@ export const createOwnAccountRepository = (database: Database): OwnAccountReposi
         database,
         contextOf(caller, adminId, sessionId),
         async (tx, audit) => {
+          // The order is load-bearing (review of #123): the admin row is written, and so locked,
+          // before the other sessions are ended. A sign-in's last read of `password_set_at`
+          // takes a share lock on that row, so it either waits for this write and sees it, or
+          // ran first, in which case its session already exists for the update below to end.
           await tx
             .update(adminUsers)
             .set({ passwordHash: hash, passwordSetAt: at, passwordChangeRequired: false })
