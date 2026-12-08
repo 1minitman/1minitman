@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { AdminWebAuthnAssertionSchema } from '@1minitman/contracts';
+import { softwareAuthenticator } from '../software-authenticator.test-support';
 import { createPasskeyVerifier, PASSKEY_ALGORITHMS } from './passkey-verifier';
 
 // GAP-MOD01-23: the API offers only algorithms whose signatures fit the assertion schema, so a
@@ -49,5 +50,27 @@ describe('passkey algorithms (GAP-MOD01-23)', () => {
       false,
     );
     expect(PASSKEY_ALGORITHMS).not.toContain(-48);
+  });
+
+  const ORIGIN = 'http://localhost:5173';
+  const register = async (algorithm: 'ES256' | 'ML-DSA-44') => {
+    const verifier = createPasskeyVerifier(ORIGIN)!;
+    const { challenge } = await verifier.registrationOptions({
+      adminId: '00000000-0000-4000-8000-000000000002',
+      email: 'someone@console.test',
+      exclude: [],
+    });
+    return verifier.verifyRegistration({
+      response: softwareAuthenticator(ORIGIN, algorithm).register({ challenge }),
+      challenge,
+    });
+  };
+
+  test('registration accepts an offered algorithm (ES256)', async () => {
+    expect(await register('ES256')).not.toBeNull();
+  });
+
+  test('registration refuses an ML-DSA-44 passkey, so none can enrol and then fail to sign in', async () => {
+    expect(await register('ML-DSA-44')).toBeNull();
   });
 });
