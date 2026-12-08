@@ -1,8 +1,9 @@
-import type { Environment, ProblemCode } from '@1minitman/contracts';
+import { maskEmail, type Environment, type ProblemCode } from '@1minitman/contracts';
 import {
   adminKeepAliveRoute,
   adminLoginAttemptsListRoute,
   adminOwnSessionRevokeRoute,
+  adminOwnSessionsRevokeOthersRoute,
   adminOwnSessionsRoute,
   adminStepUpOptionsRoute,
   adminStepUpRoute,
@@ -88,6 +89,7 @@ export const mountSessionRoutes = (
     adminStepUpOptionsRoute.path,
     adminStepUpRoute.path,
     adminOwnSessionsRoute.path,
+    adminOwnSessionsRevokeOthersRoute.path,
     '/me/sessions/:session_id',
   ]) {
     router.use(path, deps.guards.requireAdminSession());
@@ -147,16 +149,37 @@ export const mountSessionRoutes = (
     return c.body(null, 204);
   });
 
+  // TRX-113: the session guard is mounted above; the key as on the own single revoke.
+  router.on('POST', adminOwnSessionsRevokeOthersRoute.path, idempotent(deps.idempotency));
+  router.openapi(adminOwnSessionsRevokeOthersRoute, async (c) => {
+    const admin = currentAdmin(c);
+    const result = await sessions.revokeOwnOthers({
+      caller: callerFrom(c),
+      adminId: admin.adminId,
+      sessionId: admin.sessionId,
+    });
+    return c.json({ revoked: result.revoked }, 200);
+  });
+
   // Other admins' sessions (MOD-01-API-05b, rule 21).
   router.use(adminSessionsListRoute.path, deps.guards.requireAdmin('admins.manage'));
   router.openapi(adminSessionsListRoute, async (c) => {
-    const { admin_id: adminId, live, ...query } = c.req.valid('query');
+    const { admin_id: adminId, live, status, ...query } = c.req.valid('query');
     const page = await sessions.listSessions(query, {
       ...(adminId ? { adminId } : {}),
       ...(live === undefined ? {} : { live: live === 'true' }),
+      ...(status ? { status } : {}),
     });
     return c.json(
-      { ...page, items: page.items.map((row) => ({ ...sessionItem(row), admin_id: row.adminId })) },
+      {
+        ...page,
+        items: page.items.map((row) => ({
+          ...sessionItem(row),
+          admin_id: row.adminId,
+          admin_display_name: row.adminDisplayName,
+          admin_email_masked: maskEmail(row.adminEmail),
+        })),
+      },
       200,
     );
   });
