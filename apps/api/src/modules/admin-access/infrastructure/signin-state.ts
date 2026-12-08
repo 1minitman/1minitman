@@ -32,8 +32,8 @@ export const CHALLENGE_SECONDS = 300;
 
 const tokenKey = (token: string) =>
   `admin:signin:${createHash('sha256').update(token, 'utf8').digest('hex')}`;
-/** **Recommendation** (GAP-MOD01-24): a key the [DD §14] keyspace does not list yet. */
-const voidKey = (adminId: string) => `admin:pending:void:${adminId}`;
+/** When an admin's pending sign-ins were last ended (GAP-MOD01-24; [DD §14] by TRX-112). */
+const voidKey = (adminId: string) => `admin:signin:revoked:${adminId}`;
 const stepKey = (factorId: string, step: number) => `admin:totp:${factorId}:${step}`;
 const turnKey = (subject: string) => `admin:signin-turn:${subject}`;
 const challengeKey = (key: string) =>

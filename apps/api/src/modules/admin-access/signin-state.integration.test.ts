@@ -33,14 +33,14 @@ describe.skipIf(!url)('sign-in state in Redis (MOD-01-API-04b)', () => {
     try {
       const token = await state.begin({ adminId });
       await state.voidPending(adminId);
-      const mark = Number(await redis.get(`admin:pending:void:${adminId}`));
+      const mark = Number(await redis.get(`admin:signin:revoked:${adminId}`));
       const to = await timeOf();
       expect(mark).toBeGreaterThanOrEqual(from);
       expect(mark).toBeLessThanOrEqual(to);
       expect(await state.read(token)).toBeNull();
     } finally {
       Date.now = realNow;
-      await redis.del(`admin:pending:void:${adminId}`);
+      await redis.del(`admin:signin:revoked:${adminId}`);
     }
   });
 
@@ -60,8 +60,8 @@ describe.skipIf(!url)('sign-in state in Redis (MOD-01-API-04b)', () => {
     expect(await timed.read(sameInstant)).toBeNull();
     expect(await timed.read(theirs)).toEqual({ adminId: other });
     // The refused ones are deleted, not only hidden.
-    expect(await redis.exists(`admin:pending:void:${adminId}`)).toBe(true);
-    const ttl = (await redis.ttl(`admin:pending:void:${adminId}`)) as number;
+    expect(await redis.exists(`admin:signin:revoked:${adminId}`)).toBe(true);
+    const ttl = (await redis.ttl(`admin:signin:revoked:${adminId}`)) as number;
     expect(ttl).toBeGreaterThan(PENDING_SIGNIN_SECONDS - 10);
     expect(ttl).toBeLessThanOrEqual(PENDING_SIGNIN_SECONDS);
 
@@ -70,7 +70,7 @@ describe.skipIf(!url)('sign-in state in Redis (MOD-01-API-04b)', () => {
     expect(await timed.read(after)).toEqual({ adminId });
     await timed.end(after);
     await timed.end(theirs);
-    await redis.del(`admin:pending:void:${adminId}`);
+    await redis.del(`admin:signin:revoked:${adminId}`);
   });
 
   test('a TOTP step is claimed once (rule 12)', async () => {

@@ -145,9 +145,9 @@ export interface SignInState {
   end(token: string): Promise<void>;
   /**
    * Ends every pending sign-in of an admin that has begun so far: one that passed the password
-   * step can no longer finish with a second factor (GAP-MOD01-24). Called by revoke-all; written
-   * so a password change and "This wasn't me" can call it too. A sign-in begun afterwards is
-   * not affected.
+   * step can no longer finish with a second factor (GAP-MOD01-24). Called by revoke-all and by
+   * a password change; "This wasn't me" (`MOD-01-API-09`) calls it too when it is built. A
+   * sign-in begun afterwards is not affected.
    */
   voidPending(adminId: string): Promise<void>;
   /** True the first time a factor's step is claimed, false after (rule 12). */
