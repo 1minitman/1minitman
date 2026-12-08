@@ -27,6 +27,10 @@ import { createSessionRepository } from './infrastructure/session-repository';
 import { createSignInRepository } from './infrastructure/signin-repository';
 import { PENDING_SIGNIN_SECONDS } from './infrastructure/signin-state';
 import { createApprovalRegistry, type ApprovalRegistry } from './application/approval-registry';
+import {
+  createApprovalAnnouncer,
+  type ApprovalAnnouncerDeps,
+} from './infrastructure/approval-announcer';
 import { createApprovalEngine, type ApprovalEngine } from './infrastructure/approval-engine';
 import { registerRbacExecutors } from './infrastructure/rbac-executors';
 import { createRbacReader, type RbacReader } from './infrastructure/rbac-reader';
@@ -77,6 +81,11 @@ export interface AdminAccessDeps {
   now?: () => Date;
   /** After sessions end, `session.revoked` to the admin's tabs (MOD-01-API-05c); none in tools. */
   sessionsEnded?: SessionsEnded;
+  /**
+   * Sends an approval event to one admin's tabs (`AdminStreamHub.publishToAdmin`); with it, every
+   * committed request and decision also writes the bell rows (TRX-116). None in tools.
+   */
+  approvalEvents?: ApprovalAnnouncerDeps['publishToAdmin'];
   /** Pending sign-ins and TOTP step claims (Redis), and the `_enc` column cipher. */
   /** `passkeys` null: no console origin set, passkeys answer 503 (TOTP still works). */
   signIn?: {
@@ -100,6 +109,7 @@ export const createAdminAccess = ({
   database,
   now = () => new Date(),
   sessionsEnded,
+  approvalEvents,
   signIn: signInDeps,
 }: AdminAccessDeps): AdminAccess => {
   const sessions = createAdminSessionStore(database);
@@ -197,7 +207,14 @@ export const createAdminAccess = ({
     ...(signIn ? { signIn } : {}),
     streamFilter,
     approvalRegistry,
-    approvals: createApprovalEngine({ database, registry: approvalRegistry, now }),
+    approvals: createApprovalEngine({
+      database,
+      registry: approvalRegistry,
+      now,
+      ...(approvalEvents
+        ? { settled: createApprovalAnnouncer({ database, publishToAdmin: approvalEvents }) }
+        : {}),
+    }),
     rbac: createRbacReader(database),
   };
 };
@@ -258,5 +275,11 @@ export type {
   ApprovalRegistry,
 } from './application/approval-registry';
 export { APPROVAL_EXPIRY_KEY, createApprovalEngine } from './infrastructure/approval-engine';
+export {
+  APPROVAL_CREATED_EVENT,
+  APPROVAL_DECIDED_EVENT,
+  APPROVAL_REQUESTED_NOTIFICATION,
+  approvalTitle,
+} from './infrastructure/approval-announcer';
 export type { ApprovalEngine, ApprovalRow, ApprovalStatus } from './infrastructure/approval-engine';
 export { approvalAccepted } from './http/approval-routes';
