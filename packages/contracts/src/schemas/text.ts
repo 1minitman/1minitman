@@ -39,6 +39,21 @@ export const normalizeEmail = (value: string): string => {
 };
 
 /**
+ * An e-mail address as an admin list shows it before any reveal (GAP-MOD01-28, coordinator,
+ * 8 Dec 2026): normalised, lower-cased, then the first character of the local part, `***`, `@`
+ * and the whole domain: `j***@example.com`. A local part of one character is masked whole:
+ * `*@example.com`. A value with no `@` is not an address and shows nothing of itself: `***`.
+ */
+export const maskEmail = (value: string): string => {
+  const email = normalizeEmail(value).toLowerCase();
+  const at = email.lastIndexOf('@');
+  if (at < 0) return '***';
+  const local = [...email.slice(0, at)];
+  const domain = email.slice(at + 1);
+  return local.length <= 1 ? `*@${domain}` : `${local[0]}***@${domain}`;
+};
+
+/**
  * Step 6, first half: spaces, dashes, dots and brackets removed. Parsing a national number
  * with the member's country as the default needs the phone metadata and lands with the first
  * phone form; a value that is already E.164 passes `E164Schema` after this step.

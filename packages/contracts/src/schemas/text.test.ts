@@ -3,6 +3,7 @@ import { fieldErrorsFromIssues } from '../errors/field-errors';
 import {
   boundedText,
   codePointLength,
+  maskEmail,
   normalizeEmail,
   normalizeMultiLine,
   normalizePhoneInput,
@@ -51,6 +52,22 @@ describe('normalisation (1MM-STD-21 section 4)', () => {
     expect(normalizeEmail('  Ada.Lovelace@Example.COM ')).toBe('Ada.Lovelace@example.com');
     expect(normalizeEmail('no-at-sign')).toBe('no-at-sign');
     expect(normalizeEmail('"a@b"@Host.ORG')).toBe('"a@b"@host.org');
+  });
+
+  test('e-mail mask: first character, ***, the whole domain (GAP-MOD01-28)', () => {
+    expect(maskEmail('jane.doe@example.com')).toBe('j***@example.com');
+    // Normalised and lower-cased first: spaces trimmed, capitals folded in both parts.
+    expect(maskEmail('  Jane.Doe@Example.COM ')).toBe('j***@example.com');
+    // The length of the local part is not shown.
+    expect(maskEmail('jonathan@example.com')).toBe('j***@example.com');
+    expect(maskEmail('jo@example.com')).toBe('j***@example.com');
+    // One character: masked whole, so the mask never is the whole local part.
+    expect(maskEmail('j@example.com')).toBe('*@example.com');
+    // The first character is a code point, never half of one.
+    expect(maskEmail('\u{1F600}x@example.com')).toBe('\u{1F600}***@example.com');
+    // The last @ splits, as in normalizeEmail.
+    expect(maskEmail('"a@b"@Host.ORG')).toBe('"***@host.org');
+    expect(maskEmail('no-at-sign')).toBe('***');
   });
 
   test('phone: spaces, dashes, dots and brackets removed', () => {
