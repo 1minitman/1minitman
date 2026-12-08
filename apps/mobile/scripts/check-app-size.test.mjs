@@ -6,6 +6,8 @@ import {
   downloads,
   partOf,
   problemsOf,
+  measuredWith,
+  otherNode,
   reportOf,
   transferSize,
   zipEntries,
@@ -174,4 +176,14 @@ test('the report names what each download is made of, largest part first', () =>
     'arm64-v8a: 16.0 MB of 30 MB (native libraries 9.0 MB, JavaScript and bundled files 3.0 MB, Java and Kotlin code 3.0 MB, resources 1.0 MB)',
     'armeabi-v7a: 12.0 MB of 30 MB (native libraries 5.0 MB, JavaScript and bundled files 3.0 MB, Java and Kotlin code 3.0 MB, resources 1.0 MB)',
   ]);
+});
+
+test("the figure names the Node and zlib that made it, and says when the Node is not the repository's", () => {
+  const node24 = { node: '24.22.1', zlib: '1.3.2.1-motley-285e94b' };
+  const node25 = { node: '25.9.0', zlib: '1.2.12' };
+
+  assert.equal(measuredWith(node24), 'Node 24.22.1, zlib 1.3.2.1-motley-285e94b');
+  assert.equal(otherNode('24\n', node24), undefined);
+  assert.equal(otherNode('v24.1.0', node24), undefined);
+  assert.match(otherNode('24\n', node25), /Node 25\.9\.0, not the repository's Node 24 /);
 });
