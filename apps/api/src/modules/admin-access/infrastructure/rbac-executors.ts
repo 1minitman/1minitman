@@ -559,7 +559,12 @@ const grantCreateExecutor: ApprovalExecutor<NewGrant> = {
     };
   },
   async current(tx, targetId, change) {
-    const admin = await tx.execute(sql`SELECT 1 FROM admin_users WHERE id = ${targetId}::uuid`);
+    // The admin row is the lock (rule 34): a first grant has no grant row to lock, so without
+    // it two approvals for one admin both read "no grants" and both insert. NO KEY UPDATE
+    // serialises them without blocking other tables' inserts that reference the admin.
+    const admin = await tx.execute(
+      sql`SELECT 1 FROM admin_users WHERE id = ${targetId}::uuid FOR NO KEY UPDATE`,
+    );
     if (admin.length === 0) return null;
     return { grants: await liveGrantsOf(tx, targetId ?? '', change.role_id) };
   },
@@ -576,14 +581,21 @@ const grantCreateExecutor: ApprovalExecutor<NewGrant> = {
     if (change.expires_at !== null && new Date(change.expires_at) <= new Date()) {
       return field('expires_at', 'out_of_range', 'the expiry is in the past');
     }
-    const duplicate = await tx.execute(sql`
-      SELECT 1 FROM admin_user_roles
+    const [duplicate] = await tx.execute<{ live: boolean }>(sql`
+      SELECT (expires_at IS NULL OR expires_at > now()) AS live FROM admin_user_roles
       WHERE admin_id = ${adminId}::uuid AND role_id = ${role.id}::uuid
         AND scope_kind = ${change.scope_kind}::scope_kind_t
         AND coalesce(scope_value, '') = ${change.scope_value ?? ''} AND revoked_at IS NULL
-      LIMIT 1`);
-    if (duplicate.length > 0) {
+      ORDER BY 1 DESC LIMIT 1`);
+    if (duplicate?.live) {
       return { code: 'duplicate', details: { detail: 'the admin holds this role in this scope' } };
+    }
+    // An expired grant still holds its place until revoked (`uq_admin_user_role_live`).
+    if (duplicate) {
+      return {
+        code: 'duplicate',
+        details: { detail: 'an expired grant of this role in this scope must be revoked first' },
+      };
     }
     return (
       (await scopeProblem(tx, role.id, change.scope_kind, change.scope_value)) ??

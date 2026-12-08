@@ -483,6 +483,75 @@ describe.skipIf(!url)('roles and grants on PostgreSQL (rules 25–31)', () => {
     ).toMatchObject({ ok: false, code: 'validation' });
   });
 
+  test('rule 34: two approvals of grants for one admin never both run, and never fail', async () => {
+    const plain = await role('raced', ['users.read']);
+    const otherDecider = await makeAdmin('decider-two', [decidesRole]);
+    // Each round: two requests for one admin (same scope, then different scopes), approved at
+    // once by two deciders. One runs; the other sees the target changed (409), never a 500.
+    for (const [round, scopes] of [
+      [0, ['NG', 'NG']],
+      [1, ['NG', 'GH']],
+      [2, ['NG', 'NG']],
+      [3, ['GH', 'KE']],
+      [4, ['NG', 'NG']],
+      [5, ['KE', 'GH']],
+    ] as const) {
+      const subject = await makeAdmin(`raced-${round}`);
+      const asked = await Promise.all(
+        scopes.map((value) =>
+          ask(manager, 'grant.create', subject.adminId, {
+            role_id: plain,
+            scope_kind: 'country',
+            scope_value: value,
+            expires_at: null,
+          }),
+        ),
+      );
+      const ids = asked.map((result) => {
+        if (!result.ok) throw new Error(result.code);
+        return result.approvalId;
+      });
+      const outcomes = await Promise.all([
+        access.approvals.approve(actor(decider), ids[0] ?? '', null),
+        access.approvals.approve(actor(otherDecider), ids[1] ?? '', null),
+      ]);
+      expect(outcomes.filter((outcome) => outcome.ok)).toHaveLength(1);
+      expect(outcomes.find((outcome) => !outcome.ok)).toMatchObject({
+        code: 'approval_target_changed',
+      });
+      const made = await database.db
+        .select({ id: adminUserRoles.id })
+        .from(adminUserRoles)
+        .where(eq(adminUserRoles.adminId, subject.adminId));
+      expect(made).toHaveLength(1);
+    }
+  });
+
+  test('an expired grant not yet revoked blocks a new one in its scope, and says so', async () => {
+    const plain = await role('lapsed', ['users.read']);
+    const subject = await makeAdmin('lapsed');
+    await withAdminTx(database, (tx) =>
+      tx.insert(adminUserRoles).values({
+        adminId: subject.adminId,
+        roleId: plain,
+        grantedAt: new Date(Date.now() - 7_200_000),
+        expiresAt: new Date(Date.now() - 3_600_000),
+      }),
+    );
+    expect(
+      await ask(manager, 'grant.create', subject.adminId, {
+        role_id: plain,
+        scope_kind: 'global',
+        scope_value: null,
+        expires_at: null,
+      }),
+    ).toEqual({
+      ok: false,
+      code: 'duplicate',
+      details: { detail: 'an expired grant of this role in this scope must be revoked first' },
+    });
+  });
+
   test('rule 30 and revoke: an expired grant gives nothing with no job; a revoked one neither', async () => {
     const plain = await role('timeboxed', ['users.read']);
     const subject = await makeAdmin('timeboxed');
