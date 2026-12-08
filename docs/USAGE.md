@@ -225,7 +225,10 @@ build (section 7), `pnpm --filter @1minitman/mobile check:size` works out what o
 for each ARM processor type (the shared files plus that type's native libraries, each counted
 gzip-compressed) and fails at 30 MB or more; add `-- --report` to see what the total is made of,
 or `-- --apk <file>` to measure another build. It is an estimate from the build, not the store's
-figure, and iOS is not measured (GAP-MOD00-68). The CI job `app-size` (workflow `Mobile health`)
+figure, and iOS is not measured (GAP-MOD00-68). Run it with the repository's Node (`.nvmrc`):
+the figure depends on the zlib library inside Node, and another Node can read about 3% lower or
+higher on the same build (16.0 MB against 16.5 MB on 8 Dec 2026). The script prints the Node and
+zlib versions with the figure and says when the Node is not the repository's. The CI job `app-size` (workflow `Mobile health`)
 makes the build and runs it when the app changes.
 
 The website has a service worker (production builds only). It keeps the offline page, the legal

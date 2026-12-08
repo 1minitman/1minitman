@@ -12,6 +12,10 @@
 // This is an estimate made from the build, not the figure the store reports: the store may
 // compress harder, and it also splits by screen density and language, both of which make the
 // real download smaller, never larger. 1 MB is 1,000,000 bytes.
+// The figure also depends on the compressor: Node versions ship different zlib libraries, and
+// the same build measured 16.0 MB with zlib 1.2.12 and 16.5 MB with Node 24's zlib 1.3.2.1 on
+// 8 Dec 2026. The repository's Node (.nvmrc), which CI runs, is the one the budget is held on;
+// the script prints the versions with the figure and says when the Node is another one.
 // iOS is not measured: the per-device size comes from a signed archive thinned by the App Store.
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -150,6 +154,20 @@ export function reportOf(found, budget) {
     });
 }
 
+/** What made the figure: the estimate is only comparable between runs with the same zlib. */
+export const measuredWith = (versions = process.versions) =>
+  `Node ${versions.node}, zlib ${versions.zlib}`;
+
+/** A sentence when this Node is not the repository's major version (.nvmrc), else nothing. */
+export function otherNode(wanted, versions = process.versions) {
+  const major = (text) => String(text).trim().replace(/^v/, '').split('.')[0];
+  if (major(wanted) === major(versions.node)) return undefined;
+  return (
+    `this is Node ${versions.node}, not the repository's Node ${major(wanted)} (.nvmrc): ` +
+    'its compressor can differ, and with it the estimate, by about 3%'
+  );
+}
+
 function main() {
   const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../..');
   const args = process.argv.slice(2);
@@ -186,8 +204,11 @@ function main() {
   const largest = Math.max(...budget.abis.map((abi) => found[abi].bytes));
   console.log(
     `app size: Android download at most ${mb(largest)} of ${budget.downloadMb} MB ` +
-      `(${budget.abis.join(', ')}; estimated from the build, iOS not measured)`,
+      `(${budget.abis.join(', ')}; estimated from the build with ${measuredWith()}, ` +
+      'iOS not measured)',
   );
+  const note = otherNode(readFileSync(join(root, '.nvmrc'), 'utf8'));
+  if (note) console.log(`app size: ${note}`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
