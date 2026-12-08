@@ -1,7 +1,7 @@
 import { createHash, generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 
-// A software WebAuthn authenticator for tests (MOD-01-API-04c): an ES256 key, attestation
-// `none`, user verification set. It builds the browser library's JSON, so the tests run the real
+// A software WebAuthn authenticator for tests (MOD-01-API-04c): an ES256 key by default (or an
+// ML-DSA-44 key, GAP-MOD01-23), attestation `none`, user verification set. It builds the browser library's JSON, so the tests run the real
 // `@simplewebauthn/server` checks rather than a stub.
 
 const b64url = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64url');
@@ -44,21 +44,35 @@ export interface SoftwareAuthenticator {
   assert(options: { challenge: string }, opts?: { userVerified?: boolean }): object;
 }
 
-export const softwareAuthenticator = (origin: string): SoftwareAuthenticator => {
+export const softwareAuthenticator = (
+  origin: string,
+  algorithm: 'ES256' | 'ML-DSA-44' = 'ES256',
+): SoftwareAuthenticator => {
   const rpId = new URL(origin).hostname;
   const rpIdHash = createHash('sha256').update(rpId).digest();
-  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const mlDsa = algorithm === 'ML-DSA-44';
+  const { privateKey, publicKey } = mlDsa
+    ? generateKeyPairSync('ml-dsa-44')
+    : generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const credentialId = new Uint8Array(crypto.getRandomValues(new Uint8Array(32)));
-  const jwk = (publicKey as KeyObject).export({ format: 'jwk' });
-  const coseKey = cbor(
-    new Map<number, unknown>([
-      [1, 2], // kty: EC2
-      [3, -7], // alg: ES256
-      [-1, 1], // crv: P-256
-      [-2, new Uint8Array(Buffer.from(jwk.x!, 'base64url'))],
-      [-3, new Uint8Array(Buffer.from(jwk.y!, 'base64url'))],
-    ]),
-  );
+  const jwk = (publicKey as KeyObject).export({ format: 'jwk' }) as Record<string, string>;
+  const coseKey = mlDsa
+    ? cbor(
+        new Map<number, unknown>([
+          [1, 7], // kty: AKP
+          [3, -48], // alg: ML-DSA-44
+          [-1, new Uint8Array(Buffer.from(jwk.pub!, 'base64url'))],
+        ]),
+      )
+    : cbor(
+        new Map<number, unknown>([
+          [1, 2], // kty: EC2
+          [3, -7], // alg: ES256
+          [-1, 1], // crv: P-256
+          [-2, new Uint8Array(Buffer.from(jwk.x!, 'base64url'))],
+          [-3, new Uint8Array(Buffer.from(jwk.y!, 'base64url'))],
+        ]),
+      );
   const clientData = (type: string, challenge: string) =>
     Buffer.from(JSON.stringify({ type, challenge, origin, crossOrigin: false }), 'utf8');
   const counterBytes = (n: number) => {
@@ -106,7 +120,7 @@ export const softwareAuthenticator = (origin: string): SoftwareAuthenticator => 
       const authData = Buffer.concat([rpIdHash, Buffer.from([flags]), counterBytes(self.counter)]);
       const cd = clientData('webauthn.get', options.challenge);
       const signed = Buffer.concat([authData, createHash('sha256').update(cd).digest()]);
-      const signature = sign('sha256', signed, privateKey);
+      const signature = sign(mlDsa ? null : 'sha256', signed, privateKey);
       return {
         id: b64url(credentialId),
         rawId: b64url(credentialId),
