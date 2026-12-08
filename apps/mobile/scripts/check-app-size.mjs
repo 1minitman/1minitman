@@ -41,6 +41,12 @@ export function zipEntries(archive) {
   if (end < 0) throw new Error('not a zip archive (no end-of-directory record)');
   const count = archive.readUInt16LE(end + 10);
   let at = archive.readUInt32LE(end + 16);
+  // An archive too large for these fields (more than 65,534 files, or 4 GB) writes all ones in
+  // them and keeps the real numbers in a zip64 record, which this reader does not read. Reading
+  // on would measure only part of the build, so it is refused.
+  if (count === 0xffff || at === 0xffffffff) {
+    throw new Error('the archive uses zip64 (too many files or too large), which is not supported');
+  }
   const entries = [];
   for (let index = 0; index < count; index += 1) {
     if (archive.readUInt32LE(at) !== DIRECTORY_ENTRY) {
@@ -154,6 +160,10 @@ function main() {
     process.exit(1);
   }
   const given = args.includes('--apk') ? args[args.indexOf('--apk') + 1] : undefined;
+  if (args.includes('--apk') && (!given || given.startsWith('--'))) {
+    console.error('app size: --apk needs the path of a build after it');
+    process.exit(1);
+  }
   const apk = given ? resolve(given) : join(root, budget.apk);
   if (!existsSync(apk)) {
     console.error(`app size: no build at ${apk}. Make a release build first (docs/USAGE.md §7).`);

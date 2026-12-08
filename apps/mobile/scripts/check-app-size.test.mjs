@@ -81,6 +81,21 @@ test('a file that is not a zip, and a compression it cannot read, are errors', (
   assert.throws(() => zipEntries(archive)[0].read(), /compression method 12/);
 });
 
+test('an archive that keeps its file count or directory place in a zip64 record is refused', () => {
+  const files = [{ name: 'classes.dex', bytes: Buffer.from('dex') }];
+  const end = (archive) => archive.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+
+  // All ones is the marker for "look in the zip64 record"; read as a number it would stop the
+  // reader short and the build would be measured in part.
+  const manyFiles = zip(files);
+  manyFiles.writeUInt16LE(0xffff, end(manyFiles) + 10);
+  assert.throws(() => zipEntries(manyFiles), /zip64/);
+
+  const farDirectory = zip(files);
+  farDirectory.writeUInt32LE(0xffffffff, end(farDirectory) + 16);
+  assert.throws(() => zipEntries(farDirectory), /zip64/);
+});
+
 test('text is counted compressed; a file that does not compress is counted as it is', () => {
   const text = Buffer.from('member '.repeat(1000));
   const noise = randomBytes(5000);

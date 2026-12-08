@@ -21,6 +21,10 @@ on:
       - packages/ui-native/**
       # The check loads the app's Tailwind config, which reads the built token preset.
       - packages/tokens/**
+      # The app's other workspace packages: their code is in the build that `app-size` measures.
+      - packages/contracts/**
+      - packages/entitlements/**
+      - packages/i18n/**
       - pnpm-lock.yaml
       - budgets.json
       - .github/workflows/mobile-health.yml
