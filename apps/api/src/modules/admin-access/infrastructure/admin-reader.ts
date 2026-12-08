@@ -55,6 +55,7 @@ export const readAdminMe = async (
       password_change_required: adminUsers.passwordChangeRequired,
       password_set: sql<boolean>`${adminUsers.passwordHash} IS NOT NULL`,
       password_set_at: adminUsers.passwordSetAt,
+      invited_by: adminUsers.invitedBy,
     })
     .from(adminUsers)
     .where(eq(adminUsers.id, adminId))
@@ -161,7 +162,20 @@ export const readAdminMe = async (
     return Number.isInteger(value) ? value : null;
   };
 
-  const { password_set: passwordSet, password_set_at: passwordSetAt, ...adminRow } = admin;
+  const {
+    password_set: passwordSet,
+    password_set_at: passwordSetAt,
+    invited_by: invitedBy,
+    ...adminRow
+  } = admin;
+  // GAP-MOD01-22 (a): who sent the invite, by display name (TRX-120).
+  const [inviter] = invitedBy
+    ? await database.db
+        .select({ id: adminUsers.id, display_name: adminUsers.displayName })
+        .from(adminUsers)
+        .where(eq(adminUsers.id, invitedBy))
+        .limit(1)
+    : [];
   // An invite's session enrols; a recovery-code session has no factor until it adds one (rule 15).
   const kind =
     admin.status === 'invited' ? 'enrolment' : session.mfaFactorId ? 'signed_in' : 'recovery';
@@ -206,7 +220,11 @@ export const readAdminMe = async (
       password_banned_word: BRAND_WORD,
       password_email_name_match_min_length: MIN_LOCAL_PART_MATCH,
     },
-    admin: { ...adminRow, status: admin.status as AdminMe['admin']['status'] },
+    admin: {
+      ...adminRow,
+      status: admin.status as AdminMe['admin']['status'],
+      invited_by: inviter ?? null,
+    },
     roles: roles.map((role) => ({
       key: role.key,
       name: role.name,
