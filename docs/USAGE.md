@@ -80,6 +80,23 @@ pnpm dev --only api,admin    # choose: api, worker, admin, web, site, mobile
 pnpm dev --skip-services     # you run PostgreSQL and Redis yourself
 ```
 
+### A local admin for the console
+
+Admins are invited, and inviting through the API comes later (`MOD-01-API-08`). Until then a dev
+tool mints the invite on your own machine:
+
+```bash
+pnpm --filter @1minitman/api admin:dev-invite --email you@console.test   # --role super_admin by default
+```
+
+It prints the invite link and its expiry (`admin.invite_valid_hours`, 72 h). Open the link, set a
+password and enrol an authenticator app or a passkey; from then on sign in with that address. The
+address must end in `.test`, `example.com` or `example.org`. The tool refuses unless `APP_ENV` is
+`local` and `ADMIN_DATABASE_URL` points at `localhost` or `127.0.0.1`. Run it again for an admin
+who has not finished enrolling and it issues a new link (the old one stops working); for any other
+admin it refuses. Until the console has its `/invite/<token>` page (`MOD-01-ADM-01`), accept the
+token with `POST /admin/v1/invites/{token}/accept`.
+
 ## 3. Everyday commands
 
 | Command                                     | What it does                                                                           |
