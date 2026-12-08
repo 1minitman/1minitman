@@ -118,7 +118,11 @@ interface OutboxDeps {
   now?: () => number;
   newId?: () => string;
   report?: (error: unknown) => void;
-  onChange?: (items: readonly OutboxItem[]) => void;
+  /**
+   * Told on every change: what is queued, and how many of those wait to be sent. An item whose
+   * kind has no sender is held, not waiting: it is in `items` and not in the count.
+   */
+  onChange?: (items: readonly OutboxItem[], waiting: number) => void;
 }
 
 export const createOutbox = ({
@@ -138,9 +142,15 @@ export const createOutbox = ({
    */
   let member: string | null = null;
 
+  /**
+   * What the member is told is waiting leaves out held items (GAP-MOD00-79): nothing can send
+   * them yet, and a kind this build never learns would otherwise show as waiting for seven days.
+   */
+  const waitingIn = (items: readonly OutboxItem[]) =>
+    items.filter((item) => senders.has(item.kind)).length;
   const write = (items: OutboxItem[]) => {
     storage.set(OUTBOX_KEY, items);
-    onChange(items);
+    onChange(items, waitingIn(items));
   };
   const read = (): OutboxItem[] => {
     const stored = storage.get(OUTBOX_KEY);
@@ -225,12 +235,48 @@ export const createOutbox = ({
     return result;
   };
 
+  const flush = (): Promise<FlushResult> => {
+    running ??= run().finally(() => {
+      running = null;
+    });
+    return running;
+  };
+
+  /**
+   * The senders changed, so what counts as waiting did too. With `kind`, a sender for it was
+   * just registered: if items of that kind were held, a send starts now instead of waiting for
+   * the next reason the reconnect watcher finds (GAP-MOD00-79); while nobody is known to be
+   * signed in there is nothing to start, and the watcher sends when a session arrives. A run already under way may
+   * have stopped at that kind before the sender was there, so one more follows it. The device's
+   * storage failing here is reported; registering a sender never throws because of it.
+   */
+  const sendersChanged = (kind?: string) => {
+    try {
+      const queued = read();
+      onChange(queued, waitingIn(queued));
+      if (kind === undefined || !queued.some((item) => item.kind === kind)) return;
+      // Nobody is known to be signed in: a run would send nothing, and a send asked for in the
+      // same moment, after the member is known, would join that empty run and send nothing too.
+      if (member === null) return;
+      const next = running === null ? flush() : running.then(flush, flush);
+      next.catch(report);
+    } catch (thrown) {
+      report(thrown);
+    }
+  };
+
   return {
-    /** Called once by the module that owns `kind`. Returns the function that removes it. */
+    /**
+     * Called once by the module that owns `kind`. Items of that kind kept from before are sent
+     * at once. Returns the function that removes the sender.
+     */
     registerSender(kind: string, sender: OutboxSender): () => void {
       senders.set(kind, sender);
+      sendersChanged(kind);
       return () => {
-        if (senders.get(kind) === sender) senders.delete(kind);
+        if (senders.get(kind) !== sender) return;
+        senders.delete(kind);
+        sendersChanged();
       };
     },
 
@@ -256,14 +302,13 @@ export const createOutbox = ({
     },
 
     /** Sends what is queued, oldest first. A second call while one runs joins the first. */
-    flush(): Promise<FlushResult> {
-      running ??= run().finally(() => {
-        running = null;
-      });
-      return running;
-    },
+    flush,
 
+    /** Everything queued, held items included. */
     pending: (): readonly OutboxItem[] => read(),
+
+    /** How many wait to be sent: what is queued, less the items whose kind has no sender. */
+    waiting: (): number => waitingIn(read()),
 
     /**
      * Says who is signed in (the auth module, MOD-03, at sign-in and when a session is
@@ -284,7 +329,7 @@ export const createOutbox = ({
     clear(): void {
       member = null;
       storage.remove(OUTBOX_KEY);
-      onChange([]);
+      onChange([], 0);
     },
   };
 };
@@ -292,7 +337,10 @@ export const createOutbox = ({
 export type Outbox = ReturnType<typeof createOutbox>;
 
 interface OutboxState {
-  /** How many actions wait to be sent. Screens show it ("2 reactions are waiting to send"). */
+  /**
+   * How many actions wait to be sent. Screens show it ("2 reactions are waiting to send"). An
+   * item whose kind has no sender yet is not counted (GAP-MOD00-79).
+   */
   pending: number;
 }
 
@@ -303,6 +351,6 @@ export const useOutboxStore = create<OutboxState>()(() => ({
 /** The app's outbox, on the app's one store. */
 export const outbox = createOutbox({
   storage: kv,
-  onChange: (items) => useOutboxStore.setState({ pending: items.length }),
+  onChange: (_items, waiting) => useOutboxStore.setState({ pending: waiting }),
 });
-useOutboxStore.setState({ pending: outbox.pending().length });
+useOutboxStore.setState({ pending: outbox.waiting() });
