@@ -162,6 +162,9 @@ export const PROBLEM_CODES = {
   ip_not_allowed: def('admin', 403, 'never', 'IP not allowed'),
   // MOD-01 rule 49, GAP-MOD01-03: only the password change, sign-out and GET /me until it is done.
   password_change_required: def('admin', 403, 'never', 'Password change required'),
+  // MOD-01 rules 11 and 15: no confirmed factor at sign-in, or a recovery-code session that must
+  // enrol a new factor before anything else.
+  mfa_enrolment_required: def('admin', 403, 'never', 'Second factor required'),
 
   // ---- 4.7 Webhooks
   webhook_signature_invalid: def('webhook', 401, 'never', 'Webhook signature invalid'),
