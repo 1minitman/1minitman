@@ -4,10 +4,14 @@ import { currentAdmin, type AdminGuards } from '../../../platform/auth/admin';
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
 import type { RateLimits } from '../../../platform/rate-limit';
+import type { OwnAccount } from '../application/own-account';
+import { mountOwnAccountRoutes } from './own-account-routes';
 import { mountSignInRoutes, type SignInRoutesDeps } from './sign-in-routes';
 
 /** Sign-in as wired by the composition root; absent in tools and tests that do not sign in. */
-export type AdminSignInWiring = Omit<SignInRoutesDeps, 'guards' | 'rateLimits'>;
+export type AdminSignInWiring = Omit<SignInRoutesDeps, 'guards' | 'rateLimits'> & {
+  ownAccount: OwnAccount;
+};
 
 /** One refusal for every unwired step. */
 const down = (): Promise<never> => Promise.reject(new ProblemError('dependency_unavailable'));
@@ -16,14 +20,25 @@ const down = (): Promise<never> => Promise.reject(new ProblemError('dependency_u
 const unwired: AdminSignInWiring = {
   appEnv: 'local',
   pendingSeconds: 0,
-  signIn: () => ({
-    password: down,
-    totp: down,
-    recoveryCode: down,
-    passkeyOptions: down,
-    passkey: down,
-  }),
-  signOut: down,
+  signIn: () => {
+    const down = () => Promise.reject(new ProblemError('dependency_unavailable'));
+    return {
+      password: down,
+      totp: down,
+      recoveryCode: down,
+      passkeyOptions: down,
+      passkey: down,
+      acceptInvite: down,
+    };
+  },
+  signOut: () => Promise.reject(new ProblemError('dependency_unavailable')),
+  ownAccount: {
+    setPassword: () => Promise.reject(new ProblemError('dependency_unavailable')),
+    startTotp: () => Promise.reject(new ProblemError('dependency_unavailable')),
+    confirmTotp: () => Promise.reject(new ProblemError('dependency_unavailable')),
+    removeFactor: () => Promise.reject(new ProblemError('dependency_unavailable')),
+    regenerateRecoveryCodes: () => Promise.reject(new ProblemError('dependency_unavailable')),
+  },
   passkeyEnrolment: {
     options: down,
     verify: down,
@@ -46,10 +61,8 @@ export const mountAdminAccessRoutes = (router: Router, deps: AdminAccessRoutesDe
     if (!me) throw new ProblemError('unauthenticated');
     return c.json(me, 200);
   });
-  mountSignInRoutes(router, {
-    ...(deps.signIn ?? unwired),
-    guards: deps.guards,
-    rateLimits: deps.rateLimits,
-  });
+  const wiring = deps.signIn ?? unwired;
+  mountSignInRoutes(router, { ...wiring, guards: deps.guards, rateLimits: deps.rateLimits });
+  mountOwnAccountRoutes(router, { guards: deps.guards, ownAccount: wiring.ownAccount });
   return router;
 };
