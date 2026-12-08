@@ -13,7 +13,7 @@ const year = new Date().getFullYear();
 ---
 
 <footer class="border-t border-border bg-surface">
-  <div class="mx-auto max-w-(--container-page) px-4 py-10 text-[14px] text-fg-2">
+  <div class="mx-auto max-w-(--container-page) px-4 py-10 text-body-sm text-fg-2">
     {
       links.length > 0 && (
         <nav aria-label="Legal" class="mb-6 flex flex-wrap gap-6">
@@ -30,7 +30,7 @@ const year = new Date().getFullYear();
     </p>
     {
       import.meta.env.DEV && (
-        <p class="mt-4 font-mono text-[12px]" data-testid="footer.dev.apiStatus" data-api-url={PUBLIC_API_URL}>
+        <p class="mt-4 font-mono text-caption" data-testid="footer.dev.apiStatus" data-api-url={PUBLIC_API_URL}>
           dev · API: checking…
         </p>
       )
