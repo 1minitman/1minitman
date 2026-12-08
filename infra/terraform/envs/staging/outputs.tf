@@ -70,3 +70,42 @@ output "access_application_aud" {
   description = "Audience tag of the staging Access application."
   value       = module.access.aud
 }
+
+# The header check's service token (MOD-00-OPS-03 follow-up). Sensitive: `terraform output` shows
+# "<sensitive>"; read one value with `terraform output -raw <name>` and put it straight into the
+# GitHub `staging` environment's secret of the same purpose. Null while the token is off.
+output "access_header_check_client_id" {
+  description = "GitHub staging secret CF_ACCESS_CLIENT_ID."
+  value       = one(module.access_site[*].service_token_client_id)
+  sensitive   = true
+}
+
+output "access_header_check_client_secret" {
+  description = "GitHub staging secret CF_ACCESS_CLIENT_SECRET."
+  value       = one(module.access_site[*].service_token_client_secret)
+  sensitive   = true
+}
+
+output "access_header_check_expires_at" {
+  description = "When the header check's service token expires and must be replaced."
+  value       = one(module.access_site[*].service_token_expires_at)
+
+  # The reach of the token, held at every plan. A failed precondition is an error: the plan
+  # stops. (A check block would only warn.) Every value here is known at plan. Lists are
+  # compared as lists: `==` between a list and a bracketed tuple is always false.
+  precondition {
+    condition     = !module.access.has_service_token
+    error_message = "The staging Access application that covers the console must not let a service token through."
+  }
+  precondition {
+    condition = alltrue([
+      for site in module.access_site :
+      site.has_service_token && local.site_host != null && tolist(site.destinations) == tolist([local.site_host])
+    ])
+    error_message = "The header-check token may reach the website's custom host only: the site application must list that host alone."
+  }
+  precondition {
+    condition     = !var.access_header_check_token || !contains(local.shared_access_hosts, coalesce(local.site_host, "-"))
+    error_message = "With the header-check token on, the website's custom host must not also be in the shared staging Access application."
+  }
+}
