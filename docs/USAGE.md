@@ -587,6 +587,11 @@ Owner inputs for this step (names only; the steps are in [infra/README.md](../in
 | App shows old code                             | In the mobile task press `r`; if still stale, restart with `expo start -c`.     |
 | Types wrong after changing a route             | `pnpm contracts:generate`.                                                      |
 
+**Many console tabs, and requests hang (local only).** Each signed-in console tab keeps one
+stream open (`GET /admin/v1/stream`). The local dev server speaks HTTP/1.1, where a browser
+allows six connections to one origin, so with six tabs open further requests wait. Close a tab.
+Hosted environments use HTTP/2 and have no such limit.
+
 ## 11. Where the product decisions live
 
 The specifications (the "dev-ready pack": Technical Reference, admin and website specs, user flows,
