@@ -1,6 +1,7 @@
 import NetInfo from '@react-native-community/netinfo';
 import { onlineManager } from '@tanstack/react-query';
-import { isOnline, useNetworkStore, watchNetwork } from './network';
+import { act, renderHook } from '@testing-library/react-native';
+import { isOnline, useIsOnline, useNetworkStore, watchNetwork } from './network';
 
 describe('isOnline', () => {
   it.each([
@@ -40,5 +41,19 @@ describe('watchNetwork', () => {
 
     unsubscribe();
     expect(stop).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useIsOnline', () => {
+  it('gives a screen the current answer and the next one', async () => {
+    useNetworkStore.setState({ online: null });
+    const { result } = await renderHook(() => useIsOnline());
+    expect(result.current).toBeNull();
+
+    await act(async () => useNetworkStore.setState({ online: false }));
+    expect(result.current).toBe(false);
+
+    await act(async () => useNetworkStore.setState({ online: true }));
+    expect(result.current).toBe(true);
   });
 });

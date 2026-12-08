@@ -100,6 +100,23 @@ describe('A0 entry', () => {
     expect(sendIntent).toHaveBeenCalledTimes(2);
   });
 
+  it('stays on A0·E, without an error, when the phone cannot open any settings page', async () => {
+    const openSettings = jest
+      .spyOn(Linking, 'openSettings')
+      .mockRejectedValue(new Error('not allowed'));
+    refresh.mockResolvedValue(network(false));
+    await render(<Entry />);
+    await waitFor(() => expect(screen.getByTestId('splash.offline')).toBeOnTheScreen());
+
+    Platform.OS = 'ios';
+    await fireEvent.press(screen.getByTestId('splash.offline.settings'));
+
+    // Once for the press, once more as the fallback; the second failure is swallowed.
+    await waitFor(() => expect(openSettings).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId('splash.offline')).toBeOnTheScreen();
+    expect(reportError).not.toHaveBeenCalled();
+  });
+
   it('shows the start-up error with its reference and Try again when a step fails for another reason', async () => {
     refresh.mockResolvedValue(network(true));
     const failure = new AppError({
