@@ -203,14 +203,13 @@ jobs:
         run: pnpm turbo run build --filter=@1minitman/site --filter=@1minitman/admin --filter=@1minitman/web
       - name: No server-only settings in client bundles
         run: pnpm check:client-bundles
-      # [WEB §7]: the staging site is noindex. Pages merges this rule with any _headers the app
-      # ships. Production never gets it.
+      # [WEB §7]: the staging site is noindex. The header goes inside each file's existing `/*`
+      # rule: Pages keeps one rule per path, so a second `/*` block replaces the first and with it
+      # every security header the website's build wrote (staging, Dec 2026). The script adds a
+      # block only where a file has none. Production never gets the header.
       - name: Mark staging noindex
         if: inputs.environment != 'production'
-        run: |
-          for app in site admin web; do
-            printf '\n/*\n  X-Robots-Tag: noindex\n' >> "apps/${app}/dist/_headers"
-          done
+        run: node scripts/add-noindex-header.mjs apps/site/dist/_headers apps/admin/dist/_headers apps/web/dist/_headers
       - name: Upload to Cloudflare Pages
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -219,6 +218,7 @@ jobs:
           WRANGLER_SEND_METRICS: 'false'
         run: |
           echo "### Cloudflare Pages, ${ENVIRONMENT}" >> "$GITHUB_STEP_SUMMARY"
+          not_live=0
           for app in site admin web; do
             out="$RUNNER_TEMP/wrangler-${app}.ndjson"
             # The production branch of each project is the branch deployed here, so the upload
@@ -231,5 +231,49 @@ jobs:
               --commit-message "${GITHUB_SHA}" \
               --commit-dirty=true)
             url=$(jq -r 'select(.type == "pages-deploy-detailed") | .url' "$out" | tail -n 1)
-            echo "- ${app}: ${url}" >> "$GITHUB_STEP_SUMMARY"
+            # Wrangler says whether Pages took the upload as the project's production deployment
+            # or as a preview. A preview leaves the custom host on an older deployment while this
+            # job stays green (staging, Dec 2026), so anything but "production" fails the job.
+            kind=$(jq -r 'select(.type == "pages-deploy-detailed") | .environment' "$out" | tail -n 1)
+            production_branch=$(jq -r 'select(.type == "pages-deploy-detailed") | .production_branch' "$out" | tail -n 1)
+            echo "- ${app}: ${url} (${kind:-unknown})" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$kind" != "production" ]; then
+              echo "::error::Project 1minitman-${ENVIRONMENT}-${app}: the upload from branch '${GITHUB_REF_NAME}' is a '${kind:-unknown}' deployment, not the production one. The project's production branch is '${production_branch:-unknown}'; the custom host still serves the older deployment."
+              not_live=1
+            fi
           done
+          exit "$not_live"
+      # The custom host must now answer with the headers this build wrote (apps/site/dist/_headers,
+      # with the noindex rule added above). Read-only GET requests. Outside production the site is
+      # behind Cloudflare Access (infra/README.md, "Staging protection"), so the check needs a
+      # service token: two environment secrets, sent as request headers and never printed. A
+      # missing one fails the job; the check is never skipped.
+      - name: Deployed site sends the built headers
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          if [ "$ENVIRONMENT" != "production" ]; then
+            missing=0
+            for name in CF_ACCESS_CLIENT_ID CF_ACCESS_CLIENT_SECRET; do
+              if [ -z "${!name}" ]; then
+                echo "::error::Secret ${name} is missing in the '${ENVIRONMENT}' environment: the site is behind Cloudflare Access and the header check needs a service token."
+                missing=1
+              fi
+            done
+            [ "$missing" -eq 0 ] || exit 1
+          fi
+          # The API the deployed site must name in connect-src: the origin of PUBLIC_API_URL.
+          EXPECTED_API_ORIGIN=$(node -e 'console.log(new URL(process.argv[1]).origin)' "$PUBLIC_API_URL")
+          export EXPECTED_API_ORIGIN
+          # A new deployment can take a moment to reach the custom host: up to five tries.
+          for attempt in 1 2 3 4 5; do
+            if pnpm --filter @1minitman/site check:deployed-headers "$PUBLIC_SITE_URL"; then
+              exit 0
+            fi
+            echo "Attempt ${attempt} of 5 did not match."
+            [ "$attempt" -eq 5 ] || sleep 20
+          done
+          echo "::error::${PUBLIC_SITE_URL} does not send the headers of this build (apps/site/dist/_headers)."
+          exit 1
