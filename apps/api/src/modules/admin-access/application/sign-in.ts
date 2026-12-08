@@ -30,19 +30,6 @@ import type {
  * factor (rule 11).
  */
 
-/**
- * **Recommendation** (GAP-MOD01-17 (a)): an invite token is 32 random bytes in base64url (43
- * characters), made by `MOD-01-API-08`; anything else is refused before any lookup.
- */
-export const INVITE_TOKEN = /^[A-Za-z0-9_-]{43}$/;
-
-/** `admin_users.invite_token_hash`: SHA-256 of the token as sent (rule 48). */
-export const inviteTokenDigest = (token: string) =>
-  new Uint8Array(createHash('sha256').update(token, 'utf8').digest());
-
-/** Invite guesses have no account to name: they count per address under this subject. */
-const INVITE_SUBJECT = 'invite:';
-
 export const TOTP_SECRET_COLUMN = 'admin_mfa_factors.totp_secret_enc';
 
 /**
@@ -105,7 +92,7 @@ export const createSignIn = (deps: SignInDeps) => {
     email: string,
     admin: SignInAdmin | null,
     caller: Caller,
-    step: 'password' | 'mfa' | 'invite',
+    step: 'password' | 'mfa',
     failureReason: string | null,
   ) =>
     repo.recordAttempt({
@@ -408,43 +395,7 @@ export const createSignIn = (deps: SignInDeps) => {
     );
   };
 
-  /**
-   * Rule 16: an invite link → an enrolment session (no factor; the admin stays `invited` until a
-   * factor is confirmed). The token is spent on first use. Wrong or expired tokens count on
-   * `admin.login` for the address, under the same turn as sign-in, and all get one answer.
-   */
-  const acceptInvite = async (token: string, caller: Caller): Promise<FactorStepResult> => {
-    if (!(await deps.ipAllowed(caller.ip))) {
-      await attempt('', null, caller, 'invite', 'ip_not_allowed');
-      return { ok: false, code: 'ip_not_allowed' };
-    }
-    return inTurn<{ ok: true; session: IssuedAdminSession }>(INVITE_SUBJECT, async () => {
-      const lockSeconds = await deps.limiter.lockedFor(INVITE_SUBJECT);
-      if (lockSeconds > 0) {
-        await attempt('', null, caller, 'invite', 'locked');
-        return lockedRefusal(lockSeconds);
-      }
-      const idleMinutes = await repo.idleMinutes();
-      if (idleMinutes === null) return { ok: false, code: 'dependency_unavailable' };
-      const admin = INVITE_TOKEN.test(token)
-        ? await repo.acceptInvite({ caller, tokenHash: inviteTokenDigest(token), at: now() })
-        : null;
-      if (!admin) {
-        await attempt('', null, caller, 'invite', 'invite_invalid');
-        return failure(INVITE_SUBJECT, null, caller, { ok: false, code: 'expired' });
-      }
-      const session = await deps.issueSession({
-        adminId: admin.id,
-        factorId: null,
-        idleMinutes,
-        caller,
-      });
-      await attempt(admin.email, admin, caller, 'invite', null);
-      return { ok: true, session };
-    });
-  };
-
-  return { password, totp, recoveryCode, passkeyOptions, passkey, acceptInvite };
+  return { password, totp, recoveryCode, passkeyOptions, passkey };
 };
 
 export type SignIn = ReturnType<typeof createSignIn>;

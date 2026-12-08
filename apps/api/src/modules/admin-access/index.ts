@@ -12,10 +12,7 @@ import { createPipelinePorts } from './infrastructure/pipeline-ports';
 import type { AdminAuthPorts } from '../../platform/auth/admin';
 import type { AdminMe } from '@1minitman/contracts';
 import type { FieldCipher } from '../../platform/crypto';
-import { createOwnAccount } from './application/own-account';
 import { createPasskeyEnrolment } from './application/passkey-enrolment';
-import { createOwnAccountRepository } from './infrastructure/account-repository';
-import type { BreachCheck } from '../../platform/passwords';
 import { createSignIn } from './application/sign-in';
 import type { PasskeyVerifier, SignInState } from './application/sign-in-ports';
 import type { AdminSignInWiring } from './http/routes';
@@ -60,13 +57,7 @@ export interface AdminAccessDeps {
   now?: () => Date;
   /** Pending sign-ins and TOTP step claims (Redis), and the `_enc` column cipher. */
   /** `passkeys` null: no console origin set, passkeys answer 503 (TOTP still works). */
-  signIn?: {
-    state: SignInState;
-    cipher: FieldCipher;
-    passkeys: PasskeyVerifier | null;
-    /** The breached-password list (rule 17); a list that cannot be read refuses with 503. */
-    breach: BreachCheck;
-  };
+  signIn?: { state: SignInState; cipher: FieldCipher; passkeys: PasskeyVerifier | null };
 }
 
 /**
@@ -125,13 +116,6 @@ export const createAdminAccess = ({
       }),
     signOut: ({ caller, adminId, sessionId }) =>
       repository.signOut({ caller, adminId, sessionId, at: now() }),
-    ownAccount: createOwnAccount({
-      repository: createOwnAccountRepository(database),
-      breach: signInDeps.breach,
-      cipher: signInDeps.cipher,
-      state: signInDeps.state,
-      now,
-    }),
     passkeyEnrolment: createPasskeyEnrolment({
       repository,
       state: signInDeps.state,
@@ -174,8 +158,6 @@ export { scopeAllows } from './domain/scope';
 export type { Scope, ScopeKind, ScopeTarget } from './domain/scope';
 export { mountAdminAccessRoutes } from './http/routes';
 export { createPasskeyVerifier } from './infrastructure/passkey-verifier';
-export { inviteTokenDigest } from './application/sign-in';
-export { INVITE_ENROLMENT_ROUTES } from './infrastructure/pipeline-ports';
 export type { AdminAccessRoutesDeps, AdminSignInWiring } from './http/routes';
 
 // MOD-01-API-04: credential primitives (04a) and sign-in (04b).

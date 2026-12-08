@@ -21,14 +21,12 @@ import {
   staticPolicySource,
 } from '../../platform/rate-limit';
 import { newRecoveryCodes } from './domain/recovery-codes';
-import { createOwnAccountRepository } from './infrastructure/account-repository';
 import { softwareAuthenticator } from './software-authenticator.test-support';
-import { base32Decode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
+import { generateTotpSecret, totpCode, totpStep } from './domain/totp';
 import {
   createAdminAccess,
   createMemorySignInState,
   createPasskeyVerifier,
-  inviteTokenDigest,
   PASSWORD_STEP_FLOOR_MS,
   TOTP_SECRET_COLUMN,
 } from './index';
@@ -36,9 +34,6 @@ import {
 const url = process.env.ADMIN_DATABASE_URL;
 const PASSWORD = 'a long synthetic passphrase';
 const ORIGIN = 'http://localhost:5173';
-/** The breached list, faked: one known-breached password; the range API is tested in 04a. */
-const BREACHED = 'a breached synthetic passphrase';
-const breach = { isBreached: (p: string) => Promise.resolve(p === BREACHED) };
 const FLOOR_MS = PASSWORD_STEP_FLOOR_MS;
 
 describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12, 15)', () => {
@@ -119,12 +114,7 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       appEnv: 'local',
       database,
       now: () => clock,
-      signIn: {
-        state: createMemorySignInState(),
-        cipher,
-        passkeys: createPasskeyVerifier(ORIGIN),
-        breach,
-      },
+      signIn: { state: createMemorySignInState(), cipher, passkeys: createPasskeyVerifier(ORIGIN) },
     });
     const base = testAppDeps();
     const policies = createPolicyStore(
@@ -760,7 +750,7 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         appEnv: 'local',
         database,
         now: () => clock,
-        signIn: { state: createMemorySignInState(), cipher, passkeys: null, breach },
+        signIn: { state: createMemorySignInState(), cipher, passkeys: null },
       });
       const result = await off
         .signIn!.signIn({
@@ -770,253 +760,6 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         } as never)
         .passkeyOptions('token', { ip: null, userAgent: null });
       expect(result).toEqual({ ok: false, code: 'dependency_unavailable' });
-    });
-  });
-
-  describe('invites and the own account (MOD-01-API-04d, rules 14–17)', () => {
-    const NEW_PASSWORD = 'another long synthetic phrase';
-
-    const request = (method: string, path: string, from: string, cookie: string, body?: unknown) =>
-      app.request(`/admin/v1${path}`, {
-        method,
-        headers: {
-          'cf-connecting-ip': from,
-          cookie,
-          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      });
-
-    const reasonOf = async (res: Response) => ((await res.json()) as { reason: string }).reason;
-    const fieldOf = async (res: Response) =>
-      ((await res.json()) as { errors: { code: string }[] }).errors[0]?.code;
-
-    const invite = async (label: string, expiresInHours = 72) => {
-      const token = randomBytes(32).toString('base64url');
-      const email = `${label}.${run}@1minit.com`;
-      const [user] = await withAdminTx(database, (tx) =>
-        tx
-          .insert(adminUsers)
-          .values({
-            email,
-            fullName: 'Synthetic Invited Admin',
-            displayName: label,
-            status: 'invited',
-            inviteTokenHash: inviteTokenDigest(token),
-            inviteExpiresAt: new Date(clock.getTime() + expiresInHours * 3_600_000),
-          })
-          .returning({ id: adminUsers.id }),
-      );
-      return { token, email, adminId: user!.id };
-    };
-
-    const statusOf = async (adminId: string) =>
-      (
-        await database.db
-          .select({ status: adminUsers.status })
-          .from(adminUsers)
-          .where(eq(adminUsers.id, adminId))
-      )[0]?.status;
-
-    const actionsOf = async (adminId: string) =>
-      (
-        await database.db
-          .select({ action: adminAuditLog.action })
-          .from(adminAuditLog)
-          .where(eq(adminAuditLog.adminId, adminId))
-      ).map((r) => r.action);
-
-    /** An active admin signed in with TOTP: the session cookie. */
-    const sessionFor = async (admin: Awaited<ReturnType<typeof makeAdmin>>, from: string) => {
-      const pending = cookiesOf(await signInPassword(admin.email, from));
-      return cookiesOf(
-        await call(
-          '/auth/mfa/totp',
-          { factor_id: admin.factorId, code: code(admin.secret) },
-          from,
-          pending,
-        ),
-      );
-    };
-
-    const addTotp = async (from: string, session: string, label = 'Second phone') => {
-      const started = await request('POST', '/me/mfa/totp/start', from, session, { label });
-      expect(started.status).toBe(200);
-      expect(started.headers.get('cache-control')).toBe('no-store');
-      const body = (await started.json()) as {
-        factor_id: string;
-        secret: string;
-        otpauth_uri: string;
-      };
-      const secret = base32Decode(body.secret);
-      return { ...body, secretBytes: secret, code: (offset = 0) => code(secret, offset) };
-    };
-
-    test('invite → password → app code: active; the token works once (rule 16)', async () => {
-      const invited = await invite('inv-happy');
-      const from = nextIp();
-      const accepted = await call(`/invites/${invited.token}/accept`, {}, from);
-      expect(accepted.status).toBe(204);
-      const session = cookiesOf(accepted);
-      expect(session).toStartWith('mm_admin=');
-      expect((await call(`/invites/${invited.token}/accept`, {}, nextIp())).status).toBe(410);
-
-      // The enrolment session reaches enrolment only.
-      expect((await request('GET', '/me', from, session)).status).toBe(200);
-      const outside = await request('POST', '/me/recovery-codes/regenerate', from, session);
-      expect(outside.status).toBe(403);
-
-      expect(
-        (await request('POST', '/me/password', from, session, { password: NEW_PASSWORD })).status,
-      ).toBe(204);
-      expect(await statusOf(invited.adminId)).toBe('invited');
-      const app2 = await addTotp(from, session, 'Phone');
-      const confirmed = await request('POST', '/me/mfa/totp/confirm', from, session, {
-        factor_id: app2.factor_id,
-        code: app2.code(),
-      });
-      expect(confirmed.status).toBe(201);
-      expect(await statusOf(invited.adminId)).toBe('active');
-
-      const codes = await request('POST', '/me/recovery-codes/regenerate', from, session);
-      expect(codes.status).toBe(200);
-      expect(codes.headers.get('cache-control')).toBe('no-store');
-      expect(((await codes.json()) as { codes: string[] }).codes).toHaveLength(10);
-      expect(await actionsOf(invited.adminId)).toEqual(
-        expect.arrayContaining([
-          'admin.invite.accept',
-          'admin.password.set',
-          'admin.mfa.enrol',
-          'admin.recovery_codes.issue',
-        ]),
-      );
-    });
-
-    test('an expired, unknown or malformed invite token gets one answer: 410', async () => {
-      const expired = await invite('inv-old', -1);
-      for (const token of [expired.token, randomBytes(32).toString('base64url'), 'short']) {
-        const res = await call(`/invites/${token}/accept`, {}, nextIp());
-        expect(res.status).toBe(410);
-        expect(await reasonOf(res)).toBe('expired');
-      }
-    });
-
-    test('password rules: length, words, breached, not the current one (rule 17)', async () => {
-      const admin = await makeAdmin('pw-rules');
-      const from = nextIp();
-      const session = await sessionFor(admin, from);
-      const set = (password: string) =>
-        request('POST', '/me/password', from, session, { password });
-      expect(await fieldOf(await set('too short'))).toBe('too_short');
-      expect(await fieldOf(await set('a long password with 1minit inside'))).toBe('not_allowed');
-      expect(await fieldOf(await set(`${admin.email.split('@')[0]} is my password`))).toBe(
-        'not_allowed',
-      );
-      expect(await fieldOf(await set(BREACHED))).toBe('breached');
-      expect(await fieldOf(await set(PASSWORD))).toBe('not_allowed');
-      expect((await set(NEW_PASSWORD)).status).toBe(204);
-      expect((await signInPassword(admin.email, nextIp(), NEW_PASSWORD)).status).toBe(200);
-    });
-
-    test('a stale session needs step-up for every own-account write', async () => {
-      const admin = await makeAdmin('stale-own');
-      const from = nextIp();
-      const session = await sessionFor(admin, from);
-      await withAdminTx(database, (tx) =>
-        tx
-          .update(adminSessions)
-          .set({ mfaVerifiedAt: new Date(clock.getTime() - 24 * 3_600_000) })
-          .where(eq(adminSessions.adminId, admin.adminId)),
-      );
-      for (const [method, path, body] of [
-        ['POST', '/me/password', { password: NEW_PASSWORD }],
-        ['POST', '/me/mfa/totp/start', { label: 'x' }],
-        ['DELETE', `/me/mfa/${admin.factorId}`, undefined],
-        ['POST', '/me/recovery-codes/regenerate', undefined],
-      ] as const) {
-        const res = await request(method, path, from, session, body);
-        expect(res.status).toBe(403);
-        expect(await reasonOf(res)).toBe('reauth_required');
-      }
-    });
-
-    test('the last factor cannot be removed; another one can (rule 14)', async () => {
-      const admin = await makeAdmin('remove');
-      const from = nextIp();
-      const session = await sessionFor(admin, from);
-      const last = await request('DELETE', `/me/mfa/${admin.factorId}`, from, session);
-      expect(last.status).toBe(409);
-      expect(await reasonOf(last)).toBe('last_method');
-
-      const second = await addTotp(from, session);
-      expect(
-        (
-          await request('POST', '/me/mfa/totp/confirm', from, session, {
-            factor_id: second.factor_id,
-            code: second.code(),
-          })
-        ).status,
-      ).toBe(201);
-      expect((await request('DELETE', `/me/mfa/${admin.factorId}`, from, session)).status).toBe(
-        204,
-      );
-      expect((await request('DELETE', `/me/mfa/${admin.factorId}`, from, session)).status).toBe(
-        404,
-      );
-      expect((await request('DELETE', `/me/mfa/${second.factor_id}`, from, session)).status).toBe(
-        409,
-      );
-      expect(await actionsOf(admin.adminId)).toContain('admin.mfa.remove');
-    });
-
-    test('confirming checks the row itself: another admin or a replaced secret is not_found', async () => {
-      const owner = await makeAdmin('confirm-owner');
-      const other = await makeAdmin('confirm-other');
-      const from = nextIp();
-      const session = await sessionFor(owner, from);
-      const first = await addTotp(from, session);
-      await addTotp(from, session); // replaces `first`
-      const repo = createOwnAccountRepository(database);
-      const [row] = await database.db
-        .select({ id: adminSessions.id })
-        .from(adminSessions)
-        .where(eq(adminSessions.adminId, owner.adminId));
-      const confirm = (adminId: string, factorId: string) =>
-        repo.confirmTotp({
-          caller: { ip: null, userAgent: null },
-          adminId,
-          sessionId: row!.id,
-          factorId,
-          at: clock,
-        });
-      expect(await confirm(owner.adminId, first.factor_id)).toBe('not_found');
-      const third = await addTotp(from, session);
-      expect(await confirm(other.adminId, third.factor_id)).toBe('not_found');
-      expect(await confirm(owner.adminId, third.factor_id)).toBe('confirmed');
-    });
-
-    test('app enrolment: a wrong code is refused, a new start replaces the unconfirmed secret', async () => {
-      const admin = await makeAdmin('totp-enrol');
-      const from = nextIp();
-      const session = await sessionFor(admin, from);
-      const first = await addTotp(from, session);
-      const wrong = await request('POST', '/me/mfa/totp/confirm', from, session, {
-        factor_id: first.factor_id,
-        code: '000000' === first.code() ? '111111' : '000000',
-      });
-      expect(wrong.status).toBe(422);
-      const second = await addTotp(from, session);
-      const stale = await request('POST', '/me/mfa/totp/confirm', from, session, {
-        factor_id: first.factor_id,
-        code: first.code(),
-      });
-      expect(stale.status).toBe(404);
-      const ok = await request('POST', '/me/mfa/totp/confirm', from, session, {
-        factor_id: second.factor_id,
-        code: second.code(),
-      });
-      expect(ok.status).toBe(201);
-      expect(second.otpauth_uri).toStartWith('otpauth://totp/');
     });
   });
 });

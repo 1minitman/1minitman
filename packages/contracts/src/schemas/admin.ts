@@ -158,30 +158,3 @@ export const AdminMfaFactorSchema = z
 export const AdminRecoverySignInSchema = z
   .object({ code: z.string().trim().max(32) })
   .openapi('AdminRecoverySignIn');
-
-/** `POST /me/password`: rule 17 is checked by the server (length, words, breached, current). */
-export const AdminPasswordSetSchema = z
-  .object({ password: z.string().min(1).max(512) })
-  .openapi('AdminPasswordSet');
-
-export const AdminTotpStartSchema = z
-  .object({ label: z.string().trim().min(1).max(60) })
-  .openapi('AdminTotpStart');
-
-/** The new secret, shown once: for the QR code and for typing in by hand. */
-export const AdminTotpEnrolmentSchema = z
-  .object({
-    factor_id: z.uuid(),
-    secret: z.string(),
-    otpauth_uri: z.string(),
-  })
-  .openapi('AdminTotpEnrolment');
-
-export const AdminTotpConfirmSchema = z
-  .object({ factor_id: z.uuid(), code: z.string().trim().max(16) })
-  .openapi('AdminTotpConfirm');
-
-/** Ten codes, shown once; the previous unused batch no longer works (rule 15). */
-export const AdminRecoveryCodesSchema = z
-  .object({ codes: z.array(z.string()).length(10) })
-  .openapi('AdminRecoveryCodes');

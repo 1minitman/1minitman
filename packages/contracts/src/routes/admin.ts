@@ -1,4 +1,4 @@
-import { createRoute, z } from '@hono/zod-openapi';
+import { createRoute } from '@hono/zod-openapi';
 import {
   AdminMeSchema,
   AdminMfaFactorSchema,
@@ -6,12 +6,7 @@ import {
   AdminPasswordSignInSchema,
   AdminRecoverySignInSchema,
   AdminSignInChallengeSchema,
-  AdminPasswordSetSchema,
-  AdminRecoveryCodesSchema,
-  AdminTotpConfirmSchema,
-  AdminTotpEnrolmentSchema,
   AdminTotpSignInSchema,
-  AdminTotpStartSchema,
   AdminWebAuthnAssertionSchema,
   AdminWebAuthnAttestationSchema,
   AdminWebAuthnOptionsSchema,
@@ -37,7 +32,6 @@ export const ADMIN_PRE_SIGN_IN_OPERATIONS: readonly string[] = [
   'POST /admin/v1/auth/recovery-code',
   'POST /admin/v1/auth/mfa/webauthn/options',
   'POST /admin/v1/auth/mfa/webauthn/verify',
-  'POST /admin/v1/invites/{token}/accept',
 ];
 
 /** The seeded policy on every sign-in step: 10 failures per 15 min per account and IP. */
@@ -241,120 +235,6 @@ export const adminPasskeyRegisterVerifyRoute = createRoute({
     201: {
       description: 'The confirmed passkey factor.',
       content: { 'application/json': { schema: AdminMfaFactorSchema } },
-    },
-  },
-});
-
-/** Own-account writes: the session refusals, plus step-up and the server's dependencies. */
-const OWN_ACCOUNT_PROBLEMS = [
-  ...ADMIN_SESSION_PROBLEMS,
-  'validation',
-  'reauth_required',
-  'dependency_unavailable',
-] as const;
-
-export const adminInviteAcceptRoute = createRoute({
-  method: 'post',
-  path: '/invites/{token}/accept',
-  tags: ['Admin access'],
-  summary: 'Accept an invite: an enrolment session',
-  description:
-    'The token works once and until `admin.invite_valid_hours` after it was sent. The session ' +
-    'reaches only password and factor enrolment; the account becomes active once both are done ' +
-    '(rule 16). An unknown, used or expired token gets one answer.',
-  security: [],
-  [ADMIN_PERMISSION_EXTENSION]: null,
-  [RATE_LIMIT_POLICY_EXTENSION]: ADMIN_LOGIN_POLICY,
-  request: { params: z.object({ token: z.string().max(128) }) },
-  responses: {
-    ...problemResponses(...SIGN_IN_PROBLEMS, 'ip_not_allowed', 'expired'),
-    204: { description: 'The enrolment session cookie is set.' },
-  },
-});
-
-export const adminPasswordSetRoute = createRoute({
-  method: 'post',
-  path: '/me/password',
-  tags: ['Admin access'],
-  summary: 'Set or change the password',
-  description:
-    'Rule 17. Needs a factor verified within the step-up window, except during invite enrolment.',
-  security: ADMIN_SESSION_SECURITY,
-  [ADMIN_PERMISSION_EXTENSION]: null,
-  [RATE_LIMIT_POLICY_EXTENSION]: null,
-  request: { body: json(AdminPasswordSetSchema) },
-  responses: {
-    ...problemResponses(...OWN_ACCOUNT_PROBLEMS),
-    204: { description: 'Password set.' },
-  },
-});
-
-export const adminTotpStartRoute = createRoute({
-  method: 'post',
-  path: '/me/mfa/totp/start',
-  tags: ['Admin access'],
-  summary: 'Add an authenticator app: a new secret',
-  security: ADMIN_SESSION_SECURITY,
-  [ADMIN_PERMISSION_EXTENSION]: null,
-  [RATE_LIMIT_POLICY_EXTENSION]: null,
-  request: { body: json(AdminTotpStartSchema) },
-  responses: {
-    ...problemResponses(...OWN_ACCOUNT_PROBLEMS),
-    200: {
-      description: 'The secret, shown once. Not stored by the client.',
-      content: { 'application/json': { schema: AdminTotpEnrolmentSchema } },
-    },
-  },
-});
-
-export const adminTotpConfirmRoute = createRoute({
-  method: 'post',
-  path: '/me/mfa/totp/confirm',
-  tags: ['Admin access'],
-  summary: 'Add an authenticator app: confirm with a code',
-  security: ADMIN_SESSION_SECURITY,
-  [ADMIN_PERMISSION_EXTENSION]: null,
-  [RATE_LIMIT_POLICY_EXTENSION]: null,
-  request: { body: json(AdminTotpConfirmSchema) },
-  responses: {
-    ...problemResponses(...OWN_ACCOUNT_PROBLEMS, 'not_found', 'code_wrong'),
-    201: {
-      description: 'The confirmed factor.',
-      content: { 'application/json': { schema: AdminMfaFactorSchema } },
-    },
-  },
-});
-
-export const adminFactorRemoveRoute = createRoute({
-  method: 'delete',
-  path: '/me/mfa/{factor_id}',
-  tags: ['Admin access'],
-  summary: 'Remove a second factor',
-  description: 'Never the last confirmed one (rule 14). Needs step-up.',
-  security: ADMIN_SESSION_SECURITY,
-  [ADMIN_PERMISSION_EXTENSION]: null,
-  [RATE_LIMIT_POLICY_EXTENSION]: null,
-  request: { params: z.object({ factor_id: z.uuid() }) },
-  responses: {
-    ...problemResponses(...OWN_ACCOUNT_PROBLEMS, 'not_found', 'last_method'),
-    204: { description: 'Removed.' },
-  },
-});
-
-export const adminRecoveryCodesRoute = createRoute({
-  method: 'post',
-  path: '/me/recovery-codes/regenerate',
-  tags: ['Admin access'],
-  summary: 'A new batch of recovery codes',
-  description: 'Rule 15. The previous unused codes stop working. Needs step-up.',
-  security: ADMIN_SESSION_SECURITY,
-  [ADMIN_PERMISSION_EXTENSION]: null,
-  [RATE_LIMIT_POLICY_EXTENSION]: null,
-  responses: {
-    ...problemResponses(...OWN_ACCOUNT_PROBLEMS),
-    200: {
-      description: 'The ten codes, shown once.',
-      content: { 'application/json': { schema: AdminRecoveryCodesSchema } },
     },
   },
 });

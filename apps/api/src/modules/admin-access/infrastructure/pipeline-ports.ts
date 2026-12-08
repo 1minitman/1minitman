@@ -36,12 +36,6 @@ const reaches = (
 
 const allow = { allow: true } as const;
 
-/** What an invited admin's enrolment session reaches: a password, then a factor (rule 16). */
-export const INVITE_ENROLMENT_ROUTES: ReadonlyArray<readonly [string, string]> = [
-  ['POST', `${SURFACES.admin.basePath}/me/password`],
-  ...FACTOR_ENROLMENT_ROUTES,
-];
-
 /**
  * Step 2: `status = 'active'`, not locked; a due password change, or a session from a recovery
  * code, narrows what the session reaches.
@@ -60,13 +54,11 @@ const statusCheck =
       .innerJoin(adminSessions, eq(adminSessions.adminId, adminUsers.id))
       .where(and(eq(adminUsers.id, principal.adminId), eq(adminSessions.id, principal.sessionId)))
       .limit(1);
-    // An invited admin's session (from an invite) reaches only enrolment (rule 16).
-    const enrolling = row?.status === 'invited' && reaches(INVITE_ENROLMENT_ROUTES, request);
-    if (!row || (row.status !== 'active' && !enrolling)) return { allow: false, code: 'suspended' };
+    if (!row || row.status !== 'active') return { allow: false, code: 'suspended' };
     if (row.lockedUntil && row.lockedUntil > now()) {
       return { allow: false, code: 'locked', details: { until: row.lockedUntil.toISOString() } };
     }
-    if (row.sessionFactor === null && !enrolling && !reaches(FACTOR_ENROLMENT_ROUTES, request)) {
+    if (row.sessionFactor === null && !reaches(FACTOR_ENROLMENT_ROUTES, request)) {
       return { allow: false, code: 'mfa_enrolment_required' };
     }
     if (row.passwordChangeRequired && !reaches(PASSWORD_CHANGE_ROUTES, request)) {

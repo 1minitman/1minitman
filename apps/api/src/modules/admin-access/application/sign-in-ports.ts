@@ -60,7 +60,7 @@ export interface LoginAttempt {
   adminId: string | null;
   ip: string | null;
   userAgent: string | null;
-  step: 'password' | 'mfa' | 'invite';
+  step: 'password' | 'mfa';
   success: boolean;
   failureReason: string | null;
 }
@@ -94,15 +94,6 @@ export interface SignInRepository {
     /** A passkey's new signature counter, stored with the sign-in. */
     signCount?: number;
   }): Promise<void>;
-  /**
-   * Rule 16: spends a live invite (status `invited`, not expired) whose token hashes to
-   * `tokenHash`, with its `admin.invite.accept` audit row; the admin, or null.
-   */
-  acceptInvite(input: {
-    caller: Caller;
-    tokenHash: Uint8Array;
-    at: Date;
-  }): Promise<SignInAdmin | null>;
   /** A `passkey_anomaly` alert: the counter did not go up (rule 13). */
   passkeyAnomaly(input: {
     caller: Caller;
