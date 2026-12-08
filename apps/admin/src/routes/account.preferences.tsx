@@ -1,5 +1,5 @@
-import { SegmentedControl, useDensity, useTheme } from '@1minitman/ui-web';
-import { createFileRoute } from '@tanstack/react-router';
+import { Button, SegmentedControl, useDensity, useTheme } from '@1minitman/ui-web';
+import { Link, createFileRoute } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { t } from '../lib/i18n';
 import { PageHeader } from '../shell/page-header';
@@ -71,6 +71,13 @@ function Preferences() {
               { value: 'off', label: t('admin.preferences.single_key_off') },
             ]}
           />
+        </Row>
+        <Row label={t('admin.security.title')} hint={t('admin.security.description')}>
+          <Button asChild variant="secondary">
+            <Link to="/account/security" data-testid="preferences.security">
+              {t('admin.security.open_page')}
+            </Link>
+          </Button>
         </Row>
       </div>
     </>
