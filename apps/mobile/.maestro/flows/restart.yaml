@@ -1,0 +1,49 @@
+# MOD-00 follow-up (Maestro flows): what the app does when it is started a second time. A member
+# opens the app far more often than they install it, and smoke.yaml only ever starts from a clean
+# install. Kept data (MMKV, secure storage) must not stop a start, a cold start begins at the
+# entry route and not at the tab that was open, and coming back from the background keeps the tab.
+appId: ${APP_ID}
+name: Restart · a second start, and back from the background
+tags:
+  - start
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 30000
+- tapOn:
+    id: 'tabs.likes'
+- assertVisible:
+    id: 'screen.D7'
+# Cold start with the data of the first start still on the phone.
+- stopApp
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 30000
+- assertNotVisible:
+    id: 'splash.failed'
+- takeScreenshot: restart-second-start
+# To the background and back: the open tab is kept and the app does not start again.
+- tapOn:
+    id: 'tabs.chats'
+- assertVisible:
+    id: 'screen.D8'
+- pressKey: Home
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D8'
+    timeout: 15000
+# The menu still opens after a restart (its state is not kept).
+- tapOn:
+    id: 'tabs.specs'
+- tapOn:
+    id: 'specs.menu'
+- assertVisible:
+    id: 'menu.drawer'

@@ -15,7 +15,18 @@ export const RouteError = ({ error }: { error: unknown }) => {
     <ErrorState
       title={t('admin.shell.error_title')}
       message={t('admin.shell.error_body')}
-      onRetry={() => void router.invalidate()}
+      onRetry={() =>
+        // The button goes when the page loads, so focus moves to the page's heading: the
+        // path has not changed, and the shell only moves focus on a new path.
+        void router.invalidate().then(() => {
+          window.setTimeout(() => {
+            const main = document.getElementById('main');
+            if (!main?.contains(document.activeElement)) {
+              (main?.querySelector<HTMLElement>('h1') ?? main)?.focus();
+            }
+          }, 0);
+        })
+      }
       labels={errorStateLabels()}
       headingLevel={2}
     />
