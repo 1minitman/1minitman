@@ -1,0 +1,79 @@
+# MOD-00-MOB-03 [INV ES5]: what offline-banner.yaml does not press. While offline, "Try again"
+# on the banner leaves the banner up; the banner follows the member across tabs and is still
+# there after the app has been in the background; the menu still opens under it. Android only
+# (see offline-start.yaml).
+appId: ${APP_ID}
+name: Offline banner · Try again, other tabs, background, menu
+tags:
+  - android-only
+onFlowComplete:
+  - setAirplaneMode: disabled
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 30000
+- setAirplaneMode: enabled
+- extendedWaitUntil:
+    visible:
+      id: 'offline.message'
+    timeout: 30000
+# Try again with no connection: the banner does not claim to be back online, it still says
+# offline, and the button answers a second press.
+- tapOn:
+    id: 'offline.retry'
+- assertNotVisible:
+    id: 'offline.backOnline'
+- assertVisible:
+    id: 'offline.message'
+- tapOn:
+    id: 'offline.retry'
+- assertVisible:
+    id: 'offline.message'
+# Every tab carries the banner.
+- tapOn:
+    id: 'tabs.chats'
+- assertVisible:
+    id: 'screen.D8'
+- assertVisible:
+    id: 'offline.message'
+- tapOn:
+    id: 'tabs.profile'
+- assertVisible:
+    id: 'screen.D14'
+- assertVisible:
+    id: 'offline.message'
+# Background and back, still offline.
+- pressKey: Home
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible:
+      id: 'offline.message'
+    timeout: 15000
+- assertVisible:
+    id: 'screen.D14'
+# The menu opens and closes while offline.
+- tapOn:
+    id: 'tabs.specs'
+- tapOn:
+    id: 'specs.menu'
+- assertVisible:
+    id: 'menu.drawer'
+- takeScreenshot: offline-banner-menu
+- back
+- assertNotVisible:
+    id: 'menu.drawer'
+- assertVisible:
+    id: 'offline.message'
+- setAirplaneMode: disabled
+- extendedWaitUntil:
+    visible:
+      id: 'offline.backOnline'
+    timeout: 45000
+- extendedWaitUntil:
+    notVisible:
+      id: 'offline'
+    timeout: 15000
