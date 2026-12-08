@@ -30,7 +30,7 @@
     "check:banned-terms": "node scripts/check-banned-terms.mjs",
     "check:repo": "node scripts/check-repo-rules.mjs",
     "check:client-bundles": "node scripts/check-client-bundles.mjs",
-    "check:site": "pnpm --filter @1minitman/site check:colours && pnpm turbo run build --filter=@1minitman/site && pnpm --filter @1minitman/site check:dist && pnpm --filter @1minitman/site e2e",
+    "check:site": "pnpm --filter @1minitman/site check:colours && pnpm turbo run build --filter=@1minitman/site && pnpm --filter @1minitman/site check:dist && pnpm --filter @1minitman/site e2e && pnpm --filter @1minitman/site lighthouse",
     "audit:deps": "pnpm audit --audit-level=high",
     "preflight": "node scripts/preflight.mjs",
     "smoke:staging": "pnpm --filter @1minitman/api smoke:staging",

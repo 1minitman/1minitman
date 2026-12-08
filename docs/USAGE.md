@@ -213,7 +213,12 @@ Add a file under `apps/site/src/pages/`, then set `ready: true` for its link in
 The website ships no inline code: its Content-Security-Policy allows none, and the build fails
 on an inline script, a `<style>` element or a style attribute. Put scripts in a component's
 `<script>` (Astro emits a file) and styles in classes. Run `pnpm check:site` before you push: it
-builds the site and runs the colour, link, JSON-LD and browser tests.
+builds the site and runs the colour, link, JSON-LD and browser tests, then Lighthouse.
+
+Lighthouse CI holds the website to its budgets: every category 95 or more, LCP at most 2.5 s, CLS
+at most 0.1, on the home page of each locale (median of three runs, throttled mobile profile).
+The numbers are in `apps/site/lighthouserc.json`; to run it alone after a build,
+`pnpm --filter @1minitman/site lighthouse`. Reports land in `apps/site/.lighthouseci/`.
 
 The website has a service worker (production builds only). It keeps the offline page, the legal
 pages and the help articles a visitor has read, and nothing else.

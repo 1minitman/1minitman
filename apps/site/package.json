@@ -13,6 +13,7 @@
     "check:dist": "node scripts/check-dist.mjs",
     "check:deployed-headers": "node scripts/check-deployed-headers.mjs",
     "e2e": "playwright test",
+    "lighthouse": "node scripts/lighthouse.mjs",
     "test": "node --test \"integrations/**/*.test.mjs\" \"scripts/**/*.test.mjs\" \"src/**/*.test.mjs\""
   },
   "dependencies": {
@@ -25,6 +26,7 @@
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
     "@axe-core/playwright": "catalog:",
+    "@lhci/cli": "0.15.1",
     "@playwright/test": "catalog:",
     "@tailwindcss/vite": "catalog:",
     "@tybys/wasm-util": "^0.10.5",

@@ -189,8 +189,8 @@ jobs:
   # The website's own gates (MOD-00-WEB-01, [WEB §7]): no raw colour in the source, a build that
   # refuses inline code, links, JSON-LD and security.txt on the built pages, then the browser
   # tests (Playwright and axe: three locales, four widths, both themes) against the build served
-  # with its own _headers, so the Content-Security-Policy is enforced while they run. Needs no
-  # database and holds no secret.
+  # with its own _headers, so the Content-Security-Policy is enforced while they run, and last
+  # the Lighthouse budgets (MOD-00-OPS-05). Needs no database and holds no secret.
   site:
     name: site
     runs-on: ubuntu-latest
@@ -221,3 +221,7 @@ jobs:
         run: pnpm --filter @1minitman/site exec playwright install chromium
       - name: Browser tests (Playwright and axe)
         run: pnpm --filter @1minitman/site e2e
+      # MOD-00-OPS-05: the budgets of 1MM-STD-01 §4.2 (every Lighthouse category 95 or more, LCP
+      # at most 2.5 s, CLS at most 0.1) on the home page of each locale, in the same Chromium.
+      - name: Lighthouse budgets
+        run: pnpm --filter @1minitman/site lighthouse
