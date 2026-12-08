@@ -109,6 +109,14 @@ const scrubPath = (address: string): string =>
 const isOpaque = (run: string): boolean =>
   /\d/.test(run) && /[A-Za-z]/.test(run) && (run.match(/\//g)?.length ?? 0) * 10 < run.length;
 
+/**
+ * `2026-12-07 03:59:13`: a calendar date, one space, a time of day. The digit-run rule stops at a
+ * colon, so the run it sees ends after the hour; with dots or nothing between the parts it sees
+ * the whole time.
+ */
+const DATE_AND_TIME =
+  /^(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]) (?:[01]\d|2[0-3])(?:\.?[0-5]\d){0,2}$/;
+
 export interface ScrubTextOptions {
   /** Keep path segments as they are: a script address in a stack frame must stay findable. */
   keepPaths?: boolean;
@@ -138,8 +146,11 @@ export const scrubText = (text: string, options: ScrubTextOptions = {}): string 
     );
   if (!options.keepRuns) {
     out = out
-      // Phone and card numbers: 9 to 19 digits, with or without separators.
-      .replace(/(?<![\w.])\+?\d(?:[\s().-]{0,2}\d){8,18}(?![\w])/g, REDACTED)
+      // Phone and card numbers: 9 to 19 digits, with or without separators. A date followed by
+      // a time of day has the same shape and is kept: it says when, not who.
+      .replace(/(?<![\w.])\+?\d(?:[\s().-]{0,2}\d){8,18}(?![\w])/g, (run) =>
+        DATE_AND_TIME.test(run) ? run : REDACTED,
+      )
       // Keys, hashes and session values.
       .replace(/[A-Za-z0-9_+/=-]{32,}/g, (run) => (isOpaque(run) ? REDACTED : run));
   }
