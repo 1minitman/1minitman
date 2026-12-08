@@ -50,17 +50,21 @@ test.describe('navigation', () => {
           href: link.getAttribute('href') ?? '',
         })),
       );
-    expect(items).toHaveLength(29);
-    expect(new Set(items.map((item) => item.href)).size).toBe(29);
+    expect(items).toHaveLength(30);
+    expect(new Set(items.map((item) => item.href)).size).toBe(30);
+    // A page that is built names itself as its board does (A03b: the item "Sessions &
+    // security" opens the page "Sessions"); a page still to come carries the item's name.
+    const headings: Record<string, string> = { '/access/sessions': 'Sessions' };
 
     for (const item of items) {
       await openEveryGroup(page);
       await nav(page).getByRole('link', { name: item.name, exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`${item.href}$`));
       const heading = page.getByRole('heading', { level: 1 });
-      await expect(heading).toHaveText(item.name);
+      const title = headings[item.href] ?? item.name;
+      await expect(heading).toHaveText(title);
       await expect(heading).toBeFocused();
-      await expect(page).toHaveTitle(`[STAGING] ${item.name} · 1minitman admin`);
+      await expect(page).toHaveTitle(`[STAGING] ${title} · 1minitman admin`);
       const current = nav(page).locator('[aria-current="page"]');
       await expect(current).toHaveCount(1);
       await expect(current).toHaveText(item.name);
@@ -342,7 +346,8 @@ test.describe('failures', () => {
     await page.getByTestId('shell.preferences.open').click();
     // The router reloads the page once to fetch the file again, then gives up and says so.
     await expect(page.getByRole('heading', { name: "This page didn't load" })).toBeVisible();
-    await expect(page.getByRole('alert')).toContainText('Nothing was changed.');
+    // The page's own alert; the toast region is another one, and stays empty.
+    await expect(page.getByRole('alert').filter({ hasText: 'Nothing was changed.' })).toBeVisible();
     expect(refused).toBeGreaterThan(0);
     // The shell is still there and still works.
     await expect(nav(page)).toBeVisible();

@@ -14,6 +14,7 @@ import { Route as SplatRouteImport } from './routes/$'
 import { Route as DesignRouteImport } from './routes/[_]design'
 import { Route as OverviewRouteImport } from './routes/overview'
 import { Route as SignedOutRouteImport } from './routes/signed-out'
+import { Route as AccessSessionsRouteImport } from './routes/access.sessions'
 import { Route as AccountPreferencesRouteImport } from './routes/account.preferences'
 import { Route as AccountSecurityRouteImport } from './routes/account.security'
 import { Route as EnrolMfaRouteImport } from './routes/enrol.mfa'
@@ -46,6 +47,11 @@ const OverviewRoute = OverviewRouteImport.update({
 const SignedOutRoute = SignedOutRouteImport.update({
   id: '/signed-out',
   path: '/signed-out',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccessSessionsRoute = AccessSessionsRouteImport.update({
+  id: '/access/sessions',
+  path: '/access/sessions',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AccountPreferencesRoute = AccountPreferencesRouteImport.update({
@@ -95,6 +101,7 @@ export interface FileRoutesByFullPath {
   '/_design': typeof DesignRoute
   '/overview': typeof OverviewRoute
   '/signed-out': typeof SignedOutRoute
+  '/access/sessions': typeof AccessSessionsRoute
   '/account/preferences': typeof AccountPreferencesRoute
   '/account/security': typeof AccountSecurityRoute
   '/enrol/mfa': typeof EnrolMfaRoute
@@ -110,6 +117,7 @@ export interface FileRoutesByTo {
   '/_design': typeof DesignRoute
   '/overview': typeof OverviewRoute
   '/signed-out': typeof SignedOutRoute
+  '/access/sessions': typeof AccessSessionsRoute
   '/account/preferences': typeof AccountPreferencesRoute
   '/account/security': typeof AccountSecurityRoute
   '/enrol/mfa': typeof EnrolMfaRoute
@@ -126,6 +134,7 @@ export interface FileRoutesById {
   '/_design': typeof DesignRoute
   '/overview': typeof OverviewRoute
   '/signed-out': typeof SignedOutRoute
+  '/access/sessions': typeof AccessSessionsRoute
   '/account/preferences': typeof AccountPreferencesRoute
   '/account/security': typeof AccountSecurityRoute
   '/enrol/mfa': typeof EnrolMfaRoute
@@ -143,6 +152,7 @@ export interface FileRouteTypes {
     | '/_design'
     | '/overview'
     | '/signed-out'
+    | '/access/sessions'
     | '/account/preferences'
     | '/account/security'
     | '/enrol/mfa'
@@ -158,6 +168,7 @@ export interface FileRouteTypes {
     | '/_design'
     | '/overview'
     | '/signed-out'
+    | '/access/sessions'
     | '/account/preferences'
     | '/account/security'
     | '/enrol/mfa'
@@ -173,6 +184,7 @@ export interface FileRouteTypes {
     | '/_design'
     | '/overview'
     | '/signed-out'
+    | '/access/sessions'
     | '/account/preferences'
     | '/account/security'
     | '/enrol/mfa'
@@ -189,6 +201,7 @@ export interface RootRouteChildren {
   DesignRoute: typeof DesignRoute
   OverviewRoute: typeof OverviewRoute
   SignedOutRoute: typeof SignedOutRoute
+  AccessSessionsRoute: typeof AccessSessionsRoute
   AccountPreferencesRoute: typeof AccountPreferencesRoute
   AccountSecurityRoute: typeof AccountSecurityRoute
   EnrolMfaRoute: typeof EnrolMfaRoute
@@ -234,6 +247,13 @@ declare module '@tanstack/react-router' {
       path: '/signed-out'
       fullPath: '/signed-out'
       preLoaderRoute: typeof SignedOutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/access/sessions': {
+      id: '/access/sessions'
+      path: '/access/sessions'
+      fullPath: '/access/sessions'
+      preLoaderRoute: typeof AccessSessionsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/account/preferences': {
@@ -301,6 +321,7 @@ const rootRouteChildren: RootRouteChildren = {
   DesignRoute: DesignRoute,
   OverviewRoute: OverviewRoute,
   SignedOutRoute: SignedOutRoute,
+  AccessSessionsRoute: AccessSessionsRoute,
   AccountPreferencesRoute: AccountPreferencesRoute,
   AccountSecurityRoute: AccountSecurityRoute,
   EnrolMfaRoute: EnrolMfaRoute,

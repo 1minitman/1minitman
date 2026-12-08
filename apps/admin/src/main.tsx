@@ -4,6 +4,7 @@ import { RouterProvider, createRouter } from '@tanstack/react-router';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { onSessionRedirect } from './lib/api';
+import { forgetSessionData } from './lib/session';
 import { routeTree } from './routeTree.gen';
 import './styles.css';
 
@@ -15,7 +16,7 @@ const router = createRouter({ routeTree, context: { queryClient }, defaultPreloa
 
 onSessionRedirect(({ to, next, reason }) => {
   // The session is over or unfinished: forget what was cached about it, then go.
-  queryClient.removeQueries({ queryKey: ['me'] });
+  forgetSessionData(queryClient);
   void router.navigate({
     to,
     search: { ...(next ? { next } : {}), ...(reason ? { reason } : {}) },

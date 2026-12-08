@@ -1,7 +1,9 @@
 import { createAdminClient } from '@1minitman/contracts/client';
 import { queryOptions } from '@tanstack/react-query';
+import { heardApiDate } from './api-clock';
 import { env } from './env';
-import { sessionRedirect, type SessionRedirect } from './session-redirect';
+import { lockSession } from './session-lock';
+import { isPreAuth, sessionRedirect, type SessionRedirect } from './session-redirect';
 
 const client = { platform: 'web', version: env.version } as const;
 
@@ -47,12 +49,24 @@ export const withoutSessionRedirect = async <T>(work: () => Promise<T>): Promise
 
 api.use({
   onResponse: async ({ response }) => {
+    // Before anything else, and during a guard too: what time the API says it is.
+    heardApiDate(response.headers.get('date'));
     if (guards > 0) return;
     if (response.status !== 401 && response.status !== 403) return;
     const problem = (await response
       .clone()
       .json()
       .catch(() => undefined)) as { reason?: unknown; cause?: unknown } | undefined;
+    // Idle time locks the page where it is (admin spec A03); it does not leave it.
+    if (
+      response.status === 401 &&
+      problem?.reason === 'session_expired' &&
+      problem.cause === 'idle' &&
+      !isPreAuth(window.location.pathname)
+    ) {
+      lockSession();
+      return;
+    }
     const target = sessionRedirect(
       response.status,
       typeof problem?.reason === 'string' ? problem.reason : undefined,
