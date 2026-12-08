@@ -1,7 +1,7 @@
-import { expect, test } from '@playwright/test';
-import { parseEnv } from '../../src/lib/env-schema';
+import { describe, expect, test } from 'vitest';
+import { parseEnv } from './env-schema';
 
-test.describe('parseEnv', () => {
+describe('parseEnv', () => {
   test('no settings at all: the local API, reporting off', () => {
     for (const raw of [
       undefined,
