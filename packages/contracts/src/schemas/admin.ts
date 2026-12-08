@@ -521,9 +521,10 @@ export const AuditEntrySchema = z
 export const AuditEntryPageSchema = cursorPage(AuditEntrySchema).openapi('AuditEntryPage');
 
 /**
- * Where a row stands in the chain (TRX-117): `verified` when the latest finished run covering
- * its time found the chain whole; `broken` when a broken run covering it failed at or before its
- * `chain_seq`; otherwise `unchecked`.
+ * Where a row stands in the chain (TRX-117 (5) as amended by TRX-119), read from the latest
+ * finished nightly run (`run_by` null; a manual run covers 7 days at most): `broken` when that run
+ * is broken at or before the row's `chain_seq`; else `verified` when the row's `chain_seq` is at
+ * or below the run's `last_chain_seq`; otherwise `unchecked`. No time comparison is made.
  */
 export const AuditRowChainSchema = z
   .object({
@@ -555,6 +556,8 @@ export const AuditChainRunSchema = z
     result: z.enum(AUDIT_CHAIN_RESULTS).nullable(),
     first_bad_chain_seq: BigintTextSchema.nullable(),
     first_bad_created_at: z.iso.datetime().nullable(),
+    /** The highest `chain_seq` the run checked (TRX-119); null before its first row. */
+    last_chain_seq: BigintTextSchema.nullable(),
     /** Null for the nightly job; the admin who asked for a manual run otherwise. */
     run_by: z.uuid().nullable(),
     incident_id: z.uuid().nullable(),

@@ -1,5 +1,6 @@
 import { backupSettingsFromProcess } from '../backups/settings';
 import type { JobDefinition } from '../platform/job';
+import { auditVerifyChain } from './audit-verify-chain';
 import { createBackupsDump } from './backups-dump';
 import { partitionsEnsure } from './partitions-ensure';
 import { partitionsRetain } from './partitions-retain';
@@ -19,4 +20,5 @@ export const jobs: JobDefinition[] = [
     settings: backupSettingsFromProcess,
     appEnv: process.env.APP_ENV ?? 'local',
   }),
+  auditVerifyChain,
 ];

@@ -54,6 +54,8 @@ export interface AuditChainRunRow {
   result: 'ok' | 'broken' | 'failed' | null;
   firstBadChainSeq: string | null;
   firstBadCreatedAt: Date | null;
+  /** The highest `chain_seq` the run checked, as decimal text (TRX-119). */
+  lastChainSeq: string | null;
   runBy: string | null;
   incidentId: string | null;
 }
@@ -92,8 +94,8 @@ export interface AuditLogRepository {
   ): Promise<ListPage & { items: AuditEntryRow[] }>;
   /** `createdAt` exactly as the list sent it (microseconds); `id` as decimal text. */
   entry(createdAt: string, id: string): Promise<AuditEntryDetailRow | null>;
-  /** The latest finished run whose range covers `createdAt`. */
-  coveringRun(createdAt: string): Promise<AuditChainRunRow | null>;
+  /** The latest finished nightly run (`run_by` null), by start time (TRX-119). */
+  latestNightlyRun(): Promise<AuditChainRunRow | null>;
   latestRun(): Promise<AuditChainRunRow | null>;
   queueExport(
     authority: ExportAuthority,
@@ -154,18 +156,26 @@ export const oneYearAfter = (from: Date): Date => {
   return end;
 };
 
-/** Which chain status a row has, from the latest finished run covering it (TRX-117). */
+/**
+ * Which chain status a row has, from the latest finished nightly run (TRX-117 (5) as amended by
+ * TRX-119): `broken` at or past that run's first bad row; else `verified` up to the last
+ * `chain_seq` it checked, whatever its result (a failed walk still checked the rows it reached);
+ * otherwise `unchecked`. Compared as 64-bit integers, never by time.
+ */
 export const rowChain = (chainSeq: string | null, run: AuditChainRunRow | null): AuditRowChain => {
   const unchecked: AuditRowChain = { status: 'unchecked', runId: null, checkedAt: null };
-  if (!run || chainSeq === null) return unchecked;
+  if (!run || run.finishedAt === null || chainSeq === null) return unchecked;
+  const seq = BigInt(chainSeq);
   const found = { runId: run.id, checkedAt: run.finishedAt };
-  if (run.result === 'ok') return { status: 'verified', ...found };
   if (
     run.result === 'broken' &&
     run.firstBadChainSeq !== null &&
-    BigInt(run.firstBadChainSeq) <= BigInt(chainSeq)
+    BigInt(run.firstBadChainSeq) <= seq
   ) {
     return { status: 'broken', ...found };
+  }
+  if (run.lastChainSeq !== null && seq <= BigInt(run.lastChainSeq)) {
+    return { status: 'verified', ...found };
   }
   return unchecked;
 };
@@ -184,7 +194,7 @@ export const createAuditLog = ({ repository }: { repository: AuditLogRepository 
   async entry(createdAt, id) {
     const row = await repository.entry(createdAt, id);
     if (!row) return null;
-    return { ...row, chain: rowChain(row.chainSeq, await repository.coveringRun(row.createdAt)) };
+    return { ...row, chain: rowChain(row.chainSeq, await repository.latestNightlyRun()) };
   },
 
   chainStatus: () => repository.latestRun(),

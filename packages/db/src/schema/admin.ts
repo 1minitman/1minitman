@@ -336,6 +336,8 @@ export const adminAuditChainRuns = pgTable('admin_audit_chain_runs', {
   firstBadCreatedAt: timestamp('first_bad_created_at', TIMESTAMPTZ),
   runBy: uuid('run_by'),
   incidentId: uuid('incident_id'),
+  /** TRX-119: the highest chain_seq this run checked; null before its first row. */
+  lastChainSeq: bigint('last_chain_seq', { mode: 'number' }),
 });
 
 /** Console exports; the file lives 24 h, the row 7 years. */
