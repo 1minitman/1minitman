@@ -10,6 +10,7 @@
  * not for reading data.
  */
 
+import { scrubEmailsAndEncoded } from './email';
 import { endsSafely, isReportSensitiveKey as isSensitiveKey, REDACTED } from './keys';
 
 /** `https://host/path`, or a path from the root (`/billing/return`). */
@@ -38,6 +39,22 @@ const isOpaque = (run: string): boolean =>
 const DATE_AND_TIME =
   /^(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]) (?:[01]\d|2[0-3])(?:\.?[0-5]\d){0,2}$/;
 
+const VALUE = String.raw`(?:"(?:[^"\\]|\\.)*"|'[^']*'|[^\s&,;}"']+)`;
+const SEPARATOR = String.raw`\s*[=:]\s*`;
+
+/**
+ * `key=value`, `key: value` and `"key":"value"`, to redact the value when the key is a sensitive
+ * name. Written so that each run of name characters is read once: a name is tried only after an
+ * opening quote, or from the start of its run (skipping what cannot begin a name), never from
+ * every letter inside it. The plain form, `(["']?)([A-Za-z][\w.-]*)\1…`, finds the same pairs
+ * but costs the square of the length on one long unbroken token.
+ */
+const KEY_AND_VALUE = new RegExp(
+  String.raw`(["'])([A-Za-z][\w.-]*)\1(${SEPARATOR})${VALUE}` +
+    String.raw`|(?<![\w.-])([0-9_.-]*)([A-Za-z][\w.-]*)(${SEPARATOR})${VALUE}`,
+  'g',
+);
+
 export interface ScrubTextOptions {
   /** Keep path segments as they are: a script address in a stack frame must stay findable. */
   keepPaths?: boolean;
@@ -50,21 +67,37 @@ export const scrubText = (text: string, options: ScrubTextOptions = {}): string 
   let out = text
     // `https://user:pass@host` loses its sign-in part and keeps the host.
     .replace(/(\bhttps?:\/\/)[^\s/@"'<>]+@/gi, '$1')
-    // A query string or fragment after an address, or any `?key=…` run.
-    .replace(/((?:\bhttps?:\/\/|(?<![\w/])\/)[^\s?#"'<>]*)[?#][^\s"'<>]*/g, '$1')
+    // A query string or fragment after an address, or any `?key=…` run. The address is matched
+    // with or without one, so that a long path with no query string is read once and not again
+    // from each of its slashes.
+    .replace(/((?:\bhttps?:\/\/|(?<![\w/])\/)[^\s?#"'<>]*)(?:[?#][^\s"'<>]*)?/g, '$1')
     .replace(/\?[\w%.~+-]+=[^\s"'<>]*/g, '');
   if (!options.keepPaths) out = out.replace(ADDRESS, (address) => scrubPath(address));
-  out = out
-    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, `Bearer ${REDACTED}`)
-    .replace(/\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, REDACTED)
-    // E-mail addresses, plain and percent-encoded.
-    .replace(/[^\s@"'<>(),;:]+(?:@|%40)[^\s@"'<>(),;:]+\.[A-Za-z]{2,}/gi, REDACTED)
-    // `key=value`, `key: value` and `"key":"value"` where the key is a sensitive name.
-    .replace(
-      /(["']?)([A-Za-z][\w.-]*)\1(\s*[=:]\s*)("(?:[^"\\]|\\.)*"|'[^']*'|[^\s&,;}"']+)/g,
-      (match, quote: string, key: string, separator: string) =>
-        isSensitiveKey(key) ? `${quote}${key}${quote}${separator}${REDACTED}` : match,
-    );
+  out = scrubEmailsAndEncoded(
+    out
+      .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, `Bearer ${REDACTED}`)
+      .replace(/\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, REDACTED),
+  ).replace(
+    KEY_AND_VALUE,
+    (
+      match,
+      quote: string | undefined,
+      quotedKey: string | undefined,
+      quotedSeparator: string | undefined,
+      before: string | undefined,
+      key: string | undefined,
+      separator: string | undefined,
+    ) => {
+      if (quotedKey !== undefined) {
+        return isSensitiveKey(quotedKey)
+          ? `${quote}${quotedKey}${quote}${quotedSeparator}${REDACTED}`
+          : match;
+      }
+      return key !== undefined && isSensitiveKey(key)
+        ? `${before}${key}${separator}${REDACTED}`
+        : match;
+    },
+  );
   if (!options.keepRuns) {
     out = out
       // Phone and card numbers: 9 digits or more, with or without separators. The run is read
