@@ -60,3 +60,8 @@ export const withSharedTablesLock = async <T>(run: () => Promise<T>, url?: strin
     await release();
   }
 };
+
+// The EXPLAIN checks for hot queries (MOD-00-OPS-05) are test support too: one entry,
+// `@1minitman/db/test-support`, for everything tests import from this package.
+export { explain, planNodes, planProblems, recordQueries } from './test-explain';
+export type { PlanExpectation, PlanNode, RecordedQuery } from './test-explain';
