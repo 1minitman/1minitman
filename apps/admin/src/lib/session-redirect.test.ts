@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  FACTOR_ENROLMENT_PATH,
   PASSWORD_CHANGE_PATH,
+  SIGNED_OUT_PATH,
   SIGN_IN_PATH,
+  needsSession,
   safeReturnPath,
   sessionRedirect,
 } from './session-redirect';
@@ -25,7 +28,35 @@ describe('sessionRedirect', () => {
     });
   });
 
+  it('sends a session that ended for good to the signed-out page, with why', () => {
+    expect(sessionRedirect(401, 'session_expired', '/members', 'expired')).toEqual({
+      to: SIGNED_OUT_PATH,
+      reason: 'session-ended',
+    });
+    expect(sessionRedirect(401, 'session_expired', '/members', 'revoked')).toEqual({
+      to: SIGNED_OUT_PATH,
+      reason: 'signed-out-elsewhere',
+    });
+    // Idle time is a lock, not an ending: sign in and come back.
+    expect(sessionRedirect(401, 'session_expired', '/members', 'idle')).toEqual({
+      to: SIGN_IN_PATH,
+      next: '/members',
+    });
+    expect(sessionRedirect(403, 'suspended', '/members')).toEqual({
+      to: SIGNED_OUT_PATH,
+      reason: 'access-changed',
+    });
+  });
+
+  it('sends a session with a factor still to add to that step', () => {
+    expect(sessionRedirect(403, 'mfa_enrolment_required', '/members')).toEqual({
+      to: FACTOR_ENROLMENT_PATH,
+    });
+    expect(sessionRedirect(403, 'mfa_enrolment_required', '/enrol/mfa')).toBeUndefined();
+  });
+
   it('leaves every other answer alone', () => {
+    expect(sessionRedirect(403, 'reauth_required', '/account/security')).toBeUndefined();
     expect(sessionRedirect(403, 'forbidden', '/members')).toBeUndefined();
     expect(sessionRedirect(401, 'step_up_required', '/members')).toBeUndefined();
     expect(sessionRedirect(401, undefined, '/members')).toBeUndefined();
@@ -60,5 +91,18 @@ describe('safeReturnPath', () => {
     expect(safeReturnPath('/a\u0000b')).toBeUndefined();
     expect(safeReturnPath('/sign-in')).toBeUndefined();
     expect(safeReturnPath(undefined)).toBeUndefined();
+  });
+});
+
+describe('needsSession', () => {
+  it('guards every page except the pages before sign-in and the component gallery', () => {
+    expect(needsSession('/overview')).toBe(true);
+    expect(needsSession('/account/security')).toBe(true);
+    expect(needsSession('/_designs')).toBe(true);
+    expect(needsSession('/_design')).toBe(false);
+    expect(needsSession('/sign-in/mfa')).toBe(false);
+    expect(needsSession('/enrol/password')).toBe(false);
+    expect(needsSession('/invite/abc')).toBe(false);
+    expect(needsSession('/signed-out')).toBe(false);
   });
 });
