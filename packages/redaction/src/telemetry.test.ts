@@ -260,6 +260,29 @@ describe('the report text rule on the Sentry path', () => {
     });
   });
 
+  test('the build attributes of a span are kept whole, a 40-character release included', () => {
+    const attributes = {
+      'sentry.release': '0123456789abcdef0123456789abcdef01234567',
+      'sentry.environment': 'production',
+      'sentry.sdk.name': 'sentry.javascript.bun',
+      'sentry.sdk.version': '11.16.0',
+      'sentry.sdk.integrations': ['Dedupe', 'Fetch'],
+    };
+    expect(scrubTelemetry(attributes)).toEqual(attributes);
+    // The same hash under a name that is not the build's is still taken for a key.
+    expect(scrubTelemetry({ note: attributes['sentry.release'] })).toEqual({ note: REDACTED });
+  });
+
+  test('a known over-removal: the value after `code:` goes, a database error code included', () => {
+    // `code` is a sensitive name in the report rule (a one-time code). A five-digit SQLSTATE
+    // cannot be told from one by its shape, so it is replaced too; the error's type and the rest
+    // of its message stay. Recorded in the review of #109 and left on the safe side.
+    expect(scrubTelemetryText('insert failed, code: 23505 on admin_roles_key_key')).toBe(
+      `insert failed, code: ${REDACTED} on admin_roles_key_key`,
+    );
+    expect(scrubTelemetryText('your code: 482913')).toBe(`your code: ${REDACTED}`);
+  });
+
   test("the logger's own rule is unchanged: it still knows addresses and tokens only", () => {
     const text = `SMS to ${PHONE} failed for ${EMAIL} with {"password":"${PASSWORD}"}`;
     expect(redactText(text)).toBe(

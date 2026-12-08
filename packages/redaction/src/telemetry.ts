@@ -54,6 +54,18 @@ const STRUCTURAL_KEYS = new Set([
 export const scrubTelemetryText = (text: string, options: ScrubTextOptions = {}): string =>
   scrubText(redactText(text), options);
 
+/**
+ * Whether a field identifies the build and is kept whole: the event fields the client rule keeps
+ * (`release`, `environment`, `sdk`, `debug_meta`) and the attributes the SDK writes with the same
+ * values on every span. A deploy's release is the 40-character commit hash, which the text rule
+ * would take for a key or a hash and replace (review of #109).
+ */
+const isBuildKey = (name: string): boolean =>
+  BUILD_KEYS.has(name) ||
+  name === 'sentry.release' ||
+  name === 'sentry.environment' ||
+  name.startsWith('sentry.sdk.');
+
 const MAX_DEPTH = 12;
 
 /**
@@ -76,7 +88,7 @@ export const scrubTelemetry = (value: unknown, depth = 0, key = ''): unknown => 
   if (Array.isArray(value)) return value.map((item) => scrubTelemetry(item, depth + 1, key));
   const out: Record<string, unknown> = {};
   for (const [name, item] of Object.entries(value)) {
-    if (BUILD_KEYS.has(name)) out[name] = item;
+    if (isBuildKey(name)) out[name] = item;
     else
       out[name] =
         !STRUCTURAL_KEYS.has(name) && isSensitiveKey(name)

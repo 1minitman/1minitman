@@ -21,13 +21,15 @@ test('an error reaches Sentry with the job tags and nothing personal', async () 
   const delivered = Promise.withResolvers<void>();
   // Built at run time so the value is not in the source lines Sentry attaches as context.
   const userEmail = ['member', 'example.com'].join('@');
+  const RELEASE = '0123456789abcdef0123456789abcdef01234567';
   // A synthetic phone number and secret, for the text rule of GAP-MOD00-75.
   const phone = ['+234', '803', '555', '0147'].join(' ');
   const secret = ['correct', 'horse', 'battery'].join('-');
   const reporter = createSentryReporter({
     dsn: 'https://publickey@sentry.example.invalid/1',
     environment: 'staging',
-    release: '1.2.3',
+    // As a deploy sets it: the 40-character commit hash, which must arrive whole.
+    release: RELEASE,
     transport: (options) =>
       Sentry.createTransport(options, (request) => {
         const envelope =
@@ -89,7 +91,7 @@ test('an error reaches Sentry with the job tags and nothing personal', async () 
   };
   expect(event.tags).toMatchObject({ job: 'billing.sync', job_id: 'abc', attempt: 2 });
   expect(event.environment).toBe('staging');
-  expect(event.release).toBe('1.2.3');
+  expect(event.release).toBe(RELEASE);
   expect(event.user).toBeUndefined();
   // The message arrives with the address and the number replaced, and the console line sends
   // no breadcrumb (GAP-MOD00-74, GAP-MOD00-75).

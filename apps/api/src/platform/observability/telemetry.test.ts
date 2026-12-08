@@ -29,6 +29,12 @@ test('no DSN means no telemetry', async () => {
   expect(await telemetry.flush(10)).toBe(true);
 });
 
+/**
+ * The release as a deploy sets it: the 40-character commit hash. A short version such as 1.2.3
+ * hid that the text rule replaced it on every span (review of #109).
+ */
+const RELEASE = '0123456789abcdef0123456789abcdef01234567';
+
 describe('Sentry in the API with an in-memory transport', () => {
   const sent = memoryTransport();
   // The sampling roll; under the rate (0.5) unless a test says otherwise.
@@ -36,7 +42,7 @@ describe('Sentry in the API with an in-memory transport', () => {
   const telemetry = createSentryTelemetry({
     dsn: FAKE_DSN,
     environment: 'staging',
-    release: '1.2.3',
+    release: RELEASE,
     tracesSampleRate: 0.5,
     transport: sent.transport,
     random: () => roll,
@@ -69,6 +75,11 @@ describe('Sentry in the API with an in-memory transport', () => {
     expect(segment?.attributes['sentry.op']?.value).toBe('http.server');
     expect(segment?.attributes['http.route']?.value).toBe('/health');
     expect(segment?.attributes.request_id?.value).toBe(res.headers.get('x-request-id'));
+    // What names the build arrives whole on the span, as the SDK wrote it.
+    expect(segment?.attributes['sentry.release']?.value).toBe(RELEASE);
+    expect(segment?.attributes['sentry.environment']?.value).toBe('staging');
+    expect(segment?.attributes['sentry.sdk.name']?.value).toBe('sentry.javascript.bun');
+    expect(segment?.attributes['sentry.sdk.version']?.value).toMatch(/^\d+\.\d+\.\d+/);
 
     const raw = sent.raw();
     for (const secret of [EMAIL, 'secret-token', 'abc.def.ghi', 'secret-cookie']) {
@@ -126,7 +137,7 @@ describe('Sentry in the API with an in-memory transport', () => {
     const [event] = events;
     expect(event?.tags).toMatchObject({ request_id: 'req-123', route: '/v1/things/:id' });
     expect(event?.environment).toBe('staging');
-    expect(event?.release).toBe('1.2.3');
+    expect(event?.release).toBe(RELEASE);
     expect(event?.user).toBeUndefined();
     // Nothing about the machine: no host name, module list, device, system or locale.
     expect(event?.server_name).toBeUndefined();
