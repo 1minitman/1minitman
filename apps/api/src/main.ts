@@ -2,7 +2,13 @@ import { assertAppEnv, createDatabase } from '@1minitman/db';
 import { RedisClient } from 'bun';
 import { createApp } from './app';
 import { loadEnv } from './config/env';
-import { createAdminAccess } from './modules/admin-access';
+import {
+  createAdminAccess,
+  createPasskeyVerifier,
+  createRedisSignInState,
+} from './modules/admin-access';
+import { createRangeBreachCheck } from './platform/passwords';
+import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
 import { createNotifications } from './modules/notifications';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
@@ -116,9 +122,31 @@ const webhooks = createWebhookIntake({
 // Termii webhooks on the intake above.
 const notifications = createNotifications({ env, webhooks, logger });
 
-// Admin access (MOD-01): the session cookie is resolved from MOD-01-API-01; the other checks of
-// the pipeline stay deny-by-default until MOD-01-API-03.
-const adminAccess = createAdminAccess({ appEnv: env.APP_ENV, database: adminDatabase });
+// Field encryption of `_enc` columns (TRX-057, 1MM-ADR-0083): KMS in production, the local
+// master key before it. Without a key every `_enc` read and write refuses (503).
+const fieldKeys = fieldKeySourceFromEnv(env);
+if (!fieldKeys) {
+  logger.warn('field encryption is off: TOTP factors cannot be used', {
+    missing: [env.APP_ENV === 'production' ? 'AWS_KMS_KEY_ID' : 'FIELD_ENCRYPTION_KEY'],
+  });
+}
+
+// Admin access (MOD-01): the session cookie and pipeline (API-01, API-03) and sign-in (API-04).
+const adminAccess = createAdminAccess({
+  appEnv: env.APP_ENV,
+  database: adminDatabase,
+  signIn: {
+    state: createRedisSignInState(redis),
+    cipher: createFieldCipher(fieldKeys),
+    passkeys: createPasskeyVerifier(env.ADMIN_CONSOLE_ORIGIN),
+    breach: createRangeBreachCheck(),
+  },
+});
+if (!env.ADMIN_CONSOLE_ORIGIN) {
+  logger.warn('admin passkeys are off: ADMIN_CONSOLE_ORIGIN not set', {
+    missing: ['ADMIN_CONSOLE_ORIGIN'],
+  });
+}
 if (env.APP_ENV !== 'local' && !env.ADMIN_EDGE_SECRET) {
   logger.warn('admin surface is closed: ADMIN_EDGE_SECRET not set', {
     missing: ['ADMIN_EDGE_SECRET'],
@@ -153,7 +181,10 @@ const app = createApp({
     realtime: { gateway, adminStream },
     webhooks,
     notifications,
-    adminAccess: { readMe: adminAccess.readMe },
+    adminAccess: {
+      readMe: adminAccess.readMe,
+      ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),
+    },
   },
 });
 

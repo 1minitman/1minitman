@@ -96,6 +96,8 @@ const VALUE_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, `Bearer ${REDACTED}`],
   [/\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, REDACTED],
   [/[^\s@"'<>(),;:]+@[^\s@"'<>(),;:]+\.[A-Za-z]{2,}/g, REDACTED],
+  // A bearer secret carried in a path segment: the admin invite link (MOD-01 rule 16).
+  [/(\/invites\/)[^/\s?#"']+/g, `$1${REDACTED}`],
 ];
 
 /** Scrubs credentials and e-mail addresses out of free text. */

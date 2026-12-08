@@ -1,0 +1,53 @@
+# MOD-00-MOB-02 [INV A0·E]: "Open settings" on the offline start screen leaves the app for the
+# phone's network settings, and A0·E is still there when the member comes back. Android only:
+# Maestro cannot cut the network of an iOS simulator (see offline-start.yaml).
+appId: ${APP_ID}
+name: Offline start · Open settings and back to A0·E
+tags:
+  - android-only
+onFlowComplete:
+  - setAirplaneMode: disabled
+---
+- setAirplaneMode: enabled
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: 'splash.offline'
+    timeout: 30000
+- tapOn:
+    id: 'splash.offline.settings'
+# The phone's settings are in front: the app's screen is not.
+- extendedWaitUntil:
+    notVisible:
+      id: 'splash.offline'
+    timeout: 15000
+- takeScreenshot: offline-start-settings
+# Back with the back button, which only returns to the app if it is still alive behind the
+# settings: after a crash there would be nothing to go back to, and A0·E would not come up.
+- back
+- extendedWaitUntil:
+    visible:
+      id: 'splash.offline'
+    timeout: 15000
+- assertVisible:
+    id: 'splash.offline.retry'
+- assertVisible:
+    id: 'splash.offline.settings'
+- setAirplaneMode: disabled
+- repeat:
+    while:
+      notVisible:
+        id: 'screen.D1'
+    times: 15
+    commands:
+      - tapOn:
+          id: 'splash.offline.retry'
+          optional: true
+      - extendedWaitUntil:
+          visible:
+            id: 'screen.D1'
+          timeout: 4000
+          optional: true
+- assertVisible:
+    id: 'screen.D1'
