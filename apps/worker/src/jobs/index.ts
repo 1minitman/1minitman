@@ -1,7 +1,9 @@
 import { backupSettingsFromProcess } from '../backups/settings';
 import type { JobDefinition } from '../platform/job';
-import { auditVerifyChain } from './audit-verify-chain';
 import { createBackupsDump } from './backups-dump';
+import { createExportsAdminBuild } from './exports-admin-build';
+import { createExportsAdminPurge } from './exports-admin-purge';
+import { exportStorageFromProcess } from '../exports/settings';
 import { partitionsEnsure } from './partitions-ensure';
 import { partitionsRetain } from './partitions-retain';
 
@@ -20,5 +22,10 @@ export const jobs: JobDefinition[] = [
     settings: backupSettingsFromProcess,
     appEnv: process.env.APP_ENV ?? 'local',
   }),
-  auditVerifyChain,
+  // Console exports (MOD-01-WRK-02): settings read when each job runs.
+  createExportsAdminBuild({ storage: exportStorageFromProcess }),
+  createExportsAdminPurge({
+    storage: exportStorageFromProcess,
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
 ];
