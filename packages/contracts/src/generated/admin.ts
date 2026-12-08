@@ -2259,7 +2259,7 @@ export interface paths {
         };
         /**
          * Admins' sessions, newest first
-         * @description Filter by `admin_id`, by `live` and by `status` (one of the four states a row carries). Each row names its admin (`admin_display_name`). Keyset pages of 25, 50 or 100.
+         * @description Filter by `admin_id`, by `live` and by `status` (one of the four states a row carries). Each row names its admin: `admin_display_name`, and `admin_email_masked`, never the address. Keyset pages of 25, 50 or 100.
          */
         get: {
             parameters: {
@@ -2996,6 +2996,7 @@ export interface components {
             /** Format: uuid */
             admin_id: string;
             admin_display_name: string;
+            admin_email_masked: string;
         };
         AdminLoginAttemptPage: {
             items: components["schemas"]["AdminLoginAttempt"][];

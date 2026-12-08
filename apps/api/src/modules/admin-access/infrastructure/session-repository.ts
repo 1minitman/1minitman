@@ -62,6 +62,7 @@ const sessionColumns = {
   factorKind: adminMfaFactors.kind,
   factorLabel: adminMfaFactors.label,
   adminDisplayName: adminUsers.displayName,
+  adminEmail: adminUsers.email,
 };
 
 /** A session that can still be used at `at`. */

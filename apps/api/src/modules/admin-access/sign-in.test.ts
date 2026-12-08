@@ -1947,7 +1947,13 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         );
         ids[state] = row!.id;
       }
-      type Row = { id: string; status: string; admin_id: string; admin_display_name: string };
+      type Row = {
+        id: string;
+        status: string;
+        admin_id: string;
+        admin_display_name: string;
+        admin_email_masked: string;
+      };
       const list = async (query: string) => {
         const res = await send(
           'GET',
@@ -1963,6 +1969,9 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       expect(all).toHaveLength(4);
       // The name is the admin's own row, on every row; the caller's name is not it.
       expect(all.map((row) => row.admin_display_name)).toEqual(Array(4).fill('as-status-target'));
+      // The e-mail is masked (GAP-MOD01-28): its first letter and domain, never the address.
+      expect(all.map((row) => row.admin_email_masked)).toEqual(Array(4).fill('a***@1minit.com'));
+      expect(JSON.stringify(all)).not.toContain(target.email);
       const own = await json<{ items: Row[] }>(
         await send('GET', `/admin-sessions?admin_id=${boss.adminId}`, from, bossSession),
       );

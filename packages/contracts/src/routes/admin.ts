@@ -559,7 +559,8 @@ export const adminSessionsListRoute = createRoute({
   summary: "Admins' sessions, newest first",
   description:
     'Filter by `admin_id`, by `live` and by `status` (one of the four states a row carries). ' +
-    'Each row names its admin (`admin_display_name`). Keyset pages of 25, 50 or 100.',
+    'Each row names its admin: `admin_display_name`, and `admin_email_masked`, never the ' +
+    'address. Keyset pages of 25, 50 or 100.',
   security: ADMIN_SESSION_SECURITY,
   [ADMIN_PERMISSION_EXTENSION]: 'admins.manage',
   [RATE_LIMIT_POLICY_EXTENSION]: null,

@@ -291,6 +291,8 @@ export const AdminSessionSchema = AdminOwnSessionSchema.omit({ is_current: true 
     admin_id: z.uuid(),
     /** `admin_users.display_name` of the session's admin (GAP-MOD01-26 (a)). */
     admin_display_name: z.string(),
+    /** The admin's e-mail masked, `j***@example.com` (GAP-MOD01-28); never the address itself. */
+    admin_email_masked: z.string(),
   })
   .openapi('AdminSession');
 

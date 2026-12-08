@@ -1,4 +1,4 @@
-import type { Environment, ProblemCode } from '@1minitman/contracts';
+import { maskEmail, type Environment, type ProblemCode } from '@1minitman/contracts';
 import {
   adminKeepAliveRoute,
   adminLoginAttemptsListRoute,
@@ -177,6 +177,7 @@ export const mountSessionRoutes = (
           ...sessionItem(row),
           admin_id: row.adminId,
           admin_display_name: row.adminDisplayName,
+          admin_email_masked: maskEmail(row.adminEmail),
         })),
       },
       200,

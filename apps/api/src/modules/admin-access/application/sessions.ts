@@ -45,6 +45,8 @@ export interface OwnSessionRow {
 export interface AdminSessionRow extends OwnSessionRow {
   adminId: string;
   adminDisplayName: string;
+  /** Read to be masked by the route; never sent as it is. */
+  adminEmail: string;
 }
 
 /** The filters of `GET /admin-sessions`, joined with "and". */
