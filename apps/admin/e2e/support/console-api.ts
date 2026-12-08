@@ -561,6 +561,8 @@ export const fakeConsoleApi = async (
       : problem(404, 'not_found', { detail: `No fake for ${operation}` });
     await route.fulfill({
       status: answer.status,
+      // The API's clock: this process's, moved on with the page's by `forwardClock`.
+      headers: { date: new Date(Date.now() + state.clockAhead).toUTCString() },
       ...(answer.json === undefined
         ? {}
         : {

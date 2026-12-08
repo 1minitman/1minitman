@@ -4,6 +4,7 @@ import {
   ADMIN_ID,
   EDGE_WINDOWS,
   GOOD_CODE,
+  GOOD_PASSWORD,
   OTHER_ADMIN_ID,
   SAFARI_IPHONE,
   addPasskeyDevice,
@@ -279,6 +280,52 @@ test.describe("everyone's sessions", () => {
   });
 });
 
+test.describe('the next admin in this tab', () => {
+  test("everyone's sessions are not shown again before a fresh check", async ({ page }) => {
+    const console = await open(page, '/access/sessions', {
+      permissions: SUPER,
+      adminSessions: everyone(),
+      factors: [totpFactor()],
+    });
+    await expect(page.getByTestId('sessions.table')).toContainText('Edge on Windows');
+    // Sign out, and sign in again without a reload: the tab stays as it was.
+    await page.evaluate(() => {
+      history.pushState({}, '', '/account/security');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await page.getByTestId('security.sign-out').click();
+    await expect(page).toHaveURL(/\/signed-out/);
+    // The next admin's sign-in is old enough that the list needs a fresh check.
+    // The answer is held back, so what the page shows meanwhile is what it kept.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    console.answer('GET /admin/v1/admin-sessions', async () => {
+      await held;
+      return problem(403, 'reauth_required', { permission: 'admins.manage' });
+    });
+    await page.getByTestId('signed-out.sign-in').click();
+    await page.getByTestId('sign-in.email').fill('ada@console.test');
+    await page.getByTestId('sign-in.password').fill(GOOD_PASSWORD);
+    await page.getByTestId('sign-in.submit').click();
+    await page.getByTestId('mfa.code').fill(GOOD_CODE);
+    await page.getByTestId('mfa.confirm').click();
+    await expect(page).toHaveURL(/\/overview$/);
+    await page.evaluate(() => {
+      history.pushState({}, '', '/access/sessions');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sessions');
+    await expect.poll(() => console.sent('GET /admin/v1/admin-sessions').length).toBeGreaterThan(1);
+    await expect(page.getByTestId('sessions.table')).toHaveCount(0);
+    await expect(page.getByText('Edge on Windows')).toHaveCount(0);
+    release();
+    await expect(page.getByText("Confirm it's you to see everyone's sessions")).toBeVisible();
+    await expect(page.getByTestId('sessions.table')).toHaveCount(0);
+  });
+});
+
 test.describe("confirm it's you", () => {
   const stale = (change: Partial<Omit<FakeState, 'calls'>> = {}) => ({
     permissions: SUPER,
@@ -393,6 +440,22 @@ test.describe('idle warning and lock', () => {
     await page.getByTestId('idle.stay').click();
     await expect(warning).toHaveCount(0);
     expect(console.sent('POST /admin/v1/auth/keep-alive')).toHaveLength(before + 1);
+  });
+
+  test("a computer clock that runs fast does not warn early: the clock is the API's", async ({
+    page,
+  }) => {
+    // The computer says it is ten minutes later than the API does.
+    await page.clock.install({ time: Date.now() + 10 * MINUTE });
+    await open(page, '/overview');
+    await forwardClock(page, 20 * MINUTE);
+    // By the computer's clock the session would be idle now. By the API's, 10 minutes are left.
+    await expect(page.getByTestId('idle.warning')).toHaveCount(0);
+    await expect(page.getByTestId('idle.locked')).toHaveCount(0);
+    await forwardClock(page, 7 * MINUTE);
+    await expect(page.getByTestId('idle.warning')).toHaveCount(0);
+    await forwardClock(page, 1 * MINUTE + 10_000);
+    await expect(page.getByTestId('idle.warning')).toContainText('in 2 minutes');
   });
 
   test('activity is reported at most once a minute, and never while the warning is up', async ({

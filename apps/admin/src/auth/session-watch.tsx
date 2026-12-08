@@ -4,6 +4,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { Clock, Lock } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
+import { apiNow } from '../lib/api-clock';
 import { t } from '../lib/i18n';
 import { KEEP_ALIVE_EVERY_MS, idlePhase, minutesLeft, type SessionTimes } from '../lib/idle';
 import { call } from '../lib/problem';
@@ -51,9 +52,10 @@ export const SessionWatch = () => {
         }
       : fromMe;
 
-  const [now, setNow] = useState(() => Date.now());
+  // The API's clock, not this computer's: the times above are the API's.
+  const [now, setNow] = useState(() => apiNow());
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), TICK_MS);
+    const timer = window.setInterval(() => setNow(apiNow()), TICK_MS);
     return () => window.clearInterval(timer);
   }, []);
   useEffect(() => sessionBegan(), []);
@@ -73,7 +75,7 @@ export const SessionWatch = () => {
           expiresAt: new Date(data.expires_at).getTime(),
         },
       });
-      setNow(Date.now());
+      setNow(apiNow());
     },
   });
 
@@ -109,7 +111,7 @@ export const SessionWatch = () => {
         const next = new Date(fresh.session.idle_expires_at).getTime();
         // Unchanged: the warning is real. Changed: the clock starts again from the new time.
         setChecked(next === idleAt || next < idleAt ? idleAt : undefined);
-        setNow(Date.now());
+        setNow(apiNow());
       })
       .catch(() => {
         // No answer, or the session is over (the API client has already acted on that).

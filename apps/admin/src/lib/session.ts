@@ -53,13 +53,22 @@ export const setFreshRecoveryCodes = (codes: string[] | undefined) => {
 };
 export const freshRecoveryCodes = () => freshCodes;
 
+/**
+ * Drops every cached answer of `/admin/v1`, not only `GET /me`: lists such as everyone's
+ * sessions were given to one admin after a fresh check, and whoever uses this tab next must
+ * not be shown them. Only the public `/health` and `/ready` reports stay.
+ */
+export const forgetSessionData = (queryClient: QueryClient) => {
+  queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== 'system' });
+};
+
 /** After a sign-in, a sign-out or a change of factors: nothing cached about the last session. */
 export const forgetSession = (queryClient: QueryClient) => {
   unlockSession();
   pending = undefined;
   // Codes made for one session are never shown to the next one in this tab.
   freshCodes = undefined;
-  queryClient.removeQueries({ queryKey: meQuery.queryKey });
+  forgetSessionData(queryClient);
 };
 
 /**

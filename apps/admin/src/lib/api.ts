@@ -1,5 +1,6 @@
 import { createAdminClient } from '@1minitman/contracts/client';
 import { queryOptions } from '@tanstack/react-query';
+import { heardApiDate } from './api-clock';
 import { env } from './env';
 import { lockSession } from './session-lock';
 import { isPreAuth, sessionRedirect, type SessionRedirect } from './session-redirect';
@@ -48,6 +49,8 @@ export const withoutSessionRedirect = async <T>(work: () => Promise<T>): Promise
 
 api.use({
   onResponse: async ({ response }) => {
+    // Before anything else, and during a guard too: what time the API says it is.
+    heardApiDate(response.headers.get('date'));
     if (guards > 0) return;
     if (response.status !== 401 && response.status !== 403) return;
     const problem = (await response
