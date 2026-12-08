@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
+import { acquireSharedTablesLock } from '@1minitman/db/test-support';
 import postgres from 'postgres';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
@@ -23,6 +24,7 @@ const suffix = (month: string) => month.slice(0, 7).replace('-', '');
 describe.skipIf(!ready)('partitions.retain', () => {
   let worker: Database;
   let owner: postgres.Sql;
+  let release: (() => Promise<void>) | undefined;
   const made: [string, string][] = [];
   const exists = async (name: string) => {
     const [row] = await worker.sql<{ found: boolean }[]>`
@@ -35,6 +37,8 @@ describe.skipIf(!ready)('partitions.retain', () => {
   };
 
   beforeAll(async () => {
+    // Partition DDL locks `users` through foreign keys; the db package's clean-ups wait meanwhile.
+    release = await acquireSharedTablesLock(workerUrl);
     worker = createDatabase({ url: workerUrl ?? '', surface: 'worker', appEnv: 'local', max: 2 });
     owner = postgres(migrationUrl ?? '', { max: 1, onnotice: () => {} });
     for (const table of [
@@ -60,6 +64,7 @@ describe.skipIf(!ready)('partitions.retain', () => {
       await owner.unsafe(`DROP TABLE IF EXISTS "${name}"`);
     }
     await Promise.all([owner.end(), worker.close()]);
+    await release?.();
   });
 
   test('drops only partitions whose month is past retention, and a rerun changes nothing', async () => {
