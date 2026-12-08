@@ -27,9 +27,12 @@ import {
   AdminSessionRevokeAllResultSchema,
   AdminSessionRevokeAllSchema,
   AdminSessionRevokeSchema,
-  AdminExportLinkSchema,
-  AdminExportListQuerySchema,
-  AdminExportPageSchema,
+  AdminApprovalApproveSchema,
+  AdminApprovalDetailSchema,
+  AdminApprovalListQuerySchema,
+  AdminApprovalPageSchema,
+  AdminApprovalRejectSchema,
+  AdminApprovalSchema,
   AdminExportSchema,
   AuditChainStatusSchema,
   AuditEntryDetailSchema,
@@ -750,81 +753,6 @@ export const auditExportRoute = createRoute({
   },
 });
 
-// Console exports (GAP-MOD01-05 (d), rule 40, TRX-118): the caller's own files.
-
-const ExportIdParamsSchema = z.object({ id: z.uuid() });
-
-export const adminExportListRoute = createRoute({
-  method: 'get',
-  path: '/exports',
-  tags: ['Admin access'],
-  summary: 'My exports',
-  description:
-    "The caller's own exports, newest first, in every state. Another admin's exports are never " +
-    'listed.',
-  security: ADMIN_SESSION_SECURITY,
-  [ADMIN_PERMISSION_EXTENSION]: null,
-  [RATE_LIMIT_POLICY_EXTENSION]: null,
-  request: { query: AdminExportListQuerySchema },
-  responses: {
-    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'validation'),
-    200: {
-      description: 'One page of exports.',
-      content: { 'application/json': { schema: AdminExportPageSchema } },
-    },
-  },
-});
-
-export const adminExportRoute = createRoute({
-  method: 'get',
-  path: '/exports/{id}',
-  tags: ['Admin access'],
-  summary: 'One of my exports',
-  description: "Another admin's export answers `not_found`.",
-  security: ADMIN_SESSION_SECURITY,
-  [ADMIN_PERMISSION_EXTENSION]: null,
-  [RATE_LIMIT_POLICY_EXTENSION]: null,
-  request: { params: ExportIdParamsSchema },
-  responses: {
-    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'validation', 'not_found'),
-    200: {
-      description: 'The export.',
-      content: { 'application/json': { schema: AdminExportSchema } },
-    },
-  },
-});
-
-export const adminExportDownloadLinkRoute = createRoute({
-  method: 'post',
-  path: '/exports/{id}/download-link',
-  tags: ['Admin access'],
-  summary: 'A download link for one of my exports',
-  description:
-    'Requester only, and only while the caller still holds the permission the export was made ' +
-    'under (`permission_key`, step-up when that permission requires it; for an audit export ' +
-    '`audit.export`). The link ends when the file does (`expires_at`, at most ' +
-    '`admin.export_link_valid_hours`). Not ready yet: `illegal_state`; past its life: `expired`. ' +
-    'Counts the download and writes `<module>.export.download` (`audit.export.download`).',
-  security: ADMIN_SESSION_SECURITY,
-  // The permission is the export's own, checked per export.
-  [ADMIN_PERMISSION_EXTENSION]: null,
-  [RATE_LIMIT_POLICY_EXTENSION]: null,
-  request: { headers: IdempotencyHeadersSchema, params: ExportIdParamsSchema },
-  responses: {
-    ...problemResponses(
-      ...PERMISSION_PROBLEMS,
-      ...IDEMPOTENT_WRITE_PROBLEMS,
-      'not_found',
-      'illegal_state',
-      'expired',
-    ),
-    200: {
-      description: 'The signed link.',
-      content: { 'application/json': { schema: AdminExportLinkSchema } },
-    },
-  },
-});
-
 // The admin event stream (MOD-01-API-05c, [ADM §1.6]).
 
 export const adminStreamRoute = createRoute({
@@ -848,6 +776,144 @@ export const adminStreamRoute = createRoute({
     200: {
       description: 'The event stream; each `data` line is one event.',
       content: { 'text/event-stream': { schema: AdminStreamEventSchema } },
+    },
+  },
+});
+
+// Approvals (MOD-01-API-06, [ADM A06]; rules 32–36). The request itself is made by each
+// approval-gated route, which answers 202 with `AdminApprovalAccepted` (rule 7).
+
+const approvalParams = z.object({ approval_id: z.uuid() });
+
+export const adminApprovalsListRoute = createRoute({
+  method: 'get',
+  path: '/approvals',
+  tags: ['Admin approvals'],
+  summary: 'Approval requests, newest first',
+  description:
+    '`tab=waiting`: pending requests you could decide; `tab=mine` (default): your requests; ' +
+    '`tab=all`: every request, with `approvals.read`. Filter by `status` and `permission_key`. ' +
+    'Keyset pages of 25, 50 or 100.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { query: AdminApprovalListQuerySchema },
+  responses: {
+    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'permission', 'validation'),
+    200: {
+      description: 'One page of requests.',
+      content: { 'application/json': { schema: AdminApprovalPageSchema } },
+    },
+  },
+});
+
+export const adminApprovalRoute = createRoute({
+  method: 'get',
+  path: '/approvals/{approval_id}',
+  tags: ['Admin approvals'],
+  summary: 'One approval request, with the target now and its audit rows',
+  description:
+    'Shown to the requester, to an admin who may decide it, and to holders of ' +
+    '`approvals.read`; anyone else gets 404.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { params: approvalParams },
+  responses: {
+    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'not_found'),
+    200: {
+      description: 'The request.',
+      content: { 'application/json': { schema: AdminApprovalDetailSchema } },
+    },
+  },
+});
+
+export const adminApprovalApproveRoute = createRoute({
+  method: 'post',
+  path: '/approvals/{approval_id}/approve',
+  tags: ['Admin approvals'],
+  summary: 'Approve a request and execute it once',
+  description:
+    "Needs `approvals.decide` (step-up) and the request's own permission in the target's " +
+    'scope; never the requester (403 `approval_self`), and only the named approver when there ' +
+    'is one. The target must still be as the request saw it (409 `approval_target_changed`). ' +
+    'The change runs in the transaction that records it. If the change fails at a provider, ' +
+    "the request becomes `failed` and the answer is the provider's problem; approving a " +
+    '`failed` request retries it.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: 'approvals.decide',
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: {
+    params: approvalParams,
+    headers: IdempotencyHeadersSchema,
+    body: json(AdminApprovalApproveSchema),
+  },
+  responses: {
+    ...problemResponses(
+      ...PERMISSION_PROBLEMS,
+      ...IDEMPOTENT_WRITE_PROBLEMS,
+      'not_found',
+      'approval_self',
+      'not_pending',
+      'approval_target_changed',
+      'provider_error',
+    ),
+    200: {
+      description: 'Executed.',
+      content: { 'application/json': { schema: AdminApprovalSchema } },
+    },
+  },
+});
+
+export const adminApprovalRejectRoute = createRoute({
+  method: 'post',
+  path: '/approvals/{approval_id}/reject',
+  tags: ['Admin approvals'],
+  summary: 'Reject a pending request',
+  description: 'The same gate as approve; a note of 5–2,000 characters.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: 'approvals.decide',
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: {
+    params: approvalParams,
+    headers: IdempotencyHeadersSchema,
+    body: json(AdminApprovalRejectSchema),
+  },
+  responses: {
+    ...problemResponses(
+      ...PERMISSION_PROBLEMS,
+      ...IDEMPOTENT_WRITE_PROBLEMS,
+      'not_found',
+      'approval_self',
+      'not_pending',
+    ),
+    200: {
+      description: 'Rejected.',
+      content: { 'application/json': { schema: AdminApprovalSchema } },
+    },
+  },
+});
+
+export const adminApprovalCancelRoute = createRoute({
+  method: 'post',
+  path: '/approvals/{approval_id}/cancel',
+  tags: ['Admin approvals'],
+  summary: 'Withdraw your own pending request',
+  description: 'Only the requester, while the request is pending; anyone else gets 404.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { params: approvalParams, headers: IdempotencyHeadersSchema },
+  responses: {
+    ...problemResponses(
+      ...ADMIN_SESSION_PROBLEMS,
+      ...IDEMPOTENT_WRITE_PROBLEMS,
+      'not_found',
+      'not_pending',
+    ),
+    200: {
+      description: 'Cancelled.',
+      content: { 'application/json': { schema: AdminApprovalSchema } },
     },
   },
 });
