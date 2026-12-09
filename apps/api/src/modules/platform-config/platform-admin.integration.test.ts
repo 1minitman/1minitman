@@ -13,7 +13,12 @@ import {
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
-import { TEST_JOB_PREFIX } from '@1minitman/db/test-support';
+import {
+  TEST_COUNTRY_CODES,
+  TEST_DIAL_CODE,
+  TEST_JOB_PREFIX,
+  TEST_SECRET_REF_PREFIX,
+} from '@1minitman/db/test-support';
 import { testAppDeps } from '../../platform/observability/test-support';
 import {
   createAdminAccess,
@@ -189,8 +194,8 @@ describe.skipIf(!url || !queueUrl || !memberUrl)('the platform admin API on Post
     const taken = new Set(
       (await rows(database, sql`SELECT iso2::text AS iso2 FROM countries`)).map((r) => r.iso2),
     );
-    iso =
-      [...'MNOPQRSTUVWXYZ'].map((second) => `Q${second}`).find((code) => !taken.has(code)) ?? '';
+    // A code from the reserved test range, so the db seeds test leaves it out (P-0185).
+    iso = TEST_COUNTRY_CODES.find((code) => !taken.has(code)) ?? '';
     [policyBefore = {}] = await rows(
       database,
       sql`SELECT max_requests, window_seconds, lockout_seconds, is_active
@@ -199,7 +204,7 @@ describe.skipIf(!url || !queueUrl || !memberUrl)('the platform admin API on Post
     await withAdminTx(database, async (tx) => {
       // Secret metadata on one vendor: the API shows the version and last four, never the ref.
       await tx.execute(sql`
-        UPDATE vendor_settings SET secret_ref = ${`vault://test/${letters}`}, secret_version = 'v1',
+        UPDATE vendor_settings SET secret_ref = ${`${TEST_SECRET_REF_PREFIX}${letters}`}, secret_version = 'v1',
                secret_last4 = 'ab12' WHERE vendor = ${vendor}`);
       await tx.execute(sql`
         INSERT INTO vendor_health_checks (vendor, checked_at, ok, latency_ms)
@@ -424,7 +429,7 @@ describe.skipIf(!url || !queueUrl || !memberUrl)('the platform admin API on Post
     const country = () => ({
       iso2: iso,
       name_key: `country.${iso.toLowerCase()}`,
-      dial_code: '+999',
+      dial_code: TEST_DIAL_CODE,
       is_launch_market: false,
       allows_international: true,
       default_locale: 'en',

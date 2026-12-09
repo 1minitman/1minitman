@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
+import { TEST_CATALOGUE_KEY_PREFIX, withSharedTablesLock } from '@1minitman/db/test-support';
 import {
   adminAuditLog,
   adminMfaFactors,
@@ -40,10 +41,12 @@ describe.skipIf(!adminUrl || !memberUrl)('the catalogue API on PostgreSQL', () =
   const run = crypto.randomUUID().slice(0, 8);
   /** Digits as letters, for keys and codes that take letters only. */
   const letters = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'a');
-  const promptKey = `t_${run}`;
-  const reasonKey = `t_${run}`;
-  const optionKey = `t_${run}`;
-  const languageCode = `${letters.slice(0, 2)}-${letters.slice(2, 4).toUpperCase()}`;
+  // Markers from the db test support, so the db seeds test leaves these rows out (P-0185).
+  const promptKey = `${TEST_CATALOGUE_KEY_PREFIX}${run}`;
+  const reasonKey = `${TEST_CATALOGUE_KEY_PREFIX}${run}`;
+  const optionKey = `${TEST_CATALOGUE_KEY_PREFIX}${run}`;
+  // ISO 639 local use (qaa–qtz): `letters` holds only a–j, so the second letter stays in range.
+  const languageCode = `q${letters.slice(0, 2)}-${letters.slice(2, 4).toUpperCase()}`;
   const admins: string[] = [];
   const roleIds: string[] = [];
 
@@ -604,18 +607,22 @@ describe.skipIf(!adminUrl || !memberUrl)('the catalogue API on PostgreSQL', () =
       };
       expect((await ask(languageCode, true)).status).toBe(422);
       expect((await ask('en', false)).status).toBe(409);
-      const res = await ask('pcm', false);
-      expect(res.status).toBe(202);
-      await approve((await json(res)).approval_id as string);
-      const pcm = await json(await call(editor, 'GET', '/catalogues/languages/pcm'));
-      expect(pcm.is_app_locale).toBe(false);
-      expect((await lastAudit('pcm'))?.action).toBe('language.app_locale.update');
-      const back = await ask('pcm', true);
-      expect(back.status).toBe(202);
-      await approve((await json(back)).approval_id as string);
-      expect(
-        (await json(await call(editor, 'GET', '/catalogues/languages/pcm'))).is_app_locale,
-      ).toBe(true);
+      // `pcm` is a seeded row: the db seeds test reads the app locales under the same lock, so it
+      // never sees the moment `pcm` is off (P-0185).
+      await withSharedTablesLock(async () => {
+        const res = await ask('pcm', false);
+        expect(res.status).toBe(202);
+        await approve((await json(res)).approval_id as string);
+        const pcm = await json(await call(editor, 'GET', '/catalogues/languages/pcm'));
+        expect(pcm.is_app_locale).toBe(false);
+        expect((await lastAudit('pcm'))?.action).toBe('language.app_locale.update');
+        const back = await ask('pcm', true);
+        expect(back.status).toBe(202);
+        await approve((await json(back)).approval_id as string);
+        expect(
+          (await json(await call(editor, 'GET', '/catalogues/languages/pcm'))).is_app_locale,
+        ).toBe(true);
+      }, adminUrl);
     });
   });
 
