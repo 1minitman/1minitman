@@ -208,6 +208,11 @@ Three platform helpers cover rules 6 to 8 of the MOD-00 plan (§4.3):
   `updateIfMatch(tx, …)` and answer with `settleConditionalWrite(c, result)`: a stale tag is 412
   and changes nothing, a missing row is 404. The version is the row's `version` column where it
   has one, otherwise `updated_at` in whole microseconds.
+- **Website forms** (`/public/v1`): besides `rateLimit(deps.rateLimits, 'public.forms')` and
+  `idempotent(deps.idempotency)`, attach `websiteFormGuard(deps.siteConfig, '<form>')` from
+  `modules/platform-config`. During website maintenance it answers 503 `maintenance` with
+  `Retry-After`, unless `<form>` is in `site_settings.maintenance.exempt_forms` (the safety
+  report, OD-32). Use the same form name the setting uses (`safety_report`).
 
 ### A database change
 
