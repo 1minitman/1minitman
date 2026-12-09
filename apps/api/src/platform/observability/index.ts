@@ -16,6 +16,7 @@ export type {
 } from './metrics-flusher';
 export {
   CLIENT_COUNTRY_HEADER,
+  clientCountry,
   CLIENT_PLATFORM_HEADER,
   CLIENT_VERSION_HEADER,
   observe,
