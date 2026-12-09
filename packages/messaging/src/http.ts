@@ -18,12 +18,29 @@ const retryAfter = (res: Response): number | undefined => {
   return value && /^\d+$/.test(value) ? Number(value) : undefined;
 };
 
+/** A vendor's own numeric error code from a refused call's JSON body, when it gives one. */
+const vendorCodeOf = (text: string): number | undefined => {
+  try {
+    const code = (JSON.parse(text) as { code?: unknown } | null)?.code;
+    return typeof code === 'number' && Number.isInteger(code) ? code : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+interface Encoded {
+  contentType: string;
+  payload: string;
+  /** Read the vendor's numeric error code from a refused call (Twilio, GAP-MOD11-18). */
+  vendorCodes?: boolean;
+}
+
 /**
- * One JSON POST to a vendor, bounded by a timeout (1MM-STD-16 section 6), with every failure
- * turned into a `SenderError`. The answer is read inside the timeout; a non-JSON answer to a
- * successful call is `unavailable`, since nothing proves the vendor accepted the message.
+ * One POST to a vendor, bounded by a timeout (1MM-STD-16 section 6), with every failure turned
+ * into a `SenderError`. The answer is read inside the timeout; a non-JSON answer to a successful
+ * call is `unavailable`, since nothing proves the vendor accepted the message.
  */
-export const postJson = async (call: VendorCall): Promise<unknown> => {
+const post = async (call: VendorCall, encoded: Encoded): Promise<unknown> => {
   if (!Number.isInteger(call.timeoutMs) || call.timeoutMs <= 0) {
     throw new Error(`a call to ${call.provider} needs a positive timeout, got ${call.timeoutMs}`);
   }
@@ -34,8 +51,8 @@ export const postJson = async (call: VendorCall): Promise<unknown> => {
   try {
     res = await (call.fetch ?? fetch)(call.url, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', ...call.headers },
-      body: JSON.stringify(call.body),
+      headers: { 'content-type': encoded.contentType, ...call.headers },
+      body: encoded.payload,
       signal,
     });
     text = await res.text();
@@ -44,21 +61,40 @@ export const postJson = async (call: VendorCall): Promise<unknown> => {
     // fetch error can carry the URL and, through it, nothing we want in a log.
     throw new SenderError(call.provider, 'unavailable');
   }
+  // Only the number: the vendor's error text can quote the recipient or the body.
+  const vendorCode = encoded.vendorCodes && !res.ok ? vendorCodeOf(text) : undefined;
+  const code = vendorCode === undefined ? {} : { vendorCode };
   if (res.status === 429) {
     throw new SenderError(call.provider, 'rate_limited', {
       status: 429,
       retryAfterSeconds: retryAfter(res),
+      ...code,
     });
   }
   if (res.status >= 500)
-    throw new SenderError(call.provider, 'unavailable', { status: res.status });
-  if (!res.ok) throw new SenderError(call.provider, 'rejected', { status: res.status });
+    throw new SenderError(call.provider, 'unavailable', { status: res.status, ...code });
+  if (!res.ok) throw new SenderError(call.provider, 'rejected', { status: res.status, ...code });
   try {
     return JSON.parse(text) as unknown;
   } catch {
     throw new SenderError(call.provider, 'unavailable', { status: res.status });
   }
 };
+
+/** One JSON POST to a vendor (Resend, Termii). */
+export const postJson = (call: VendorCall): Promise<unknown> =>
+  post(call, { contentType: 'application/json', payload: JSON.stringify(call.body) });
+
+/**
+ * One form POST to a vendor (Twilio's REST API takes `application/x-www-form-urlencoded`). A
+ * refused call's numeric vendor code is kept on the error; its text never is.
+ */
+export const postForm = (call: VendorCall & { body: Record<string, string> }): Promise<unknown> =>
+  post(call, {
+    contentType: 'application/x-www-form-urlencoded',
+    payload: new URLSearchParams(call.body).toString(),
+    vendorCodes: true,
+  });
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
