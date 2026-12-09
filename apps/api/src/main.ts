@@ -35,6 +35,7 @@ import {
   accessTokenKeysFromEnv,
   createAccessTokens,
   createEmailSignupModule,
+  createOnboardingModule,
   createSessionTokens,
   integrityVerifierFor,
 } from './modules/member-identity';
@@ -309,6 +310,14 @@ const memberSignup = createEmailSignupModule({
   ...(sessionTokens ? { sessions: sessionTokens } : {}),
   logger,
 });
+// Onboarding (MOD-03-API-03b): the steps after the e-mail code, the age gate and completion.
+const memberOnboarding = createOnboardingModule({
+  database,
+  redis,
+  breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
+  outbox: notifications.outbox,
+  logger,
+});
 
 const app = createApp({
   env,
@@ -334,6 +343,7 @@ const app = createApp({
     readOnlyGate,
     memberIdentity: sessionTokens ? { tokens: sessionTokens } : {},
     memberSignup,
+    memberOnboarding,
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),

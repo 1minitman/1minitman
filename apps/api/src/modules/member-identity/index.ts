@@ -95,3 +95,8 @@ export type {
 } from './application/abuse-rules';
 export type { CodeEmailSender } from './application/credential-ports';
 export { mountSignupRoutes, type SignupRoutesDeps } from './http/signup-routes';
+
+// MOD-03-API-03b: onboarding steps, completion and the age gate.
+export { createOnboardingModule, type OnboardingModuleDeps } from './signup-module';
+export type { Onboarding } from './application/onboarding';
+export { mountOnboardingRoutes, type OnboardingRoutesDeps } from './http/onboarding-routes';

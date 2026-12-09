@@ -11,3 +11,4 @@ export * from './config-admin';
 export * from './platform-admin';
 export * from './member-auth';
 export * from './member-signup';
+export * from './member-onboarding';
