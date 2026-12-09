@@ -936,7 +936,7 @@ named; "no task yet" means the coordinator adds one to
 - **Task:** `MOD-00-OPS-05`
 - **Size:** small
 - **Gaps:** GAP-STD01-06
-- **Status:** Done (8 Dec 2026, `MOD-00-OPS-05`, P-0076): `@lhci/cli` 0.15.1 in `apps/site`, `apps/site/lighthouserc.json` with the four category scores at 95, LCP at 2.5 s and CLS at 0.1, run by the CI job `site`; INP is a field measure and is not asserted
+- **Status:** Done (9 Dec 2026, `MOD-00-OPS-05`, P-0135): `@lhci/cli` 0.16.1 (Lighthouse 13.6.0) in `apps/site`, `apps/site/lighthouserc.json` with the four category scores at 95, LCP at 2.5 s and CLS at 0.1, run by the CI job `site`; INP is a field measure and is not asserted
 
 **REP-017** · Bundle and app size budget script
 
