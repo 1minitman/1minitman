@@ -7219,7 +7219,7 @@ export interface paths {
         };
         /**
          * One audit row with its changes and hashes
-         * @description The row is addressed by its partition key and id. `chain` says whether the latest finished verification covering the row found the chain whole.
+         * @description The row is addressed by its partition key and id. `chain` says where the row stands in the latest finished nightly verification: checked and whole, at or past its first bad row, or not reached (`chain_seq` above the run's `last_chain_seq`).
          */
         get: {
             parameters: {
@@ -8460,6 +8460,10 @@ export interface components {
             first_bad_chain_seq: string | null;
             /** Format: date-time */
             first_bad_created_at: string | null;
+            last_chain_seq: string | null;
+            /** @enum {string|null} */
+            break_cause: "chain_mismatch" | "null_chain_seq" | null;
+            null_chain_seq_rows: number | null;
             /** Format: uuid */
             run_by: string | null;
             /** Format: uuid */
