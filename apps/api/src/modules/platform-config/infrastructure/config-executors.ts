@@ -1,0 +1,262 @@
+import type { Tx } from '@1minitman/db';
+import { sql } from 'drizzle-orm';
+import { z } from 'zod';
+import type { ApprovalExecutor, ApprovalRegistry } from '../../admin-access';
+import { remoteValueProblem } from '../domain/config-admin';
+import { parseFlagRules } from '../domain/flags';
+
+// The admin config changes that need a second admin (MOD-02-API-05; rules 5–7; GAP-MOD02-18,
+// TRX-133), registered with the MOD-01 engine. The approval's target is the row's table and key,
+// as the production trigger `enforce_config_approval` looks it up (rule 5): the executor writes
+// the approval id into the row, and the trigger accepts it only for that permission, table and
+// key. Maintenance windows have no trigger: the API alone holds the rule (TRX-028).
+
+type Row = Record<string, unknown>;
+const KEY = /^[a-z0-9_.]{2,80}$/;
+const fieldError = (path: string, message: string) => ({
+  code: 'validation' as const,
+  details: { errors: [{ path, code: 'invalid_format', message }] },
+});
+const rows = async (tx: Tx, query: ReturnType<typeof sql>) =>
+  (await tx.execute(query)) as unknown as Row[];
+
+// ---- Flags -----------------------------------------------------------------------------------
+
+const rulesField = z.unknown().refine((value) => parseFlagRules(value) !== null);
+const flagCreate = z
+  .object({
+    key: z.string().regex(KEY),
+    description: z.string().min(1).max(500),
+    enabled: z.boolean(),
+    rollout_percent: z.number().int().min(0).max(100),
+    rules: rulesField,
+    is_kill_switch: z.boolean(),
+  })
+  .strict();
+type FlagCreate = z.infer<typeof flagCreate>;
+
+export const flagCreateExecutor: ApprovalExecutor<FlagCreate> = {
+  action: 'config.flag.create',
+  permissionKey: 'config.flags',
+  targetType: 'feature_flags',
+  parse: (change) => flagCreate.safeParse(change).data ?? null,
+  // A new row: nothing to compare. The key is the target, as the trigger needs it.
+  current: () => Promise.resolve({}),
+  async check(tx, key) {
+    const [taken] = await rows(tx, sql`SELECT 1 FROM feature_flags WHERE key = ${key}`);
+    return taken ? { code: 'duplicate', details: { detail: 'a flag has this key' } } : null;
+  },
+  async execute(tx, { approvalId, targetId, change, requestedBy }) {
+    await tx.execute(sql`
+      INSERT INTO feature_flags (key, description, enabled, rollout_percent, rules, is_kill_switch,
+                                 approval_id, updated_by)
+      VALUES (${targetId}, ${change.description}, ${change.enabled}, ${change.rollout_percent},
+              ${JSON.stringify(change.rules)}::jsonb, ${change.is_kill_switch},
+              ${approvalId}::uuid, ${requestedBy}::uuid)`);
+    const { key: _key, ...after } = change;
+    return {
+      before: null,
+      after,
+      plain: ['description', 'enabled', 'rollout_percent', 'rules', 'is_kill_switch'],
+    };
+  },
+};
+
+const flagUpdate = z
+  .object({
+    description: z.string().min(1).max(500),
+    enabled: z.boolean(),
+    rollout_percent: z.number().int().min(0).max(100),
+    rules: rulesField,
+  })
+  .partial()
+  .strict()
+  .refine((value) => Object.keys(value).length > 0);
+type FlagUpdate = z.infer<typeof flagUpdate>;
+const FLAG_FIELDS = ['description', 'enabled', 'rollout_percent', 'rules'] as const;
+
+const lockFlag = async (tx: Tx, key: string | null) =>
+  key === null
+    ? undefined
+    : (
+        await rows(
+          tx,
+          sql`SELECT description, enabled, rollout_percent, rules FROM feature_flags
+               WHERE key = ${key} FOR UPDATE`,
+        )
+      )[0];
+
+export const flagUpdateExecutor: ApprovalExecutor<FlagUpdate> = {
+  action: 'config.flag.update',
+  permissionKey: 'config.flags',
+  targetType: 'feature_flags',
+  parse: (change) => flagUpdate.safeParse(change).data ?? null,
+  async current(tx, key, change) {
+    const row = await lockFlag(tx, key);
+    if (!row) return null;
+    return Object.fromEntries(Object.keys(change).map((field) => [field, row[field]]));
+  },
+  async execute(tx, { approvalId, targetId, change, requestedBy }) {
+    const before = await lockFlag(tx, targetId);
+    const set = FLAG_FIELDS.filter((field) => change[field] !== undefined).map((field) =>
+      field === 'rules'
+        ? sql`rules = ${JSON.stringify(change.rules)}::jsonb`
+        : sql`${sql.identifier(field)} = ${change[field] as string | number | boolean}`,
+    );
+    await tx.execute(sql`
+      UPDATE feature_flags
+         SET ${sql.join(set, sql`, `)}, approval_id = ${approvalId}::uuid,
+             updated_by = ${requestedBy}::uuid
+       WHERE key = ${targetId}`);
+    const fields = Object.keys(change);
+    return {
+      before: Object.fromEntries(fields.map((field) => [field, before?.[field]])),
+      after: change,
+      plain: fields,
+    };
+  },
+};
+
+// ---- Remote config ---------------------------------------------------------------------------
+
+const remoteUpdate = z.object({ value: z.unknown() }).strict();
+type RemoteUpdate = { value: unknown };
+
+const lockRemote = async (tx: Tx, key: string | null) =>
+  key === null
+    ? undefined
+    : (
+        await rows(
+          tx,
+          sql`SELECT value, value_type, min_value::float8 AS min_value,
+                     max_value::float8 AS max_value, permission_key, version
+                FROM remote_config WHERE key = ${key} FOR UPDATE`,
+        )
+      )[0];
+
+/** The remote-config permissions that have an executor; a row naming another one is refused. */
+export const REMOTE_CONFIG_PERMISSIONS = ['config.remote', 'sanctions.manage'] as const;
+
+/** `config.remote.update`, or `config.remote.update.<permission>` for a row's own key (rule 6). */
+export const remoteUpdateAction = (permissionKey: string): string =>
+  permissionKey === 'config.remote'
+    ? 'config.remote.update'
+    : `config.remote.update.${permissionKey.replace(/\./g, '_')}`;
+
+/** One executor per permission a row can name (rule 6): the approval is asked under it. */
+export const remoteUpdateExecutor = (permissionKey: string): ApprovalExecutor<RemoteUpdate> => ({
+  action: remoteUpdateAction(permissionKey),
+  permissionKey,
+  targetType: 'remote_config',
+  parse: (change) => {
+    const parsed = remoteUpdate.safeParse(change);
+    return parsed.success && 'value' in (change as object) ? { value: parsed.data.value } : null;
+  },
+  async current(tx, key) {
+    const row = await lockRemote(tx, key);
+    return row ? { value: row.value } : null;
+  },
+  async check(tx, key, change) {
+    const row = await lockRemote(tx, key);
+    if (!row) return null;
+    // Rule 6: the row's own key decides; a row whose key changed since needs a new request.
+    if (row.permission_key !== permissionKey) {
+      return {
+        code: 'illegal_state',
+        details: { detail: `the key is now governed by ${String(row.permission_key)}` },
+      };
+    }
+    const problem = remoteValueProblem(row as never, change.value);
+    return problem ? fieldError('value', problem) : null;
+  },
+  async execute(tx, { approvalId, targetId, change, requestedBy }) {
+    const before = await lockRemote(tx, targetId);
+    await tx.execute(sql`
+      UPDATE remote_config
+         SET value = ${JSON.stringify(change.value)}::jsonb, version = version + 1,
+             approval_id = ${approvalId}::uuid, updated_by = ${requestedBy}::uuid
+       WHERE key = ${targetId}`);
+    return {
+      before: { value: before?.value, version: before?.version },
+      after: { value: change.value, version: Number(before?.version ?? 0) + 1 },
+      plain: ['value', 'version'],
+    };
+  },
+});
+
+// ---- Maintenance -----------------------------------------------------------------------------
+
+const windowCreate = z
+  .object({
+    kind: z.enum(['required_update', 'recommended_update', 'maintenance', 'offline_banner']),
+    platforms: z
+      .array(z.enum(['ios', 'android', 'web']))
+      .min(1)
+      .max(3),
+    starts_at: z.iso.datetime({ offset: true }),
+    ends_at: z.iso.datetime({ offset: true }).optional(),
+    message_key: z
+      .string()
+      .regex(/^[a-z0-9_.]+$/)
+      .max(120),
+    status_page_url: z.url().max(500).optional(),
+    read_only: z.boolean(),
+  })
+  .strict();
+type WindowCreate = z.infer<typeof windowCreate>;
+
+export const maintenanceStartExecutor: ApprovalExecutor<WindowCreate> = {
+  action: 'config.maintenance.start',
+  permissionKey: 'config.maintenance',
+  targetType: 'maintenance_windows',
+  parse: (change) => windowCreate.safeParse(change).data ?? null,
+  current: () => Promise.resolve({}),
+  // Checked when asked and again when approved: a window that would already be over is refused.
+  check(_tx, _target, change) {
+    if (change.ends_at && Date.parse(change.ends_at) <= Date.now()) {
+      return Promise.resolve(fieldError('ends_at', 'The window would already be over'));
+    }
+    if (change.ends_at && Date.parse(change.ends_at) <= Date.parse(change.starts_at)) {
+      return Promise.resolve(fieldError('ends_at', 'ends_at must be after starts_at'));
+    }
+    return Promise.resolve(null);
+  },
+  async execute(tx, { approvalId, change, requestedBy }) {
+    const [created] = await rows(
+      tx,
+      sql`
+      INSERT INTO maintenance_windows (kind, platforms, starts_at, ends_at, message_key,
+                                       status_page_url, read_only, approval_id, created_by)
+      VALUES (${change.kind}::maintenance_kind_t,
+              ${`{${change.platforms.join(',')}}`}::platform_t[],
+              ${change.starts_at}::timestamptz, ${change.ends_at ?? null}::timestamptz,
+              ${change.message_key}, ${change.status_page_url ?? null}, ${change.read_only},
+              ${approvalId}::uuid, ${requestedBy}::uuid)
+      RETURNING id`,
+    );
+    return {
+      before: null,
+      after: { id: created?.id, ...change },
+      plain: [
+        'id',
+        'kind',
+        'platforms',
+        'starts_at',
+        'ends_at',
+        'message_key',
+        'status_page_url',
+        'read_only',
+      ],
+    };
+  },
+};
+
+/** Registers the config executors with the MOD-01 engine; called once at start-up. */
+export const registerConfigExecutors = (registry: ApprovalRegistry): void => {
+  registry.register(flagCreateExecutor);
+  registry.register(flagUpdateExecutor);
+  for (const permission of REMOTE_CONFIG_PERMISSIONS) {
+    registry.register(remoteUpdateExecutor(permission));
+  }
+  registry.register(maintenanceStartExecutor);
+};

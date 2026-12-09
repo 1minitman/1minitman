@@ -1,6 +1,7 @@
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
 import { mountAdminAccessRoutes, type AdminAccessRoutesDeps } from '../modules/admin-access';
 import type { Notifications } from '../modules/notifications';
+import { mountConfigAdminRoutes, type ConfigAdminRepository } from '../modules/platform-config';
 import type { AdminGuards, MemberGuards } from '../platform/auth';
 import { createRouter, type Router } from '../platform/http/router';
 import type { IdempotencyStore } from '../platform/idempotency';
@@ -71,28 +72,46 @@ export interface SurfaceDeps {
     adminDirectory?: AdminAccessRoutesDeps['adminDirectory'];
     adminDevices?: AdminAccessRoutesDeps['adminDevices'];
   };
+  /**
+   * MOD-02-API-05: `/admin/v1/config/*` on the admin login. Absent, the routes are listed and
+   * refuse with 503. `dropFlagCache` clears `cfg:flags` after a kill.
+   */
+  configAdmin?: { repository?: ConfigAdminRepository; dropFlagCache?: () => Promise<void> };
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
   member: (router) => router,
   public: (router) => router,
   admin: (router, deps) =>
-    mountAdminAccessRoutes(router, {
-      guards: deps.auth.admin,
-      readMe: deps.adminAccess.readMe,
-      rateLimits: deps.rateLimits,
-      idempotency: deps.idempotency,
-      stream: (c, principal) => deps.realtime.adminStream.stream(c, principal),
-      ...(deps.adminAccess.signIn ? { signIn: deps.adminAccess.signIn } : {}),
-      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
-      ...(deps.adminAccess.rbac ? { rbac: deps.adminAccess.rbac } : {}),
-      ...(deps.adminAccess.auditLog ? { auditLog: deps.adminAccess.auditLog } : {}),
-      ...(deps.adminAccess.exports ? { exports: deps.adminAccess.exports } : {}),
-      ...(deps.adminAccess.adminDirectory
-        ? { adminDirectory: deps.adminAccess.adminDirectory }
-        : {}),
-      ...(deps.adminAccess.adminDevices ? { adminDevices: deps.adminAccess.adminDevices } : {}),
-    }),
+    mountConfigAdminRoutes(
+      mountAdminAccessRoutes(router, {
+        guards: deps.auth.admin,
+        readMe: deps.adminAccess.readMe,
+        rateLimits: deps.rateLimits,
+        idempotency: deps.idempotency,
+        stream: (c, principal) => deps.realtime.adminStream.stream(c, principal),
+        ...(deps.adminAccess.signIn ? { signIn: deps.adminAccess.signIn } : {}),
+        ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+        ...(deps.adminAccess.rbac ? { rbac: deps.adminAccess.rbac } : {}),
+        ...(deps.adminAccess.auditLog ? { auditLog: deps.adminAccess.auditLog } : {}),
+        ...(deps.adminAccess.exports ? { exports: deps.adminAccess.exports } : {}),
+        ...(deps.adminAccess.adminDirectory
+          ? { adminDirectory: deps.adminAccess.adminDirectory }
+          : {}),
+        ...(deps.adminAccess.adminDevices ? { adminDevices: deps.adminAccess.adminDevices } : {}),
+      }),
+      {
+        guards: deps.auth.admin,
+        idempotency: deps.idempotency,
+        publishToAdmin: (adminId, event) =>
+          deps.realtime.adminStream.publishToAdmin(adminId, event),
+        ...(deps.configAdmin?.repository ? { repository: deps.configAdmin.repository } : {}),
+        ...(deps.configAdmin?.dropFlagCache
+          ? { dropFlagCache: deps.configAdmin.dropFlagCache }
+          : {}),
+        ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+      },
+    ),
 };
 
 export const createSurfaceRouter = (name: SurfaceName, deps: SurfaceDeps): Router =>
