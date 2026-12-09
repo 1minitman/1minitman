@@ -14,7 +14,9 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { actorKind } from './admin';
+import { consentKind, memberRole } from './catalogues';
 import type { AppLocale } from './notifications';
+import { platform } from './platform';
 import { citext, geographyPoint, inet, isoCountry, sha256Hash, TIMESTAMPTZ } from './types';
 
 // Member identity (MOD-03; schema sections 4-5, plan §3.1). Constraints, indexes, foreign keys,
@@ -37,7 +39,6 @@ export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
 
 /** `member_role_t` [SQL]. */
 export const MEMBER_ROLES = ['BASIC', 'PENDING_REVIEW', 'ACTIVE', 'CLASSIC', 'SUPER'] as const;
-export const memberRole = pgEnum('member_role_t', MEMBER_ROLES);
 export type MemberRole = (typeof MEMBER_ROLES)[number];
 
 /** `plan_t` [SQL]. */
@@ -83,7 +84,6 @@ export type OtpPurpose = (typeof OTP_PURPOSES)[number];
 
 /** `platform_t` [SQL]. */
 export const PLATFORMS = ['ios', 'android', 'web'] as const;
-export const platform = pgEnum('platform_t', PLATFORMS);
 export type Platform = (typeof PLATFORMS)[number];
 
 /** `lock_subject_t` [SQL]. */
@@ -144,7 +144,6 @@ export const CONSENT_KINDS = [
   'cross_border_safety',
   'trusted_contact',
 ] as const;
-export const consentKind = pgEnum('consent_kind_t', CONSENT_KINDS);
 export type ConsentKind = (typeof CONSENT_KINDS)[number];
 
 /** `consent_action_t` [SQL]. */

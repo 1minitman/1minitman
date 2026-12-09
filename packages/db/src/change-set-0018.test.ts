@@ -111,7 +111,7 @@ describe.skipIf(!ready)('migration 0018: member identity', () => {
     });
   });
 
-  test('the two jobs: expiry hourly at :25 and active; purge daily at 03:45, destructive and off', async () => {
+  test('the two jobs: expiry hourly at :25 and active; purge daily at 03:45, destructive, never on demand, on', async () => {
     const jobs = await admin<
       {
         name: string;
@@ -135,7 +135,7 @@ describe.skipIf(!ready)('migration 0018: member identity', () => {
         cron: '45 3 * * *',
         run_now_allowed: false,
         is_destructive: true,
-        is_active: false,
+        is_active: true,
       },
     ]);
     // No other job shares either slot.
@@ -160,22 +160,40 @@ describe.skipIf(!ready)('migration 0018: member identity', () => {
     expect(rows[1]!.indexdef).toMatch(/\(created_at\) WHERE \(status = 'onboarding'/);
   });
 
-  test('the policy copies are gone; the session lifetime is registered without a value', async () => {
+  test("the policy copies are gone; the owner's session lifetime and purge age are seeded (TRX-101)", async () => {
     const gone = await admin<{ key: string }[]>`
       SELECT key FROM remote_config
        WHERE key IN ('login.max_wrong_passwords', 'login.lockout_minutes', 'otp.max_sends_per_hour')`;
     expect([...gone]).toEqual([]);
-    const [session] = await admin<
-      { value: unknown; value_type: string; unit: string; group_key: string; is_public: boolean }[]
-    >`SELECT value, value_type, unit, group_key, is_public FROM remote_config
-       WHERE key = 'auth.session_absolute_days'`;
-    expect(session).toEqual({
-      value: null,
-      value_type: 'int',
-      unit: 'days',
-      group_key: 'auth',
-      is_public: false,
-    });
+    const seeded = await admin<
+      {
+        key: string;
+        value: unknown;
+        value_type: string;
+        unit: string;
+        group_key: string;
+        is_public: boolean;
+      }[]
+    >`SELECT key, value, value_type, unit, group_key, is_public FROM remote_config
+       WHERE key IN ('auth.session_absolute_days', 'auth.onboarding_purge_days') ORDER BY key`;
+    expect([...seeded]).toEqual([
+      {
+        key: 'auth.onboarding_purge_days',
+        value: 30,
+        value_type: 'int',
+        unit: 'days',
+        group_key: 'auth',
+        is_public: false,
+      },
+      {
+        key: 'auth.session_absolute_days',
+        value: 90,
+        value_type: 'int',
+        unit: 'days',
+        group_key: 'auth',
+        is_public: false,
+      },
+    ]);
   });
 
   test("the module's keys carry their group and unit (TRX-052)", async () => {
