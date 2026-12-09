@@ -98,7 +98,12 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
 
   // 15 in the baseline [TR §13.3] and otp.send.email from 0021 (GAP-MOD03-15).
   test('rate_limit_policies: the 16 policies', async () => {
-    expect(await keysOf(admin.db.select({ key: rateLimitPolicies.key }).from(rateLimitPolicies))).toEqual(
+    // Seeded policies only: the API's rate-limit tests add `test.` policies while this suite runs.
+    const seeded = admin.db
+      .select({ key: rateLimitPolicies.key })
+      .from(rateLimitPolicies)
+      .where(sql`NOT starts_with(${rateLimitPolicies.key}, ${TEST_KEY_PREFIX})`);
+    expect(await keysOf(seeded)).toEqual(
       [
         'admin.login',
         'export.user',
