@@ -103,54 +103,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/public/v1/i18n/{locale}": {
+    "/public/v1/config": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * The published strings of a locale
-         * @description For the website and the billing web app. The newest publish's snapshot, byte for byte (TRX-082): an edit in A25 changes nothing here until it is reviewed and published. `ETag` names the version; send it back as `If-None-Match` for a 304. Overlay the strings on the bundled catalogue; a key missing here falls back to the bundle, then to English (rule 20). 503 when the snapshot cannot be read or does not match its recorded SHA-256.
-         */
+        /** Banner, maintenance state, app availability, languages and contacts for the website */
         get: {
             parameters: {
                 query?: never;
-                header?: {
-                    "if-none-match"?: string;
-                };
-                path: {
-                    locale: "en" | "pcm" | "fr";
-                };
+                header?: never;
+                path?: never;
                 cookie?: never;
             };
             requestBody?: never;
             responses: {
-                /** @description The catalogue. */
+                /** @description The website config. `Cache-Control: public, max-age=60`. */
                 200: {
                     headers: {
-                        ETag: string;
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["I18nCatalogue"];
-                    };
-                };
-                /** @description Unchanged since the `If-None-Match` version. */
-                304: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
+                        "application/json": components["schemas"]["PublicSiteConfig"];
                     };
                 };
                 /** @description `internal`: Internal error */
@@ -237,13 +213,74 @@ export interface components {
                 };
             };
         };
-        I18nCatalogue: {
-            /** @enum {string} */
-            locale: "en" | "pcm" | "fr";
-            version: number;
-            strings: {
+        PublicSiteConfig: {
+            /** @description At most one, by priority incident > maintenance > offer > info. */
+            banner: {
+                /** @description Changes when the message changes, so dismissals reset. */
+                id: string;
+                /** @enum {string} */
+                kind: "incident" | "maintenance" | "offer" | "info";
+                message: components["schemas"]["LocalisedText"];
+                link_label: components["schemas"]["LocalisedText"] & (Record<string, never> | null);
+                link_target: string | null;
+                /** @description Always false for an incident. */
+                dismissible: boolean;
+                /** Format: date-time */
+                starts_at: string | null;
+                /** Format: date-time */
+                ends_at: string | null;
+            } | null;
+            maintenance: components["schemas"]["SiteMaintenance"];
+            app: components["schemas"]["SiteApp"];
+            locales: components["schemas"]["SiteLocale"][];
+            contacts: {
                 [key: string]: string;
             };
+        };
+        /** @description Locale code → text; `en` is always present. */
+        LocalisedText: {
+            [key: string]: string;
+        };
+        SiteMaintenance: {
+            /** @description On when the website setting is on or a maintenance window for `web` is active (DEC-012). */
+            enabled: boolean;
+            message: components["schemas"]["LocalisedText"] & (Record<string, never> | null);
+            /** Format: date-time */
+            until: string | null;
+            status_url: string | null;
+            /** @description Forms that stay open during maintenance (the safety report). */
+            exempt_forms: string[];
+        };
+        SiteApp: {
+            ios: {
+                /** @enum {string} */
+                status: "live" | "coming_soon" | "unavailable";
+                url: string | null;
+                app_store_id: string | null;
+                provider_token: string | null;
+            };
+            android: {
+                /** @enum {string} */
+                status: "live" | "coming_soon" | "unavailable";
+                url: string | null;
+                package_name: string | null;
+            };
+            countries_available: string[];
+            min_os: {
+                ios: string | null;
+                android: string | null;
+            };
+            cta_label: components["schemas"]["LocalisedText"] & (Record<string, never> | null);
+            badge_assets: {
+                [key: string]: unknown;
+            };
+            qr_target: string | null;
+        };
+        SiteLocale: {
+            code: string;
+            native_name: string;
+            /** @description Offered on the website (DEC-011). */
+            enabled: boolean;
         };
     };
     responses: never;

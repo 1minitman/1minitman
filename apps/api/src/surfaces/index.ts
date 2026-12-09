@@ -7,15 +7,12 @@ import {
   READ_ONLY_EXEMPT_ROUTES,
   readOnlyGuard,
   unwiredConfigBootstrap,
+  mountSiteConfigRoutes,
+  unavailableSiteConfig,
   type ConfigBootstrapReader,
   type ReadOnlyGate,
+  type SiteConfig,
 } from '../modules/platform-config';
-import {
-  mountCatalogueRoute,
-  mountTranslationAdminRoutes,
-  unwiredTranslations,
-  type Translations,
-} from '../modules/translations';
 import type { AdminGuards, MemberGuards } from '../platform/auth';
 import { createRouter, type Router } from '../platform/http/router';
 import type { IdempotencyStore } from '../platform/idempotency';
@@ -86,6 +83,13 @@ export interface SurfaceDeps {
    * nothing is paused.
    */
   readOnlyGate?: ReadOnlyGate;
+  /**
+   * MOD-02-API-03: the website's config, `GET /public/v1/config`. A website form route attaches
+   * `websiteFormGuard(deps.siteConfig, '<form>')` (platform-config) so it pauses with 503
+   * `maintenance` during website maintenance, unless the form is exempt (rule 13, OD-32).
+   */
+  siteConfig?: SiteConfig;
+  // Absent in tests of other surfaces and in the document emitter: the route answers 503.
   /** MOD-01: what the admin-access routes read (`GET /admin/v1/me`). */
   adminAccess: {
     readMe: AdminAccessRoutesDeps['readMe'];
@@ -97,22 +101,16 @@ export interface SurfaceDeps {
     adminDirectory?: AdminAccessRoutesDeps['adminDirectory'];
     adminDevices?: AdminAccessRoutesDeps['adminDevices'];
   };
-  /**
-   * MOD-02-API-08: the A25 catalogue API (`/admin/v1/i18n`) and the published catalogue
-   * (`GET /v1/i18n/{locale}`, `GET /public/v1/i18n/{locale}`). Left out, each answers 503.
-   */
-  translations?: Translations;
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
   member: (router, deps) => {
     router.use('*', readOnlyGuard(deps.readOnlyGate ?? NEVER_READ_ONLY, READ_ONLY_EXEMPT_ROUTES));
-    mountConfigRoute(router, deps.configBootstrap ?? unwiredConfigBootstrap);
-    return mountCatalogueRoute(router, 'member', deps.translations ?? unwiredTranslations);
+    return mountConfigRoute(router, deps.configBootstrap ?? unwiredConfigBootstrap);
   },
   public: (router, deps) =>
-    mountCatalogueRoute(router, 'public', deps.translations ?? unwiredTranslations),
-  admin: (router, deps) => {
+    mountSiteConfigRoutes(router, { siteConfig: deps.siteConfig ?? unavailableSiteConfig }),
+  admin: (router, deps) =>
     mountAdminAccessRoutes(router, {
       guards: deps.auth.admin,
       readMe: deps.adminAccess.readMe,
@@ -128,13 +126,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
         ? { adminDirectory: deps.adminAccess.adminDirectory }
         : {}),
       ...(deps.adminAccess.adminDevices ? { adminDevices: deps.adminAccess.adminDevices } : {}),
-    });
-    return mountTranslationAdminRoutes(router, {
-      guards: deps.auth.admin,
-      translations: deps.translations ?? unwiredTranslations,
-      idempotency: deps.idempotency,
-    });
-  },
+    }),
 };
 
 export const createSurfaceRouter = (name: SurfaceName, deps: SurfaceDeps): Router =>
