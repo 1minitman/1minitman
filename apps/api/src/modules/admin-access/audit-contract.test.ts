@@ -1,0 +1,437 @@
+import { describe, expect, test } from 'bun:test';
+import { createDatabase } from '@1minitman/db';
+import { buildOpenApiDocument } from '../../app';
+import { testAppDeps } from '../../platform/observability/test-support';
+import { createAdminAccess } from './index';
+
+/**
+ * MOD-01 API gate item 3 ([ADM App. E], TRX-148): every admin write in the OpenAPI document is
+ * mapped to the audit actions it writes, exactly.
+ *
+ * - `writes`: each set of `admin_audit_log.action` values one request can write, whole (the
+ *   other sets are the conditional paths: a lockout, an anomaly, a refusal). `[]` writes none.
+ * - `executes`: for an approval-gated write, the executor's verb. The request writes
+ *   `<verb>.request`; the approval writes `approval.approve`, `<verb>`, `approval.execute`
+ *   (or `approval.approve`, `approval.execute_fail`), all with the approval's id.
+ * - `proof`: the tests that assert the row's sets with `toEqual` on the whole set (MOD-01's rows),
+ *   as `file › title`; the title must be a plain `test(` in that file, not skipped. MOD-02's
+ *   rows are mapped here only; their exact assertions are MOD-02's own gate (coordinator,
+ *   9 Dec 2026).
+ */
+interface Row {
+  module: 'MOD-01' | 'MOD-02';
+  writes: string[][];
+  executes?: string;
+  proof: string | string[];
+}
+
+const gated = (verb: string, proof: string, module: Row['module'] = 'MOD-01'): Row => ({
+  module,
+  writes: [[`${verb}.request`]],
+  executes: verb,
+  proof,
+});
+const mod02 = (...writes: string[][]): Row => ({
+  module: 'MOD-02',
+  writes,
+  proof: "MOD-02's gate",
+});
+const catalogue = (resource: string, ...more: string[][]) => ({
+  create: mod02([`catalogue.${resource}.create`]),
+  patch: mod02([`catalogue.${resource}.update`], [`catalogue.${resource}.deactivate`], ...more),
+});
+
+/**
+ * The titles of a file's plain `test(...)` calls: not `test.skip`, `.todo`, `.if` or `.each`, and
+ * not a title that merely contains the name. (Files gate their database tests with
+ * `describe.skipIf(!url)`; CI sets the URL.)
+ */
+const testTitles = async (file: string): Promise<Set<string>> => {
+  const source = Bun.file(new URL(`./${file}`, import.meta.url).pathname);
+  if (!(await source.exists())) return new Set();
+  const text = await source.text();
+  const titles = new Set<string>();
+  for (const m of text.matchAll(/(?<![.\w])test\(\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1\s*,/g)) {
+    titles.add(m[2]!.replace(/\\(.)/g, '$1'));
+  }
+  return titles;
+};
+
+const AUDIT_CONTRACT: Record<string, Row> = {
+  // A02 · authentication and own account.
+  'POST /admin/v1/auth/password': {
+    module: 'MOD-01',
+    writes: [[], ['admin.lockout.start']],
+    proof:
+      'sign-in.test.ts › ten failures lock the account for this address, even for the right password (rule 10)',
+  },
+  'POST /admin/v1/auth/mfa/totp': {
+    module: 'MOD-01',
+    writes: [['admin.session.create']],
+    proof:
+      'sign-in.test.ts › password, then TOTP: a session that reads GET /me; attempts and audit written (rules 9, 12)',
+  },
+  'POST /admin/v1/auth/mfa/webauthn/options': {
+    module: 'MOD-01',
+    writes: [[]],
+    proof:
+      'sign-in.test.ts › add a passkey, then sign in with it: audited, counter stored, offered as a factor',
+  },
+  'POST /admin/v1/auth/mfa/webauthn/verify': {
+    module: 'MOD-01',
+    // A sign-count that does not go up raises an alert and refuses: no session (TRX-121 (6)).
+    writes: [['admin.session.create'], ['security.alert.create']],
+    proof: [
+      'sign-in.test.ts › add a passkey, then sign in with it: audited, counter stored, offered as a factor',
+      'sign-in.test.ts › a counter that did not go up refuses and raises passkey_anomaly',
+    ],
+  },
+  'POST /admin/v1/auth/recovery-code': {
+    module: 'MOD-01',
+    writes: [['admin.recovery_code.use']],
+    proof: 'sign-in.test.ts › a recovery code signs in once, for factor enrolment only (rule 15)',
+  },
+  'POST /admin/v1/auth/sign-out': {
+    module: 'MOD-01',
+    writes: [['admin.session.sign_out']],
+    proof: 'sign-in.test.ts › sign-out revokes the session and clears the cookie',
+  },
+  'POST /admin/v1/invites/{token}/accept': {
+    module: 'MOD-01',
+    writes: [['admin.invite.accept']],
+    proof: 'sign-in.test.ts › invite → password → app code: active; the token works once (rule 16)',
+  },
+  'POST /admin/v1/me/password': {
+    module: 'MOD-01',
+    writes: [['admin.password.set']],
+    proof: 'sign-in.test.ts › invite → password → app code: active; the token works once (rule 16)',
+  },
+  // GAP-MOD01-17 (e): the unconfirmed secret's creation is audited on its own.
+  'POST /admin/v1/me/mfa/totp/start': {
+    module: 'MOD-01',
+    writes: [['admin.mfa.enrol_start']],
+    proof: 'sign-in.test.ts › invite → password → app code: active; the token works once (rule 16)',
+  },
+  'POST /admin/v1/me/mfa/totp/confirm': {
+    module: 'MOD-01',
+    writes: [['admin.mfa.enrol']],
+    proof: 'sign-in.test.ts › invite → password → app code: active; the token works once (rule 16)',
+  },
+  'POST /admin/v1/me/mfa/webauthn/register/options': {
+    module: 'MOD-01',
+    writes: [[]],
+    proof:
+      'sign-in.test.ts › step-up with a passkey: options, then the assertion opens the window once',
+  },
+  'POST /admin/v1/me/mfa/webauthn/register/verify': {
+    module: 'MOD-01',
+    writes: [['admin.mfa.enrol']],
+    proof:
+      'sign-in.test.ts › step-up with a passkey: options, then the assertion opens the window once',
+  },
+  'DELETE /admin/v1/me/mfa/{factor_id}': {
+    module: 'MOD-01',
+    writes: [['admin.mfa.remove']],
+    proof: 'sign-in.test.ts › the last factor cannot be removed; another one can (rule 14)',
+  },
+  'POST /admin/v1/me/recovery-codes/regenerate': {
+    module: 'MOD-01',
+    writes: [['admin.recovery_codes.issue']],
+    proof: 'sign-in.test.ts › invite → password → app code: active; the token works once (rule 16)',
+  },
+
+  // A03 · step-up, sessions, devices, break-glass, alerts.
+  'POST /admin/v1/auth/step-up/webauthn/options': {
+    module: 'MOD-01',
+    writes: [[]],
+    proof:
+      'sign-in.test.ts › step-up with a passkey: options, then the assertion opens the window once',
+  },
+  'POST /admin/v1/auth/step-up': {
+    module: 'MOD-01',
+    writes: [['admin.stepup.success'], ['admin.stepup.fail']],
+    proof:
+      'sign-in.test.ts › step-up: a wrong code counts, a right one opens the window, a password never does',
+  },
+  'POST /admin/v1/auth/keep-alive': {
+    module: 'MOD-01',
+    writes: [[]],
+    proof:
+      'sign-in.test.ts › keep-alive moves the idle expiry, never past the absolute end (rule 18)',
+  },
+  'DELETE /admin/v1/me/sessions/{session_id}': {
+    module: 'MOD-01',
+    writes: [['admin.session.revoke']],
+    proof:
+      'sign-in.test.ts › own sessions: listed, one ended, an ended one 409, another admin 404, current clears the cookie',
+  },
+  'POST /admin/v1/me/sessions/revoke-others': {
+    module: 'MOD-01',
+    writes: [['admin.sessions.revoke_all']],
+    proof:
+      'sign-in.test.ts › end my other sessions: all but this one, no step-up, a key, one audit entry (TRX-113)',
+  },
+  'DELETE /admin/v1/admin-sessions/{session_id}': {
+    module: 'MOD-01',
+    writes: [['admin.session.revoke']],
+    proof:
+      'sign-in.test.ts › end one: a reason and a key; refused on its next request; 409 and 404',
+  },
+  'POST /admin/v1/admin-sessions/revoke-all': {
+    module: 'MOD-01',
+    writes: [['admin.sessions.revoke_all']],
+    proof: 'sign-in.test.ts › end all of an admin: counted once, the replay answers the same',
+  },
+  'POST /admin/v1/admin-devices': gated(
+    'admin.device.register',
+    'admin-devices.test.ts › registration: step-up, own confirmed passkey, then a pending row with its request',
+  ),
+  'POST /admin/v1/admin-devices/{device_id}/revoke': {
+    module: 'MOD-01',
+    writes: [['admin.device.revoke']],
+    proof:
+      'admin-devices.test.ts › revocation: at once, by the owner or a manager, only of an active device',
+  },
+  'POST /admin/v1/break-glass/activate': gated(
+    'breakglass.activate',
+    'break-glass.test.ts › activation is approved by a second super admin: 4 hours, everyone told',
+  ),
+  // TRX-123 (3): the close opens a review incident in the same transaction.
+  'POST /admin/v1/break-glass/close': {
+    module: 'MOD-01',
+    writes: [['breakglass.close', 'security.incident.create']],
+    proof:
+      'break-glass.test.ts › the break-glass session closes itself: everything ends, an incident opens',
+  },
+  // TRX-121 (7), (8).
+  'POST /admin/v1/security-alerts/{alert_id}/respond': {
+    module: 'MOD-01',
+    writes: [['security.alert.ack'], ['security.alert.ack', 'security.incident.create']],
+    proof:
+      'security-alerts.test.ts › "This wasn\'t me" locks, requires a new password, ends every session and opens an incident',
+  },
+
+  // A05 · roles and grants (all through approval).
+  'POST /admin/v1/roles': gated(
+    'role.create',
+    'rbac.test.ts › each write route audits exactly its request; its approval, exactly approve, change, execute',
+  ),
+  'PATCH /admin/v1/roles/{role_id}': gated(
+    'role.update',
+    'rbac.test.ts › each write route audits exactly its request; its approval, exactly approve, change, execute',
+  ),
+  'PUT /admin/v1/roles/{role_id}/permissions': gated(
+    'role.permissions.set',
+    'rbac.test.ts › each write route audits exactly its request; its approval, exactly approve, change, execute',
+  ),
+  'POST /admin/v1/roles/{role_id}/clone': gated(
+    'role.clone',
+    'rbac.test.ts › each write route audits exactly its request; its approval, exactly approve, change, execute',
+  ),
+  'POST /admin/v1/roles/{role_id}/retire': gated(
+    'role.retire',
+    'rbac.test.ts › each write route audits exactly its request; its approval, exactly approve, change, execute',
+  ),
+  'POST /admin/v1/roles/{role_id}/restore': gated(
+    'role.restore',
+    'rbac.test.ts › each write route audits exactly its request; its approval, exactly approve, change, execute',
+  ),
+  'POST /admin/v1/grants': gated(
+    'grant.create',
+    'rbac.test.ts › each write route audits exactly its request; its approval, exactly approve, change, execute',
+  ),
+  'POST /admin/v1/grants/{grant_id}/revoke': gated(
+    'grant.revoke',
+    'rbac.test.ts › each write route audits exactly its request; its approval, exactly approve, change, execute',
+  ),
+  'POST /admin/v1/grants/{grant_id}/extend': gated(
+    'grant.extend',
+    'rbac.test.ts › each write route audits exactly its request; its approval, exactly approve, change, execute',
+  ),
+
+  // A06 · approvals. `{verb}` is the approval's own action; a device request's executor adds
+  // its own row when the request is rejected or cancelled (TRX-122).
+  'POST /admin/v1/approvals/{approval_id}/approve': {
+    module: 'MOD-01',
+    writes: [
+      ['approval.approve', 'approval.execute', '{verb}'],
+      ['approval.approve', 'approval.execute_fail'],
+    ],
+    proof:
+      'approvals.test.ts › rule 35: approval executes once, in one transaction, with every audit row',
+  },
+  'POST /admin/v1/approvals/{approval_id}/reject': {
+    module: 'MOD-01',
+    writes: [['approval.reject'], ['admin.device.reject', 'approval.reject']],
+    proof: [
+      'approvals.test.ts › approve, reject and cancel over the routes, with their guards',
+      'admin-devices.test.ts › rejection and cancellation close the row and free the passkey',
+    ],
+  },
+  'POST /admin/v1/approvals/{approval_id}/cancel': {
+    module: 'MOD-01',
+    writes: [['approval.cancel'], ['admin.device.cancel', 'approval.cancel']],
+    proof: [
+      'approvals.test.ts › approve, reject and cancel over the routes, with their guards',
+      'admin-devices.test.ts › rejection and cancellation close the row and free the passkey',
+    ],
+  },
+
+  // A07 · audit and exports.
+  'POST /admin/v1/audit/exports': {
+    module: 'MOD-01',
+    writes: [['audit.export']],
+    proof:
+      'audit-log.test.ts › needs step-up; queues one row with hashes always on; audited once; replays by key',
+  },
+  'POST /admin/v1/exports/{id}/download-link': {
+    module: 'MOD-01',
+    writes: [['audit.export.download']],
+    proof:
+      'exports.test.ts › the link: a GET of the file, ending with the file, counted and audited, replayed by key',
+  },
+
+  // A08 · admins (approval, except a plain unlock).
+  'POST /admin/v1/admins/invite': gated(
+    'admin.invite',
+    'admin-management.test.ts › an approved invite makes an invited admin with its grants and a sealed N37 row',
+  ),
+  'POST /admin/v1/admins/{admin_id}/resend-invite': gated(
+    'admin.invite.resend',
+    'admin-management.test.ts › resend rotates the token of an invited admin only',
+  ),
+  'PATCH /admin/v1/admins/{admin_id}': gated(
+    'admin.update',
+    'admin-management.test.ts › names change through approval',
+  ),
+  'POST /admin/v1/admins/{admin_id}/suspend': gated(
+    'admin.suspend',
+    'admin-management.test.ts › suspend ends sessions and tells the tabs; reactivate only from suspended',
+  ),
+  'POST /admin/v1/admins/{admin_id}/reactivate': gated(
+    'admin.reactivate',
+    'admin-management.test.ts › suspend ends sessions and tells the tabs; reactivate only from suspended',
+  ),
+  // On execution also `admin.queue.reassign` per queue moved, `approval.cancel` per own pending
+  // request and `approval.reassign` per request naming the leaver (rule 41, TRX-120, TRX-148).
+  'POST /admin/v1/admins/{admin_id}/deactivate': gated(
+    'admin.deactivate',
+    'admin-management.test.ts › deactivate revokes everything, moves the work and cancels their requests (rule 41)',
+  ),
+  'POST /admin/v1/admins/{admin_id}/reset-mfa': gated(
+    'admin.mfa.reset',
+    'admin-management.test.ts › only a super admin other than the requester decides it',
+  ),
+  // At once, or through approval while a security incident is open (rule 23, TRX-120).
+  'POST /admin/v1/admins/{admin_id}/unlock': {
+    module: 'MOD-01',
+    writes: [['admin.unlock'], ['admin.unlock.request']],
+    executes: 'admin.unlock',
+    proof:
+      'admin-management.test.ts › unlock: at once without an open incident, through approval with one (rule 44)',
+  },
+
+  // MOD-02 catalogues (MOD-02-API-07, TRX-130): a deactivation is its own verb.
+  ...Object.fromEntries(
+    (
+      [
+        ['effects', catalogue('message_effect')],
+        ['industries', catalogue('industry')],
+        ['languages', catalogue('language', ['language.app_locale.update.request'])],
+        ['options', catalogue('option')],
+        ['prompts', catalogue('prompt')],
+        ['vibes', catalogue('vibe_tag')],
+      ] as const
+    ).flatMap(([path, rows]) => [
+      [`POST /admin/v1/catalogues/${path}`, rows.create],
+      [`PATCH /admin/v1/catalogues/${path}/{id}`, rows.patch],
+    ]),
+  ),
+  'POST /admin/v1/catalogues/report-reasons': gated(
+    'report_reason.create',
+    "MOD-02's gate",
+    'MOD-02',
+  ),
+  'PATCH /admin/v1/catalogues/report-reasons/{id}': mod02(
+    ['catalogue.report_reason.update'],
+    ['catalogue.report_reason.deactivate'],
+    ['report_reason.update.request'],
+  ),
+
+  // MOD-02 config (MOD-02-API-05, TRX-133).
+  'POST /admin/v1/config/flags': gated('config.flag.create', "MOD-02's gate", 'MOD-02'),
+  'PATCH /admin/v1/config/flags/{key}': mod02(['config.flag.update.request'], ['config.flag.kill']),
+  'PUT /admin/v1/config/flags/{key}/overrides/{user_id}': mod02(['config.flag_override.set']),
+  'DELETE /admin/v1/config/flags/{key}/overrides/{user_id}': mod02(['config.flag_override.delete']),
+  'POST /admin/v1/config/app-versions': mod02(['config.app_version.create']),
+  'POST /admin/v1/config/maintenance': gated('config.maintenance.start', "MOD-02's gate", 'MOD-02'),
+  'POST /admin/v1/config/maintenance/{id}/cancel': mod02(['config.maintenance.cancel']),
+  // `config.remote.update`, or `config.remote.update.<permission>` for a key with its own (rule 6).
+  'PUT /admin/v1/config/remote/{key}': mod02(['config.remote.update.request']),
+
+  // MOD-02 translations (MOD-02-API-08, TRX-129): one row each; `i18n.import` is the CLI's only.
+  'PUT /admin/v1/i18n/{key}/{locale}': mod02(['i18n.update']),
+  'POST /admin/v1/i18n/{key}/{locale}/review': mod02(['i18n.review']),
+  'POST /admin/v1/i18n/publish': mod02(['i18n.publish']),
+};
+
+/** Every write under `/admin/v1` in the built admin document, as `METHOD /path{template}`. */
+const adminWrites = (doc: { paths?: Record<string, unknown> }): string[] =>
+  Object.entries(doc.paths ?? {})
+    .filter(([path]) => path.startsWith('/admin/v1'))
+    .flatMap(([path, item]) =>
+      Object.keys(item as Record<string, unknown>)
+        .filter((method) => ['post', 'put', 'patch', 'delete'].includes(method))
+        .map((method) => `${method.toUpperCase()} ${path}`),
+    )
+    .sort();
+
+describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
+  test('every admin write in the OpenAPI document has a row, and every row a write', () => {
+    const doc = buildOpenApiDocument(testAppDeps(), 'admin');
+    const writes = adminWrites(doc);
+    expect(writes.length).toBe(73);
+    expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
+  });
+
+  test("MOD-01's approval-gated rows are exactly the admin-access registry's executors", () => {
+    // Nothing is queried: the registry is filled as the module is built.
+    const database = createDatabase({
+      url: 'postgres://contract@127.0.0.1:1/none',
+      surface: 'admin',
+      appEnv: 'local',
+      max: 1,
+    });
+    const { approvalRegistry } = createAdminAccess({ appEnv: 'local', database });
+    const verbs = Object.values(AUDIT_CONTRACT)
+      .filter((row) => row.module === 'MOD-01' && row.executes)
+      .map((row) => row.executes!);
+    expect([...new Set(verbs)].sort()).toEqual(approvalRegistry.actions());
+  });
+
+  test("each of MOD-01's rows names its proofs as plain, non-skipped tests", async () => {
+    const problems: string[] = [];
+    for (const [write, row] of Object.entries(AUDIT_CONTRACT)) {
+      if (row.module !== 'MOD-01') continue;
+      for (const proof of [row.proof].flat()) {
+        const [file, name] = proof.split(' › ');
+        if (!file?.endsWith('.test.ts') || !name) {
+          problems.push(`${write}: no test named`);
+          continue;
+        }
+        const titles = await testTitles(file);
+        if (!titles.has(name))
+          problems.push(`${write}: no test(${JSON.stringify(name)}) in ${file}`);
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
+  test('the sets of a row are sorted and distinct, so a reviewer reads one form', () => {
+    for (const [write, row] of Object.entries(AUDIT_CONTRACT)) {
+      for (const set of row.writes) expect({ write, set }).toEqual({ write, set: [...set].sort() });
+      const keys = row.writes.map((set) => set.join(','));
+      expect({ write, distinct: new Set(keys).size }).toEqual({ write, distinct: keys.length });
+    }
+  });
+});

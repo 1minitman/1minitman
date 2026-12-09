@@ -847,47 +847,46 @@ type TR).
 | 7     | 5            | GAP-MOD02-08 | Which of the two website-maintenance sources is the authority                               |
 | 8     | 6            | GAP-MOD02-06 | Which switch decides whether a locale is offered (French on the site, not in the app)       |
 | 9     | 6            | GAP-MOD02-10 | How the console's own copy becomes admin-managed                                            |
-| 10    | 7            | GAP-MOD03-11 | The password rule: length and breach check only, or also letters and numbers                |
-| 11    | 8            | GAP-MOD03-12 | Whether the OLED theme is offered in settings                                               |
-| 12    | 8            | GAP-MOD03-13 | Whether a member can change their e-mail (not at launch)                                    |
-| 13    | 9            | GAP-MOD04-02 | How P1 to P4 and GD4 save before payment when the writes are gated to Premium               |
-| 14    | 9            | GAP-MOD04-04 | Providers and thresholds for image moderation, face comparison and transcription            |
-| 15    | 9            | GAP-MOD04-06 | The template that tells a member media was rejected or a prompt removed                     |
-| 16    | 11           | GAP-MOD05-04 | The template for a ban and an unban                                                         |
-| 17    | 13           | GAP-MOD06-05 | What a PM4 consent withdrawal does to a paying member, and whether re-verifying costs again |
-| 18    | 16           | GAP-MOD07-03 | Whether a spec profile can be shared by link, and what the link exposes                     |
-| 19    | 21           | GAP-MOD09-13 | The steps and look-back periods of the sanctions ladder                                     |
-| 20    | 22           | GAP-MOD10-12 | The real App Store, Google Play and Flutterwave product ids                                 |
-| 21    | 22           | GAP-MOD10-06 | How the card is captured on the web (hosted or inline fields, never our API)                |
-| 22    | 22           | GAP-MOD10-07 | How the once-per-person trial holds on the stores                                           |
-| 23    | 24           | GAP-STD18-02 | What a push may show on the lock screen by default                                          |
-| 24    | 24           | GAP-MOD11-07 | Whether and how newsletter issues are sent                                                  |
-| 25    | 26           | GAP-MOD12-12 | Group retention, and what happens to owned groups when a plan lapses                        |
-| 26    | 27           | GAP-MOD12-08 | Whether a group has a public share link                                                     |
-| 27    | 28           | GAP-MOD13-01 | Which app hosts and builds the trusted-contact page                                         |
-| 28    | 28           | GAP-MOD13-04 | What "Talk to our safety team" does and what raises an emergency escalation                 |
-| 29    | 28           | GAP-MOD13-12 | Which safety functions keep working during maintenance                                      |
-| 30    | 30           | GAP-RES01-01 | How website uploads are virus-scanned within the hosting budget                             |
-| 31    | 30           | GAP-MOD14-04 | Whether e-mail is a support channel at launch                                               |
-| 32    | 31           | GAP-MOD14-07 | Whether support chat carries attachments                                                    |
-| 33    | 32           | GAP-MOD15-06 | Whether three CMS collections need translation (not at launch)                              |
-| 34    | 34           | GAP-MOD14-12 | How an anonymous website vote on a help article is recorded                                 |
-| 35    | 35           | GAP-MOD16-08 | What "object" and "restrict processing" requests change in the product                      |
-| 36    | 35           | GAP-MOD16-11 | Whether members who do not open the app are told of a material legal change                 |
-| 37    | 38           | GAP-MOD17-07 | The eight detection thresholds                                                              |
-| 38    | 40           | GAP-MOD18-07 | The definition of "active members" for per-1,000 rates                                      |
-| 39    | 41           | GAP-MOD19-02 | The load level for the k6 test                                                              |
-| 40    | 41           | GAP-STD11-10 | The store privacy declarations and age rating                                               |
-| 41    | 41           | GAP-STD11-11 | Incident severity levels, the rota and who notifies the regulator                           |
-| 42    | 41           | GAP-STD12-05 | Whether clear-text member contact fields are accepted for the DPIA                          |
-| 43    | 41           | GAP-STD19-04 | Whether to pay for the Expo plan that update code signing needs                             |
-| 44    | 41           | GAP-MOD16-10 | The lawyer's values: receipt retention, request due dates, the NDPC reference               |
-| 45    | 41           | GAP-STD17-02 | How prices are written in French                                                            |
-| 46    | 42           | GAP-MOD19-04 | What "beta" means for Lagos during the private beta                                         |
-| 47    | 44           | GAP-MOD06-10 | The carrier vendor for GD1 (after launch)                                                   |
-| 48    | any          | GAP-STD01-11 | The coverage floors and flake policy                                                        |
-| 49    | any          | GAP-STD03-07 | Whether phones support landscape                                                            |
-| 50    | any          | GAP-STD05-01 | The licence of the public repository                                                        |
+| 10    | 9            | GAP-MOD04-02 | How P1 to P4 and GD4 save before payment when the writes are gated to Premium               |
+| 11    | 9            | GAP-MOD04-04 | Providers and thresholds for image moderation, face comparison and transcription            |
+| 12    | 9            | GAP-MOD04-06 | The template that tells a member media was rejected or a prompt removed                     |
+| 13    | 11           | GAP-MOD05-04 | The template for a ban and an unban                                                         |
+| 14    | 13           | GAP-MOD06-05 | What a PM4 consent withdrawal does to a paying member, and whether re-verifying costs again |
+| 15    | 16           | GAP-MOD07-03 | Whether a spec profile can be shared by link, and what the link exposes                     |
+| 16    | 21           | GAP-MOD09-13 | The steps and look-back periods of the sanctions ladder                                     |
+| 17    | 22           | GAP-MOD10-12 | The real App Store, Google Play and Flutterwave product ids                                 |
+| 18    | 22           | GAP-MOD10-06 | How the card is captured on the web (hosted or inline fields, never our API)                |
+| 19    | 22           | GAP-MOD10-07 | How the once-per-person trial holds on the stores                                           |
+| 20    | 24           | GAP-STD18-02 | What a push may show on the lock screen by default                                          |
+| 21    | 24           | GAP-MOD11-07 | Whether and how newsletter issues are sent                                                  |
+| 22    | 26           | GAP-MOD12-12 | Group retention, and what happens to owned groups when a plan lapses                        |
+| 23    | 27           | GAP-MOD12-08 | Whether a group has a public share link                                                     |
+| 24    | 28           | GAP-MOD13-01 | Which app hosts and builds the trusted-contact page                                         |
+| 25    | 28           | GAP-MOD13-04 | What "Talk to our safety team" does and what raises an emergency escalation                 |
+| 26    | 28           | GAP-MOD13-12 | Which safety functions keep working during maintenance                                      |
+| 27    | 30           | GAP-RES01-01 | How website uploads are virus-scanned within the hosting budget                             |
+| 28    | 30           | GAP-MOD14-04 | Whether e-mail is a support channel at launch                                               |
+| 29    | 31           | GAP-MOD14-07 | Whether support chat carries attachments                                                    |
+| 30    | 32           | GAP-MOD15-06 | Whether three CMS collections need translation (not at launch)                              |
+| 31    | 34           | GAP-MOD14-12 | How an anonymous website vote on a help article is recorded                                 |
+| 32    | 35           | GAP-MOD16-08 | What "object" and "restrict processing" requests change in the product                      |
+| 33    | 35           | GAP-MOD16-11 | Whether members who do not open the app are told of a material legal change                 |
+| 34    | 38           | GAP-MOD17-07 | The eight detection thresholds                                                              |
+| 35    | 40           | GAP-MOD18-07 | The definition of "active members" for per-1,000 rates                                      |
+| 36    | 41           | GAP-MOD19-02 | The load level for the k6 test                                                              |
+| 37    | 41           | GAP-STD11-10 | The store privacy declarations and age rating                                               |
+| 38    | 41           | GAP-STD11-11 | Incident severity levels, the rota and who notifies the regulator                           |
+| 39    | 41           | GAP-STD12-05 | Whether clear-text member contact fields are accepted for the DPIA                          |
+| 40    | 41           | GAP-STD19-04 | Whether to pay for the Expo plan that update code signing needs                             |
+| 41    | 41           | GAP-MOD16-10 | The lawyer's values: receipt retention, request due dates, the NDPC reference               |
+| 42    | 41           | GAP-STD17-02 | How prices are written in French                                                            |
+| 43    | 42           | GAP-MOD19-04 | What "beta" means for Lagos during the private beta                                         |
+| 44    | 44           | GAP-MOD06-10 | The carrier vendor for GD1 (after launch)                                                   |
+| 45    | any          | GAP-STD01-11 | The coverage floors and flake policy                                                        |
+| 46    | any          | GAP-STD03-07 | Whether phones support landscape                                                            |
+| 47    | any          | GAP-STD05-01 | The licence of the public repository                                                        |
+
+GAP-MOD03-11, GAP-MOD03-12 and GAP-MOD03-13 were answered on 26 Nov 2026 (DEC-015, DEC-016 and DEC-017 in [1MM-LOG-04](../1MM-LOG-04-OPEN-DECISIONS-AND-FOLLOW-UPS.md)) and are no longer listed (MOD-03 plan v1.3).
 
 ## 11. Risks to the whole plan
 
