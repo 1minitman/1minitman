@@ -3214,6 +3214,31 @@
             ],
             "format": "date-time"
           },
+          "last_chain_seq": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^\\d{1,19}$"
+          },
+          "break_cause": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "chain_mismatch",
+              "null_chain_seq",
+              null
+            ]
+          },
+          "null_chain_seq_rows": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
           "run_by": {
             "type": [
               "string",
@@ -3239,6 +3264,9 @@
           "result",
           "first_bad_chain_seq",
           "first_bad_created_at",
+          "last_chain_seq",
+          "break_cause",
+          "null_chain_seq_rows",
           "run_by",
           "incident_id"
         ]
@@ -13003,7 +13031,7 @@
           "Admin access"
         ],
         "summary": "One audit row with its changes and hashes",
-        "description": "The row is addressed by its partition key and id. `chain` says whether the latest finished verification covering the row found the chain whole.",
+        "description": "The row is addressed by its partition key and id. `chain` says where the row stands in the latest finished nightly verification: checked and whole, at or past its first bad row, or not reached (`chain_seq` above the run's `last_chain_seq`).",
         "security": [
           {
             "adminSession": []

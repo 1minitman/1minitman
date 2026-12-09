@@ -336,6 +336,12 @@ export const adminAuditChainRuns = pgTable('admin_audit_chain_runs', {
   firstBadCreatedAt: timestamp('first_bad_created_at', TIMESTAMPTZ),
   runBy: uuid('run_by'),
   incidentId: uuid('incident_id'),
+  /** TRX-119: the highest chain_seq this run checked; null before its first row. */
+  lastChainSeq: bigint('last_chain_seq', { mode: 'number' }),
+  /** TRX-119: `chain_mismatch` or `null_chain_seq`; set exactly when the result is broken. */
+  breakCause: text('break_cause').$type<'chain_mismatch' | 'null_chain_seq'>(),
+  /** TRX-119: rows with no `chain_seq` when the run started. */
+  nullChainSeqRows: bigint('null_chain_seq_rows', { mode: 'number' }),
 });
 
 /** Console exports; the file lives 24 h, the row 7 years. */
