@@ -6,6 +6,11 @@ import { postgresCatalogue } from './platform/catalogue';
 import { postgresFailureNotifier } from './platform/failure-notifier';
 import { createLogger, errorLabel } from './platform/logger';
 import { createSentryReporter } from './platform/reporter';
+import {
+  processRunRequests,
+  RUN_REQUEST_INTERVAL_MS,
+  startPollLoop,
+} from './platform/run-requests';
 import { startRunner } from './platform/runner';
 import { createShutdown } from './platform/shutdown';
 
@@ -45,10 +50,18 @@ await startRunner(boss, jobs, {
   reporter,
   notifier: postgresFailureNotifier(database),
 });
+// "Run now" and "Retry" requests from the Jobs page (MOD-02-WRK-02, TRX-138).
+const runRequests = startPollLoop({
+  name: 'job_run_requests',
+  intervalMs: RUN_REQUEST_INTERVAL_MS,
+  logger,
+  pass: () => processRunRequests({ database, catalogue: postgresCatalogue(database), queue: boss }),
+});
 
 const shutdown = createShutdown({
   logger,
   steps: [
+    () => runRequests.stop(),
     () => boss.stop({ graceful: true, timeout: 20_000 }),
     () => reporter.flush(2_000),
     () => database.close(),
