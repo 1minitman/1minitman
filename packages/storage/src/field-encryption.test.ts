@@ -260,10 +260,10 @@ describe('values sealed before the move (MOD-11-followup-field-cipher)', () => {
     const sealed = new Uint8Array(Buffer.from(BEFORE_MOVE, 'hex'));
     const cipher = createFieldCipher(localMasterKeySource(new Uint8Array(32).fill(7)));
     expect(read(await cipher.decrypt(column, row, sealed))).toBe('sealed before the move');
-    expect(cipher.decrypt(column, '01936f8e-0000-7000-8000-0000000000ab', sealed)).rejects.toThrow(
-      FieldEncryptionError,
-    );
+    await expect(
+      cipher.decrypt(column, '01936f8e-0000-7000-8000-0000000000ab', sealed),
+    ).rejects.toThrow(FieldEncryptionError);
     const other = createFieldCipher(localMasterKeySource(new Uint8Array(32).fill(8)));
-    expect(other.decrypt(column, row, sealed)).rejects.toThrow('wrapped by key');
+    await expect(other.decrypt(column, row, sealed)).rejects.toThrow('wrapped by key');
   });
 });
