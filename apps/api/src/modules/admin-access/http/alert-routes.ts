@@ -64,7 +64,7 @@ export const mountAlertRoutes = (
   const respondPath = '/security-alerts/:alert_id/respond';
   router.on('POST', respondPath, deps.guards.requireAdminSession());
   // Who may answer is decided before the key is claimed: a refusal never spends it (rule 6).
-  router.on('POST', respondPath, async (c: Context<AppEnv>, next: Next) => {
+  router.on('POST', respondPath, async (c: Context<AppEnv, string>, next: Next) => {
     const access = await alerts.access(currentAdmin(c).adminId, c.req.param('alert_id') ?? '');
     if (!access.ok) return refuse(access);
     if (access.own) return next();

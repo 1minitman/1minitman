@@ -36,6 +36,8 @@ import { createApprovalEngine, type ApprovalEngine } from './infrastructure/appr
 import { createSecurityAlerts, type AlertRaised } from './application/security-alerts';
 import { createAlertsRepository } from './infrastructure/alerts-repository';
 import type { Logger } from '../../platform/logger';
+import { registerRbacExecutors } from './infrastructure/rbac-executors';
+import { createRbacReader, type RbacReader } from './infrastructure/rbac-reader';
 
 export {
   ADMIN_SESSION_ABSOLUTE_MS,
@@ -72,6 +74,8 @@ export interface AdminAccess {
   approvalRegistry: ApprovalRegistry;
   /** Requests, decisions and reads of approvals (rules 7, 32–36). */
   approvals: ApprovalEngine;
+  /** The reads of roles, permissions and grants (MOD-01-API-07). */
+  rbac: RbacReader;
   /** The audit log: search, one row, chain status, export request (MOD-01-API-10). */
   auditLog: AuditLog;
   /** The caller's own exports and their download links (GAP-MOD01-05 (d), TRX-118). */
@@ -124,6 +128,8 @@ export const createAdminAccess = ({
 }: AdminAccessDeps): AdminAccess => {
   const sessions = createAdminSessionStore(database);
   const approvalRegistry = createApprovalRegistry();
+  // Roles and grants change only through approvals (MOD-01-API-07).
+  registerRbacExecutors(approvalRegistry);
   const session: AdminAccess['session'] = async (request) => {
     const token = readSessionToken(appEnv, request.headers.get('cookie'));
     if (!token || !isWellFormedToken(token)) return { allow: false, code: 'unauthenticated' };
@@ -229,6 +235,7 @@ export const createAdminAccess = ({
     streamFilter,
     approvalRegistry,
     approvals: createApprovalEngine({ database, registry: approvalRegistry, now }),
+    rbac: createRbacReader(database),
     auditLog: createAuditLog({ repository: createAuditLogRepository(database) }),
     exports: createExports({
       repository: createExportsRepository(database),

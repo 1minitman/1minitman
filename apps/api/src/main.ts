@@ -233,6 +233,7 @@ const app = createApp({
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),
       approvals: adminAccess.approvals,
+      rbac: adminAccess.rbac,
       auditLog: adminAccess.auditLog,
       exports: adminAccess.exports,
     },
