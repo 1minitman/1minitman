@@ -7,10 +7,12 @@ import {
   type MemberOptionsSource,
 } from '../modules/catalogues';
 import {
+  mountMemberSetupRoutes,
   mountOnboardingRoutes,
   mountSignupRoutes,
   mountTokenRoutes,
   type EmailSignup,
+  type MemberSetup,
   type Onboarding,
   type TokenRoutesDeps,
 } from '../modules/member-identity';
@@ -153,6 +155,7 @@ export interface SurfaceDeps {
   memberSignup?: EmailSignup;
   /** MOD-03-API-03b: `PATCH /v1/me/onboarding`, `POST /v1/me/onboarding/complete`. Absent, 503. */
   memberOnboarding?: Onboarding;
+  memberSetup?: MemberSetup;
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
@@ -171,6 +174,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountOnboardingRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberOnboarding ? { onboarding: deps.memberOnboarding } : {}),
+    });
+    mountMemberSetupRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberSetup ? { setup: deps.memberSetup } : {}),
     });
     return mountCatalogueRoute(router, 'member', deps.translations ?? unwiredTranslations);
   },

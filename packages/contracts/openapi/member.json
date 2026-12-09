@@ -1113,6 +1113,302 @@
           "status"
         ]
       },
+      "NicknameRequest": {
+        "type": "object",
+        "properties": {
+          "nickname": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "2–20 characters after trimming; no contact details; not reserved or held by another member. Before C4 it waits in the onboarding draft (GAP-MOD03-53).",
+            "example": "Ada"
+          }
+        },
+        "required": [
+          "nickname"
+        ]
+      },
+      "LocationResponse": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "country": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 2
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "country"
+            ]
+          },
+          "market_status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "live",
+              "beta",
+              "waitlist",
+              null
+            ]
+          }
+        },
+        "required": [
+          "city",
+          "market_status"
+        ]
+      },
+      "LocationRequest": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": [
+                  "gps"
+                ]
+              },
+              "latitude": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90
+              },
+              "longitude": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              },
+              "precise_ok": {
+                "type": "boolean",
+                "description": "The member allowed precise location."
+              },
+              "invite_code": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Sign-up in a beta city while `markets.beta_requires_invite` is on (GAP-MOD03-57). Redeemed once; an unknown, used or expired code is 422 on `invite_code`."
+              }
+            },
+            "required": [
+              "source",
+              "latitude",
+              "longitude",
+              "precise_ok"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": [
+                  "city"
+                ]
+              },
+              "city_id": {
+                "type": "integer",
+                "exclusiveMinimum": 0
+              },
+              "invite_code": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Sign-up in a beta city while `markets.beta_requires_invite` is on (GAP-MOD03-57). Redeemed once; an unknown, used or expired code is 422 on `invite_code`."
+              }
+            },
+            "required": [
+              "source",
+              "city_id"
+            ]
+          }
+        ],
+        "description": "C6 and OB3. The point is snapped to 0.01° (about 1 km) before it is stored (GAP-MOD03-55); a GPS point takes the nearest city within 50 km (GAP-MOD03-56)."
+      },
+      "ConsentResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MemberConsentKind"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "version"
+        ]
+      },
+      "MemberConsentKind": {
+        "type": "string",
+        "enum": [
+          "age_18",
+          "terms",
+          "privacy",
+          "guidelines",
+          "location"
+        ]
+      },
+      "ConsentRequest": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "`age_18`, `terms`, `privacy`, `guidelines` (C5) or `location` (C6). Other kinds are recorded by their own modules: 422 `not_allowed`."
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "granted",
+              "withdrawn"
+            ],
+            "description": "Only `location` may be withdrawn here."
+          },
+          "document_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The document shown, for `terms`, `privacy` and `guidelines`. `age_18` and `location` name none and take the current Terms and Privacy versions (GAP-MOD03-59, -61)."
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 20,
+            "description": "The version shown; when it is no longer current, 422 `version_not_current`."
+          },
+          "screen_code": {
+            "type": "string",
+            "pattern": "^[A-Z]{1,3}[0-9]{1,2}[a-z]?$",
+            "example": "C5"
+          },
+          "text_hash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "Hex SHA-256 of the text the member saw."
+          }
+        },
+        "required": [
+          "kind",
+          "action",
+          "screen_code"
+        ]
+      },
+      "LegalDocument": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/LegalKind"
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "pcm",
+              "fr"
+            ],
+            "description": "The locale actually served."
+          },
+          "version": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "short_version_md": {
+            "type": "string"
+          },
+          "body_md": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "published",
+              "draft"
+            ],
+            "description": "Always `published` in production; elsewhere the latest draft stands in."
+          },
+          "published_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "effective_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "locale",
+          "version",
+          "title",
+          "short_version_md",
+          "body_md",
+          "status",
+          "published_at",
+          "effective_at"
+        ]
+      },
+      "LegalKind": {
+        "type": "string",
+        "enum": [
+          "terms",
+          "privacy",
+          "guidelines",
+          "biometric_notice",
+          "cookies",
+          "accessibility",
+          "offer_terms",
+          "refund_policy"
+        ]
+      },
       "I18nCatalogue": {
         "type": "object",
         "properties": {
@@ -1966,6 +2262,425 @@
             "x-problem-codes": [
               "onboarding_incomplete",
               "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/nickname": {
+      "put": {
+        "tags": [
+          "Member setup"
+        ],
+        "summary": "Set the nickname",
+        "description": "E4, G2, AP2. Free during sign-up; afterwards once per `nickname.change_cooldown_days` (409 `cooldown` with `until`). Old nicknames are held for `nickname.hold_days`; a name another member holds is 409 `nickname_unavailable`.",
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NicknameRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Saved."
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`cooldown`: Cooldown; `nickname_unavailable`: Nickname unavailable; `illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "cooldown",
+              "nickname_unavailable",
+              "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/location": {
+      "put": {
+        "tags": [
+          "Member setup"
+        ],
+        "summary": "Set the location",
+        "description": "C6 and OB3. During sign-up the city decides (GAP-MOD03-57): live saves; beta needs an invite (403 `invite_required`); waitlist, a city in no market, or no city within 50 km is 403 `market_waitlist` and nothing is saved. An active member’s move is always saved.",
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`invite_required`: Invite required; `market_waitlist`: Market waitlist",
+            "x-problem-codes": [
+              "invite_required",
+              "market_waitlist"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/consents": {
+      "post": {
+        "tags": [
+          "Member setup"
+        ],
+        "summary": "Record a consent",
+        "description": "C5 and C6. Append-only. During sign-up the C5 kinds need step 9 and `location` step 10; the fourth C5 consent granted moves the account to step 10.",
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Recorded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed; `version_not_current`: Version not current",
+            "x-problem-codes": [
+              "validation",
+              "version_not_current"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/legal/{kind}": {
+      "get": {
+        "tags": [
+          "Member setup"
+        ],
+        "summary": "Read a legal document",
+        "description": "C5 and A5. The current version in the locale asked, else English (GAP-MOD03-60). Outside production the latest draft stands in while nothing is published.",
+        "security": [],
+        "x-rate-limit-policy": null,
+        "parameters": [
+          {
+            "schema": {
+              "$ref": "#/components/schemas/LegalKind"
+            },
+            "required": true,
+            "name": "kind",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "pcm",
+                "fr"
+              ],
+              "description": "Defaults to `en`; a locale without the document falls back to `en` (GAP-MOD03-60)."
+            },
+            "required": false,
+            "description": "Defaults to `en`; a locale without the document falls back to `en` (GAP-MOD03-60).",
+            "name": "locale",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegalDocument"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
             ],
             "content": {
               "application/problem+json": {

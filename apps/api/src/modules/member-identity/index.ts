@@ -100,3 +100,8 @@ export { mountSignupRoutes, type SignupRoutesDeps } from './http/signup-routes';
 export { createOnboardingModule, type OnboardingModuleDeps } from './signup-module';
 export type { Onboarding } from './application/onboarding';
 export { mountOnboardingRoutes, type OnboardingRoutesDeps } from './http/onboarding-routes';
+
+// MOD-03-API-03c: nickname, location, consents and the legal read.
+export { createMemberSetupModule, type MemberSetupModuleDeps } from './signup-module';
+export type { MemberSetup } from './application/member-setup';
+export { mountMemberSetupRoutes, type MemberSetupRoutesDeps } from './http/member-setup-routes';

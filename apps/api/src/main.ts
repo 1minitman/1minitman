@@ -35,6 +35,7 @@ import {
   accessTokenKeysFromEnv,
   createAccessTokens,
   createEmailSignupModule,
+  createMemberSetupModule,
   createOnboardingModule,
   createSessionTokens,
   integrityVerifierFor,
@@ -318,6 +319,8 @@ const memberOnboarding = createOnboardingModule({
   outbox: notifications.outbox,
   logger,
 });
+// Nickname, location, consents and the legal read (MOD-03-API-03c).
+const memberSetup = createMemberSetupModule({ database, logger, appEnv: env.APP_ENV });
 
 const app = createApp({
   env,
@@ -344,6 +347,7 @@ const app = createApp({
     memberIdentity: sessionTokens ? { tokens: sessionTokens } : {},
     memberSignup,
     memberOnboarding,
+    memberSetup,
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),

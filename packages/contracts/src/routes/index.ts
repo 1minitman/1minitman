@@ -12,3 +12,4 @@ export * from './platform-admin';
 export * from './member-auth';
 export * from './member-signup';
 export * from './member-onboarding';
+export * from './member-setup';

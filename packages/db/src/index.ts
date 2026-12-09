@@ -63,3 +63,4 @@ export type {
   RemoteConfigValueOf,
   RemoteConfigValueType,
 } from './remote-config-keys';
+export { betaInviteCodeHash } from './beta-invites';
