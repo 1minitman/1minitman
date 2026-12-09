@@ -110,7 +110,7 @@ export const createTranslationsRepository = (databases: {
           input.maxLength !== undefined ? input.maxLength : (existing?.maxLength ?? null);
         const description =
           input.description !== undefined ? input.description : (existing?.description ?? null);
-        check({ value: input.value, isIcu, maxLength });
+        check({ value: input.value, isIcu, maxLength }, existing ?? null);
         const values = {
           value: input.value,
           description,

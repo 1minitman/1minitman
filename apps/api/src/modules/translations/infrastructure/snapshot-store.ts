@@ -17,14 +17,22 @@ export const assertSnapshotKey = (key: string) => {
   if (!SNAPSHOT_KEY.test(key)) throw new Error(`not a snapshot key: ${key}`);
 };
 
-/** Snapshots as files under `root`; written to a temporary name, then renamed into place. */
-export const createDirectorySnapshotStore = (root: string): SnapshotStore => {
+/**
+ * Snapshots as files under `root`; written to a temporary name, then renamed into place. Durable
+ * only where the directory outlives every deploy: on a developer's machine, not on a hosted
+ * service (GAP-MOD02-17).
+ */
+export const createDirectorySnapshotStore = (
+  root: string,
+  options: { durable: boolean } = { durable: false },
+): SnapshotStore => {
   const base = resolve(root);
   const pathOf = (key: string) => {
     assertSnapshotKey(key);
     return join(base, key);
   };
   return {
+    durable: options.durable,
     async put(key, body) {
       const path = pathOf(key);
       await mkdir(dirname(path), { recursive: true });
@@ -47,6 +55,7 @@ export const createDirectorySnapshotStore = (root: string): SnapshotStore => {
 export const createMemorySnapshotStore = (): SnapshotStore & { files: Map<string, string> } => {
   const files = new Map<string, string>();
   return {
+    durable: true,
     files,
     put(key, body) {
       assertSnapshotKey(key);

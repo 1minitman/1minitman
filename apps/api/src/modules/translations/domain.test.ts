@@ -203,6 +203,10 @@ describe('snapshot stores', () => {
     const root = await mkdtemp(join(tmpdir(), 'i18n-snapshots-'));
     try {
       const store = createDirectorySnapshotStore(root);
+      // Not durable unless the caller says so (GAP-MOD02-17); memory is, for tests.
+      expect(store.durable).toBe(false);
+      expect(createDirectorySnapshotStore(root, { durable: true }).durable).toBe(true);
+      expect(createMemorySnapshotStore().durable).toBe(true);
       expect(await store.get(key)).toBeNull();
       await store.put(key, '{"a":1}');
       expect(await store.get(key)).toBe('{"a":1}');

@@ -62,6 +62,11 @@ export interface SaveInput {
  * directory until the owner creates the bucket (TRX-129), memory in tests.
  */
 export interface SnapshotStore {
+  /**
+   * Whether files outlive the process and every deploy. A publish needs it: a lost snapshot is a
+   * 503 for every client until the next publish (GAP-MOD02-17).
+   */
+  readonly durable: boolean;
   /** Writes the file once; a key is never written twice with other bytes. */
   put(key: string, body: string): Promise<void>;
   /** The file, or null when there is none. */
@@ -87,13 +92,16 @@ export interface TranslationsRepository {
   list(filters: StringFilters, limit: number, after?: StringPosition): Promise<StringRow[]>;
   /**
    * In one audited transaction: locks the row (or its absence), lets `check` refuse the merged
-   * value, then writes it as a `draft` by `adminId` and audits `i18n.update`.
+   * value or the current row, then writes it as a `draft` by `adminId` and audits `i18n.update`.
    */
   save(
     context: AuditContext,
     adminId: string,
     input: SaveInput,
-    check: (merged: { value: string; isIcu: boolean; maxLength: number | null }) => void,
+    check: (
+      merged: { value: string; isIcu: boolean; maxLength: number | null },
+      current: StringRow | null,
+    ) => void,
   ): Promise<StringRow>;
   /** Locks the row, lets `check` refuse it, marks it reviewed by `adminId`; null if none. */
   review(
@@ -203,11 +211,19 @@ export const createTranslations = (deps: {
     list: (filters: StringFilters, limit: number, after?: StringPosition) =>
       repository.list(filters, limit, after),
 
-    save: (context: AuditContext, adminId: string, input: SaveInput) =>
-      repository.save(context, adminId, input, (merged) => {
+    save: async (context: AuditContext, adminId: string, input: SaveInput) => {
+      // Before a locale's first publish its catalogue is its `published` rows (version 0), so
+      // turning one into a draft would drop the key from what clients get, and from version 1.
+      // A publish since this read only makes the refusal stale, never wrong the other way.
+      const hasPublish = (await repository.latestPublish(input.locale)) !== null;
+      return repository.save(context, adminId, input, (merged, current) => {
         const problem = valueProblem({ key: input.key, locale: input.locale, ...merged });
         if (problem) refuseValue(problem);
-      }),
+        if (current?.status === 'published' && !hasPublish) {
+          throw new ProblemError('illegal_state', { cause: 'publish_first' });
+        }
+      });
+    },
 
     review: async (
       context: AuditContext,
@@ -228,8 +244,16 @@ export const createTranslations = (deps: {
       return row;
     },
 
-    publish: (context: AuditContext, adminId: string, locale: Locale) =>
-      repository.publish(context, adminId, locale, async (previous, rows) => {
+    publish: (context: AuditContext, adminId: string, locale: Locale) => {
+      // Refused before anything is read or recorded (GAP-MOD02-17).
+      if (!snapshots.durable) {
+        return Promise.reject(
+          new ProblemError('dependency_unavailable', {
+            detail: 'translations cannot be published here until the snapshot bucket exists',
+          }),
+        );
+      }
+      return repository.publish(context, adminId, locale, async (previous, rows) => {
         const base = previous
           ? (JSON.parse(await readSnapshot(previous)) as { strings: Strings }).strings
           : {};
@@ -247,7 +271,8 @@ export const createTranslations = (deps: {
           });
         }
         return { version, storageKey, sha256, stringsCount: Object.keys(strings).length, changed };
-      }),
+      });
+    },
 
     /**
      * Seeds the locale from a bundle file (TRX-036). Every refusal is reported and nothing is

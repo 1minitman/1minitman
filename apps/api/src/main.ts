@@ -178,14 +178,17 @@ if (env.APP_ENV !== 'local' && !env.ADMIN_EDGE_SECRET) {
 }
 
 // Translations (MOD-02-API-08): publish snapshots go to a directory until the owner creates an
-// R2 bucket for them (TRX-129). On a hosted service that directory does not outlive a deploy.
+// R2 bucket for them (TRX-129). On a hosted service that directory does not outlive a deploy, so
+// there it is not durable and a publish is refused with 503 (GAP-MOD02-17).
 const translations = createTranslationsModule({
   adminDatabase,
   memberDatabase: database,
-  snapshots: createDirectorySnapshotStore(env.I18N_SNAPSHOT_DIR),
+  snapshots: createDirectorySnapshotStore(env.I18N_SNAPSHOT_DIR, {
+    durable: env.APP_ENV === 'local',
+  }),
 });
 if (env.APP_ENV !== 'local') {
-  logger.warn('translation snapshots are on local disk: no R2 bucket yet', {
+  logger.warn('translation publishing is off: no R2 bucket for snapshots yet', {
     missing: ['an R2 bucket for i18n snapshots (owner item, TRX-129)'],
   });
 }

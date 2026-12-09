@@ -458,6 +458,7 @@ describe.skipIf(!adminUrl || !memberUrl)('translations on PostgreSQL (MOD-02-API
     const failing = createTranslations({
       repository: createTranslationsRepository({ admin: database, member }),
       snapshots: {
+        durable: true,
         get: (key) => snapshots.get(key),
         put: () => Promise.reject(new Error('disk full')),
       },
@@ -486,6 +487,63 @@ describe.skipIf(!adminUrl || !memberUrl)('translations on PostgreSQL (MOD-02-API
     expect(body.strings['lang.en']).toBe('English');
     expect(body.strings[k('row00')]).toBe('Row 0');
     expect(served.etag).toMatch(/^"en-0-[0-9a-f]{16}"$/);
+  });
+
+  test('before any publish, a published row cannot be edited (publish_first); others can', async () => {
+    const unpublished = createTranslations({
+      repository: {
+        ...createTranslationsRepository({ admin: database, member }),
+        latestPublish: () => Promise.resolve(null),
+      },
+      snapshots,
+    });
+    const context = { actorKind: 'system' as const, reason: 'Test save' };
+    await expect(
+      unpublished.save(context, editor.adminId, { key: k('row00'), locale: 'en', value: 'Gone' }),
+    ).rejects.toMatchObject({ code: 'illegal_state', details: { cause: 'publish_first' } });
+    const [kept] = await database.db
+      .select({ value: i18nStrings.value, status: i18nStrings.status })
+      .from(i18nStrings)
+      .where(and(eq(i18nStrings.key, k('row00')), eq(i18nStrings.locale, 'en')));
+    expect(kept).toEqual({ value: 'Row 0', status: 'published' });
+    // A new row, and a row that is not published, are still saved as drafts.
+    const fresh = await unpublished.save(context, editor.adminId, {
+      key: k('unpublished'),
+      locale: 'en',
+      value: 'New',
+    });
+    expect(fresh.status).toBe('draft');
+    const again = await unpublished.save(context, editor.adminId, {
+      key: k('unpublished'),
+      locale: 'en',
+      value: 'Newer',
+    });
+    expect(again).toMatchObject({ status: 'draft', value: 'Newer' });
+  });
+
+  test('without a durable snapshot store, publish is a 503 and records nothing', async () => {
+    const hosted = createTranslations({
+      repository: createTranslationsRepository({ admin: database, member }),
+      // The suite's own store, so the previous snapshot is readable: only durability differs.
+      snapshots: {
+        durable: false,
+        get: (key) => snapshots.get(key),
+        put: (key, body) => snapshots.put(key, body),
+      },
+    });
+    await save(editor.cookie, k('nowhere'), 'fr', { value: 'Nulle part' });
+    await review(reviewer.cookie, k('nowhere'), 'fr');
+    const count = async () => (await database.db.select().from(i18nPublishes)).length;
+    const before = await count();
+    await expect(
+      hosted.publish({ actorKind: 'system', reason: 'Test publish' }, editor.adminId, 'fr'),
+    ).rejects.toMatchObject({ code: 'dependency_unavailable' });
+    expect(await count()).toBe(before);
+    const [row] = await database.db
+      .select({ status: i18nStrings.status })
+      .from(i18nStrings)
+      .where(and(eq(i18nStrings.key, k('nowhere')), eq(i18nStrings.locale, 'fr')));
+    expect(row?.status).toBe('reviewed');
   });
 
   test('the bundle import inserts only what is missing, audited by the system', async () => {
