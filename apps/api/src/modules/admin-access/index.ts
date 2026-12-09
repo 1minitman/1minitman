@@ -32,14 +32,20 @@ import { createSessionRepository } from './infrastructure/session-repository';
 import { createSignInRepository } from './infrastructure/signin-repository';
 import { PENDING_SIGNIN_SECONDS } from './infrastructure/signin-state';
 import { createApprovalRegistry, type ApprovalRegistry } from './application/approval-registry';
+import {
+  createApprovalAnnouncer,
+  type ApprovalAnnouncerDeps,
+} from './infrastructure/approval-announcer';
 import { createApprovalEngine, type ApprovalEngine } from './infrastructure/approval-engine';
-import { createSecurityAlerts, type AlertRaised } from './application/security-alerts';
-import { createAlertsRepository } from './infrastructure/alerts-repository';
-import type { Logger } from '../../platform/logger';
 import { registerRbacExecutors } from './infrastructure/rbac-executors';
 import { createRbacReader, type RbacReader } from './infrastructure/rbac-reader';
 import { registerAdminManagementExecutors } from './infrastructure/admin-management-executors';
 import { createAdminDirectory, type AdminDirectory } from './infrastructure/admin-directory';
+import {
+  createAdminDevices,
+  registerDeviceExecutors,
+  type AdminDevices,
+} from './infrastructure/admin-devices';
 import { createQueueReassigners, type QueueReassigners } from './application/queue-reassigner';
 
 export {
@@ -85,6 +91,8 @@ export interface AdminAccess {
   exports: Exports;
   /** The admin list and detail, and the unlock without approval (MOD-01-API-08). */
   adminDirectory: AdminDirectory;
+  /** Trusted devices: list, registration through approval, revocation (MOD-01-API-09 (b)). */
+  adminDevices: AdminDevices;
   /**
    * Where each module that owns a work queue registers its `QueueReassigner` (rule 41,
    * GAP-MOD01-31): a deactivated admin's work goes back through every one of them.
@@ -104,10 +112,11 @@ export interface AdminAccessDeps {
   exportsStorage?: Pick<ObjectStorage, 'presignDownload'> | null;
   /** After sessions end, `session.revoked` to the admin's tabs (MOD-01-API-05c); none in tools. */
   sessionsEnded?: SessionsEnded;
-  /** After an alert is written, `security.alert` to its recipients (MOD-01-API-09 (a)). */
-  alertRaised?: AlertRaised;
-  /** Where an alert rule that failed is reported; the sign-in goes on (MOD-01-API-09 (a)). */
-  logger?: Pick<Logger, 'warn'>;
+  /**
+   * Sends an approval event to one admin's tabs (`AdminStreamHub.publishToAdmin`); with it, every
+   * committed request and decision also writes the bell rows (TRX-116). None in tools.
+   */
+  approvalEvents?: ApprovalAnnouncerDeps['publishToAdmin'];
   /** The `_enc` cipher when no `signIn` deps are given (tests); else `signIn.cipher`. */
   fieldCipher?: FieldCipher;
   /** Pending sign-ins and TOTP step claims (Redis), and the `_enc` column cipher. */
@@ -134,8 +143,7 @@ export const createAdminAccess = ({
   now = () => new Date(),
   exportsStorage,
   sessionsEnded,
-  alertRaised,
-  logger,
+  approvalEvents,
   signIn: signInDeps,
   fieldCipher,
 }: AdminAccessDeps): AdminAccess => {
@@ -151,6 +159,7 @@ export const createAdminAccess = ({
     reassigners: queueReassigners,
     ...(sessionsEnded ? { sessionsEnded } : {}),
   });
+  registerDeviceExecutors(approvalRegistry);
   const session: AdminAccess['session'] = async (request) => {
     const token = readSessionToken(appEnv, request.headers.get('cookie'));
     if (!token || !isWellFormedToken(token)) return { allow: false, code: 'unauthenticated' };
@@ -169,17 +178,15 @@ export const createAdminAccess = ({
     ports,
     sessionLive: (sessionId) => sessionRepository.sessionLive(sessionId, now()),
   });
-  const repository = createSignInRepository(database, alertRaised);
-  const securityAlerts =
-    signInDeps &&
-    createSecurityAlerts({
-      repository: createAlertsRepository(database),
-      state: signInDeps.state,
-      ...(alertRaised ? { alertRaised } : {}),
-      ...(sessionsEnded ? { sessionsEnded } : {}),
-      ...(logger ? { logger } : {}),
-      now,
-    });
+  const repository = createSignInRepository(database);
+  const approvals = createApprovalEngine({
+    database,
+    registry: approvalRegistry,
+    now,
+    ...(approvalEvents
+      ? { settled: createApprovalAnnouncer({ database, publishToAdmin: approvalEvents }) }
+      : {}),
+  });
   const signIn: AdminSignInWiring | undefined = signInDeps && {
     appEnv,
     pendingSeconds: PENDING_SIGNIN_SECONDS,
@@ -193,7 +200,6 @@ export const createAdminAccess = ({
         limiter,
         now,
         pendingSeconds: PENDING_SIGNIN_SECONDS,
-        alerts: securityAlerts!.signInAlerts,
         // The pipeline's IP step, for an admin who has no session yet.
         ipAllowed: async (ip) =>
           (
@@ -212,7 +218,6 @@ export const createAdminAccess = ({
             verified,
             ...(caller.ip ? { ip: caller.ip } : {}),
             ...(caller.userAgent ? { userAgent: caller.userAgent } : {}),
-            ...(caller.country ? { ipCountry: caller.country } : {}),
             now: now(),
           }),
       }),
@@ -238,7 +243,6 @@ export const createAdminAccess = ({
       ...(sessionsEnded ? { sessionsEnded } : {}),
       now,
     }),
-    securityAlerts: securityAlerts!,
     passkeyEnrolment: createPasskeyEnrolment({
       repository,
       state: signInDeps.state,
@@ -255,7 +259,7 @@ export const createAdminAccess = ({
     ...(signIn ? { signIn } : {}),
     streamFilter,
     approvalRegistry,
-    approvals: createApprovalEngine({ database, registry: approvalRegistry, now }),
+    approvals,
     rbac: createRbacReader(database),
     auditLog: createAuditLog({ repository: createAuditLogRepository(database) }),
     exports: createExports({
@@ -270,6 +274,12 @@ export const createAdminAccess = ({
       now,
     }),
     adminDirectory: createAdminDirectory(database, now),
+    adminDevices: createAdminDevices({
+      database,
+      approvals,
+      recentlyVerified: (sessionId, at) => repository.recentlyVerified(sessionId, at),
+      now,
+    }),
     queueReassigners,
   };
 };
@@ -287,21 +297,7 @@ export {
   withAuditedAdminTx,
   writeAudit,
 } from './infrastructure/audit-writer';
-export type {
-  AuditAppended,
-  AuditContext,
-  AuditedRow,
-  AuditEntry,
-  AuditFn,
-} from './infrastructure/audit-writer';
-export { onAuditCommitted } from './infrastructure/audit-writer';
-/** The stream event of a committed audit row, and who receives it (GAP-MOD01-05 (e)). */
-export const AUDIT_APPENDED_EVENT = 'audit.appended';
-export const AUDIT_APPENDED_PERMISSION = 'audit.read';
-
-// MOD-01-API-09 (a): sign-in alerts and the stream events they and the audit log raise.
-export { SECURITY_ALERT_EVENT } from './application/security-alerts';
-export type { AlertRaised, RaisedAlert } from './application/security-alerts';
+export type { AuditContext, AuditedRow, AuditEntry, AuditFn } from './infrastructure/audit-writer';
 export {
   AUDIT_MASKED,
   AUDIT_SECRET,
@@ -351,6 +347,12 @@ export type {
   ApprovalRegistry,
 } from './application/approval-registry';
 export { APPROVAL_EXPIRY_KEY, createApprovalEngine } from './infrastructure/approval-engine';
+export {
+  APPROVAL_CREATED_EVENT,
+  APPROVAL_DECIDED_EVENT,
+  APPROVAL_REQUESTED_NOTIFICATION,
+  approvalTitle,
+} from './infrastructure/approval-announcer';
 export type { ApprovalEngine, ApprovalRow, ApprovalStatus } from './infrastructure/approval-engine';
 export { approvalAccepted } from './http/approval-routes';
 
@@ -362,3 +364,4 @@ export type {
   QueueReassignment,
 } from './application/queue-reassigner';
 export type { AdminDirectory } from './infrastructure/admin-directory';
+export type { AdminDevices } from './infrastructure/admin-devices';
