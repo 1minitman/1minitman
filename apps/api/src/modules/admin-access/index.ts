@@ -370,6 +370,22 @@ export { mountAdminAccessRoutes } from './http/routes';
 export type { AuditLog } from './application/audit-log';
 export { createPasskeyVerifier } from './infrastructure/passkey-verifier';
 export { inviteTokenDigest, newInviteToken } from './application/sign-in';
+// MOD-01-API-09 (d): the first admins, for the bootstrap CLI (TRX-134).
+export { activateIfReady } from './infrastructure/signin-repository';
+export {
+  BOOTSTRAP_ROLE,
+  BootstrapRefused,
+  bootstrapAdmins,
+  type BootstrapInput,
+  type BootstrapInvite,
+  type BootstrapPerson,
+  type BootstrapRefusal,
+} from './infrastructure/bootstrap';
+export {
+  DISPLAY_NAME,
+  FULL_NAME,
+  normaliseEmail,
+} from './infrastructure/admin-management-executors';
 export { INVITE_ENROLMENT_ROUTES } from './infrastructure/pipeline-ports';
 export type { AdminAccessRoutesDeps, AdminSignInWiring } from './http/routes';
 
