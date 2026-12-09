@@ -561,6 +561,9 @@ importers:
       '@1minitman/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
+      '@1minitman/messaging':
+        specifier: workspace:*
+        version: link:../../packages/messaging
       '@1minitman/redaction':
         specifier: workspace:*
         version: link:../../packages/redaction

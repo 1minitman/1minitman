@@ -7,6 +7,8 @@ import { createBackupsDump } from './backups-dump';
 import { createExportsAdminBuild } from './exports-admin-build';
 import { createExportsAdminPurge } from './exports-admin-purge';
 import { exportStorageFromProcess } from '../exports/settings';
+import { deliverySettingsFromProcess } from '../notifications/settings';
+import { createNotificationsDeliver } from './notifications-deliver';
 import { partitionsEnsure } from './partitions-ensure';
 import { partitionsRetain } from './partitions-retain';
 
@@ -35,4 +37,6 @@ export const jobs: JobDefinition[] = [
   }),
   // Break-glass closes when its grant ends (MOD-01-API-09 (c), TRX-123).
   adminBreakGlassExpire,
+  // Outbox e-mail (MOD-11-WRK-01a, TRX-149): settings read when each run starts.
+  createNotificationsDeliver({ settings: deliverySettingsFromProcess }),
 ];

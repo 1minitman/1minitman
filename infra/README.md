@@ -240,8 +240,10 @@ Seal); a sealed value can never be read back, not by the dashboard, the API or T
 | `BACKUP_DATABASE_URL`                                         |     | yes    | Sealed | Neon direct host, login in `app_backup` with BYPASSRLS                                                                          |
 | `R2_BACKUPS_ACCESS_KEY_ID`, `R2_BACKUPS_SECRET_ACCESS_KEY`    |     | yes    | Sealed | R2 token, Object Read & Write on `staging-backups` only                                                                         |
 | `SENTRY_DSN_WORKER`                                           |     | yes    | Sealed | Sentry project of the worker (optional)                                                                                         |
-| `EMAIL_FROM`, `TERMII_SENDER_ID`, `TERMII_BASE_URL`           | yes |        | TF     | `email_from`, `termii_sender_id`, `termii_base_url` in `terraform.tfvars` ("Messaging vendors")                                 |
-| `RESEND_API_KEY`                                              | yes |        | Sealed | Resend, API Keys: a key with **Sending access** on the staging domain only                                                      |
+| `EMAIL_FROM`, `TERMII_SENDER_ID`, `TERMII_BASE_URL`           | yes |        | TF     | `email_from`, `termii_sender_id`, `termii_base_url` in `terraform.tfvars` ("Messaging vendors"); worker: `EMAIL_FROM` only      |
+| `RESEND_API_KEY`                                              | yes | yes    | Sealed | Resend, API Keys: a key with **Sending access** on the staging domain only; the same key on both services                       |
+| `ADMIN_CONSOLE_ORIGIN`, `PUBLIC_SITE_URL`                     |     | yes    | TF     | The first origin of the `admin` and `site` Pages projects (`module.pages`): e-mail links (GAP-MOD11-14)                         |
+| `FIELD_ENCRYPTION_KEY`                                        | yes | yes    | Sealed | `openssl rand -base64 32`; the **same value** on both: the worker opens what the API seals (1MM-ADR-0083)                       |
 | `RESEND_WEBHOOK_SECRET`                                       | yes |        | Sealed | Resend, Webhooks, the staging endpoint, Signing secret (`whsec_…`)                                                              |
 | `TERMII_API_KEY`, `TERMII_SECRET_KEY`                         | yes |        | Sealed | Termii dashboard, Settings, API: the API key and the Secret Key                                                                 |
 
@@ -340,7 +342,7 @@ Names only below; every value stays in the password manager and in Railway's sea
 3. Back in Resend press **Verify DNS records** and wait for **Verified** (minutes, sometimes
    an hour).
 4. **API Keys, Create API key**: permission **Sending access**, domain: the staging domain.
-   Add it to the `api` service on Railway as the sealed variable `RESEND_API_KEY`.
+   Add it to the `api` and `worker` services on Railway as the sealed variable `RESEND_API_KEY`.
 5. **Webhooks, Add endpoint**: `https://<api_hostname>/webhooks/resend`, events
    `email.bounced` and `email.complained`. Open the endpoint, copy its **Signing secret**
    (`whsec_…`) and add it as the sealed variable `RESEND_WEBHOOK_SECRET`.
