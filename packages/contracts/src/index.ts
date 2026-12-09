@@ -9,5 +9,6 @@ export * from './schemas/text';
 export * from './schemas/realtime';
 export * from './schemas/admin';
 export * from './schemas/config';
+export * from './schemas/i18n';
 export * from './errors/registry';
 export * from './errors/field-errors';
