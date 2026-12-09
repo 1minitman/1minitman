@@ -39,15 +39,22 @@ const tokens: AccessTokenVerifier = {
   },
 };
 
+/**
+ * The Redis ceiling for these instances. In production a lookup slower than 100 ms fails closed
+ * (unit-tested in gateway.test.ts, member.test.ts and relay.test.ts); on a loaded CI machine that
+ * closed sockets here before `ready`, which is not what this file tests.
+ */
+const REDIS_CEILING_MS = 2_000;
+
 const startInstance = async () => {
   const publisher = new RedisClient(redisUrl!);
   const subscriber = new RedisClient(redisUrl!);
-  const relay = createRedisRelay({ subscriber, publisher, logger });
+  const relay = createRedisRelay({ subscriber, publisher, logger, timeoutMs: REDIS_CEILING_MS });
   const gateway = createWebSocketGateway({
     tokens,
-    denyList: createRedisSessionDenyList(publisher),
+    denyList: createRedisSessionDenyList(publisher, REDIS_CEILING_MS),
     relay,
-    registry: createRedisConnectionRegistry(publisher),
+    registry: createRedisConnectionRegistry(publisher, REDIS_CEILING_MS),
     logger,
   });
   gateway.register(echoEvent);
@@ -117,6 +124,9 @@ afterAll(async () => {
   admin?.close();
 });
 
+/** A ceiling only: a frame that never arrives fails after this, one that is slow does not. */
+const FRAME_CEILING_MS = 10_000;
+
 interface Frame {
   type: string;
   id?: string;
@@ -127,11 +137,15 @@ interface Frame {
 const connect = async (url: string, token: string) => {
   const socket = new WebSocket(url);
   const frames: Frame[] = [];
+  let closedWith: { code: number; reason: string } | null = null;
   const closed = new Promise<{ code: number; reason: string }>((resolve) =>
-    socket.addEventListener('close', (event) =>
-      resolve({ code: event.code, reason: event.reason }),
-    ),
+    socket.addEventListener('close', (event) => {
+      closedWith = { code: event.code, reason: event.reason };
+      resolve(closedWith);
+    }),
   );
+  const closedError = (shut: { code: number; reason: string }) =>
+    new Error(`socket closed (${shut.code} ${shut.reason}) before the frame arrived`);
   socket.addEventListener('message', (event) =>
     frames.push(JSON.parse(String(event.data)) as Frame),
   );
@@ -144,14 +158,39 @@ const connect = async (url: string, token: string) => {
     closed,
     send: (frame: Record<string, unknown>) => socket.send(JSON.stringify(frame)),
     close: () => socket.close(1000),
-    async waitFor(match: (frame: Frame) => boolean, ms = 1000) {
-      const deadline = Date.now() + ms;
-      while (Date.now() < deadline) {
-        const found = frames.find(match);
-        if (found) return found;
-        await Bun.sleep(5);
-      }
-      throw new Error('frame did not arrive');
+    /**
+     * The first frame that matches, as soon as it arrives: it waits on the socket's `message` event,
+     * not on a timer. `ms` is only a ceiling for a frame that never comes.
+     */
+    waitFor(match: (frame: Frame) => boolean, ms = FRAME_CEILING_MS) {
+      const found = frames.find(match);
+      if (found) return Promise.resolve(found);
+      // A closed socket gets no more frames: say so at once, with its code, never wait it out.
+      if (closedWith) return Promise.reject(closedError(closedWith));
+      return new Promise<Frame>((resolve, reject) => {
+        const stop = () => {
+          clearTimeout(timer);
+          socket.removeEventListener('message', onMessage);
+          socket.removeEventListener('close', onClose);
+        };
+        const onClose = (event: CloseEvent) => {
+          stop();
+          reject(closedError({ code: event.code, reason: event.reason }));
+        };
+        const onMessage = () => {
+          // The recording listener above was added first, so the frame is already in `frames`.
+          const hit = frames.find(match);
+          if (!hit) return;
+          stop();
+          resolve(hit);
+        };
+        const timer = setTimeout(() => {
+          stop();
+          reject(new Error('frame did not arrive'));
+        }, ms);
+        socket.addEventListener('message', onMessage);
+        socket.addEventListener('close', onClose);
+      });
     },
   };
   client.send({ type: 'auth', id: 'a', data: { token } });
@@ -182,17 +221,24 @@ describe.skipIf(!redisUrl)('realtime across two API instances', () => {
     const id = member();
     const onA = await connect(a.ws, `tok:${id}:s1`);
     const onB = await connect(b.ws, `tok:${id}:s2`);
+    // `ready` comes after each instance's SUBSCRIBE; Redis confirms both before anything is sent.
+    await subscribers(userChannel(id), 2);
     onA.send({ type: 'echo', id: 'e1', data: { text: 'across' } });
     const echo = { type: 'echo', data: { text: 'across' } };
     expect(await onB.waitFor((f) => f.type === 'echo')).toEqual(echo);
     expect(await onA.waitFor((f) => f.type === 'echo')).toEqual(echo);
-    await Bun.sleep(50);
+    // A marker published after it on the same channel: Redis keeps the order, so once the marker
+    // is in, a second copy of the first echo would be too.
+    onA.send({ type: 'echo', id: 'e2', data: { text: 'marker' } });
+    const marker = (f: Frame) => f.type === 'echo' && f.data.text === 'marker';
+    await Promise.all([onA.waitFor(marker), onB.waitFor(marker)]);
     // Published once through Redis: each socket sees one copy.
-    expect(onB.frames.filter((f) => f.type === 'echo')).toHaveLength(1);
-    expect(onA.frames.filter((f) => f.type === 'echo')).toHaveLength(1);
+    const across = (f: Frame) => f.type === 'echo' && f.data.text === 'across';
+    expect(onB.frames.filter(across)).toHaveLength(1);
+    expect(onA.frames.filter(across)).toHaveLength(1);
     onA.close();
     onB.close();
-  });
+  }, 30_000);
 
   test('the heartbeat keeps ws:conn alive; a close removes the connection', async () => {
     const [a, b] = [await startInstance(), await startInstance()];
