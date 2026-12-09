@@ -209,6 +209,7 @@ const app = createApp({
       rbac: adminAccess.rbac,
       auditLog: adminAccess.auditLog,
       exports: adminAccess.exports,
+      adminDirectory: adminAccess.adminDirectory,
     },
   },
 });

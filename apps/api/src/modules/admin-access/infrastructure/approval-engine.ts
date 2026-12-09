@@ -1,7 +1,7 @@
 import type { FieldCode, ProblemCode } from '@1minitman/contracts';
 import type { Database, Tx } from '@1minitman/db';
 import { adminApprovals, adminAuditLog, remoteConfig } from '@1minitman/db/schema';
-import { and, asc, eq, gt, gte, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, isNull, ne, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
 import { defineKeysetList, type ListPage } from '../../../platform/pagination';
 import {
@@ -12,6 +12,7 @@ import {
   type ApprovalRegistry,
 } from '../application/approval-registry';
 import type { Caller } from '../application/sign-in-ports';
+import { AUDIT_MASKED } from '../domain/audit-diff';
 import { scopeAllows, type Scope } from '../domain/scope';
 import { withAuditedAdminTx, type AuditContext } from './audit-writer';
 
@@ -26,6 +27,15 @@ import { withAuditedAdminTx, type AuditContext } from './audit-writer';
 // 33); the target's touched fields still equal `before` (rule 34); then, in one transaction,
 // the decision, the change and their audit rows (rule 35). A provider failure rolls back the
 // change only: the request is `failed` with the code, and can be approved again (a retry).
+
+/** `fields` with each of `hidden` that it has shown as `[masked]` (TRX-120). */
+export const maskFields = (fields: ApprovalFields, hidden: readonly string[]): ApprovalFields =>
+  Object.fromEntries(
+    Object.entries(fields).map(([key, value]) => [
+      key,
+      hidden.includes(key) && value !== null && value !== undefined ? AUDIT_MASKED : value,
+    ]),
+  );
 
 /** `admin_approvals.status` (`approval_status_t`). */
 export type ApprovalStatus =
@@ -125,7 +135,11 @@ const fieldError = (path: string, code: FieldCode, message: string) => ({
   errors: [{ path, code, message }],
 });
 
-const contextOf = (actor: ApprovalActor, permissionKey: string, reason: string): AuditContext => ({
+export const contextOf = (
+  actor: ApprovalActor,
+  permissionKey: string,
+  reason: string,
+): AuditContext => ({
   actorKind: 'admin',
   adminId: actor.adminId,
   sessionId: actor.sessionId,
@@ -211,6 +225,9 @@ export const createApprovalEngine = ({
       if (!scopeAllows(scopes, target, adminId)) return { ok: false, code: 'not_found' };
     }
     if (executor.barred && (await executor.barred(tx, adminId, request.targetId, change))) {
+      return { ok: false, code: 'permission', details: { permission: request.permissionKey } };
+    }
+    if (executor.mayDecide && !(await executor.mayDecide(tx, adminId))) {
       return { ok: false, code: 'permission', details: { permission: request.permissionKey } };
     }
     return null;
@@ -369,6 +386,13 @@ export const createApprovalEngine = ({
       return refuse('permission', { permission: DECIDE_PERMISSION });
     }
     if (!statuses.includes(row.status)) return refuse('not_pending');
+    // A leaver's request never runs (TRX-120): deactivation cancels the pending ones, and a
+    // `failed` one, which has a decider and so cannot be cancelled, is refused here.
+    const [requester] = await tx.execute<{ status: string }>(sql`
+      SELECT status::text AS status FROM admin_users WHERE id = ${row.requestedBy}`);
+    if (requester?.status === 'deactivated') {
+      return refuse('illegal_state', { detail: 'the requester has been deactivated' });
+    }
     // Past its expiry and not yet marked by the job: not decidable, and left for the job.
     if (row.status === 'pending' && row.expiresAt <= now()) return refuse('not_pending');
     return { executor, change };
@@ -426,6 +450,7 @@ export const createApprovalEngine = ({
             });
           }
           let failure: ProblemError | null = null;
+          let notify: (() => Promise<void>) | null = null;
           try {
             // A savepoint: a provider failure undoes the change and nothing else.
             await tx.transaction(async (inner) => {
@@ -443,7 +468,9 @@ export const createApprovalEngine = ({
                 targetId: row.targetId,
                 change,
                 requestedBy: row.requestedBy,
+                audit,
               });
+              notify = done.afterCommit ?? null;
               await inner
                 .update(adminApprovals)
                 .set({ status: 'executed', executedAt: at, executionError: null })
@@ -474,6 +501,7 @@ export const createApprovalEngine = ({
             failure = error;
           }
           if (failure) {
+            notify = null;
             await tx
               .update(adminApprovals)
               .set({ status: 'failed', executionError: failure.code })
@@ -492,11 +520,15 @@ export const createApprovalEngine = ({
             .select(columns)
             .from(adminApprovals)
             .where(eq(adminApprovals.id, row.id));
-          return { approval: after as ApprovalRow, failure };
+          // Set inside the savepoint's callback, which control-flow analysis does not follow.
+          const news = notify as (() => Promise<void>) | null;
+          return { approval: after as ApprovalRow, failure, notify: news };
         },
       );
     });
     if ('ok' in outcome) return outcome;
+    // Committed: the executor's news goes out now, and its failure changes no answer.
+    if (outcome.notify) await outcome.notify().catch(() => undefined);
     if (outcome.failure) {
       // The request is now `failed`; the client reads it again to show the state.
       return {
@@ -614,6 +646,45 @@ export const createApprovalEngine = ({
                     AND k.scope_kind = 'global')`,
     ) as SQL;
 
+  /** The admin's effective permission keys, in any scope: what `maskFor` is given. */
+  const permissionsOf = async (adminId: string): Promise<ReadonlySet<string>> =>
+    new Set(
+      (
+        await database.db.execute<{ permission_key: string }>(sql`
+          SELECT DISTINCT permission_key FROM v_admin_effective_permissions
+          WHERE admin_id = ${adminId}`)
+      ).map((row) => row.permission_key),
+    );
+
+  /** The payload with the executor's masked fields replaced, for this reader. */
+  const maskRow = (row: ApprovalRow, reader: ReadonlySet<string>): ApprovalRow => {
+    const hidden = registry.get(row.action)?.maskFor?.(reader) ?? [];
+    if (hidden.length === 0) return row;
+    return {
+      ...row,
+      payload: {
+        before: maskFields(row.payload.before, hidden),
+        after: maskFields(row.payload.after, hidden),
+      },
+    };
+  };
+
+  /** Actions this admin may never decide, by their executors' `mayDecide`. */
+  const refusedActions = async (adminId: string): Promise<string[]> => {
+    const restricted = registry
+      .actions()
+      .map((action) => registry.get(action))
+      .filter((executor): executor is ApprovalExecutor => Boolean(executor?.mayDecide));
+    if (restricted.length === 0) return [];
+    return database.db.transaction(async (tx) => {
+      const refused: string[] = [];
+      for (const executor of restricted) {
+        if (!(await executor.mayDecide?.(tx, adminId))) refused.push(executor.action);
+      }
+      return refused;
+    });
+  };
+
   /** `GET /approvals`: waiting for me, my requests, or all (`approvals.read`). */
   const list = async (
     adminId: string,
@@ -626,7 +697,12 @@ export const createApprovalEngine = ({
     const page = approvalList.plan(query);
     const conditions: (SQL | undefined)[] = [page.where];
     if (filter.tab === 'mine') conditions.push(eq(adminApprovals.requestedBy, adminId));
-    if (filter.tab === 'waiting') conditions.push(waitingFor(adminId, now()));
+    if (filter.tab === 'waiting') {
+      conditions.push(waitingFor(adminId, now()));
+      // An action whose `mayDecide` refuses this admin is not waiting for them (rule 43).
+      const refused = await refusedActions(adminId);
+      if (refused.length > 0) conditions.push(notInArray(adminApprovals.action, refused));
+    }
     if (filter.status) conditions.push(eq(adminApprovals.status, filter.status));
     if (filter.permissionKey)
       conditions.push(eq(adminApprovals.permissionKey, filter.permissionKey));
@@ -636,7 +712,10 @@ export const createApprovalEngine = ({
       .where(and(...conditions))
       .orderBy(...page.orderBy)
       .limit(page.fetch);
-    return page.toResponse(rows, ({ cursor_key: _key, ...row }) => row as ApprovalRow);
+    const reader = await permissionsOf(adminId);
+    return page.toResponse(rows, ({ cursor_key: _key, ...row }) =>
+      maskRow(row as ApprovalRow, reader),
+    );
   };
 
   /**
@@ -700,7 +779,13 @@ export const createApprovalEngine = ({
         ),
       )
       .orderBy(asc(adminAuditLog.createdAt), asc(adminAuditLog.id));
-    return { ...row, current, audit };
+    const reader = await permissionsOf(adminId);
+    const hidden = executor?.maskFor?.(reader) ?? [];
+    return {
+      ...maskRow(row, reader),
+      current: current && maskFields(current, hidden),
+      audit,
+    };
   };
 
   type Decided = { ok: true; approval: ApprovalRow } | Refusal;
