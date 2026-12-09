@@ -1,39 +1,13 @@
 // Public face of the module: other code imports from here, never from inner folders.
 // MOD-02-API-01: the config domain. The remote-config reader with the `cfg:*` cache, JSON null as
-// "not set", the public filter, and the flag evaluator (GAP-MOD02-14). API-02 adds `GET /v1/config`.
+// "not set", the public filter, and the flag evaluator (GAP-MOD02-14). Routes come in API-02 on.
 import type { RedisClient } from 'bun';
 import type { Database } from '@1minitman/db';
 import type { Logger } from '../../platform/logger';
-import {
-  createConfigBootstrap,
-  NO_PUBLISHES,
-  type CatalogueVersions,
-  type ConfigBootstrapReader,
-} from './application/bootstrap';
 import { createPlatformConfig, type PlatformConfig } from './application/platform-config';
-import { createPostgresBootstrapSource } from './infrastructure/postgres-bootstrap-source';
 import { createPostgresConfigSource } from './infrastructure/postgres-config-source';
 import { createRedisConfigCache } from './infrastructure/redis-config-cache';
 
-export {
-  createConfigBootstrap,
-  NO_PUBLISHES,
-  type BootstrapSource,
-  type CatalogueVersions,
-  type ConfigBootstrapReader,
-} from './application/bootstrap';
-export {
-  activeMaintenance,
-  isOsBelow,
-  isWindowActive,
-  parseOsVersion,
-  updateState,
-  type AppVersionRow,
-  type MaintenanceWindowRow,
-  type UpdateState,
-} from './domain/bootstrap';
-export { mountConfigRoute, unwiredConfigBootstrap } from './http/routes';
-export { createPostgresBootstrapSource } from './infrastructure/postgres-bootstrap-source';
 export type { FlagReader, PlatformConfig, RemoteConfigReader } from './application/platform-config';
 export { createPlatformConfig } from './application/platform-config';
 export {
@@ -70,19 +44,4 @@ export const createPlatformConfigModule = (deps: {
     source: createPostgresConfigSource(deps.database),
     cache: createRedisConfigCache(deps.redis),
     logger: deps.logger,
-  });
-
-/**
- * `GET /v1/config` on the member login (MOD-02-API-02). `catalogueVersions` comes from the
- * translations module once it is wired (MOD-02-API-08); until then every locale reads 0.
- */
-export const createConfigBootstrapModule = (deps: {
-  database: Database;
-  config: PlatformConfig;
-  catalogueVersions?: CatalogueVersions;
-}): ConfigBootstrapReader =>
-  createConfigBootstrap({
-    config: deps.config,
-    source: createPostgresBootstrapSource(deps.database),
-    catalogueVersions: deps.catalogueVersions ?? NO_PUBLISHES,
   });
