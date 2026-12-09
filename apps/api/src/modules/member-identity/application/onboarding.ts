@@ -41,6 +41,11 @@ export interface OnboardingDraft {
   gender?: Gender;
   interested_in?: Interest;
   nickname?: string;
+  /**
+   * Where `nickname` came from: `chosen` when the member typed it on E4 before C4, `provider`
+   * for a Google or Apple nickname. Only a chosen one is stored as not the default (TRX-159 (3)).
+   */
+  nickname_source?: 'provider' | 'chosen';
 }
 
 export interface OnboardingState {
@@ -57,6 +62,8 @@ export interface OnboardingState {
 
 export interface NewProfile {
   nickname: string;
+  /** False only when the member chose the nickname on E4 (TRX-159 (3)). */
+  nicknameIsDefault: boolean;
   birthDate: string;
   birthDateLockedAt: string;
   gender: Gender;
@@ -268,6 +275,7 @@ export const createOnboarding = (deps: OnboardingDeps) => {
         await tx.createProfile({
           ...draftAnswers(state.draft),
           nickname,
+          nicknameIsDefault: state.draft.nickname_source !== 'chosen',
           intention: (input as { intention: Intention }).intention,
         });
       }

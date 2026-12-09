@@ -300,6 +300,7 @@ describe('onboarding steps (rule 19)', () => {
     expect(await h.save({ step: 'intention', intention: 'long_term' })).toEqual({ step: 9 });
     expect(h.account.profile).toEqual({
       nickname: 'Ada',
+      nicknameIsDefault: true,
       birthDate: ADULT,
       birthDateLockedAt: NOW.toISOString(),
       gender: 'woman',
@@ -399,7 +400,24 @@ describe('onboarding steps (rule 19)', () => {
       },
     });
     await h.save({ step: 'intention', intention: 'friends' });
-    expect(h.account.profile?.nickname).toBe('Ladybird');
+    expect(h.account.profile).toMatchObject({ nickname: 'Ladybird', nicknameIsDefault: true });
+  });
+
+  test('a nickname chosen on E4 before C4 is stored as not the default (TRX-159 (3))', async () => {
+    const h = harness({
+      step: 8,
+      firstName: 'Ada',
+      draft: {
+        birth_date: ADULT,
+        birth_date_locked_at: NOW.toISOString(),
+        gender: 'woman',
+        interested_in: 'men',
+        nickname: 'Ladybird',
+        nickname_source: 'chosen',
+      },
+    });
+    await h.save({ step: 'intention', intention: 'friends' });
+    expect(h.account.profile).toMatchObject({ nickname: 'Ladybird', nicknameIsDefault: false });
   });
 
   test('a C4 that finishes elsewhere while the nickname is checked is updated, not doubled', async () => {
@@ -410,6 +428,7 @@ describe('onboarding steps (rule 19)', () => {
         onNickname: () => {
           h.account.profile = {
             nickname: 'Ada',
+            nicknameIsDefault: true,
             birthDate: ADULT,
             birthDateLockedAt: NOW.toISOString(),
             gender: 'woman',
@@ -667,6 +686,7 @@ describe('routes', () => {
     expect(await reason(early)).toBe('onboarding_incomplete');
     h.account.profile = {
       nickname: 'Ada',
+      nicknameIsDefault: true,
       birthDate: ADULT,
       birthDateLockedAt: NOW.toISOString(),
       gender: 'woman',

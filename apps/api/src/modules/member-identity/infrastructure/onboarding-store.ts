@@ -94,7 +94,7 @@ const onboardingTx = (tx: Tx, memberId: string, outbox: NotificationOutbox): Onb
     await tx.execute(sql`
       INSERT INTO profiles (user_id, nickname, nickname_is_default, birth_date,
                             birth_date_locked_at, gender, interested_in, intention)
-      VALUES (${memberId}::uuid, ${profile.nickname}, true, ${profile.birthDate}::date,
+      VALUES (${memberId}::uuid, ${profile.nickname}, ${profile.nicknameIsDefault}, ${profile.birthDate}::date,
               ${profile.birthDateLockedAt}::timestamptz, ${profile.gender}::gender_t,
               ${profile.interestedIn}::interest_t, ${profile.intention}::intention_t)`);
     await tx.execute(sql`
