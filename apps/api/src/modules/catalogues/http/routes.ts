@@ -1,5 +1,8 @@
 import { ADMIN_CATALOGUE_TYPES, type AdminCatalogueType } from '@1minitman/contracts';
 import {
+  adminMarketLanguageGetRoute,
+  adminMarketLanguageListRoute,
+  adminMarketLanguagePatchRoute,
   adminOptionSetsRoute,
   catalogueRouteSet,
   memberOptionsRoute,
@@ -83,6 +86,26 @@ export const mountCatalogueAdminRoutes = (router: Router, deps: CatalogueAdminDe
     return c.json(approvalAccepted(result), 202);
   };
 
+  /** An approval-gated change of a row still at `etag`: 404, 412, or the request (202). */
+  const askIfCurrent = async (
+    c: Context<AppEnv>,
+    d: CatalogueDef,
+    id: string | number,
+    etag: string,
+    body: Body,
+    change: Record<string, unknown>,
+  ) => {
+    const current = await repository.currentEtag(d, id);
+    if (current === null) return refuse({ code: 'not_found' });
+    if (current !== etag) {
+      return refuse({
+        code: 'precondition_failed',
+        details: { detail: 'The resource changed since it was read.' },
+      });
+    }
+    return ask(c, d.approval!.action, String(id), body, change);
+  };
+
   /** The PATCH guard: the permission of the fields the body names (GAP-MOD02-16 decision 7). */
   const patchGuard = (d: CatalogueDef) =>
     createMiddleware<AppEnv>(async (c, next) => {
@@ -160,17 +183,7 @@ export const mountCatalogueAdminRoutes = (router: Router, deps: CatalogueAdminDe
         });
       }
       const etag = expectedVersion(c);
-      if (kind === 'approval') {
-        const current = await repository.currentEtag(d, id);
-        if (current === null) return refuse({ code: 'not_found' });
-        if (current !== etag) {
-          return refuse({
-            code: 'precondition_failed',
-            details: { detail: 'The resource changed since it was read.' },
-          });
-        }
-        return ask(c, d.approval!.action, String(id), body, changes);
-      }
+      if (kind === 'approval') return askIfCurrent(c, d, id, etag, body, changes);
       const context = auditContextFrom(c, {
         permissionKey: 'catalogues.manage',
         reason: body.reason,
@@ -181,6 +194,36 @@ export const mountCatalogueAdminRoutes = (router: Router, deps: CatalogueAdminDe
       return c.json(result.row as never, 200);
     });
   }
+
+  // `/config/markets/languages` (GAP-MOD02-30, TRX-027): the same rows under `config.markets`,
+  // where only `is_app_locale` changes, through the same approval as the catalogue's.
+  const languages = CATALOGUES.languages;
+  router.on('GET', '/config/markets/languages', guards.requireAdmin('config.markets'));
+  router.on('GET', '/config/markets/languages/:code', guards.requireAdmin('config.markets'));
+  router.on(
+    'PATCH',
+    '/config/markets/languages/:code',
+    guards.requireAdmin('config.markets'),
+    requireIfMatch(),
+    idempotent(deps.idempotency),
+  );
+  router.openapi(adminMarketLanguageListRoute, async (c) =>
+    c.json({ items: await repository.list(languages) } as never, 200),
+  );
+  router.openapi(adminMarketLanguageGetRoute, async (c) => {
+    const { code } = c.req.valid('param');
+    const row = await repository.get(languages, code);
+    if (!row) return refuse({ code: 'not_found' });
+    setETag(c, row.etag);
+    return c.json(row as never, 200);
+  });
+  router.openapi(adminMarketLanguagePatchRoute, async (c) => {
+    const { code } = c.req.valid('param');
+    const body = c.req.valid('json');
+    return askIfCurrent(c, languages, code, expectedVersion(c), body, {
+      is_app_locale: body.is_app_locale,
+    });
+  });
   return router;
 };
 
