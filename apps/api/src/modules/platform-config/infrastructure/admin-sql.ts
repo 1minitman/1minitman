@@ -1,5 +1,5 @@
 import type { ProblemCode } from '@1minitman/contracts';
-import type { Database, Tx } from '@1minitman/db';
+import { superAdminRecipients, type Database, type Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { withAuditedAdminTx, type AuditContext } from '../../admin-access';
 import { encodeCursor } from '../domain/config-admin';
@@ -74,7 +74,6 @@ export const audited =
     }
   };
 
-const SUPER_ADMIN_ROLE = 'super_admin';
 /** The longest bell title the console shows. */
 const TITLE_MAX = 120;
 
@@ -86,15 +85,9 @@ export const notifySuperAdmins = async (
   tx: Tx,
   note: { type: string; title: string; body: string | null; link: string; dedupeKey: string },
 ): Promise<string[]> => {
-  const admins = (await tx.execute(sql`
-    SELECT DISTINCT u.id::text AS id FROM admin_users u
-      JOIN admin_user_roles g ON g.admin_id = u.id
-      JOIN admin_roles r ON r.id = g.role_id
-     WHERE u.status = 'active' AND r.key = ${SUPER_ADMIN_ROLE} AND g.scope_kind = 'global'
-       AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at > now())`)) as unknown as {
-    id: string;
-  }[];
-  const ids = admins.map((admin) => admin.id);
+  // One rule with the worker (GAP-MOD02-39): active global super admins, time-bound grants
+  // while they last, never a break-glass account or grant.
+  const ids = await superAdminRecipients(tx);
   if (ids.length === 0) return ids;
   // Whole characters, so an emoji or accent is never cut in half.
   const title = [...note.title].slice(0, TITLE_MAX).join('');
