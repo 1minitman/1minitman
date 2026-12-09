@@ -980,8 +980,6 @@
   "reason.sanction.offline_behaviour": "Offline behaviour",
   "badge.fix.photo_filter": "One of your photos has a filter. Swap it for an unfiltered photo and we’ll finish your Black Badge. No extra charge.",
   "badge.not_approved.identity": "We couldn’t verify you. If you think this is a mistake, you can appeal from your account.",
-  "badge.not_approved.other": "We couldn’t verify you this time. You can apply again from your profile. Your $1.00 is on its way back.",
-  "badge.not_approved.photo_mismatch": "We couldn’t match your photos to your face check, so we couldn’t verify you. Your $1.00 is on its way back.",
   "media.reject.colour_filter": "Please upload this photo without a filter so people see you as you are.",
   "media.reject.contact_details": "Photos can’t include phone numbers, handles or QR codes. Please upload another photo.",
   "media.reject.not_you": "We couldn’t match this photo to your face check. Please use a clear photo of yourself.",

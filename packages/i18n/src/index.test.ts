@@ -72,7 +72,7 @@ describe('seeded keys (MOD-02-I18N-01)', () => {
   });
 
   test('ICU-safe: no placeholder, no straight apostrophe', () => {
-    expect(seeded.length).toBeGreaterThanOrEqual(300);
+    expect(seeded.length).toBeGreaterThanOrEqual(298);
     for (const [key, value] of seeded) {
       expect({ key, brace: /[{}]/.test(value) }).toEqual({ key, brace: false });
       expect({ key, straight: value.includes("'") }).toEqual({ key, straight: false });
