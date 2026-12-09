@@ -1,0 +1,219 @@
+import type { ProblemCode } from '@1minitman/contracts';
+import type { Logger } from '../../../platform/logger';
+import type { Caller, SignInAlerts, SignInState } from './sign-in-ports';
+import type { SessionsEnded } from './sessions';
+
+// Admin sign-in alerts and the answer to them (MOD-01-API-09 (a), [ADM A03] "Login anomaly
+// alerts", rules 22 and 23, TRX-121).
+
+export const ALERT_RULES = [
+  'new_network',
+  'new_country',
+  'impossible_travel',
+  'repeated_failures',
+  'spray',
+  'offhours_super_admin',
+  'passkey_anomaly',
+] as const;
+export type AlertRule = (typeof ALERT_RULES)[number];
+
+export const ALERT_STATUSES = ['open', 'expected', 'not_me', 'network_blocked'] as const;
+export type AlertStatus = (typeof ALERT_STATUSES)[number];
+
+/** The two answers built here; `network_blocked` is MOD-17's (an IP-list change by approval). */
+export type AlertAnswer = 'expected' | 'not_me';
+
+/** The bell and stream type of a raised alert [SQL `admin_notifications` comment]. */
+export const SECURITY_ALERT_EVENT = 'security.alert';
+
+/** An alert as written: who was told, so they can hear it on the stream after the commit. */
+export interface RaisedAlert {
+  id: string;
+  rule: AlertRule;
+  adminId: string | null;
+  /** The admin concerned (except for spray) and every active holder of `admins.manage`. */
+  recipients: string[];
+}
+
+/** Tells the recipients' open tabs (`security.alert`); after the commit, never inside it. */
+export type AlertRaised = (alert: RaisedAlert) => Promise<void>;
+
+export interface AlertRow {
+  id: string;
+  rule: AlertRule;
+  adminId: string | null;
+  ip: string | null;
+  ipPrefix: string | null;
+  country: string | null;
+  city: string | null;
+  evidence: Record<string, unknown>;
+  status: AlertStatus;
+  respondedBy: string | null;
+  respondedAt: Date | null;
+  incidentId: string | null;
+  createdAt: Date;
+}
+
+export interface AlertListQuery {
+  limit: 25 | 50 | 100;
+  cursor?: string;
+  sort: 'created_at';
+}
+
+export interface AlertListFilter {
+  adminId?: string;
+  status?: AlertStatus;
+  rule?: AlertRule;
+}
+
+/** The admin who answers, and under what authority when the alert is another admin's. */
+export interface Responder {
+  caller: Caller;
+  adminId: string;
+  sessionId: string;
+  /** `admins.manage` when the alert is another admin's; absent for one's own. */
+  permissionKey?: string;
+  /** Required for "This wasn't me" on another admin's alert (rule 5). */
+  reason?: string;
+}
+
+export type RespondOutcome =
+  | { ok: true; alert: AlertRow; endedSessionIds: string[] }
+  | { ok: false; reason: 'not_found' | 'answered' | 'no_admin' | 'lock_setting_missing' };
+
+export interface AlertsRepository {
+  /** Raises `repeated_failures` and `spray` as their thresholds say, once per window each. */
+  afterFailure(input: { caller: Caller; adminId: string | null }): Promise<RaisedAlert[]>;
+  /** Raises `new_network`, `new_country` and `offhours_super_admin` for a new session. */
+  afterSignIn(input: {
+    caller: Caller;
+    adminId: string;
+    sessionId: string;
+    at: Date;
+  }): Promise<RaisedAlert[]>;
+  find(alertId: string): Promise<AlertRow | null>;
+  /** Holds `admins.manage` in global scope now: may read and answer every alert. */
+  manages(adminId: string): Promise<boolean>;
+  list(
+    query: AlertListQuery,
+    filter: AlertListFilter,
+  ): Promise<{
+    items: AlertRow[];
+    next_cursor: string | null;
+    prev_cursor: string | null;
+    has_more: boolean;
+  }>;
+  respond(input: {
+    responder: Responder;
+    alertId: string;
+    answer: AlertAnswer;
+    at: Date;
+  }): Promise<RespondOutcome>;
+}
+
+export interface SecurityAlertsDeps {
+  repository: AlertsRepository;
+  state: Pick<SignInState, 'voidPending'>;
+  alertRaised?: AlertRaised;
+  sessionsEnded?: SessionsEnded;
+  logger?: Pick<Logger, 'warn'>;
+  now?: () => Date;
+}
+
+type Refusal = { ok: false; code: ProblemCode; details?: Record<string, unknown> };
+
+export const createSecurityAlerts = (deps: SecurityAlertsDeps) => {
+  const now = deps.now ?? (() => new Date());
+  const repo = deps.repository;
+
+  /** The stream is told after the commit; a failure there never undoes the alert. */
+  const tell = async (alerts: RaisedAlert[]) => {
+    for (const alert of alerts) {
+      await deps
+        .alertRaised?.(alert)
+        .catch((error: unknown) =>
+          deps.logger?.warn('security alert not announced', { alert_id: alert.id, error }),
+        );
+    }
+  };
+
+  /**
+   * The rules never stop a sign-in: an alert that cannot be written is logged and the sign-in
+   * goes on, since refusing staff over an alert table would lock everyone out.
+   */
+  const guarded = async (rule: string, work: () => Promise<RaisedAlert[]>) => {
+    try {
+      await tell(await work());
+    } catch (error) {
+      deps.logger?.warn('security alert rule failed', { rule, error });
+    }
+  };
+
+  const signInAlerts: SignInAlerts = {
+    afterFailure: (input) => guarded('after_failure', () => repo.afterFailure(input)),
+    afterSignIn: (input) => guarded('after_sign_in', () => repo.afterSignIn(input)),
+  };
+
+  /** Own alerts for everyone; every admin's for a holder of `admins.manage`. */
+  const list = async (viewerId: string, query: AlertListQuery, filter: AlertListFilter) => {
+    if (await repo.manages(viewerId)) return repo.list(query, filter);
+    // Another admin's id from someone who may not see it: an empty page, not a refusal.
+    if (filter.adminId && filter.adminId !== viewerId) {
+      return { items: [], next_cursor: null, prev_cursor: null, has_more: false };
+    }
+    return repo.list(query, { ...filter, adminId: viewerId });
+  };
+
+  /**
+   * Whose alert it is, for the route: its own admin may answer it; anyone else needs
+   * `admins.manage`, and the alert is `not_found` to an admin who may not see it.
+   */
+  const access = async (
+    viewerId: string,
+    alertId: string,
+  ): Promise<{ ok: true; own: boolean } | Refusal> => {
+    const alert = await repo.find(alertId);
+    if (!alert) return { ok: false, code: 'not_found' };
+    if (alert.adminId === viewerId) return { ok: true, own: true };
+    if (!(await repo.manages(viewerId))) return { ok: false, code: 'not_found' };
+    return { ok: true, own: false };
+  };
+
+  /**
+   * Rule 23. "Expected" closes the alert. "This wasn't me" locks the admin at once (no
+   * approval), requires a new password, ends every session, the answering one included, and
+   * opens an incident, all in one transaction; the sign-ins half-way through are voided first.
+   */
+  const respond = async (
+    responder: Responder,
+    alertId: string,
+    answer: AlertAnswer,
+  ): Promise<{ ok: true; alert: AlertRow; endedOwnSession: boolean } | Refusal> => {
+    if (answer === 'not_me') {
+      const alert = await repo.find(alertId);
+      if (!alert) return { ok: false, code: 'not_found' };
+      if (alert.adminId) await deps.state.voidPending(alert.adminId);
+    }
+    const outcome = await repo.respond({ responder, alertId, answer, at: now() });
+    if (!outcome.ok) {
+      if (outcome.reason === 'not_found') return { ok: false, code: 'not_found' };
+      if (outcome.reason === 'lock_setting_missing') {
+        return { ok: false, code: 'dependency_unavailable' };
+      }
+      // Already answered, or a spray alert (no admin to lock) answered "This wasn't me".
+      return { ok: false, code: 'illegal_state' };
+    }
+    if (outcome.endedSessionIds.length > 0 && outcome.alert.adminId) {
+      await deps.sessionsEnded?.(outcome.alert.adminId).catch(() => undefined);
+    }
+    return {
+      ok: true,
+      alert: outcome.alert,
+      endedOwnSession: outcome.endedSessionIds.includes(responder.sessionId),
+    };
+  };
+
+  return { signInAlerts, list, access, respond };
+};
+
+export type SecurityAlerts = ReturnType<typeof createSecurityAlerts>;
