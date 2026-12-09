@@ -87,8 +87,8 @@ export const createPlatformConfigModule = (deps: {
   });
 
 /**
- * `GET /v1/config` on the member login (MOD-02-API-02). `catalogueVersions` comes from the
- * translations module once it is wired (MOD-02-API-08); until then every locale reads 0.
+ * `GET /v1/config` on the member login (MOD-02-API-02). `catalogueVersions` is the translations
+ * module's `versions` (MOD-02-API-08); without it every locale reads 0.
  */
 export const createConfigBootstrapModule = (deps: {
   database: Database;

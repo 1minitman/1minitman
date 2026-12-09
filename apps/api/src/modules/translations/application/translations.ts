@@ -18,6 +18,7 @@ import { valueProblem, type ValueProblem } from '../domain/messages';
 // which is what members and the website read.
 
 export type Locale = 'en' | 'pcm' | 'fr';
+export const LOCALES: readonly Locale[] = ['en', 'pcm', 'fr'];
 export type I18nStatus = CatalogueRow['status'];
 
 export interface StringRow {
@@ -184,6 +185,7 @@ export const createTranslations = (deps: {
   };
 
   const served = new Map<Locale, { at: number; catalogue: ServedCatalogue }>();
+  let versionsRead: { at: number; versions: Record<Locale, number> } | undefined;
   /** The last body read per locale, so a cache refresh that finds the same version reads no file. */
   const bodies = new Map<Locale, { storageKey: string; body: string }>();
 
@@ -298,6 +300,24 @@ export const createTranslations = (deps: {
       const catalogue = await loadCatalogue(locale);
       served.set(locale, { at: now(), catalogue });
       return catalogue;
+    },
+
+    /**
+     * The published version of every locale, 0 before its first publish, for `GET /v1/config`
+     * (`i18n`, TRX-035): a client fetches the catalogue when this differs from the one it holds.
+     * Read from `i18n_publishes` only, never a snapshot, so the config bootstrap does not fail
+     * when a snapshot cannot be read; kept for `CATALOGUE_CACHE_MS`, as the catalogue is.
+     */
+    versions: async (): Promise<Record<Locale, number>> => {
+      if (versionsRead && now() - versionsRead.at < CATALOGUE_CACHE_MS) {
+        return versionsRead.versions;
+      }
+      const records = await Promise.all(LOCALES.map((locale) => repository.latestPublish(locale)));
+      const versions = Object.fromEntries(
+        LOCALES.map((locale, index) => [locale, records[index]?.version ?? 0]),
+      ) as Record<Locale, number>;
+      versionsRead = { at: now(), versions };
+      return versions;
     },
   };
 };

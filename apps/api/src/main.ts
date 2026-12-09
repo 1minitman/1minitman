@@ -236,7 +236,12 @@ const metricsFlusher = startMetricsFlusher({
 
 // MOD-02: remote config, flags and `GET /v1/config` on the member login.
 const platformConfig = createPlatformConfigModule({ database, redis, logger });
-const configBootstrap = createConfigBootstrapModule({ database, config: platformConfig });
+// `i18n` in the bootstrap is each locale's published catalogue version (TRX-035, TRX-142).
+const configBootstrap = createConfigBootstrapModule({
+  database,
+  config: platformConfig,
+  catalogueVersions: translations.versions,
+});
 const readOnlyGate = createReadOnlyGateModule({ database, logger });
 
 const app = createApp({
