@@ -13,6 +13,7 @@ import {
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
+import { TEST_JOB_PREFIX } from '@1minitman/db/test-support';
 import { testAppDeps } from '../../platform/observability/test-support';
 import {
   createAdminAccess,
@@ -57,10 +58,11 @@ describe.skipIf(!url || !queueUrl || !memberUrl)('the platform admin API on Post
   const policy = 'reports.user';
   let policyBefore: Record<string, unknown> = {};
   const vendor = 'daily';
-  // The worker's catalogue test leaves out rows named with TEST_JOB_PREFIX (`test_wrk_`); with any
-  // other name, these rows change its count of the seeded jobs while both suites share a database.
-  const jobOk = `test_wrk_cfgjobs_${letters}.ok`;
-  const jobNo = `test_wrk_cfgjobs_${letters}.no`;
+  // The worker's catalogue test and the db seeds test leave out rows named with TEST_JOB_PREFIX;
+  // with any other name, these rows change their count of the seeded jobs while the suites share
+  // a database.
+  const jobOk = `${TEST_JOB_PREFIX}cfgjobs_${letters}.ok`;
+  const jobNo = `${TEST_JOB_PREFIX}cfgjobs_${letters}.no`;
   const runIds = { done: crypto.randomUUID(), failed: crypto.randomUUID() };
 
   interface Who {

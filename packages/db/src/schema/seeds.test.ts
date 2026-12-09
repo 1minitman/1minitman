@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { count, eq, sql } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { createDatabase, type Database } from '../client';
-import { databaseReady } from '../test-env';
+import { databaseReady, TEST_JOB_PREFIX, TEST_KEY_PREFIX } from '../test-env';
 import {
   appVersions,
   cities,
@@ -59,7 +59,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
         notSet: sql<number>`count(*) FILTER (WHERE ${remoteConfig.value} = 'null'::jsonb)::int`,
       })
       .from(remoteConfig)
-      .where(sql`${remoteConfig.key} NOT LIKE 'test.%'`);
+      .where(sql`NOT starts_with(${remoteConfig.key}, ${TEST_KEY_PREFIX})`);
     expect(row).toEqual({ all: 113, public: 46, notSet: 10 });
     const [snooze] = await admin.db
       .select()
@@ -68,8 +68,15 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     expect(snooze).toMatchObject({ value: 3, isPublic: true });
   });
 
+  // Seeded flags only: the API's tests add `test.` flags while this suite runs beside them.
+  const seededFlags = () =>
+    admin.db
+      .select()
+      .from(featureFlags)
+      .where(sql`NOT starts_with(${featureFlags.key}, ${TEST_KEY_PREFIX})`);
+
   test('feature_flags: the 11 launch switches, every enabled one at 100%', async () => {
-    const flags = await admin.db.select().from(featureFlags);
+    const flags = await seededFlags();
     const state = Object.fromEntries(flags.map((flag) => [flag.key, flag.enabled]));
     expect(state).toEqual({
       'calls.enabled': false,
@@ -137,7 +144,11 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   test('worker_jobs: 74 jobs, none both destructive and runnable now', async () => {
     // 66 in the baseline (54 + 12 in v3.4), 4 added by 0007, `i18n.publish` by 0015 (TRX-127),
     // `admin.break_glass.expire` by 0016 (TRX-123) and 2 by 0018 (TRX-131).
-    const jobs = await admin.db.select().from(workerJobs);
+    // Seeded jobs only: the API and worker tests add `test_wrk_` rows while this suite runs.
+    const jobs = await admin.db
+      .select()
+      .from(workerJobs)
+      .where(sql`NOT starts_with(${workerJobs.name}, ${TEST_JOB_PREFIX})`);
     expect(jobs).toHaveLength(74);
     expect(jobs.filter((job) => job.isDestructive && job.runNowAllowed)).toEqual([]);
   });
@@ -195,7 +206,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
 
   describe('rule 24: the launch seeds [ADM A31], [OD-01], [OD-09]', () => {
     test('offers off, international discovery on', async () => {
-      const flags = await admin.db.select().from(featureFlags);
+      const flags = await seededFlags();
       const state = Object.fromEntries(flags.map((flag) => [flag.key, flag.enabled]));
       expect(state['offers.enabled']).toBe(false);
       expect(state['discovery.international']).toBe(true);

@@ -2,6 +2,14 @@
 // itself when its connection variables are absent; in CI that would let a mis-configured run pass
 // with the database tests never run, so there a missing variable fails the test file instead.
 
+/**
+ * Names that tests give the rows they add to seeded tables, and that no seed uses. Every suite
+ * shares CI's one database and the suites run at the same time, so a test that counts a seeded
+ * table leaves these rows out: `worker_jobs` names, and `remote_config` / `feature_flags` keys.
+ */
+export const TEST_JOB_PREFIX = 'test_wrk_';
+export const TEST_KEY_PREFIX = 'test.';
+
 const isCi = (env: Record<string, string | undefined>) => {
   const value = env.CI?.trim().toLowerCase();
   return Boolean(value) && value !== 'false' && value !== '0';
