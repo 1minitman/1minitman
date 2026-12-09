@@ -653,6 +653,45 @@ describe.skipIf(!url)('admin sign-in alerts on PostgreSQL (MOD-01-API-09 (a), ru
       });
     });
 
+    test('"expected" on another admin\'s alert needs a reason and step-up too (TRX-121 (7))', async () => {
+      const boss = await manager('al-exp-boss');
+      const target = await makeAdmin('al-exp-target');
+      const net = nextNet();
+      const id = await openAlert(target.adminId);
+      const b = await signIn(boss, net(1));
+      const answer = (body: Record<string, unknown>) =>
+        post(`/security-alerts/${id}/respond`, body, b.from, { cookie: b.cookie });
+
+      const noReason = await answer({ answer: 'expected' });
+      expect(noReason.status).toBe(422);
+
+      await withAdminTx(database, (tx) =>
+        tx
+          .update(adminSessions)
+          .set({ reauthAt: new Date(clock.getTime() - 3_600_000) })
+          .where(eq(adminSessions.id, b.sessionId)),
+      );
+      const stale = await answer({ answer: 'expected', reason: 'Target travelling, confirmed' });
+      expect(stale.status).toBe(403);
+      expect(((await stale.json()) as { reason: string }).reason).toBe('reauth_required');
+
+      await withAdminTx(database, (tx) =>
+        tx.update(adminSessions).set({ reauthAt: clock }).where(eq(adminSessions.id, b.sessionId)),
+      );
+      const done = await answer({ answer: 'expected', reason: 'Target travelling, confirmed' });
+      expect(done.status).toBe(200);
+      expect(((await done.json()) as { status: string }).status).toBe('expected');
+      expect(await auditOf(id)).toEqual([
+        expect.objectContaining({
+          action: 'security.alert.ack',
+          adminId: boss.adminId,
+          permissionKey: 'admins.manage',
+          reason: 'Target travelling, confirmed',
+          after: { status: 'expected' },
+        }),
+      ]);
+    });
+
     test('a spray alert names no admin: "This wasn\'t me" on it is 409', async () => {
       const boss = await manager('al-spray-ans');
       const net = nextNet();

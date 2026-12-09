@@ -46,8 +46,8 @@ export const mountAlertRoutes = (
   },
 ): Router => {
   const { alerts } = deps;
-  // The full pipeline for `admins.manage` (with its step-up), run only when the alert is
-  // another admin's and the answer is "This wasn't me".
+  // The full pipeline for `admins.manage` (with its step-up), run when the alert is another
+  // admin's, whichever the answer.
   const manager = deps.guards.requireAdmin(ALERT_MANAGER_PERMISSION);
 
   router.use(adminSecurityAlertsListRoute.path, deps.guards.requireAdminSession());
@@ -71,10 +71,9 @@ export const mountAlertRoutes = (
     const body = (await c.req.raw
       .clone()
       .json()
-      .catch(() => null)) as { answer?: unknown; reason?: unknown } | null;
-    if (body?.answer !== 'not_me') return next();
-    // Rule 5: "This wasn't me" for someone else gives a reason.
-    if (body.reason === undefined) {
+      .catch(() => null)) as { reason?: unknown } | null;
+    // Another admin's alert, whichever the answer: a reason (rule 5) and step-up (TRX-121 (7)).
+    if (body?.reason === undefined) {
       return refuse({
         code: 'validation',
         details: {

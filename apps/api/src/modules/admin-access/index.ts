@@ -38,6 +38,9 @@ import { createAlertsRepository } from './infrastructure/alerts-repository';
 import type { Logger } from '../../platform/logger';
 import { registerRbacExecutors } from './infrastructure/rbac-executors';
 import { createRbacReader, type RbacReader } from './infrastructure/rbac-reader';
+import { registerAdminManagementExecutors } from './infrastructure/admin-management-executors';
+import { createAdminDirectory, type AdminDirectory } from './infrastructure/admin-directory';
+import { createQueueReassigners, type QueueReassigners } from './application/queue-reassigner';
 
 export {
   ADMIN_SESSION_ABSOLUTE_MS,
@@ -80,6 +83,13 @@ export interface AdminAccess {
   auditLog: AuditLog;
   /** The caller's own exports and their download links (GAP-MOD01-05 (d), TRX-118). */
   exports: Exports;
+  /** The admin list and detail, and the unlock without approval (MOD-01-API-08). */
+  adminDirectory: AdminDirectory;
+  /**
+   * Where each module that owns a work queue registers its `QueueReassigner` (rule 41,
+   * GAP-MOD01-31): a deactivated admin's work goes back through every one of them.
+   */
+  queueReassigners: QueueReassigners;
 }
 
 export interface AdminAccessDeps {
@@ -98,6 +108,8 @@ export interface AdminAccessDeps {
   alertRaised?: AlertRaised;
   /** Where an alert rule that failed is reported; the sign-in goes on (MOD-01-API-09 (a)). */
   logger?: Pick<Logger, 'warn'>;
+  /** The `_enc` cipher when no `signIn` deps are given (tests); else `signIn.cipher`. */
+  fieldCipher?: FieldCipher;
   /** Pending sign-ins and TOTP step claims (Redis), and the `_enc` column cipher. */
   /** `passkeys` null: no console origin set, passkeys answer 503 (TOTP still works). */
   signIn?: {
@@ -125,11 +137,20 @@ export const createAdminAccess = ({
   alertRaised,
   logger,
   signIn: signInDeps,
+  fieldCipher,
 }: AdminAccessDeps): AdminAccess => {
   const sessions = createAdminSessionStore(database);
   const approvalRegistry = createApprovalRegistry();
   // Roles and grants change only through approvals (MOD-01-API-07).
   registerRbacExecutors(approvalRegistry);
+  // So do admin accounts (MOD-01-API-08). Without the field cipher (tools), an invite cannot
+  // seal its token and refuses with 503 when approved.
+  const queueReassigners = createQueueReassigners();
+  registerAdminManagementExecutors(approvalRegistry, {
+    cipher: signInDeps?.cipher ?? fieldCipher ?? noCipher,
+    reassigners: queueReassigners,
+    ...(sessionsEnded ? { sessionsEnded } : {}),
+  });
   const session: AdminAccess['session'] = async (request) => {
     const token = readSessionToken(appEnv, request.headers.get('cookie'));
     if (!token || !isWellFormedToken(token)) return { allow: false, code: 'unauthenticated' };
@@ -248,7 +269,15 @@ export const createAdminAccess = ({
         : null,
       now,
     }),
+    adminDirectory: createAdminDirectory(database, now),
+    queueReassigners,
   };
+};
+
+/** A cipher for wiring without the field key: every use refuses. */
+const noCipher: FieldCipher = {
+  encrypt: () => Promise.reject(new Error('no field key')),
+  decrypt: () => Promise.reject(new Error('no field key')),
 };
 
 // MOD-01-API-02: the audit writer every module uses for admin writes, reveals and evidence views.
@@ -324,3 +353,12 @@ export type {
 export { APPROVAL_EXPIRY_KEY, createApprovalEngine } from './infrastructure/approval-engine';
 export type { ApprovalEngine, ApprovalRow, ApprovalStatus } from './infrastructure/approval-engine';
 export { approvalAccepted } from './http/approval-routes';
+
+// MOD-01-API-08: admin user management and the QueueReassigner port.
+export { createQueueReassigners, QueueReassignerError } from './application/queue-reassigner';
+export type {
+  QueueReassigner,
+  QueueReassigners,
+  QueueReassignment,
+} from './application/queue-reassigner';
+export type { AdminDirectory } from './infrastructure/admin-directory';
