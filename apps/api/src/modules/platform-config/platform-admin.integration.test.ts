@@ -590,7 +590,12 @@ describe.skipIf(!url || !queueUrl || !memberUrl)('the platform admin API on Post
       expect(await access.approvals.approve(actor(decider), approvalId, null)).toMatchObject({
         ok: true,
       });
-      expect(await auditActions(approvalId)).toContain('config.market.city.update');
+      expect((await auditActions(approvalId)).sort()).toEqual([
+        'approval.approve',
+        'approval.execute',
+        'config.market.city.update',
+        'config.market.city.update.request',
+      ]);
       expect(await json(await call(editor, 'GET', path))).toMatchObject({
         market_status: 'live',
         latitude: 6.6,

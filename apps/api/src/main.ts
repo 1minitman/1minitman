@@ -30,6 +30,12 @@ import {
   registerConfigExecutors,
   registerPlatformExecutors,
 } from './modules/platform-config';
+import {
+  accessTokenIssuer,
+  accessTokenKeysFromEnv,
+  createAccessTokens,
+  createSessionTokens,
+} from './modules/member-identity';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
 import {
@@ -114,9 +120,27 @@ const rateLimits = { policies: rateLimitPolicies, limiter: createRedisRateLimite
 // stream filter until MOD-01, which also mounts GET /admin/v1/stream.
 const realtimeSubscriber = new RedisClient(env.REDIS_URL);
 const relay = createRedisRelay({ subscriber: realtimeSubscriber, publisher: redis, logger });
+// Member tokens (MOD-03-API-02): with the Ed25519 key pair, access tokens verify, `M+` reads the
+// re-auth window and `POST /v1/auth/refresh` rotates. Without it (only `local` may start so)
+// every guarded member route stays 401 and refresh answers 503.
+const accessTokenKeys = accessTokenKeysFromEnv(env);
+const accessTokens = accessTokenKeys
+  ? createAccessTokens(accessTokenKeys, accessTokenIssuer(env.APP_ENV))
+  : null;
+const sessionTokens = accessTokens
+  ? createSessionTokens({ database, redis, access: accessTokens, logger })
+  : null;
+if (!sessionTokens) {
+  logger.warn('member tokens are off: no JWT key pair', {
+    missing: ['JWT_PRIVATE_KEY', 'JWT_PUBLIC_KEY'],
+  });
+}
 const memberAuthPorts = {
   ...denyAllMemberAuthPorts(),
   denyList: createRedisSessionDenyList(redis),
+  ...(accessTokens && sessionTokens
+    ? { tokens: accessTokens, recentAuth: sessionTokens.recentAuth }
+    : {}),
 };
 const gateway = createWebSocketGateway({
   tokens: memberAuthPorts.tokens,
@@ -283,7 +307,7 @@ const app = createApp({
   surfaces: {
     rateLimits,
     auth: {
-      // Deny by default until MOD-03 supplies token verification and MOD-01 the admin checks.
+      // Member tokens from MOD-03-API-02 when the key pair is set; deny-all otherwise.
       member: createMemberGuards(memberAuthPorts),
       admin: createAdminGuards(adminAccess.ports),
     },
@@ -294,6 +318,7 @@ const app = createApp({
     siteConfig: platformConfig.siteConfig,
     configBootstrap,
     readOnlyGate,
+    memberIdentity: sessionTokens ? { tokens: sessionTokens } : {},
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),

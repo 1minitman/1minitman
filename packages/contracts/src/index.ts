@@ -11,6 +11,7 @@ export * from './schemas/admin';
 export * from './schemas/config';
 export * from './schemas/i18n';
 export * from './schemas/public-config';
+export * from './schemas/member-auth';
 export * from './errors/registry';
 export * from './errors/field-errors';
 export * from './schemas/catalogues';

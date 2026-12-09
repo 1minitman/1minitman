@@ -27,19 +27,34 @@ const readOnly: ReadOnlyGate = (platform) => {
 };
 
 describe('readOnlyGuard', () => {
-  test.each(['POST', 'PUT', 'PATCH', 'DELETE'])(
-    '%s answers 503 maintenance with Retry-After',
-    async (method) => {
+  test('every write method answers 503 maintenance with Retry-After (rule 12)', async () => {
+    const answers = [];
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
       const res = await app(readOnly).request('/v1/things/1', {
         method,
         headers: { 'X-Client-Platform': 'android' },
       });
-      expect(res.status).toBe(503);
-      expect(res.headers.get('retry-after')).toBe('120');
-      expect(await res.json()).toMatchObject({ reason: 'maintenance', retry_after_seconds: 120 });
-      expect(seen.at(-1)).toBe('android');
-    },
-  );
+      const body = (await res.json()) as { reason: string; retry_after_seconds: number };
+      answers.push([
+        method,
+        res.status,
+        res.headers.get('retry-after'),
+        body.reason,
+        body.retry_after_seconds,
+        seen.at(-1),
+      ]);
+    }
+    expect(answers).toEqual(
+      ['POST', 'PUT', 'PATCH', 'DELETE'].map((method) => [
+        method,
+        503,
+        '120',
+        'maintenance',
+        120,
+        'android',
+      ]),
+    );
+  });
 
   test('reads keep working, and the gate is not asked', async () => {
     const before = seen.length;
