@@ -1,21 +1,36 @@
-import { SegmentedControl, cn } from '@1minitman/ui-web';
+import { Button, ConfirmDialog, Notice, SegmentedControl, cn, useToast } from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
+import { useCanManage } from '../access/role-actions';
 import {
   matrixQuery,
   permissionsQuery,
   useAdminNames,
+  useHolds,
   useRoleRequests,
 } from '../access/rbac-queries';
-import { LoadFailed, Loading, PendingNotice, accessCrumbs } from '../access/rbac-ui';
+import {
+  LoadFailed,
+  Loading,
+  PendingNotice,
+  SentNotices,
+  accessCrumbs,
+  useSent,
+} from '../access/rbac-ui';
+import { refusalMessage, useRbacWrites, type RbacWrite } from '../access/rbac-writes';
 import { t } from '../lib/i18n';
 import {
+  LIMITS,
   domainName,
   groupByDomain,
+  heldRoleKeys,
+  neededBy,
   permissionChange,
+  setChange,
   shortId,
   sortRoles,
+  togglePermission,
   type Approval,
   type MatrixRole,
 } from '../lib/rbac';
@@ -25,8 +40,9 @@ import { useMediaQuery } from '../shell/use-media-query';
 // Admin spec A05 `/access/matrix` (MOD-01-ADM-03a), board A05e. Every live role against the
 // permissions of one domain; a square is filled when the role has the permission, and dashed
 // while a request to change it waits for approval. Below 1024 px the matrix becomes one card per
-// role (GAP-MOD01-40). Editing custom roles comes with MOD-01-ADM-03b; CSV export has no server
-// operation yet (GAP-MOD01-42).
+// role (GAP-MOD01-40). With `roles.manage` on a wide screen (MOD-01-ADM-03b), "Edit custom
+// roles" turns the squares of live custom roles the admin does not hold into buttons, and sends
+// one request per changed role. CSV export has no server operation yet (GAP-MOD01-42).
 export const Route = createFileRoute('/access/matrix')({ component: Matrix });
 
 /** For each role, the permissions its waiting requests add and remove, and the request. */
@@ -52,18 +68,67 @@ const pendingByRole = (requests: readonly Approval[]) => {
 function Matrix() {
   const matrix = useQuery(matrixQuery);
   const catalogue = useQuery(permissionsQuery);
-  const requests = useRoleRequests();
+  const { requests, onlyMine } = useRoleRequests();
   const { names } = useAdminNames();
   const wide = useMediaQuery('(min-width: 1024px)');
   const groups = useMemo(() => groupByDomain(catalogue.data?.items ?? []), [catalogue.data]);
   const [chosen, setDomain] = useState<string>();
   const domain = chosen ?? groups[0]?.domain ?? '';
+  const { me } = useHolds();
+  const canManage = useCanManage() && wide;
+  const [editing, setEditing] = useState(false);
+  const [edits, setEdits] = useState<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
+  const [asking, setAsking] = useState(false);
+  const writes = useRbacWrites();
+  const toast = useToast();
+  const { sent, add } = useSent();
+
+  const live = sortRoles((matrix.data?.roles ?? []).filter((role) => role.archived_at === null));
+  const mine = heldRoleKeys(me?.roles);
+  const editable = (role: MatrixRole) => !role.is_system && !mine.has(role.key);
+  const changed = live.flatMap((role) => {
+    const next = edits.get(role.id);
+    if (!next) return [];
+    const change = setChange(role.permissions, next);
+    const count = change.added.length + change.removed.length;
+    return count === 0 ? [] : [{ role, permissions: [...next].sort(), count }];
+  });
+  const total = changed.reduce((sum, item) => sum + item.count, 0);
+
+  const stop = () => {
+    setEditing(false);
+    setEdits(new Map());
+  };
+  const actions =
+    canManage && live.some(editable) ? (
+      editing ? (
+        <span className="flex flex-wrap gap-2">
+          <Button variant="secondary" onClick={stop} data-testid="matrix.stop">
+            {t('admin.matrix.stop_editing')}
+          </Button>
+          <Button
+            aria-disabled={total === 0 || undefined}
+            onClick={() => {
+              if (total > 0) setAsking(true);
+            }}
+            data-testid="matrix.send"
+          >
+            {t('admin.matrix.send_changes', { count: total })}
+          </Button>
+        </span>
+      ) : (
+        <Button onClick={() => setEditing(true)} data-testid="matrix.edit">
+          {t('admin.matrix.edit')}
+        </Button>
+      )
+    ) : undefined;
 
   const header = (
     <PageHeader
       title={t('admin.matrix.title')}
       description={t('admin.matrix.description')}
       crumbs={accessCrumbs({ label: t('admin.matrix.title') })}
+      actions={actions}
     />
   );
   if (matrix.isPending || catalogue.isPending) {
@@ -90,8 +155,35 @@ function Matrix() {
     );
   }
 
-  const roles = sortRoles(matrix.data.roles.filter((role) => role.archived_at === null));
+  const roles = live;
   const held = new Map(roles.map((role) => [role.id, new Set(role.permissions)]));
+  const current = (role: MatrixRole) => edits.get(role.id) ?? held.get(role.id) ?? new Set();
+  const toggle = (role: MatrixRole, key: string) =>
+    setEdits((before) =>
+      new Map(before).set(role.id, togglePermission(current(role), key, catalogue.data.items)),
+    );
+  const send = (reason: string) => {
+    const list: RbacWrite[] = changed.map((item) => ({
+      op: 'permissions',
+      roleId: item.role.id,
+      body: { permissions: item.permissions, reason },
+    }));
+    writes.mutate(list, {
+      onSuccess: (result) => {
+        if (result.cancelled) return;
+        setAsking(false);
+        add(result.sent);
+        // The roles whose requests went out leave the edit; a refused one stays as edited.
+        const done = new Set(changed.slice(0, result.sent.length).map((item) => item.role.id));
+        setEdits((before) => new Map([...before].filter(([id]) => !done.has(id))));
+        if (result.failure !== undefined) {
+          toast.show({ tone: 'error', message: refusalMessage(result.failure, 'permissions') });
+        } else {
+          setEditing(false);
+        }
+      },
+    });
+  };
   const pending = pendingByRole(requests);
   const rows = groups.find((group) => group.domain === domain)?.items ?? [];
   const area = domainName(domain);
@@ -120,11 +212,48 @@ function Matrix() {
   return (
     <>
       {header}
+      <SentNotices sent={sent} />
+      <ConfirmDialog
+        open={asking}
+        onOpenChange={(open) => {
+          if (!open && !writes.isPending) setAsking(false);
+        }}
+        title={t('admin.matrix.send_title')}
+        description={t('admin.matrix.send_body', {
+          roles: new Intl.ListFormat('en-GB').format(changed.map((item) => item.role.name)),
+        })}
+        note={t('admin.rbac.approval_note')}
+        reason={{
+          label: t('admin.sessions.reason'),
+          requirement: t('admin.sessions.reason_requirement'),
+          minLength: LIMITS.reason.min,
+          maxLength: LIMITS.reason.max,
+          tooShortMessage: t('admin.sessions.reason_too_short', { min: LIMITS.reason.min }),
+          tooLongMessage: t('admin.sessions.reason_too_long', { max: LIMITS.reason.max }),
+        }}
+        labels={{ confirm: t('admin.rbac.send_for_approval'), cancel: t('admin.common.cancel') }}
+        busy={writes.isPending}
+        onConfirm={send}
+      />
+      {editing ? (
+        <Notice className="mb-4" title={t('admin.matrix.editing_title')}>
+          <span data-testid="matrix.editing">
+            {total === 0
+              ? t('admin.matrix.editing_none')
+              : t('admin.matrix.editing_changes', { count: total })}
+          </span>
+        </Notice>
+      ) : null}
       {[...pending.entries()].map(([roleId, change]) => {
         const role = roles.find((item) => item.id === roleId);
         return role ? (
           <div key={change.request.id} className="mb-4">
-            <PendingNotice request={change.request} roleName={role.name} names={names} />
+            <PendingNotice
+              request={change.request}
+              roleName={role.name}
+              names={names}
+              onlyMine={onlyMine}
+            />
           </div>
         ) : null;
       })}
@@ -183,6 +312,49 @@ function Matrix() {
                   {item.description}
                 </div>
                 {roles.map((role) => {
+                  if (editing && editable(role)) {
+                    const now = current(role);
+                    const on = now.has(item.key);
+                    const was = held.get(role.id)?.has(item.key) ?? false;
+                    const locked = on && neededBy(item.key, now, catalogue.data.items).length > 0;
+                    const values = { permission: item.description, role: role.name };
+                    const label = t(
+                      on ? 'admin.matrix.cell_granted' : 'admin.matrix.cell_not_granted',
+                      values,
+                    );
+                    return (
+                      <div
+                        key={role.id}
+                        role="cell"
+                        className="flex items-center justify-center border-b border-border bg-sunken"
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={on}
+                          aria-disabled={locked || undefined}
+                          aria-label={
+                            on === was ? label : t('admin.matrix.cell_changed', { label })
+                          }
+                          title={locked ? t('admin.matrix.cell_locked') : undefined}
+                          onClick={() => {
+                            if (!locked) toggle(role, item.key);
+                          }}
+                          data-state={on ? 'granted' : 'not'}
+                          data-changed={on !== was || undefined}
+                          className="flex size-9 items-center justify-center rounded-sm"
+                        >
+                          <span
+                            aria-hidden
+                            className={cn(
+                              'size-4.5 rounded-sm border-2 border-border-strong',
+                              on && 'border-fg bg-fg',
+                              on !== was && 'outline-2 outline-offset-2 outline-fg outline-dashed',
+                            )}
+                          />
+                        </button>
+                      </div>
+                    );
+                  }
                   const cell = cellLabel(item.description, item.key, role);
                   return (
                     <div

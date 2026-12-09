@@ -1,6 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import {
+  KEY_PATTERN,
   adminName,
+  builderRequests,
+  collectPages,
+  dayOf,
+  draftErrors,
+  endOfDay,
+  extendsGrant,
+  grantActions,
+  grantBlock,
+  grantBody,
+  grantErrors,
+  grantScopes,
+  heldRoleKeys,
+  neededBy,
+  parseMaxHolders,
+  setChange,
+  suggestKey,
+  togglePermission,
+  withDependencies,
+  type Grant,
+  type GrantDraft,
+  type RoleDraft,
   domainName,
   filterRoles,
   groupByDomain,
@@ -226,9 +248,10 @@ describe('requests', () => {
     expect(roleRequests([], 'role-1')).toEqual({ pending: [], rejected: undefined });
   });
 
-  it('counts whole hours left, never below zero', () => {
+  it('counts hours left to the nearest hour, never below zero', () => {
     const now = Date.parse('2026-11-14T09:00:00.000Z');
-    expect(hoursLeft('2026-11-17T08:59:00.000Z', now)).toBe(71);
+    expect(hoursLeft('2026-11-17T08:59:00.000Z', now)).toBe(72);
+    expect(hoursLeft('2026-11-17T08:00:00.000Z', now)).toBe(71);
     expect(hoursLeft('2026-11-13T09:00:00.000Z', now)).toBe(0);
   });
 });
@@ -242,5 +265,301 @@ describe('names and ids', () => {
 
   it('shortens a request id to its last four characters', () => {
     expect(shortId('00000000-0000-4000-8000-00000000a5c9')).toBe('…a5c9');
+  });
+});
+
+const catalogue = [
+  { key: 'users.read', depends_on: [] },
+  { key: 'users.ban', depends_on: ['users.read'] },
+  { key: 'cases.read', depends_on: [] },
+  { key: 'cases.assign', depends_on: ['cases.read'] },
+  { key: 'chain.c', depends_on: ['cases.assign'] },
+];
+
+describe('the permission checklist', () => {
+  it('adds every dependency, and theirs', () => {
+    expect([...withDependencies(['chain.c'], catalogue)].sort()).toEqual([
+      'cases.assign',
+      'cases.read',
+      'chain.c',
+    ]);
+  });
+
+  it('ticks with dependencies and keeps a needed one ticked', () => {
+    const one = togglePermission(new Set(), 'users.ban', catalogue);
+    expect([...one].sort()).toEqual(['users.ban', 'users.read']);
+    expect(neededBy('users.read', one, catalogue)).toEqual(['users.ban']);
+    expect(togglePermission(one, 'users.read', catalogue)).toBe(one);
+    expect([...togglePermission(one, 'users.ban', catalogue)]).toEqual(['users.read']);
+  });
+
+  it('lists what two sets add and remove', () => {
+    expect(setChange(['a', 'b'], ['c', 'b'])).toEqual({ added: ['c'], removed: ['a'] });
+  });
+});
+
+describe('the role builder', () => {
+  it('suggests a key from the name', () => {
+    expect(suggestKey('  Abuja night-shift Reviewer 2 ')).toBe('abuja_night_shift_reviewer');
+    expect(suggestKey('Équipe')).toBe('equipe');
+    expect(suggestKey('x'.repeat(39) + ' y')).toBe('x'.repeat(39));
+    expect(KEY_PATTERN.test('ab')).toBe(false);
+    expect(KEY_PATTERN.test('abuja_night')).toBe(true);
+  });
+
+  it('reads the holder limit', () => {
+    expect(parseMaxHolders(' ')).toBeNull();
+    expect(parseMaxHolders('5')).toBe(5);
+    expect(parseMaxHolders('0')).toBeUndefined();
+    expect(parseMaxHolders('32768')).toBeUndefined();
+    expect(parseMaxHolders('2.5')).toBeUndefined();
+  });
+
+  const draft = (change: Partial<RoleDraft> = {}): RoleDraft => ({
+    name: 'Abuja night reviewer',
+    key: 'abuja_night_reviewer',
+    description: 'Reviewer plus safety escalations at night.',
+    maxHolders: '',
+    permissions: new Set(['cases.read']),
+    reason: 'Night shift cover',
+    ...change,
+  });
+
+  it('lists what to fix, in the order of the form', () => {
+    expect(draftErrors(draft(), { checkKey: true })).toEqual([]);
+    const bad = draft({
+      name: 'A',
+      key: 'Bad Key',
+      description: 'Night',
+      maxHolders: 'many',
+      permissions: new Set(),
+      reason: 'x',
+    });
+    expect(draftErrors(bad, { checkKey: true }).map((error) => error.field)).toEqual([
+      'name',
+      'key',
+      'description',
+      'max_holders',
+      'permissions',
+      'reason',
+    ]);
+    expect(draftErrors(bad, { checkKey: false }).map((error) => error.field)).not.toContain('key');
+  });
+
+  it('sends a new role, a clone, or a clone with changed permissions as a new role', () => {
+    expect(builderRequests({ kind: 'new' }, draft({ maxHolders: '5' }))).toEqual([
+      {
+        op: 'create',
+        body: {
+          key: 'abuja_night_reviewer',
+          name: 'Abuja night reviewer',
+          description: 'Reviewer plus safety escalations at night.',
+          max_holders: 5,
+          permissions: ['cases.read'],
+          reason: 'Night shift cover',
+        },
+      },
+    ]);
+    const clone = { kind: 'clone' as const, sourceId: 'src', permissions: ['cases.read'] };
+    expect(builderRequests(clone, draft())).toEqual([
+      {
+        op: 'clone',
+        sourceId: 'src',
+        body: {
+          key: 'abuja_night_reviewer',
+          name: 'Abuja night reviewer',
+          description: 'Reviewer plus safety escalations at night.',
+          reason: 'Night shift cover',
+        },
+      },
+    ]);
+    expect(
+      builderRequests(clone, draft({ permissions: new Set(['cases.read', 'cases.assign']) }))[0]
+        ?.op,
+    ).toBe('create');
+  });
+
+  it('sends only what an edit changed', () => {
+    const edit = {
+      kind: 'edit' as const,
+      roleId: 'r',
+      name: 'Abuja night reviewer',
+      description: 'Reviewer plus safety escalations at night.',
+      maxHolders: 5,
+      permissions: ['cases.read'],
+    };
+    expect(builderRequests(edit, draft({ maxHolders: '5' }))).toEqual([]);
+    expect(builderRequests(edit, draft())).toEqual([
+      { op: 'update', roleId: 'r', body: { max_holders: null, reason: 'Night shift cover' } },
+    ]);
+    expect(
+      builderRequests(
+        edit,
+        draft({ name: 'Abuja nights', maxHolders: '5', permissions: new Set(['users.read']) }),
+      ),
+    ).toEqual([
+      { op: 'update', roleId: 'r', body: { name: 'Abuja nights', reason: 'Night shift cover' } },
+      {
+        op: 'permissions',
+        roleId: 'r',
+        body: { permissions: ['users.read'], reason: 'Night shift cover' },
+      },
+    ]);
+    expect(
+      builderRequests(edit, draft({ description: 'Changed description here.', maxHolders: '5' })),
+    ).toEqual([
+      {
+        op: 'update',
+        roleId: 'r',
+        body: { description: 'Changed description here.', reason: 'Night shift cover' },
+      },
+    ]);
+  });
+
+  it('knows the roles the admin holds', () => {
+    expect([...heldRoleKeys([{ key: 'super_admin' }])]).toEqual(['super_admin']);
+    expect(heldRoleKeys(undefined).size).toBe(0);
+  });
+});
+
+describe('grants', () => {
+  it("offers the scopes the role's permissions allow", () => {
+    expect(grantScopes([{ allowed_scopes: ['global'] }])).toEqual(['global']);
+    expect(
+      grantScopes([
+        { allowed_scopes: ['global', 'country'] },
+        { allowed_scopes: ['queue', 'own'] },
+      ]),
+    ).toEqual(['global', 'country', 'queue']);
+  });
+
+  it('ends a grant at the end of the chosen day', () => {
+    expect(endOfDay('2026-12-31')).toBe('2026-12-31T23:59:59.000Z');
+    expect(dayOf('2026-12-31T23:59:59.000Z')).toBe('2026-12-31');
+    expect(extendsGrant('2027-01-01', '2026-12-31T23:59:59.000Z')).toBe(true);
+    expect(extendsGrant('2026-12-31', '2026-12-31T23:59:59.000Z')).toBe(false);
+    expect(extendsGrant('', '2026-12-31T23:59:59.000Z')).toBe(false);
+    expect(extendsGrant('2027-01-01', null)).toBe(false);
+  });
+
+  const now = Date.parse('2026-12-10T12:00:00.000Z');
+  const grantDraft = (change: Partial<GrantDraft> = {}): GrantDraft => ({
+    adminId: 'a',
+    roleId: 'r',
+    scope: 'global',
+    scopeValue: '',
+    ends: '',
+    reason: 'Cover the badge queue',
+    ...change,
+  });
+
+  it('lists what to fix in a grant', () => {
+    expect(grantErrors(grantDraft(), { now })).toEqual([]);
+    expect(
+      grantErrors(
+        grantDraft({
+          adminId: '',
+          roleId: '',
+          scope: 'country',
+          scopeValue: 'ng',
+          ends: '2026-12-09',
+          reason: '',
+        }),
+        { now },
+      ).map((error) => error.message),
+    ).toEqual([
+      'admin.grant.error_admin',
+      'admin.grant.error_role',
+      'admin.grant.error_country',
+      'admin.grant.error_ends',
+      'admin.builder.error_reason',
+    ]);
+    expect(grantErrors(grantDraft({ scope: 'queue' }), { now })[0]?.message).toBe(
+      'admin.grant.error_queue',
+    );
+    expect(grantErrors(grantDraft({ scope: 'country', scopeValue: 'NG' }), { now })).toEqual([]);
+    expect(grantErrors(grantDraft(), { now, endRequired: true })[0]?.message).toBe(
+      'admin.grant.error_ends_required',
+    );
+    expect(grantErrors(grantDraft({ ends: '2026-12-10' }), { now })).toEqual([]);
+    expect(grantErrors(grantDraft()).length).toBe(0);
+  });
+
+  it('builds the grant body, with a value and an end only when set', () => {
+    expect(grantBody(grantDraft())).toEqual({
+      admin_id: 'a',
+      role_id: 'r',
+      scope_kind: 'global',
+      reason: 'Cover the badge queue',
+    });
+    expect(
+      grantBody(grantDraft({ scope: 'city', scopeValue: ' 17 ', ends: '2026-12-31' })),
+    ).toEqual({
+      admin_id: 'a',
+      role_id: 'r',
+      scope_kind: 'city',
+      scope_value: '17',
+      expires_at: '2026-12-31T23:59:59.000Z',
+      reason: 'Cover the badge queue',
+    });
+  });
+
+  it('blocks a grant to yourself, or to a full role you do not hold', () => {
+    const full = { holders: 2, max_holders: 2 };
+    expect(grantBlock({ meId: 'me', adminId: 'me', role: undefined, holderIds: [] })).toBe('self');
+    expect(grantBlock({ meId: 'me', adminId: 'x', role: full, holderIds: ['a', 'b'] })).toBe(
+      'full',
+    );
+    expect(
+      grantBlock({ meId: 'me', adminId: 'a', role: full, holderIds: ['a', 'b'] }),
+    ).toBeUndefined();
+    expect(
+      grantBlock({
+        meId: 'me',
+        adminId: 'x',
+        role: { holders: 2, max_holders: null },
+        holderIds: [],
+      }),
+    ).toBeUndefined();
+    expect(
+      grantBlock({ meId: undefined, adminId: '', role: undefined, holderIds: [] }),
+    ).toBeUndefined();
+  });
+
+  it('offers extend only on a live grant with an end, and nothing on your own or a removed one', () => {
+    const grant = (change: Partial<Grant> = {}) =>
+      ({
+        admin_id: 'a',
+        status: 'live',
+        expires_at: '2026-12-31T00:00:00.000Z',
+        is_break_glass: false,
+        ...change,
+      }) as Grant;
+    expect(grantActions(grant(), 'me')).toEqual(['extend', 'revoke']);
+    expect(grantActions(grant({ expires_at: null }), 'me')).toEqual(['revoke']);
+    expect(grantActions(grant({ is_break_glass: true }), 'me')).toEqual(['revoke']);
+    expect(grantActions(grant({ status: 'expired' }), 'me')).toEqual(['revoke']);
+    expect(grantActions(grant({ status: 'revoked' }), 'me')).toEqual([]);
+    expect(grantActions(grant({ admin_id: 'me' }), 'me')).toEqual([]);
+  });
+});
+
+describe('paged lists', () => {
+  it('reads every page, and stops at the page cap', async () => {
+    const pages: Record<
+      string,
+      { items: number[]; next_cursor: string | null; has_more: boolean }
+    > = {
+      first: { items: [1, 2], next_cursor: 'b', has_more: true },
+      b: { items: [3], next_cursor: null, has_more: false },
+    };
+    const cursors: (string | undefined)[] = [];
+    const fetchPage = (cursor: string | undefined) => {
+      cursors.push(cursor);
+      return Promise.resolve(pages[cursor ?? 'first'] ?? pages.b!);
+    };
+    expect(await collectPages(fetchPage)).toEqual([1, 2, 3]);
+    expect(cursors).toEqual([undefined, 'b']);
+    expect(await collectPages(fetchPage, 1)).toEqual([1, 2]);
   });
 });

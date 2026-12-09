@@ -1,16 +1,21 @@
 import {
+  ApprovalNotice,
   Button,
   ErrorState,
+  Field,
+  TextArea,
   LoadingRegion,
   Notice,
   Skeleton,
   StatusBadge,
 } from '@1minitman/ui-web';
+import { useState } from 'react';
 import { t, type MessageKey } from '../lib/i18n';
 import { errorStateLabels } from '../lib/labels';
 import { problemMessage, problemOf } from '../lib/problem';
 import type { Crumb } from '../shell/page-title';
 import {
+  LIMITS,
   adminName,
   hoursLeft,
   permissionChange,
@@ -90,14 +95,17 @@ export const PendingNotice = ({
   request,
   roleName,
   names,
+  onlyMine = false,
 }: {
   request: Approval;
   roleName: string;
   names: ReadonlyMap<string, string>;
+  /** Without `approvals.read` the page reads only the admin's own requests, and says so. */
+  onlyMine?: boolean;
 }) => (
   <Notice
     tone="warning"
-    title={t('admin.rbac.pending_title')}
+    title={t(onlyMine ? 'admin.rbac.pending_title_mine' : 'admin.rbac.pending_title')}
     action={<ViewRequest id={request.id} />}
   >
     <span data-testid="rbac.pending">
@@ -117,18 +125,26 @@ export const RoleRequestBanners = ({
   roleId,
   roleName,
   names,
+  onlyMine = false,
 }: {
   requests: readonly Approval[];
   roleId: string;
   roleName: string;
   names: ReadonlyMap<string, string>;
+  onlyMine?: boolean;
 }) => {
   const { pending, rejected } = roleRequests(requests, roleId);
   if (pending.length === 0 && !rejected) return null;
   return (
     <div className="mb-4 flex flex-col gap-2">
       {pending.map((request) => (
-        <PendingNotice key={request.id} request={request} roleName={roleName} names={names} />
+        <PendingNotice
+          key={request.id}
+          request={request}
+          roleName={roleName}
+          names={names}
+          onlyMine={onlyMine}
+        />
       ))}
       {rejected ? (
         <Notice
@@ -183,3 +199,95 @@ export const accessCrumbs = (...rest: Crumb[]): Crumb[] => [
   { label: t('admin.nav.group_admin_and_access'), to: '/access/admins' },
   ...rest,
 ];
+
+/** A request the API accepted (202): nothing changes until a second admin approves it. */
+export interface SentRequest {
+  approval_id: string;
+  expires_at: string;
+}
+
+/**
+ * "Sent for approval" with the request's short id, its expiry and a link to it (A01
+ * ApprovalNotice). No approver is named: every admin who can approve it sees it (GAP-MOD01-40,
+ * point 8).
+ */
+export const SentNotices = ({ sent }: { sent: readonly SentRequest[] }) =>
+  sent.length === 0 ? null : (
+    <div className="mb-4 flex flex-col gap-2" data-testid="rbac.sent">
+      {sent.map((request) => (
+        <ApprovalNotice
+          key={request.approval_id}
+          title={t('admin.rbac.sent_title')}
+          approvalId={shortId(request.approval_id)}
+          idLabel={t('admin.approval.id')}
+          expires={t('admin.approval.expires_in_hours', {
+            hours: hoursLeft(request.expires_at),
+          })}
+          action={<ViewRequest id={request.approval_id} />}
+        />
+      ))}
+    </div>
+  );
+
+/** The reason every A05 write takes (5 to 2,000 characters), shown in the audit log. */
+export const ReasonField = ({
+  id,
+  value,
+  onChange,
+  error,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  error?: string;
+}) => (
+  <Field
+    id={id}
+    label={t('admin.sessions.reason')}
+    requirement={t('admin.sessions.reason_requirement')}
+    required
+    error={error}
+    counter={{ value, max: LIMITS.reason.max }}
+  >
+    {(control) => (
+      <TextArea
+        {...control}
+        rows={3}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        data-testid="rbac.reason"
+      />
+    )}
+  </Field>
+);
+
+/** The list of fields to fix, each a link to its field, shown when a send is refused. */
+export const ErrorSummary = ({ errors }: { errors: readonly { id: string; message: string }[] }) =>
+  errors.length === 0 ? null : (
+    <div
+      role="alert"
+      tabIndex={-1}
+      className="rounded-sm border-2 border-error p-4"
+      data-testid="rbac.error-summary"
+    >
+      <p className="font-bold">{t('admin.common.fields_need_fixing', { count: errors.length })}</p>
+      <ul className="mt-2 list-disc pl-5">
+        {errors.map((error) => (
+          <li key={error.id}>
+            <a className="underline" href={`#${error.id}`}>
+              {error.message}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+
+/** The requests a page sent, newest first, each shown as a "Sent for approval" notice. */
+export const useSent = () => {
+  const [sent, setSent] = useState<SentRequest[]>([]);
+  return {
+    sent,
+    add: (requests: readonly SentRequest[]) => setSent((current) => [...requests, ...current]),
+  };
+};
