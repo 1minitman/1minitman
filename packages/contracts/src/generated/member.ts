@@ -103,7 +103,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/options/{type}": {
+    "/v1/config": {
         parameters: {
             query?: never;
             header?: never;
@@ -111,49 +111,29 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * One catalogue, for a picker
-         * @description Active rows only, in the catalogue's fixed order. `type` is `languages`, `industries`, `vibe-tags`, `cities`, `report-reasons`, `message-effects`, or `option-set.<set_key>` (then `set` describes the set). Labels are i18n keys. `q` matches untranslated fields only (names, aliases, slugs, keys); clients filter by translated label themselves. Message effects come with `min_role`: the client shows the ones above the member locked.
+         * Everything a client needs before sign-in
+         * @description The first call of the app and the billing web app, before consent. `update.state` compares `version` with the newest `app_versions` row in effect for the platform: below `min_supported` is `required`, below `latest` is `recommended` (rule 10). With `os_version` below the build's `min_os_version`, a required update is `os_unsupported` (it cannot be installed) and a recommended one is `none` (TRX-132); `web` is always `none`. `maintenance` is the active window for the platform, or null (rule 11). `config` holds the public remote-config keys that are set (rules 1, 2); `flags` every flag, evaluated by the API (TRX-128); `locales` the app languages switched on. `i18n` is the published catalogue version per locale (`GET /v1/i18n/{locale}`). Edge-cached for 60 s.
          */
         get: {
             parameters: {
-                query?: {
-                    limit?: number;
-                    cursor?: string;
-                    q?: string;
+                query: {
+                    platform: "ios" | "android" | "web";
+                    version: string;
+                    os_version?: string;
                 };
                 header?: never;
-                path: {
-                    type: string;
-                };
+                path?: never;
                 cookie?: never;
             };
             requestBody?: never;
             responses: {
-                /** @description One page of the catalogue. */
+                /** @description The bootstrap. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["MemberOptionsPage"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `not_found`: Not found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
+                        "application/json": components["schemas"]["ConfigBootstrap"];
                     };
                 };
                 /** @description `validation`: Validation failed */
@@ -249,65 +229,58 @@ export interface components {
                 };
             };
         };
-        MemberOptionsPage: {
-            items: components["schemas"]["MemberOptionItem"][];
-            next_cursor: string | null;
-            prev_cursor: string | null;
-            has_more: boolean;
-            count_estimate?: number;
-            type: string;
-            set?: {
-                key: string;
-                label_key: string;
-                question_key: string | null;
-                multi_select: boolean;
-                max_select: number | null;
-                premium_only: boolean;
-                can_be_dealbreaker: boolean;
-                needs_consent: string | null;
+        ConfigBootstrap: {
+            update: components["schemas"]["ConfigUpdate"];
+            maintenance: components["schemas"]["ConfigMaintenance"];
+            config: {
+                [key: string]: unknown;
+            };
+            flags: {
+                [key: string]: boolean;
+            };
+            locales: {
+                /** @enum {string} */
+                code: "en" | "pcm" | "fr";
+                native_name: string;
+            }[];
+            countries: {
+                iso2: string;
+                name_key: string;
+                dial_code: string;
+                /** @enum {string} */
+                default_locale: "en" | "pcm" | "fr";
+            }[];
+            i18n: {
+                en: number;
+                pcm: number;
+                fr: number;
+            };
+            contacts: {
+                [key: string]: string;
             };
         };
-        MemberOptionItem: {
-            code: string;
-            name_key: string;
-            native_name: string;
-            aliases: string[];
-            is_app_locale: boolean;
-        } | {
-            id: number;
-            slug: string;
-            label_key: string;
-        } | {
-            id: number;
-            slug: string;
+        ConfigUpdate: {
             /** @enum {string} */
-            category: "interest" | "lifestyle" | "music" | "food" | "faith" | "sport" | "culture" | "going_out" | "travel" | "fitness" | "career" | "pets" | "home" | "other";
-            label_key: string;
-        } | {
-            id: number;
-            name: string;
-            country: string;
-            admin_area: string | null;
-            /** @enum {string|null} */
-            market_status: "live" | "beta" | "waitlist" | null;
-        } | {
-            key: string;
-            label_key: string;
-            sort: number;
-        } | {
-            key: string;
-            label_key: string;
-            animation_ref: string;
-            plays_once: boolean;
-            /** @enum {string} */
-            min_role: "BASIC" | "PENDING_REVIEW" | "ACTIVE" | "CLASSIC" | "SUPER";
-        } | {
-            id: number;
-            key: string;
-            label_key: string;
-            sort: number;
-            is_prefer_not_to_say: boolean;
+            state: "none" | "recommended" | "required" | "os_unsupported";
+            min_supported: string | null;
+            latest: string | null;
+            store_url: string | null;
+            download_mb: number | null;
+            min_os_version: string | null;
+            release_notes_key: string | null;
+            runtime_version: string | null;
         };
+        ConfigMaintenance: {
+            /** @enum {boolean} */
+            active: true;
+            /** @enum {string} */
+            kind: "required_update" | "recommended_update" | "maintenance" | "offline_banner";
+            read_only: boolean;
+            message_key: string;
+            /** Format: date-time */
+            until: string | null;
+            status_page_url: string | null;
+        } | null;
     };
     responses: never;
     parameters: never;
