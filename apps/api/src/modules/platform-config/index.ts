@@ -11,6 +11,7 @@ import {
   type ConfigBootstrapReader,
 } from './application/bootstrap';
 import { createPlatformConfig, type PlatformConfig } from './application/platform-config';
+import { createReadOnlyGate, type ReadOnlyGate } from './application/read-only';
 import { createPostgresBootstrapSource } from './infrastructure/postgres-bootstrap-source';
 import { createPostgresConfigSource } from './infrastructure/postgres-config-source';
 import { createRedisConfigCache } from './infrastructure/redis-config-cache';
@@ -33,6 +34,19 @@ export {
   type UpdateState,
 } from './domain/bootstrap';
 export { mountConfigRoute, unwiredConfigBootstrap } from './http/routes';
+export {
+  NEVER_READ_ONLY,
+  READ_ONLY_EXEMPT_ROUTES,
+  readOnlyGuard,
+  WRITE_METHODS,
+} from './http/read-only';
+export { createReadOnlyGate, READ_ONLY_CACHE_MS, type ReadOnlyGate } from './application/read-only';
+export {
+  clientPlatform,
+  READ_ONLY_RETRY_AFTER_SECONDS,
+  readOnlyState,
+  type ReadOnlyState,
+} from './domain/read-only';
 export { createPostgresBootstrapSource } from './infrastructure/postgres-bootstrap-source';
 export type { FlagReader, PlatformConfig, RemoteConfigReader } from './application/platform-config';
 export { createPlatformConfig } from './application/platform-config';
@@ -86,3 +100,10 @@ export const createConfigBootstrapModule = (deps: {
     source: createPostgresBootstrapSource(deps.database),
     catalogueVersions: deps.catalogueVersions ?? NO_PUBLISHES,
   });
+
+/** Read-only mode for member writes (MOD-02-API-04, rule 12) on the member login. */
+export const createReadOnlyGateModule = (deps: {
+  database: Database;
+  logger: Logger;
+}): ReadOnlyGate =>
+  createReadOnlyGate({ source: createPostgresBootstrapSource(deps.database), logger: deps.logger });
