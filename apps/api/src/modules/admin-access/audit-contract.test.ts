@@ -368,6 +368,11 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'POST /admin/v1/config/maintenance/{id}/cancel': mod02(['config.maintenance.cancel']),
   // `config.remote.update`, or `config.remote.update.<permission>` for a key with its own (rule 6).
   'PUT /admin/v1/config/remote/{key}': mod02(['config.remote.update.request']),
+
+  // MOD-02 translations (MOD-02-API-08, TRX-129): one row each; `i18n.import` is the CLI's only.
+  'PUT /admin/v1/i18n/{key}/{locale}': mod02(['i18n.update']),
+  'POST /admin/v1/i18n/{key}/{locale}/review': mod02(['i18n.review']),
+  'POST /admin/v1/i18n/publish': mod02(['i18n.publish']),
 };
 
 /** Every write under `/admin/v1` in the built admin document, as `METHOD /path{template}`. */
@@ -385,7 +390,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    expect(writes.length).toBe(70);
+    expect(writes.length).toBe(73);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

@@ -66,6 +66,11 @@ const EnvSchema = z
     R2_BUCKET_EXPORTS: z.string().min(1).default('exports'),
     R2_BUCKET_BACKUPS: z.string().min(1).default('backups'),
     /**
+     * Translation publish snapshots (MOD-02-API-08, TRX-129): a directory until the owner creates
+     * an R2 bucket for them. Relative paths are from the API's working directory.
+     */
+    I18N_SNAPSHOT_DIR: z.string().min(1).default('.data/i18n-snapshots'),
+    /**
      * Messaging vendors (MOD-11-API-01, slice A). All optional: without the Resend or Termii
      * settings the sender prints on `local` and refuses every send elsewhere, and a webhook whose
      * signing secret is empty has no route. `infra/README.md` ("Messaging vendors") has the steps.

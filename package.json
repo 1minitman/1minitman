@@ -20,6 +20,8 @@
     "db:lint-schema": "pnpm --filter @1minitman/db lint:schema",
     "db:config-keys": "pnpm --filter @1minitman/db config-keys",
     "db:pull": "pnpm --filter @1minitman/db pull",
+    "i18n:import": "pnpm --filter @1minitman/api i18n:import",
+    "i18n:export": "pnpm --filter @1minitman/api i18n:export",
     "contracts:generate": "turbo run generate --filter @1minitman/contracts",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
