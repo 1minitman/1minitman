@@ -6,6 +6,7 @@ dist
 pnpm-lock.yaml
 packages/db/migrations
 packages/db/src/schema
+packages/db/src/generated
 packages/contracts/openapi
 packages/contracts/src/generated
 packages/tokens/dist

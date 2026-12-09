@@ -56,6 +56,15 @@
   :root[data-theme='dark'] .art-dark {
     display: block;
   }
+  /* W05: the toggle shows the setting the head script applied, before any component script. */
+  .theme-state {
+    display: none;
+  }
+  :root:not([data-theme='light'], [data-theme='dark']) .theme-system,
+  :root[data-theme='light'] .theme-light,
+  :root[data-theme='dark'] .theme-dark {
+    display: inline-flex;
+  }
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,

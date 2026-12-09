@@ -18,6 +18,7 @@
     "db:status": "pnpm --filter @1minitman/db status",
     "db:roles": "pnpm --filter @1minitman/db roles",
     "db:lint-schema": "pnpm --filter @1minitman/db lint:schema",
+    "db:config-keys": "pnpm --filter @1minitman/db config-keys",
     "db:pull": "pnpm --filter @1minitman/db pull",
     "contracts:generate": "turbo run generate --filter @1minitman/contracts",
     "build": "turbo run build",

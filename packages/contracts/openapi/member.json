@@ -215,6 +215,237 @@
           "status",
           "checks"
         ]
+      },
+      "ConfigBootstrap": {
+        "type": "object",
+        "properties": {
+          "update": {
+            "$ref": "#/components/schemas/ConfigUpdate"
+          },
+          "maintenance": {
+            "$ref": "#/components/schemas/ConfigMaintenance"
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "flags": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "boolean"
+            }
+          },
+          "locales": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "en",
+                    "pcm",
+                    "fr"
+                  ]
+                },
+                "native_name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "native_name"
+              ]
+            }
+          },
+          "countries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "iso2": {
+                  "type": "string",
+                  "pattern": "^[A-Z]{2}$"
+                },
+                "name_key": {
+                  "type": "string"
+                },
+                "dial_code": {
+                  "type": "string"
+                },
+                "default_locale": {
+                  "type": "string",
+                  "enum": [
+                    "en",
+                    "pcm",
+                    "fr"
+                  ]
+                }
+              },
+              "required": [
+                "iso2",
+                "name_key",
+                "dial_code",
+                "default_locale"
+              ]
+            }
+          },
+          "i18n": {
+            "type": "object",
+            "properties": {
+              "en": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "pcm": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "fr": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "en",
+              "pcm",
+              "fr"
+            ]
+          },
+          "contacts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "update",
+          "maintenance",
+          "config",
+          "flags",
+          "locales",
+          "countries",
+          "i18n",
+          "contacts"
+        ]
+      },
+      "ConfigUpdate": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "none",
+              "recommended",
+              "required",
+              "os_unsupported"
+            ]
+          },
+          "min_supported": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "latest": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "store_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "download_mb": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "min_os_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "release_notes_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "runtime_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "state",
+          "min_supported",
+          "latest",
+          "store_url",
+          "download_mb",
+          "min_os_version",
+          "release_notes_key",
+          "runtime_version"
+        ]
+      },
+      "ConfigMaintenance": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "required_update",
+              "recommended_update",
+              "maintenance",
+              "offline_banner"
+            ]
+          },
+          "read_only": {
+            "type": "boolean"
+          },
+          "message_key": {
+            "type": "string"
+          },
+          "until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "status_page_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "active",
+          "kind",
+          "read_only",
+          "message_key",
+          "until",
+          "status_page_url"
+        ]
       }
     },
     "parameters": {}
@@ -293,6 +524,101 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Readiness"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/config": {
+      "get": {
+        "tags": [
+          "Config"
+        ],
+        "summary": "Everything a client needs before sign-in",
+        "description": "The first call of the app and the billing web app, before consent. `update.state` compares `version` with the newest `app_versions` row in effect for the platform: below `min_supported` is `required`, below `latest` is `recommended` (rule 10). With `os_version` below the build's `min_os_version`, a required update is `os_unsupported` (it cannot be installed) and a recommended one is `none` (TRX-132); `web` is always `none`. `maintenance` is the active window for the platform, or null (rule 11). `config` holds the public remote-config keys that are set (rules 1, 2); `flags` every flag, evaluated by the API (TRX-128); `locales` the app languages switched on. `i18n` is the published catalogue version per locale (`GET /v1/i18n/{locale}`). Edge-cached for 60 s.",
+        "security": [],
+        "x-rate-limit-policy": null,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ios",
+                "android",
+                "web"
+              ]
+            },
+            "required": true,
+            "name": "platform",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]{0,4})\\.(0|[1-9][0-9]{0,4})\\.(0|[1-9][0-9]{0,4})$"
+            },
+            "required": true,
+            "name": "version",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,3}(\\.[0-9]{1,3}){0,2}$"
+            },
+            "required": false,
+            "name": "os_version",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The bootstrap.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigBootstrap"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }

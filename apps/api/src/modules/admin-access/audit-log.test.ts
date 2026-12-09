@@ -53,12 +53,15 @@ describe('audit log rules without a database (TRX-117)', () => {
     result: 'ok',
     firstBadChainSeq: null,
     firstBadCreatedAt: null,
+    lastChainSeq: '10',
+    breakCause: null,
+    nullChainSeqRows: 0,
     runBy: null,
     incidentId: null,
     ...over,
   });
 
-  test('the row chain status: verified, broken at or after the first bad row, else unchecked', () => {
+  test('the row chain status: verified up to the last chain_seq checked, broken from the first bad row, else unchecked', () => {
     expect(rowChain('5', null).status).toBe('unchecked');
     expect(rowChain(null, run({})).status).toBe('unchecked');
     expect(rowChain('5', run({}))).toEqual({
@@ -66,12 +69,34 @@ describe('audit log rules without a database (TRX-117)', () => {
       runId: '01900000-0000-7000-8000-000000000001',
       checkedAt: new Date('2026-12-01T01:05:00Z'),
     });
-    const broken = run({ result: 'broken', firstBadChainSeq: '9007199254740993' });
+    // At the last chain_seq checked is verified; one past it was not reached.
+    expect(rowChain('10', run({})).status).toBe('verified');
+    expect(rowChain('11', run({})).status).toBe('unchecked');
+    expect(rowChain('5', run({ lastChainSeq: null })).status).toBe('unchecked');
     // Compared as 64-bit integers: as JavaScript numbers 2^53 + 1 and 2^53 are equal.
-    expect(rowChain('9007199254740992', broken).status).toBe('unchecked');
+    const broken = run({
+      result: 'broken',
+      breakCause: 'chain_mismatch',
+      firstBadChainSeq: '9007199254740993',
+      lastChainSeq: '9007199254740993',
+    });
+    expect(rowChain('9007199254740992', broken).status).toBe('verified');
     expect(rowChain('9007199254740993', broken).status).toBe('broken');
     expect(rowChain('9007199254740994', broken).status).toBe('broken');
-    expect(rowChain('5', run({ result: 'failed' })).status).toBe('unchecked');
+    // A walk stopped half-way still checked the rows it reached.
+    const failed = run({ result: 'failed', lastChainSeq: '7' });
+    expect(rowChain('7', failed).status).toBe('verified');
+    expect(rowChain('8', failed).status).toBe('unchecked');
+    // Broken only by rows with no chain_seq: the walk itself found every row whole.
+    const unplaced = run({ result: 'broken', breakCause: 'null_chain_seq', nullChainSeqRows: 1 });
+    expect(rowChain('10', unplaced).status).toBe('verified');
+    expect(rowChain('11', unplaced).status).toBe('unchecked');
+    // The time a run covered plays no part.
+    const elsewhere = run({
+      rangeFrom: new Date('2020-01-01T00:00:00Z'),
+      rangeTo: new Date('2020-01-02T00:00:00Z'),
+    });
+    expect(rowChain('5', elsewhere).status).toBe('verified');
   });
 
   test('an export covers at most one calendar year', () => {
@@ -229,8 +254,6 @@ describe.skipIf(!url)('the audit log on PostgreSQL (MOD-01-API-10, rules 39 and 
   let reader: { adminId: string; factorId: string };
   let readerCookie: string;
   const approvalId = crypto.randomUUID();
-  /** The rows written for the filter tests, with their chain positions. */
-  let written: { id: number; createdAt: Date; chainSeq: number | null }[] = [];
   const window = () => {
     const from = new Date(Date.now() - DAY_MS).toISOString();
     const to = new Date(Date.now() + 60_000).toISOString();
@@ -256,40 +279,33 @@ describe.skipIf(!url)('the audit log on PostgreSQL (MOD-01-API-10, rules 39 and 
     reader = await makeAdmin('aud_reader', ['audit.read']);
     readerCookie = await sessionOf(reader);
     // Six synthetic rows of one target type, one per filter, written as the API writes them.
-    written = await withAdminTx(database, async (tx) =>
-      tx
-        .insert(adminAuditLog)
-        .values([
-          {
-            adminId: reader.adminId,
-            action: 'member.ban',
-            targetType,
-            targetId: 'm-1',
-            reason: 'Spam reports',
-          },
-          { adminId: reader.adminId, action: 'member.warn', targetType, targetId: 'm-2' },
-          {
-            adminId: reader.adminId,
-            action: 'members.bulk',
-            targetType,
-            targetId: 'm-3',
-            approvalId,
-          },
-          {
-            adminId: reader.adminId,
-            action: 'member_x.odd',
-            targetType,
-            targetId: 'm-4',
-            requestId: `req-${run}`,
-          },
-          { actorKind: 'system', action: 'grant.expire', targetType, targetId: 'g-1' },
-          { actorKind: 'member', action: 'consent.give', targetType, targetId: 'm-1' },
-        ])
-        .returning({
-          id: adminAuditLog.id,
-          createdAt: adminAuditLog.createdAt,
-          chainSeq: adminAuditLog.chainSeq,
-        }),
+    await withAdminTx(database, async (tx) =>
+      tx.insert(adminAuditLog).values([
+        {
+          adminId: reader.adminId,
+          action: 'member.ban',
+          targetType,
+          targetId: 'm-1',
+          reason: 'Spam reports',
+        },
+        { adminId: reader.adminId, action: 'member.warn', targetType, targetId: 'm-2' },
+        {
+          adminId: reader.adminId,
+          action: 'members.bulk',
+          targetType,
+          targetId: 'm-3',
+          approvalId,
+        },
+        {
+          adminId: reader.adminId,
+          action: 'member_x.odd',
+          targetType,
+          targetId: 'm-4',
+          requestId: `req-${run}`,
+        },
+        { actorKind: 'system', action: 'grant.expire', targetType, targetId: 'g-1' },
+        { actorKind: 'member', action: 'consent.give', targetType, targetId: 'm-1' },
+      ]),
     );
   });
 
@@ -414,41 +430,54 @@ describe.skipIf(!url)('the audit log on PostgreSQL (MOD-01-API-10, rules 39 and 
     expect(detail.chain_seq).toMatch(/^\d+$/);
     expect(detail.chain).toEqual({ status: 'unchecked', run_id: null, checked_at: null });
 
-    const row = written.find((w) => String(w.id) === item.id)!;
-    const covering = (result: 'ok' | 'broken', firstBad: number | null, startedAt: Date) =>
+    // Runs start in the future so that they are the latest nightly runs whatever else is
+    // running on this database; a manual run (`run_by` set) is never read for the status.
+    const nightly = (
+      result: 'ok' | 'broken' | 'failed',
+      lastSeq: number | null,
+      firstBad: number | null,
+      inSeconds: number,
+      runBy: string | null = null,
+    ) =>
       withAdminTx(database, async (tx) => {
+        const startedAt = new Date(Date.now() + 3_600_000 + inSeconds * 1000);
         const [inserted] = await tx
           .insert(adminAuditChainRuns)
           .values({
             startedAt,
-            finishedAt: new Date(startedAt.getTime() + 1000),
-            rangeFrom: new Date(row.createdAt.getTime() - 1000),
-            rangeTo: new Date(row.createdAt.getTime() + 1000),
+            finishedAt: new Date(startedAt.getTime() + 500),
+            // A range far from the row's time: the status is read by chain_seq alone.
+            rangeFrom: new Date('2020-01-01T00:00:00Z'),
+            rangeTo: new Date('2020-01-02T00:00:00Z'),
             rowsChecked: 6,
             result,
             firstBadChainSeq: firstBad,
+            breakCause: result === 'broken' ? 'chain_mismatch' : null,
+            lastChainSeq: lastSeq,
+            runBy,
           })
           .returning({ id: adminAuditChainRuns.id });
         chainRunIds.push(inserted!.id);
         return inserted!.id;
       });
+    const chainOf = async () => (await json<Detail>(await send(path, readerCookie))).chain;
     const seq = Number(detail.chain_seq);
-    const ok = await covering('ok', null, new Date(Date.now() - 3000));
-    expect((await json<Detail>(await send(path, readerCookie))).chain).toMatchObject({
-      status: 'verified',
-      run_id: ok,
-    });
-    const after = await covering('broken', seq + 1, new Date(Date.now() - 2000));
-    expect((await json<Detail>(await send(path, readerCookie))).chain).toMatchObject({
-      status: 'unchecked',
-      run_id: null,
-    });
-    const broken = await covering('broken', seq, new Date(Date.now() - 1000));
-    expect((await json<Detail>(await send(path, readerCookie))).chain).toMatchObject({
-      status: 'broken',
-      run_id: broken,
-    });
+    const ok = await nightly('ok', seq, null, 1);
+    expect(await chainOf()).toMatchObject({ status: 'verified', run_id: ok });
+    await nightly('ok', seq - 1, null, 2);
+    expect(await chainOf()).toMatchObject({ status: 'unchecked', run_id: null });
+    const after = await nightly('broken', seq + 1, seq + 1, 3);
+    expect(await chainOf()).toMatchObject({ status: 'verified', run_id: after });
+    const broken = await nightly('broken', seq, seq, 4);
+    expect(await chainOf()).toMatchObject({ status: 'broken', run_id: broken });
+    // A later manual run that checked everything does not change it.
+    await nightly('ok', seq + 100, null, 5, reader.adminId);
+    expect(await chainOf()).toMatchObject({ status: 'broken', run_id: broken });
     expect(after).not.toBe(broken);
+    // Gone again before the chain-status test, which reads the latest run by start time.
+    await withAdminTx(database, (tx) =>
+      tx.delete(adminAuditChainRuns).where(inArray(adminAuditChainRuns.id, chainRunIds)),
+    );
 
     // Same time, an id no row has: the largest bigint.
     const missing = await send(
@@ -481,6 +510,9 @@ describe.skipIf(!url)('the audit log on PostgreSQL (MOD-01-API-10, rules 39 and 
       finished_at: null,
       result: null,
       rows_checked: null,
+      last_chain_seq: null,
+      break_cause: null,
+      null_chain_seq_rows: null,
       run_by: null,
     });
   });
