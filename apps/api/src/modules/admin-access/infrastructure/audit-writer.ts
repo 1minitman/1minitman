@@ -136,6 +136,38 @@ export class AuditMissingError extends Error {
 
 export type AuditFn = (entry: AuditEntry) => Promise<AuditedRow>;
 
+/** One row an audited transaction wrote, told to listeners once the transaction has committed. */
+export interface AuditAppended {
+  id: number;
+  action: string;
+  createdAt: Date;
+}
+
+const committedListeners = new Set<(rows: AuditAppended[]) => void>();
+
+/**
+ * Hears the rows of every audited transaction once it has committed (GAP-MOD01-05 (e): the
+ * `audit.appended` stream event, TRX-121). A rolled-back transaction tells nothing. A listener
+ * that throws is ignored: the change has committed and stands. Returns the way to stop
+ * listening.
+ */
+export const onAuditCommitted = (listener: (rows: AuditAppended[]) => void): (() => void) => {
+  committedListeners.add(listener);
+  return () => {
+    committedListeners.delete(listener);
+  };
+};
+
+const tellCommitted = (rows: AuditAppended[]) => {
+  for (const listener of committedListeners) {
+    try {
+      listener(rows);
+    } catch {
+      // The transaction has committed; a listener cannot undo it.
+    }
+  }
+};
+
 /**
  * An admin write transaction with its audit: `fn` makes the change and calls `audit(...)` for
  * each thing it changed, revealed or viewed. If `fn` throws, or returns without one audit row,
@@ -145,15 +177,18 @@ export const withAuditedAdminTx = async <T>(
   database: Database,
   context: AuditContext,
   fn: (tx: Tx, audit: AuditFn) => Promise<T>,
-): Promise<T> =>
-  withAdminTx(database, async (tx) => {
-    let written = 0;
+): Promise<T> => {
+  const written: AuditAppended[] = [];
+  const result = await withAdminTx(database, async (tx) => {
     const audit: AuditFn = async (entry) => {
       const row = await writeAudit(tx, context, entry);
-      written += 1;
+      written.push({ id: row.id, action: entry.action, createdAt: row.createdAt });
       return row;
     };
-    const result = await fn(tx, audit);
-    if (written === 0) throw new AuditMissingError();
-    return result;
+    const value = await fn(tx, audit);
+    if (written.length === 0) throw new AuditMissingError();
+    return value;
   });
+  tellCommitted(written);
+  return result;
+};

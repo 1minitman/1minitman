@@ -71,7 +71,7 @@ export const normaliseEmail = (value: unknown): string | null => {
   return email.length <= EMAIL_MAX && EMAIL.test(email) ? email : null;
 };
 
-const emailDigest = (email: string) =>
+export const emailDigest = (email: string) =>
   new Uint8Array(createHash('sha256').update(email, 'utf8').digest());
 
 const iso = (value: unknown): string | null => {
