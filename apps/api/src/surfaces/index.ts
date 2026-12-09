@@ -106,6 +106,7 @@ export interface SurfaceDeps {
     exports?: AdminAccessRoutesDeps['exports'];
     adminDirectory?: AdminAccessRoutesDeps['adminDirectory'];
     adminDevices?: AdminAccessRoutesDeps['adminDevices'];
+    breakGlass?: AdminAccessRoutesDeps['breakGlass'];
   };
   /**
    * MOD-02-API-07: the catalogues. `repository` on the admin login serves
@@ -145,6 +146,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
           ? { adminDirectory: deps.adminAccess.adminDirectory }
           : {}),
         ...(deps.adminAccess.adminDevices ? { adminDevices: deps.adminAccess.adminDevices } : {}),
+        ...(deps.adminAccess.breakGlass ? { breakGlass: deps.adminAccess.breakGlass } : {}),
       }),
       {
         guards: deps.auth.admin,
