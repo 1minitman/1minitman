@@ -820,6 +820,65 @@ export const AdminExportLinkSchema = z
   .object({ url: z.url(), expires_at: z.iso.datetime() })
   .openapi('AdminExportLink');
 
+// Sign-in alerts (MOD-01-API-09 (a), rules 22 and 23, [ADM A03], TRX-121).
+
+export const ADMIN_ALERT_RULES = [
+  'new_network',
+  'new_country',
+  'impossible_travel',
+  'repeated_failures',
+  'spray',
+  'offhours_super_admin',
+  'passkey_anomaly',
+] as const;
+
+export const ADMIN_ALERT_STATUSES = ['open', 'expected', 'not_me', 'network_blocked'] as const;
+
+/** The answers built now; `network_blocked` comes with the IP lists (MOD-17). */
+export const ADMIN_ALERT_ANSWERS = ['expected', 'not_me'] as const;
+
+export const AdminSecurityAlertSchema = z
+  .object({
+    id: z.uuid(),
+    rule: z.enum(ADMIN_ALERT_RULES),
+    /** Null for `spray`, which concerns a network, not one admin. */
+    admin_id: z.uuid().nullable(),
+    ip: z.string().nullable(),
+    /** The network the rule compared: an IPv4 /24 or IPv6 /48 by default (`admin.alerts.prefix`). */
+    ip_prefix: z.string().nullable(),
+    country: z.string().nullable(),
+    city: z.string().nullable(),
+    /** What the rule saw: counts, the window, the session it fired on. Never a secret. */
+    evidence: z.record(z.string(), z.unknown()),
+    status: z.enum(ADMIN_ALERT_STATUSES),
+    responded_by: z.uuid().nullable(),
+    responded_at: z.iso.datetime().nullable(),
+    /** The incident "This wasn't me" opened. */
+    incident_id: z.uuid().nullable(),
+    created_at: z.iso.datetime(),
+  })
+  .openapi('AdminSecurityAlert');
+
+export const AdminSecurityAlertPageSchema =
+  cursorPage(AdminSecurityAlertSchema).openapi('AdminSecurityAlertPage');
+
+/** `GET /security-alerts`: newest first; filters are joined with "and". */
+export const AdminSecurityAlertListQuerySchema = listQuerySchema(
+  ['created_at'],
+  'created_at',
+).extend({
+  admin_id: z.uuid().optional(),
+  status: z.enum(ADMIN_ALERT_STATUSES).optional(),
+  rule: z.enum(ADMIN_ALERT_RULES).optional(),
+});
+
+/**
+ * `POST /security-alerts/{alert_id}/respond`. The reason is required on another admin's alert,
+ * for either answer (rule 5, TRX-121), and ignored on your own.
+ */
+export const AdminSecurityAlertRespondSchema = z
+  .object({ answer: z.enum(ADMIN_ALERT_ANSWERS), reason: AdminReasonSchema.optional() })
+  .openapi('AdminSecurityAlertRespond');
 // Admin user management (MOD-01-API-08, rules 41–45 and 48, [ADM A08]; TRX-120).
 
 const fullName = boundedText({ min: 2, max: 120 });
