@@ -22,7 +22,6 @@ import {
 import type { CodeEmailSender } from './application/credential-ports';
 import { accountSubject } from './application/lockout-service';
 import type { CodePhoneSender, MemberSignInDeps } from './application/member-sign-in';
-import { signInMember } from './application/sign-in';
 import { destinationHash } from './domain/otp';
 import {
   accessTokenIssuer,
@@ -31,14 +30,11 @@ import {
   createCredentialCore,
   createSessionTokens,
   createSignInModule,
-  createSignInStore,
-  createRedisPendingSignIns,
   mountSignInRoutes,
   pendingSignInKey,
   reauthKey,
 } from './index';
 import { localIntegrityVerifier, otpCooldownKey } from './infrastructure/credential-adapters';
-import { createCredentialConfig } from './infrastructure/credential-store';
 
 // Integration: MOD-03-API-04 through the HTTP routes, on the local PostgreSQL and Redis
 // (`pnpm services:up`, `pnpm db:migrate`). Every member is made for this run and deleted after it,
@@ -84,7 +80,6 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
   let admin: Database;
   let redis: RedisClient;
   let rateLimits: RateLimits;
-  let signInDeps: Omit<MemberSignInDeps, 'senders'> | null = null;
   const members: string[] = [];
   const redisKeys = new Set<string>([`rl:login.ip:${IP}`, `lock:login.ip:${IP}`]);
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');
@@ -189,27 +184,6 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     await policies.reload();
     rateLimits = { policies, limiter: createRedisRateLimiter(redis) };
     app = appWith({ email: emailSender, phone: phoneSender });
-    const core = createCredentialCore({
-      database,
-      redis,
-      rateLimits,
-      breach: { isBreached: () => Promise.resolve(false) },
-      integrity: localIntegrityVerifier,
-      logger,
-    });
-    signInDeps = {
-      database,
-      repository: createSignInStore(database),
-      pending: createRedisPendingSignIns({
-        redis,
-        ttlMinutes: () => createCredentialConfig(database).otpTtlMinutes(),
-      }),
-      sessions: createSessionTokens({ database, redis, access, logger }),
-      otp: core.otp,
-      lockout: core.lockout,
-      integrity: core.integrity,
-      logger,
-    };
   });
 
   afterAll(async () => {
@@ -532,27 +506,34 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
       VALUES ('phone_sign_in', 'sms', ${id}::uuid, ${Buffer.from(sha(`proof-${run}`), 'hex')},
               '•••• 0000', '$argon2id$synthetic', now() + interval '5 minutes', 3)
       RETURNING id::text AS id`);
+    // Through the module's bound step, as API-06a and API-07 call it.
+    const module = createSignInModule({
+      database,
+      redis,
+      core: createCredentialCore({
+        database,
+        redis,
+        rateLimits,
+        breach: { isBreached: () => Promise.resolve(false) },
+        integrity: localIntegrityVerifier,
+        logger,
+      }),
+      sessions: createSessionTokens({ database, redis, access, logger }),
+      logger,
+    });
     const outcome = await withMemberTx(database, id, (tx) =>
-      signInMember(
-        {
-          store: signInDeps!.repository,
-          pending: signInDeps!.pending,
-          sessions: signInDeps!.sessions,
+      module.signInMember(tx, {
+        member: { id, status: 'active', onboardingStep: 10 },
+        method: 'phone_otp',
+        identifierHash: sha(PHONE),
+        device: {
+          fingerprintHash: sha(`device-${run}-l`),
+          platform: 'android',
+          integrity: 'meets_device',
+          ip: '192.0.2.7',
         },
-        tx,
-        {
-          member: { id, status: 'active', onboardingStep: 10 },
-          method: 'phone_otp',
-          identifierHash: sha(PHONE),
-          device: {
-            fingerprintHash: sha(`device-${run}-l`),
-            platform: 'android',
-            integrity: 'meets_device',
-            ip: '192.0.2.7',
-          },
-          deviceProven: { otpChallengeId: otp!.id },
-        },
-      ),
+        deviceProven: { otpChallengeId: otp!.id },
+      }),
     );
     expect(outcome).toMatchObject({ kind: 'signed_in', newDevice: true });
     await outcome.afterCommit();

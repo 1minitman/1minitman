@@ -9,7 +9,7 @@ import {
 import {
   mountSignInRoutes,
   mountTokenRoutes,
-  type MemberSignIn,
+  type SignInModule,
   type TokenRoutesDeps,
 } from '../modules/member-identity';
 import type { Notifications } from '../modules/notifications';
@@ -143,10 +143,11 @@ export interface SurfaceDeps {
    */
   catalogues?: { repository?: CatalogueRepository; memberOptions?: MemberOptionsSource };
   /**
-   * MOD-03: the member token service (`POST /v1/auth/refresh`) and member sign-in (API-04);
-   * each absent without a signing key, and its routes answer 503.
+   * MOD-03: the member token service (`POST /v1/auth/refresh`) and member sign-in (API-04, with
+   * the bound `signInMember` that API-06a and API-07 call); each absent without a signing key, and
+   * its routes answer 503.
    */
-  memberIdentity?: TokenRoutesDeps & { signIn?: MemberSignIn };
+  memberIdentity?: TokenRoutesDeps & { signIn?: SignInModule };
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {

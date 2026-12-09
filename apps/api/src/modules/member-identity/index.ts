@@ -1,4 +1,4 @@
-import type { Database } from '@1minitman/db';
+import type { Database, Tx } from '@1minitman/db';
 import type { RedisClient } from 'bun';
 import type { Logger } from '../../platform/logger';
 import type { BreachCheck } from '../../platform/passwords/breach';
@@ -20,6 +20,7 @@ import {
   type MemberSignInDeps,
 } from './application/member-sign-in';
 import { createSignInStore } from './infrastructure/sign-in-store';
+import { signInMember, type SignInInput, type SignInOutcome } from './application/sign-in';
 import { createRedisPendingSignIns } from './infrastructure/pending-sign-ins';
 import type { SessionTokens as SessionTokensType } from './infrastructure/token-sessions';
 
@@ -122,7 +123,16 @@ export {
 } from './infrastructure/pending-sign-ins';
 export { mountSignInRoutes, type SignInRoutesDeps } from './http/sign-in-routes';
 
-/** The sign-in service from the credential core and the token service. */
+/**
+ * The sign-in module: the routes' service, and `signInMember` bound to the same store, pending
+ * sign-ins and token service, so API-06a and API-07 call it from their own transactions without
+ * building any of them again.
+ */
+export type SignInModule = MemberSignIn & {
+  signInMember: (tx: Tx, input: SignInInput) => Promise<SignInOutcome>;
+};
+
+/** The sign-in module from the credential core and the token service. */
 export const createSignInModule = (deps: {
   database: Database;
   redis: RedisClient;
@@ -130,15 +140,16 @@ export const createSignInModule = (deps: {
   sessions: SessionTokensType;
   logger: Logger;
   senders?: MemberSignInDeps['senders'];
-}): MemberSignIn => {
+}): SignInModule => {
   const repository = createSignInStore(deps.database);
-  return createMemberSignIn({
+  const pending = createRedisPendingSignIns({
+    redis: deps.redis,
+    ttlMinutes: () => createCredentialConfig(deps.database).otpTtlMinutes(),
+  });
+  const service = createMemberSignIn({
     database: deps.database,
     repository,
-    pending: createRedisPendingSignIns({
-      redis: deps.redis,
-      ttlMinutes: () => createCredentialConfig(deps.database).otpTtlMinutes(),
-    }),
+    pending,
     sessions: deps.sessions,
     otp: deps.core.otp,
     lockout: deps.core.lockout,
@@ -146,4 +157,6 @@ export const createSignInModule = (deps: {
     senders: deps.senders ?? {},
     logger: deps.logger,
   });
+  const shared = { store: repository, pending, sessions: deps.sessions };
+  return { ...service, signInMember: (tx, input) => signInMember(shared, tx, input) };
 };
