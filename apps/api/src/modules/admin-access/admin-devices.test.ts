@@ -339,6 +339,8 @@ describe.skipIf(!url)('trusted devices on PostgreSQL (MOD-01-API-09 (b))', () =>
       revoked_by: decider.adminId,
     });
     expect((await device(first.deviceId))?.rejected_at).not.toBeNull();
+    // Closed rows are never live: `revoked_at` is what live-device reads go by.
+    expect((await device(first.deviceId))?.revoked_at).not.toBeNull();
     expect(await statusOf(owner, first.deviceId)).toBe('rejected');
     expect(await deviceAudit(first.deviceId)).toEqual([
       `${REGISTER_ACTION}.request`,
@@ -353,6 +355,7 @@ describe.skipIf(!url)('trusted devices on PostgreSQL (MOD-01-API-09 (b))', () =>
       revoked_by: owner.adminId,
     });
     expect(await statusOf(owner, second.deviceId)).toBe('cancelled');
+    expect((await device(second.deviceId))?.revoked_at).not.toBeNull();
     expect(await deviceAudit(second.deviceId)).toContain('admin.device.cancel');
   });
 
@@ -477,7 +480,7 @@ describe.skipIf(!url)('trusted devices on PostgreSQL (MOD-01-API-09 (b))', () =>
         adminId: owner.adminId,
         sessionId: owner.sessionId,
         factorId: key,
-        action: 'admin.login',
+        action: 'admin.session.create',
         at,
       });
     await signIn(new Date());
@@ -524,7 +527,7 @@ describe.skipIf(!url)('trusted devices on PostgreSQL (MOD-01-API-09 (b))', () =>
       const forbidden = await call(other, 'GET', `/admin-devices?admin_id=${owner.adminId}`);
       expect(forbidden.status).toBe(403);
       const bad = await call(other, 'POST', '/admin-devices', { label: 'x' });
-      expect(bad.status).toBe(400);
+      expect(bad.status).toBe(422);
 
       const revoked = await call(other, 'POST', `/admin-devices/${id}/revoke`, { reason: REASON });
       expect(revoked.status).toBe(200);

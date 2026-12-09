@@ -324,6 +324,14 @@ const toItem = (row: DeviceRow): DeviceItem => ({
   revoked_by: row.revokedBy,
 });
 
+/** A refusal found inside an audited transaction: thrown to roll it back, then answered. */
+class DeviceRefusal extends Error {
+  constructor(readonly refusal: Refusal) {
+    super(refusal.code);
+    this.name = 'DeviceRefusal';
+  }
+}
+
 export interface DeviceListFilter {
   /** Another admin's devices: only with `admins.manage`. */
   adminId?: string;
@@ -471,18 +479,24 @@ export const createAdminDevices = (deps: {
             ...(actor.caller.requestId ? { requestId: actor.caller.requestId } : {}),
           }
         : contextOf(actor, MANAGE_PERMISSION, reason);
+      // A refusal found under the lock is thrown, so the transaction (which must audit what it
+      // writes) rolls back with nothing written, and answered here.
       const outcome = await withAuditedAdminTx(database, context, async (tx, audit) => {
         const row = await lockDevice(tx, deviceId);
-        if (!row) return { ok: false, code: 'not_found' } as Refusal;
+        if (!row) throw new DeviceRefusal({ ok: false, code: 'not_found' });
         if (row.revokedAt !== null) {
-          return { ok: false, code: 'illegal_state', details: { cause: 'not_active' } } as Refusal;
+          throw new DeviceRefusal({
+            ok: false,
+            code: 'illegal_state',
+            details: { cause: 'not_active' },
+          });
         }
         if (row.approvedBy === null) {
-          return {
+          throw new DeviceRefusal({
             ok: false,
             code: 'illegal_state',
             details: { cause: 'pending', approval_id: row.approvalId },
-          } as Refusal;
+          });
         }
         await tx
           .update(adminTrustedDevices)
@@ -497,6 +511,9 @@ export const createAdminDevices = (deps: {
           plain: ['status', 'own'],
         });
         return { ok: true as const };
+      }).catch((error: unknown) => {
+        if (error instanceof DeviceRefusal) return error.refusal;
+        throw error;
       });
       if (!outcome.ok) return outcome;
       const [row] = await db
