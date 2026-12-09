@@ -39,6 +39,7 @@ import {
 import { createApprovalEngine, type ApprovalEngine } from './infrastructure/approval-engine';
 import { createSecurityAlerts, type AlertRaised } from './application/security-alerts';
 import { createAlertsRepository } from './infrastructure/alerts-repository';
+import { createAlertMailer } from './infrastructure/alert-mail';
 import type { Logger } from '../../platform/logger';
 import { registerRbacExecutors } from './infrastructure/rbac-executors';
 import { createRbacReader, type RbacReader } from './infrastructure/rbac-reader';
@@ -163,8 +164,9 @@ export const createAdminAccess = ({
   // So do admin accounts (MOD-01-API-08). Without the field cipher (tools), an invite cannot
   // seal its token and refuses with 503 when approved.
   const queueReassigners = createQueueReassigners();
+  const cipher = signInDeps?.cipher ?? fieldCipher ?? noCipher;
   registerAdminManagementExecutors(approvalRegistry, {
-    cipher: signInDeps?.cipher ?? fieldCipher ?? noCipher,
+    cipher,
     reassigners: queueReassigners,
     ...(sessionsEnded ? { sessionsEnded } : {}),
   });
@@ -187,11 +189,13 @@ export const createAdminAccess = ({
     ports,
     sessionLive: (sessionId) => sessionRepository.sessionLive(sessionId, now()),
   });
-  const repository = createSignInRepository(database, alertRaised);
+  // Each alert that names an admin e-mails them N38 (GAP-MOD01-07); no field key, no e-mail.
+  const alertMail = createAlertMailer(cipher, logger);
+  const repository = createSignInRepository(database, alertRaised, alertMail);
   const securityAlerts =
     signInDeps &&
     createSecurityAlerts({
-      repository: createAlertsRepository(database),
+      repository: createAlertsRepository(database, alertMail),
       state: signInDeps.state,
       ...(alertRaised ? { alertRaised } : {}),
       ...(sessionsEnded ? { sessionsEnded } : {}),
