@@ -37,6 +37,11 @@ import { registerRbacExecutors } from './infrastructure/rbac-executors';
 import { createRbacReader, type RbacReader } from './infrastructure/rbac-reader';
 import { registerAdminManagementExecutors } from './infrastructure/admin-management-executors';
 import { createAdminDirectory, type AdminDirectory } from './infrastructure/admin-directory';
+import {
+  createAdminDevices,
+  registerDeviceExecutors,
+  type AdminDevices,
+} from './infrastructure/admin-devices';
 import { createQueueReassigners, type QueueReassigners } from './application/queue-reassigner';
 
 export {
@@ -82,6 +87,8 @@ export interface AdminAccess {
   exports: Exports;
   /** The admin list and detail, and the unlock without approval (MOD-01-API-08). */
   adminDirectory: AdminDirectory;
+  /** Trusted devices: list, registration through approval, revocation (MOD-01-API-09 (b)). */
+  adminDevices: AdminDevices;
   /**
    * Where each module that owns a work queue registers its `QueueReassigner` (rule 41,
    * GAP-MOD01-31): a deactivated admin's work goes back through every one of them.
@@ -142,6 +149,7 @@ export const createAdminAccess = ({
     reassigners: queueReassigners,
     ...(sessionsEnded ? { sessionsEnded } : {}),
   });
+  registerDeviceExecutors(approvalRegistry);
   const session: AdminAccess['session'] = async (request) => {
     const token = readSessionToken(appEnv, request.headers.get('cookie'));
     if (!token || !isWellFormedToken(token)) return { allow: false, code: 'unauthenticated' };
@@ -161,6 +169,7 @@ export const createAdminAccess = ({
     sessionLive: (sessionId) => sessionRepository.sessionLive(sessionId, now()),
   });
   const repository = createSignInRepository(database);
+  const approvals = createApprovalEngine({ database, registry: approvalRegistry, now });
   const signIn: AdminSignInWiring | undefined = signInDeps && {
     appEnv,
     pendingSeconds: PENDING_SIGNIN_SECONDS,
@@ -233,7 +242,7 @@ export const createAdminAccess = ({
     ...(signIn ? { signIn } : {}),
     streamFilter,
     approvalRegistry,
-    approvals: createApprovalEngine({ database, registry: approvalRegistry, now }),
+    approvals,
     rbac: createRbacReader(database),
     auditLog: createAuditLog({ repository: createAuditLogRepository(database) }),
     exports: createExports({
@@ -248,6 +257,12 @@ export const createAdminAccess = ({
       now,
     }),
     adminDirectory: createAdminDirectory(database, now),
+    adminDevices: createAdminDevices({
+      database,
+      approvals,
+      recentlyVerified: (sessionId, at) => repository.recentlyVerified(sessionId, at),
+      now,
+    }),
     queueReassigners,
   };
 };
@@ -326,3 +341,4 @@ export type {
   QueueReassignment,
 } from './application/queue-reassigner';
 export type { AdminDirectory } from './infrastructure/admin-directory';
+export type { AdminDevices } from './infrastructure/admin-devices';
