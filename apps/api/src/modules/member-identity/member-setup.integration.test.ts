@@ -307,11 +307,16 @@ describe.skipIf(!ready)('member set-up on PostgreSQL (MOD-03-API-03c)', () => {
   test('E4 before C4: the nickname waits in the draft and C4 uses it (GAP-MOD03-53)', async () => {
     const { caller, onboarding } = await accountAtC5('Ada', true);
     await setup().setNickname(caller, `Ife${tag}`);
-    const [draft] = await admin!.db.execute<{ nickname: string }>(sql`
-      SELECT onboarding_draft->>'nickname' AS nickname FROM users WHERE id = ${caller.memberId}::uuid`);
-    expect(draft!.nickname).toBe(`Ife${tag}`);
+    const [draft] = await admin!.db.execute<{ nickname: string; source: string }>(sql`
+      SELECT onboarding_draft->>'nickname' AS nickname,
+             onboarding_draft->>'nickname_source' AS source
+        FROM users WHERE id = ${caller.memberId}::uuid`);
+    expect(draft).toEqual({ nickname: `Ife${tag}`, source: 'chosen' });
     await onboarding.save(caller, { step: 'intention', intention: 'long_term' });
-    expect((await profile(caller.memberId)).nickname).toBe(`Ife${tag}`);
+    expect(await profile(caller.memberId)).toMatchObject({
+      nickname: `Ife${tag}`,
+      is_default: false,
+    });
   });
 
   test('legal read: English fallback; production serves published documents only', async () => {

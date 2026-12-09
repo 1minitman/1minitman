@@ -93,7 +93,7 @@ const setupTx = (tx: Tx, memberId: string): SetupTx => ({
     await tx.execute(sql`
       UPDATE users
          SET onboarding_draft = coalesce(onboarding_draft, '{}'::jsonb)
-                                || jsonb_build_object('nickname', ${nickname}::text),
+                                || jsonb_build_object('nickname', ${nickname}::text, 'nickname_source', 'chosen'),
              updated_at = now()
        WHERE id = ${memberId}::uuid`);
   },

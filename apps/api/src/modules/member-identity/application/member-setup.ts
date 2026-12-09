@@ -66,7 +66,7 @@ export interface SetupTx {
   account(): Promise<SetupAccount | null>;
   /** Another member holds the name in `nickname_history` (case ignored). */
   heldByOther(nickname: string): Promise<boolean>;
-  /** Before C4 (GAP-MOD03-53): the nickname waits in the draft. */
+  /** Before C4 (GAP-MOD03-53): the nickname waits in the draft, marked as chosen (TRX-159 (3)). */
   saveDraftNickname(nickname: string): Promise<void>;
   /** Holds the old name for `holdDays` and stores the new one, no longer the default. */
   changeNickname(nickname: string, holdDays: number): Promise<void>;
