@@ -149,6 +149,10 @@ describe('abuse rules (ruling R9)', () => {
     expect(matchRules(rules, 'the.support.team')).toHaveLength(1);
     expect(matchRules(rules, 'badminton')).toHaveLength(0);
     expect(matchRules(rules, 'supporter')).toHaveLength(0);
+    // The left boundary too: a term inside a longer word, or after a digit, is not a match.
+    expect(matchRules(rules, 'sysadmin')).toHaveLength(0);
+    expect(matchRules(rules, '1admin')).toHaveLength(0);
+    expect(matchRules(rules, 'x_admin')).toHaveLength(1);
   });
 
   test('keyword terms are literal and blank terms are ignored', () => {
