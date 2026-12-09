@@ -59,6 +59,10 @@ INSERT INTO remote_config (key, value, value_type, description, is_public, sourc
    'Age at which an account still in onboarding is deleted by auth.onboarding.purge', false,
    'TR §16.1, GAP-MOD03-05, TRX-101 (owner 9 Dec 2026)', 'days', 'auth')
 ON CONFLICT (key) DO NOTHING;
+-- The purge deletes people: its age is bounded so no edit can purge a sign-up in progress. The
+-- bounds are a safety guard asked for in review of #154, not a sourced rule; the owner may change
+-- them (GAP-MOD03-14). A null value means the job purges nothing (MOD-03-WRK-01).
+UPDATE remote_config SET min_value = 7, max_value = 365 WHERE key = 'auth.onboarding_purge_days';
 
 UPDATE remote_config SET group_key = 'auth' WHERE key IN ('auth.age_gate_block_days', 'auth.password_min_length') AND group_key IS NULL;
 UPDATE remote_config SET unit = 'characters' WHERE key = 'auth.password_min_length' AND unit IS NULL;

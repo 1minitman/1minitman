@@ -173,8 +173,10 @@ describe.skipIf(!ready)('migration 0018: member identity', () => {
         unit: string;
         group_key: string;
         is_public: boolean;
+        min_value: string | null;
+        max_value: string | null;
       }[]
-    >`SELECT key, value, value_type, unit, group_key, is_public FROM remote_config
+    >`SELECT key, value, value_type, unit, group_key, is_public, min_value, max_value FROM remote_config
        WHERE key IN ('auth.session_absolute_days', 'auth.onboarding_purge_days') ORDER BY key`;
     expect([...seeded]).toEqual([
       {
@@ -184,6 +186,9 @@ describe.skipIf(!ready)('migration 0018: member identity', () => {
         unit: 'days',
         group_key: 'auth',
         is_public: false,
+        // The purge deletes people: bounded so no edit purges a sign-up in progress.
+        min_value: '7',
+        max_value: '365',
       },
       {
         key: 'auth.session_absolute_days',
@@ -192,6 +197,8 @@ describe.skipIf(!ready)('migration 0018: member identity', () => {
         unit: 'days',
         group_key: 'auth',
         is_public: false,
+        min_value: null,
+        max_value: null,
       },
     ]);
   });

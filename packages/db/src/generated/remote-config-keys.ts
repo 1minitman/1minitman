@@ -216,8 +216,8 @@ export const REMOTE_CONFIG_KEYS = {
     isPublic: false,
     permissionKey: 'config.remote',
     unit: 'days',
-    min: null,
-    max: null,
+    min: 7,
+    max: 365,
     group: 'auth',
   },
   'auth.password_min_length': {
