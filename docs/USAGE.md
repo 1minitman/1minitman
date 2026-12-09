@@ -80,6 +80,33 @@ pnpm dev --only api,admin    # choose: api, worker, admin, web, site, mobile
 pnpm dev --skip-services     # you run PostgreSQL and Redis yourself
 ```
 
+### A local admin for the console
+
+Admins are invited, and inviting through the API comes later (`MOD-01-API-08`). Until then a dev
+tool mints the invite on your own machine:
+
+```bash
+pnpm --filter @1minitman/api admin:dev-invite --email you@console.test   # --role super_admin by default
+```
+
+Before running it, set two settings in `.env.development`, or the admin cannot enrol a second factor:
+
+| Setting                | Value                              | Without it                 |
+| ---------------------- | ---------------------------------- | -------------------------- |
+| `FIELD_ENCRYPTION_KEY` | your own `openssl rand -base64 32` | no authenticator app (503) |
+| `ADMIN_CONSOLE_ORIGIN` | `http://localhost:5173`            | no passkeys                |
+
+The key is local to your machine: never share or commit it. The tool notes either one when it is
+missing.
+
+It prints the invite link and its expiry (`admin.invite_valid_hours`, 72 h). Open the link, set a
+password and enrol an authenticator app or a passkey; from then on sign in with that address. The
+address must end in `.test`, `example.com` or `example.org`. The tool refuses unless `APP_ENV` is
+`local` and `ADMIN_DATABASE_URL` points at `localhost` or `127.0.0.1`. Run it again for an admin
+who has not finished enrolling and it issues a new link (the old one stops working); for any other
+admin it refuses. Until the console has its `/invite/<token>` page (`MOD-01-ADM-01`), accept the
+token with `POST /admin/v1/invites/{token}/accept`.
+
 ## 3. Everyday commands
 
 | Command                                     | What it does                                                                           |
@@ -213,12 +240,27 @@ Add a file under `apps/site/src/pages/`, then set `ready: true` for its link in
 The website ships no inline code: its Content-Security-Policy allows none, and the build fails
 on an inline script, a `<style>` element or a style attribute. Put scripts in a component's
 `<script>` (Astro emits a file) and styles in classes. Run `pnpm check:site` before you push: it
-builds the site and runs the colour, link, JSON-LD and browser tests, then Lighthouse.
+builds the site and runs the colour, link, JSON-LD, size and browser tests.
 
-Lighthouse CI holds the website to its budgets: every category 95 or more, LCP at most 2.5 s, CLS
-at most 0.1, on the home page of each locale (median of three runs, throttled mobile profile).
-The numbers are in `apps/site/lighthouserc.json`; to run it alone after a build,
-`pnpm --filter @1minitman/site lighthouse`. Reports land in `apps/site/.lighthouseci/`.
+Size budgets are in `budgets.json` at the repository root. After a build, `pnpm check:budgets`
+measures every page of the website against them (HTML, CSS, first-view JavaScript, the text font,
+hero images, which are the files matching `heroPattern` there, and the first view as a whole); add `-- --report` to see each measure. Text files
+are counted gzip-compressed, and 1 KB is 1,000 bytes.
+
+The member app's download size is the `app` section of the same file. After an Android release
+build (section 7), `pnpm --filter @1minitman/mobile check:size` works out what one phone downloads
+for each ARM processor type (the shared files plus that type's native libraries, each counted
+gzip-compressed) and fails at 30 MB or more; add `-- --report` to see what the total is made of,
+or `-- --apk <file>` to measure another build. It is an estimate from the build, not the store's
+figure, and iOS is not measured (GAP-MOD00-68). CI holds the budget on the store's figure
+instead: the job `app-size` builds the release bundle, makes the split APKs with `bundletool`
+(a pinned, checked jar that runs only in CI, 1MM-ADR-0086) and passes its table with
+`-- --sizes <csv>`; with `--apk` beside it, the universal APK's file size and the estimate are
+recorded, and fail nothing. Run it with the repository's Node (`.nvmrc`):
+the figure depends on the zlib library inside Node, so another Node can read differently on the
+same build (one build read 16.0 MB and 16.5 MB on 8 Dec 2026). The script prints the Node and
+zlib versions with the figure and says when the Node is not the repository's. The CI job `app-size` (workflow `Mobile health`)
+makes the build and runs it when the app changes.
 
 The website has a service worker (production builds only). It keeps the offline page, the legal
 pages and the help articles a visitor has read, and nothing else.
@@ -314,7 +356,8 @@ The exact screen to click through for each key is written next to its variable i
   repository. Leave them empty on your machine: with `APP_ENV=local` the build uses an id that
   exists only on a simulator. Every other environment refuses to build without them.
 - **Tests.** `pnpm --filter @1minitman/mobile test` runs the unit and component tests (Jest,
-  React Native Testing Library) with the coverage floor. `pnpm --filter @1minitman/mobile e2e`
+  React Native Testing Library) and fails under 90% of lines or 85% of branches, the same in
+  `packages/ui-native`. `pnpm --filter @1minitman/mobile e2e`
   runs the Maestro flows in `apps/mobile/.maestro/` against the app installed on the running
   simulator or emulator (install Maestro first: maestro.dev). Flows find elements by `testID`.
   Maestro runs on a developer's machine, not in CI (GAP-MOD00-48).
@@ -330,8 +373,16 @@ The exact screen to click through for each key is written next to its variable i
   (null means it was not kept: show the action as failed). The auth module calls
   `outbox.setMember(id)` at sign-in and when a session is restored; until it has, the outbox
   sends and queues nothing;
-  `send` passes the item's `id` to the API as the client id. Messages are never queued. The
-  banner (ES5) is in the root layout and needs nothing from a screen.
+  `send` passes the item's `id` to the API as the client id. Register a sender when the app
+  starts, not when a screen opens: an item whose kind has no sender yet is kept, and holds
+  everything queued behind it until one registers (or until it is seven days old). Registering
+  sends that kind's kept items at once, and `setMember(id)` sends what is queued, when a member is
+  known and the phone is online; the reconnect watcher tries again for what such a send leaves.
+  The "Back online" banner shows the outbox's own count (`outbox.visibleSent()`) of `visible`
+  items sent since the connection returned, whoever started the send; `outbox.onRun(listener)`
+  tells of every run. `useOutboxStore`'s `pending`
+  (and `outbox.waiting()`) counts what waits to be sent and leaves out items whose kind has no
+  sender; `outbox.pending()` lists everything kept. Messages are never queued. The banner (ES5) is in the root layout and needs nothing from a screen.
 - **Tab shell and menu.** `src/app/(tabs)/_layout.tsx` holds the five tabs and the menu drawer
   (D3). Words come from `useTranslate()`, which follows `locale` in the preferences store: call
   `usePreferencesStore.getState().setLocale(code)` and every label is drawn again. A tab with a
@@ -504,7 +555,13 @@ secrets and variables.
 Terraform creates one Direct Upload project per app (`1minitman-staging-site`, `-admin`,
 `-web`); Cloudflare builds nothing. After the API deploy and smoke check, the staging run builds
 the three apps with the `staging` environment's `VITE_API_URL`, `PUBLIC_API_URL` and
-`PUBLIC_SITE_URL`, checks the bundles and uploads them. Every pull request that touches the
+`PUBLIC_SITE_URL`, checks the bundles and uploads them. The job then fails unless Pages took each
+upload as the project's production deployment (a preview would leave the custom host on an older
+one), and unless the website at `PUBLIC_SITE_URL` answers with the headers of this build
+(`check:deployed-headers`, above; five tries). On staging every page also carries
+`X-Robots-Tag: noindex`, which `scripts/add-noindex-header.mjs` writes inside the `/*` rule of each
+`_headers` file: Pages keeps one rule per path, so a second `/*` block would replace the first.
+Every pull request that touches the
 console, the web app or a package gets preview links for both in a comment
 (`.github/workflows/preview.yml`); fork pull requests get none. Everything on staging, previews
 included, is behind Cloudflare Access: sign in with a one-time code sent to an allowed address.
@@ -516,8 +573,10 @@ Owner inputs for this step (names only; the steps are in [infra/README.md](../in
   Edit and Access Apps and Policies Edit; a separate CI token with Pages Edit only.
 - `envs/staging/terraform.tfvars`: `access_allowed_emails` or `access_allowed_email_domains`;
   optionally `pages_hosts` (GAP-MOD00-13).
-- GitHub `staging`: secret `CLOUDFLARE_PAGES_API_TOKEN`; variables `VITE_API_URL`,
-  `PUBLIC_API_URL`, `PUBLIC_SITE_URL`.
+- GitHub `staging`: secrets `CLOUDFLARE_PAGES_API_TOKEN`, `CF_ACCESS_CLIENT_ID` and
+  `CF_ACCESS_CLIENT_SECRET` (a Cloudflare Access service token that may read the staging site;
+  the deploy's header check sends it); variables `VITE_API_URL`, `PUBLIC_API_URL`,
+  `PUBLIC_SITE_URL`.
 - GitHub `preview` environment: secrets `CLOUDFLARE_PAGES_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`;
   variable `VITE_API_URL`.
 - Repository variable `STAGING_DEPLOY_ENABLED` = `true`, last.
@@ -535,6 +594,24 @@ Owner inputs for this step (names only; the steps are in [infra/README.md](../in
 | App on a phone can't reach the API             | Use your computer's Wi-Fi address in `EXPO_PUBLIC_API_URL`, same Wi-Fi network. |
 | App shows old code                             | In the mobile task press `r`; if still stale, restart with `expo start -c`.     |
 | Types wrong after changing a route             | `pnpm contracts:generate`.                                                      |
+
+**Checking an audit export offline.** A console audit export (CSV or JSONL) carries each row's
+`prev_hash`, `row_hash` and `hash_input`, the exact text the database hashed. Anyone with the
+file can re-check it, with no database and nothing installed but Node:
+
+```sh
+node scripts/verify-audit-export.mjs audit-export.csv
+```
+
+It prints `N rows, 0 failures` and exits 0 when every row verifies, 1 when one does not (each is
+named by `chain_seq`), 2 when the file cannot be read. An export with filters leaves gaps in
+`chain_seq`; those are listed as "not contiguous", not failed. Only an export without filters
+shows that no row is missing.
+
+**Many console tabs, and requests hang (local only).** Each signed-in console tab keeps one
+stream open (`GET /admin/v1/stream`). The local dev server speaks HTTP/1.1, where a browser
+allows six connections to one origin, so with six tabs open further requests wait. Close a tab.
+Hosted environments use HTTP/2 and have no such limit.
 
 ## 11. Where the product decisions live
 
