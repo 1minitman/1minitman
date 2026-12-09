@@ -14,7 +14,20 @@ import {
 } from './modules/admin-access';
 import { createRangeBreachCheck } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
+import {
+  createCatalogueRepository,
+  createMemberOptionsSource,
+  registerCatalogueExecutors,
+} from './modules/catalogues';
 import { createNotifications } from './modules/notifications';
+import {
+  createConfigAdminRepository,
+  createConfigBootstrapModule,
+  createPlatformConfigModule,
+  createReadOnlyGateModule,
+  FLAGS_CACHE_KEY,
+  registerConfigExecutors,
+} from './modules/platform-config';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
 import {
@@ -174,6 +187,10 @@ const adminAccess = createAdminAccess({
     breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
   },
 });
+// MOD-02-API-05: flag, remote-config and maintenance changes through the approval engine.
+registerConfigExecutors(adminAccess.approvalRegistry);
+// MOD-02-API-07: the catalogue changes that need a second admin.
+registerCatalogueExecutors(adminAccess.approvalRegistry);
 // The admin event stream (MOD-00-API-07): MOD-01 decides who receives each event.
 const adminStream = createAdminStreamHub({
   relay,
@@ -212,6 +229,12 @@ const metricsFlusher = startMetricsFlusher({
   logger,
 });
 
+// MOD-02: remote config and flags (API-01), `GET /v1/config` on the member login (API-02), and the
+// website's config behind `GET /public/v1/config` and the website form guard (API-03).
+const platformConfig = createPlatformConfigModule({ database, redis, logger });
+const configBootstrap = createConfigBootstrapModule({ database, config: platformConfig });
+const readOnlyGate = createReadOnlyGateModule({ database, logger });
+
 const app = createApp({
   env,
   logger,
@@ -231,6 +254,9 @@ const app = createApp({
     realtime: { gateway, adminStream },
     webhooks,
     notifications,
+    siteConfig: platformConfig.siteConfig,
+    configBootstrap,
+    readOnlyGate,
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),
@@ -241,6 +267,16 @@ const app = createApp({
       adminDirectory: adminAccess.adminDirectory,
       adminDevices: adminAccess.adminDevices,
       breakGlass: adminAccess.breakGlass,
+    },
+    configAdmin: {
+      repository: createConfigAdminRepository(adminDatabase),
+      dropFlagCache: async () => {
+        await redis.send('DEL', [FLAGS_CACHE_KEY]);
+      },
+    },
+    catalogues: {
+      repository: createCatalogueRepository(adminDatabase),
+      memberOptions: createMemberOptionsSource(database),
     },
   },
 });

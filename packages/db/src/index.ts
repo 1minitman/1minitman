@@ -56,3 +56,10 @@ export type {
   BreakGlassOpened,
   BreakGlassRefusal,
 } from './break-glass';
+export { PUBLIC_REMOTE_CONFIG_KEYS, REMOTE_CONFIG_KEYS } from './generated/remote-config-keys';
+export type { RemoteConfigKey, RemoteConfigValue } from './generated/remote-config-keys';
+export type {
+  RemoteConfigKeySpec,
+  RemoteConfigValueOf,
+  RemoteConfigValueType,
+} from './remote-config-keys';
