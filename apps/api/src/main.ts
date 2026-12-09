@@ -39,6 +39,7 @@ import {
 import { createRedisIdempotencyStore } from './platform/idempotency';
 import { createLogger } from './platform/logger';
 import { createR2Storage, r2ConfigFromEnv } from './platform/storage';
+import { createDirectorySnapshotStore, createTranslationsModule } from './modules/translations';
 import {
   createRequestMetrics,
   createSentryTelemetry,
@@ -220,6 +221,22 @@ if (env.APP_ENV !== 'local' && !env.ADMIN_EDGE_SECRET) {
   });
 }
 
+// Translations (MOD-02-API-08): publish snapshots go to a directory until the owner creates an
+// R2 bucket for them (TRX-129). On a hosted service that directory does not outlive a deploy, so
+// there it is not durable and a publish is refused with 503 (GAP-MOD02-17).
+const translations = createTranslationsModule({
+  adminDatabase,
+  memberDatabase: database,
+  snapshots: createDirectorySnapshotStore(env.I18N_SNAPSHOT_DIR, {
+    durable: env.APP_ENV === 'local',
+  }),
+});
+if (env.APP_ENV !== 'local') {
+  logger.warn('translation publishing is off: no R2 bucket for snapshots yet', {
+    missing: ['an R2 bucket for i18n snapshots (owner item, TRX-129)'],
+  });
+}
+
 // Request rollups (MOD-00 behaviour 15): measured in memory, flushed each minute to
 // api_request_rollups and api_request_samples on the member pool, off the request path.
 const metrics = createRequestMetrics();
@@ -274,6 +291,7 @@ const app = createApp({
         await redis.send('DEL', [FLAGS_CACHE_KEY]);
       },
     },
+    translations,
     catalogues: {
       repository: createCatalogueRepository(adminDatabase),
       memberOptions: createMemberOptionsSource(database),
