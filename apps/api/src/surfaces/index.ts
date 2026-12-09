@@ -4,7 +4,10 @@ import type { Notifications } from '../modules/notifications';
 import {
   mountConfigRoute,
   unwiredConfigBootstrap,
+  mountSiteConfigRoutes,
+  unavailableSiteConfig,
   type ConfigBootstrapReader,
+  type SiteConfig,
 } from '../modules/platform-config';
 import type { AdminGuards, MemberGuards } from '../platform/auth';
 import { createRouter, type Router } from '../platform/http/router';
@@ -70,6 +73,13 @@ export interface SurfaceDeps {
    * 503 `dependency_unavailable`.
    */
   configBootstrap?: ConfigBootstrapReader;
+  /**
+   * MOD-02-API-03: the website's config, `GET /public/v1/config`. A website form route attaches
+   * `websiteFormGuard(deps.siteConfig, '<form>')` (platform-config) so it pauses with 503
+   * `maintenance` during website maintenance, unless the form is exempt (rule 13, OD-32).
+   */
+  siteConfig?: SiteConfig;
+  // Absent in tests of other surfaces and in the document emitter: the route answers 503.
   /** MOD-01: what the admin-access routes read (`GET /admin/v1/me`). */
   adminAccess: {
     readMe: AdminAccessRoutesDeps['readMe'];
@@ -86,7 +96,8 @@ export interface SurfaceDeps {
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
   member: (router, deps) =>
     mountConfigRoute(router, deps.configBootstrap ?? unwiredConfigBootstrap),
-  public: (router) => router,
+  public: (router, deps) =>
+    mountSiteConfigRoutes(router, { siteConfig: deps.siteConfig ?? unavailableSiteConfig }),
   admin: (router, deps) =>
     mountAdminAccessRoutes(router, {
       guards: deps.auth.admin,

@@ -11,8 +11,10 @@ import {
   type ConfigBootstrapReader,
 } from './application/bootstrap';
 import { createPlatformConfig, type PlatformConfig } from './application/platform-config';
+import { createSiteConfig, type SiteConfig } from './application/site-config';
 import { createPostgresBootstrapSource } from './infrastructure/postgres-bootstrap-source';
 import { createPostgresConfigSource } from './infrastructure/postgres-config-source';
+import { createPostgresSiteConfigSource } from './infrastructure/postgres-site-config-source';
 import { createRedisConfigCache } from './infrastructure/redis-config-cache';
 
 export {
@@ -49,7 +51,22 @@ export {
   type MemberRole,
   type Platform,
 } from './domain/flags';
-export type { ConfigCache, ConfigSource } from './domain/ports';
+export type { ConfigCache, ConfigSource, SiteConfigSource } from './domain/ports';
+export {
+  createSiteConfig,
+  OFFERS_FLAG,
+  type FormGate,
+  type PublicSiteConfig,
+  type SiteConfig,
+} from './application/site-config';
+export { DEFAULT_RETRY_AFTER_SECONDS } from './domain/site-config';
+export { createPostgresSiteConfigSource } from './infrastructure/postgres-site-config-source';
+export {
+  mountSiteConfigRoutes,
+  PUBLIC_CONFIG_CACHE_CONTROL,
+  unavailableSiteConfig,
+  websiteFormGuard,
+} from './http/site-config-routes';
 export { publicConfig, valueIfSet, type RemoteConfigRow } from './domain/remote-config';
 export { createPostgresConfigSource } from './infrastructure/postgres-config-source';
 export {
@@ -65,12 +82,20 @@ export const createPlatformConfigModule = (deps: {
   database: Database;
   redis: RedisClient;
   logger: Logger;
-}): PlatformConfig =>
-  createPlatformConfig({
+}): PlatformConfig & { siteConfig: SiteConfig } => {
+  const config = createPlatformConfig({
     source: createPostgresConfigSource(deps.database),
     cache: createRedisConfigCache(deps.redis),
     logger: deps.logger,
   });
+  return {
+    ...config,
+    siteConfig: createSiteConfig({
+      source: createPostgresSiteConfigSource(deps.database),
+      flags: config.flags,
+    }),
+  };
+};
 
 /**
  * `GET /v1/config` on the member login (MOD-02-API-02). `catalogueVersions` comes from the
