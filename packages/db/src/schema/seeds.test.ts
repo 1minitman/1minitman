@@ -132,10 +132,10 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     });
   });
 
-  test('worker_jobs: 70 jobs, none both destructive and runnable now', async () => {
-    // 66 in the baseline (54 + 12 in v3.4) and 4 added by 0007.
+  test('worker_jobs: 71 jobs, none both destructive and runnable now', async () => {
+    // 66 in the baseline (54 + 12 in v3.4), 4 added by 0007 and `i18n.publish` by 0015 (TRX-127).
     const jobs = await admin.db.select().from(workerJobs);
-    expect(jobs).toHaveLength(70);
+    expect(jobs).toHaveLength(71);
     expect(jobs.filter((job) => job.isDestructive && job.runNowAllowed)).toEqual([]);
   });
 
@@ -175,10 +175,19 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     });
   });
 
-  test('no seed yet for app_versions, maintenance_windows and i18n_strings', async () => {
-    for (const table of [appVersions, maintenanceWindows, i18nStrings]) {
+  test('no seed yet for app_versions and maintenance_windows', async () => {
+    for (const table of [appVersions, maintenanceWindows]) {
       expect((await admin.db.select({ n: count() }).from(table))[0]?.n).toBe(0);
     }
+  });
+
+  test('i18n_strings: only the 53 English names 0015 seeds, published (TRX-127 (3))', async () => {
+    const names = await admin.db
+      .select({ locale: i18nStrings.locale, status: i18nStrings.status })
+      .from(i18nStrings)
+      .where(sql`${i18nStrings.key} LIKE 'lang.%' OR ${i18nStrings.key} LIKE 'country.%'`);
+    expect(names).toHaveLength(53);
+    expect(names.every((row) => row.locale === 'en' && row.status === 'published')).toBe(true);
   });
 
   describe('rule 24: the launch seeds [ADM A31], [OD-01], [OD-09]', () => {
