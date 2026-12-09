@@ -15,6 +15,7 @@ import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
 import { createLogger } from '../../platform/logger';
 import { testAppDeps } from '../../platform/observability/test-support';
+import type { AdminEventInput } from '../../platform/realtime';
 import {
   createAdminAccess,
   createApprovalEngine,
@@ -23,6 +24,7 @@ import {
 } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import {
+  configChangedEvent,
   CONFIG_CHANGED_EVENT,
   createConfigAdminRepository,
   createPlatformConfig,
@@ -57,6 +59,8 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
   const roleIds: string[] = [];
   const events: { adminId: string; type: string }[] = [];
   let cacheDrops = 0;
+  // config.changed events, by admin (GAP-MOD02-34).
+  const news: { adminId: string; event: AdminEventInput }[] = [];
   let memberId = '';
   const versionIds: string[] = [];
   const windowIds: string[] = [];
@@ -148,7 +152,10 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
     // The same login, with app.env = 'production' in every transaction: the four-eyes trigger on.
     production = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'production', max: 2 });
     access = createAdminAccess({ appEnv: 'local', database });
-    registerConfigExecutors(access.approvalRegistry);
+    registerConfigExecutors(access.approvalRegistry, (adminId, event) => {
+      news.push({ adminId, event });
+      return Promise.resolve();
+    });
     const all = [
       'config.flags',
       'config.remote',
@@ -406,8 +413,10 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
             eq(adminNotifications.adminId, superAdmin.adminId),
             like(adminNotifications.link, `%${killKey}`),
           ),
-        );
-      expect(bell).toEqual([{ type: FLAG_KILL_NOTIFICATION }]);
+        )
+        .orderBy(adminNotifications.createdAt);
+      // The approved create rang first (GAP-MOD02-34), then the kill.
+      expect(bell).toEqual([{ type: 'config.flag.create' }, { type: FLAG_KILL_NOTIFICATION }]);
       expect(events.filter((event) => event.adminId === superAdmin.adminId)).toEqual([
         { adminId: superAdmin.adminId, type: CONFIG_CHANGED_EVENT },
       ]);
@@ -444,6 +453,84 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
       );
       expect(on.status).toBe(202);
     });
+  });
+
+  test('GAP-MOD02-34: an approved flag or remote-config change rings the super admins, then config.changed', async () => {
+    const bellOf = async (link: string) =>
+      await database.db
+        .select({ type: adminNotifications.type, title: adminNotifications.title })
+        .from(adminNotifications)
+        .where(
+          and(
+            eq(adminNotifications.adminId, superAdmin.adminId),
+            eq(adminNotifications.link, link),
+          ),
+        )
+        .orderBy(adminNotifications.createdAt);
+    const newsOf = (key: string) =>
+      news
+        .filter(
+          (item) =>
+            item.adminId === superAdmin.adminId && (item.event.data as { key: string }).key === key,
+        )
+        .map((item) => item.event);
+    // GAP-MOD02-39: a live break-glass super-admin grant hears nothing (the shared rule; the
+    // break-glass account itself is covered with superAdminRecipients' own callers).
+    const [superRole] = await database.db
+      .select({ id: adminRoles.id })
+      .from(adminRoles)
+      .where(eq(adminRoles.key, 'super_admin'));
+    const glassGrant = await makeAdmin('glass_grant', superRole?.id);
+    await withAdminTx(database, (tx) =>
+      tx.execute(sql`
+        UPDATE admin_user_roles SET is_break_glass = true, expires_at = granted_at + interval '1 hour'
+         WHERE admin_id = ${glassGrant.adminId}::uuid`),
+    );
+    const flag = `test.news_${run}`;
+    await approve(
+      await call(editor, 'POST', '/config/flags', {
+        key: flag,
+        description: 'a test flag',
+        enabled: false,
+        rollout_percent: 0,
+        reason,
+      }),
+    );
+    const key = `test.cfg_${run}_news`;
+    await withAdminTx(database, (tx) =>
+      tx.execute(sql`
+        INSERT INTO remote_config (key, value, value_type, description, is_public, permission_key)
+        VALUES (${key}, '1', 'int', 'config test key', false, 'config.remote')`),
+    );
+    const path = `/config/remote/${key}`;
+    // Asked but not yet approved: nothing yet.
+    const asked = await call(
+      editor,
+      'PUT',
+      path,
+      { value: 2, reason },
+      { 'if-match': await etagOf(path) },
+    );
+    expect([await bellOf(`/platform/remote-config/${key}`), newsOf(key)]).toEqual([[], []]);
+    await approve(asked);
+    expect([
+      await bellOf(`/platform/flags/${flag}`),
+      await bellOf(`/platform/remote-config/${key}`),
+      newsOf(flag),
+      newsOf(key),
+    ]).toEqual([
+      [{ type: 'config.flag.create', title: `Config change approved: flag ${flag}` }],
+      [{ type: 'config.remote.update', title: `Config change approved: remote_config ${key}` }],
+      [configChangedEvent({ kind: 'flag', key: flag, action: 'config.flag.create' })],
+      [configChangedEvent({ kind: 'remote_config', key, action: 'config.remote.update' })],
+    ]);
+    expect([
+      await database.db
+        .select({ type: adminNotifications.type })
+        .from(adminNotifications)
+        .where(eq(adminNotifications.adminId, glassGrant.adminId)),
+      news.filter((item) => item.adminId === glassGrant.adminId),
+    ]).toEqual([[], []]);
   });
 
   test('rule 7: turning a kill switch off still needs a fresh re-auth', async () => {
