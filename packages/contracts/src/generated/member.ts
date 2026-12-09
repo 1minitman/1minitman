@@ -103,7 +103,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/i18n/{locale}": {
+    "/v1/config": {
         parameters: {
             query?: never;
             header?: never;
@@ -111,38 +111,30 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The published strings of a locale
-         * @description For the app (no sign-in needed). The newest publish's snapshot, byte for byte (TRX-082): an edit in A25 changes nothing here until it is reviewed and published. `ETag` names the version; send it back as `If-None-Match` for a 304. Overlay the strings on the bundled catalogue; a key missing here falls back to the bundle, then to English (rule 20). 503 when the snapshot cannot be read or does not match its recorded SHA-256.
+         * Everything a client needs before sign-in
+         * @description The first call of the app and the billing web app, before consent. `update.state` compares `version` with the newest `app_versions` row in effect for the platform: below `min_supported` is `required`, below `latest` is `recommended` (rule 10). With `os_version` below the build's `min_os_version`, a required update is `os_unsupported` (it cannot be installed) and a recommended one is `none` (TRX-132); `web` is always `none`. `maintenance` is the active window for the platform, or null (rule 11). `config` holds the public remote-config keys that are set (rules 1, 2); `flags` every flag, evaluated by the API (TRX-128); `locales` the app languages switched on. `i18n` is the published catalogue version per locale (`GET /v1/i18n/{locale}`). Edge-cached for 60 s.
          */
         get: {
             parameters: {
-                query?: never;
-                header?: {
-                    "if-none-match"?: string;
+                query: {
+                    platform: "ios" | "android" | "web";
+                    version: string;
+                    os_version?: string;
                 };
-                path: {
-                    locale: "en" | "pcm" | "fr";
-                };
+                header?: never;
+                path?: never;
                 cookie?: never;
             };
             requestBody?: never;
             responses: {
-                /** @description The catalogue. */
+                /** @description The bootstrap. */
                 200: {
                     headers: {
-                        ETag: string;
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["I18nCatalogue"];
+                        "application/json": components["schemas"]["ConfigBootstrap"];
                     };
-                };
-                /** @description Unchanged since the `If-None-Match` version. */
-                304: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
                 };
                 /** @description `validation`: Validation failed */
                 422: {
@@ -237,14 +229,58 @@ export interface components {
                 };
             };
         };
-        I18nCatalogue: {
-            /** @enum {string} */
-            locale: "en" | "pcm" | "fr";
-            version: number;
-            strings: {
+        ConfigBootstrap: {
+            update: components["schemas"]["ConfigUpdate"];
+            maintenance: components["schemas"]["ConfigMaintenance"];
+            config: {
+                [key: string]: unknown;
+            };
+            flags: {
+                [key: string]: boolean;
+            };
+            locales: {
+                /** @enum {string} */
+                code: "en" | "pcm" | "fr";
+                native_name: string;
+            }[];
+            countries: {
+                iso2: string;
+                name_key: string;
+                dial_code: string;
+                /** @enum {string} */
+                default_locale: "en" | "pcm" | "fr";
+            }[];
+            i18n: {
+                en: number;
+                pcm: number;
+                fr: number;
+            };
+            contacts: {
                 [key: string]: string;
             };
         };
+        ConfigUpdate: {
+            /** @enum {string} */
+            state: "none" | "recommended" | "required" | "os_unsupported";
+            min_supported: string | null;
+            latest: string | null;
+            store_url: string | null;
+            download_mb: number | null;
+            min_os_version: string | null;
+            release_notes_key: string | null;
+            runtime_version: string | null;
+        };
+        ConfigMaintenance: {
+            /** @enum {boolean} */
+            active: true;
+            /** @enum {string} */
+            kind: "required_update" | "recommended_update" | "maintenance" | "offline_banner";
+            read_only: boolean;
+            message_key: string;
+            /** Format: date-time */
+            until: string | null;
+            status_page_url: string | null;
+        } | null;
     };
     responses: never;
     parameters: never;
