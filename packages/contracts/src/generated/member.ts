@@ -103,6 +103,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Everything a client needs before sign-in
+         * @description The first call of the app and the billing web app, before consent. `update.state` compares `version` with the newest `app_versions` row in effect for the platform: below `min_supported` is `required`, below `latest` is `recommended` (rule 10). With `os_version` below the build's `min_os_version`, a required update is `os_unsupported` (it cannot be installed) and a recommended one is `none` (TRX-132); `web` is always `none`. `maintenance` is the active window for the platform, or null (rule 11). `config` holds the public remote-config keys that are set (rules 1, 2); `flags` every flag, evaluated by the API (TRX-128); `locales` the app languages switched on. `i18n` is the published catalogue version per locale (`GET /v1/i18n/{locale}`). Edge-cached for 60 s.
+         */
+        get: {
+            parameters: {
+                query: {
+                    platform: "ios" | "android" | "web";
+                    version: string;
+                    os_version?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The bootstrap. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ConfigBootstrap"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -159,6 +229,58 @@ export interface components {
                 };
             };
         };
+        ConfigBootstrap: {
+            update: components["schemas"]["ConfigUpdate"];
+            maintenance: components["schemas"]["ConfigMaintenance"];
+            config: {
+                [key: string]: unknown;
+            };
+            flags: {
+                [key: string]: boolean;
+            };
+            locales: {
+                /** @enum {string} */
+                code: "en" | "pcm" | "fr";
+                native_name: string;
+            }[];
+            countries: {
+                iso2: string;
+                name_key: string;
+                dial_code: string;
+                /** @enum {string} */
+                default_locale: "en" | "pcm" | "fr";
+            }[];
+            i18n: {
+                en: number;
+                pcm: number;
+                fr: number;
+            };
+            contacts: {
+                [key: string]: string;
+            };
+        };
+        ConfigUpdate: {
+            /** @enum {string} */
+            state: "none" | "recommended" | "required" | "os_unsupported";
+            min_supported: string | null;
+            latest: string | null;
+            store_url: string | null;
+            download_mb: number | null;
+            min_os_version: string | null;
+            release_notes_key: string | null;
+            runtime_version: string | null;
+        };
+        ConfigMaintenance: {
+            /** @enum {boolean} */
+            active: true;
+            /** @enum {string} */
+            kind: "required_update" | "recommended_update" | "maintenance" | "offline_banner";
+            read_only: boolean;
+            message_key: string;
+            /** Format: date-time */
+            until: string | null;
+            status_page_url: string | null;
+        } | null;
     };
     responses: never;
     parameters: never;
