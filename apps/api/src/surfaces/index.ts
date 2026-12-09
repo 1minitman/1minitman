@@ -1,5 +1,11 @@
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
 import { mountAdminAccessRoutes, type AdminAccessRoutesDeps } from '../modules/admin-access';
+import {
+  mountCatalogueAdminRoutes,
+  mountMemberOptionRoutes,
+  type CatalogueRepository,
+  type MemberOptionsSource,
+} from '../modules/catalogues';
 import type { Notifications } from '../modules/notifications';
 import type { AdminGuards, MemberGuards } from '../platform/auth';
 import { createRouter, type Router } from '../platform/http/router';
@@ -71,28 +77,46 @@ export interface SurfaceDeps {
     adminDirectory?: AdminAccessRoutesDeps['adminDirectory'];
     adminDevices?: AdminAccessRoutesDeps['adminDevices'];
   };
+  /**
+   * MOD-02-API-07: the catalogues. `repository` on the admin login serves
+   * `/admin/v1/catalogues/*`; `memberOptions` on the member login serves `GET /v1/options/{type}`.
+   * Absent, the routes are listed and refuse with 503.
+   */
+  catalogues?: { repository?: CatalogueRepository; memberOptions?: MemberOptionsSource };
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
-  member: (router) => router,
+  member: (router, deps) =>
+    mountMemberOptionRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.catalogues?.memberOptions ? { source: deps.catalogues.memberOptions } : {}),
+    }),
   public: (router) => router,
   admin: (router, deps) =>
-    mountAdminAccessRoutes(router, {
-      guards: deps.auth.admin,
-      readMe: deps.adminAccess.readMe,
-      rateLimits: deps.rateLimits,
-      idempotency: deps.idempotency,
-      stream: (c, principal) => deps.realtime.adminStream.stream(c, principal),
-      ...(deps.adminAccess.signIn ? { signIn: deps.adminAccess.signIn } : {}),
-      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
-      ...(deps.adminAccess.rbac ? { rbac: deps.adminAccess.rbac } : {}),
-      ...(deps.adminAccess.auditLog ? { auditLog: deps.adminAccess.auditLog } : {}),
-      ...(deps.adminAccess.exports ? { exports: deps.adminAccess.exports } : {}),
-      ...(deps.adminAccess.adminDirectory
-        ? { adminDirectory: deps.adminAccess.adminDirectory }
-        : {}),
-      ...(deps.adminAccess.adminDevices ? { adminDevices: deps.adminAccess.adminDevices } : {}),
-    }),
+    mountCatalogueAdminRoutes(
+      mountAdminAccessRoutes(router, {
+        guards: deps.auth.admin,
+        readMe: deps.adminAccess.readMe,
+        rateLimits: deps.rateLimits,
+        idempotency: deps.idempotency,
+        stream: (c, principal) => deps.realtime.adminStream.stream(c, principal),
+        ...(deps.adminAccess.signIn ? { signIn: deps.adminAccess.signIn } : {}),
+        ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+        ...(deps.adminAccess.rbac ? { rbac: deps.adminAccess.rbac } : {}),
+        ...(deps.adminAccess.auditLog ? { auditLog: deps.adminAccess.auditLog } : {}),
+        ...(deps.adminAccess.exports ? { exports: deps.adminAccess.exports } : {}),
+        ...(deps.adminAccess.adminDirectory
+          ? { adminDirectory: deps.adminAccess.adminDirectory }
+          : {}),
+        ...(deps.adminAccess.adminDevices ? { adminDevices: deps.adminAccess.adminDevices } : {}),
+      }),
+      {
+        guards: deps.auth.admin,
+        idempotency: deps.idempotency,
+        ...(deps.catalogues?.repository ? { repository: deps.catalogues.repository } : {}),
+        ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+      },
+    ),
 };
 
 export const createSurfaceRouter = (name: SurfaceName, deps: SurfaceDeps): Router =>

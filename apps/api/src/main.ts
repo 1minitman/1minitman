@@ -10,6 +10,11 @@ import {
 } from './modules/admin-access';
 import { createRangeBreachCheck } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
+import {
+  createCatalogueRepository,
+  createMemberOptionsSource,
+  registerCatalogueExecutors,
+} from './modules/catalogues';
 import { createNotifications } from './modules/notifications';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
@@ -159,6 +164,8 @@ const adminAccess = createAdminAccess({
     breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
   },
 });
+// MOD-02-API-07: the catalogue changes that need a second admin.
+registerCatalogueExecutors(adminAccess.approvalRegistry);
 // The admin event stream (MOD-00-API-07): MOD-01 decides who receives each event.
 const adminStream = createAdminStreamHub({
   relay,
@@ -213,6 +220,10 @@ const app = createApp({
       exports: adminAccess.exports,
       adminDirectory: adminAccess.adminDirectory,
       adminDevices: adminAccess.adminDevices,
+    },
+    catalogues: {
+      repository: createCatalogueRepository(adminDatabase),
+      memberOptions: createMemberOptionsSource(database),
     },
   },
 });

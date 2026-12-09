@@ -215,6 +215,307 @@
           "status",
           "checks"
         ]
+      },
+      "MemberOptionsPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemberOptionItem"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "prev_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "count_estimate": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "type": {
+            "type": "string"
+          },
+          "set": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "label_key": {
+                "type": "string"
+              },
+              "question_key": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "multi_select": {
+                "type": "boolean"
+              },
+              "max_select": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "premium_only": {
+                "type": "boolean"
+              },
+              "can_be_dealbreaker": {
+                "type": "boolean"
+              },
+              "needs_consent": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "label_key",
+              "question_key",
+              "multi_select",
+              "max_select",
+              "premium_only",
+              "can_be_dealbreaker",
+              "needs_consent"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "has_more",
+          "type"
+        ]
+      },
+      "MemberOptionItem": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "name_key": {
+                "type": "string"
+              },
+              "native_name": {
+                "type": "string"
+              },
+              "aliases": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "is_app_locale": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "name_key",
+              "native_name",
+              "aliases",
+              "is_app_locale"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "slug": {
+                "type": "string"
+              },
+              "label_key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "slug",
+              "label_key"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "slug": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string",
+                "enum": [
+                  "interest",
+                  "lifestyle",
+                  "music",
+                  "food",
+                  "faith",
+                  "sport",
+                  "culture",
+                  "going_out",
+                  "travel",
+                  "fitness",
+                  "career",
+                  "pets",
+                  "home",
+                  "other"
+                ]
+              },
+              "label_key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "slug",
+              "category",
+              "label_key"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "country": {
+                "type": "string"
+              },
+              "admin_area": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "market_status": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "live",
+                  "beta",
+                  "waitlist",
+                  null
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "country",
+              "admin_area",
+              "market_status"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "label_key": {
+                "type": "string"
+              },
+              "sort": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "key",
+              "label_key",
+              "sort"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "label_key": {
+                "type": "string"
+              },
+              "animation_ref": {
+                "type": "string"
+              },
+              "plays_once": {
+                "type": "boolean"
+              },
+              "min_role": {
+                "type": "string",
+                "enum": [
+                  "BASIC",
+                  "PENDING_REVIEW",
+                  "ACTIVE",
+                  "CLASSIC",
+                  "SUPER"
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "label_key",
+              "animation_ref",
+              "plays_once",
+              "min_role"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "key": {
+                "type": "string"
+              },
+              "label_key": {
+                "type": "string"
+              },
+              "sort": {
+                "type": "integer"
+              },
+              "is_prefer_not_to_say": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "key",
+              "label_key",
+              "sort",
+              "is_prefer_not_to_say"
+            ]
+          }
+        ]
       }
     },
     "parameters": {}
@@ -293,6 +594,137 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Readiness"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/options/{type}": {
+      "get": {
+        "tags": [
+          "Catalogues"
+        ],
+        "summary": "One catalogue, for a picker",
+        "description": "Active rows only, in the catalogue's fixed order. `type` is `languages`, `industries`, `vibe-tags`, `cities`, `report-reasons`, `message-effects`, or `option-set.<set_key>` (then `set` describes the set). Labels are i18n keys. `q` matches untranslated fields only (names, aliases, slugs, keys); clients filter by translated label themselves. Message effects come with `min_role`: the client shows the ones above the member locked.",
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60
+            },
+            "required": true,
+            "name": "type",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "number",
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "q",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of the catalogue.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberOptionsPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
