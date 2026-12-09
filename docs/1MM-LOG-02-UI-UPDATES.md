@@ -3,7 +3,7 @@
 |              |                                                                                                                                                                                                                                                                                                                                  |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Document** | 1MM-LOG-02                                                                                                                                                                                                                                                                                                                       |
-| **Status**   | Running log · started 24 Nov 2026 · v1.0                                                                                                                                                                                                                                                                                         |
+| **Status**   | Running log · started 24 Nov 2026 · v1.2                                                                                                                                                                                                                                                                                         |
 | **Audience** | UI and design agents; engineers and coding agents who find a UI need during implementation                                                                                                                                                                                                                                       |
 | **Owner**    | Engineering lead (code owners)                                                                                                                                                                                                                                                                                                   |
 | **Sources**  | The "Gaps raised" tables of every document under `docs/execution/`, `docs/standards/`, `docs/database/` and `docs/resources/`; [INV], [ADM], [WEB], [TR], [SQL], [TOK], [BG], [DDR], [CN], [UF], [OD-nn]                                                                                                                         |
@@ -148,7 +148,7 @@ By screen id from the UI inventory, in flow order.
 - **Why:** Column `app_versions.min_os_version` exists since schema v3.4 and is served by `GET /v1/config`, but no OB1 state tells a member whose device is below it why the update cannot be installed [SQL].
 - **Blocks:** `MOD-02-MOB-02` (OB1 states)
 - **Priority:** Blocks a client task
-- **Status:** Open
+- **Status:** Decided by the owner, 9 Dec 2026: (a), a fourth OB1 state, "Your phone's software is too old" (GAP-MOD02-13). Open until the OB1 board has the state; the board and the app work follow in `MOD-02-MOB-02`.
 
 ### UIU-005 · New screen · "Passed" list with Rewind (Gold)
 
@@ -626,5 +626,6 @@ Notes on merged and split gaps:
 
 | Version | Date        | Change                                                                                                                                                                                         |
 | ------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v1.2    | 9 Dec 2026  | UIU-004 decided by the owner, 9 Dec 2026: option (a), a fourth OB1 state (GAP-MOD02-13). The board and the app work follow in `MOD-02-MOB-02`.                                                 |
 | v1.1    | 26 Nov 2026 | UIU-035 to UIU-039 added from DEC-006, DEC-015, DEC-024, DEC-032 and DEC-033; their rows in section 8 are answered, as are DEC-016 and DEC-030 (no board change). DEC-023 waits on the lawyer. |
 | v1.0    | 24 Nov 2026 | First issue: 34 entries consolidated from 31 UI-type gaps in the execution, standards, database and resources documents.                                                                       |
