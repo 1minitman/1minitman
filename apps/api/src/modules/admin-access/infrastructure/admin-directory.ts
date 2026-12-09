@@ -25,7 +25,7 @@ export type AdminStatus = (typeof ADMIN_STATUSES)[number];
 /** "No activity for 30 / 60 / 90 days" ([ADM A08] list filter). */
 export const INACTIVE_DAYS = [30, 60, 90] as const;
 
-/** Sorts of the list as `field:direction` ([ADM §1.4]); each has its index (migration 0013). */
+/** Sorts of the list as `field:direction` ([ADM §1.4]); each has its index (migration 0012). */
 export const adminUserList = defineKeysetList({
   list: 'admin.admins',
   sorts: {

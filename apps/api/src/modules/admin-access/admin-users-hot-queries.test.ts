@@ -10,7 +10,7 @@ import {
 import postgres from 'postgres';
 import { createAdminDirectory } from './infrastructure/admin-directory';
 
-// EXPLAIN checks for the admin list (MOD-01-API-08, migration 0013; 1MM-DB-03 §8.1). Each sort of
+// EXPLAIN checks for the admin list (MOD-01-API-08, migration 0012; 1MM-DB-03 §8.1). Each sort of
 // `GET /admins` walks its own index, `(display_name, id)` or `(created_at, id)`, and stops after a
 // page, instead of reading and sorting the whole of `admin_users`. The statement checked is the one
 // `createAdminDirectory().list` sends, explained as `app_admin_api` against a synthetic fixture of
@@ -30,7 +30,7 @@ const READER = '00000000-0000-7000-8000-00000000b001';
 
 class Rollback extends Error {}
 
-describe.skipIf(!ready)('hot queries: the admin list (migration 0013)', () => {
+describe.skipIf(!ready)('hot queries: the admin list (migration 0012)', () => {
   let admin: Database;
   let owner: postgres.Sql;
   const recorded = recordQueries();
