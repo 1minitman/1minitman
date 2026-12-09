@@ -783,9 +783,12 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       const { admin, from, key } = await withPasskey('pk-clone');
       key.counter = 5;
       expect((await passkeySignIn(admin.email, from, key)).res.status).toBe(204);
+      // The anomaly writes the alert and no session (App. E).
+      const mark = await auditMark(admin.adminId);
       const { res } = await passkeySignIn(admin.email, from, key);
       expect(res.status).toBe(422);
       expect(((await res.json()) as { reason: string }).reason).toBe('code_wrong');
+      expect(await auditSince(admin.adminId, mark)).toEqual(['security.alert.create']);
       const alerts = await database.db
         .select({ rule: adminSecurityAlerts.rule, evidence: adminSecurityAlerts.evidence })
         .from(adminSecurityAlerts)

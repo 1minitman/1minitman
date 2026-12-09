@@ -13,7 +13,8 @@ import { createAdminAccess } from './index';
  * - `executes`: for an approval-gated write, the executor's verb. The request writes
  *   `<verb>.request`; the approval writes `approval.approve`, `<verb>`, `approval.execute`
  *   (or `approval.approve`, `approval.execute_fail`), all with the approval's id.
- * - `proof`: the test that asserts the row with `toEqual` on the whole set (MOD-01's rows). MOD-02's
+ * - `proof`: the tests that assert the row's sets with `toEqual` on the whole set (MOD-01's rows),
+ *   as `file › title`; the title must be a plain `test(` in that file, not skipped. MOD-02's
  *   rows are mapped here only; their exact assertions are MOD-02's own gate (coordinator,
  *   9 Dec 2026).
  */
@@ -21,7 +22,7 @@ interface Row {
   module: 'MOD-01' | 'MOD-02';
   writes: string[][];
   executes?: string;
-  proof: string;
+  proof: string | string[];
 }
 
 const gated = (verb: string, proof: string, module: Row['module'] = 'MOD-01'): Row => ({
@@ -39,6 +40,22 @@ const catalogue = (resource: string, ...more: string[][]) => ({
   create: mod02([`catalogue.${resource}.create`]),
   patch: mod02([`catalogue.${resource}.update`], [`catalogue.${resource}.deactivate`], ...more),
 });
+
+/**
+ * The titles of a file's plain `test(...)` calls: not `test.skip`, `.todo`, `.if` or `.each`, and
+ * not a title that merely contains the name. (Files gate their database tests with
+ * `describe.skipIf(!url)`; CI sets the URL.)
+ */
+const testTitles = async (file: string): Promise<Set<string>> => {
+  const source = Bun.file(new URL(`./${file}`, import.meta.url).pathname);
+  if (!(await source.exists())) return new Set();
+  const text = await source.text();
+  const titles = new Set<string>();
+  for (const m of text.matchAll(/(?<![.\w])test\(\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1\s*,/g)) {
+    titles.add(m[2]!.replace(/\\(.)/g, '$1'));
+  }
+  return titles;
+};
 
 const AUDIT_CONTRACT: Record<string, Row> = {
   // A02 · authentication and own account.
@@ -62,10 +79,12 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   },
   'POST /admin/v1/auth/mfa/webauthn/verify': {
     module: 'MOD-01',
-    // A sign-count that goes backwards also raises an alert (TRX-121 (6)).
-    writes: [['admin.session.create'], ['admin.session.create', 'security.alert.create']],
-    proof:
+    // A sign-count that does not go up raises an alert and refuses: no session (TRX-121 (6)).
+    writes: [['admin.session.create'], ['security.alert.create']],
+    proof: [
       'sign-in.test.ts › add a passkey, then sign in with it: audited, counter stored, offered as a factor',
+      'sign-in.test.ts › a counter that did not go up refuses and raises passkey_anomaly',
+    ],
   },
   'POST /admin/v1/auth/recovery-code': {
     module: 'MOD-01',
@@ -244,12 +263,18 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'POST /admin/v1/approvals/{approval_id}/reject': {
     module: 'MOD-01',
     writes: [['approval.reject'], ['admin.device.reject', 'approval.reject']],
-    proof: 'approvals.test.ts › approve, reject and cancel over the routes, with their guards',
+    proof: [
+      'approvals.test.ts › approve, reject and cancel over the routes, with their guards',
+      'admin-devices.test.ts › rejection and cancellation close the row and free the passkey',
+    ],
   },
   'POST /admin/v1/approvals/{approval_id}/cancel': {
     module: 'MOD-01',
     writes: [['approval.cancel'], ['admin.device.cancel', 'approval.cancel']],
-    proof: 'approvals.test.ts › approve, reject and cancel over the routes, with their guards',
+    proof: [
+      'approvals.test.ts › approve, reject and cancel over the routes, with their guards',
+      'admin-devices.test.ts › rejection and cancellation close the row and free the passkey',
+    ],
   },
 
   // A07 · audit and exports.
@@ -379,18 +404,20 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     expect([...new Set(verbs)].sort()).toEqual(approvalRegistry.actions());
   });
 
-  test("each of MOD-01's rows names a test that exists, which asserts it exactly", async () => {
+  test("each of MOD-01's rows names its proofs as plain, non-skipped tests", async () => {
     const problems: string[] = [];
     for (const [write, row] of Object.entries(AUDIT_CONTRACT)) {
       if (row.module !== 'MOD-01') continue;
-      const [file, name] = row.proof.split(' › ');
-      if (!file?.endsWith('.test.ts') || !name) {
-        problems.push(`${write}: no test named`);
-        continue;
+      for (const proof of [row.proof].flat()) {
+        const [file, name] = proof.split(' › ');
+        if (!file?.endsWith('.test.ts') || !name) {
+          problems.push(`${write}: no test named`);
+          continue;
+        }
+        const titles = await testTitles(file);
+        if (!titles.has(name))
+          problems.push(`${write}: no test(${JSON.stringify(name)}) in ${file}`);
       }
-      const source = Bun.file(new URL(`./${file}`, import.meta.url).pathname);
-      const text = (await source.exists()) ? (await source.text()).replace(/\\'/g, "'") : '';
-      if (!text.includes(name)) problems.push(`${write}: ${row.proof} not found`);
     }
     expect(problems).toEqual([]);
   });

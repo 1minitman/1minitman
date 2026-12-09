@@ -363,7 +363,13 @@ describe.skipIf(!url)('trusted devices on PostgreSQL (MOD-01-API-09 (b))', () =>
     const first = await register(owner, key, 'Rejected one');
     if (!first.ok) throw new Error('not asked');
     const note = 'not a device we issued to this admin';
+    const beforeReject = await chainNow();
     expect((await access.approvals.reject(actor(decider), first.approvalId, note)).ok).toBe(true);
+    // The rejection writes exactly these, both by the decider (App. E).
+    expect(await auditSince(decider.adminId, beforeReject)).toEqual([
+      'approval.reject',
+      'admin.device.reject',
+    ]);
     expect(await device(first.deviceId)).toMatchObject({
       reject_reason: note,
       revoked_by: decider.adminId,
@@ -379,14 +385,22 @@ describe.skipIf(!url)('trusted devices on PostgreSQL (MOD-01-API-09 (b))', () =>
 
     const second = await register(owner, key, 'Cancelled one');
     if (!second.ok) throw new Error('freed passkey not asked');
+    const beforeCancel = await chainNow();
     expect((await access.approvals.cancel(actor(owner), second.approvalId)).ok).toBe(true);
+    expect(await auditSince(owner.adminId, beforeCancel)).toEqual([
+      'approval.cancel',
+      'admin.device.cancel',
+    ]);
     expect(await device(second.deviceId)).toMatchObject({
       reject_reason: CANCELLED_REASON,
       revoked_by: owner.adminId,
     });
     expect(await statusOf(owner, second.deviceId)).toBe('cancelled');
     expect((await device(second.deviceId))?.revoked_at).not.toBeNull();
-    expect(await deviceAudit(second.deviceId)).toContain('admin.device.cancel');
+    expect(await deviceAudit(second.deviceId)).toEqual([
+      `${REGISTER_ACTION}.request`,
+      'admin.device.cancel',
+    ]);
   });
 
   test('a request that lapses shows as expired and is closed when the passkey is asked again', async () => {
