@@ -7,10 +7,14 @@ import {
   type MemberOptionsSource,
 } from '../modules/catalogues';
 import {
-  mountTemplateAdminRoutes,
-  type Notifications,
-  type TemplateRepository,
-} from '../modules/notifications';
+  mountSignInRoutes,
+  mountSignupRoutes,
+  mountTokenRoutes,
+  type EmailSignup,
+  type SignInModule,
+  type TokenRoutesDeps,
+} from '../modules/member-identity';
+import type { Notifications } from '../modules/notifications';
 import {
   mountConfigAdminRoutes,
   mountConfigRoute,
@@ -132,8 +136,6 @@ export interface SurfaceDeps {
    * refuse with 503. `dropFlagCache` clears `cfg:flags` after a kill.
    */
   configAdmin?: { repository?: ConfigAdminRepository; dropFlagCache?: () => Promise<void> };
-  /** MOD-11 admin templates; absent, the routes answer 503. */
-  notificationTemplates?: { repository?: TemplateRepository };
   /** MOD-02-API-06: rate limits, markets, vendors, webhook health and jobs. Absent, 503. */
   platformAdmin?: { repository?: PlatformAdminRepository };
   /**
@@ -142,6 +144,17 @@ export interface SurfaceDeps {
    * Absent, the routes are listed and refuse with 503.
    */
   catalogues?: { repository?: CatalogueRepository; memberOptions?: MemberOptionsSource };
+  /**
+   * MOD-03: the member token service (`POST /v1/auth/refresh`) and member sign-in (API-04, with
+   * the bound `signInMember` that API-06a and API-07 call); each absent without a signing key, and
+   * its routes answer 503.
+   */
+  memberIdentity?: TokenRoutesDeps & { signIn?: SignInModule };
+  /**
+   * MOD-03-API-03a: email sign-up (`POST /v1/auth/email/start`, `/verify`). Absent, both answer
+   * 503.
+   */
+  memberSignup?: EmailSignup;
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
@@ -151,6 +164,16 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountMemberOptionRoutes(router, {
       guards: deps.auth.member,
       ...(deps.catalogues?.memberOptions ? { source: deps.catalogues.memberOptions } : {}),
+    });
+    mountTokenRoutes(router, deps.memberIdentity ?? {});
+    mountSignInRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.memberIdentity?.signIn ? { signIn: deps.memberIdentity.signIn } : {}),
+    });
+    mountSignupRoutes(router, {
+      rateLimits: deps.rateLimits,
+      ...(deps.memberSignup ? { signup: deps.memberSignup } : {}),
     });
     return mountCatalogueRoute(router, 'member', deps.translations ?? unwiredTranslations);
   },
@@ -188,14 +211,6 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       publishToAdmin: (adminId, event) => deps.realtime.adminStream.publishToAdmin(adminId, event),
       ...(deps.configAdmin?.repository ? { repository: deps.configAdmin.repository } : {}),
       ...(deps.configAdmin?.dropFlagCache ? { dropFlagCache: deps.configAdmin.dropFlagCache } : {}),
-      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
-    });
-    mountTemplateAdminRoutes(router, {
-      guards: deps.auth.admin,
-      idempotency: deps.idempotency,
-      ...(deps.notificationTemplates?.repository
-        ? { repository: deps.notificationTemplates.repository }
-        : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
     mountPlatformAdminRoutes(router, {
