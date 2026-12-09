@@ -750,6 +750,7 @@
   "admin.approvals.action.grant.create": "Grant a role",
   "admin.approvals.action.grant.revoke": "Remove a role from an admin",
   "admin.approvals.action.grant.extend": "Extend a role grant",
+  "admin.config.notification.changed": "Config change approved: {target}",
   "admin.config.notification.flag_killed": "Kill switch turned off: {flag}",
   "admin.config.notification.vendor_rotate": "Secret rotation approved: {vendor}",
   "admin.approvals.action.config.flag.create": "Add a feature flag",
