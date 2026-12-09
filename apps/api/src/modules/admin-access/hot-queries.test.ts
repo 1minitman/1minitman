@@ -191,7 +191,9 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
   // A live query names the eight hours a live session can be old (`liveSessionAt`,
   // GAP-MOD01-25), so it walks `idx_admin_sessions_admin_created` (admin_id, created_at DESC)
   // over that admin's last eight hours. `idx_admin_sessions_live` (admin_id, where not revoked)
-  // is no longer the path: it also holds every session that ended by time.
+  // is not this list's path: it also holds every session that ended by time. It serves the
+  // queries with no time bound (TRX-125): `endSessions`, which revokes every session of an admin
+  // not yet revoked, and the admin directory's live-session count, per admin.
   test("the list of one admin's live sessions reads that admin's last eight hours", async () => {
     const query = await statementOf(
       () =>
