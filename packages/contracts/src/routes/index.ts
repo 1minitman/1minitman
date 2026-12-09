@@ -11,5 +11,6 @@ export * from './config-admin';
 export * from './platform-admin';
 export * from './member-auth';
 export * from './member-oauth';
+export * from './member-sign-in-methods';
 export * from './member-signin';
 export * from './member-signup';

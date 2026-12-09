@@ -5,6 +5,7 @@ import { dummyPasswordHash, verifyPassword } from '../../platform/passwords';
 import type { RateLimits } from '../../platform/rate-limit/middleware';
 import type { CodeEmailSender } from './application/credential-ports';
 import { createOAuthSignIn, type OAuthSignIn } from './application/oauth-sign-in';
+import { createSignInMethods, type SignInMethods } from './application/sign-in-methods';
 import { createPolicyCounter } from './infrastructure/credential-adapters';
 import { createRedisLinkTokens } from './infrastructure/link-tokens';
 import { createOAuthStore } from './infrastructure/oauth-store';
@@ -16,6 +17,7 @@ import {
   type Fetch,
   type OAuthProvider,
 } from './infrastructure/provider-tokens';
+import { createSignInMethodsStore } from './infrastructure/sign-in-methods-store';
 import { createSignInStore } from './infrastructure/sign-in-store';
 import { postgresAgeGate } from './infrastructure/signup-store';
 import type { SessionTokens } from './infrastructure/token-sessions';
@@ -82,5 +84,23 @@ export const createOAuthModule = (deps: OAuthModuleDeps): OAuthSignIn =>
     ageGate: postgresAgeGate(deps.database),
     counter: createPolicyCounter(deps.rateLimits, deps.logger),
     ...(deps.sender ? { sender: deps.sender } : {}),
+    logger: deps.logger,
+  });
+
+export type SignInMethodsModuleDeps = Pick<
+  OAuthModuleDeps,
+  'database' | 'redis' | 'core' | 'audiences' | 'fetch' | 'logger'
+>;
+
+/** Composes a member's sign-in methods (MOD-03-API-06b) on 06a's verifier and identity writer. */
+export const createSignInMethodsModule = (deps: SignInMethodsModuleDeps): SignInMethods =>
+  createSignInMethods({
+    database: deps.database,
+    store: createSignInMethodsStore(),
+    linkIdentity: createOAuthStore(deps.database).linkIdentity,
+    verifier: createProviderTokenVerifier(createJwksCache(deps.fetch ?? timedFetch)),
+    nonces: createRedisNonceLedger(deps.redis),
+    audiences: deps.audiences,
+    newPassword: deps.core.newPassword,
     logger: deps.logger,
   });
