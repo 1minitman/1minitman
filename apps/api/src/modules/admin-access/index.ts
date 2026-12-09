@@ -348,6 +348,8 @@ export {
 } from './domain/audit-diff';
 export type { ShieldOptions } from './domain/audit-diff';
 export { auditContextFrom } from './http/audit-context';
+// MOD-02-API-07: the caller details another module passes to the approval engine.
+export { callerFrom } from './http/sign-in-routes';
 
 // MOD-01-API-03: the pipeline, scopes and GET /me.
 export { PASSWORD_CHANGE_ROUTES, createPipelinePorts } from './infrastructure/pipeline-ports';
@@ -393,7 +395,12 @@ export {
   APPROVAL_REQUESTED_NOTIFICATION,
   approvalTitle,
 } from './infrastructure/approval-announcer';
-export type { ApprovalEngine, ApprovalRow, ApprovalStatus } from './infrastructure/approval-engine';
+export type {
+  ApprovalActor,
+  ApprovalEngine,
+  ApprovalRow,
+  ApprovalStatus,
+} from './infrastructure/approval-engine';
 export { approvalAccepted } from './http/approval-routes';
 
 // MOD-01-API-08: admin user management and the QueueReassigner port.
