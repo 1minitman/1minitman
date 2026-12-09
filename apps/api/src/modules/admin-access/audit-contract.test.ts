@@ -16,10 +16,10 @@ import { createAdminAccess } from './index';
  * - `proof`: the tests that assert the row's sets with `toEqual` on the whole set (MOD-01's rows),
  *   as `file › title`; the title must be a plain `test(` in that file, not skipped. MOD-02's
  *   rows are mapped here only; their exact assertions are MOD-02's own gate (coordinator,
- *   9 Dec 2026).
+ *   9 Dec 2026), and MOD-11's are MOD-11's.
  */
 interface Row {
-  module: 'MOD-01' | 'MOD-02';
+  module: 'MOD-01' | 'MOD-02' | 'MOD-11';
   writes: string[][];
   executes?: string;
   proof: string | string[];
@@ -412,6 +412,20 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'PUT /admin/v1/i18n/{key}/{locale}': mod02(['i18n.update']),
   'POST /admin/v1/i18n/{key}/{locale}/review': mod02(['i18n.review']),
   'POST /admin/v1/i18n/publish': mod02(['i18n.publish']),
+
+  // MOD-11 templates (MOD-11-API-04a, TRX-152): a create, and a PATCH that is either a direct
+  // edit or, for `required_channels` alone, an approval request (GAP-MOD11-17).
+  'POST /admin/v1/templates': {
+    module: 'MOD-11',
+    writes: [['template.create']],
+    proof: "MOD-11's gate",
+  },
+  'PATCH /admin/v1/templates/{code}': {
+    module: 'MOD-11',
+    writes: [['template.required_channels.update.request'], ['template.update']],
+    executes: 'template.required_channels.update',
+    proof: "MOD-11's gate",
+  },
 };
 
 /** Every write under `/admin/v1` in the built admin document, as `METHOD /path{template}`. */
@@ -429,7 +443,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    expect(writes.length).toBe(82);
+    expect(writes.length).toBe(84);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
