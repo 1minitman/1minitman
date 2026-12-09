@@ -247,6 +247,8 @@ Seal); a sealed value can never be read back, not by the dashboard, the API or T
 | `RESEND_API_KEY`                                              | yes |        | Sealed | Resend, API Keys: a key with **Sending access** on the staging domain only                                                      |
 | `RESEND_WEBHOOK_SECRET`                                       | yes |        | Sealed | Resend, Webhooks, the staging endpoint, Signing secret (`whsec_…`)                                                              |
 | `TERMII_API_KEY`, `TERMII_SECRET_KEY`                         | yes |        | Sealed | Termii dashboard, Settings, API: the API key and the Secret Key                                                                 |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`                     | yes |        | Sealed | Twilio console, Account Info; only when Twilio sends SMS (Termii not set, GAP-MOD11-18)                                         |
+| `TWILIO_MESSAGING_SERVICE_SID`, `TWILIO_FROM_NUMBER`          | yes |        | Sealed | Twilio, Messaging Services (`MG…`, preferred; production accepts only this) or a number                                         |
 
 Not set on Railway: `DATABASE_MIGRATION_URL` (the Neon owner's direct URL: a GitHub `staging`
 secret for `MOD-00-OPS-03`, and the owner's shell for the bootstrap), `PG_DUMP_PATH` (the worker

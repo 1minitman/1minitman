@@ -92,6 +92,16 @@ const EnvSchema = z
     /** The account's secret key: Termii signs its delivery receipts with it. */
     TERMII_SECRET_KEY: z.string().default(''),
     /**
+     * Twilio Programmable Messaging (GAP-MOD11-18, TRX-156): the SMS sender when Termii's settings
+     * are not set. The Messaging Service is preferred and is the only sender production accepts
+     * (the API refuses to start without it there); a plain number is for Twilio's default or
+     * trial sender elsewhere. Formats are checked when the sender is built.
+     */
+    TWILIO_ACCOUNT_SID: z.string().default(''),
+    TWILIO_AUTH_TOKEN: z.string().default(''),
+    TWILIO_MESSAGING_SERVICE_SID: z.string().default(''),
+    TWILIO_FROM_NUMBER: z.string().default(''),
+    /**
      * The admin console's origin (`https://<admin host>`), whose host is the passkey relying-party
      * id (WebAuthn, MOD-01 rule 13; GAP-MOD01-01 fixed the host). Empty: the passkey endpoints
      * answer 503 and TOTP stays available.

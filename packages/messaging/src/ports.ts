@@ -71,12 +71,18 @@ export class SenderError extends Error {
   constructor(
     readonly provider: string,
     readonly failure: SendFailure,
-    readonly details: { status?: number; retryAfterSeconds?: number; missing?: string[] } = {},
+    readonly details: {
+      status?: number;
+      retryAfterSeconds?: number;
+      missing?: string[];
+      /** The vendor's own numeric error code (Twilio's `code`), never its text. */
+      vendorCode?: number;
+    } = {},
   ) {
     super(
       failure === 'not_configured'
         ? `${provider} is not configured: set ${(details.missing ?? []).join(', ')}`
-        : `${provider} send ${failure}${details.status ? ` (${details.status})` : ''}`,
+        : `${provider} send ${failure}${details.status ? ` (${details.status}${details.vendorCode === undefined ? '' : `, code ${details.vendorCode}`})` : ''}`,
     );
     this.retryable = failure === 'rate_limited' || failure === 'unavailable';
   }
