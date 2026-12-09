@@ -33,19 +33,25 @@ async function tabStops(page: Page, limit = 40) {
 const background = (page: Page) =>
   page.evaluate(() => getComputedStyle(document.body).backgroundColor);
 
+const ARIA = {
+  System: 'Theme: System. Switch to Light',
+  Light: 'Theme: Light. Switch to Dark',
+  Dark: 'Theme: Dark. Switch to System',
+} as const;
+
 /**
- * Chooses a theme the way a keyboard user does: focus the control, type the option's name.
- * A browser joins letters typed within about a second into one search, so a second choice on
- * the same page waits that second out first.
+ * Chooses a theme the way a keyboard user does: focus the one button and press Enter until it
+ * names the setting wanted (System → Light → Dark, W05). Each press is announced.
  */
-const typedOn = new WeakSet<Page>();
-async function chooseByKeyboard(page: Page, option: 'System' | 'Light' | 'Dark') {
-  const select = page.getByTestId('header.theme.select');
-  if (typedOn.has(page)) await page.waitForTimeout(1200);
-  typedOn.add(page);
-  await select.focus();
-  await page.keyboard.type(option);
-  await expect(select).toHaveValue(option.toLowerCase());
+async function chooseByKeyboard(page: Page, option: keyof typeof ARIA) {
+  const button = page.getByTestId('header.theme');
+  await button.focus();
+  for (let presses = 0; presses < 3; presses += 1) {
+    if ((await button.getAttribute('aria-label')) === ARIA[option]) break;
+    await page.keyboard.press('Enter');
+  }
+  await expect(button).toHaveAttribute('aria-label', ARIA[option]);
+  await expect(button).toContainText(option);
 }
 
 test.describe('focus order', () => {
@@ -59,7 +65,7 @@ test.describe('focus order', () => {
         await page.goto(path);
         // Only links that lead somewhere are built (lib/navigation.ts), so these are all the
         // stops there are until the pages behind the header and footer links exist.
-        expect(await tabStops(page)).toEqual(['#main', 'header.brand.home', 'header.theme.select']);
+        expect(await tabStops(page)).toEqual(['#main', 'header.brand.home', 'header.theme']);
         await expect(page.getByTestId('header.brand.home')).toHaveAttribute('href', path);
         await context.close();
       });
@@ -74,7 +80,7 @@ test.describe('focus order', () => {
       await page.keyboard.press('Shift+Tab');
       back.push(await focused(page));
     }
-    expect(back).toEqual(['header.theme.select', 'header.brand.home', '#main']);
+    expect(back).toEqual(['header.theme', 'header.brand.home', '#main']);
   });
 
   test('every stop shows the focus ring when reached by keyboard', async ({ page }) => {
@@ -116,7 +122,7 @@ test.describe('header on a phone', () => {
       const page = await context.newPage();
       await page.goto(path);
       const brand = (await page.getByTestId('header.brand.home').boundingBox())!;
-      const theme = (await page.getByTestId('header.theme.select').boundingBox())!;
+      const theme = (await page.getByTestId('header.theme').boundingBox())!;
       expect(brand.x).toBeGreaterThanOrEqual(0);
       expect(brand.x + brand.width, 'brand ends before the theme control').toBeLessThanOrEqual(
         theme.x,
@@ -135,7 +141,10 @@ test.describe('header on a phone', () => {
     const page = await context.newPage();
     await page.goto('/');
     await expect(page.locator('header nav')).toHaveCount(0);
-    await expect(page.locator('header button')).toHaveCount(0);
+    // The one button in the header is the theme toggle (W05); nothing opens a menu.
+    await expect(page.locator('header button')).toHaveCount(1);
+    await expect(page.locator('header button')).toHaveAttribute('data-testid', 'header.theme');
+    await expect(page.locator('header [aria-expanded], header [aria-haspopup]')).toHaveCount(0);
     await expect(page.locator('footer nav')).toHaveCount(0);
     await context.close();
   });
@@ -148,7 +157,7 @@ test.describe('header on a phone', () => {
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
     const header = (await page.locator('header').boundingBox())!;
     expect(Math.round(header.y)).toBe(0);
-    await expect(page.getByTestId('header.theme.select')).toBeInViewport();
+    await expect(page.getByTestId('header.theme')).toBeInViewport();
     await context.close();
   });
 });
@@ -160,7 +169,7 @@ test.describe('theme control by keyboard (W05)', () => {
     await page.goto('/');
     const html = page.locator('html');
     const system = await background(page);
-    await expect(page.getByTestId('header.theme.select')).toHaveValue('system');
+    await expect(page.getByTestId('header.theme')).toHaveAttribute('aria-label', ARIA.System);
 
     await chooseByKeyboard(page, 'Dark');
     await expect(html).toHaveAttribute('data-theme', 'dark');
@@ -194,7 +203,11 @@ test.describe('theme control by keyboard (W05)', () => {
     for (const path of ['/fr/', '/pcm/offline', '/no-such-page', '/sw-kill']) {
       await page.goto(path);
       await expect(page.locator('html'), path).toHaveAttribute('data-theme', 'light');
-      await expect(page.getByTestId('header.theme.select'), path).toHaveValue('light');
+      await expect(page.getByTestId('header.theme'), path).toHaveAttribute(
+        'aria-label',
+        ARIA.Light,
+      );
+      await expect(page.getByTestId('header.theme'), path).toContainText('Light');
       expect(await background(page), path).toBe(light);
     }
     await context.close();
@@ -231,7 +244,7 @@ test.describe('theme control by keyboard (W05)', () => {
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await page.goto('/');
-    await expect(page.getByTestId('header.theme.select')).toHaveValue('system');
+    await expect(page.getByTestId('header.theme')).toHaveAttribute('aria-label', ARIA.System);
     await chooseByKeyboard(page, 'Dark');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     expect(errors).toEqual([]);
@@ -241,6 +254,50 @@ test.describe('theme control by keyboard (W05)', () => {
     await expect(page.locator('html')).not.toHaveAttribute('data-theme');
     expect(errors).toEqual([]);
     await context.close();
+  });
+
+  test('one press per step, System → Light → Dark → System, each announced politely', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    const button = page.getByTestId('header.theme');
+    const status = page.getByTestId('header.theme.status');
+    await expect(status).toHaveAttribute('role', 'status');
+    await expect(button).toHaveAccessibleName(ARIA.System);
+    for (const [name, announced] of [
+      ['Light', 'Light theme on'],
+      ['Dark', 'Dark theme on'],
+      ['System', 'System theme on'],
+    ] as const) {
+      await button.click();
+      await expect(button).toHaveAccessibleName(ARIA[name]);
+      await expect(button).toContainText(name);
+      await expect(status).toHaveText(announced);
+    }
+  });
+
+  test('a saved setting is named on the button before any component script runs', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ javaScriptEnabled: false });
+    const page = await context.newPage();
+    await page.goto('/');
+    // With scripts off only the System state shows; the CSS reads data-theme, not a script.
+    await expect(page.locator('#theme .theme-system')).toBeVisible();
+    await expect(page.locator('#theme .theme-light')).toBeHidden();
+    await expect(page.locator('#theme .theme-dark')).toBeHidden();
+    await context.close();
+
+    const saved = await browser.newContext();
+    await saved.addInitScript(() => localStorage.setItem('mm-theme', 'dark'));
+    const next = await saved.newPage();
+    await next.route('**/*.js', (route) => route.abort());
+    await next.goto('/');
+    await expect(next.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(next.locator('#theme .theme-dark')).toBeVisible();
+    await expect(next.locator('#theme .theme-system')).toBeHidden();
+    await expect(next.locator('#theme .theme-light')).toBeHidden();
+    await saved.close();
   });
 
   test('a value that is not a theme is ignored', async ({ browser }) => {

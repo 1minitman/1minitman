@@ -16,6 +16,7 @@ import { isIP } from 'node:net';
 import { currentAdmin, type AdminGuards } from '../../../platform/auth/admin';
 import { ProblemError, type ProblemDetails } from '../../../platform/errors';
 import type { AppEnv } from '../../../platform/http/context';
+import { clientCountry } from '../../../platform/observability';
 import type { Router } from '../../../platform/http/router';
 import { idempotent, type IdempotencyStore } from '../../../platform/idempotency';
 import {
@@ -41,10 +42,14 @@ const USER_AGENT_MAX = 512;
 
 export const callerFrom = (c: Context<AppEnv>): Caller => {
   const ip = clientIp(c);
+  // The edge's country (DEC-009). The admin origin only answers requests that came through the
+  // edge (the origin lock of TRX-009), so the header is the edge's, not the caller's.
+  const country = clientCountry(c);
   return {
     ip: isIP(ip) ? ip : null,
     userAgent: c.req.header('user-agent')?.slice(0, USER_AGENT_MAX) ?? null,
     requestId: c.get('requestId'),
+    ...(country ? { country } : {}),
   };
 };
 

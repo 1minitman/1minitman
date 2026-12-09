@@ -68,6 +68,11 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
       ],
       'admin.alerts.lookback_days': 90,
       'admin.alerts.offhours': { start: '00:00', end: '05:00', tz: 'Africa/Lagos' },
+      // The sign-in alert thresholds of migration 0014 (MOD-01-API-09 (a), TRX-121).
+      'admin.alerts.repeated_failures': { count: 5, window_minutes: 15 },
+      'admin.alerts.spray': { emails: 3, window_minutes: 15 },
+      'admin.alerts.prefix': { v4: 24, v6: 48 },
+      'admin.alerts.travel_kmh': 900,
       'admin.audit_query_max_days': 31,
       'admin.export_link_valid_hours': 24,
       'admin.recovery_codes_low_water': 2,
@@ -89,6 +94,7 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
     expect(bounds('admin.password_min_length')).toEqual([12, 128, 'characters']);
     expect(bounds('admin.invite_valid_hours')).toEqual([1, 72, 'hours']);
     expect(bounds('admin.security_alert_lock_hours')).toEqual([24, 168, 'hours']);
+    expect(bounds('admin.alerts.travel_kmh')).toEqual([100, 2000, 'km/h']);
     const ints = rows.filter((r) => typeof r.value === 'number');
     for (const r of ints) {
       expect(Number(r.value)).toBeGreaterThanOrEqual(Number(r.min));
