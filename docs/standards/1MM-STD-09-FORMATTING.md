@@ -57,6 +57,7 @@ No Prettier plugin is installed. Prettier therefore formats the languages it sup
 | `pnpm-lock.yaml`                                                 | Written by pnpm                                                          |
 | `packages/db/migrations`                                         | Applied migrations are checksummed; a reformat would change the checksum |
 | `packages/db/src/schema`                                         | Drizzle models refreshed from `pnpm db:pull`                             |
+| `packages/db/src/generated`                                      | Written by `pnpm db:config-keys`                                         |
 | `packages/contracts/openapi`, `packages/contracts/src/generated` | Written by `pnpm contracts:generate`                                     |
 | `packages/tokens/dist`                                           | Written by the token build                                               |
 | `packages/tokens/tokens.json`                                    | A byte-for-byte copy of the design-token source                          |
@@ -200,6 +201,7 @@ Metro, Tailwind) is formatted by Prettier but ignored by ESLint.
 | `apps/admin/src/routeTree.gen.ts`                                            | TanStack Router (`tsr generate`, the Vite plugin) | Yes                                                                         |
 | `packages/db/src/schema/**`                                                  | Refreshed from `pnpm db:pull`                     | Yes                                                                         |
 | `packages/db/.introspected/**`                                               | `pnpm db:pull`                                    | No (git-ignored)                                                            |
+| `packages/db/src/generated/remote-config-keys.ts`                            | `pnpm db:config-keys` (after `pnpm db:migrate`)   | Yes; a `packages/db` test fails while it differs from the migrated database |
 | `pnpm-lock.yaml`                                                             | `pnpm install`                                    | Yes                                                                         |
 | `apps/mobile/expo-env.d.ts`, `.expo/`, `.astro/`, `dist/`, `.turbo/`         | Tooling                                           | `expo-env.d.ts` yes; the rest no                                            |
 

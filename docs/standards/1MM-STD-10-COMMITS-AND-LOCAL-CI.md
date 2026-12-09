@@ -261,7 +261,8 @@ script: to see it locally, build the image as the Dockerfile's first lines show 
 The job `site` runs the website's own gates (`MOD-00-WEB-01`): no raw colour in the source, a
 build that refuses inline code, links, JSON-LD and `security.txt` on the built pages, the size
 budgets of [1MM-STD-01 §4.2](1MM-STD-01-TESTING-STRATEGY.md) (`pnpm check:budgets`,
-`budgets.json`; `MOD-00-OPS-05`), and the Playwright and axe suite. Locally: `pnpm check:site` (once: `pnpm --filter @1minitman/site exec
+`budgets.json`; `MOD-00-OPS-05`), the Playwright and axe suite, and the
+Lighthouse budgets of the same section (`MOD-00-OPS-05`). Locally: `pnpm check:site` (once: `pnpm --filter @1minitman/site exec
 playwright install chromium`).
 
 Outside the `verify` job, the rulesets also require CodeQL results and signed commits. CodeQL runs

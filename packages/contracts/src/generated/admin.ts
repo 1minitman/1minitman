@@ -2681,6 +2681,225 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/security-alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sign-in alerts, newest first
+         * @description Your own alerts; every admin's with `admins.manage`, which also filters by `admin_id`. Without it, another admin's id gives an empty page. Filters `status` and `rule`. Keyset pages of 25, 50 or 100.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                    cursor?: string;
+                    sort?: "created_at";
+                    admin_id?: string;
+                    status?: "open" | "expected" | "not_me" | "network_blocked";
+                    rule?: "new_network" | "new_country" | "impossible_travel" | "repeated_failures" | "spray" | "offhours_super_admin" | "passkey_anomaly";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of alerts. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminSecurityAlertPage"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/security-alerts/{alert_id}/respond": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer an alert: expected, or "This wasn't me"
+         * @description Rule 23. The admin the alert is about may answer it as it is. Anyone else needs `admins.manage` with step-up and a reason (kept in the audit row), for either answer. An alert you may not see is 404. `not_me` locks the account for `admin.security_alert_lock_hours` at once (no approval), requires a new password, ends every session of the admin, the one that answers included (the cookie is cleared then), and opens a security incident. A `spray` alert names no admin, so `not_me` on it, like any answer to an answered alert, is 409 `illegal_state`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                };
+                path: {
+                    alert_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AdminSecurityAlertRespond"];
+                };
+            };
+            responses: {
+                /** @description The alert as answered. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminSecurityAlert"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/approvals": {
         parameters: {
             query?: never;
@@ -6748,7 +6967,7 @@ export interface paths {
         };
         /**
          * One audit row with its changes and hashes
-         * @description The row is addressed by its partition key and id. `chain` says whether the latest finished verification covering the row found the chain whole.
+         * @description The row is addressed by its partition key and id. `chain` says where the row stands in the latest finished nightly verification: checked and whole, at or past its first bad row, or not reached (`chain_seq` above the run's `last_chain_seq`).
          */
         get: {
             parameters: {
@@ -7947,6 +8166,43 @@ export interface components {
         AdminSessionRevoke: {
             reason: string;
         };
+        AdminSecurityAlertPage: {
+            items: components["schemas"]["AdminSecurityAlert"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminSecurityAlert: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            rule: "new_network" | "new_country" | "impossible_travel" | "repeated_failures" | "spray" | "offhours_super_admin" | "passkey_anomaly";
+            /** Format: uuid */
+            admin_id: string | null;
+            ip: string | null;
+            ip_prefix: string | null;
+            country: string | null;
+            city: string | null;
+            evidence: {
+                [key: string]: unknown;
+            };
+            /** @enum {string} */
+            status: "open" | "expected" | "not_me" | "network_blocked";
+            /** Format: uuid */
+            responded_by: string | null;
+            /** Format: date-time */
+            responded_at: string | null;
+            /** Format: uuid */
+            incident_id: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AdminSecurityAlertRespond: {
+            /** @enum {string} */
+            answer: "expected" | "not_me";
+            reason?: string;
+        };
         AdminApprovalPage: {
             items: components["schemas"]["AdminApproval"][];
             next_cursor: string | null;
@@ -8379,6 +8635,10 @@ export interface components {
             first_bad_chain_seq: string | null;
             /** Format: date-time */
             first_bad_created_at: string | null;
+            last_chain_seq: string | null;
+            /** @enum {string|null} */
+            break_cause: "chain_mismatch" | "null_chain_seq" | null;
+            null_chain_seq_rows: number | null;
             /** Format: uuid */
             run_by: string | null;
             /** Format: uuid */

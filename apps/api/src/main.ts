@@ -7,10 +7,19 @@ import {
   createPasskeyVerifier,
   createRedisSignInState,
   SESSION_REVOKED_EVENT,
+  SECURITY_ALERT_EVENT,
+  AUDIT_APPENDED_EVENT,
+  AUDIT_APPENDED_PERMISSION,
+  onAuditCommitted,
 } from './modules/admin-access';
 import { createRangeBreachCheck } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
 import { createNotifications } from './modules/notifications';
+import {
+  createConfigBootstrapModule,
+  createPlatformConfigModule,
+  createReadOnlyGateModule,
+} from './modules/platform-config';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
 import {
@@ -151,6 +160,17 @@ const adminAccess = createAdminAccess({
       data: {},
       permission: null,
     }),
+  // A sign-in alert to the admin it is about and to each holder of admins.manage (TRX-121).
+  alertRaised: async (alert) => {
+    for (const adminId of alert.recipients) {
+      await adminStream.publishToAdmin(adminId, {
+        type: SECURITY_ALERT_EVENT,
+        data: { id: alert.id, rule: alert.rule, admin_id: alert.adminId },
+        permission: null,
+      });
+    }
+  },
+  logger,
   // Approval events and bell rows after each committed request and decision (TRX-116).
   approvalEvents: (adminId, event) => adminStream.publishToAdmin(adminId, event),
   signIn: {
@@ -165,6 +185,18 @@ const adminStream = createAdminStreamHub({
   relay,
   filter: adminAccess.streamFilter,
   logger,
+});
+// Each committed audit row to the holders of audit.read (GAP-MOD01-05 (e), TRX-121).
+onAuditCommitted((rows) => {
+  for (const row of rows) {
+    void adminStream
+      .publishToAll({
+        type: AUDIT_APPENDED_EVENT,
+        data: { id: String(row.id), action: row.action, created_at: row.createdAt.toISOString() },
+        permission: AUDIT_APPENDED_PERMISSION,
+      })
+      .catch((error: unknown) => logger.warn('audit.appended not published', { error }));
+  }
 });
 if (!env.ADMIN_CONSOLE_ORIGIN) {
   logger.warn('admin passkeys are off: ADMIN_CONSOLE_ORIGIN not set', {
@@ -202,6 +234,11 @@ const metricsFlusher = startMetricsFlusher({
   logger,
 });
 
+// MOD-02: remote config, flags and `GET /v1/config` on the member login.
+const platformConfig = createPlatformConfigModule({ database, redis, logger });
+const configBootstrap = createConfigBootstrapModule({ database, config: platformConfig });
+const readOnlyGate = createReadOnlyGateModule({ database, logger });
+
 const app = createApp({
   env,
   logger,
@@ -221,6 +258,8 @@ const app = createApp({
     realtime: { gateway, adminStream },
     webhooks,
     notifications,
+    configBootstrap,
+    readOnlyGate,
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),

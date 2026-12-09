@@ -53,3 +53,6 @@ apps/mobile/.maestro/output/
 # Playwright
 test-results/
 playwright-report/
+
+# Lighthouse CI reports
+.lighthouseci/
