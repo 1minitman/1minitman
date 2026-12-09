@@ -216,49 +216,564 @@
           "checks"
         ]
       },
-      "TokenPair": {
+      "ConfigBootstrap": {
         "type": "object",
         "properties": {
-          "token_type": {
-            "type": "string",
-            "enum": [
-              "Bearer"
+          "update": {
+            "$ref": "#/components/schemas/ConfigUpdate"
+          },
+          "maintenance": {
+            "$ref": "#/components/schemas/ConfigMaintenance"
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "flags": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "boolean"
+            }
+          },
+          "locales": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "en",
+                    "pcm",
+                    "fr"
+                  ]
+                },
+                "native_name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "native_name"
+              ]
+            }
+          },
+          "countries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "iso2": {
+                  "type": "string",
+                  "pattern": "^[A-Z]{2}$"
+                },
+                "name_key": {
+                  "type": "string"
+                },
+                "dial_code": {
+                  "type": "string"
+                },
+                "default_locale": {
+                  "type": "string",
+                  "enum": [
+                    "en",
+                    "pcm",
+                    "fr"
+                  ]
+                }
+              },
+              "required": [
+                "iso2",
+                "name_key",
+                "dial_code",
+                "default_locale"
+              ]
+            }
+          },
+          "i18n": {
+            "type": "object",
+            "properties": {
+              "en": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "pcm": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "fr": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "en",
+              "pcm",
+              "fr"
             ]
           },
-          "access_token": {
-            "type": "string"
-          },
-          "access_token_expires_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "refresh_token": {
-            "type": "string"
-          },
-          "refresh_token_expires_at": {
-            "type": "string",
-            "format": "date-time"
+          "contacts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         },
         "required": [
-          "token_type",
-          "access_token",
-          "access_token_expires_at",
-          "refresh_token",
-          "refresh_token_expires_at"
+          "update",
+          "maintenance",
+          "config",
+          "flags",
+          "locales",
+          "countries",
+          "i18n",
+          "contacts"
         ]
       },
-      "RefreshTokenRequest": {
+      "ConfigUpdate": {
         "type": "object",
         "properties": {
-          "refresh_token": {
+          "state": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 128
+            "enum": [
+              "none",
+              "recommended",
+              "required",
+              "os_unsupported"
+            ]
+          },
+          "min_supported": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "latest": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "store_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "download_mb": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "min_os_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "release_notes_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "runtime_version": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
-          "refresh_token"
+          "state",
+          "min_supported",
+          "latest",
+          "store_url",
+          "download_mb",
+          "min_os_version",
+          "release_notes_key",
+          "runtime_version"
+        ]
+      },
+      "ConfigMaintenance": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "required_update",
+              "recommended_update",
+              "maintenance",
+              "offline_banner"
+            ]
+          },
+          "read_only": {
+            "type": "boolean"
+          },
+          "message_key": {
+            "type": "string"
+          },
+          "until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "status_page_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "active",
+          "kind",
+          "read_only",
+          "message_key",
+          "until",
+          "status_page_url"
+        ]
+      },
+      "MemberOptionsPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemberOptionItem"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "prev_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "count_estimate": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "type": {
+            "type": "string"
+          },
+          "set": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "label_key": {
+                "type": "string"
+              },
+              "question_key": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "multi_select": {
+                "type": "boolean"
+              },
+              "max_select": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "premium_only": {
+                "type": "boolean"
+              },
+              "can_be_dealbreaker": {
+                "type": "boolean"
+              },
+              "needs_consent": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "label_key",
+              "question_key",
+              "multi_select",
+              "max_select",
+              "premium_only",
+              "can_be_dealbreaker",
+              "needs_consent"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "has_more",
+          "type"
+        ]
+      },
+      "MemberOptionItem": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "name_key": {
+                "type": "string"
+              },
+              "native_name": {
+                "type": "string"
+              },
+              "aliases": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "is_app_locale": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "name_key",
+              "native_name",
+              "aliases",
+              "is_app_locale"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "slug": {
+                "type": "string"
+              },
+              "label_key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "slug",
+              "label_key"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "slug": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string",
+                "enum": [
+                  "interest",
+                  "lifestyle",
+                  "music",
+                  "food",
+                  "faith",
+                  "sport",
+                  "culture",
+                  "going_out",
+                  "travel",
+                  "fitness",
+                  "career",
+                  "pets",
+                  "home",
+                  "other"
+                ]
+              },
+              "label_key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "slug",
+              "category",
+              "label_key"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "country": {
+                "type": "string"
+              },
+              "admin_area": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "market_status": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "live",
+                  "beta",
+                  "waitlist",
+                  null
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "country",
+              "admin_area",
+              "market_status"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "label_key": {
+                "type": "string"
+              },
+              "sort": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "key",
+              "label_key",
+              "sort"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "label_key": {
+                "type": "string"
+              },
+              "animation_ref": {
+                "type": "string"
+              },
+              "plays_once": {
+                "type": "boolean"
+              },
+              "min_role": {
+                "type": "string",
+                "enum": [
+                  "BASIC",
+                  "PENDING_REVIEW",
+                  "ACTIVE",
+                  "CLASSIC",
+                  "SUPER"
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "label_key",
+              "animation_ref",
+              "plays_once",
+              "min_role"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "key": {
+                "type": "string"
+              },
+              "label_key": {
+                "type": "string"
+              },
+              "sort": {
+                "type": "integer"
+              },
+              "is_prefer_not_to_say": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "key",
+              "label_key",
+              "sort",
+              "is_prefer_not_to_say"
+            ]
+          }
+        ]
+      },
+      "I18nCatalogue": {
+        "type": "object",
+        "properties": {
+          "locale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "pcm",
+              "fr"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "strings": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "locale",
+          "version",
+          "strings"
         ]
       }
     },
@@ -345,42 +860,63 @@
         }
       }
     },
-    "/v1/auth/refresh": {
-      "post": {
+    "/v1/config": {
+      "get": {
         "tags": [
-          "Member auth"
+          "Config"
         ],
-        "summary": "Exchange a refresh token for a new token pair",
-        "description": "Rotates the refresh token: the one sent stops working and the answer carries the next. A refresh token that was already used ends the whole session (`token_reuse`); a revoked, expired or ended session answers `session_expired` and the member signs in again. Send one refresh at a time.",
+        "summary": "Everything a client needs before sign-in",
+        "description": "The first call of the app and the billing web app, before consent. `update.state` compares `version` with the newest `app_versions` row in effect for the platform: below `min_supported` is `required`, below `latest` is `recommended` (rule 10). With `os_version` below the build's `min_os_version`, a required update is `os_unsupported` (it cannot be installed) and a recommended one is `none` (TRX-132); `web` is always `none`. `maintenance` is the active window for the platform, or null (rule 11). `config` holds the public remote-config keys that are set (rules 1, 2); `flags` every flag, evaluated by the API (TRX-128); `locales` the app languages switched on. `i18n` is the published catalogue version per locale (`GET /v1/i18n/{locale}`). Edge-cached for 60 s.",
         "security": [],
         "x-rate-limit-policy": null,
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RefreshTokenRequest"
-              }
-            }
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ios",
+                "android",
+                "web"
+              ]
+            },
+            "required": true,
+            "name": "platform",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]{0,4})\\.(0|[1-9][0-9]{0,4})\\.(0|[1-9][0-9]{0,4})$"
+            },
+            "required": true,
+            "name": "version",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,3}(\\.[0-9]{1,3}){0,2}$"
+            },
+            "required": false,
+            "name": "os_version",
+            "in": "query"
           }
-        },
+        ],
         "responses": {
           "200": {
-            "description": "The new token pair.",
+            "description": "The bootstrap.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TokenPair"
+                  "$ref": "#/components/schemas/ConfigBootstrap"
                 }
               }
             }
           },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired; `token_reuse`: Refresh token reused",
+          "422": {
+            "description": "`validation`: Validation failed",
             "x-problem-codes": [
-              "unauthenticated",
-              "session_expired",
-              "token_reuse"
+              "validation"
             ],
             "content": {
               "application/problem+json": {
@@ -389,6 +925,221 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/options/{type}": {
+      "get": {
+        "tags": [
+          "Catalogues"
+        ],
+        "summary": "One catalogue, for a picker",
+        "description": "Active rows only, in the catalogue's fixed order. `type` is `languages`, `industries`, `vibe-tags`, `cities`, `report-reasons`, `message-effects`, or `option-set.<set_key>` (then `set` describes the set). Labels are i18n keys. `q` matches untranslated fields only (names, aliases, slugs, keys); clients filter by translated label themselves. Message effects come with `min_role`: the client shows the ones above the member locked.",
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60
+            },
+            "required": true,
+            "name": "type",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "number",
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "q",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of the catalogue.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberOptionsPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/i18n/{locale}": {
+      "get": {
+        "tags": [
+          "Translations"
+        ],
+        "summary": "The published strings of a locale",
+        "description": "For the app (no sign-in needed). The newest publish's snapshot, byte for byte (TRX-082): an edit in A25 changes nothing here until it is reviewed and published. `ETag` names the version; send it back as `If-None-Match` for a 304. Overlay the strings on the bundled catalogue; a key missing here falls back to the bundle, then to English (rule 20). 503 when the snapshot cannot be read or does not match its recorded SHA-256.",
+        "security": [],
+        "x-rate-limit-policy": null,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "pcm",
+                "fr"
+              ]
+            },
+            "required": true,
+            "name": "locale",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "if-none-match",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The catalogue.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^(W\\/)?\"[\\x21\\x23-\\x7E]*\"$"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/I18nCatalogue"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Unchanged since the `If-None-Match` version."
           },
           "422": {
             "description": "`validation`: Validation failed",
