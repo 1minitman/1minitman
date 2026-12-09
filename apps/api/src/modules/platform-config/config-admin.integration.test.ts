@@ -29,6 +29,7 @@ import {
   createPostgresConfigSource,
   FLAG_KILL_NOTIFICATION,
   registerConfigExecutors,
+  remoteUpdateExecutor,
   type ConfigCache,
 } from './index';
 
@@ -570,6 +571,39 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
         'must stay above the idle warning (5 minutes)',
       );
       await accepted('admin.session_idle_warning_minutes', 4);
+    });
+
+    test('MOD-01 rule 46: two idle writes in flight run one after the other', async () => {
+      // From warning 2 and timeout 30, "warning to 5" and "timeout to 5" each pass alone; together
+      // they would leave the warning equal to the timeout. The second waits for the first's lock
+      // and is checked against what it wrote.
+      const executor = remoteUpdateExecutor('config.remote');
+      const setIdle = (key: string, value: number) =>
+        withAdminTx(database, (tx) =>
+          tx.execute(sql`UPDATE remote_config SET value = ${JSON.stringify(value)}::jsonb
+                          WHERE key = ${key}`),
+        );
+      await setIdle('admin.session_idle_warning_minutes', 2);
+      try {
+        let second: Promise<unknown> | undefined;
+        await withAdminTx(database, async (tx) => {
+          const key = 'admin.session_idle_warning_minutes';
+          expect(await executor.check?.(tx, key, { value: 5 })).toBeNull();
+          second = withAdminTx(
+            database,
+            async (other) =>
+              (await executor.check?.(other, 'admin.session_idle_minutes', { value: 5 })) ?? null,
+          );
+          await Bun.sleep(200);
+          await tx.execute(sql`UPDATE remote_config SET value = '5'::jsonb WHERE key = ${key}`);
+        });
+        expect(JSON.stringify(await second)).toContain(
+          'MOD-01 rule 46: must stay above the idle warning (5 minutes)',
+        );
+      } finally {
+        await setIdle('admin.session_idle_warning_minutes', 5);
+        await setIdle('admin.session_idle_minutes', 30);
+      }
     });
 
     test('the list filters by group and pages by key', async () => {
