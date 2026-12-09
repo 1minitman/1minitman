@@ -6,6 +6,7 @@ build/
 .expo/
 .wrangler/
 coverage/
+.data/
 *.tsbuildinfo
 *.log
 .DS_Store
