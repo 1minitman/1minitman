@@ -21,6 +21,25 @@ describe('the member surface', () => {
     expect(res.headers.get('retry-after')).toBe('30');
   });
 
+  // GAP-MOD02-23: each decided exemption stays open; its neighbours do not.
+  test.each([
+    ['/reports', 'the in-app safety report (owner)'],
+    ['/auth/logout', 'sign-out (owner)'],
+    ['/auth/refresh', 'token refresh (coordinator)'],
+  ])('%s stays open in read-only mode: %s', async (path) => {
+    const router = surface(true);
+    router.post(path, (c) => c.json({ ok: true }));
+    expect((await router.request(`/v1${path}`, { method: 'POST' })).status).toBe(200);
+  });
+
+  test('a write next to an exempt one is still paused', async () => {
+    const router = surface(true);
+    router.post('/auth/password/login', (c) => c.json({ ok: true }));
+    router.post('/reports/:id/evidence', (c) => c.json({ ok: true }));
+    expect((await router.request('/v1/auth/password/login', { method: 'POST' })).status).toBe(503);
+    expect((await router.request('/v1/reports/1/evidence', { method: 'POST' })).status).toBe(503);
+  });
+
   test('and passes when it is off', async () => {
     expect((await surface(false).request('/v1/probe', { method: 'POST' })).status).toBe(200);
   });

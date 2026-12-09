@@ -4,6 +4,7 @@ import type { Notifications } from '../modules/notifications';
 import {
   mountConfigRoute,
   NEVER_READ_ONLY,
+  READ_ONLY_EXEMPT_ROUTES,
   readOnlyGuard,
   unwiredConfigBootstrap,
   type ConfigBootstrapReader,
@@ -94,7 +95,7 @@ export interface SurfaceDeps {
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
   member: (router, deps) => {
-    router.use('*', readOnlyGuard(deps.readOnlyGate ?? NEVER_READ_ONLY));
+    router.use('*', readOnlyGuard(deps.readOnlyGate ?? NEVER_READ_ONLY, READ_ONLY_EXEMPT_ROUTES));
     return mountConfigRoute(router, deps.configBootstrap ?? unwiredConfigBootstrap);
   },
   public: (router) => router,

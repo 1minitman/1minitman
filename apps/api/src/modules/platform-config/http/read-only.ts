@@ -13,9 +13,21 @@ import { clientPlatform } from '../domain/read-only';
 export const WRITE_METHODS: ReadonlySet<string> = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 /**
+ * The member writes that stay open in read-only and maintenance mode (GAP-MOD02-23, decided
+ * 9 Dec 2026). The owner: the in-app safety report (MOD-09) and sign-out (MOD-03). The
+ * coordinator, so that members are not stranded: token refresh, and sign-in with its code steps,
+ * which MOD-03 adds here when it builds them. WebSocket client events that change data are writes.
+ */
+export const READ_ONLY_EXEMPT_ROUTES: readonly string[] = [
+  '/v1/reports',
+  '/v1/auth/logout',
+  '/v1/auth/refresh',
+];
+
+/**
  * Rule 12 on the member surface (MOD-02-API-04): while read-only mode covers the caller, a write
  * answers 503 `maintenance` with `Retry-After`; reads keep working. `exempt` lists route patterns
- * (`/v1/things/:id`) that stay open; none is decided yet (GAP-MOD02-23).
+ * (`/v1/things/:id`) that stay open.
  */
 export const readOnlyGuard = (gate: ReadOnlyGate, exempt: readonly string[] = []) =>
   createMiddleware<AppEnv>(async (c, next) => {

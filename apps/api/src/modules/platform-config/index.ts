@@ -34,7 +34,12 @@ export {
   type UpdateState,
 } from './domain/bootstrap';
 export { mountConfigRoute, unwiredConfigBootstrap } from './http/routes';
-export { NEVER_READ_ONLY, readOnlyGuard, WRITE_METHODS } from './http/read-only';
+export {
+  NEVER_READ_ONLY,
+  READ_ONLY_EXEMPT_ROUTES,
+  readOnlyGuard,
+  WRITE_METHODS,
+} from './http/read-only';
 export { createReadOnlyGate, READ_ONLY_CACHE_MS, type ReadOnlyGate } from './application/read-only';
 export {
   clientPlatform,
