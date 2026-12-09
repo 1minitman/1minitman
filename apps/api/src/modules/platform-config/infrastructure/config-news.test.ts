@@ -14,7 +14,8 @@ const fakeTx = () => {
     execute: () => {
       calls += 1;
       statements.push(calls);
-      return Promise.resolve(calls === 1 ? [{ id: 'a1' }, { id: 'a2' }] : []);
+      // The first statement is superAdminRecipients' query (GAP-MOD02-39).
+      return Promise.resolve(calls === 1 ? [{ admin_id: 'a1' }, { admin_id: 'a2' }] : []);
     },
   } as unknown as Tx;
   return { tx, statements };

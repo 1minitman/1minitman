@@ -467,6 +467,18 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
             item.adminId === superAdmin.adminId && (item.event.data as { key: string }).key === key,
         )
         .map((item) => item.event);
+    // GAP-MOD02-39: a live break-glass super-admin grant hears nothing (the shared rule; the
+    // break-glass account itself is covered with superAdminRecipients' own callers).
+    const [superRole] = await database.db
+      .select({ id: adminRoles.id })
+      .from(adminRoles)
+      .where(eq(adminRoles.key, 'super_admin'));
+    const glassGrant = await makeAdmin('glass_grant', superRole?.id);
+    await withAdminTx(database, (tx) =>
+      tx.execute(sql`
+        UPDATE admin_user_roles SET is_break_glass = true, expires_at = granted_at + interval '1 hour'
+         WHERE admin_id = ${glassGrant.adminId}::uuid`),
+    );
     const flag = `test.news_${run}`;
     await approve(
       await call(editor, 'POST', '/config/flags', {
@@ -505,6 +517,13 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
       [configChangedEvent({ kind: 'flag', key: flag, action: 'config.flag.create' })],
       [configChangedEvent({ kind: 'remote_config', key, action: 'config.remote.update' })],
     ]);
+    expect([
+      await database.db
+        .select({ type: adminNotifications.type })
+        .from(adminNotifications)
+        .where(eq(adminNotifications.adminId, glassGrant.adminId)),
+      news.filter((item) => item.adminId === glassGrant.adminId),
+    ]).toEqual([[], []]);
   });
 
   describe('member overrides (GAP-MOD02-22)', () => {
