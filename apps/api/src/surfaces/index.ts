@@ -1,6 +1,11 @@
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
 import { mountAdminAccessRoutes, type AdminAccessRoutesDeps } from '../modules/admin-access';
 import type { Notifications } from '../modules/notifications';
+import {
+  mountConfigRoute,
+  unwiredConfigBootstrap,
+  type ConfigBootstrapReader,
+} from '../modules/platform-config';
 import type { AdminGuards, MemberGuards } from '../platform/auth';
 import { createRouter, type Router } from '../platform/http/router';
 import type { IdempotencyStore } from '../platform/idempotency';
@@ -60,6 +65,11 @@ export interface SurfaceDeps {
    * (MOD-03) and nothing else.
    */
   notifications: Notifications;
+  /**
+   * MOD-02: `GET /v1/config`. Without it the route still exists (OpenAPI lists it) and answers
+   * 503 `dependency_unavailable`.
+   */
+  configBootstrap?: ConfigBootstrapReader;
   /** MOD-01: what the admin-access routes read (`GET /admin/v1/me`). */
   adminAccess: {
     readMe: AdminAccessRoutesDeps['readMe'];
@@ -75,7 +85,8 @@ export interface SurfaceDeps {
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
-  member: (router) => router,
+  member: (router, deps) =>
+    mountConfigRoute(router, deps.configBootstrap ?? unwiredConfigBootstrap),
   public: (router) => router,
   admin: (router, deps) =>
     mountAdminAccessRoutes(router, {
