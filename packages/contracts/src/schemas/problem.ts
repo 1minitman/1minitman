@@ -34,6 +34,11 @@ export const ProblemSchema = z
     tries_left: z.number().int().nonnegative().optional(),
     limit: z.number().int().nonnegative().optional(),
     used: z.number().int().nonnegative().optional(),
+    /** A finer cause within the code, for a different screen (1MM-STD-13 section 2.1). */
+    cause: z
+      .string()
+      .regex(/^[a-z][a-z0-9_]{1,48}$/)
+      .optional(),
   })
   .meta({ id: 'Problem' });
 export type Problem = z.infer<typeof ProblemSchema>;
@@ -51,5 +56,6 @@ export type ProblemExtensions = Partial<
     | 'tries_left'
     | 'limit'
     | 'used'
+    | 'cause'
   >
 >;

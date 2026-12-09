@@ -35,3 +35,15 @@ variable "session_duration" {
   type        = string
   default     = "24h"
 }
+
+variable "service_token_name" {
+  description = "Name of a service token to create and let through with a Service Auth policy, for an automated reader such as the deploy's header check. Null (the default) creates neither."
+  type        = string
+  default     = null
+}
+
+variable "service_token_duration" {
+  description = "How long the service token is valid. It must be replaced before it expires."
+  type        = string
+  default     = "8760h"
+}

@@ -1,46 +1,15 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import * as Sentry from '@sentry/bun';
-import { REDACTED } from '../redact';
+import { REDACTED } from '@1minitman/redaction';
+import { SENTRY_DATA_COLLECTION } from '@1minitman/redaction/telemetry';
 import { noopRequestMetrics } from './request-metrics';
-import { createSentryTelemetry, noopTelemetry, scrubTelemetry } from './telemetry';
+import { createSentryTelemetry, noopTelemetry } from './telemetry';
 import { buildTestApp, FAKE_DSN, memoryTransport, sentSpans } from './test-support';
 
 // Values built at run time, so they are not in the source lines Sentry may attach as context.
 const EMAIL = ['member', 'example.com'].join('@');
 const BEARER = ['Bearer', 'abc.def.ghi'].join(' ');
 const PHONE = ['+234', '8030000000'].join('');
-
-describe('scrubTelemetry', () => {
-  test('drops sensitive fields and scrubs credentials, e-mails and query strings from text', () => {
-    expect(
-      scrubTelemetry({
-        password: 'hunter2',
-        phone_number: PHONE,
-        'http.response.status_code': 200,
-        'db.query.text': 'SELECT * FROM users WHERE id = $1',
-        message: `failed for ${EMAIL} with ${BEARER}`,
-        url: 'https://vendor.example/v1/sign?token=secret&x=1',
-        path: 'GET /v1/things?email=a',
-        nested: [{ access_token: 'x' }, 7, null],
-      }),
-    ).toEqual({
-      password: REDACTED,
-      phone_number: REDACTED,
-      'http.response.status_code': 200,
-      'db.query.text': 'SELECT * FROM users WHERE id = $1',
-      message: `failed for ${REDACTED} with Bearer ${REDACTED}`,
-      url: 'https://vendor.example/v1/sign',
-      path: 'GET /v1/things',
-      nested: [{ access_token: REDACTED }, 7, null],
-    });
-  });
-
-  test('stops at a depth limit', () => {
-    let deep: Record<string, unknown> = { leaf: 'x' };
-    for (let i = 0; i < 20; i += 1) deep = { next: deep };
-    expect(JSON.stringify(scrubTelemetry(deep))).toContain('[truncated]');
-  });
-});
 
 test('no DSN means no telemetry', async () => {
   const telemetry = createSentryTelemetry({
@@ -60,6 +29,12 @@ test('no DSN means no telemetry', async () => {
   expect(await telemetry.flush(10)).toBe(true);
 });
 
+/**
+ * The release as a deploy sets it: the 40-character commit hash. A short version such as 1.2.3
+ * hid that the text rule replaced it on every span (review of #109).
+ */
+const RELEASE = '0123456789abcdef0123456789abcdef01234567';
+
 describe('Sentry in the API with an in-memory transport', () => {
   const sent = memoryTransport();
   // The sampling roll; under the rate (0.5) unless a test says otherwise.
@@ -67,12 +42,18 @@ describe('Sentry in the API with an in-memory transport', () => {
   const telemetry = createSentryTelemetry({
     dsn: FAKE_DSN,
     environment: 'staging',
-    release: '1.2.3',
+    release: RELEASE,
     tracesSampleRate: 0.5,
     transport: sent.transport,
     random: () => roll,
   });
   afterAll(() => Sentry.close(100));
+
+  // The settings and the scrubbing are one definition for the API and the worker, tested in
+  // `packages/redaction` (`telemetry.test.ts`); here, that this client is started with them.
+  test('the client is started with the shared data collection settings', () => {
+    expect(Sentry.getClient()?.getOptions().dataCollection).toEqual(SENTRY_DATA_COLLECTION);
+  });
 
   test('a request is one http.server span named by its route, continuing the caller trace', async () => {
     const app = buildTestApp({ metrics: noopRequestMetrics, telemetry });
@@ -94,6 +75,11 @@ describe('Sentry in the API with an in-memory transport', () => {
     expect(segment?.attributes['sentry.op']?.value).toBe('http.server');
     expect(segment?.attributes['http.route']?.value).toBe('/health');
     expect(segment?.attributes.request_id?.value).toBe(res.headers.get('x-request-id'));
+    // What names the build arrives whole on the span, as the SDK wrote it.
+    expect(segment?.attributes['sentry.release']?.value).toBe(RELEASE);
+    expect(segment?.attributes['sentry.environment']?.value).toBe('staging');
+    expect(segment?.attributes['sentry.sdk.name']?.value).toBe('sentry.javascript.bun');
+    expect(segment?.attributes['sentry.sdk.version']?.value).toMatch(/^\d+\.\d+\.\d+/);
 
     const raw = sent.raw();
     for (const secret of [EMAIL, 'secret-token', 'abc.def.ghi', 'secret-cookie']) {
@@ -127,7 +113,7 @@ describe('Sentry in the API with an in-memory transport', () => {
       data: { url: 'https://vendor.example/x?sig=secret-sig', password: 'hunter2', phone: PHONE },
     });
     const failing = (_email: string, _phone: string) => {
-      throw new Error(`vendor refused ${EMAIL} (${BEARER})`);
+      throw new Error(`vendor refused ${EMAIL} (${BEARER}) at ${PHONE} {"pin":"4821"}`);
     };
     try {
       failing(EMAIL, PHONE);
@@ -141,6 +127,9 @@ describe('Sentry in the API with an in-memory transport', () => {
       environment: string;
       release: string;
       user?: unknown;
+      server_name?: unknown;
+      modules?: unknown;
+      contexts?: Record<string, unknown>;
       breadcrumbs?: Array<{ message?: string; data?: Record<string, unknown> }>;
       exception: { values: Array<{ value: string }> };
     }>;
@@ -148,10 +137,15 @@ describe('Sentry in the API with an in-memory transport', () => {
     const [event] = events;
     expect(event?.tags).toMatchObject({ request_id: 'req-123', route: '/v1/things/:id' });
     expect(event?.environment).toBe('staging');
-    expect(event?.release).toBe('1.2.3');
+    expect(event?.release).toBe(RELEASE);
     expect(event?.user).toBeUndefined();
+    // Nothing about the machine: no host name, module list, device, system or locale.
+    expect(event?.server_name).toBeUndefined();
+    expect(event?.modules).toBeUndefined();
+    expect(Object.keys(event?.contexts ?? {}).sort()).toEqual(['runtime', 'trace']);
     expect(event?.exception.values[0]?.value).toBe(
-      `vendor refused ${REDACTED} (Bearer ${REDACTED})`,
+      // The number and the value of a sensitive key inside the text go too (GAP-MOD00-75).
+      `vendor refused ${REDACTED} (Bearer ${REDACTED}) at ${REDACTED} {"pin":${REDACTED}}`,
     );
     const crumb = event?.breadcrumbs?.find((b) => b.data?.url !== undefined);
     expect(crumb?.data).toEqual({

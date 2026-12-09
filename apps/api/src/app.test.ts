@@ -1,11 +1,13 @@
 import { createTestNotifications } from './modules/notifications';
 import { describe, expect, test } from 'bun:test';
-import { isProblemCode, SURFACE_NAMES } from '@1minitman/contracts';
+import { HEADER, isProblemCode, SURFACE_NAMES } from '@1minitman/contracts';
+import { clientIdentityHeaders } from '@1minitman/contracts/client';
 import { buildOpenApiDocument, createApp, type AppDeps } from './app';
 import { createCheckReadiness } from './modules/system';
 import { denyAllAuth } from './platform/auth';
 import { createMemoryIdempotencyStore } from './platform/idempotency';
 import { createLogger } from './platform/logger';
+import { TRACE_HEADERS } from './platform/observability';
 import { ORIGIN_SECRET_HEADER } from './platform/origin';
 import {
   createMemoryRateLimiter,
@@ -111,6 +113,70 @@ describe('cors', () => {
     expect(ok.headers.get('access-control-allow-origin')).toBe('http://localhost:5173');
     expect(no.headers.get('access-control-allow-origin')).toBeNull();
   });
+
+  test('a preflight allows the client identity headers the browser clients send', async () => {
+    const app = build();
+    const res = await app.request('/health', {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'http://localhost:5173',
+        'Access-Control-Request-Method': 'GET',
+        'Access-Control-Request-Headers': 'x-client-platform, x-client-version',
+      },
+    });
+    const allowed = (res.headers.get('access-control-allow-headers') ?? '').toLowerCase();
+    expect(allowed).toContain('x-client-platform');
+    expect(allowed).toContain('x-client-version');
+  });
+
+  /** Every header parameter a surface's OpenAPI document declares; the generated clients send these. */
+  const documentedRequestHeaders = (): string[] => {
+    const names: string[] = [];
+    const collect = (node: unknown): void => {
+      if (Array.isArray(node)) return node.forEach(collect);
+      if (typeof node !== 'object' || node === null) return;
+      const record = node as Record<string, unknown>;
+      if (record.in === 'header' && typeof record.name === 'string') names.push(record.name);
+      Object.values(record).forEach(collect);
+    };
+    for (const surface of SURFACE_NAMES) {
+      const doc = buildOpenApiDocument(deps(), surface);
+      collect(doc.paths);
+      collect(doc.components?.parameters);
+    }
+    return names;
+  };
+
+  test('a preflight allows every request header the shared clients set', async () => {
+    // Names are read from where the clients take them, so a header added there fails here until
+    // `allowHeaders` in app.ts lists it. A browser refuses the real call when one is missing.
+    const sent = [
+      'Content-Type',
+      'Authorization',
+      ...Object.keys(clientIdentityHeaders({ platform: 'web', version: '1.0.0' })),
+      HEADER.idempotencyKey,
+      HEADER.ifMatch,
+      HEADER.requestId,
+      ...documentedRequestHeaders(),
+      ...TRACE_HEADERS,
+    ].map((name) => name.toLowerCase());
+    // The sources are not empty: the identity pair and at least one documented header are in the list.
+    expect(sent).toContain('x-client-version');
+    expect(documentedRequestHeaders().length).toBeGreaterThan(0);
+
+    const res = await build().request('/health', {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'http://localhost:5173',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': [...new Set(sent)].join(', '),
+      },
+    });
+    const allowed = (res.headers.get('access-control-allow-headers') ?? '')
+      .split(',')
+      .map((name) => name.trim().toLowerCase());
+    expect([...new Set(sent)].filter((name) => !allowed.includes(name))).toEqual([]);
+  });
 });
 
 describe('origin lock (MOD-00 rule 9)', () => {
@@ -191,4 +257,16 @@ describe('admin edge gate in the app (TRX-009, MOD-01-API-01)', () => {
       expect(res.status).toBe(200);
     },
   );
+});
+
+describe('admin sign-in without wiring (MOD-01-API-04b)', () => {
+  test('every step answers 503: a tool or test without sign-in never signs anyone in', async () => {
+    const res = await build().request('/admin/v1/auth/password', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'nobody@example.com', password: 'x' }),
+    });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ reason: 'dependency_unavailable' });
+  });
 });

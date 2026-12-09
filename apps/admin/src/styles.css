@@ -1,1 +1,27 @@
 @import '@1minitman/ui-web/styles.css';
+
+/*
+ * A QR code is always dark squares on a light ground, so a phone camera reads it in either
+ * theme. In the dark theme the light and dark values are the inverse pair.
+ */
+.qr-code {
+  background: var(--bg);
+  color: var(--fg);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .qr-code {
+    background: var(--inverse-bg);
+    color: var(--inverse-fg);
+  }
+}
+:root[data-theme='dark'] .qr-code {
+  background: var(--inverse-bg);
+  color: var(--inverse-fg);
+}
+
+/* A tab locked for inactivity (admin spec A03): what is under the lock cannot be read. */
+html[data-console-locked] #root {
+  filter: blur(6px);
+  pointer-events: none;
+  user-select: none;
+}

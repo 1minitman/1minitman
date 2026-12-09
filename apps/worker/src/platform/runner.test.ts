@@ -64,6 +64,28 @@ describe('startRunner()', () => {
     ).rejects.toThrow(/duplicated \[test\.ok\]/);
   });
 
+  test('a job with its own expiry passes it to its queue; one without keeps the default', async () => {
+    const slow = defineJob({
+      name: 'test.slow',
+      expireInSeconds: 1500,
+      handle: () => Promise.resolve(),
+    });
+    const rows = [catalogueRow(ok.name), catalogueRow(slow.name)];
+    const { deps } = fakeDeps(rows);
+    const { queue, calls } = fakeQueue([slow.name]);
+    await startRunner(queue, [ok, slow], {
+      ...deps,
+      catalogue: memoryCatalogue(rows),
+      pending: [],
+    });
+    const policies = calls.filter(([call]) => call === 'createQueue' || call === 'updateQueue');
+    expect(policies).toEqual([
+      ['createQueue', ok.name, RETRY_POLICY],
+      ['updateQueue', slow.name, { ...RETRY_POLICY, expireInSeconds: 1500 }],
+    ]);
+    expect(RETRY_POLICY).not.toHaveProperty('expireInSeconds');
+  });
+
   test('creates or updates each queue with backoff, works it and applies the schedule', async () => {
     const rows = [
       catalogueRow(ok.name, { cron: '0 3 1 * *' }),

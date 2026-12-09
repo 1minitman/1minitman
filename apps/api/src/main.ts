@@ -2,7 +2,14 @@ import { assertAppEnv, createDatabase } from '@1minitman/db';
 import { RedisClient } from 'bun';
 import { createApp } from './app';
 import { loadEnv } from './config/env';
-import { createAdminAccess } from './modules/admin-access';
+import {
+  createAdminAccess,
+  createPasskeyVerifier,
+  createRedisSignInState,
+  SESSION_REVOKED_EVENT,
+} from './modules/admin-access';
+import { createRangeBreachCheck } from './platform/passwords';
+import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
 import { createNotifications } from './modules/notifications';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
@@ -14,6 +21,7 @@ import {
 } from './platform/auth';
 import { createRedisIdempotencyStore } from './platform/idempotency';
 import { createLogger } from './platform/logger';
+import { createR2Storage, r2ConfigFromEnv } from './platform/storage';
 import {
   createRequestMetrics,
   createSentryTelemetry,
@@ -25,7 +33,6 @@ import {
   createRedisConnectionRegistry,
   createRedisRelay,
   createWebSocketGateway,
-  denyAllAdminStreamFilter,
 } from './platform/realtime';
 import {
   createPolicyStore,
@@ -98,11 +105,6 @@ const gateway = createWebSocketGateway({
   rateLimits,
   logger,
 });
-const adminStream = createAdminStreamHub({
-  relay,
-  filter: denyAllAdminStreamFilter,
-  logger,
-});
 
 // Vendor webhooks (MOD-00-API-08): owning modules register their vendors on `webhooks`. Until a
 // processing queue is named (GAP-MOD00-29) a stored event waits as `received` for webhooks.retry.
@@ -116,9 +118,56 @@ const webhooks = createWebhookIntake({
 // Termii webhooks on the intake above.
 const notifications = createNotifications({ env, webhooks, logger });
 
-// Admin access (MOD-01): the session cookie is resolved from MOD-01-API-01; the other checks of
-// the pipeline stay deny-by-default until MOD-01-API-03.
-const adminAccess = createAdminAccess({ appEnv: env.APP_ENV, database: adminDatabase });
+// Field encryption of `_enc` columns (TRX-057, 1MM-ADR-0083): KMS in production, the local
+// master key before it. Without a key every `_enc` read and write refuses (503).
+const fieldKeys = fieldKeySourceFromEnv(env);
+if (!fieldKeys) {
+  logger.warn('field encryption is off: TOTP factors cannot be used', {
+    missing: [env.APP_ENV === 'production' ? 'AWS_KMS_KEY_ID' : 'FIELD_ENCRYPTION_KEY'],
+  });
+}
+
+// Admin access (MOD-01): the session cookie and pipeline (API-01, API-03) and sign-in (API-04).
+// Console export links (GAP-MOD01-05 (d)): signed in the `exports` bucket when storage is set.
+// Without it the API still starts and a link answers `dependency_unavailable`.
+const exportsStorage =
+  (env.R2_ENDPOINT || env.R2_ACCOUNT_ID) && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY
+    ? createR2Storage(r2ConfigFromEnv(env))
+    : null;
+if (!exportsStorage) {
+  logger.warn('console export links are off: storage not set', {
+    missing: ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'],
+  });
+}
+const adminAccess = createAdminAccess({
+  appEnv: env.APP_ENV,
+  database: adminDatabase,
+  exportsStorage,
+  // Called after a commit, never during start-up, so `adminStream` below is defined by then.
+  sessionsEnded: (adminId) =>
+    adminStream.publishToAdmin(adminId, {
+      type: SESSION_REVOKED_EVENT,
+      data: {},
+      permission: null,
+    }),
+  signIn: {
+    state: createRedisSignInState(redis),
+    cipher: createFieldCipher(fieldKeys),
+    passkeys: createPasskeyVerifier(env.ADMIN_CONSOLE_ORIGIN),
+    breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
+  },
+});
+// The admin event stream (MOD-00-API-07): MOD-01 decides who receives each event.
+const adminStream = createAdminStreamHub({
+  relay,
+  filter: adminAccess.streamFilter,
+  logger,
+});
+if (!env.ADMIN_CONSOLE_ORIGIN) {
+  logger.warn('admin passkeys are off: ADMIN_CONSOLE_ORIGIN not set', {
+    missing: ['ADMIN_CONSOLE_ORIGIN'],
+  });
+}
 if (env.APP_ENV !== 'local' && !env.ADMIN_EDGE_SECRET) {
   logger.warn('admin surface is closed: ADMIN_EDGE_SECRET not set', {
     missing: ['ADMIN_EDGE_SECRET'],
@@ -153,7 +202,15 @@ const app = createApp({
     realtime: { gateway, adminStream },
     webhooks,
     notifications,
-    adminAccess: { readMe: adminAccess.readMe },
+    adminAccess: {
+      readMe: adminAccess.readMe,
+      ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),
+      approvals: adminAccess.approvals,
+      rbac: adminAccess.rbac,
+      auditLog: adminAccess.auditLog,
+      exports: adminAccess.exports,
+      adminDirectory: adminAccess.adminDirectory,
+    },
   },
 });
 

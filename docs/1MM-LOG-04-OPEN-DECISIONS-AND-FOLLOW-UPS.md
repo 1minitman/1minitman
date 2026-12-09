@@ -824,7 +824,7 @@ named; "no task yet" means the coordinator adds one to
 - **Task:** `MOD-00-DB-02`; also listed under `MOD-00-OPS-05`
 - **Size:** medium
 - **Gaps:** GAP-DB04-03
-- **Status:** Open
+- **Status:** Partly done (8 Dec 2026, `MOD-00-OPS-05`, P-0083): the plan-assertion helper (`@1minitman/db/test-support`) and the first two checks (admin session lookups) are built and run in `verify`. Open: the first set of 1MM-DB-04 §12, added by each owning module with its queries
 
 **REP-006** · `app_migrator` owns the schema; migrator and read-only logins
 
@@ -886,7 +886,7 @@ named; "no task yet" means the coordinator adds one to
 - **Task:** `MOD-00-ADM-02`
 - **Size:** medium
 - **Gaps:** GAP-STD01-01
-- **Status:** Open
+- **Status:** Partly done (8 Dec 2026, `MOD-00-ADM-02` and the web follow-ups P-0065, P-0066): `apps/admin`, `apps/web` and `packages/ui-web` each have Vitest with a `test` script and a `vitest.config.ts`, and the web unit tests run in CI inside `verify`. Open: Testing Library and jsdom in `apps/web`, added with its first component test ([1MM-STD-01](standards/1MM-STD-01-TESTING-STRATEGY.md))
 
 **REP-012** · Jest (`jest-expo`) for mobile and `ui-native`
 
@@ -946,7 +946,7 @@ named; "no task yet" means the coordinator adds one to
 - **Task:** `MOD-00-OPS-05`
 - **Size:** small
 - **Gaps:** GAP-STD01-07
-- **Status:** Open
+- **Status:** Partly done (8 Dec 2026, `MOD-00-OPS-05`, P-0078): the script, `budgets.json`, `check:budgets` and the website's transfer limits are built and run in the CI job `site`. Open: the app size check (`mobile-agent`) and the admin and web baselines
 
 **REP-018** · Visual regression snapshots of the `/_design` gallery
 

@@ -18,6 +18,12 @@ import { testAppDeps } from '../../platform/observability/test-support';
 import type { AdminCheckInput, AdminRequest } from '../../platform/auth/admin';
 import { createAdminGuards } from '../../platform/auth';
 import { adminScopes, createAdminAccess, createPipelinePorts, scopeAllows } from './index';
+import {
+  ADMIN_PASSWORD_MAX_LENGTH,
+  BRAND_WORD,
+  MIN_LOCAL_PART_MATCH,
+  passwordProblem,
+} from './domain/password-policy';
 import { createRouter } from '../../platform/http/router';
 import { errorHandler } from '../../platform/http/problem';
 import { requestContext } from '../../platform/http/middleware';
@@ -41,6 +47,7 @@ describe('scopeAllows (rule 2)', () => {
 
 interface AdminOperation {
   path: string;
+  template: string;
   method: string;
   permission: unknown;
   security: unknown;
@@ -53,6 +60,8 @@ const adminOperations = (doc: { paths?: Record<string, unknown> }): AdminOperati
     .flatMap(([path, item]) =>
       Object.entries(item as Record<string, Record<string, unknown>>).map(([method, op]) => ({
         path: path.replace(/\{[^}]+\}/g, '00000000-0000-0000-0000-000000000000'),
+        // As declared, `{param}` kept: what ADMIN_PRE_SIGN_IN_OPERATIONS lists.
+        template: path,
         method: method.toUpperCase(),
         permission: op[ADMIN_PERMISSION_EXTENSION],
         security: op.security,
@@ -65,7 +74,7 @@ const adminOperations = (doc: { paths?: Record<string, unknown> }): AdminOperati
  */
 const declarationProblems = (operations: AdminOperation[]): string[] =>
   operations.flatMap((op) => {
-    const where = `${op.method} ${op.path}`;
+    const where = `${op.method} ${op.template}`;
     const problems: string[] = [];
     const declaresSession = JSON.stringify(op.security ?? []).includes(ADMIN_SESSION_SCHEME);
     if (!declaresSession && !ADMIN_PRE_SIGN_IN_OPERATIONS.includes(where)) {
@@ -280,12 +289,13 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
     await withAdminTx(database, (tx) =>
       tx
         .update(adminSessions)
-        .set({ mfaVerifiedAt: new Date(Date.now() - 6 * 60_000) })
+        .set({ reauthAt: new Date(Date.now() - 6 * 60_000) })
         .where(eq(adminSessions.id, holder.sessionId)),
     );
     expect(await ports().reauth(input(holder, 'users.erase'))).toEqual({
       allow: false,
       code: 'reauth_required',
+      details: { permission: 'users.erase' },
     });
     expect(await ports().reauth(input(holder, 'audit.read'))).toEqual({ allow: true });
   });
@@ -341,6 +351,7 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
     expect(await noWindow.reauth(input(holder, 'users.erase'))).toEqual({
       allow: false,
       code: 'reauth_required',
+      details: { permission: 'users.erase' },
     });
     const badWindow = createPipelinePorts(
       database,
@@ -350,20 +361,29 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
     expect(await badWindow.reauth(input(holder, 'users.erase'))).toEqual({
       allow: false,
       code: 'reauth_required',
+      details: { permission: 'users.erase' },
     });
   });
 
   test('GET /me returns the admin, roles, permissions with flags and scopes, and environment', async () => {
     const access = createAdminAccess({ appEnv: 'staging', database });
-    const me = await access.readMe(holder.adminId);
+    const me = await access.readMe(holder.adminId, holder.sessionId);
     expect(me?.admin).toMatchObject({
       id: holder.adminId,
       status: 'active',
       password_change_required: false,
     });
+    // The name is the role's row (GAP-MOD01-22 c): the console shows it, never the key.
+    const [role] = await database.db
+      .select({ name: adminRoles.name })
+      .from(adminRoles)
+      .where(eq(adminRoles.key, 'super_admin'));
+    expect(role?.name).toBeTruthy();
+    expect(role?.name).not.toBe('super_admin');
     expect(me?.roles).toEqual([
       {
         key: 'super_admin',
+        name: role!.name,
         scope: { kind: 'global', value: null },
         expires_at: null,
         is_break_glass: false,
@@ -379,8 +399,52 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
       session_idle_minutes: 30,
       session_idle_warning_minutes: 5,
       reauth_window_minutes: 5,
+      recovery_codes_low_water: 2,
+      password_max_length: ADMIN_PASSWORD_MAX_LENGTH,
+      password_banned_word: BRAND_WORD,
+      password_email_name_match_min_length: MIN_LOCAL_PART_MATCH,
     });
-    expect((await access.readMe(bare.adminId))?.permissions).toEqual([]);
+    // The served values are the ones the rules judge by (GAP-MOD01-27): each is the edge.
+    const rules = { minLength: me!.settings.password_min_length!, email: 'abc@1minit.com' };
+    const max = me!.settings.password_max_length;
+    expect(passwordProblem('x'.repeat(max), rules)).toBeNull();
+    expect(passwordProblem('x'.repeat(max + 1), rules)).toBe('too_long');
+    const word = me!.settings.password_banned_word;
+    expect(passwordProblem(`long enough ${word.toUpperCase()} phrase`, rules)).toBe('not_allowed');
+    const floor = me!.settings.password_email_name_match_min_length;
+    const name = 'q'.repeat(floor);
+    expect(
+      passwordProblem(`long enough ${name} phrase`, { ...rules, email: `${name}@1minit.com` }),
+    ).toBe('not_allowed');
+    expect(
+      passwordProblem(`long enough ${name.slice(1)} phrase`, {
+        ...rules,
+        email: `${name.slice(1)}@1minit.com`,
+      }),
+    ).toBeNull();
+    expect(me?.session).toMatchObject({ id: holder.sessionId, kind: 'signed_in' });
+    expect(me?.passkeys_enabled).toBe(false);
+    // A row with a date but no hash (only an invited admin may have none) has no password,
+    // so no date (GAP-MOD01-22 b).
+    await withAdminTx(database, (tx) =>
+      tx
+        .update(adminUsers)
+        .set({ passwordHash: null, status: 'invited' })
+        .where(eq(adminUsers.id, bare.adminId)),
+    );
+    expect((await access.readMe(bare.adminId, bare.sessionId))?.enrolment).toMatchObject({
+      password_set: false,
+      password_set_at: null,
+    });
+    await withAdminTx(database, (tx) =>
+      tx
+        .update(adminUsers)
+        .set({ passwordHash: 'synthetic-not-a-real-hash', status: 'active' })
+        .where(eq(adminUsers.id, bare.adminId)),
+    );
+    expect((await access.readMe(bare.adminId, bare.sessionId))?.permissions).toEqual([]);
+    // Another admin's session is not this admin's: no answer.
+    expect(await access.readMe(bare.adminId, holder.sessionId)).toBeNull();
   });
 
   test('every admin operation: 401 without the cookie, and refused without its permission', async () => {
@@ -400,7 +464,7 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
     expect(declarationProblems(operations)).toEqual([]);
     expect(operations.length).toBeGreaterThan(0);
     for (const op of operations) {
-      const preSignIn = ADMIN_PRE_SIGN_IN_OPERATIONS.includes(`${op.method} ${op.path}`);
+      const preSignIn = ADMIN_PRE_SIGN_IN_OPERATIONS.includes(`${op.method} ${op.template}`);
       const anonymous = await app.request(op.path, { method: op.method });
       if (!preSignIn) expect(anonymous.status).toBe(401);
       const res = await app.request(op.path, {

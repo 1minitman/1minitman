@@ -125,6 +125,16 @@ describe('with a DSN', () => {
     );
   });
 
+  it('reports an emergency launch as "unknown" when the update library gives no reason', () => {
+    Object.assign(updates, { isEmergencyLaunch: true, emergencyLaunchReason: null });
+    const { sentry, native } = load();
+    sentry.initSentry(DSN);
+    expect(native.captureMessage).toHaveBeenCalledWith(
+      expect.stringContaining('Emergency launch'),
+      expect.objectContaining({ tags: { 'update.emergency_reason': 'unknown' } }),
+    );
+  });
+
   it('reports a server fault with the request id as a tag', () => {
     const { sentry, native, fromApi } = load();
     sentry.initSentry(DSN);
@@ -220,6 +230,23 @@ describe('scrubbing', () => {
     expect(text).not.toContain('hunter2');
     expect(text).toContain('app:///index.android.bundle');
     expect(event.extra).toEqual({ password: '[redacted]', attempt: 2 });
+  });
+
+  // The rule itself is tested in `packages/redaction`. These show the app's reports go through
+  // that rule and not a copy: the app's own copy had neither behaviour.
+  it('keeps when a fault happened and removes the whole of a long number', () => {
+    const { sentry } = load();
+    const event = sentry.scrubEvent({
+      type: undefined,
+      message: 'Failed at 2026-12-07 03:59:13',
+      extra: {
+        note: 'no 12345678901234567890123',
+        version: 'build 1.08031234567',
+      },
+    });
+
+    expect(event.message).toBe('Failed at 2026-12-07 03:59:13');
+    expect(event.extra).toEqual({ note: 'no [redacted]', version: 'build [redacted]' });
   });
 
   it('drops console breadcrumbs and keeps only the method and status of a request', () => {

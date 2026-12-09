@@ -1,13 +1,21 @@
 import type { AdminMe, Environment } from '@1minitman/contracts';
 import type { Database } from '@1minitman/db';
 import {
+  adminMfaFactors,
   adminPermissions,
+  adminRecoveryCodes,
   adminRoles,
+  adminSessions,
   adminUserRoles,
   adminUsers,
   remoteConfig,
 } from '@1minitman/db/schema';
-import { and, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import {
+  ADMIN_PASSWORD_MAX_LENGTH,
+  BRAND_WORD,
+  MIN_LOCAL_PART_MATCH,
+} from '../domain/password-policy';
 import type { Scope } from '../domain/scope';
 
 // Reads for `GET /me` and for routes that need the scopes a permission is held in.
@@ -27,11 +35,13 @@ export const adminScopes = async (
   return rows.map((row) => ({ kind: row.scope_kind, value: row.scope_value }));
 };
 
-/** The signed-in admin as `GET /me` returns it; null if the row is gone. */
+/** The signed-in admin as `GET /me` returns it; null if the admin or the session is gone. */
 export const readAdminMe = async (
   database: Database,
   adminId: string,
+  sessionId: string,
   environment: Environment,
+  passkeysEnabled: boolean,
   now: Date = new Date(),
 ): Promise<AdminMe | null> => {
   const [admin] = await database.db
@@ -43,15 +53,58 @@ export const readAdminMe = async (
       status: adminUsers.status,
       mfa_required: adminUsers.mfaRequired,
       password_change_required: adminUsers.passwordChangeRequired,
+      password_set: sql<boolean>`${adminUsers.passwordHash} IS NOT NULL`,
+      password_set_at: adminUsers.passwordSetAt,
+      invited_by: adminUsers.invitedBy,
     })
     .from(adminUsers)
     .where(eq(adminUsers.id, adminId))
     .limit(1);
   if (!admin) return null;
+  const [session] = await database.db
+    .select({
+      id: adminSessions.id,
+      mfaFactorId: adminSessions.mfaFactorId,
+      reauthAt: adminSessions.reauthAt,
+      idleExpiresAt: adminSessions.idleExpiresAt,
+      expiresAt: adminSessions.expiresAt,
+    })
+    .from(adminSessions)
+    .where(and(eq(adminSessions.id, sessionId), eq(adminSessions.adminId, adminId)))
+    .limit(1);
+  if (!session) return null;
+  const factors = await database.db
+    .select({
+      id: adminMfaFactors.id,
+      kind: adminMfaFactors.kind,
+      label: adminMfaFactors.label,
+      confirmedAt: adminMfaFactors.confirmedAt,
+      lastUsedAt: adminMfaFactors.lastUsedAt,
+    })
+    .from(adminMfaFactors)
+    .where(
+      and(
+        eq(adminMfaFactors.adminId, adminId),
+        isNotNull(adminMfaFactors.confirmedAt),
+        isNull(adminMfaFactors.revokedAt),
+      ),
+    )
+    .orderBy(sql`${adminMfaFactors.lastUsedAt} DESC NULLS LAST`, desc(adminMfaFactors.createdAt));
+  const [codes] = await database.db
+    .select({ left: sql<number>`count(*)::int` })
+    .from(adminRecoveryCodes)
+    .where(
+      and(
+        eq(adminRecoveryCodes.adminId, adminId),
+        isNull(adminRecoveryCodes.usedAt),
+        isNull(adminRecoveryCodes.revokedAt),
+      ),
+    );
 
   const roles = await database.db
     .select({
       key: adminRoles.key,
+      name: adminRoles.name,
       kind: adminUserRoles.scopeKind,
       value: adminUserRoles.scopeValue,
       expiresAt: adminUserRoles.expiresAt,
@@ -98,6 +151,7 @@ export const readAdminMe = async (
     session_idle_minutes: 'admin.session_idle_minutes',
     session_idle_warning_minutes: 'admin.session_idle_warning_minutes',
     reauth_window_minutes: 'admin.reauth_window_minutes',
+    recovery_codes_low_water: 'admin.recovery_codes_low_water',
   } as const;
   const configRows = await database.db
     .select({ key: remoteConfig.key, value: remoteConfig.value })
@@ -108,16 +162,72 @@ export const readAdminMe = async (
     return Number.isInteger(value) ? value : null;
   };
 
+  const {
+    password_set: passwordSet,
+    password_set_at: passwordSetAt,
+    invited_by: invitedBy,
+    ...adminRow
+  } = admin;
+  // GAP-MOD01-22 (a): who sent the invite, by display name (TRX-120).
+  const [inviter] = invitedBy
+    ? await database.db
+        .select({ id: adminUsers.id, display_name: adminUsers.displayName })
+        .from(adminUsers)
+        .where(eq(adminUsers.id, invitedBy))
+        .limit(1)
+    : [];
+  // An invite's session enrols; a recovery-code session has no factor until it adds one (rule 15).
+  const kind =
+    admin.status === 'invited' ? 'enrolment' : session.mfaFactorId ? 'signed_in' : 'recovery';
+  const window = configValue(settingKeys.reauth_window_minutes);
+  const reauthUntil =
+    session.reauthAt && window && window > 0
+      ? new Date(session.reauthAt.getTime() + window * 60_000)
+      : null;
+
   return {
+    session: {
+      id: session.id,
+      kind,
+      idle_expires_at: session.idleExpiresAt.toISOString(),
+      expires_at: session.expiresAt.toISOString(),
+      reauth_until: reauthUntil && reauthUntil > now ? reauthUntil.toISOString() : null,
+    },
+    enrolment: {
+      password_set: passwordSet,
+      // The date belongs to the stored password: none without a hash, whatever the column holds.
+      password_set_at: passwordSet && passwordSetAt ? passwordSetAt.toISOString() : null,
+      confirmed_factors: factors.length,
+      must_add_factor: factors.length === 0 || kind === 'recovery',
+    },
+    factors: factors.map((f) => ({
+      id: f.id,
+      kind: f.kind as 'totp' | 'webauthn',
+      label: f.label,
+      confirmed_at: f.confirmedAt!.toISOString(),
+      last_used_at: f.lastUsedAt ? f.lastUsedAt.toISOString() : null,
+    })),
+    recovery_codes_left: codes?.left ?? 0,
+    passkeys_enabled: passkeysEnabled,
     settings: {
       password_min_length: configValue(settingKeys.password_min_length),
       session_idle_minutes: configValue(settingKeys.session_idle_minutes),
       session_idle_warning_minutes: configValue(settingKeys.session_idle_warning_minutes),
-      reauth_window_minutes: configValue(settingKeys.reauth_window_minutes),
+      reauth_window_minutes: window,
+      recovery_codes_low_water: configValue(settingKeys.recovery_codes_low_water),
+      // Fixed in `password-policy.ts`, the same values `passwordProblem` judges by (GAP-MOD01-27).
+      password_max_length: ADMIN_PASSWORD_MAX_LENGTH,
+      password_banned_word: BRAND_WORD,
+      password_email_name_match_min_length: MIN_LOCAL_PART_MATCH,
     },
-    admin: { ...admin, status: admin.status as AdminMe['admin']['status'] },
+    admin: {
+      ...adminRow,
+      status: admin.status as AdminMe['admin']['status'],
+      invited_by: inviter ?? null,
+    },
     roles: roles.map((role) => ({
       key: role.key,
+      name: role.name,
       scope: { kind: role.kind as Scope['kind'], value: role.value },
       expires_at: role.expiresAt ? role.expiresAt.toISOString() : null,
       is_break_glass: role.isBreakGlass,

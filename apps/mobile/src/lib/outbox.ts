@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { create } from 'zustand';
 import { toAppError, type AppError } from './errors';
 import { uuidv7 } from './id';
+import { useNetworkStore } from './network';
 import { reportError } from './sentry';
 import { defineKey, kv, type Kv } from './storage/kv';
 
@@ -92,9 +93,12 @@ export interface FlushResult {
   sent: number;
   /** Of `sent`, the items whose sender is marked `visible`. */
   visibleSent: number;
-  /** Refused by the server, too old, faulty, another member's, or of a kind unknown here. */
+  /** Refused by the server, too old, faulty or another member's. */
   dropped: number;
-  /** Still queued, because the connection or the session failed part-way. */
+  /**
+   * Still queued: the connection or the session failed part-way, or the item at the front is of
+   * a kind that has no sender yet.
+   */
   left: number;
 }
 
@@ -115,8 +119,24 @@ interface OutboxDeps {
   now?: () => number;
   newId?: () => string;
   report?: (error: unknown) => void;
-  onChange?: (items: readonly OutboxItem[]) => void;
+  /**
+   * Told on every change: what is queued, and how many of those wait to be sent. An item whose
+   * kind has no sender is held, not waiting: it is in `items` and not in the count.
+   */
+  onChange?: (items: readonly OutboxItem[], waiting: number) => void;
+  /**
+   * Whether the phone is known to be online. Asked only before a send the outbox starts by
+   * itself (a sender registered, the member became known); a send someone asks for is theirs to
+   * judge. Without it the outbox takes the phone to be online.
+   */
+  online?: () => boolean;
 }
+
+/**
+ * Told after every run. `selfStarted` is true when the outbox started the run by itself, so the
+ * listener knows nobody else is looking after what that run left behind.
+ */
+export type RunListener = (result: FlushResult, selfStarted: boolean) => void;
 
 export const createOutbox = ({
   storage,
@@ -124,9 +144,26 @@ export const createOutbox = ({
   newId = uuidv7,
   report = reportError,
   onChange = () => {},
+  online = () => true,
 }: OutboxDeps) => {
   const senders = new Map<string, OutboxSender>();
-  let running: Promise<FlushResult> | null = null;
+  const listeners = new Set<RunListener>();
+  /** The run under way while `active`; otherwise the last one, which nobody is given. */
+  let running: Promise<FlushResult> = Promise.resolve({
+    sent: 0,
+    visibleSent: 0,
+    dropped: 0,
+    left: 0,
+  });
+  /**
+   * True from before a run's first step to its last. It is set before the run's body starts,
+   * so a send asked for from inside the run (a sender's `onDropped`, a change listener) joins
+   * it and never starts a second run beside it. It ends in the same step as the run's loop, so
+   * a send asked for after a run has stopped never joins that run and inherits its result.
+   */
+  let active = false;
+  /** The outbox's own record of what it sent that the member is told about (see `visibleSent`). */
+  let visibleTotal = 0;
 
   /**
    * The member signed in now. Null means "not known yet" (every launch starts so, until the
@@ -135,9 +172,15 @@ export const createOutbox = ({
    */
   let member: string | null = null;
 
+  /**
+   * What the member is told is waiting leaves out held items (GAP-MOD00-79): nothing can send
+   * them yet, and a kind this build never learns would otherwise show as waiting for seven days.
+   */
+  const waitingIn = (items: readonly OutboxItem[]) =>
+    items.filter((item) => senders.has(item.kind)).length;
   const write = (items: OutboxItem[]) => {
     storage.set(OUTBOX_KEY, items);
-    onChange(items);
+    onChange(items, waitingIn(items));
   };
   const read = (): OutboxItem[] => {
     const stored = storage.get(OUTBOX_KEY);
@@ -158,73 +201,143 @@ export const createOutbox = ({
   const update = (next: OutboxItem) =>
     write(read().map((item) => (item.id === next.id ? next : item)));
 
-  const run = async (): Promise<FlushResult> => {
+  const run = async (selfStarted: boolean): Promise<FlushResult> => {
     const result: FlushResult = { sent: 0, visibleSent: 0, dropped: 0, left: 0 };
-    // Whose queue this is is not known yet: leave it exactly as it is.
-    for (; member !== null;) {
-      const item = read()[0];
-      if (item === undefined) break;
+    // No step may come between the loop's end and `active = false`: see `active`.
+    try {
+      // Whose queue this is is not known yet: leave it exactly as it is.
+      for (; member !== null;) {
+        const item = read()[0];
+        if (item === undefined) break;
 
-      const sender = senders.get(item.kind);
-      const drop = (reason: DropReason, error: AppError | null = null) => {
-        remove(item.id);
-        result.dropped += 1;
-        if (reason !== 'other_member') sender?.onDropped?.(item, reason, error);
-      };
+        const sender = senders.get(item.kind);
+        const drop = (reason: DropReason, error: AppError | null = null) => {
+          remove(item.id);
+          result.dropped += 1;
+          if (reason !== 'other_member') sender?.onDropped?.(item, reason, error);
+        };
 
-      if (item.member !== member) {
-        drop('other_member');
-        continue;
-      }
-      if (now() - item.queuedAt > OUTBOX_MAX_AGE_MS) {
-        drop('expired');
-        continue;
-      }
-      if (sender === undefined) {
-        // Written by a build that knew a kind this one does not: it can never be sent from here.
-        remove(item.id);
-        result.dropped += 1;
-        report(new Error(`Outbox item of unknown kind "${item.kind}" dropped`));
-        continue;
-      }
-
-      try {
-        await sender.send(item);
-      } catch (thrown) {
-        const error = toAppError(thrown);
-        if (isFinal(error)) {
-          drop('refused', error);
+        if (item.member !== member) {
+          drop('other_member');
           continue;
         }
-        if (error.reason !== 'bad_response') break; // No connection, a busy server, an ended session.
-        report(thrown);
-        // An error page from a gateway or proxy (a 5xx with no problem document) says the
-        // service is down, not that this item is wrong: kept, never counted.
-        if (error.status !== null && error.status >= 500) break;
-        // A fault in the sender, or an unreadable answer that is not a server fault: it may be
-        // about this item for good, so it is counted. Kept and the run stopped for now; dropped
-        // once it has failed too often to keep the rest waiting.
-        if (item.faults + 1 >= OUTBOX_MAX_FAULTS) {
-          drop('faulty', error);
+        if (now() - item.queuedAt > OUTBOX_MAX_AGE_MS) {
+          // With no sender there is nobody to tell, so it is said here: nothing leaves unseen.
+          if (sender === undefined) {
+            report(new Error(`Outbox item of kind "${item.kind}" expired with no sender`));
+          }
+          drop('expired');
           continue;
         }
-        update({ ...item, faults: item.faults + 1 });
-        break;
+        if (sender === undefined) {
+          // Nobody has registered for this kind yet. The module that owns it may register a
+          // moment after the app starts, so the item is kept and the run stops here, which also
+          // keeps the order behind it. A kind this build never learns leaves by the age limit.
+          break;
+        }
+
+        try {
+          await sender.send(item);
+        } catch (thrown) {
+          const error = toAppError(thrown);
+          if (isFinal(error)) {
+            drop('refused', error);
+            continue;
+          }
+          if (error.reason !== 'bad_response') break; // No connection, a busy server, an ended session.
+          report(thrown);
+          // An error page from a gateway or proxy (a 5xx with no problem document) says the
+          // service is down, not that this item is wrong: kept, never counted.
+          if (error.status !== null && error.status >= 500) break;
+          // A fault in the sender, or an unreadable answer that is not a server fault: it may be
+          // about this item for good, so it is counted. Kept and the run stopped for now; dropped
+          // once it has failed too often to keep the rest waiting.
+          if (item.faults + 1 >= OUTBOX_MAX_FAULTS) {
+            drop('faulty', error);
+            continue;
+          }
+          update({ ...item, faults: item.faults + 1 });
+          break;
+        }
+        remove(item.id);
+        result.sent += 1;
+        if (sender.visible === true) {
+          result.visibleSent += 1;
+          visibleTotal += 1;
+        }
       }
-      remove(item.id);
-      result.sent += 1;
-      if (sender.visible === true) result.visibleSent += 1;
+
+      result.left = read().length;
+    } finally {
+      active = false;
     }
-    result.left = read().length;
+    for (const listener of listeners) {
+      // A listener that throws does not turn a run that worked into one that failed.
+      try {
+        listener(result, selfStarted);
+      } catch (thrown) {
+        report(thrown);
+      }
+    }
     return result;
   };
 
+  /** Starts a run, or joins the one under way. */
+  const start = (selfStarted: boolean): Promise<FlushResult> => {
+    if (active) return running;
+    active = true;
+    // `running` is in place before the run's first step, for whoever asks from inside it.
+    let settle!: (run: Promise<FlushResult>) => void;
+    running = new Promise<FlushResult>((resolve) => {
+      settle = resolve;
+    });
+    // A run that ends in its first stretch may have a listener that starts the next run: the
+    // caller is given this run, not that one.
+    const mine = running;
+    settle(run(selfStarted));
+    return mine;
+  };
+
+  /**
+   * A send the outbox starts by itself, because something changed that lets queued items go: a
+   * sender registered for a kind that had items held, or the member became known. Not while the
+   * phone is known to be offline or nobody is known to be signed in: nothing would be sent, and
+   * the reconnect watcher sends when the connection or the session arrives. Nobody awaits this
+   * send, so a failure of the device's storage is reported here.
+   */
+  const sendBySelf = () => {
+    if (member === null || !online()) return;
+    start(true).catch(report);
+  };
+
+  /**
+   * The senders changed, so what counts as waiting did too. With `kind`, a sender for it was
+   * just registered: if items of that kind were held, a send starts now instead of waiting for
+   * the next reason the reconnect watcher finds (GAP-MOD00-79). The device's storage failing
+   * here is reported; registering a sender never throws because of it.
+   */
+  const sendersChanged = (kind?: string) => {
+    try {
+      const queued = read();
+      onChange(queued, waitingIn(queued));
+      if (kind !== undefined && queued.some((item) => item.kind === kind)) sendBySelf();
+    } catch (thrown) {
+      report(thrown);
+    }
+  };
+
   return {
-    /** Called once by the module that owns `kind`. Returns the function that removes it. */
+    /**
+     * Called once by the module that owns `kind`. Items of that kind kept from before are sent
+     * at once. Returns the function that removes the sender.
+     */
     registerSender(kind: string, sender: OutboxSender): () => void {
       senders.set(kind, sender);
+      sendersChanged(kind);
       return () => {
-        if (senders.get(kind) === sender) senders.delete(kind);
+        if (senders.get(kind) !== sender) return;
+        senders.delete(kind);
+        sendersChanged();
       };
     },
 
@@ -250,14 +363,28 @@ export const createOutbox = ({
     },
 
     /** Sends what is queued, oldest first. A second call while one runs joins the first. */
-    flush(): Promise<FlushResult> {
-      running ??= run().finally(() => {
-        running = null;
-      });
-      return running;
+    flush: (): Promise<FlushResult> => start(false),
+
+    /**
+     * How many items the member is told about (`visible` senders) this outbox has sent since the
+     * app started, whoever started the send. The one record of it: the "Back online" banner
+     * shows the difference between two readings (GAP-MOD00-80).
+     */
+    visibleSent: (): number => visibleTotal,
+
+    /** Tells `listener` the result of every run from now on. Returns the function that stops it. */
+    onRun(listener: RunListener): () => void {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
     },
 
+    /** Everything queued, held items included. */
     pending: (): readonly OutboxItem[] => read(),
+
+    /** How many wait to be sent: what is queued, less the items whose kind has no sender. */
+    waiting: (): number => waitingIn(read()),
 
     /**
      * Says who is signed in (the auth module, MOD-03, at sign-in and when a session is
@@ -272,13 +399,16 @@ export const createOutbox = ({
       const queued = read();
       const own = queued.filter((item) => item.member === id);
       if (own.length !== queued.length) write(own);
+      // Whoever said who is signed in may do so after the session token arrived, when the
+      // reconnect watcher has already tried and found nobody to send as (GAP-MOD00-80).
+      if (own.length > 0) sendBySelf();
     },
 
     /** Sign-out: nothing of the previous member is sent under the next one's session. */
     clear(): void {
       member = null;
       storage.remove(OUTBOX_KEY);
-      onChange([]);
+      onChange([], 0);
     },
   };
 };
@@ -286,7 +416,10 @@ export const createOutbox = ({
 export type Outbox = ReturnType<typeof createOutbox>;
 
 interface OutboxState {
-  /** How many actions wait to be sent. Screens show it ("2 reactions are waiting to send"). */
+  /**
+   * How many actions wait to be sent. Screens show it ("2 reactions are waiting to send"). An
+   * item whose kind has no sender yet is not counted (GAP-MOD00-79).
+   */
   pending: number;
 }
 
@@ -297,6 +430,7 @@ export const useOutboxStore = create<OutboxState>()(() => ({
 /** The app's outbox, on the app's one store. */
 export const outbox = createOutbox({
   storage: kv,
-  onChange: (items) => useOutboxStore.setState({ pending: items.length }),
+  onChange: (_items, waiting) => useOutboxStore.setState({ pending: waiting }),
+  online: () => useNetworkStore.getState().online === true,
 });
-useOutboxStore.setState({ pending: outbox.pending().length });
+useOutboxStore.setState({ pending: outbox.waiting() });

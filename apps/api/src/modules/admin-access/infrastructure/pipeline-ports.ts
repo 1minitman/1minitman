@@ -12,13 +12,42 @@ import { SURFACES } from '@1minitman/contracts';
 /** The routes a session with `password_change_required` may still reach (rule 49). */
 export const PASSWORD_CHANGE_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ['POST', `${SURFACES.admin.basePath}/me/password`],
+  ['POST', `${SURFACES.admin.basePath}/auth/keep-alive`],
   ['POST', `${SURFACES.admin.basePath}/auth/sign-out`],
   ['GET', `${SURFACES.admin.basePath}/me`],
 ];
 
+/**
+ * The routes a session created with a recovery code may reach until a new factor is confirmed
+ * (rule 15): factor enrolment (`MOD-01-API-04c`, `-04d`), sign-out and `GET /me`.
+ */
+export const FACTOR_ENROLMENT_ROUTES: ReadonlyArray<readonly [string, string]> = [
+  ['POST', `${SURFACES.admin.basePath}/me/mfa/totp/start`],
+  ['POST', `${SURFACES.admin.basePath}/me/mfa/totp/confirm`],
+  ['POST', `${SURFACES.admin.basePath}/me/mfa/webauthn/register/options`],
+  ['POST', `${SURFACES.admin.basePath}/me/mfa/webauthn/register/verify`],
+  ['POST', `${SURFACES.admin.basePath}/auth/sign-out`],
+  ['POST', `${SURFACES.admin.basePath}/auth/keep-alive`],
+  ['GET', `${SURFACES.admin.basePath}/me`],
+];
+
+const reaches = (
+  routes: ReadonlyArray<readonly [string, string]>,
+  request: { method: string; path: string },
+) => routes.some(([method, path]) => method === request.method && path === request.path);
+
 const allow = { allow: true } as const;
 
-/** Step 2: `status = 'active'`, not locked; a due password change narrows the session. */
+/** What an invited admin's enrolment session reaches: a password, then a factor (rule 16). */
+export const INVITE_ENROLMENT_ROUTES: ReadonlyArray<readonly [string, string]> = [
+  ['POST', `${SURFACES.admin.basePath}/me/password`],
+  ...FACTOR_ENROLMENT_ROUTES,
+];
+
+/**
+ * Step 2: `status = 'active'`, not locked; a due password change, or a session from a recovery
+ * code, narrows what the session reaches.
+ */
 const statusCheck =
   (database: Database, now: () => Date): AdminCheck =>
   async ({ principal, request }) => {
@@ -27,20 +56,22 @@ const statusCheck =
         status: adminUsers.status,
         lockedUntil: adminUsers.lockedUntil,
         passwordChangeRequired: adminUsers.passwordChangeRequired,
+        sessionFactor: adminSessions.mfaFactorId,
       })
       .from(adminUsers)
-      .where(eq(adminUsers.id, principal.adminId))
+      .innerJoin(adminSessions, eq(adminSessions.adminId, adminUsers.id))
+      .where(and(eq(adminUsers.id, principal.adminId), eq(adminSessions.id, principal.sessionId)))
       .limit(1);
-    if (!row || row.status !== 'active') return { allow: false, code: 'suspended' };
+    // An invited admin's session (from an invite) reaches only enrolment (rule 16).
+    const enrolling = row?.status === 'invited' && reaches(INVITE_ENROLMENT_ROUTES, request);
+    if (!row || (row.status !== 'active' && !enrolling)) return { allow: false, code: 'suspended' };
     if (row.lockedUntil && row.lockedUntil > now()) {
       return { allow: false, code: 'locked', details: { until: row.lockedUntil.toISOString() } };
     }
-    if (
-      row.passwordChangeRequired &&
-      !PASSWORD_CHANGE_ROUTES.some(
-        ([method, path]) => method === request.method && path === request.path,
-      )
-    ) {
+    if (row.sessionFactor === null && !enrolling && !reaches(FACTOR_ENROLMENT_ROUTES, request)) {
+      return { allow: false, code: 'mfa_enrolment_required', details: { cause: 'recovery' } };
+    }
+    if (row.passwordChangeRequired && !reaches(PASSWORD_CHANGE_ROUTES, request)) {
       return { allow: false, code: 'password_change_required' };
     }
     return allow;
@@ -116,8 +147,9 @@ const ipCheck =
   };
 
 /**
- * Step 6: a `requires_reauth` permission needs MFA verified within
- * `admin.reauth_window_minutes` on this session (rule 6). A missing or unreadable window
+ * Step 6: a `requires_reauth` permission needs a factor checked within
+ * `admin.reauth_window_minutes` on this session (rule 6): `reauth_at`, set at sign-in, by
+ * step-up and when a factor is confirmed; never by an invite. A missing or unreadable window
  * refuses: step-up is never skipped for want of a setting.
  */
 const reauthCheck =
@@ -132,14 +164,16 @@ const reauthCheck =
     if (!flag) return { allow: false, code: 'permission', details: { permission } };
     if (!flag.requiresReauth) return allow;
     const minutes = Number(await readWindow());
-    if (!Number.isFinite(minutes) || minutes <= 0) return { allow: false, code: 'reauth_required' };
+    // `permission` names the action in the StepUpDialog (MOD-01-API-05).
+    const refused = { allow: false, code: 'reauth_required', details: { permission } } as const;
+    if (!Number.isFinite(minutes) || minutes <= 0) return refused;
     const since = new Date(now().getTime() - minutes * 60_000);
     const [fresh] = await database.db
       .select({ id: adminSessions.id })
       .from(adminSessions)
-      .where(and(eq(adminSessions.id, principal.sessionId), gt(adminSessions.mfaVerifiedAt, since)))
+      .where(and(eq(adminSessions.id, principal.sessionId), gt(adminSessions.reauthAt, since)))
       .limit(1);
-    return fresh ? allow : { allow: false, code: 'reauth_required' };
+    return fresh ? allow : refused;
   };
 
 /** `admin.reauth_window_minutes` from `remote_config`; undefined when the row is missing. */

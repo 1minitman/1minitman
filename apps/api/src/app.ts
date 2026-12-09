@@ -20,6 +20,9 @@ import { adminEdgeGate } from './platform/auth/admin-edge';
 import { originLock } from './platform/origin';
 import { createSurfaceRouter, createWebhooksRouter, type SurfaceDeps } from './surfaces';
 
+/** The client identity headers every browser client sends (`packages/contracts` `clientHeaders`). */
+export const CLIENT_HEADERS = ['X-Client-Platform', 'X-Client-Version'] as const;
+
 export interface AppDeps {
   env: Pick<Env, 'APP_ENV' | 'APP_VERSION' | 'CORS_ALLOWED_ORIGINS' | 'ORIGIN_SHARED_SECRET'> &
     Partial<Pick<Env, 'ADMIN_EDGE_SECRET'>>;
@@ -79,6 +82,8 @@ export const createApp = (deps: AppDeps) => {
         'Idempotency-Key',
         'If-Match',
         'X-Request-Id',
+        // The client's identity (GAP-MOD00-39 (b)); the browser clients send both on every call.
+        ...CLIENT_HEADERS,
         // The caller's trace (TRX-097), so a console or web span joins the API's.
         ...TRACE_HEADERS,
       ],

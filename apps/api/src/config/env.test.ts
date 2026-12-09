@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { PWNED_RANGE_URL } from '../platform/passwords/breach';
 import { loadEnv } from './env';
 
 const base = {
@@ -96,5 +97,52 @@ describe('ADMIN_EDGE_SECRET (MOD-01-API-01)', () => {
     expect(loadEnv({ ...base, ADMIN_EDGE_SECRET: 'e'.repeat(64) }).ADMIN_EDGE_SECRET).toHaveLength(
       64,
     );
+  });
+});
+
+describe('ADMIN_CONSOLE_ORIGIN (passkey relying party, MOD-01-API-04c)', () => {
+  const staging = { ...base, APP_ENV: 'staging', ORIGIN_SHARED_SECRET: 'a'.repeat(64) };
+
+  test('http is allowed in local only; https outside it', () => {
+    expect(
+      loadEnv({ ...base, ADMIN_CONSOLE_ORIGIN: 'http://localhost:5173' }).ADMIN_CONSOLE_ORIGIN,
+    ).toBe('http://localhost:5173');
+    expect(() => loadEnv({ ...staging, ADMIN_CONSOLE_ORIGIN: 'http://admin.example.com' })).toThrow(
+      /ADMIN_CONSOLE_ORIGIN/,
+    );
+    expect(
+      loadEnv({ ...staging, ADMIN_CONSOLE_ORIGIN: 'https://admin.example.com' })
+        .ADMIN_CONSOLE_ORIGIN,
+    ).toBe('https://admin.example.com');
+  });
+
+  test('refuses a path', () => {
+    expect(() => loadEnv({ ...base, ADMIN_CONSOLE_ORIGIN: 'https://admin.example.com/x' })).toThrow(
+      /ADMIN_CONSOLE_ORIGIN/,
+    );
+  });
+});
+
+describe('PWNED_RANGE_URL (breached-password range API, P-0103)', () => {
+  const hosted = (APP_ENV: string) => ({ ...base, APP_ENV, ORIGIN_SHARED_SECRET: 'a'.repeat(64) });
+  const local = 'http://127.0.0.1:4599/range/';
+
+  test('defaults to Pwned Passwords everywhere', () => {
+    expect(loadEnv(base).PWNED_RANGE_URL).toBe(PWNED_RANGE_URL);
+    expect(loadEnv(hosted('staging')).PWNED_RANGE_URL).toBe(PWNED_RANGE_URL);
+  });
+
+  test('local may point it at a test server', () => {
+    expect(loadEnv({ ...base, PWNED_RANGE_URL: local }).PWNED_RANGE_URL).toBe(local);
+  });
+
+  test('every other environment refuses any other value', () => {
+    for (const env of ['dev', 'demo', 'staging', 'production'])
+      expect(() => loadEnv({ ...hosted(env), PWNED_RANGE_URL: local })).toThrow(/PWNED_RANGE_URL/);
+  });
+
+  test('a value that is not a URL ending in / is refused', () => {
+    for (const bad of ['not a url', 'http://127.0.0.1:4599/range'])
+      expect(() => loadEnv({ ...base, PWNED_RANGE_URL: bad })).toThrow(/PWNED_RANGE_URL/);
   });
 });

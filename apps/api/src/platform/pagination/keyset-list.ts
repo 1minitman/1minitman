@@ -1,6 +1,7 @@
 import {
   keysetPage,
   keysetPlan,
+  type KeysetIdKind,
   type KeysetPlan,
   type KeysetPosition,
   type KeysetSort,
@@ -42,8 +43,13 @@ export const defineKeysetList = <S extends string>(args: {
   /** Names the list in its cursors; unique across the API (for example `admin.users`). */
   list: string;
   sorts: Record<S, KeysetSort>;
-  /** The uuid primary key that breaks ties. */
+  /** The primary key that breaks ties. */
   id: KeysetSort['column'];
+  /**
+   * The type of `id`: a uuid when not given. A `bigint` id is selected as text (`id::text`), so
+   * a value past 2^53 reaches the cursor whole.
+   */
+  idKind?: KeysetIdKind;
 }) => ({
   plan(query: ListQuery): PlannedPage {
     const sort = Object.hasOwn(args.sorts, query.sort) ? args.sorts[query.sort as S] : undefined;
@@ -53,9 +59,10 @@ export const defineKeysetList = <S extends string>(args: {
         errors: [{ path: 'sort', code: 'invalid_format', message: 'Unknown sort field' }],
       });
     }
-    const codec = createCursorCodec({ list: args.list, sort: query.sort, kind: sort.kind });
+    const idKind = args.idKind ?? 'uuid';
+    const codec = createCursorCodec({ list: args.list, sort: query.sort, kind: sort.kind, idKind });
     const position = codec.decode(query.cursor);
-    const plan = keysetPlan({ sort, id: args.id, limit: query.limit, position });
+    const plan = keysetPlan({ sort, id: args.id, idKind, limit: query.limit, position });
     return {
       ...plan,
       position,

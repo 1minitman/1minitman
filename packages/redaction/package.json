@@ -1,0 +1,20 @@
+{
+  "name": "@1minitman/redaction",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "What may be logged or reported, for every runtime: the field-name rule, the server logger's backstop, and the scrubbing of error reports that leave a client, and what a server process may send to Sentry.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./telemetry": "./src/telemetry.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "bun": "catalog:",
+    "typescript": "catalog:"
+  }
+}

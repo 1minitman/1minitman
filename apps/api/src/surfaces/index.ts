@@ -61,14 +61,36 @@ export interface SurfaceDeps {
    */
   notifications: Notifications;
   /** MOD-01: what the admin-access routes read (`GET /admin/v1/me`). */
-  adminAccess: { readMe: AdminAccessRoutesDeps['readMe'] };
+  adminAccess: {
+    readMe: AdminAccessRoutesDeps['readMe'];
+    signIn?: AdminAccessRoutesDeps['signIn'];
+    approvals?: AdminAccessRoutesDeps['approvals'];
+    rbac?: AdminAccessRoutesDeps['rbac'];
+    auditLog?: AdminAccessRoutesDeps['auditLog'];
+    exports?: AdminAccessRoutesDeps['exports'];
+    adminDirectory?: AdminAccessRoutesDeps['adminDirectory'];
+  };
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
   member: (router) => router,
   public: (router) => router,
   admin: (router, deps) =>
-    mountAdminAccessRoutes(router, { guards: deps.auth.admin, readMe: deps.adminAccess.readMe }),
+    mountAdminAccessRoutes(router, {
+      guards: deps.auth.admin,
+      readMe: deps.adminAccess.readMe,
+      rateLimits: deps.rateLimits,
+      idempotency: deps.idempotency,
+      stream: (c, principal) => deps.realtime.adminStream.stream(c, principal),
+      ...(deps.adminAccess.signIn ? { signIn: deps.adminAccess.signIn } : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+      ...(deps.adminAccess.rbac ? { rbac: deps.adminAccess.rbac } : {}),
+      ...(deps.adminAccess.auditLog ? { auditLog: deps.adminAccess.auditLog } : {}),
+      ...(deps.adminAccess.exports ? { exports: deps.adminAccess.exports } : {}),
+      ...(deps.adminAccess.adminDirectory
+        ? { adminDirectory: deps.adminAccess.adminDirectory }
+        : {}),
+    }),
 };
 
 export const createSurfaceRouter = (name: SurfaceName, deps: SurfaceDeps): Router =>

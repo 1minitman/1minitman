@@ -4,7 +4,12 @@ import { requestContext } from '../http/middleware';
 import { errorHandler } from '../http/problem';
 import { createRouter } from '../http/router';
 import { createLogger } from '../logger';
-import { createRedisIdempotencyStore, IDEMPOTENCY_TTL_MS, idempotent } from './index';
+import {
+  createRedisIdempotencyStore,
+  IDEMPOTENCY_TTL_MS,
+  idempotent,
+  WITHHELD_REPLAY_DETAIL,
+} from './index';
 
 // Integration: needs the local Redis (`pnpm services:up`). MOD-00 plan rule 6 under concurrency
 // (section 9: 50 parallel hits on one key) and with Redis down. Keys are random UUIDs; every key
@@ -97,6 +102,44 @@ describe.skipIf(!redisUrl)('idempotent() on Redis', () => {
     expect(ttl).toBeLessThanOrEqual(IDEMPOTENCY_TTL_MS);
     const record = JSON.parse((await redis.get(redisKey))!) as { state: string };
     expect(record.state).toBe('completed');
+  });
+
+  test('keepBody false: Redis holds no byte of the answer, and a replay never runs the handler', async () => {
+    const calls = { count: 0 };
+    const app = createRouter();
+    app.use('*', requestContext(createLogger('error')));
+    app.onError(errorHandler);
+    const store = createRedisIdempotencyStore(redis);
+    app.post('/v1/test/codes', idempotent(store, { keepBody: false }), (c) => {
+      calls.count += 1;
+      return c.json({ codes: ['shown-once-code-1', 'shown-once-code-2'] }, 200);
+    });
+    const key = crypto.randomUUID();
+    const redisKey = `idem:POST /v1/test/codes:${key}`;
+    written.push(redisKey);
+    const hit = () =>
+      app.request('/v1/test/codes', { method: 'POST', headers: { 'Idempotency-Key': key } });
+    const first = await hit();
+    expect(first.status).toBe(200);
+    expect(await first.text()).toContain('shown-once-code-1');
+
+    const raw = (await redis.get(redisKey))!;
+    expect(raw).not.toContain('shown-once');
+    // Not as base64 either: the stored record has an empty body.
+    expect(JSON.parse(raw)).toMatchObject({
+      state: 'completed',
+      response: { status: 200, headers: [], body: '', withheld: true },
+    });
+    expect((await redis.pttl(redisKey)) as number).toBeGreaterThan(IDEMPOTENCY_TTL_MS - 60_000);
+
+    const replay = await hit();
+    expect(replay.status).toBe(409);
+    const problem = (await replay.json()) as { reason: string; detail: string };
+    expect(problem).toMatchObject({
+      reason: 'idempotency_key_reused',
+      detail: WITHHELD_REPLAY_DETAIL,
+    });
+    expect(calls.count).toBe(1);
   });
 
   test('Redis unreachable: 503 dependency_unavailable within the timeout, handler never runs', async () => {

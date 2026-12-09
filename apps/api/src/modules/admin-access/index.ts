@@ -1,3 +1,6 @@
+import type { ObjectStorage } from '../../platform/storage';
+import { createExports, type Exports } from './application/exports';
+import { createExportsRepository } from './infrastructure/exports-repository';
 // Public face of the module: other code imports from here, never from inner folders.
 // MOD-01 admin access and governance. MOD-01-API-01: the console-to-API routing of TRX-009 (the
 // edge gate lives in platform/auth/admin-edge.ts) and the session cookie, issued and verified.
@@ -9,8 +12,32 @@ import { readSessionToken } from './infrastructure/session-cookie';
 import { createAdminSessionStore, type AdminSessionStore } from './infrastructure/session-store';
 import { readAdminMe } from './infrastructure/admin-reader';
 import { createPipelinePorts } from './infrastructure/pipeline-ports';
+import { createAdminStreamFilter } from './application/stream-filter';
+import { announcer, type SessionsEnded } from './application/sessions';
+import type { AdminStreamFilter } from '../../platform/realtime';
 import type { AdminAuthPorts } from '../../platform/auth/admin';
 import type { AdminMe } from '@1minitman/contracts';
+import type { FieldCipher } from '../../platform/crypto';
+import { createOwnAccount } from './application/own-account';
+import { createPasskeyEnrolment } from './application/passkey-enrolment';
+import { createOwnAccountRepository } from './infrastructure/account-repository';
+import type { BreachCheck } from '../../platform/passwords';
+import { createSessions } from './application/sessions';
+import { createAuditLog, type AuditLog } from './application/audit-log';
+import { createAuditLogRepository } from './infrastructure/audit-repository';
+import { createSignIn } from './application/sign-in';
+import type { PasskeyVerifier, SignInState } from './application/sign-in-ports';
+import type { AdminSignInWiring } from './http/routes';
+import { createSessionRepository } from './infrastructure/session-repository';
+import { createSignInRepository } from './infrastructure/signin-repository';
+import { PENDING_SIGNIN_SECONDS } from './infrastructure/signin-state';
+import { createApprovalRegistry, type ApprovalRegistry } from './application/approval-registry';
+import { createApprovalEngine, type ApprovalEngine } from './infrastructure/approval-engine';
+import { registerRbacExecutors } from './infrastructure/rbac-executors';
+import { createRbacReader, type RbacReader } from './infrastructure/rbac-reader';
+import { registerAdminManagementExecutors } from './infrastructure/admin-management-executors';
+import { createAdminDirectory, type AdminDirectory } from './infrastructure/admin-directory';
+import { createQueueReassigners, type QueueReassigners } from './application/queue-reassigner';
 
 export {
   ADMIN_SESSION_ABSOLUTE_MS,
@@ -38,7 +65,28 @@ export interface AdminAccess {
   /** Every port of the admin pipeline (MOD-01-API-03). */
   ports: AdminAuthPorts;
   /** `GET /me`. */
-  readMe: (adminId: string) => Promise<AdminMe | null>;
+  readMe: (adminId: string, sessionId: string) => Promise<AdminMe | null>;
+  /** Sign-in and sign-out (MOD-01-API-04b); present when `signIn` deps were given. */
+  signIn?: AdminSignInWiring;
+  /** Who receives an admin stream event (MOD-01-API-05c); the composition root gives it to the hub. */
+  streamFilter: AdminStreamFilter;
+  /** Modules register the executor of each approval-gated action here (MOD-01-API-06). */
+  approvalRegistry: ApprovalRegistry;
+  /** Requests, decisions and reads of approvals (rules 7, 32–36). */
+  approvals: ApprovalEngine;
+  /** The reads of roles, permissions and grants (MOD-01-API-07). */
+  rbac: RbacReader;
+  /** The audit log: search, one row, chain status, export request (MOD-01-API-10). */
+  auditLog: AuditLog;
+  /** The caller's own exports and their download links (GAP-MOD01-05 (d), TRX-118). */
+  exports: Exports;
+  /** The admin list and detail, and the unlock without approval (MOD-01-API-08). */
+  adminDirectory: AdminDirectory;
+  /**
+   * Where each module that owns a work queue registers its `QueueReassigner` (rule 41,
+   * GAP-MOD01-31): a deactivated admin's work goes back through every one of them.
+   */
+  queueReassigners: QueueReassigners;
 }
 
 export interface AdminAccessDeps {
@@ -46,6 +94,26 @@ export interface AdminAccessDeps {
   /** The admin pool (`ADMIN_DATABASE_URL`). */
   database: Database;
   now?: () => Date;
+  /**
+   * Signs download links in the `exports` bucket; null or absent when the API has no storage
+   * settings, and a link then answers `dependency_unavailable`.
+   */
+  exportsStorage?: Pick<ObjectStorage, 'presignDownload'> | null;
+  /** After sessions end, `session.revoked` to the admin's tabs (MOD-01-API-05c); none in tools. */
+  sessionsEnded?: SessionsEnded;
+  /** The `_enc` cipher when no `signIn` deps are given (tests); else `signIn.cipher`. */
+  fieldCipher?: FieldCipher;
+  /** Pending sign-ins and TOTP step claims (Redis), and the `_enc` column cipher. */
+  /** `passkeys` null: no console origin set, passkeys answer 503 (TOTP still works). */
+  signIn?: {
+    state: SignInState;
+    cipher: FieldCipher;
+    passkeys: PasskeyVerifier | null;
+    /** The breached-password list (rule 17); a list that cannot be read refuses with 503. */
+    breach: BreachCheck;
+    /** Tests only: wraps the password check to count calls (rule 8). */
+    verifyPassword?: (password: string, hash: string) => Promise<boolean>;
+  };
 }
 
 /**
@@ -57,22 +125,137 @@ export const createAdminAccess = ({
   appEnv,
   database,
   now = () => new Date(),
+  exportsStorage,
+  sessionsEnded,
+  signIn: signInDeps,
+  fieldCipher,
 }: AdminAccessDeps): AdminAccess => {
   const sessions = createAdminSessionStore(database);
+  const approvalRegistry = createApprovalRegistry();
+  // Roles and grants change only through approvals (MOD-01-API-07).
+  registerRbacExecutors(approvalRegistry);
+  // So do admin accounts (MOD-01-API-08). Without the field cipher (tools), an invite cannot
+  // seal its token and refuses with 503 when approved.
+  const queueReassigners = createQueueReassigners();
+  registerAdminManagementExecutors(approvalRegistry, {
+    cipher: signInDeps?.cipher ?? fieldCipher ?? noCipher,
+    reassigners: queueReassigners,
+    ...(sessionsEnded ? { sessionsEnded } : {}),
+  });
   const session: AdminAccess['session'] = async (request) => {
     const token = readSessionToken(appEnv, request.headers.get('cookie'));
     if (!token || !isWellFormedToken(token)) return { allow: false, code: 'unauthenticated' };
     const found = await sessions.resolve(token, now());
     if (!found) return { allow: false, code: 'unauthenticated' };
-    if (found.state !== 'live') return { allow: false, code: 'session_expired' };
+    // `cause` tells the console which screen to show: idle lock, absolute end or revoked.
+    if (found.state !== 'live') {
+      return { allow: false, code: 'session_expired', details: { cause: found.state } };
+    }
     return { allow: true, principal: { adminId: found.adminId, sessionId: found.sessionId } };
+  };
+  const ports = { session, ...createPipelinePorts(database, now) };
+  const sessionRepository = createSessionRepository(database);
+  const announce = announcer(sessionsEnded);
+  const streamFilter = createAdminStreamFilter({
+    ports,
+    sessionLive: (sessionId) => sessionRepository.sessionLive(sessionId, now()),
+  });
+  const repository = createSignInRepository(database);
+  const signIn: AdminSignInWiring | undefined = signInDeps && {
+    appEnv,
+    pendingSeconds: PENDING_SIGNIN_SECONDS,
+    signIn: (limiter) =>
+      createSignIn({
+        repository,
+        state: signInDeps.state,
+        cipher: signInDeps.cipher,
+        passkeys: signInDeps.passkeys,
+        verifyPassword: signInDeps.verifyPassword,
+        limiter,
+        now,
+        pendingSeconds: PENDING_SIGNIN_SECONDS,
+        // The pipeline's IP step, for an admin who has no session yet.
+        ipAllowed: async (ip) =>
+          (
+            await ports.ip({
+              principal: { adminId: '', sessionId: '' },
+              permission: '',
+              scoped: false,
+              request: { method: 'POST', path: '', headers: new Headers(), ip: ip ?? '' },
+            })
+          ).allow,
+        issueSession: ({ adminId, factorId, idleMinutes, caller, verified }) =>
+          sessions.issue({
+            adminId,
+            mfaFactorId: factorId,
+            idleMinutes,
+            verified,
+            ...(caller.ip ? { ip: caller.ip } : {}),
+            ...(caller.userAgent ? { userAgent: caller.userAgent } : {}),
+            now: now(),
+          }),
+      }),
+    // Another tab of the same browser shares this session: it hears `session.revoked` (rule 20).
+    signOut: async ({ caller, adminId, sessionId }) => {
+      await repository.signOut({ caller, adminId, sessionId, at: now() });
+      await announce(adminId);
+    },
+    ownAccount: createOwnAccount({
+      repository: createOwnAccountRepository(database),
+      breach: signInDeps.breach,
+      cipher: signInDeps.cipher,
+      state: signInDeps.state,
+      ...(sessionsEnded ? { sessionsEnded } : {}),
+      now,
+    }),
+    sessions: createSessions({
+      repository: sessionRepository,
+      signIn: repository,
+      state: signInDeps.state,
+      cipher: signInDeps.cipher,
+      passkeys: signInDeps.passkeys,
+      ...(sessionsEnded ? { sessionsEnded } : {}),
+      now,
+    }),
+    passkeyEnrolment: createPasskeyEnrolment({
+      repository,
+      state: signInDeps.state,
+      passkeys: signInDeps.passkeys,
+      now,
+    }),
   };
   return {
     sessions,
     session,
-    ports: { session, ...createPipelinePorts(database, now) },
-    readMe: (adminId) => readAdminMe(database, adminId, appEnv, now()),
+    ports,
+    readMe: (adminId, sessionId) =>
+      readAdminMe(database, adminId, sessionId, appEnv, Boolean(signInDeps?.passkeys), now()),
+    ...(signIn ? { signIn } : {}),
+    streamFilter,
+    approvalRegistry,
+    approvals: createApprovalEngine({ database, registry: approvalRegistry, now }),
+    rbac: createRbacReader(database),
+    auditLog: createAuditLog({ repository: createAuditLogRepository(database) }),
+    exports: createExports({
+      repository: createExportsRepository(database),
+      sign: exportsStorage
+        ? (key, seconds) =>
+            exportsStorage.presignDownload(
+              { bucket: 'exports', key },
+              { expiresInSeconds: seconds },
+            )
+        : null,
+      now,
+    }),
+    adminDirectory: createAdminDirectory(database, now),
+    queueReassigners,
   };
+};
+
+/** A cipher for wiring without the field key: every use refuses. */
+const noCipher: FieldCipher = {
+  encrypt: () => Promise.reject(new Error('no field key')),
+  decrypt: () => Promise.reject(new Error('no field key')),
 };
 
 // MOD-01-API-02: the audit writer every module uses for admin writes, reveals and evidence views.
@@ -100,4 +283,46 @@ export { adminScopes, readAdminMe } from './infrastructure/admin-reader';
 export { scopeAllows } from './domain/scope';
 export type { Scope, ScopeKind, ScopeTarget } from './domain/scope';
 export { mountAdminAccessRoutes } from './http/routes';
-export type { AdminAccessRoutesDeps } from './http/routes';
+export type { AuditLog } from './application/audit-log';
+export { createPasskeyVerifier } from './infrastructure/passkey-verifier';
+export { inviteTokenDigest, newInviteToken } from './application/sign-in';
+export { INVITE_ENROLMENT_ROUTES } from './infrastructure/pipeline-ports';
+export type { AdminAccessRoutesDeps, AdminSignInWiring } from './http/routes';
+
+// MOD-01-API-04: credential primitives (04a) and sign-in (04b).
+export { createSignIn, PASSWORD_STEP_FLOOR_MS, TOTP_SECRET_COLUMN } from './application/sign-in';
+export type { SignIn } from './application/sign-in';
+export {
+  createMemorySignInState,
+  createRedisSignInState,
+  PENDING_SIGNIN_SECONDS,
+} from './infrastructure/signin-state';
+export { FACTOR_ENROLMENT_ROUTES } from './infrastructure/pipeline-ports';
+export { SESSION_REVOKED_EVENT, createAdminStreamFilter } from './application/stream-filter';
+export type { SessionsEnded } from './application/sessions';
+
+// MOD-01-API-06: the approval engine and the executor registry.
+export {
+  ApprovalRegistryError,
+  createApprovalRegistry,
+  sameFields,
+} from './application/approval-registry';
+export type {
+  ApprovalExecution,
+  ApprovalExecutor,
+  ApprovalFields,
+  ApprovalPayload,
+  ApprovalRegistry,
+} from './application/approval-registry';
+export { APPROVAL_EXPIRY_KEY, createApprovalEngine } from './infrastructure/approval-engine';
+export type { ApprovalEngine, ApprovalRow, ApprovalStatus } from './infrastructure/approval-engine';
+export { approvalAccepted } from './http/approval-routes';
+
+// MOD-01-API-08: admin user management and the QueueReassigner port.
+export { createQueueReassigners, QueueReassignerError } from './application/queue-reassigner';
+export type {
+  QueueReassigner,
+  QueueReassigners,
+  QueueReassignment,
+} from './application/queue-reassigner';
+export type { AdminDirectory } from './infrastructure/admin-directory';

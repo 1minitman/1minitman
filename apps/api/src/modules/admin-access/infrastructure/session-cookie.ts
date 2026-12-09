@@ -36,13 +36,8 @@ export const sessionCookie = (
 export const clearedSessionCookie = (appEnv: Environment): string =>
   [`${adminCookieName(appEnv)}=`, ...attributes(appEnv, 0)].join('; ');
 
-/** The session token from a `Cookie` header, or undefined. Only this cookie is read. */
-export const readSessionToken = (
-  appEnv: Environment,
-  cookieHeader: string | null,
-): string | undefined => {
+const readCookie = (name: string, cookieHeader: string | null): string | undefined => {
   if (!cookieHeader) return undefined;
-  const name = adminCookieName(appEnv);
   for (const part of cookieHeader.split(';')) {
     const index = part.indexOf('=');
     if (index < 0) continue;
@@ -50,3 +45,28 @@ export const readSessionToken = (
   }
   return undefined;
 };
+
+/** The session token from a `Cookie` header, or undefined. Only this cookie is read. */
+export const readSessionToken = (
+  appEnv: Environment,
+  cookieHeader: string | null,
+): string | undefined => readCookie(adminCookieName(appEnv), cookieHeader);
+
+// The pending sign-in between the password and the second factor (MOD-01-API-04b) has its own
+// cookie with the same attributes, so a pending sign-in is never mistaken for a session.
+export const SIGNIN_COOKIE_NAME = '__Host-mm_admin_signin';
+export const LOCAL_SIGNIN_COOKIE_NAME = 'mm_admin_signin';
+
+export const signInCookieName = (appEnv: Environment): string =>
+  appEnv === 'local' ? LOCAL_SIGNIN_COOKIE_NAME : SIGNIN_COOKIE_NAME;
+
+export const signInCookie = (appEnv: Environment, token: string, maxAgeSeconds: number): string =>
+  [`${signInCookieName(appEnv)}=${token}`, ...attributes(appEnv, maxAgeSeconds)].join('; ');
+
+export const clearedSignInCookie = (appEnv: Environment): string =>
+  [`${signInCookieName(appEnv)}=`, ...attributes(appEnv, 0)].join('; ');
+
+export const readSignInToken = (
+  appEnv: Environment,
+  cookieHeader: string | null,
+): string | undefined => readCookie(signInCookieName(appEnv), cookieHeader);

@@ -86,10 +86,10 @@ five logins.
 
 **11. GitHub `staging` environment**
 
-| Kind     | Name                                                                                                                                                 |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Secret   | `DATABASE_MIGRATION_URL`, `RAILWAY_PROJECT_TOKEN`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_PAGES_API_TOKEN` |
-| Variable | `STAGING_API_URL`, `STAGING_ORIGIN_URL`, `R2_ENDPOINT`, `R2_BUCKET_QUARANTINE`, `VITE_API_URL`, `PUBLIC_API_URL`, `PUBLIC_SITE_URL`                  |
+| Kind     | Name                                                                                                                                                                                                   |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Secret   | `DATABASE_MIGRATION_URL`, `RAILWAY_PROJECT_TOKEN`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_PAGES_API_TOKEN`, `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` |
+| Variable | `STAGING_API_URL`, `STAGING_ORIGIN_URL`, `R2_ENDPOINT`, `R2_BUCKET_QUARANTINE`, `VITE_API_URL`, `PUBLIC_API_URL`, `PUBLIC_SITE_URL`                                                                    |
 
 **12. GitHub `preview` environment**: secrets `CLOUDFLARE_PAGES_API_TOKEN`,
 `CLOUDFLARE_ACCOUNT_ID`; variable `VITE_API_URL`.
@@ -529,21 +529,67 @@ Owner, once:
    `access_allowed_email_domains`; then `plan` and `apply`.
 5. GitHub environments (names only; values never in the repository):
 
-| Environment | Kind     | Name                         | Value                                                             |
-| ----------- | -------- | ---------------------------- | ----------------------------------------------------------------- |
-| `staging`   | Secret   | `CLOUDFLARE_PAGES_API_TOKEN` | CI's Pages token (step 3)                                         |
-| `staging`   | Variable | `VITE_API_URL`               | `https://<staging api host>` (same as `STAGING_API_URL`)          |
-| `staging`   | Variable | `PUBLIC_API_URL`             | The same value                                                    |
-| `staging`   | Variable | `PUBLIC_SITE_URL`            | The site's first entry of the Terraform output `pages_origins`    |
-| `preview`   | Secret   | `CLOUDFLARE_PAGES_API_TOKEN` | The same token                                                    |
-| `preview`   | Secret   | `CLOUDFLARE_ACCOUNT_ID`      | The account id                                                    |
-| `preview`   | Variable | `VITE_API_URL`               | `https://<staging api host>`                                      |
-| `preview`   | Rule     | Deployment branches          | None (pull request branches have any name); no required reviewers |
+| Environment | Kind     | Name                                             | Value                                                                                                                              |
+| ----------- | -------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `staging`   | Secret   | `CLOUDFLARE_PAGES_API_TOKEN`                     | CI's Pages token (step 3)                                                                                                          |
+| `staging`   | Secret   | `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` | A Cloudflare Access service token allowed to read the staging site; the deploy's header check sends it (`MOD-00-OPS-03` follow-up) |
+| `staging`   | Variable | `VITE_API_URL`                                   | `https://<staging api host>` (same as `STAGING_API_URL`)                                                                           |
+| `staging`   | Variable | `PUBLIC_API_URL`                                 | The same value                                                                                                                     |
+| `staging`   | Variable | `PUBLIC_SITE_URL`                                | The site's first entry of the Terraform output `pages_origins`                                                                     |
+| `preview`   | Secret   | `CLOUDFLARE_PAGES_API_TOKEN`                     | The same token                                                                                                                     |
+| `preview`   | Secret   | `CLOUDFLARE_ACCOUNT_ID`                          | The account id                                                                                                                     |
+| `preview`   | Variable | `VITE_API_URL`                                   | `https://<staging api host>`                                                                                                       |
+| `preview`   | Rule     | Deployment branches                              | None (pull request branches have any name); no required reviewers                                                                  |
 
 6. Repository variable `STAGING_DEPLOY_ENABLED` = `true` (above).
 
 If Cloudflare refuses an Access destination on `pages.dev` at `apply`, remove those entries
 and turn on the project's own "Enable access policy" for previews in the Pages dashboard
 instead (GAP-MOD00-44 (e)).
+
+**A service token for the deploy's header check** (`MOD-00-OPS-01` follow-up). The deploy reads
+the staging site to check its headers (`check:deployed-headers`), and a program cannot sign in by
+e-mail. With `access_header_check_token = true` in `envs/staging/terraform.tfvars` (it needs
+`pages_hosts.site`), the website's custom host leaves the shared Access application and gets one
+of its own, `1minitman staging site`, with the same e-mail allow list plus a Service Auth policy
+for a new service token, `header-check` (valid one year). It is off by default, so nothing
+changes until it is turned on.
+
+**Reach: the website's custom host only.** A service token passes Access on every host of the
+application it is attached to. The console host forwards `/admin/v1` to the API, so the token is
+never attached to the application that covers the console; preconditions in the staging
+root stop the plan with an error if it ever is, and `terraform test` holds them with mocked
+providers (`envs/staging/tests`, run by the CI job `terraform`; `modules/access_app/tests`, run
+by hand). The token's client secret exists
+once, at creation, and is kept in the Terraform state (the state bucket is private; treat the
+state as a secret).
+
+Owner, once, in `infra/terraform/envs/staging`. Do not start a staging deploy between steps 3
+and 4: the old token stops working on the site at step 3.
+
+1. Terraform's `CLOUDFLARE_API_TOKEN` also needs **Account, Access: Service Tokens, Edit**; add it
+   if `plan` reports a permission error.
+2. Set `access_header_check_token = true` in `terraform.tfvars`.
+3. `terraform plan`: expect four resources to add (the site application, its allow-list policy,
+   the service token and its policy) and the shared Access application to change in place (the
+   website's host leaves its destinations; a policy added by hand in the dashboard leaves its
+   policies). Nothing else. Then `terraform apply`. The website's host is never without Access:
+   Terraform creates the site's application first and only then takes the host out of the shared
+   one, so for a moment both list it. If Cloudflare refuses a host in two applications, the
+   apply stops at the first step with nothing changed and the host still protected: stop there
+   and report it; do not remove the host from the shared application by hand to get past it.
+4. Copy the two values into the GitHub `staging` environment's secrets without printing them to
+   a shared log, for example:
+   `terraform output -raw access_header_check_client_id | gh secret set CF_ACCESS_CLIENT_ID --env staging`
+   and the same with `access_header_check_client_secret` and `CF_ACCESS_CLIENT_SECRET`.
+5. Only now delete the service token and the Service Auth policy that were made by hand in the
+   Zero Trust dashboard; nothing uses them any more. (Importing the hand-made token instead is
+   not offered: an imported token has no client secret in the state.)
+6. `terraform output access_header_check_expires_at` gives the day the token stops working. Put
+   that date in the owner's calendar and in the open items
+   ([1MM-LOG-04](../docs/1MM-LOG-04-OPEN-DECISIONS-AND-FOLLOW-UPS.md)); nothing in the repository
+   can warn before it. To replace it:
+   `terraform apply -replace='module.access_site[0].cloudflare_zero_trust_access_service_token.reader[0]'`,
+   then step 4 again. An expired token shows as a failed header check in the staging deploy.
 
 The local equivalents (PostgreSQL 16 + PostGIS, Redis) are in `docker-compose.yml` at the repo root.

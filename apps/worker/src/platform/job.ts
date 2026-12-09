@@ -25,6 +25,12 @@ export interface JobDefinition<Payload extends object = object> {
    * (REP-038). Jobs without a payload leave this out and receive `{}`.
    */
   payload?: z.ZodType<Payload>;
+  /**
+   * How long one attempt may run before the queue expires it and the handler's `signal` aborts,
+   * in seconds. Absent: the pg-boss default (15 minutes). A job that holds a lease sets this
+   * below the lease (TRX-118), so an attempt is stopped before another can take its work over.
+   */
+  expireInSeconds?: number;
   handle(payload: Payload, context: JobContext): Promise<void>;
 }
 

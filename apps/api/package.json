@@ -10,6 +10,7 @@
     "build": "bun build src/main.ts --target=bun --outdir=dist --minify-syntax",
     "openapi:emit": "bun src/cli/emit-openapi.ts",
     "smoke:staging": "bun src/cli/staging-smoke.ts",
+    "admin:dev-invite": "bun --env-file=../../.env.development src/cli/dev-admin-invite.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun --env-file=../../.env.development test"
   },
@@ -19,10 +20,12 @@
     "@1minitman/entitlements": "workspace:*",
     "@1minitman/i18n": "workspace:*",
     "@1minitman/messaging": "workspace:*",
+    "@1minitman/redaction": "workspace:*",
     "@1minitman/storage": "workspace:*",
     "@hono/zod-openapi": "catalog:",
     "@scalar/hono-api-reference": "^0.12.24",
     "@sentry/bun": "^11.16.0",
+    "@simplewebauthn/server": "14.1.0",
     "hono": "catalog:",
     "zod": "catalog:"
   },
