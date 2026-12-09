@@ -89,7 +89,7 @@ export const createOwnAccountRepository = (database: Database): OwnAccountReposi
             targetId: adminId,
             after: {
               password_set_at: at.toISOString(),
-              ...(activated ? { status: 'active' } : {}),
+              ...(activated ? { status: activated } : {}),
               ...(ended ? { sessions_ended: ended } : {}),
             },
             plain: ['password_set_at', 'status', 'sessions_ended'],
@@ -172,7 +172,7 @@ export const createOwnAccountRepository = (database: Database): OwnAccountReposi
               action: 'admin.mfa.enrol',
               targetType: 'admin_mfa_factor',
               targetId: factorId,
-              after: { kind: 'totp', ...(activated ? { admin_status: 'active' } : {}) },
+              after: { kind: 'totp', ...(activated ? { admin_status: activated } : {}) },
               plain: ['kind', 'admin_status'],
             });
             return 'confirmed' as const;

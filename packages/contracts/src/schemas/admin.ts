@@ -1111,3 +1111,21 @@ export const AdminDeviceRegisterSchema = z
 export const AdminDeviceRevokeSchema = z
   .object({ reason: AdminReasonSchema })
   .openapi('AdminDeviceRevoke');
+// Break-glass (MOD-01-API-09 (c), rule 24, [ADM A03g], TRX-123).
+
+/** `POST /break-glass/close`: closing is never sent for approval; the reason is audited. */
+export const AdminBreakGlassCloseSchema = z
+  .object({ reason: AdminReasonSchema })
+  .openapi('AdminBreakGlassClose');
+
+export const AdminBreakGlassClosedSchema = z
+  .object({
+    /** The `is_break_glass` account, now suspended with a password change due. */
+    admin_id: z.uuid(),
+    /** The break-glass grant, now revoked. */
+    grant_id: z.uuid(),
+    /** The incident opened to review what the account did. */
+    incident_id: z.uuid(),
+    sessions_ended: z.number().int().nonnegative(),
+  })
+  .openapi('AdminBreakGlassClosed');

@@ -721,6 +721,11 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
       decisionNote: 'not this week',
     });
     expect(await auditOf(rejected)).toContain('approval.reject:approvals.decide');
+    // Exactly: this executor has no onClosed, so nothing else is written for the approval.
+    expect(await auditOf(rejected)).toEqual([
+      `${executor.action}.request:users.suspend`,
+      'approval.reject:approvals.decide',
+    ]);
 
     const cancelled = await asked('cancel');
     expect(await access.approvals.cancel(actor(decider), cancelled)).toEqual({
@@ -731,6 +736,10 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
     expect(done.ok && done.approval.status).toBe('cancelled');
     expect(await rowOf(cancelled)).toMatchObject({ decidedBy: null });
     expect(await auditOf(cancelled)).toContain('approval.cancel:users.suspend');
+    expect(await auditOf(cancelled)).toEqual([
+      `${executor.action}.request:users.suspend`,
+      'approval.cancel:users.suspend',
+    ]);
     expect(await access.approvals.cancel(actor(requester), cancelled)).toEqual({
       ok: false,
       code: 'not_pending',
@@ -925,11 +934,20 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
         note: 'not this one',
       });
       expect(((await rejectedRes.json()) as { status: string }).status).toBe('rejected');
+      // The refused short note wrote nothing; the reject wrote exactly its row.
+      expect(await auditOf(rejected)).toEqual([
+        `${executor.action}.request:users.suspend`,
+        'approval.reject:approvals.decide',
+      ]);
 
       const cancelled = await asked('routes cancel');
       const res = await call(requester, 'POST', `/approvals/${cancelled}/cancel`);
       expect(res.status).toBe(200);
       expect(((await res.json()) as { status: string }).status).toBe('cancelled');
+      expect(await auditOf(cancelled)).toEqual([
+        `${executor.action}.request:users.suspend`,
+        'approval.cancel:users.suspend',
+      ]);
     });
 
     test('a decision needs a fresh step-up (rule 6)', async () => {

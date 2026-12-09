@@ -559,7 +559,7 @@ export const REMOTE_CONFIG_KEYS = {
     permissionKey: 'config.remote',
     unit: null,
     min: null,
-    max: null,
+    max: 500,
     group: null,
   },
   'groups.message_max_chars': {
@@ -658,7 +658,7 @@ export const REMOTE_CONFIG_KEYS = {
     permissionKey: 'config.remote',
     unit: null,
     min: null,
-    max: null,
+    max: 30,
     group: null,
   },
   'media.delete_undo_seconds': {
@@ -1009,7 +1009,7 @@ export const REMOTE_CONFIG_KEYS = {
     permissionKey: 'config.remote',
     unit: null,
     min: null,
-    max: null,
+    max: 3,
     group: null,
   },
   'unmatch.cooldown_days': {

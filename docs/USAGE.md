@@ -109,19 +109,20 @@ token with `POST /admin/v1/invites/{token}/accept`.
 
 ## 3. Everyday commands
 
-| Command                                     | What it does                                                                           |
-| ------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `pnpm dev`                                  | Run everything locally.                                                                |
-| `pnpm check`                                | Format check, lint, type-check and tests. Run before a pull request.                   |
-| `pnpm contracts:generate`                   | Rebuild the typed API client after changing a route.                                   |
-| `pnpm db:migrate`                           | Apply new database migrations.                                                         |
-| `pnpm db:status`                            | List migrations and whether each is applied.                                           |
-| `pnpm db:pull`                              | Write reference Drizzle models from the live database to `packages/db/.introspected/`. |
-| `pnpm db:config-keys`                       | Rewrite the typed remote-config key registry from the migrated database.               |
-| `pnpm services:reset`                       | Wipe the local database and Redis and start clean.                                     |
-| `pnpm build`                                | Production builds of everything.                                                       |
-| `pnpm format`                               | Format the code.                                                                       |
-| `pnpm --filter @1minitman/mobile eas <...>` | Run EAS (Expo build service) with the robot token loaded.                              |
+| Command                                     | What it does                                                                                                                                                   |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`                                  | Run everything locally.                                                                                                                                        |
+| `pnpm check`                                | Format check, lint, type-check and tests. Run before a pull request.                                                                                           |
+| `pnpm contracts:generate`                   | Rebuild the typed API client after changing a route.                                                                                                           |
+| `pnpm db:migrate`                           | Apply new database migrations.                                                                                                                                 |
+| `pnpm db:status`                            | List migrations and whether each is applied.                                                                                                                   |
+| `pnpm db:pull`                              | Write reference Drizzle models from the live database to `packages/db/.introspected/`.                                                                         |
+| `pnpm db:config-keys`                       | Rewrite the typed remote-config key registry from the migrated database.                                                                                       |
+| `pnpm db:seed:legal-drafts`                 | Add the placeholder Terms, Privacy and Guidelines (draft 0.9) on a local database. `pnpm dev` and CI run it; it refuses production and any hosted environment. |
+| `pnpm services:reset`                       | Wipe the local database and Redis and start clean.                                                                                                             |
+| `pnpm build`                                | Production builds of everything.                                                                                                                               |
+| `pnpm format`                               | Format the code.                                                                                                                                               |
+| `pnpm --filter @1minitman/mobile eas <...>` | Run EAS (Expo build service) with the robot token loaded.                                                                                                      |
 
 **Audit rows are permanent.** The admin audit tests (`apps/api`, MOD-01) write rows to
 `admin_audit_log` and a synthetic admin each run, and the log refuses UPDATE and DELETE by design.
@@ -208,6 +209,11 @@ Three platform helpers cover rules 6 to 8 of the MOD-00 plan (§4.3):
   `updateIfMatch(tx, …)` and answer with `settleConditionalWrite(c, result)`: a stale tag is 412
   and changes nothing, a missing row is 404. The version is the row's `version` column where it
   has one, otherwise `updated_at` in whole microseconds.
+- **Website forms** (`/public/v1`): besides `rateLimit(deps.rateLimits, 'public.forms')` and
+  `idempotent(deps.idempotency)`, attach `websiteFormGuard(deps.siteConfig, '<form>')` from
+  `modules/platform-config`. During website maintenance it answers 503 `maintenance` with
+  `Retry-After`, unless `<form>` is in `site_settings.maintenance.exempt_forms` (the safety
+  report, OD-32). Use the same form name the setting uses (`safety_report`).
 
 ### A database change
 
@@ -243,12 +249,17 @@ Add a file under `apps/site/src/pages/`, then set `ready: true` for its link in
 The website ships no inline code: its Content-Security-Policy allows none, and the build fails
 on an inline script, a `<style>` element or a style attribute. Put scripts in a component's
 `<script>` (Astro emits a file) and styles in classes. Run `pnpm check:site` before you push: it
-builds the site and runs the colour, link, JSON-LD, size and browser tests.
+builds the site and runs the colour, link, JSON-LD, size and browser tests, then Lighthouse.
 
 Size budgets are in `budgets.json` at the repository root. After a build, `pnpm check:budgets`
 measures every page of the website against them (HTML, CSS, first-view JavaScript, the text font,
 hero images, which are the files matching `heroPattern` there, and the first view as a whole); add `-- --report` to see each measure. Text files
 are counted gzip-compressed, and 1 KB is 1,000 bytes.
+
+Lighthouse CI holds the website to its budgets: every category 95 or more, LCP at most 2.5 s, CLS
+at most 0.1, on the home page of each locale (median of three runs, throttled mobile profile).
+The numbers are in `apps/site/lighthouserc.json`; to run it alone after a build,
+`pnpm --filter @1minitman/site lighthouse`. Reports land in `apps/site/.lighthouseci/`.
 
 The member app's download size is the `app` section of the same file. After an Android release
 build (section 7), `pnpm --filter @1minitman/mobile check:size` works out what one phone downloads
