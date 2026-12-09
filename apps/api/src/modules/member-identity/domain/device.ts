@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
  *
  * Fingerprint: the server never derives one. The app sends an opaque install identifier; the
  * server keeps only its SHA-256 (`devices.fingerprint_hash`, `login_attempts.device_fingerprint_hash`).
- * What the app uses as the identifier, and the field that carries it, are open (GAP-MOD03-15 (b));
+ * What the app uses as the identifier, and the field that carries it, belong to MOD-03-API-03 (GAP-MOD03-17);
  * a web client sends none.
  */
 
@@ -33,6 +33,6 @@ export const INTEGRITY_VERDICTS: readonly IntegrityVerdict[] = [
 /**
  * Whether a sign-up or sign-in may go on with this verdict (rule 10). Only `failed` refuses
  * (403 `integrity_failed`); `unavailable` (vendor down or not configured, or a web client) goes on
- * and is stored and logged. Proposed in GAP-MOD03-15 (c), pending the coordinator's ruling.
+ * and is stored and logged. Decided by the coordinator (GAP-MOD03-18); the real Play Integrity and App Attest adapters need vendor keys (owner items).
  */
 export const integrityAllows = (verdict: IntegrityVerdict): boolean => verdict !== 'failed';

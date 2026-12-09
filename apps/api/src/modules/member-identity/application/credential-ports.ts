@@ -95,7 +95,7 @@ export interface PolicyCounter {
   maxRequests(policyKey: string): number | null;
 }
 
-/** Hashes and checks a code (Argon2id, like a password: GAP-MOD03-15 (d)). */
+/** Hashes and checks a code (Argon2id, like a password: GAP-MOD03-19). */
 export interface CodeHasher {
   hash(code: string): Promise<string>;
   verify(code: string, hash: string): Promise<boolean>;

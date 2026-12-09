@@ -65,8 +65,13 @@ export interface VerifyOtpInput {
   code: string;
 }
 
-/** `otp.send` counts sends to a number; no policy counts sends to an address (GAP-MOD03-15 (a)). */
-const SEND_POLICY = 'otp.send';
+/**
+ * The policy that counts sends: `otp.send` to a number (rule 6), `otp.send.email` to an address
+ * (GAP-MOD03-15, migration 0021). Until a row exists the platform logs it and counts nothing; the
+ * challenge's own `sends` cap (5) still holds.
+ */
+const sendPolicyKey = (channel: OtpChannel) =>
+  destinationKind(channel) === 'phone' ? 'otp.send' : 'otp.send.email';
 
 const iso = (date: Date) => date.toISOString();
 
@@ -99,15 +104,13 @@ export const createOtpService = (deps: OtpServiceDeps) => {
       });
     }
 
-    // At most 5 sends an hour to a number (rule 6, policy `otp.send`).
-    if (destinationKind(input.channel) === 'phone') {
-      const sent = await deps.counter.hit(SEND_POLICY, subject);
-      if (sent.outcome === 'limited' || sent.outcome === 'locked') {
-        throw new ProblemError('rate_limited', { retry_after_seconds: sent.retryAfterSeconds });
-      }
-      if (sent.outcome === 'unavailable' && sent.refuse) {
-        throw new ProblemError('dependency_unavailable');
-      }
+    // At most 5 sends an hour to a destination (rule 6; the numbers come from the policy row).
+    const sent = await deps.counter.hit(sendPolicyKey(input.channel), subject);
+    if (sent.outcome === 'limited' || sent.outcome === 'locked') {
+      throw new ProblemError('rate_limited', { retry_after_seconds: sent.retryAfterSeconds });
+    }
+    if (sent.outcome === 'unavailable' && sent.refuse) {
+      throw new ProblemError('dependency_unavailable');
     }
 
     const code = generate();

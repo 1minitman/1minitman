@@ -104,7 +104,7 @@ export const createPolicyCounter = (rateLimits: RateLimits, logger: Logger): Pol
 });
 
 /**
- * Codes are hashed like passwords, with Argon2id (GAP-MOD03-15 (d)): a six-digit code under a
+ * Codes are hashed like passwords, with Argon2id (GAP-MOD03-19): a six-digit code under a
  * fast hash falls to a million guesses offline.
  */
 export const argon2CodeHasher: CodeHasher = {

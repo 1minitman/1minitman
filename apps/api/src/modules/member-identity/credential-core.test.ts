@@ -46,6 +46,8 @@ const SEEDED: RateLimitPolicy[] = [
   ['otp.verify.sms', 'phone', 3, 600, 1800],
   ['otp.verify.email', 'email', 5, 600, 900],
   ['login.account', 'account', 5, 900, 900],
+  // Migration 0021 (GAP-MOD03-15).
+  ['otp.send.email', 'email', 5, 3600, null],
 ].map(([key, scope, maxRequests, windowSeconds, lockoutSeconds]) => ({
   key: key as string,
   scope: scope as RateLimitPolicy['scope'],
@@ -281,8 +283,18 @@ describe('issuing a code (rule 6)', () => {
     expect(Number(problem.details.retry_after_seconds)).toBeLessThanOrEqual(3600);
   });
 
-  test('sends to an address are not counted by otp.send', async () => {
+  test('sends to an address are counted by otp.send.email: the sixth in an hour is 429', async () => {
     const h = await harness();
+    for (let i = 0; i < 5; i += 1) {
+      await h.otp.issue({ ...emailIssue, purpose: i % 2 ? 'signup_email' : 'password_reset' });
+      h.advance(61);
+    }
+    const problem = await problemOf(h.otp.issue(emailIssue));
+    expect(problem.code).toBe('rate_limited');
+  });
+
+  test('without the otp.send.email row, sends to an address are not counted (interim)', async () => {
+    const h = await harness({ policies: SEEDED.filter((p) => p.key !== 'otp.send.email') });
     for (let i = 0; i < 7; i += 1) {
       await h.otp.issue({ ...emailIssue, purpose: i % 2 ? 'signup_email' : 'password_reset' });
       h.advance(61);
@@ -326,7 +338,8 @@ describe('issuing a code (rule 6)', () => {
   });
 
   test('a new challenge starts after five sends on one', async () => {
-    const h = await harness();
+    // Without the hourly e-mail cap, so the sixth send reaches the challenge's own cap of five.
+    const h = await harness({ policies: SEEDED.filter((p) => p.key !== 'otp.send.email') });
     const ids = new Set<string>();
     for (let i = 0; i < 6; i += 1) {
       ids.add((await h.otp.issue(emailIssue)).challengeId);
