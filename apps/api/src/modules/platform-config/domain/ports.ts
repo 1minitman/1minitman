@@ -1,5 +1,4 @@
 import type { FlagRow } from './flags';
-import type { LanguageRow, WebMaintenanceWindow } from './site-config';
 import type { RemoteConfigRow } from './remote-config';
 
 /** The database: the source of truth for config and flags. */
@@ -19,13 +18,4 @@ export interface ConfigCache {
   writeRemoteConfig(rows: readonly RemoteConfigRow[]): Promise<void>;
   readFlags(): Promise<FlagRow[] | null>;
   writeFlags(rows: readonly FlagRow[]): Promise<void>;
-}
-
-/** What the website's config reads [SQL]: settings by key, live `web` windows, languages. */
-export interface SiteConfigSource {
-  /** `site_settings` values for these keys; a missing key is absent from the map. */
-  loadSiteSettings(keys: readonly string[]): Promise<Map<string, unknown>>;
-  /** Windows of kind `maintenance` for platform `web` active at `now` (plan §4.3 rule 11). */
-  loadActiveWebMaintenance(now: Date): Promise<WebMaintenanceWindow[]>;
-  loadLanguages(): Promise<LanguageRow[]>;
 }
