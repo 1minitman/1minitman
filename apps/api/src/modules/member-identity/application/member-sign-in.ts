@@ -93,7 +93,20 @@ export interface MemberSignInDeps {
   /** Absent until MOD-11 seeds the code templates (GAP-MOD03-24, -46): code steps answer 503. */
   senders: { email?: CodeEmailSender; phone?: CodePhoneSender };
   logger: Logger;
+  /** Argon2id by default; injectable so rule 4's equal work can be observed in tests. */
+  passwords?: PasswordCheck;
 }
+
+/** Checks a password against a stored hash, and gives the hash to check when there is none. */
+export interface PasswordCheck {
+  verify(password: string, hash: string): Promise<boolean>;
+  dummyHash(): Promise<string>;
+}
+
+const argon2PasswordCheck: PasswordCheck = {
+  verify: verifyPassword,
+  dummyHash: dummyPasswordHash,
+};
 
 export interface LoginInput {
   email: string;
@@ -129,6 +142,7 @@ const unauthenticated = () => new ProblemError('unauthenticated');
 
 export const createMemberSignIn = (deps: MemberSignInDeps) => {
   const { repository } = deps;
+  const passwords = deps.passwords ?? argon2PasswordCheck;
   const signInDeps = { store: repository, pending: deps.pending, sessions: deps.sessions };
 
   /** A refusal before anything else is written: one `login_attempts` row on its own. */
@@ -160,9 +174,9 @@ export const createMemberSignIn = (deps: MemberSignInDeps) => {
     account: { passwordHash: string | null; mustChange: boolean } | null,
   ) => {
     // The same Argon2id work whether or not there is a hash to check (rule 4).
-    const matches = await verifyPassword(
+    const matches = await passwords.verify(
       password,
-      account?.passwordHash ?? (await dummyPasswordHash()),
+      account?.passwordHash ?? (await passwords.dummyHash()),
     );
     return matches && account?.passwordHash != null && !account.mustChange;
   };
@@ -199,7 +213,9 @@ export const createMemberSignIn = (deps: MemberSignInDeps) => {
       throw error;
     }
 
-    if (!account || !(await passwordMatches(input.password, account))) {
+    // The check runs before `account` is tested, so an unknown address costs the same (rule 4).
+    const matches = await passwordMatches(input.password, account);
+    if (!account || !matches) {
       const refusal = await wrongPassword(email, account?.id ?? null);
       await refused(who, refusal.code === 'locked' ? 'locked' : 'invalid_credentials', input.ip);
       throw refusal;

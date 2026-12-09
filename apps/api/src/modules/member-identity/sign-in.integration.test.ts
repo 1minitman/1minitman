@@ -33,6 +33,7 @@ import {
   mountSignInRoutes,
   pendingSignInKey,
   reauthKey,
+  type SessionTokens,
 } from './index';
 import { localIntegrityVerifier, otpCooldownKey } from './infrastructure/credential-adapters';
 
@@ -91,9 +92,12 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     accessTokenIssuer('local'),
   );
 
-  /** The app with the module, with or without code senders. */
-  const appWith = (senders: MemberSignInDeps['senders']) => {
-    const sessions = createSessionTokens({ database, redis, access, logger });
+  /** The app with the module, with or without code senders; `failing` makes a Redis step reject. */
+  const appWith = (
+    senders: MemberSignInDeps['senders'],
+    failing: Partial<Pick<SessionTokens, 'deny' | 'openReauthWindow'>> = {},
+  ) => {
+    const sessions = { ...createSessionTokens({ database, redis, access, logger }), ...failing };
     const core = createCredentialCore({
       database,
       redis,
@@ -461,6 +465,106 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
       auth,
     );
     expect(after.status).toBe(401);
+  });
+
+  test('L3 refuses a code from another pending sign-in of the same member', async () => {
+    const { id, email } = await newMember();
+    const begin = async (device: string) => {
+      const body = (await (await login(email, device)).json()) as { pending_token: string };
+      trackPending(body.pending_token);
+      await redis.del(otpCooldownKey(destinationHash('email', email)));
+      expect((await post('/auth/device/start', { ...body, channel: 'email' })).status).toBe(202);
+      return body.pending_token;
+    };
+    const tokenA = await begin(`device-${run}-m`);
+    // A's challenge has used its five sends, so B's start makes a new challenge with its own code
+    // (a live challenge is otherwise resent, and both pending sign-ins would share one code).
+    await admin.db.execute(sql`
+      UPDATE otp_challenges SET sends = 5
+       WHERE user_id = ${id}::uuid AND purpose = 'new_device'`);
+    const tokenB = await begin(`device-${run}-n`);
+    const codeB = lastCode();
+    const crossed = await post('/auth/device/verify', { pending_token: tokenA, code: codeB });
+    expect(crossed.status).toBe(410);
+    expect(((await crossed.json()) as { reason: string }).reason).toBe('code_expired');
+    // Nothing was confirmed, and token A is still unspent but cannot finish.
+    const [confirmed] = await admin.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM new_device_challenges
+       WHERE user_id = ${id}::uuid AND confirmed_at IS NOT NULL`);
+    expect(confirmed!.n).toBe(0);
+    expect(await redis.exists(pendingSignInKey(tokenA))).toBe(true);
+    expect(await redis.exists(pendingSignInKey(tokenB))).toBe(true);
+  });
+
+  test('PM6 not_me answers 503 and records nothing when the deny list fails', async () => {
+    const { id, email } = await newMember();
+    const signedIn = await signInNewDevice(email, `device-${run}-o`);
+    const broken = appWith(
+      { email: emailSender },
+      { deny: () => Promise.reject(new Error('redis down')) },
+    );
+    const [challenge] = await admin.db.execute<{ id: string }>(sql`
+      SELECT id::text AS id FROM new_device_challenges WHERE user_id = ${id}::uuid`);
+    const res = await broken.request(`/v1/me/security/sign-ins/${challenge!.id}/answer`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'cf-connecting-ip': IP,
+        authorization: `Bearer ${signedIn.access_token}`,
+      },
+      body: JSON.stringify({ answer: 'not_me' }),
+    });
+    expect(res.status).toBe(503);
+    const [state] = await admin.db.execute<{ answer: string; live: number; must: boolean }>(sql`
+      SELECT (SELECT answer::text FROM new_device_challenges WHERE id = ${challenge!.id}::uuid) AS answer,
+             (SELECT count(*)::int FROM sessions WHERE user_id = ${id}::uuid AND revoked_at IS NULL) AS live,
+             (SELECT must_change FROM password_credentials WHERE user_id = ${id}::uuid) AS must`);
+    expect(state).toEqual({ answer: 'pending', live: 1, must: false });
+    const [resets] = await admin.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM password_resets WHERE user_id = ${id}::uuid`);
+    expect(resets!.n).toBe(0);
+  });
+
+  test('re-auth answers 503 when the window cannot be written', async () => {
+    const { email } = await newMember();
+    const signedIn = await signInNewDevice(email, `device-${run}-p`);
+    const broken = appWith(
+      { email: emailSender },
+      { openReauthWindow: () => Promise.reject(new Error('redis down')) },
+    );
+    const res = await broken.request('/v1/auth/reauth', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'cf-connecting-ip': IP,
+        authorization: `Bearer ${signedIn.access_token}`,
+      },
+      body: JSON.stringify({ password: PASSWORD }),
+    });
+    expect(res.status).toBe(503);
+  });
+
+  test('re-auth refuses a reauth code that was not issued to this member', async () => {
+    const { email } = await newMember();
+    const signedIn = await signInNewDevice(email, `device-${run}-q`);
+    // A live reauth challenge for the address with no member on it.
+    await admin.db.execute(sql`
+      INSERT INTO otp_challenges (purpose, channel, user_id, destination_hash, destination_hint,
+                                  code_hash, expires_at, max_attempts)
+      VALUES ('reauth', 'email', NULL,
+              ${Buffer.from(destinationHash('email', email), 'hex')}, 'm•••@example.test',
+              ${await hashPassword('424242')}, now() + interval '5 minutes', 5)`);
+    redisKeys.add(`rl:otp.verify.email:${sha(email)}`);
+    const res = await post(
+      '/auth/reauth',
+      { code: '424242' },
+      { authorization: `Bearer ${signedIn.access_token}` },
+    );
+    expect(res.status).toBe(410);
+    expect(await redis.exists(reauthKey(signedIn.sessionId))).toBe(false);
+    await admin.db.execute(sql`
+      DELETE FROM otp_challenges
+       WHERE destination_hash = ${Buffer.from(destinationHash('email', email), 'hex')}`);
   });
 
   test('was_me is recorded once; a second answer is 409', async () => {
