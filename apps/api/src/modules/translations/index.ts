@@ -19,7 +19,7 @@ export const createTranslationsModule = (deps: {
     snapshots: deps.snapshots,
   });
 
-export { createTranslations, CATALOGUE_CACHE_MS } from './application/translations';
+export { createTranslations, CATALOGUE_CACHE_MS, LOCALES } from './application/translations';
 export type {
   Locale,
   ServedCatalogue,

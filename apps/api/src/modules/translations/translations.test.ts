@@ -34,6 +34,7 @@ import {
   createTranslationsModule,
   createTranslationsRepository,
   type Translations,
+  unwiredTranslations,
 } from './index';
 
 // MOD-02-API-08 on PostgreSQL (TRX-129): A25 save, review, list and publish under `i18n.manage`,
@@ -659,5 +660,55 @@ describe.skipIf(!adminUrl || !memberUrl)('translations on PostgreSQL (MOD-02-API
     });
     clock += CATALOGUE_CACHE_MS;
     expect((await module.catalogue('fr')).etag).toBe((await translations.catalogue('fr')).etag);
+  });
+
+  test("versions: each locale's newest published version, 0 before any, kept for the cache window", async () => {
+    const newest = async (locale: 'en' | 'pcm' | 'fr') => {
+      const [row] = await database.db
+        .select({ version: i18nPublishes.version })
+        .from(i18nPublishes)
+        .where(eq(i18nPublishes.locale, locale))
+        .orderBy(desc(i18nPublishes.version))
+        .limit(1);
+      return row?.version ?? 0;
+    };
+    clock += CATALOGUE_CACHE_MS;
+    const before = await translations.versions();
+    expect(before).toEqual({
+      en: await newest('en'),
+      pcm: await newest('pcm'),
+      fr: await newest('fr'),
+    });
+    expect(before.fr).toBeGreaterThan(0);
+
+    await save(editor.cookie, k('greeting'), 'fr', { value: 'Bonjour {name}' });
+    await review(reviewer.cookie, k('greeting'), 'fr');
+    const next = await json<{ version: number }>(await publish(editor.cookie, 'fr'));
+    expect(next.version).toBe(before.fr + 1);
+    // Inside the window the bootstrap still reads the versions it read; after it, the new one.
+    expect(await translations.versions()).toEqual(before);
+    clock += CATALOGUE_CACHE_MS;
+    expect(await translations.versions()).toEqual({ ...before, fr: next.version });
+
+    // A locale with no publish reads 0, and no snapshot is ever read for a version.
+    const none = createTranslations({
+      repository: {
+        ...createTranslationsRepository({ admin: database, member }),
+        latestPublish: () => Promise.resolve(null),
+      },
+      snapshots: createMemorySnapshotStore(),
+    });
+    expect(await none.versions()).toEqual({ en: 0, pcm: 0, fr: 0 });
+    const unreadable = createTranslations({
+      repository: createTranslationsRepository({ admin: database, member }),
+      snapshots: { durable: true, get: () => Promise.resolve(null), put: () => Promise.resolve() },
+    });
+    expect((await unreadable.versions()).fr).toBe(next.version);
+  });
+
+  test('unwired, versions refuse like every other operation', async () => {
+    await expect(unwiredTranslations.versions()).rejects.toMatchObject({
+      code: 'dependency_unavailable',
+    });
   });
 });
