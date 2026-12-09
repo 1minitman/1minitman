@@ -114,12 +114,14 @@ export interface paths {
         put?: never;
         /**
          * Exchange a refresh token for a new token pair
-         * @description Rotates the refresh token: the one sent stops working and the answer carries the next. A refresh token that was already used ends the whole session (`token_reuse`); a revoked, expired or ended session answers `session_expired` and the member signs in again. Send one refresh at a time.
+         * @description Rotates the refresh token: the one sent stops working and the answer carries the next. A refresh token that was already used ends the whole session (`token_reuse`); a revoked, expired or ended session answers `session_expired` and the member signs in again. Send one refresh at a time. The web app sends `X-Client-Mode: web` and `X-CSRF: 1` with no refresh token: the API reads its cookie, sets the next one and answers the access token only; a refusal also clears the cookie.
          */
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "x-client-mode"?: "web";
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -129,17 +131,26 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description The new token pair. */
+                /** @description The new token pair; in cookie mode, the access token only. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["TokenPair"];
+                        "application/json": components["schemas"]["TokenPair"] | components["schemas"]["WebAccessToken"];
                     };
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired; `token_reuse`: Refresh token reused */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `csrf_failed`: Cross-site request refused */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -716,7 +727,7 @@ export interface paths {
         put?: never;
         /**
          * Sign out
-         * @description Ends this session at once, with its refresh token. Idempotent.
+         * @description Ends this session at once, with its refresh token. Idempotent. In the web app's cookie mode it also clears the refresh cookie.
          */
         post: {
             parameters: {
@@ -736,6 +747,15 @@ export interface paths {
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `csrf_failed`: Cross-site request refused */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -835,8 +855,17 @@ export interface components {
             /** Format: date-time */
             refresh_token_expires_at: string;
         };
+        WebAccessToken: {
+            /** @enum {string} */
+            token_type: "Bearer";
+            access_token: string;
+            /** Format: date-time */
+            access_token_expires_at: string;
+            /** Format: date-time */
+            refresh_token_expires_at: string;
+        };
         RefreshTokenRequest: {
-            refresh_token: string;
+            refresh_token?: string;
         };
         Me: {
             /** Format: uuid */

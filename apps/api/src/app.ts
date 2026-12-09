@@ -1,4 +1,10 @@
-import { MEMBER_WS_PATH, SURFACES, SURFACE_NAMES, type SurfaceName } from '@1minitman/contracts';
+import {
+  MEMBER_WS_PATH,
+  SURFACES,
+  SURFACE_NAMES,
+  WEB_SESSION_HEADERS,
+  type SurfaceName,
+} from '@1minitman/contracts';
 import { Scalar } from '@scalar/hono-api-reference';
 import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
@@ -84,6 +90,8 @@ export const createApp = (deps: AppDeps) => {
         'X-Request-Id',
         // The client's identity (GAP-MOD00-39 (b)); the browser clients send both on every call.
         ...CLIENT_HEADERS,
+        // The web app's cookie session: the mode switch and the CSRF header (MOD-03-API-09).
+        ...Object.keys(WEB_SESSION_HEADERS),
         // The caller's trace (TRX-097), so a console or web span joins the API's.
         ...TRACE_HEADERS,
       ],

@@ -25,6 +25,12 @@ export {
   type TokenPair,
 } from './infrastructure/token-sessions';
 export { mountTokenRoutes, type TokenRoutesDeps } from './http/token-routes';
+export {
+  answerTokens,
+  refuseTokens,
+  webSessionGuard,
+  type WebSessionOptions,
+} from './http/web-session';
 
 // MOD-03-API-08: the member's own account, sign-out and the entitlement source.
 export { createSignOut, type SignOut, type SignOutScope } from './infrastructure/sign-out';

@@ -261,6 +261,8 @@ const app = createApp({
     webhooks,
     notifications,
     memberIdentity: {
+      // MOD-03-API-09: the billing web app's cookie session; writes only from allowed origins.
+      web: { appEnv: env.APP_ENV, allowedOrigins: env.CORS_ALLOWED_ORIGINS },
       ...(sessionTokens
         ? {
             tokens: sessionTokens,

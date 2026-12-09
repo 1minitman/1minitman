@@ -248,6 +248,34 @@
           "refresh_token_expires_at"
         ]
       },
+      "WebAccessToken": {
+        "type": "object",
+        "properties": {
+          "token_type": {
+            "type": "string",
+            "enum": [
+              "Bearer"
+            ]
+          },
+          "access_token": {
+            "type": "string"
+          },
+          "access_token_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "refresh_token_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "token_type",
+          "access_token",
+          "access_token_expires_at",
+          "refresh_token_expires_at"
+        ]
+      },
       "RefreshTokenRequest": {
         "type": "object",
         "properties": {
@@ -257,9 +285,7 @@
             "maxLength": 128
           }
         },
-        "required": [
-          "refresh_token"
-        ]
+        "additionalProperties": false
       },
       "Me": {
         "type": "object",
@@ -706,9 +732,27 @@
           "Member auth"
         ],
         "summary": "Exchange a refresh token for a new token pair",
-        "description": "Rotates the refresh token: the one sent stops working and the answer carries the next. A refresh token that was already used ends the whole session (`token_reuse`); a revoked, expired or ended session answers `session_expired` and the member signs in again. Send one refresh at a time.",
-        "security": [],
+        "description": "Rotates the refresh token: the one sent stops working and the answer carries the next. A refresh token that was already used ends the whole session (`token_reuse`); a revoked, expired or ended session answers `session_expired` and the member signs in again. Send one refresh at a time. The web app sends `X-Client-Mode: web` and `X-CSRF: 1` with no refresh token: the API reads its cookie, sets the next one and answers the access token only; a refusal also clears the cookie.",
+        "security": [
+          {},
+          {
+            "memberRefreshCookie": []
+          }
+        ],
         "x-rate-limit-policy": null,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "web"
+              ]
+            },
+            "required": false,
+            "name": "x-client-mode",
+            "in": "header"
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -721,11 +765,18 @@
         },
         "responses": {
           "200": {
-            "description": "The new token pair.",
+            "description": "The new token pair; in cookie mode, the access token only.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TokenPair"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TokenPair"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WebAccessToken"
+                    }
+                  ]
                 }
               }
             }
@@ -736,6 +787,19 @@
               "unauthenticated",
               "session_expired",
               "token_reuse"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`csrf_failed`: Cross-site request refused",
+            "x-problem-codes": [
+              "csrf_failed"
             ],
             "content": {
               "application/problem+json": {
@@ -1371,7 +1435,7 @@
         ],
         "x-rate-limit-policy": null,
         "summary": "Sign out",
-        "description": "Ends this session at once, with its refresh token. Idempotent.",
+        "description": "Ends this session at once, with its refresh token. Idempotent. In the web app's cookie mode it also clears the refresh cookie.",
         "responses": {
           "204": {
             "description": "Signed out."
@@ -1381,6 +1445,19 @@
             "x-problem-codes": [
               "unauthenticated",
               "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`csrf_failed`: Cross-site request refused",
+            "x-problem-codes": [
+              "csrf_failed"
             ],
             "content": {
               "application/problem+json": {

@@ -37,6 +37,7 @@
   "error.restricted": "Your account can't do this right now. Open your account status to see why.",
   "error.suspended": "Your account is suspended. Open your account status to see what you can do.",
   "error.blocked": "You can't do this with this member.",
+  "error.csrf_failed": "We couldn't send that request. Reload the page and try again.",
   "error.last_method": "Add another way to sign in before you remove this one.",
   "error.not_found": "We couldn't find that. It may have been removed.",
   "error.feature_disabled": "This isn't available right now.",

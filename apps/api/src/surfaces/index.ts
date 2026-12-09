@@ -5,6 +5,7 @@ import {
   mountTokenRoutes,
   type AccountRoutesDeps,
   type TokenRoutesDeps,
+  webSessionGuard,
 } from '../modules/member-identity';
 import type { Notifications } from '../modules/notifications';
 import type { AdminGuards, MemberGuards } from '../platform/auth';
@@ -85,11 +86,15 @@ export interface SurfaceDeps {
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
-  member: (router, deps) =>
-    mountAccountRoutes(mountTokenRoutes(router, deps.memberIdentity ?? {}), {
+  member: (router, deps) => {
+    // The web app's CSRF and origin check comes before every member route (MOD-03-API-09).
+    const web = deps.memberIdentity?.web;
+    if (web) router.use('*', webSessionGuard(web));
+    return mountAccountRoutes(mountTokenRoutes(router, deps.memberIdentity ?? {}), {
       ...deps.memberIdentity,
       guards: deps.auth.member,
-    }),
+    });
+  },
   public: (router) => router,
   admin: (router, deps) =>
     mountAdminAccessRoutes(router, {

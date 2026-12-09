@@ -72,6 +72,7 @@ export const PROBLEM_CODES = {
   restricted: def('platform', 403, 'never', 'Account restricted'),
   suspended: def('platform', 403, 'never', 'Account suspended'),
   blocked: def('platform', 403, 'never', 'Blocked'),
+  csrf_failed: def('platform', 403, 'never', 'Cross-site request refused'),
   not_found: def('platform', 404, 'never', 'Not found'),
   feature_disabled: def('platform', 404, 'never', 'Feature disabled'),
   precondition_required: def('platform', 428, 'never', 'If-Match required'),

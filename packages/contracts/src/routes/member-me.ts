@@ -123,9 +123,11 @@ export const logoutRoute = createRoute({
   method: 'post',
   path: '/auth/logout',
   summary: 'Sign out',
-  description: 'Ends this session at once, with its refresh token. Idempotent.',
+  description:
+    "Ends this session at once, with its refresh token. Idempotent. In the web app's cookie " +
+    'mode it also clears the refresh cookie.',
   responses: {
-    ...problemResponses(...AUTH_PROBLEMS),
+    ...problemResponses(...AUTH_PROBLEMS, 'csrf_failed'),
     204: { description: 'Signed out.' },
   },
 });
