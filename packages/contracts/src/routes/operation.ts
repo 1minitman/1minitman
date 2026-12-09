@@ -21,6 +21,13 @@ export const RATE_LIMIT_POLICY_EXTENSION = 'x-rate-limit-policy';
 export const NO_AUTH: Record<string, string[]>[] = [];
 
 /**
+ * A member access token (`Authorization: Bearer …`, [TR §8.1]); first used by `GET /v1/options/{type}`
+ * (MOD-02-API-07). The scheme component is added with the member auth middleware (ADR-0081).
+ */
+export const MEMBER_TOKEN_SCHEME = 'memberToken';
+export const MEMBER_TOKEN_SECURITY: Record<string, string[]>[] = [{ [MEMBER_TOKEN_SCHEME]: [] }];
+
+/**
  * The error responses of an operation, grouped by status. `internal` (500) is always included:
  * any route can fail unexpectedly.
  */

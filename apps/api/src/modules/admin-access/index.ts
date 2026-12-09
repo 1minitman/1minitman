@@ -50,6 +50,11 @@ import {
   registerDeviceExecutors,
   type AdminDevices,
 } from './infrastructure/admin-devices';
+import {
+  createBreakGlass,
+  registerBreakGlassExecutor,
+  type BreakGlass,
+} from './infrastructure/break-glass';
 import { createQueueReassigners, type QueueReassigners } from './application/queue-reassigner';
 
 export {
@@ -97,6 +102,8 @@ export interface AdminAccess {
   adminDirectory: AdminDirectory;
   /** Trusted devices: list, registration through approval, revocation (MOD-01-API-09 (b)). */
   adminDevices: AdminDevices;
+  /** Break-glass: the account's id and the immediate close (MOD-01-API-09 (c)). */
+  breakGlass: BreakGlass;
   /**
    * Where each module that owns a work queue registers its `QueueReassigner` (rule 41,
    * GAP-MOD01-31): a deactivated admin's work goes back through every one of them.
@@ -137,6 +144,12 @@ export interface AdminAccessDeps {
     breach: BreachCheck;
     /** Tests only: wraps the password check to count calls (rule 8). */
     verifyPassword?: (password: string, hash: string) => Promise<boolean>;
+    /**
+     * Tests only: the floor every password-step answer waits for (rule 8), 600 ms when left out.
+     * Suites that do not test rule 8 pass 0, so each wrong password does not cost a real sleep;
+     * the rule-8 tests in `sign-in.test.ts` keep the default.
+     */
+    passwordFloorMs?: number;
   };
 }
 
@@ -171,6 +184,8 @@ export const createAdminAccess = ({
     ...(sessionsEnded ? { sessionsEnded } : {}),
   });
   registerDeviceExecutors(approvalRegistry);
+  // Opening the break-glass account is an approval too (MOD-01-API-09 (c)).
+  registerBreakGlassExecutor(approvalRegistry);
   const session: AdminAccess['session'] = async (request) => {
     const token = readSessionToken(appEnv, request.headers.get('cookie'));
     if (!token || !isWellFormedToken(token)) return { allow: false, code: 'unauthenticated' };
@@ -220,6 +235,9 @@ export const createAdminAccess = ({
         cipher: signInDeps.cipher,
         passkeys: signInDeps.passkeys,
         verifyPassword: signInDeps.verifyPassword,
+        ...(signInDeps.passwordFloorMs === undefined
+          ? {}
+          : { passwordFloorMs: signInDeps.passwordFloorMs }),
         limiter,
         now,
         pendingSeconds: PENDING_SIGNIN_SECONDS,
@@ -306,6 +324,7 @@ export const createAdminAccess = ({
       recentlyVerified: (sessionId, at) => repository.recentlyVerified(sessionId, at),
       now,
     }),
+    breakGlass: createBreakGlass(database, sessionsEnded ? { sessionsEnded } : {}),
     queueReassigners,
   };
 };
@@ -348,6 +367,8 @@ export {
 } from './domain/audit-diff';
 export type { ShieldOptions } from './domain/audit-diff';
 export { auditContextFrom } from './http/audit-context';
+// MOD-02-API-07: the caller details another module passes to the approval engine.
+export { callerFrom } from './http/sign-in-routes';
 
 // MOD-01-API-03: the pipeline, scopes and GET /me.
 export { PASSWORD_CHANGE_ROUTES, createPipelinePorts } from './infrastructure/pipeline-ports';
@@ -358,6 +379,22 @@ export { mountAdminAccessRoutes } from './http/routes';
 export type { AuditLog } from './application/audit-log';
 export { createPasskeyVerifier } from './infrastructure/passkey-verifier';
 export { inviteTokenDigest, newInviteToken } from './application/sign-in';
+// MOD-01-API-09 (d): the first admins, for the bootstrap CLI (TRX-134).
+export { activateIfReady } from './infrastructure/signin-repository';
+export {
+  BOOTSTRAP_ROLE,
+  BootstrapRefused,
+  bootstrapAdmins,
+  type BootstrapInput,
+  type BootstrapInvite,
+  type BootstrapPerson,
+  type BootstrapRefusal,
+} from './infrastructure/bootstrap';
+export {
+  DISPLAY_NAME,
+  FULL_NAME,
+  normaliseEmail,
+} from './infrastructure/admin-management-executors';
 export { INVITE_ENROLMENT_ROUTES } from './infrastructure/pipeline-ports';
 export type { AdminAccessRoutesDeps, AdminSignInWiring } from './http/routes';
 
@@ -393,7 +430,12 @@ export {
   APPROVAL_REQUESTED_NOTIFICATION,
   approvalTitle,
 } from './infrastructure/approval-announcer';
-export type { ApprovalEngine, ApprovalRow, ApprovalStatus } from './infrastructure/approval-engine';
+export type {
+  ApprovalActor,
+  ApprovalEngine,
+  ApprovalRow,
+  ApprovalStatus,
+} from './infrastructure/approval-engine';
 export { approvalAccepted } from './http/approval-routes';
 
 // MOD-01-API-08: admin user management and the QueueReassigner port.

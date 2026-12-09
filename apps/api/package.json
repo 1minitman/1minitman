@@ -11,6 +11,8 @@
     "openapi:emit": "bun src/cli/emit-openapi.ts",
     "smoke:staging": "bun src/cli/staging-smoke.ts",
     "admin:dev-invite": "bun --env-file=../../.env.development src/cli/dev-admin-invite.ts",
+    "i18n:import": "bun --env-file=../../.env.development src/cli/i18n-bundle.ts import",
+    "i18n:export": "bun --env-file=../../.env.development src/cli/i18n-bundle.ts export",
     "typecheck": "tsc --noEmit",
     "test": "bun --env-file=../../.env.development test"
   },
@@ -22,6 +24,7 @@
     "@1minitman/messaging": "workspace:*",
     "@1minitman/redaction": "workspace:*",
     "@1minitman/storage": "workspace:*",
+    "@formatjs/icu-messageformat-parser": "3.5.23",
     "@hono/zod-openapi": "catalog:",
     "@scalar/hono-api-reference": "^0.12.24",
     "@sentry/bun": "^11.16.0",
@@ -31,6 +34,7 @@
   },
   "devDependencies": {
     "@types/bun": "catalog:",
+    "pg-boss": "^12.39.0",
     "bun": "catalog:",
     "typescript": "catalog:"
   }
