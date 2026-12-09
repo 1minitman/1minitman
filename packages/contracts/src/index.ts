@@ -15,3 +15,4 @@ export * from './errors/registry';
 export * from './errors/field-errors';
 export * from './schemas/catalogues';
 export * from './schemas/config-admin';
+export * from './schemas/notification-templates';
