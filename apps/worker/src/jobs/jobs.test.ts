@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { compareCatalogue } from '../platform/catalogue';
 import { jobs, pendingJobs } from './index';
 
-const NAME = /^[a-z_]+(\.[a-z_]+)+$/; // the worker_jobs.name CHECK
+const NAME = /^[a-z0-9_]+(\.[a-z0-9_]+)+$/; // the worker_jobs.name CHECK, digits allowed by 0015
 
 test('job names are unique and follow area.action', () => {
   const names = jobs.map((job) => job.name);
@@ -28,7 +28,8 @@ test('no job is both handled and pending, and none is listed twice', () => {
   );
   expect(report.handledAndPending).toEqual([]);
   expect(report.duplicates).toEqual([]);
-  // 66 baseline rows + 4 from migration 0007 (TRX-049) + 2 from 0018 (TRX-131); the database
-  // test checks the rows.
-  expect(names).toHaveLength(72);
+  // 66 baseline rows + 4 from migration 0007 (TRX-049) + 1 from 0015 (TRX-127) +
+  // admin.break_glass.expire from 0016 (TRX-123) + 2 from 0018 (TRX-131); the database test
+  // checks the rows.
+  expect(names).toHaveLength(74);
 });
