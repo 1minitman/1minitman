@@ -1,0 +1,245 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { count, eq, sql } from 'drizzle-orm';
+import type { PgTable } from 'drizzle-orm/pg-core';
+import { createDatabase, type Database } from '../client';
+import { databaseReady } from '../test-env';
+import {
+  appVersions,
+  cities,
+  countries,
+  featureFlags,
+  i18nStrings,
+  languages,
+  maintenanceWindows,
+  messageEffects,
+  options,
+  optionSets,
+  prompts,
+  rateLimitPolicies,
+  remoteConfig,
+  reportReasons,
+  siteSettings,
+  vendorSettings,
+  workerJobs,
+} from './index';
+
+// MOD-02-DB-01: the platform seeds, read through the MOD-02 models (MOD-02 plan §3.1 "Seeds
+// already in the baseline"), and MOD-02 rule 24, the launch seeds [ADM A31], [OD-01], [OD-09].
+// The counts are the migrated database's: the baseline [SQL] plus the later migrations named
+// beside each one. A migration that changes a seed changes its count here, with its reason.
+const url = process.env.ADMIN_DATABASE_URL;
+const ready = databaseReady({ ADMIN_DATABASE_URL: url });
+
+describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
+  let admin: Database;
+  beforeAll(() => {
+    admin = createDatabase({
+      url: url ?? '',
+      surface: 'admin',
+      appEnv: 'staging',
+      max: 1,
+      applicationName: 'db-tests',
+    });
+  });
+  afterAll(() => admin.close());
+
+  const keysOf = async (rows: Promise<{ key: string }[]>) =>
+    (await rows).map((row) => row.key).sort();
+
+  test('remote_config: 114 keys, 47 public, 10 not set', async () => {
+    // 86 in the baseline, 11 added by 0007 (TRX change set), 13 by 0009 (admin access), 4 by
+    // 0014 (admin sign-in alerts, none public).
+    // Public: 41 in the baseline, 4 of the added keys, and 2 SLA keys made public by 0007 (SC-11).
+    const [row] = await admin.db
+      .select({
+        all: count(),
+        public: sql<number>`count(*) FILTER (WHERE ${remoteConfig.isPublic})::int`,
+        notSet: sql<number>`count(*) FILTER (WHERE ${remoteConfig.value} = 'null'::jsonb)::int`,
+      })
+      .from(remoteConfig)
+      .where(sql`${remoteConfig.key} NOT LIKE 'test.%'`);
+    expect(row).toEqual({ all: 114, public: 47, notSet: 10 });
+    const [snooze] = await admin.db
+      .select()
+      .from(remoteConfig)
+      .where(eq(remoteConfig.key, 'app.recommended_update_snooze_days'));
+    expect(snooze).toMatchObject({ value: 3, isPublic: true });
+  });
+
+  test('feature_flags: the 11 launch switches, every enabled one at 100%', async () => {
+    const flags = await admin.db.select().from(featureFlags);
+    const state = Object.fromEntries(flags.map((flag) => [flag.key, flag.enabled]));
+    expect(state).toEqual({
+      'calls.enabled': false,
+      'locale.fr': false,
+      'locale.pcm': true,
+      'groups.enabled': true,
+      'spotlight.enabled': true,
+      'discovery.international': true,
+      'payments.flutterwave_web': true,
+      'payments.flutterwave_link_out': false,
+      'registration.open': true,
+      'offers.enabled': false,
+      'verification.carrier_check': false,
+    });
+    for (const flag of flags.filter((each) => each.enabled)) {
+      expect(flag.rolloutPercent).toBe(100);
+    }
+  });
+
+  test('rate_limit_policies: the 15 policies [TR §13.3]', async () => {
+    expect(await keysOf(admin.db.select({ key: rateLimitPolicies.key }).from(rateLimitPolicies))).toEqual(
+      [
+        'admin.login',
+        'export.user',
+        'login.account',
+        'login.ip',
+        'media.upload',
+        'messages.daily',
+        'messages.user',
+        'otp.send',
+        'otp.verify.email',
+        'otp.verify.sms',
+        'public.forms',
+        'reactions.user',
+        'reports.user',
+        'signup.device',
+        'signup.ip',
+      ],
+    );
+  });
+
+  test('vendor_settings: 13 vendors, no secret referenced, carrier off', async () => {
+    const vendors = await admin.db.select().from(vendorSettings);
+    expect(vendors.map((row) => row.vendor).sort()).toEqual([
+      'carrier',
+      'cloudflare',
+      'daily',
+      'expo_push',
+      'flutterwave',
+      'google_places',
+      'liveness',
+      'posthog',
+      'resend',
+      'revenuecat',
+      'termii',
+      'twilio',
+      'whatsapp',
+    ]);
+    expect(vendors.filter((row) => row.secretRef !== null)).toEqual([]);
+    expect(vendors.find((row) => row.vendor === 'carrier')?.settings).toMatchObject({
+      enabled: false,
+    });
+  });
+
+  test('worker_jobs: 72 jobs (+1 TRX-123), none both destructive and runnable now', async () => {
+    // 66 in the baseline (54 + 12 in v3.4), 4 added by 0007, `i18n.publish` by 0015 (TRX-127) and
+    // `admin.break_glass.expire` by 0016 (TRX-123).
+    const jobs = await admin.db.select().from(workerJobs);
+    expect(jobs).toHaveLength(72);
+    expect(jobs.filter((job) => job.isDestructive && job.runNowAllowed)).toEqual([]);
+  });
+
+  test('languages: 34, of which en, pcm and fr are the app locales [DDR M21]', async () => {
+    const rows = await admin.db.select().from(languages);
+    expect(rows).toHaveLength(34);
+    expect(rows.filter((row) => row.isAppLocale).map((row) => row.code).sort()).toEqual([
+      'en',
+      'fr',
+      'pcm',
+    ]);
+  });
+
+  test('catalogues: option sets, options, prompts, message effects, report reasons', async () => {
+    const counted = async (table: PgTable) =>
+      (await admin.db.select({ n: count() }).from(table))[0]?.n;
+    expect(await counted(optionSets)).toBe(18);
+    expect(await counted(options)).toBe(101);
+    expect(await counted(prompts)).toBe(8);
+    expect(await counted(messageEffects)).toBe(4);
+    expect(
+      await keysOf(admin.db.select({ key: reportReasons.key }).from(reportReasons)),
+    ).toEqual(['fake', 'harass', 'minor', 'money', 'offline', 'other', 'photos']);
+    // A message effect is never below CLASSIC (rule 18).
+    const effects = await admin.db.select().from(messageEffects);
+    expect(effects.filter((effect) => !['CLASSIC', 'SUPER'].includes(effect.minRole))).toEqual([]);
+  });
+
+  test('site_settings: 16 keys; the banner off, maintenance off and exempting safety reports', async () => {
+    const rows = await admin.db.select().from(siteSettings);
+    expect(rows).toHaveLength(16);
+    const byKey = new Map(rows.map((row) => [row.key, row.value]));
+    expect(byKey.get('banner')).toMatchObject({ enabled: false });
+    expect(byKey.get('maintenance')).toMatchObject({
+      enabled: false,
+      exempt_forms: ['safety_report'],
+    });
+  });
+
+  test('no seed yet for app_versions and maintenance_windows', async () => {
+    for (const table of [appVersions, maintenanceWindows]) {
+      expect((await admin.db.select({ n: count() }).from(table))[0]?.n).toBe(0);
+    }
+  });
+
+  test('i18n_strings: only the 53 English names 0015 seeds, published (TRX-127 (3))', async () => {
+    const names = await admin.db
+      .select({ locale: i18nStrings.locale, status: i18nStrings.status })
+      .from(i18nStrings)
+      .where(sql`${i18nStrings.key} LIKE 'lang.%' OR ${i18nStrings.key} LIKE 'country.%'`);
+    expect(names).toHaveLength(53);
+    expect(names.every((row) => row.locale === 'en' && row.status === 'published')).toBe(true);
+  });
+
+  describe('rule 24: the launch seeds [ADM A31], [OD-01], [OD-09]', () => {
+    test('offers off, international discovery on', async () => {
+      const flags = await admin.db.select().from(featureFlags);
+      const state = Object.fromEntries(flags.map((flag) => [flag.key, flag.enabled]));
+      expect(state['offers.enabled']).toBe(false);
+      expect(state['discovery.international']).toBe(true);
+    });
+
+    test('only NG is a launch market, and only NG has an emergency number: 112', async () => {
+      const rows = await admin.db.select().from(countries);
+      // 6 in the first baseline insert (NG, GH, KE, CI, GB, US) and the 13 M47 dial-code countries.
+      expect(rows).toHaveLength(19);
+      expect(rows.filter((row) => row.isLaunchMarket).map((row) => row.iso2)).toEqual(['NG']);
+      expect(
+        rows
+          .filter((row) => row.emergencyNumber !== null)
+          .map((row) => [row.iso2, row.emergencyNumber]),
+      ).toEqual([['NG', '112']]);
+    });
+
+    test('Lagos live, other Nigerian cities beta, every other city waitlist', async () => {
+      const rows = await admin.db
+        .select({
+          country: cities.country,
+          name: cities.name,
+          adminArea: cities.adminArea,
+          marketStatus: cities.marketStatus,
+        })
+        .from(cities);
+      const shown = rows.filter((row) => row.marketStatus !== null);
+      expect(shown.filter((row) => row.marketStatus === 'live')).toEqual([
+        { country: 'NG', name: 'Lagos', adminArea: expect.anything(), marketStatus: 'live' },
+      ]);
+      const nigerian = shown.filter((row) => row.country === 'NG' && row.name !== 'Lagos');
+      expect(nigerian.length).toBeGreaterThan(0);
+      expect(nigerian.filter((row) => row.marketStatus !== 'beta')).toEqual([]);
+      expect(
+        shown.filter((row) => row.country !== 'NG' && row.marketStatus !== 'waitlist'),
+      ).toEqual([]);
+      // Lagos areas (Ikeja, Lekki, Victoria Island, Yaba) are rows with admin_area Lagos and no
+      // market status: searchable, not on the website strip (v3.4 M23, `cities.admin_area`).
+      const unshown = rows.filter((row) => row.marketStatus === null);
+      expect(unshown.map((row) => row.name).sort()).toEqual([
+        'Ikeja',
+        'Lekki',
+        'Victoria Island',
+        'Yaba',
+      ]);
+      expect(unshown.every((row) => row.country === 'NG' && row.adminArea === 'Lagos')).toBe(true);
+    });
+  });
+});

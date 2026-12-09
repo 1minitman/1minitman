@@ -13,6 +13,7 @@ import type { PasskeyEnrolmentRepository } from '../application/passkey-enrolmen
 import type { AlertRaised } from '../application/security-alerts';
 import { raiseAlert } from './alerts-repository';
 import type { Caller, SignInFactor, SignInRepository } from '../application/sign-in-ports';
+import type { AlertMailer } from './alert-mail';
 import { withAuditedAdminTx, type AuditContext } from './audit-writer';
 import { reauthWindowFromConfig } from './pipeline-ports';
 
@@ -68,6 +69,7 @@ const isDuplicateCredential = (error: unknown): boolean => {
 export const createSignInRepository = (
   database: Database,
   alertRaised?: AlertRaised,
+  mail?: AlertMailer,
 ): SignInRepository & PasskeyEnrolmentRepository => {
   const { db } = database;
   const readWindow = reauthWindowFromConfig(database);
@@ -254,13 +256,18 @@ export const createSignInRepository = (
     },
     async passkeyAnomaly({ caller, adminId, factorId, stored, received }) {
       // An alert like the sign-in rules' (TRX-121): bell rows, `security.alert.create`, stream.
-      const raised = await raiseAlert(database, contextOf(caller, adminId), {
-        rule: 'passkey_anomaly',
-        adminId,
-        ip: caller.ip,
-        country: caller.country ?? null,
-        evidence: { mfa_factor_id: factorId, stored_sign_count: stored, sign_count: received },
-      });
+      const raised = await raiseAlert(
+        database,
+        contextOf(caller, adminId),
+        {
+          rule: 'passkey_anomaly',
+          adminId,
+          ip: caller.ip,
+          country: caller.country ?? null,
+          evidence: { mfa_factor_id: factorId, stored_sign_count: stored, sign_count: received },
+        },
+        mail,
+      );
       if (raised) await alertRaised?.(raised).catch(() => undefined);
     },
     async recentlyVerified(sessionId, at) {
