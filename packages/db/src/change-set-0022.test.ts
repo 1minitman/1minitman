@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
-import { databaseReady } from './test-env';
+import { databaseReady, withSharedTablesLock } from './test-env';
 
 // Proves migration 0022_onboarding_purge_keeps_consents.sql (MOD-03-WRK-01; GAP-MOD03-21, owner
 // 9 Dec 2026, option (b); TRX-141) on a real database, as the roles that use it: app_worker runs
@@ -28,17 +28,25 @@ afterAll(async () => {
 
 type Tx = postgres.TransactionSql;
 
-/** Runs `run` in a transaction that is always rolled back; assertion failures still surface. */
+/**
+ * Runs `run` in a transaction that is always rolled back; assertion failures still surface. It
+ * holds the shared-tables lock: a purge deletes users, whose cascade into partitioned `messages`
+ * must wait for partition DDL rather than deadlock with it (40P01).
+ */
 const rolledBack = async (sql: postgres.Sql, run: (tx: Tx) => Promise<void>) => {
   const rollback = new Error('rollback');
-  await sql
-    .begin(async (tx) => {
-      await run(tx);
-      throw rollback;
-    })
-    .catch((error: unknown) => {
-      if (error !== rollback) throw error;
-    });
+  await withSharedTablesLock(
+    () =>
+      sql
+        .begin(async (tx) => {
+          await run(tx);
+          throw rollback;
+        })
+        .catch((error: unknown) => {
+          if (error !== rollback) throw error;
+        }),
+    urls.worker,
+  );
 };
 
 /** The statement must fail with this SQLSTATE (and this constraint, when given). */

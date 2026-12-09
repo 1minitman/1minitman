@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
+import { acquireSharedTablesLock } from '@1minitman/db/test-support';
 import { databaseTestsReady, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import {
@@ -31,6 +32,7 @@ describe('parsePurgeDays', () => {
 // remote_config value is changed only inside a test and always put back.
 describe.skipIf(!databaseTestsReady)('auth.onboarding.purge', () => {
   let worker: Database;
+  let release: (() => Promise<void>) | undefined;
   const made: string[] = [];
 
   const digest = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32)));
@@ -118,7 +120,10 @@ describe.skipIf(!databaseTestsReady)('auth.onboarding.purge', () => {
     }
   };
 
-  beforeAll(() => {
+  beforeAll(async () => {
+    // Every purge deletes users, which cascades into partitioned `messages`: the whole suite holds
+    // the shared-tables lock, so it waits for partition DDL instead of deadlocking (40P01).
+    release = await acquireSharedTablesLock(workerUrl);
     worker = createDatabase({ url: workerUrl ?? '', surface: 'worker', appEnv: 'local', max: 3 });
   });
 
@@ -131,6 +136,7 @@ describe.skipIf(!databaseTestsReady)('auth.onboarding.purge', () => {
       await worker.sql`SELECT purge_onboarding_user(${id})`;
     }
     await worker.close();
+    await release?.();
   });
 
   test('an account in onboarding for 30 days is deleted with no orphan rows; consents stay pseudonymised', async () => {

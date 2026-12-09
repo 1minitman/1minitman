@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { databaseTestsReady, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import {
@@ -77,7 +78,11 @@ describe.skipIf(!databaseTestsReady)('auth.device_challenges.expire', () => {
   });
 
   afterAll(async () => {
-    await worker.sql`DELETE FROM users WHERE id = ANY(${members}::uuid[])`;
+    // Takes the shared-tables lock: the cascade must not deadlock with partition DDL (40P01).
+    await withSharedTablesLock(
+      () => worker.sql`DELETE FROM users WHERE id = ANY(${members}::uuid[])`,
+      workerUrl,
+    );
     await worker.close();
   });
 
