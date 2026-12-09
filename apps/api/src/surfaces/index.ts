@@ -2,9 +2,9 @@ import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contr
 import { mountAdminAccessRoutes, type AdminAccessRoutesDeps } from '../modules/admin-access';
 import type { Notifications } from '../modules/notifications';
 import {
-  mountSiteConfigRoutes,
-  unavailableSiteConfig,
-  type SiteConfig,
+  mountConfigRoute,
+  unwiredConfigBootstrap,
+  type ConfigBootstrapReader,
 } from '../modules/platform-config';
 import type { AdminGuards, MemberGuards } from '../platform/auth';
 import { createRouter, type Router } from '../platform/http/router';
@@ -66,12 +66,10 @@ export interface SurfaceDeps {
    */
   notifications: Notifications;
   /**
-   * MOD-02-API-03: the website's config, `GET /public/v1/config`. A website form route attaches
-   * `websiteFormGuard(deps.siteConfig, '<form>')` (platform-config) so it pauses with 503
-   * `maintenance` during website maintenance, unless the form is exempt (rule 13, OD-32).
+   * MOD-02: `GET /v1/config`. Without it the route still exists (OpenAPI lists it) and answers
+   * 503 `dependency_unavailable`.
    */
-  siteConfig?: SiteConfig;
-  // Absent in tests of other surfaces and in the document emitter: the route answers 503.
+  configBootstrap?: ConfigBootstrapReader;
   /** MOD-01: what the admin-access routes read (`GET /admin/v1/me`). */
   adminAccess: {
     readMe: AdminAccessRoutesDeps['readMe'];
@@ -86,9 +84,9 @@ export interface SurfaceDeps {
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
-  member: (router) => router,
-  public: (router, deps) =>
-    mountSiteConfigRoutes(router, { siteConfig: deps.siteConfig ?? unavailableSiteConfig }),
+  member: (router, deps) =>
+    mountConfigRoute(router, deps.configBootstrap ?? unwiredConfigBootstrap),
+  public: (router) => router,
   admin: (router, deps) =>
     mountAdminAccessRoutes(router, {
       guards: deps.auth.admin,
