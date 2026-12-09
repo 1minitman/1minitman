@@ -507,12 +507,19 @@ const adminStatusProblem = async (
   tx: Tx,
   adminId: string,
 ): Promise<ApprovalCheckRefusal | null> => {
-  const [admin] = await tx.execute<{ status: string }>(sql`
-    SELECT status::text AS status FROM admin_users WHERE id = ${adminId}::uuid`);
+  const [admin] = await tx.execute<{ status: string; is_break_glass: boolean }>(sql`
+    SELECT status::text AS status, is_break_glass FROM admin_users WHERE id = ${adminId}::uuid`);
   if (!admin) return { code: 'not_found' };
   // Invited is allowed: the role waits for the invite to be accepted.
   if (admin.status === 'suspended' || admin.status === 'deactivated') {
     return illegal(`the admin is ${admin.status}`);
+  }
+  // The break-glass account holds only its 4-hour break-glass grant (MOD-01-API-09 (c),
+  // TRX-123): a plain grant would outlive the close.
+  if (admin.is_break_glass) {
+    return illegal('the break-glass account holds only its break-glass grant', {
+      cause: 'break_glass',
+    });
   }
   return null;
 };

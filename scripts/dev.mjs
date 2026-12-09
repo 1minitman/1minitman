@@ -2,7 +2,8 @@
 // `pnpm dev`: one command for local development.
 //   1. makes sure .env.development exists
 //   2. starts PostgreSQL + Redis (docker compose) and waits until they are healthy
-//   3. applies pending database migrations, then the database roles and local login users
+//   3. applies pending database migrations, then the database roles and local login users, and
+//      seeds the placeholder legal documents (local only)
 //   4. starts every app side by side in Turborepo's terminal UI:
 //      API, worker, admin console, billing web app, website and Metro (member app)
 //
@@ -75,6 +76,10 @@ if (needsServices && !flag('--skip-services')) {
   say('Applying database roles…');
   if (run('pnpm', ['--silent', 'db:roles']).status !== 0)
     fail('Database roles failed. See the error above.');
+  // Placeholder Terms, Privacy and Guidelines (draft 0.9) for sign-up; refused off this machine.
+  say('Seeding the legal placeholders…');
+  if (run('pnpm', ['--silent', 'db:seed:legal-drafts']).status !== 0)
+    fail('The legal placeholder seed failed. See the error above.');
 }
 
 // 4. Apps

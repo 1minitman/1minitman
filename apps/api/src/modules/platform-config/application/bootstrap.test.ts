@@ -1,0 +1,174 @@
+import { describe, expect, test } from 'bun:test';
+import type { AppVersionRow, MaintenanceWindowRow } from '../domain/bootstrap';
+import type { FlagCaller } from '../domain/flags';
+import { createConfigBootstrap, NO_PUBLISHES, type BootstrapSource } from './bootstrap';
+import type { PlatformConfig } from './platform-config';
+
+// `GET /v1/config` (MOD-02-API-02; TRX-035, TRX-132) on in-memory ports.
+const now = new Date('2026-12-09T12:00:00Z');
+const ios: AppVersionRow = {
+  minSupported: '1.4.0',
+  latest: '1.6.2',
+  storeUrl: 'https://apps.example.test/ios',
+  downloadMb: 84.5,
+  minOsVersion: '16.0',
+  releaseNotesKey: 'release.1_6_2',
+  runtimeVersion: '1.6.0',
+};
+const window: MaintenanceWindowRow = {
+  kind: 'maintenance',
+  platforms: ['ios'],
+  startsAt: new Date('2026-12-09T11:00:00Z'),
+  endsAt: new Date('2026-12-09T13:00:00Z'),
+  cancelledAt: null,
+  readOnly: true,
+  messageKey: 'maintenance.default',
+  statusPageUrl: 'https://status.example.test',
+};
+
+const setup = (
+  over: { flags?: Record<string, boolean>; windows?: MaintenanceWindowRow[] } = {},
+) => {
+  const seen: { callers: FlagCaller[]; versionQueries: string[] } = {
+    callers: [],
+    versionQueries: [],
+  };
+  const config: PlatformConfig = {
+    remoteConfig: {
+      get: () => Promise.resolve(null as never),
+      getOr: (_key, fallback) => Promise.resolve(fallback),
+      publicValues: () => Promise.resolve({ 'intro.window_hours': 24 }),
+    },
+    flags: {
+      evaluate: (caller) => {
+        seen.callers.push(caller);
+        return Promise.resolve(over.flags ?? { 'locale.pcm': true, 'locale.fr': false });
+      },
+      isOn: () => Promise.resolve(false),
+    },
+  };
+  const source: BootstrapSource = {
+    currentAppVersion: (platform, at) => {
+      seen.versionQueries.push(`${platform}@${at.toISOString()}`);
+      return Promise.resolve(platform === 'ios' ? ios : null);
+    },
+    maintenanceWindows: () => Promise.resolve(over.windows ?? [window]),
+    appLanguages: () =>
+      Promise.resolve([
+        { code: 'en', nativeName: 'English' },
+        { code: 'pcm', nativeName: 'Naijá' },
+        { code: 'fr', nativeName: 'Français' },
+        { code: 'yo', nativeName: 'Yorùbá' },
+      ]),
+    countries: () =>
+      Promise.resolve([
+        { iso2: 'NG', nameKey: 'country.ng', dialCode: '+234', defaultLocale: 'en' },
+      ]),
+    contacts: () => Promise.resolve({ help: 'help@example.test' }),
+  };
+  const bootstrap = createConfigBootstrap({
+    config,
+    source,
+    catalogueVersions: () => Promise.resolve({ en: 3, pcm: 1, fr: 0 }),
+    now: () => now,
+  });
+  return { bootstrap, seen };
+};
+
+describe('createConfigBootstrap', () => {
+  test('the full shape for an iOS build below min_supported (TRX-035)', async () => {
+    const { bootstrap, seen } = setup();
+    const body = await bootstrap({ platform: 'ios', version: '1.3.0' });
+    expect(body).toEqual({
+      update: {
+        state: 'required',
+        min_supported: '1.4.0',
+        latest: '1.6.2',
+        store_url: 'https://apps.example.test/ios',
+        download_mb: 84.5,
+        min_os_version: '16.0',
+        release_notes_key: 'release.1_6_2',
+        runtime_version: '1.6.0',
+      },
+      maintenance: {
+        active: true,
+        kind: 'maintenance',
+        read_only: true,
+        message_key: 'maintenance.default',
+        until: '2026-12-09T13:00:00.000Z',
+        status_page_url: 'https://status.example.test',
+      },
+      config: { 'intro.window_hours': 24 },
+      flags: { 'locale.pcm': true, 'locale.fr': false },
+      locales: [
+        { code: 'en', native_name: 'English' },
+        { code: 'pcm', native_name: 'Naijá' },
+      ],
+      countries: [{ iso2: 'NG', name_key: 'country.ng', dial_code: '+234', default_locale: 'en' }],
+      i18n: { en: 3, pcm: 1, fr: 0 },
+      contacts: { help: 'help@example.test' },
+    });
+    expect(seen.versionQueries).toEqual(['ios@2026-12-09T12:00:00.000Z']);
+  });
+
+  test('flags are evaluated signed out, with platform and app version (TRX-128 (3))', async () => {
+    const { bootstrap, seen } = setup();
+    await bootstrap({ platform: 'android', version: '2.0.0' });
+    expect(seen.callers).toEqual([{ platform: 'android', appVersion: '2.0.0' }]);
+  });
+
+  test('the fourth state when the system is too old (GAP-MOD02-13 (a))', async () => {
+    const { bootstrap } = setup();
+    const body = await bootstrap({ platform: 'ios', version: '1.3.0', osVersion: '15.8' });
+    expect(body.update.state).toBe('os_unsupported');
+  });
+
+  test('web: no version row is read, state none, maintenance only when the window covers web', async () => {
+    const { bootstrap, seen } = setup();
+    const body = await bootstrap({ platform: 'web', version: '1.0.0' });
+    expect(seen.versionQueries).toEqual([]);
+    expect(body.update).toEqual({
+      state: 'none',
+      min_supported: null,
+      latest: null,
+      store_url: null,
+      download_mb: null,
+      min_os_version: null,
+      release_notes_key: null,
+      runtime_version: null,
+    });
+    expect(body.maintenance).toBeNull();
+  });
+
+  test('an open-ended window has until null; English is offered even with every flag off', async () => {
+    const { bootstrap } = setup({ flags: {}, windows: [{ ...window, endsAt: null }] });
+    const body = await bootstrap({ platform: 'ios', version: '1.6.2' });
+    expect(body.maintenance?.until).toBeNull();
+    expect(body.locales).toEqual([{ code: 'en', native_name: 'English' }]);
+  });
+
+  test('NO_PUBLISHES and the default clock', async () => {
+    expect(await NO_PUBLISHES()).toEqual({ en: 0, pcm: 0, fr: 0 });
+    const reader = createConfigBootstrap({
+      config: {
+        remoteConfig: {
+          get: () => Promise.resolve(null as never),
+          getOr: (_key, fallback) => Promise.resolve(fallback),
+          publicValues: () => Promise.resolve({}),
+        },
+        flags: { evaluate: () => Promise.resolve({}), isOn: () => Promise.resolve(false) },
+      },
+      source: {
+        currentAppVersion: () => Promise.resolve(null),
+        maintenanceWindows: () => Promise.resolve([]),
+        appLanguages: () => Promise.resolve([]),
+        countries: () => Promise.resolve([]),
+        contacts: () => Promise.resolve({}),
+      },
+      catalogueVersions: NO_PUBLISHES,
+    });
+    const body = await reader({ platform: 'android', version: '1.0.0' });
+    expect(body.update.state).toBe('none');
+    expect(body.i18n).toEqual({ en: 0, pcm: 0, fr: 0 });
+  });
+});
