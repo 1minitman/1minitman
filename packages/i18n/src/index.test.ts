@@ -28,3 +28,62 @@ describe('locales', () => {
     for (const value of Object.values(en)) expect(value.trim().length).toBeGreaterThan(0);
   });
 });
+
+// MOD-02-I18N-01 (GAP-MOD02-03): English for the keys seeded rows reference, taken from the design
+// boards. They go into i18n_strings through the import command, so each must be ICU-safe: no
+// placeholder (none of them has a variable yet) and the typographic apostrophe, never the
+// straight one, which ICU reads as a quote (1MM-STD-17).
+const SEEDED_PREFIXES = [
+  'vibe.',
+  'ind.',
+  'opt.',
+  'q.',
+  'prompt.',
+  'report.',
+  'reason.',
+  'badge.',
+  'sanction.',
+  'media.',
+  'fx.',
+  'journal.cat.',
+  'help.cat.',
+  'help.cta.',
+  'ncat.',
+  'plan.',
+  'product.',
+];
+const seeded = Object.entries(en).filter(
+  ([key]) =>
+    SEEDED_PREFIXES.some((prefix) => key.startsWith(prefix)) ||
+    /^[nw]\d{2}\.(title|body)$/.test(key),
+);
+
+describe('seeded keys (MOD-02-I18N-01)', () => {
+  test('pinned: one label from each group', () => {
+    const pick = Object.fromEntries(seeded);
+    expect(pick['vibe.afrobeats']).toBe('Afrobeats');
+    expect(pick['ind.oil_gas']).toBe('Oil & gas');
+    expect(pick['opt.education.bachelors']).toBe('Bachelor’s');
+    expect(pick['prompt.weekends']).toBe('On weekends you’ll find me…');
+    expect(pick['report.minor']).toBe('May be under 18');
+    expect(pick['help.cat.verification']).toBe('Black Badge and verification');
+    expect(pick['n01.title']).toBe('Someone likes you');
+    expect(pick['plan.free']).toBe('Free');
+  });
+
+  test('ICU-safe: no placeholder, no straight apostrophe', () => {
+    expect(seeded.length).toBeGreaterThanOrEqual(300);
+    for (const [key, value] of seeded) {
+      expect({ key, brace: /[{}]/.test(value) }).toEqual({ key, brace: false });
+      expect({ key, straight: value.includes("'") }).toEqual({ key, straight: false });
+    }
+  });
+
+  test('no retired member term', () => {
+    for (const [key, value] of seeded)
+      expect({ key, basic: /\bBasic\b/.test(value) }).toEqual({
+        key,
+        basic: false,
+      });
+  });
+});
