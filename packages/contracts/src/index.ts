@@ -11,3 +11,4 @@ export * from './schemas/admin';
 export * from './errors/registry';
 export * from './errors/field-errors';
 export * from './schemas/config-admin';
+export * from './schemas/platform-admin';

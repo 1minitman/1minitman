@@ -154,3 +154,18 @@ BEGIN
     EXECUTE format('ALTER ROUTINE %s OWNER TO app_queue', item.name);
   END LOOP;
 END $$;
+
+-- MOD-02-API-06 (GAP-MOD02-24, TRX-136): the admin API reads job runs for the Jobs page (A31)
+-- and nothing else of the queue. It never sends: run-now and retry are rows in
+-- job_run_requests that the worker carries out. pg-boss creates pgboss.job when a worker first
+-- starts, so on a new database the table grant lands on the next `pnpm db:roles`. app_queue owns
+-- the schema, so the grants are made as app_queue (SET only, granted above).
+SET ROLE app_queue;
+GRANT USAGE ON SCHEMA pgboss TO app_admin_api;
+DO $$
+BEGIN
+  IF to_regclass('pgboss.job') IS NOT NULL THEN
+    GRANT SELECT ON pgboss.job TO app_admin_api;
+  END IF;
+END $$;
+RESET ROLE;
