@@ -21,15 +21,17 @@ describe('the member surface', () => {
     expect(res.headers.get('retry-after')).toBe('30');
   });
 
-  // GAP-MOD02-23: each decided exemption stays open; its neighbours do not.
+  // GAP-MOD02-23: each decided exemption stays open; its neighbours do not. `/auth/refresh` is a
+  // real route (MOD-03-API-02) mounted before the probe, so its own body check answers 422: the
+  // request got past the guard, which would have answered 503 `maintenance`.
   test.each([
-    ['/reports', 'the in-app safety report (owner)'],
-    ['/auth/logout', 'sign-out (owner)'],
-    ['/auth/refresh', 'token refresh (coordinator)'],
-  ])('%s stays open in read-only mode: %s', async (path) => {
+    ['/reports', 'the in-app safety report (owner)', 200],
+    ['/auth/logout', 'sign-out (owner)', 200],
+    ['/auth/refresh', 'token refresh (coordinator)', 422],
+  ])('%s stays open in read-only mode: %s', async (path, _why, status) => {
     const router = surface(true);
     router.post(path, (c) => c.json({ ok: true }));
-    expect((await router.request(`/v1${path}`, { method: 'POST' })).status).toBe(200);
+    expect((await router.request(`/v1${path}`, { method: 'POST' })).status).toBe(status);
   });
 
   test('a write next to an exempt one is still paused', async () => {
