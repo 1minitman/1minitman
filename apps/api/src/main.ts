@@ -37,7 +37,9 @@ import {
   createCredentialCore,
   createEmailSignupModule,
   createSessionTokens,
+  createOAuthModule,
   createSignInModule,
+  oauthAudiencesFromEnv,
   integrityVerifierFor,
   postgresAccountStatus,
 } from './modules/member-identity';
@@ -143,18 +145,19 @@ if (!sessionTokens) {
 // Member sign-in (MOD-03-API-04) on the credential core (API-01) and the token service. The code
 // senders stay unwired until MOD-11 seeds the code templates (GAP-MOD03-24, -46): the code steps
 // answer 503, as the password reset does.
+const credentialCore = createCredentialCore({
+  database,
+  redis,
+  rateLimits,
+  breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
+  integrity: integrityVerifierFor(env.APP_ENV),
+  logger,
+});
 const memberSignIn = sessionTokens
   ? createSignInModule({
       database,
       redis,
-      core: createCredentialCore({
-        database,
-        redis,
-        rateLimits,
-        breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
-        integrity: integrityVerifierFor(env.APP_ENV),
-        logger,
-      }),
+      core: credentialCore,
       sessions: sessionTokens,
       logger,
     })
@@ -333,6 +336,23 @@ const memberSignup = createEmailSignupModule({
   logger,
 });
 
+// Google and Apple sign-in (MOD-03-API-06a) on the same core and sign-in step. The S2 code e-mail
+// waits for MOD-11's template (GAP-MOD03-31): `oauth/link/start` answers 503 until it is wired.
+const memberOAuth =
+  sessionTokens && memberSignIn
+    ? createOAuthModule({
+        database,
+        redis,
+        rateLimits,
+        flags: platformConfig.flags,
+        core: credentialCore,
+        signIn: memberSignIn,
+        sessions: sessionTokens,
+        audiences: oauthAudiencesFromEnv(env),
+        logger,
+      })
+    : null;
+
 const app = createApp({
   env,
   logger,
@@ -360,6 +380,7 @@ const app = createApp({
       ...(memberSignIn ? { signIn: memberSignIn } : {}),
     },
     memberSignup,
+    ...(memberOAuth ? { memberOAuth } : {}),
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),
