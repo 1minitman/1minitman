@@ -3157,6 +3157,44 @@
           "reason"
         ]
       },
+      "AdminBreakGlassClosed": {
+        "type": "object",
+        "properties": {
+          "admin_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "grant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "incident_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sessions_ended": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "admin_id",
+          "grant_id",
+          "incident_id",
+          "sessions_ended"
+        ]
+      },
+      "AdminBreakGlassClose": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
       "AuditEntryPage": {
         "type": "object",
         "properties": {
@@ -6059,7 +6097,7 @@
           "Admin access"
         ],
         "summary": "Add an authenticator app: a new secret",
-        "description": "The answer is shown once and is not kept for replay: the same `Idempotency-Key` sent again answers 409 `idempotency_key_reused` and nothing runs twice.",
+        "description": "The answer is shown once and is not kept for replay: the same `Idempotency-Key` sent again answers 409 `idempotency_key_reused` and nothing runs twice. The break-glass account enrols no authenticator app (409 `illegal_state`, `cause: break_glass`).",
         "security": [
           {
             "adminSession": []
@@ -6144,8 +6182,9 @@
             }
           },
           "409": {
-            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "description": "`illegal_state`: Illegal state; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
             "x-problem-codes": [
+              "illegal_state",
               "idempotency_key_reused",
               "idempotency_in_progress"
             ],
@@ -6315,8 +6354,9 @@
             }
           },
           "409": {
-            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "description": "`illegal_state`: Illegal state; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
             "x-problem-codes": [
+              "illegal_state",
               "idempotency_key_reused",
               "idempotency_in_progress"
             ],
@@ -13831,6 +13871,355 @@
               "password_change_required",
               "mfa_enrolment_required",
               "ip_not_allowed",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress",
+              "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/break-glass/activate": {
+      "post": {
+        "tags": [
+          "Admin access"
+        ],
+        "summary": "Ask to open the break-glass account",
+        "description": "Needs `security.break_glass` with step-up and a reason; a second super admin approves (`approvals.decide` and `security.break_glass`). On approval the single `is_break_glass` account becomes active with a global `super_admin` grant for 4 hours, and every super admin gets a `breakglass.activated` notification. 404 when no break-glass account exists; 409 `illegal_state` when it is not suspended or a grant is still open. When no super admin can sign in, the custodians use the offline CLI instead.",
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "security.break_glass",
+        "x-rate-limit-policy": null,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminApprovalReason"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Sent for approval; nothing has changed yet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminApprovalAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "x-problem-codes": [
+              "idempotency_key_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state; `duplicate`: Duplicate",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress",
+              "illegal_state",
+              "duplicate"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/break-glass/close": {
+      "post": {
+        "tags": [
+          "Admin access"
+        ],
+        "summary": "Close the break-glass account now",
+        "description": "Needs `security.break_glass` with step-up and a reason: the break-glass session itself or any super admin. Done at once, never sent for approval. Revokes the grant, ends every session of the account (the caller's too, when it is the account), suspends it with a password change due, opens a security incident linking the grant and the audit range, and notifies every super admin (`breakglass.closed`). 409 `illegal_state` when no grant is open. A grant that reaches its end is closed the same way by the `admin.break_glass.expire` job.",
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "security.break_glass",
+        "x-rate-limit-policy": null,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminBreakGlassClose"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminBreakGlassClosed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "x-problem-codes": [
+              "idempotency_key_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
               "reauth_required"
             ],
             "content": {

@@ -28,7 +28,7 @@ test('no job is both handled and pending, and none is listed twice', () => {
   );
   expect(report.handledAndPending).toEqual([]);
   expect(report.duplicates).toEqual([]);
-  // 66 baseline rows + 4 from migration 0007 (TRX-049) + 1 from 0015 (TRX-127); the database
-  // test checks the rows.
-  expect(names).toHaveLength(71);
+  // 66 baseline rows + 4 from migration 0007 (TRX-049) + 1 from 0015 (TRX-127) +
+  // admin.break_glass.expire from 0016 (TRX-123); the database test checks the rows.
+  expect(names).toHaveLength(72);
 });

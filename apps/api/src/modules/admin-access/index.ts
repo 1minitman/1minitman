@@ -50,6 +50,11 @@ import {
   registerDeviceExecutors,
   type AdminDevices,
 } from './infrastructure/admin-devices';
+import {
+  createBreakGlass,
+  registerBreakGlassExecutor,
+  type BreakGlass,
+} from './infrastructure/break-glass';
 import { createQueueReassigners, type QueueReassigners } from './application/queue-reassigner';
 
 export {
@@ -97,6 +102,8 @@ export interface AdminAccess {
   adminDirectory: AdminDirectory;
   /** Trusted devices: list, registration through approval, revocation (MOD-01-API-09 (b)). */
   adminDevices: AdminDevices;
+  /** Break-glass: the account's id and the immediate close (MOD-01-API-09 (c)). */
+  breakGlass: BreakGlass;
   /**
    * Where each module that owns a work queue registers its `QueueReassigner` (rule 41,
    * GAP-MOD01-31): a deactivated admin's work goes back through every one of them.
@@ -171,6 +178,8 @@ export const createAdminAccess = ({
     ...(sessionsEnded ? { sessionsEnded } : {}),
   });
   registerDeviceExecutors(approvalRegistry);
+  // Opening the break-glass account is an approval too (MOD-01-API-09 (c)).
+  registerBreakGlassExecutor(approvalRegistry);
   const session: AdminAccess['session'] = async (request) => {
     const token = readSessionToken(appEnv, request.headers.get('cookie'));
     if (!token || !isWellFormedToken(token)) return { allow: false, code: 'unauthenticated' };
@@ -306,6 +315,7 @@ export const createAdminAccess = ({
       recentlyVerified: (sessionId, at) => repository.recentlyVerified(sessionId, at),
       now,
     }),
+    breakGlass: createBreakGlass(database, sessionsEnded ? { sessionsEnded } : {}),
     queueReassigners,
   };
 };
