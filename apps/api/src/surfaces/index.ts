@@ -10,6 +10,7 @@ import type { Notifications } from '../modules/notifications';
 import {
   mountConfigAdminRoutes,
   mountConfigRoute,
+  mountPlatformAdminRoutes,
   NEVER_READ_ONLY,
   READ_ONLY_EXEMPT_ROUTES,
   readOnlyGuard,
@@ -18,6 +19,7 @@ import {
   mountSiteConfigRoutes,
   unavailableSiteConfig,
   type ConfigBootstrapReader,
+  type PlatformAdminRepository,
   type ReadOnlyGate,
   type SiteConfig,
 } from '../modules/platform-config';
@@ -126,6 +128,8 @@ export interface SurfaceDeps {
    * refuse with 503. `dropFlagCache` clears `cfg:flags` after a kill.
    */
   configAdmin?: { repository?: ConfigAdminRepository; dropFlagCache?: () => Promise<void> };
+  /** MOD-02-API-06: rate limits, markets, vendors, webhook health and jobs. Absent, 503. */
+  platformAdmin?: { repository?: PlatformAdminRepository };
   /**
    * MOD-02-API-07: the catalogues. `repository` on the admin login serves
    * `/admin/v1/catalogues/*`; `memberOptions` on the member login serves `GET /v1/options/{type}`.
@@ -178,6 +182,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       publishToAdmin: (adminId, event) => deps.realtime.adminStream.publishToAdmin(adminId, event),
       ...(deps.configAdmin?.repository ? { repository: deps.configAdmin.repository } : {}),
       ...(deps.configAdmin?.dropFlagCache ? { dropFlagCache: deps.configAdmin.dropFlagCache } : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    mountPlatformAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.platformAdmin?.repository ? { repository: deps.platformAdmin.repository } : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
     return mountTranslationAdminRoutes(router, {

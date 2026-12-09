@@ -189,6 +189,23 @@ export const workerJobs = pgTable('worker_jobs', {
   cron: text(),
 });
 
+/**
+ * "Run now" and "Retry" from the Jobs page, carried out by the worker (migration 0020,
+ * GAP-MOD02-24): the API writes a pending row, the worker sets the outcome.
+ */
+export const jobRunRequests = pgTable('job_run_requests', {
+  id: uuid().primaryKey().default(sql`uuid_v7()`),
+  jobName: text('job_name').notNull(),
+  kind: text().$type<'run' | 'retry'>().notNull(),
+  sourceJobId: uuid('source_job_id'),
+  status: text().$type<'pending' | 'sent' | 'refused' | 'failed'>().notNull().default('pending'),
+  requestedBy: uuid('requested_by').notNull(),
+  createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
+  handledAt: timestamp('handled_at', TIMESTAMPTZ),
+  sentJobId: uuid('sent_job_id'),
+  detail: text(),
+});
+
 /** The keys `site_settings` allows (CHECK). */
 export type SiteSettingKey =
   | 'navigation'
