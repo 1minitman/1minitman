@@ -1,4 +1,4 @@
-import type { Database } from '@1minitman/db';
+import type { Database, Tx } from '@1minitman/db';
 import type { RedisClient } from 'bun';
 import type { Logger } from '../../platform/logger';
 import type { BreachCheck } from '../../platform/passwords/breach';
@@ -14,6 +14,15 @@ import {
   createRedisResendCooldown,
 } from './infrastructure/credential-adapters';
 import { createCredentialConfig, createCredentialStore } from './infrastructure/credential-store';
+import {
+  createMemberSignIn,
+  type MemberSignIn,
+  type MemberSignInDeps,
+} from './application/member-sign-in';
+import { createSignInStore } from './infrastructure/sign-in-store';
+import { signInMember, type SignInInput, type SignInOutcome } from './application/sign-in';
+import { createRedisPendingSignIns } from './infrastructure/pending-sign-ins';
+import type { SessionTokens as SessionTokensType } from './infrastructure/token-sessions';
 
 // MOD-03 member identity. Each task adds its own block of exports.
 
@@ -79,6 +88,79 @@ export {
 } from './infrastructure/token-sessions';
 export { mountTokenRoutes, type TokenRoutesDeps } from './http/token-routes';
 
+// MOD-03-API-04: member sign-in. `signInMember` is the shared "sign in on this device" step that
+// the Google, Apple (API-06a) and phone (API-07) sign-ins call too.
+export {
+  confirmPendingSignIn,
+  signInMember,
+  type AccountStatus,
+  type CodeChannel,
+  type PendingSignIn,
+  type PendingSignIns,
+  type SignInDeps,
+  type SignInDevice,
+  type SignInFailure,
+  type SignInInput,
+  type SignInMember,
+  type SignInMethod,
+  type SignInOutcome,
+  type SignInStore,
+} from './application/sign-in';
+export {
+  createMemberSignIn,
+  type CodePhoneSender,
+  type MemberSignIn,
+  type MemberSignInDeps,
+  type SignInRepository,
+  type SignInSessions,
+} from './application/member-sign-in';
+export type { CodeEmailSender } from './application/credential-ports';
+export { createSignInStore } from './infrastructure/sign-in-store';
+export {
+  createRedisPendingSignIns,
+  PENDING_TIMEOUT_MS,
+  pendingSignInKey,
+} from './infrastructure/pending-sign-ins';
+export { mountSignInRoutes, type SignInRoutesDeps } from './http/sign-in-routes';
+
+/**
+ * The sign-in module: the routes' service, and `signInMember` bound to the same store, pending
+ * sign-ins and token service, so API-06a and API-07 call it from their own transactions without
+ * building any of them again.
+ */
+export type SignInModule = MemberSignIn & {
+  signInMember: (tx: Tx, input: SignInInput) => Promise<SignInOutcome>;
+};
+
+/** The sign-in module from the credential core and the token service. */
+export const createSignInModule = (deps: {
+  database: Database;
+  redis: RedisClient;
+  core: CredentialCore;
+  sessions: SessionTokensType;
+  logger: Logger;
+  senders?: MemberSignInDeps['senders'];
+}): SignInModule => {
+  const repository = createSignInStore(deps.database);
+  const pending = createRedisPendingSignIns({
+    redis: deps.redis,
+    ttlMinutes: () => createCredentialConfig(deps.database).otpTtlMinutes(),
+  });
+  const service = createMemberSignIn({
+    database: deps.database,
+    repository,
+    pending,
+    sessions: deps.sessions,
+    otp: deps.core.otp,
+    lockout: deps.core.lockout,
+    integrity: deps.core.integrity,
+    senders: deps.senders ?? {},
+    logger: deps.logger,
+  });
+  const shared = { store: repository, pending, sessions: deps.sessions };
+  return { ...service, signInMember: (tx, input) => signInMember(shared, tx, input) };
+};
+
 // MOD-03-API-03a: email sign-up (E1, E2) and the first abuse-rule evaluator (ruling R9).
 export {
   createEmailSignupModule,
@@ -93,5 +175,4 @@ export type {
   AbuseHitRecorder,
   AbuseVerdict,
 } from './application/abuse-rules';
-export type { CodeEmailSender } from './application/credential-ports';
 export { mountSignupRoutes, type SignupRoutesDeps } from './http/signup-routes';

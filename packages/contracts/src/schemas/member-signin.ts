@@ -1,16 +1,8 @@
 import { z } from '@hono/zod-openapi';
+import { DeviceIdSchema, IntegrityTokenSchema } from './member-signup';
 
 // Member sign-in (MOD-03-API-04; plan §4.1 rows L1, L2, L3, reauth and PM6; rules 4, 8, 10, 11,
 // 12, 25, 26; GAP-MOD03-41 to -46, -48).
-
-/**
- * The install id (GAP-MOD03-17, -42): an opaque id the app keeps in secure storage, and the web
- * app in localStorage; the API keeps only its SHA-256. The same shape as `device_id` on sign-up
- * (MOD-03-API-03a); whichever lands second imports the other.
- */
-export const SignInDeviceIdSchema = z
-  .string()
-  .regex(/^[\x21-\x7e]{8,128}$/, 'Expected 8 to 128 printable ASCII characters');
 
 /** The ways a code can reach the member: e-mail always, a phone only once verified. */
 export const CodeChannelSchema = z.enum(['email', 'sms', 'whatsapp', 'voice']);
@@ -23,9 +15,9 @@ export const PasswordLoginRequestSchema = z
   .object({
     email: z.string().min(3).max(254),
     password: z.string().min(1).max(1024),
-    device_id: SignInDeviceIdSchema,
+    device_id: DeviceIdSchema,
     /** Play Integrity / App Attest token; the web app sends none. */
-    integrity_token: z.string().min(1).max(8192).nullable().optional(),
+    integrity_token: IntegrityTokenSchema.optional(),
   })
   .openapi('PasswordLoginRequest');
 export type PasswordLoginRequest = z.infer<typeof PasswordLoginRequestSchema>;
