@@ -1,0 +1,72 @@
+import type { Database } from '@1minitman/db';
+import type { RedisClient } from 'bun';
+import type { Logger } from '../../platform/logger';
+import type { RateLimits } from '../../platform/rate-limit/middleware';
+import { createAbuseRuleEvaluator } from './application/abuse-rules';
+import type { CodeEmailSender, IntegrityVerifier } from './application/credential-ports';
+import { createEmailSignup, type RegistrationGate } from './application/email-signup';
+import { createOtpService } from './application/otp-service';
+import {
+  argon2CodeHasher,
+  createPolicyCounter,
+  createRedisResendCooldown,
+} from './infrastructure/credential-adapters';
+import { createCredentialConfig, createCredentialStore } from './infrastructure/credential-store';
+import {
+  postgresAbuseHitRecorder,
+  postgresAbuseRuleSource,
+  postgresAgeGate,
+  postgresSignupAccounts,
+} from './infrastructure/signup-store';
+import type { SessionTokens } from './infrastructure/token-sessions';
+
+/** The flag that pauses sign-ups (A5) [SQL] `feature_flags`. */
+export const REGISTRATION_OPEN_FLAG = 'registration.open';
+
+/** The part of MOD-02's flag reader sign-up needs. */
+export interface SignupFlags {
+  isOn(key: string, caller: { platform?: 'ios' | 'android' | 'web' }): Promise<boolean>;
+}
+
+export interface EmailSignupModuleDeps {
+  database: Database;
+  redis: RedisClient;
+  rateLimits: RateLimits;
+  flags: SignupFlags;
+  integrity: IntegrityVerifier;
+  /** Without the signing key there is no session service: `email/verify` answers 503. */
+  sessions?: Pick<SessionTokens, 'startSession'>;
+  /** Unwired until MOD-11 seeds the "Your code" template (GAP-MOD03-24). */
+  sender?: CodeEmailSender;
+  logger: Logger;
+}
+
+/** Composes email sign-up (MOD-03-API-03a) from the credential core's parts and PostgreSQL. */
+export const createEmailSignupModule = (deps: EmailSignupModuleDeps) => {
+  const store = createCredentialStore(deps.database);
+  const counter = createPolicyCounter(deps.rateLimits, deps.logger);
+  const gate: RegistrationGate = {
+    isOpen: (platform) => deps.flags.isOn(REGISTRATION_OPEN_FLAG, { platform }),
+  };
+  return createEmailSignup({
+    gate,
+    ageGate: postgresAgeGate(deps.database),
+    counter,
+    integrity: deps.integrity,
+    abuse: createAbuseRuleEvaluator({
+      source: postgresAbuseRuleSource(deps.database),
+      hits: postgresAbuseHitRecorder(deps.database),
+      logger: deps.logger,
+    }),
+    otp: createOtpService({
+      store,
+      cooldown: createRedisResendCooldown(deps.redis),
+      config: createCredentialConfig(deps.database),
+      counter,
+      hasher: argon2CodeHasher,
+    }),
+    ...(deps.sender ? { sender: deps.sender } : {}),
+    ...(deps.sessions ? { accounts: postgresSignupAccounts(deps.database, deps.sessions) } : {}),
+    logger: deps.logger,
+  });
+};

@@ -9,9 +9,12 @@ import {
   createMemberGuards,
   createRedisSessionDenyList,
   currentMember,
+  DEFAULT_MEMBER_STATUSES,
   denyAllMemberAuthPorts,
   SESSION_DENY_LIST_TIMEOUT_MS,
   sessionDenyKey,
+  statusRefusal,
+  type AccountStatus,
   type MemberAuthPorts,
   type MemberPrincipal,
 } from './index';
@@ -26,6 +29,7 @@ const ports = (overrides: Partial<MemberAuthPorts> = {}): MemberAuthPorts => ({
   tokens: { verify: (token) => Promise.resolve(token === 'good.token.sig' ? MEMBER : null) },
   denyList: { isDenied: () => Promise.resolve(false) },
   recentAuth: { isRecent: () => Promise.resolve(true) },
+  accountStatus: { statusOf: () => Promise.resolve('active') },
   ...overrides,
 });
 
@@ -40,6 +44,7 @@ const appWith = (p: MemberAuthPorts) => {
   );
   app.get('/unguarded-recent', guards.requireRecentAuth(), (c) => c.text('ok'));
   app.get('/unguarded-current', (c) => c.json(currentMember(c)));
+  app.get('/signup-step', guards.requireMember({ allow: ['onboarding'] }), (c) => c.text('ok'));
   return app;
 };
 const bearer = (token: string) => ({ headers: { authorization: `Bearer ${token}` } });
@@ -164,6 +169,95 @@ describe('requireMember', () => {
       401,
       'unauthenticated',
     );
+  });
+});
+
+describe('account status (GAP-MOD03-62, GAP-MOD03-63)', () => {
+  const asStatus = (status: AccountStatus | null) =>
+    appWith(ports({ accountStatus: { statusOf: () => Promise.resolve(status) } }));
+
+  test('active and restricted pass by default, asked for the signed-in member', async () => {
+    const asked: string[] = [];
+    const app = appWith(
+      ports({
+        accountStatus: {
+          statusOf: (id) => {
+            asked.push(id);
+            return Promise.resolve('restricted');
+          },
+        },
+      }),
+    );
+    expect((await app.request('/v1/me', bearer('good.token.sig'))).status).toBe(200);
+    expect(asked).toEqual([MEMBER.memberId]);
+    expect((await asStatus('active').request('/v1/me', bearer('good.token.sig'))).status).toBe(200);
+    expect(DEFAULT_MEMBER_STATUSES).toEqual(['active', 'restricted']);
+  });
+
+  test('every other status is refused by default with its own answer', async () => {
+    const cases: [AccountStatus | null, number, string][] = [
+      ['onboarding', 409, 'onboarding_incomplete'],
+      ['suspended', 403, 'suspended'],
+      ['banned', 403, 'suspended'],
+      ['deletion_pending', 409, 'deletion_state'],
+      ['deleted', 401, 'session_expired'],
+      [null, 401, 'session_expired'],
+    ];
+    for (const [status, code, reason] of cases) {
+      await expectProblem(
+        await asStatus(status).request('/v1/me', bearer('good.token.sig')),
+        code,
+        reason,
+      );
+      expect(statusRefusal(status)).toBe(reason as ReturnType<typeof statusRefusal>);
+    }
+  });
+
+  test('a route widens or narrows the list with allow', async () => {
+    expect(
+      (await asStatus('onboarding').request('/v1/signup-step', bearer('good.token.sig'))).status,
+    ).toBe(200);
+    await expectProblem(
+      await asStatus('active').request('/v1/signup-step', bearer('good.token.sig')),
+      401,
+      'session_expired',
+    );
+  });
+
+  test('the status is not read for a refused token or a revoked session', async () => {
+    let reads = 0;
+    const statusOf = () => {
+      reads += 1;
+      return Promise.resolve('active' as const);
+    };
+    await appWith(ports({ accountStatus: { statusOf } })).request('/v1/me', bearer('bad'));
+    await appWith(
+      ports({ accountStatus: { statusOf }, denyList: { isDenied: () => Promise.resolve(true) } }),
+    ).request('/v1/me', bearer('good.token.sig'));
+    expect(reads).toBe(0);
+  });
+
+  test('status unreadable: fails closed with 503 dependency_unavailable and logs', async () => {
+    const app = appWith(
+      ports({ accountStatus: { statusOf: () => Promise.reject(new Error('db down')) } }),
+    );
+    await expectProblem(
+      await app.request('/v1/me', bearer('good.token.sig')),
+      503,
+      'dependency_unavailable',
+    );
+    await expectProblem(
+      await appWith(
+        ports({ accountStatus: { statusOf: () => Promise.reject('not an error') } }),
+      ).request('/v1/me', bearer('good.token.sig')),
+      503,
+      'dependency_unavailable',
+    );
+  });
+
+  test('the deny-by-default ports know no account and deny every session', async () => {
+    expect(await denyAllMemberAuthPorts().accountStatus.statusOf(MEMBER.memberId)).toBeNull();
+    expect(await denyAllMemberAuthPorts().denyList.isDenied(MEMBER.sessionId)).toBe(true);
   });
 });
 
