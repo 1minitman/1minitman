@@ -2,7 +2,12 @@ import { createDatabase } from '@1minitman/db';
 import { appVersions, maintenanceWindows } from '@1minitman/db/schema';
 import { afterAll, describe, expect, test } from 'bun:test';
 import { inArray } from 'drizzle-orm';
-import { createConfigBootstrapModule, createPostgresBootstrapSource } from './index';
+import {
+  createConfigBootstrapModule,
+  createPostgresBootstrapSource,
+  createReadOnlyGateModule,
+} from './index';
+import { createLogger } from '../../platform/logger';
 
 // Integration: `GET /v1/config`'s reads on the member login (MOD-02-API-02). Needs the local
 // PostgreSQL (`pnpm services:up`, `pnpm db:migrate`). The rows it adds are dated in the year
@@ -132,5 +137,26 @@ describe.skipIf(!ready)('the config bootstrap reads on PostgreSQL', () => {
     expect(body.i18n).toEqual({ en: 0, pcm: 0, fr: 0 });
     expect(body.locales.map((locale) => locale.code)).toEqual(['en']);
     expect(body.countries.length).toBeGreaterThan(0);
+  });
+
+  test('the read-only gate on the member login (rule 12)', async () => {
+    // An Android-only read-only window for this test alone; it is deleted in afterAll.
+    const now = Date.now();
+    const [row] = await admin!.db
+      .insert(maintenanceWindows)
+      .values({
+        startsAt: new Date(now - 60_000),
+        endsAt: new Date(now + 600_000),
+        platforms: ['android'],
+        readOnly: true,
+        messageKey: 't.read_only',
+      })
+      .returning({ id: maintenanceWindows.id });
+    windowIds.push(row!.id);
+    const gate = createReadOnlyGateModule({ database: database!, logger: createLogger('error') });
+    const android = await gate('android');
+    expect(android.readOnly).toBe(true);
+    expect(android.readOnly && android.retryAfterSeconds).toBeGreaterThan(590);
+    expect(await gate('ios')).toEqual({ readOnly: false });
   });
 });

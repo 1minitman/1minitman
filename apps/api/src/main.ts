@@ -20,7 +20,11 @@ import {
   registerCatalogueExecutors,
 } from './modules/catalogues';
 import { createNotifications } from './modules/notifications';
-import { createConfigBootstrapModule, createPlatformConfigModule } from './modules/platform-config';
+import {
+  createConfigBootstrapModule,
+  createPlatformConfigModule,
+  createReadOnlyGateModule,
+} from './modules/platform-config';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
 import {
@@ -223,6 +227,7 @@ const metricsFlusher = startMetricsFlusher({
 // MOD-02: remote config, flags and `GET /v1/config` on the member login.
 const platformConfig = createPlatformConfigModule({ database, redis, logger });
 const configBootstrap = createConfigBootstrapModule({ database, config: platformConfig });
+const readOnlyGate = createReadOnlyGateModule({ database, logger });
 
 const app = createApp({
   env,
@@ -244,6 +249,7 @@ const app = createApp({
     webhooks,
     notifications,
     configBootstrap,
+    readOnlyGate,
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),
