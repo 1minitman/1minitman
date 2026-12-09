@@ -13,7 +13,7 @@ import {
   adminUsers,
   securityIncidents,
 } from '@1minitman/db/schema';
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { randomBytes } from 'node:crypto';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
@@ -27,9 +27,6 @@ import {
   staticPolicySource,
 } from '../../platform/rate-limit';
 import { generateTotpSecret, totpCode, totpStep } from './domain/totp';
-import { alertMailKey, createAlertMailer } from './infrastructure/alert-mail';
-import { INVITE_RECIPIENT_COLUMN } from './infrastructure/admin-management-executors';
-import { raiseAlert } from './infrastructure/alerts-repository';
 import {
   createAdminAccess,
   createMemorySignInState,
@@ -333,22 +330,6 @@ describe.skipIf(!url)('admin sign-in alerts on PostgreSQL (MOD-01-API-09 (a), ru
     });
   });
 
-  /** The N38 outbox rows of an alert (GAP-MOD01-07); the outbox adds the channel to the key. */
-  const n38Of = (alertId: string) =>
-    database.db.execute<{
-      template_code: string;
-      recipient_kind: string;
-      channel: string;
-      locale: string;
-      recipient_ref_id: string | null;
-      params: Record<string, unknown>;
-      recipient_enc: Uint8Array;
-    }>(sql`
-      SELECT template_code, recipient_kind::text AS recipient_kind, channel::text AS channel,
-             locale::text AS locale, recipient_ref_id::text AS recipient_ref_id, params,
-             recipient_enc
-      FROM notifications WHERE dedupe_key = ${`${alertMailKey(alertId)}:email`}`);
-
   describe('repeated failures and spray', () => {
     test('the fifth failure in the window raises one alert, with bell rows and the stream told', async () => {
       const boss = await manager('al-rep-boss');
@@ -392,23 +373,6 @@ describe.skipIf(!url)('admin sign-in alerts on PostgreSQL (MOD-01-API-09 (a), ru
       expect((await auditOf(alert.id)).map((a) => [a.action, a.actorKind])).toEqual([
         ['security.alert.create', 'system'],
       ]);
-      // N38 to the admin, the address sealed for their id; the managers have the bell only.
-      const [mail, ...more] = await n38Of(alert.id);
-      expect(more).toHaveLength(0);
-      expect(mail).toMatchObject({
-        template_code: 'N38',
-        recipient_kind: 'admin',
-        channel: 'email',
-        locale: 'en',
-        recipient_ref_id: admin.adminId,
-        params: { alert_id: alert.id, rule: 'repeated_failures' },
-      });
-      const address = await cipher.decrypt(
-        INVITE_RECIPIENT_COLUMN,
-        admin.adminId,
-        new Uint8Array(mail!.recipient_enc),
-      );
-      expect(new TextDecoder().decode(address)).toBe(admin.email.toLowerCase());
     });
 
     test('three e-mails failing from one /24 raise spray once, to managers only', async () => {
@@ -432,34 +396,6 @@ describe.skipIf(!url)('admin sign-in alerts on PostgreSQL (MOD-01-API-09 (a), ru
       expect(after[0]!.evidence).toEqual({ emails: 3, window_minutes: 15 });
       const told = raised.find((r) => r.id === after[0]!.id);
       expect(told?.recipients).toContain(boss.adminId);
-      // Spray names no admin: no N38.
-      expect(await n38Of(after[0]!.id)).toHaveLength(0);
-    });
-
-    test('without the field key the alert is raised and its e-mail skipped and logged', async () => {
-      const admin = await makeAdmin('al-nokey');
-      const refusing = {
-        encrypt: () => Promise.reject(new Error('no field key')),
-        decrypt: () => Promise.reject(new Error('no field key')),
-      };
-      const seen: Record<string, unknown>[] = [];
-      const raisedHere = await raiseAlert(
-        database,
-        { actorKind: 'system' },
-        { rule: 'new_network', adminId: admin.adminId, ip: null, evidence: { synthetic: true } },
-        createAlertMailer(refusing, {
-          warn: (message, fields) => seen.push({ message, ...fields }),
-        }),
-      );
-      expect(raisedHere).not.toBeNull();
-      expect(await n38Of(raisedHere!.id)).toHaveLength(0);
-      expect(seen).toEqual([
-        { message: 'security alert e-mail not queued: no field key', alert_id: raisedHere!.id },
-      ]);
-      const [row] = await database.db.execute<{ after: Record<string, unknown> }>(sql`
-        SELECT after FROM admin_audit_log
-        WHERE action = 'security.alert.create' AND target_id = ${raisedHere!.id}`);
-      expect(row!.after).toMatchObject({ emailed: false });
     });
   });
 

@@ -28,7 +28,6 @@ import {
   spray,
   withinOffHours,
 } from '../domain/alert-settings';
-import type { AlertMailer } from './alert-mail';
 import { withAuditedAdminTx, type AuditContext } from './audit-writer';
 import { liveSessionAt } from './live-session';
 
@@ -129,15 +128,13 @@ const recipientsOf = async (tx: Tx, adminId: string | null): Promise<string[]> =
 };
 
 /**
- * Writes one alert with its bell rows, its N38 e-mail (with `mail`) and audit; null when `once`
- * found one already. Exported for the passkey anomaly, which the sign-in repository raises
- * inside a factor check.
+ * Writes one alert with its bell rows and audit; null when `once` found one already. Exported
+ * for the passkey anomaly, which the sign-in repository raises inside a factor check.
  */
 export const raiseAlert = async (
   database: Database,
   context: AuditContext,
   input: AlertInput,
-  mail?: AlertMailer,
 ): Promise<RaisedAlert | null> => {
   try {
     return await withAuditedAdminTx(database, context, async (tx, audit) => {
@@ -176,17 +173,12 @@ export const raiseAlert = async (
           )
           .onConflictDoNothing();
       }
-      // The e-mail goes to the admin the alert names; spray names none (GAP-MOD01-07).
-      const emailed =
-        mail && input.adminId && input.rule !== 'spray'
-          ? await mail(tx, { id: alert!.id, rule: input.rule, adminId: input.adminId })
-          : false;
       await audit({
         action: 'security.alert.create',
         targetType: 'admin_security_alert',
         targetId: alert!.id,
-        after: { rule: input.rule, admin_id: input.adminId, ...input.evidence, emailed },
-        plain: ['rule', 'admin_id', ...Object.keys(input.evidence), 'emailed'],
+        after: { rule: input.rule, admin_id: input.adminId, ...input.evidence },
+        plain: ['rule', 'admin_id', ...Object.keys(input.evidence)],
       });
       return { id: alert!.id, rule: input.rule, adminId: input.adminId, recipients };
     });
@@ -196,13 +188,8 @@ export const raiseAlert = async (
   }
 };
 
-export const createAlertsRepository = (
-  database: Database,
-  mail?: AlertMailer,
-): AlertsRepository => {
+export const createAlertsRepository = (database: Database): AlertsRepository => {
   const { db } = database;
-  const raiseAlertWith = (context: AuditContext, input: AlertInput) =>
-    raiseAlert(database, context, input, mail);
 
   const settings = async (keys: string[]) => {
     const rows = await db
@@ -231,7 +218,7 @@ export const createAlertsRepository = (
        WHERE admin_id = ${adminId}::uuid AND success = false AND created_at > ${since}`);
     const failures = row?.failures ?? 0;
     if (failures < rule.count) return null;
-    return raiseAlertWith(systemContext(caller), {
+    return raiseAlert(database, systemContext(caller), {
       rule: 'repeated_failures',
       adminId,
       ip: caller.ip,
@@ -257,7 +244,7 @@ export const createAlertsRepository = (
        WHERE success = false AND created_at > ${since} AND ip <<= ${network}::cidr`);
     const emails = row?.emails ?? 0;
     if (emails < rule.emails) return null;
-    return raiseAlertWith(systemContext(caller), {
+    return raiseAlert(database, systemContext(caller), {
       rule: 'spray',
       adminId: null,
       ip: caller.ip,
@@ -327,7 +314,7 @@ export const createAlertsRepository = (
              AND created_at > ${at.toISOString()}::timestamptz - make_interval(days => ${days}::int)`);
         if (network && seen && seen.with_ip > 0 && !seen.same_network) {
           raised.push(
-            await raiseAlertWith(systemContext(caller), {
+            await raiseAlert(database, systemContext(caller), {
               rule: 'new_network',
               adminId,
               ip: caller.ip,
@@ -339,7 +326,7 @@ export const createAlertsRepository = (
         }
         if (caller.country && seen && seen.with_country > 0 && !seen.same_country) {
           raised.push(
-            await raiseAlertWith(systemContext(caller), {
+            await raiseAlert(database, systemContext(caller), {
               rule: 'new_country',
               adminId,
               ip: caller.ip,
@@ -352,7 +339,7 @@ export const createAlertsRepository = (
       const window = offHours(config.get('admin.alerts.offhours'));
       if (window && withinOffHours(at, window) && (await isSuperAdmin(adminId))) {
         raised.push(
-          await raiseAlertWith(systemContext(caller), {
+          await raiseAlert(database, systemContext(caller), {
             rule: 'offhours_super_admin',
             adminId,
             ip: caller.ip,
