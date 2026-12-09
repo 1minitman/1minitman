@@ -173,7 +173,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/i18n/{locale}": {
+    "/v1/options/{type}": {
         parameters: {
             query?: never;
             header?: never;
@@ -181,38 +181,50 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The published strings of a locale
-         * @description For the app (no sign-in needed). The newest publish's snapshot, byte for byte (TRX-082): an edit in A25 changes nothing here until it is reviewed and published. `ETag` names the version; send it back as `If-None-Match` for a 304. Overlay the strings on the bundled catalogue; a key missing here falls back to the bundle, then to English (rule 20). 503 when the snapshot cannot be read or does not match its recorded SHA-256.
+         * One catalogue, for a picker
+         * @description Active rows only, in the catalogue's fixed order. `type` is `languages`, `industries`, `vibe-tags`, `cities`, `report-reasons`, `message-effects`, or `option-set.<set_key>` (then `set` describes the set). Labels are i18n keys. `q` matches untranslated fields only (names, aliases, slugs, keys); clients filter by translated label themselves. Message effects come with `min_role`: the client shows the ones above the member locked.
          */
         get: {
             parameters: {
-                query?: never;
-                header?: {
-                    "if-none-match"?: string;
+                query?: {
+                    limit?: number;
+                    cursor?: string;
+                    q?: string;
                 };
+                header?: never;
                 path: {
-                    locale: "en" | "pcm" | "fr";
+                    type: string;
                 };
                 cookie?: never;
             };
             requestBody?: never;
             responses: {
-                /** @description The catalogue. */
+                /** @description One page of the catalogue. */
                 200: {
                     headers: {
-                        ETag: string;
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["I18nCatalogue"];
+                        "application/json": components["schemas"]["MemberOptionsPage"];
                     };
                 };
-                /** @description Unchanged since the `If-None-Match` version. */
-                304: {
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
                 };
                 /** @description `validation`: Validation failed */
                 422: {
@@ -359,13 +371,64 @@ export interface components {
             until: string | null;
             status_page_url: string | null;
         } | null;
-        I18nCatalogue: {
-            /** @enum {string} */
-            locale: "en" | "pcm" | "fr";
-            version: number;
-            strings: {
-                [key: string]: string;
+        MemberOptionsPage: {
+            items: components["schemas"]["MemberOptionItem"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+            type: string;
+            set?: {
+                key: string;
+                label_key: string;
+                question_key: string | null;
+                multi_select: boolean;
+                max_select: number | null;
+                premium_only: boolean;
+                can_be_dealbreaker: boolean;
+                needs_consent: string | null;
             };
+        };
+        MemberOptionItem: {
+            code: string;
+            name_key: string;
+            native_name: string;
+            aliases: string[];
+            is_app_locale: boolean;
+        } | {
+            id: number;
+            slug: string;
+            label_key: string;
+        } | {
+            id: number;
+            slug: string;
+            /** @enum {string} */
+            category: "interest" | "lifestyle" | "music" | "food" | "faith" | "sport" | "culture" | "going_out" | "travel" | "fitness" | "career" | "pets" | "home" | "other";
+            label_key: string;
+        } | {
+            id: number;
+            name: string;
+            country: string;
+            admin_area: string | null;
+            /** @enum {string|null} */
+            market_status: "live" | "beta" | "waitlist" | null;
+        } | {
+            key: string;
+            label_key: string;
+            sort: number;
+        } | {
+            key: string;
+            label_key: string;
+            animation_ref: string;
+            plays_once: boolean;
+            /** @enum {string} */
+            min_role: "BASIC" | "PENDING_REVIEW" | "ACTIVE" | "CLASSIC" | "SUPER";
+        } | {
+            id: number;
+            key: string;
+            label_key: string;
+            sort: number;
+            is_prefer_not_to_say: boolean;
         };
     };
     responses: never;
