@@ -7,4 +7,3 @@ export * from './catalogues';
 export * from './config';
 export * from './public';
 export * from './config-admin';
-export * from './platform-admin';

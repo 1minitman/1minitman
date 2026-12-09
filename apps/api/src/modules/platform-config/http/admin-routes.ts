@@ -18,14 +18,14 @@ import {
 } from '@1minitman/contracts/routes';
 import type { Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
-import type { AdminGuards } from '../../../platform/auth/admin';
+import { currentAdmin, type AdminGuards } from '../../../platform/auth/admin';
 import { expectedVersion, requireIfMatch, setETag } from '../../../platform/concurrency';
 import { ProblemError, type ProblemDetails } from '../../../platform/errors';
 import type { AppEnv } from '../../../platform/http/context';
 import type { Router } from '../../../platform/http/router';
 import { idempotent, type IdempotencyStore } from '../../../platform/idempotency';
 import type { AdminEventInput } from '../../../platform/realtime';
-import { auditContextFrom, type ApprovalEngine } from '../../admin-access';
+import { approvalAccepted, auditContextFrom, type ApprovalEngine } from '../../admin-access';
 import { BadCursorError, flagPatchKind, remoteValueProblem } from '../domain/config-admin';
 import {
   CONFIG_CHANGED_EVENT,
@@ -33,7 +33,6 @@ import {
   type Refusal,
 } from '../infrastructure/config-admin-repository';
 import { REMOTE_CONFIG_PERMISSIONS, remoteUpdateAction } from '../infrastructure/config-executors';
-import { requestApproval } from './approval-request';
 
 // `/admin/v1/config/*` (MOD-02-API-05; plan §4.1, rules 4–11; GAP-MOD02-18 to GAP-MOD02-22,
 // TRX-133). Flags, remote config and maintenance windows change through the MOD-01 approval
@@ -104,7 +103,29 @@ export const mountConfigAdminRoutes = (router: Router, deps: ConfigAdminDeps): R
     c: Context<AppEnv>,
     input: { action: string; targetId: string | null; change: unknown },
     body: { reason: string; approver_id?: string | undefined },
-  ) => c.json(await requestApproval(c, approvals, input, body), 202);
+  ) => {
+    const admin = currentAdmin(c);
+    // The caller details, as the audit context of this request has them.
+    const context = auditContextFrom(c, { permissionKey: 'config.flags' });
+    const caller =
+      context.actorKind === 'admin'
+        ? {
+            ip: context.ip ?? null,
+            userAgent: context.userAgent ?? null,
+            requestId: context.requestId,
+          }
+        : { ip: null, userAgent: null };
+    const result = await approvals.request(
+      { caller, adminId: admin.adminId, sessionId: admin.sessionId },
+      {
+        ...input,
+        reason: body.reason,
+        ...(body.approver_id ? { approverId: body.approver_id } : {}),
+      },
+    );
+    if (!result.ok) return refuse(result);
+    return c.json(approvalAccepted(result), 202);
+  };
 
   /**
    * Rule 6: a remote-config change needs the row's own `permission_key`. The session is checked
