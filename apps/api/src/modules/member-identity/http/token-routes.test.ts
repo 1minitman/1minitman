@@ -98,6 +98,7 @@ describe('requireMember() with the real verifier', () => {
     ...denyAllMemberAuthPorts(),
     tokens: access,
     denyList: { isDenied: (id) => Promise.resolve(denied.has(id)) },
+    accountStatus: { statusOf: () => Promise.resolve('active') },
   });
   const app = appWith({}, (router) => {
     router.get('/whoami', guards.requireMember(), (c) => c.json(currentMember(c)));
