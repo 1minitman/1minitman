@@ -34,6 +34,32 @@ export {
   REMOTE_CONFIG_CACHE_KEY,
 } from './infrastructure/redis-config-cache';
 
+// MOD-02-API-05: the admin config endpoints (GAP-MOD02-18 to GAP-MOD02-22, TRX-133).
+export {
+  compareVersions,
+  flagPatchKind,
+  isWindowActive,
+  PREVIEW_WINDOW_DAYS,
+  remoteValueProblem,
+  versionPreview,
+} from './domain/config-admin';
+export {
+  CONFIG_CHANGED_EVENT,
+  createConfigAdminRepository,
+  FLAG_KILL_NOTIFICATION,
+  type ConfigAdminRepository,
+} from './infrastructure/config-admin-repository';
+export {
+  flagCreateExecutor,
+  flagUpdateExecutor,
+  maintenanceStartExecutor,
+  registerConfigExecutors,
+  REMOTE_CONFIG_PERMISSIONS,
+  remoteUpdateAction,
+  remoteUpdateExecutor,
+} from './infrastructure/config-executors';
+export { mountConfigAdminRoutes, type ConfigAdminDeps } from './http/admin-routes';
+
 /** Builds the module on the member database login and the shared Redis. */
 export const createPlatformConfigModule = (deps: {
   database: Database;
