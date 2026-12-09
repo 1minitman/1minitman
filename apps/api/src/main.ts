@@ -212,6 +212,7 @@ const app = createApp({
       auditLog: adminAccess.auditLog,
       exports: adminAccess.exports,
       adminDirectory: adminAccess.adminDirectory,
+      adminDevices: adminAccess.adminDevices,
     },
   },
 });
