@@ -1,0 +1,137 @@
+import type { Database } from '@1minitman/db';
+import { translate, type MessageKey } from '@1minitman/i18n';
+import { defineJob } from '../platform/job';
+
+/** Requests closed per transaction: each batch is one short transaction (TRX-119 (6)). */
+export const EXPIRE_BATCH_SIZE = 200;
+
+/** The bell type and the audit action of an expiry (TRX-116 (3), TRX-119 (6)). */
+export const APPROVAL_DECIDED_TYPE = 'approval.decided';
+export const APPROVAL_EXPIRE_ACTION = 'approval.expire';
+/** The engine's audit target for a request (`approval.reject`, `approval.cancel`). */
+export const APPROVAL_TARGET = 'admin_approval';
+
+const TITLE_MAX = 120;
+
+const label = (key: string, fallback: string): string => {
+  const text = translate('en', key as MessageKey) as string | undefined;
+  return text ?? fallback;
+};
+
+/**
+ * "Request expired: Grant a role": the decided-request title of TRX-116 (3) for `expired`, as the
+ * API's approval announcer renders it, in English (admins have no locale yet), at most 120
+ * characters. An action with no label reads as its key.
+ */
+export const expiredTitle = (action: string): string => {
+  const title = label('admin.approvals.notification.decided', '')
+    .replace('{status}', label('admin.approvals.status.expired', 'expired'))
+    .replace('{action}', label(`admin.approvals.action.${action}`, action));
+  return [...title].slice(0, TITLE_MAX).join('');
+};
+
+export interface ExpireOutcome {
+  expired: number;
+  batches: number;
+}
+
+interface ExpiredRow {
+  id: string;
+  action: string;
+  requested_by: string;
+}
+
+/**
+ * Closes every `pending` request whose `expires_at` has passed (TRX-119 (6)), in batches of
+ * `batchSize`, each in its own transaction:
+ *
+ * - the request becomes `expired`; `decided_by` and `decided_at` stay empty, as no one decided
+  (the table's CHECK allows a decider only on approved, rejected, executed and failed);
+ * - one audit row `approval.expire`, actor `system`, target `admin_approval` and the request id,
+ *   `{status: pending}` before and `{status: expired}` after: the row the API's audit writer
+ *   makes for `approval.cancel`, with no admin and no permission. The worker cannot import that
+ *   writer, and both fields here are plain, so nothing is masked either way;
+ * - the requester's bell row `approval.decided` with the decided-request title, link
+ *   `/access/approvals/<id>` and `dedupe_key` `approval:<id>:expired`. No one else: no admin
+ *   decided. No stream event: the worker has no admin stream (GAP-MOD01-30).
+ *
+ * Rows are claimed with `FOR UPDATE SKIP LOCKED` and re-checked by the UPDATE, so a request an
+ * admin is deciding at that moment is left to them, and a second run changes nothing. The API
+ * already refuses a decision once `expires_at` has passed; this makes the stored status agree.
+ * Executors' `onClosed` hooks are not called: they take rejections and cancellations only, and
+ * the device registration closes its lapsed rows itself (`closeLapsed`).
+ */
+export const expireApprovals = async (
+  database: Database,
+  {
+    batchSize = EXPIRE_BATCH_SIZE,
+    signal,
+    onlyIds,
+  }: {
+    batchSize?: number;
+    signal?: AbortSignal;
+    /**
+     * Tests only: consider these requests and no others. The API and worker suites share one
+     * database in CI, and an API test keeps a request past its expiry on purpose (rule 36).
+     */
+    onlyIds?: readonly string[];
+  } = {},
+): Promise<ExpireOutcome> => {
+  const scope = onlyIds ? [...onlyIds] : null;
+  let expired = 0;
+  let batches = 0;
+  for (;;) {
+    if (signal?.aborted) break;
+    const rows = await database.sql.begin(async (tx) => {
+      const closed = await tx<ExpiredRow[]>`
+        UPDATE admin_approvals a
+           SET status = 'expired'
+          FROM (SELECT id FROM admin_approvals
+                 WHERE status = 'pending' AND expires_at <= now()
+                   AND (${scope}::uuid[] IS NULL OR id = ANY(${scope}::uuid[]))
+                 ORDER BY expires_at, id
+                 LIMIT ${batchSize}
+                 FOR UPDATE SKIP LOCKED) due
+         WHERE a.id = due.id AND a.status = 'pending'
+        RETURNING a.id, a.action, a.requested_by`;
+      if (closed.length === 0) return closed;
+      const ids = closed.map((row) => row.id);
+      await tx`
+        INSERT INTO admin_audit_log (actor_kind, action, target_type, target_id, approval_id,
+                                     before, after)
+        SELECT 'system', ${APPROVAL_EXPIRE_ACTION}, ${APPROVAL_TARGET}, id::text, id,
+               '{"status":"pending"}'::jsonb, '{"status":"expired"}'::jsonb
+          FROM unnest(${ids}::uuid[]) WITH ORDINALITY AS t(id, n)
+         ORDER BY n`;
+      const admins = closed.map((row) => row.requested_by);
+      const titles = closed.map((row) => expiredTitle(row.action));
+      const links = ids.map((id) => `/access/approvals/${id}`);
+      const keys = ids.map((id) => `approval:${id}:expired`);
+      await tx`
+        INSERT INTO admin_notifications (admin_id, type, title, link, dedupe_key)
+        SELECT admin_id, ${APPROVAL_DECIDED_TYPE}, title, link, dedupe_key
+          FROM unnest(${admins}::uuid[], ${titles}::text[], ${links}::text[], ${keys}::text[])
+               AS t(admin_id, title, link, dedupe_key)
+        ON CONFLICT (admin_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`;
+      return closed;
+    });
+    if (rows.length === 0) break;
+    expired += rows.length;
+    batches += 1;
+    if (rows.length < batchSize) break;
+  }
+  return { expired, batches };
+};
+
+/**
+ * `approvals.expire` ([ADM A06], rule 36, TRX-119 (6)): every 15 minutes, `pending` requests past
+ * `expires_at` become `expired`, each with its audit row and the requester's bell row. Schedule:
+ * `worker_jobs.cron` (migration 0013).
+ */
+export const approvalsExpire = defineJob({
+  name: 'approvals.expire',
+  async handle(_payload, { database, logger, signal }) {
+    const outcome = await expireApprovals(database, { signal });
+    logger.info('approvals expired', { expired: outcome.expired, batches: outcome.batches });
+  },
+});
