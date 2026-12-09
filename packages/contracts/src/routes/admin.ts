@@ -3,6 +3,11 @@ import {
   AdminDeactivateSchema,
   AdminInviteSchema,
   AdminUnlockResultSchema,
+  AdminDeviceListQuerySchema,
+  AdminDevicePageSchema,
+  AdminDeviceRegisterSchema,
+  AdminDeviceRevokeSchema,
+  AdminDeviceSchema,
   AdminUpdateSchema,
   AdminUserDetailSchema,
   AdminUserListQuerySchema,
@@ -1432,6 +1437,84 @@ export const adminUnlockRoute = createRoute({
     200: {
       description: 'Unlocked.',
       content: { 'application/json': { schema: AdminUnlockResultSchema } },
+    },
+  },
+});
+
+// Trusted devices (MOD-01-API-09 (b), [ADM A03]; TRX-122). Every signed-in admin lists and
+// registers their own; `admins.manage` sees everyone's and revokes any. Enforcement of
+// `admin.trusted_device_required_roles` and device certificates wait (GAP-MOD01-34).
+
+const deviceParams = z.object({ device_id: z.uuid() });
+
+export const adminDevicesListRoute = createRoute({
+  method: 'get',
+  path: '/admin-devices',
+  tags: ['Admin access'],
+  summary: 'Trusted devices',
+  description:
+    "Newest first. Your own devices; with `admins.manage`, everyone's (or one admin's with `admin_id`). `admin_id` of another admin without `admins.manage` is 403 `permission`. Filter `status`.",
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { query: AdminDeviceListQuerySchema },
+  responses: {
+    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'permission', 'validation'),
+    200: {
+      description: 'One page of devices.',
+      content: { 'application/json': { schema: AdminDevicePageSchema } },
+    },
+  },
+});
+
+export const adminDeviceRegisterRoute = createRoute({
+  method: 'post',
+  path: '/admin-devices',
+  tags: ['Admin access'],
+  summary: 'Register one of your passkeys as a trusted device',
+  description:
+    'Any signed-in admin, for one of their own confirmed passkeys, with a reason and step-up. The device is `pending` until an admin with `admins.manage` approves it (`admin.device.register`): the answer is 202 with the request. A passkey that is already a live or pending device is 409 `duplicate`.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { headers: IdempotencyHeadersSchema, body: json(AdminDeviceRegisterSchema) },
+  responses: {
+    ...problemResponses(
+      ...OWN_ACCOUNT_PROBLEMS,
+      ...IDEMPOTENCY_KEY_PROBLEMS,
+      'not_found',
+      'illegal_state',
+      'duplicate',
+    ),
+    202: requestResponses[202],
+  },
+});
+
+export const adminDeviceRevokeRoute = createRoute({
+  method: 'post',
+  path: '/admin-devices/{device_id}/revoke',
+  tags: ['Admin access'],
+  summary: 'Revoke a trusted device',
+  description:
+    "Done at once, with no approval (TRX-026): your own device, or anyone's with `admins.manage`; a reason and step-up either way. Only an `active` device: a pending one is cancelled through its request (409 `illegal_state`, `cause: pending`). Another admin's device without `admins.manage` is 404.",
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: {
+    params: deviceParams,
+    headers: IdempotencyHeadersSchema,
+    body: json(AdminDeviceRevokeSchema),
+  },
+  responses: {
+    ...problemResponses(
+      ...OWN_ACCOUNT_PROBLEMS,
+      ...IDEMPOTENCY_KEY_PROBLEMS,
+      'not_found',
+      'illegal_state',
+    ),
+    200: {
+      description: 'The revoked device.',
+      content: { 'application/json': { schema: AdminDeviceSchema } },
     },
   },
 });
