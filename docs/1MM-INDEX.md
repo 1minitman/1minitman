@@ -38,30 +38,31 @@ Every derived document is named `1MM-<SERIES>-<NN>-<UPPER-KEBAB-TITLE>.md`.
 
 ## Execution plan (`docs/execution/`)
 
-| Document                                                                        | Title                                               | Lines |
-| ------------------------------------------------------------------------------- | --------------------------------------------------- | ----- |
-| [1MM-EXE-00](execution/1MM-EXE-00-MASTER-PLAN.md)                               | Master execution plan                               | 974   |
-| [1MM-EXE-01](execution/1MM-EXE-01-AGENT-TEAM.md)                                | Agent team: roles, lanes, build loop                | 188   |
-| [1MM-EXE-MOD-00](execution/1MM-EXE-MOD-00-FOUNDATIONS.md)                       | Foundations and platform runtime                    | 543   |
-| [1MM-EXE-MOD-01](execution/1MM-EXE-MOD-01-ADMIN-ACCESS-AND-GOVERNANCE.md)       | Admin access and governance                         | 601   |
-| [1MM-EXE-MOD-02](execution/1MM-EXE-MOD-02-PLATFORM-CONFIG-AND-CATALOGUES.md)    | Platform configuration, catalogues and localisation | 515   |
-| [1MM-EXE-MOD-03](execution/1MM-EXE-MOD-03-MEMBER-IDENTITY-AND-AUTH.md)          | Member identity and authentication                  | 546   |
-| [1MM-EXE-MOD-04](execution/1MM-EXE-MOD-04-PROFILE-MEDIA-AND-PROMPTS.md)         | Profile, media and prompts                          | 493   |
-| [1MM-EXE-MOD-05](execution/1MM-EXE-MOD-05-MEMBER-ADMINISTRATION.md)             | Member administration                               | 472   |
-| [1MM-EXE-MOD-06](execution/1MM-EXE-MOD-06-BLACK-BADGE-VERIFICATION.md)          | Black Badge verification                            | 491   |
-| [1MM-EXE-MOD-07](execution/1MM-EXE-MOD-07-DISCOVERY-AND-MATCHING.md)            | Discovery, reactions, matching and Spotlight        | 487   |
-| [1MM-EXE-MOD-08](execution/1MM-EXE-MOD-08-INTRO-CHAT-AND-DIRECT-SPECS.md)       | 1-Minute Intro, chat, Direct Specs and calls        | 483   |
-| [1MM-EXE-MOD-09](execution/1MM-EXE-MOD-09-TRUST-AND-SAFETY.md)                  | Trust and safety                                    | 466   |
-| [1MM-EXE-MOD-10](execution/1MM-EXE-MOD-10-BILLING-PLANS-AND-ENTITLEMENTS.md)    | Billing, plans and entitlements                     | 522   |
-| [1MM-EXE-MOD-11](execution/1MM-EXE-MOD-11-NOTIFICATIONS-AND-COMMUNICATIONS.md)  | Notifications and communications                    | 495   |
-| [1MM-EXE-MOD-12](execution/1MM-EXE-MOD-12-GROUPS.md)                            | Groups                                              | 455   |
-| [1MM-EXE-MOD-13](execution/1MM-EXE-MOD-13-MEETUPS-AND-PERSONAL-SAFETY.md)       | Meet-ups and personal safety                        | 527   |
-| [1MM-EXE-MOD-14](execution/1MM-EXE-MOD-14-SUPPORT-AND-HELP.md)                  | Support and help                                    | 437   |
-| [1MM-EXE-MOD-15](execution/1MM-EXE-MOD-15-CMS-AND-PUBLIC-WEBSITE.md)            | CMS and public website                              | 546   |
-| [1MM-EXE-MOD-16](execution/1MM-EXE-MOD-16-LEGAL-PRIVACY-AND-DATA-OPERATIONS.md) | Legal, privacy and data operations                  | 524   |
-| [1MM-EXE-MOD-17](execution/1MM-EXE-MOD-17-NETWORK-AND-SECURITY-OPERATIONS.md)   | Network and security operations                     | 380   |
-| [1MM-EXE-MOD-18](execution/1MM-EXE-MOD-18-ANALYTICS-OVERVIEW-AND-RESEARCH.md)   | Analytics, overview and research                    | 623   |
-| [1MM-EXE-MOD-19](execution/1MM-EXE-MOD-19-HARDENING-AND-LAUNCH.md)              | Hardening, end-to-end verification and launch       | 473   |
+| Document                                                                        | Title                                                            | Lines |
+| ------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ----- |
+| [1MM-EXE-00](execution/1MM-EXE-00-MASTER-PLAN.md)                               | Master execution plan                                            | 974   |
+| [1MM-EXE-01](execution/1MM-EXE-01-AGENT-TEAM.md)                                | Agent team: roles, lanes, build loop                             | 188   |
+| [1MM-EXE-MOD-00](execution/1MM-EXE-MOD-00-FOUNDATIONS.md)                       | Foundations and platform runtime                                 | 635   |
+| [1MM-EXE-MOD-00-ARCHIVE](execution/1MM-EXE-MOD-00-ARCHIVE.md)                   | Foundations plan archive: closed gaps and change log 1.0 to 1.60 | 98    |
+| [1MM-EXE-MOD-01](execution/1MM-EXE-MOD-01-ADMIN-ACCESS-AND-GOVERNANCE.md)       | Admin access and governance                                      | 601   |
+| [1MM-EXE-MOD-02](execution/1MM-EXE-MOD-02-PLATFORM-CONFIG-AND-CATALOGUES.md)    | Platform configuration, catalogues and localisation              | 515   |
+| [1MM-EXE-MOD-03](execution/1MM-EXE-MOD-03-MEMBER-IDENTITY-AND-AUTH.md)          | Member identity and authentication                               | 546   |
+| [1MM-EXE-MOD-04](execution/1MM-EXE-MOD-04-PROFILE-MEDIA-AND-PROMPTS.md)         | Profile, media and prompts                                       | 493   |
+| [1MM-EXE-MOD-05](execution/1MM-EXE-MOD-05-MEMBER-ADMINISTRATION.md)             | Member administration                                            | 472   |
+| [1MM-EXE-MOD-06](execution/1MM-EXE-MOD-06-BLACK-BADGE-VERIFICATION.md)          | Black Badge verification                                         | 491   |
+| [1MM-EXE-MOD-07](execution/1MM-EXE-MOD-07-DISCOVERY-AND-MATCHING.md)            | Discovery, reactions, matching and Spotlight                     | 487   |
+| [1MM-EXE-MOD-08](execution/1MM-EXE-MOD-08-INTRO-CHAT-AND-DIRECT-SPECS.md)       | 1-Minute Intro, chat, Direct Specs and calls                     | 483   |
+| [1MM-EXE-MOD-09](execution/1MM-EXE-MOD-09-TRUST-AND-SAFETY.md)                  | Trust and safety                                                 | 466   |
+| [1MM-EXE-MOD-10](execution/1MM-EXE-MOD-10-BILLING-PLANS-AND-ENTITLEMENTS.md)    | Billing, plans and entitlements                                  | 522   |
+| [1MM-EXE-MOD-11](execution/1MM-EXE-MOD-11-NOTIFICATIONS-AND-COMMUNICATIONS.md)  | Notifications and communications                                 | 495   |
+| [1MM-EXE-MOD-12](execution/1MM-EXE-MOD-12-GROUPS.md)                            | Groups                                                           | 455   |
+| [1MM-EXE-MOD-13](execution/1MM-EXE-MOD-13-MEETUPS-AND-PERSONAL-SAFETY.md)       | Meet-ups and personal safety                                     | 527   |
+| [1MM-EXE-MOD-14](execution/1MM-EXE-MOD-14-SUPPORT-AND-HELP.md)                  | Support and help                                                 | 437   |
+| [1MM-EXE-MOD-15](execution/1MM-EXE-MOD-15-CMS-AND-PUBLIC-WEBSITE.md)            | CMS and public website                                           | 546   |
+| [1MM-EXE-MOD-16](execution/1MM-EXE-MOD-16-LEGAL-PRIVACY-AND-DATA-OPERATIONS.md) | Legal, privacy and data operations                               | 524   |
+| [1MM-EXE-MOD-17](execution/1MM-EXE-MOD-17-NETWORK-AND-SECURITY-OPERATIONS.md)   | Network and security operations                                  | 380   |
+| [1MM-EXE-MOD-18](execution/1MM-EXE-MOD-18-ANALYTICS-OVERVIEW-AND-RESEARCH.md)   | Analytics, overview and research                                 | 623   |
+| [1MM-EXE-MOD-19](execution/1MM-EXE-MOD-19-HARDENING-AND-LAUNCH.md)              | Hardening, end-to-end verification and launch                    | 473   |
 
 ## Standards (`docs/standards/`)
 
@@ -148,14 +149,15 @@ The product specification (Technical Reference, admin and website specifications
 
 ## Change log
 
-| Version | Date        | Change                                                                    |
-| ------- | ----------- | ------------------------------------------------------------------------- |
-| v1.7    | 9 Dec 2026  | Added 1MM-LOG-07, the progress log archive for P-0100 to P-0149 (P-0184). |
-| v1.6    | 8 Dec 2026  | Added 1MM-LOG-05 and 1MM-LOG-06, the progress log archives (P-0128).      |
-| v1.5    | 8 Dec 2026  | ADR count 86 (1MM-ADR-0086 added).                                        |
-| v1.4    | 8 Dec 2026  | ADR count 85 (1MM-ADR-0085 added).                                        |
-| v1.3    | 29 Nov 2026 | ADR count 83 (1MM-ADR-0083 added).                                        |
-| v1.4    | 7 Dec 2026  | ADR count 84 (1MM-ADR-0084 added).                                        |
-| v1.2    | 29 Nov 2026 | ADR count 82 (1MM-ADR-0082 added).                                        |
-| v1.1    | 26 Nov 2026 | Added 1MM-DEFERRED-GO-LIVE-DECISIONS.                                     |
-| v1.0    | 24 Nov 2026 | First map of the documentation set.                                       |
+| Version | Date        | Change                                                                                                     |
+| ------- | ----------- | ---------------------------------------------------------------------------------------------------------- |
+| v1.8    | 9 Dec 2026  | Added 1MM-EXE-MOD-00-ARCHIVE, the MOD-00 plan archive for closed gaps and change log 1.0 to 1.60 (P-0186). |
+| v1.7    | 9 Dec 2026  | Added 1MM-LOG-07, the progress log archive for P-0100 to P-0149 (P-0184).                                  |
+| v1.6    | 8 Dec 2026  | Added 1MM-LOG-05 and 1MM-LOG-06, the progress log archives (P-0128).                                       |
+| v1.5    | 8 Dec 2026  | ADR count 86 (1MM-ADR-0086 added).                                                                         |
+| v1.4    | 8 Dec 2026  | ADR count 85 (1MM-ADR-0085 added).                                                                         |
+| v1.3    | 29 Nov 2026 | ADR count 83 (1MM-ADR-0083 added).                                                                         |
+| v1.4    | 7 Dec 2026  | ADR count 84 (1MM-ADR-0084 added).                                                                         |
+| v1.2    | 29 Nov 2026 | ADR count 82 (1MM-ADR-0082 added).                                                                         |
+| v1.1    | 26 Nov 2026 | Added 1MM-DEFERRED-GO-LIVE-DECISIONS.                                                                      |
+| v1.0    | 24 Nov 2026 | First map of the documentation set.                                                                        |
