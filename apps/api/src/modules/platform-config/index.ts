@@ -5,7 +5,9 @@ import type { RedisClient } from 'bun';
 import type { Database } from '@1minitman/db';
 import type { Logger } from '../../platform/logger';
 import { createPlatformConfig, type PlatformConfig } from './application/platform-config';
+import { createSiteConfig, type SiteConfig } from './application/site-config';
 import { createPostgresConfigSource } from './infrastructure/postgres-config-source';
+import { createPostgresSiteConfigSource } from './infrastructure/postgres-site-config-source';
 import { createRedisConfigCache } from './infrastructure/redis-config-cache';
 
 export type { FlagReader, PlatformConfig, RemoteConfigReader } from './application/platform-config';
@@ -23,7 +25,22 @@ export {
   type MemberRole,
   type Platform,
 } from './domain/flags';
-export type { ConfigCache, ConfigSource } from './domain/ports';
+export type { ConfigCache, ConfigSource, SiteConfigSource } from './domain/ports';
+export {
+  createSiteConfig,
+  OFFERS_FLAG,
+  type FormGate,
+  type PublicSiteConfig,
+  type SiteConfig,
+} from './application/site-config';
+export { DEFAULT_RETRY_AFTER_SECONDS } from './domain/site-config';
+export { createPostgresSiteConfigSource } from './infrastructure/postgres-site-config-source';
+export {
+  mountSiteConfigRoutes,
+  PUBLIC_CONFIG_CACHE_CONTROL,
+  unavailableSiteConfig,
+  websiteFormGuard,
+} from './http/site-config-routes';
 export { publicConfig, valueIfSet, type RemoteConfigRow } from './domain/remote-config';
 export { createPostgresConfigSource } from './infrastructure/postgres-config-source';
 export {
@@ -39,9 +56,17 @@ export const createPlatformConfigModule = (deps: {
   database: Database;
   redis: RedisClient;
   logger: Logger;
-}): PlatformConfig =>
-  createPlatformConfig({
+}): PlatformConfig & { siteConfig: SiteConfig } => {
+  const config = createPlatformConfig({
     source: createPostgresConfigSource(deps.database),
     cache: createRedisConfigCache(deps.redis),
     logger: deps.logger,
   });
+  return {
+    ...config,
+    siteConfig: createSiteConfig({
+      source: createPostgresSiteConfigSource(deps.database),
+      flags: config.flags,
+    }),
+  };
+};

@@ -11,6 +11,7 @@ import {
 import { createRangeBreachCheck } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
 import { createNotifications } from './modules/notifications';
+import { createPlatformConfigModule } from './modules/platform-config';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
 import {
@@ -118,6 +119,10 @@ const webhooks = createWebhookIntake({
 // Termii webhooks on the intake above.
 const notifications = createNotifications({ env, webhooks, logger });
 
+// Platform config (MOD-02): the remote-config reader and flags (API-01) and the website's config
+// behind `GET /public/v1/config` and the website form guard (API-03).
+const platformConfig = createPlatformConfigModule({ database, redis, logger });
+
 // Field encryption of `_enc` columns (TRX-057, 1MM-ADR-0083): KMS in production, the local
 // master key before it. Without a key every `_enc` read and write refuses (503).
 const fieldKeys = fieldKeySourceFromEnv(env);
@@ -204,6 +209,7 @@ const app = createApp({
     realtime: { gateway, adminStream },
     webhooks,
     notifications,
+    siteConfig: platformConfig.siteConfig,
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),
