@@ -450,198 +450,6 @@ export const AdminApprovalRejectSchema = z
   .object({ note: AdminReasonSchema })
   .openapi('AdminApprovalReject');
 
-// Roles, permissions and grants (MOD-01-API-07, [ADM A05]; rules 25–31). Every write is an
-// approval request: the route answers 202 with `AdminApprovalAccepted` (rule 7).
-
-const scopeKinds = ['global', 'country', 'city', 'queue', 'own'] as const;
-
-export const AdminPermissionSchema = z
-  .object({
-    key: z.string(),
-    domain: z.string(),
-    description: z.string(),
-    is_sensitive: z.boolean(),
-    requires_reason: z.boolean(),
-    requires_approval: z.boolean(),
-    requires_reauth: z.boolean(),
-    /** The scope kinds a grant of this permission may have; "Scopable" when more than global. */
-    allowed_scopes: z.array(z.enum(scopeKinds)),
-    /** Keys that must be in a role with this one; the console selects them (rule 4 of A05). */
-    depends_on: z.array(z.string()),
-  })
-  .openapi('AdminPermission');
-
-export const AdminPermissionListSchema = z
-  .object({ items: z.array(AdminPermissionSchema) })
-  .openapi('AdminPermissionList');
-
-export const AdminRoleSchema = z
-  .object({
-    id: z.uuid(),
-    key: z.string(),
-    name: z.string(),
-    description: z.string(),
-    /** System roles are seeded and never edited, renamed or retired (rule 26). */
-    is_system: z.boolean(),
-    max_holders: z.number().int().positive().nullable(),
-    permission_count: z.number().int().nonnegative(),
-    /** Admins who hold the role now, once each; break-glass grants are not counted. */
-    holders: z.number().int().nonnegative(),
-    created_by: z.uuid().nullable(),
-    created_at: z.iso.datetime(),
-    updated_at: z.iso.datetime(),
-    /** Set when retired; a retired role gives no permission (rule 31). */
-    archived_at: z.iso.datetime().nullable(),
-  })
-  .openapi('AdminRole');
-
-export const AdminRoleListSchema = z
-  .object({ items: z.array(AdminRoleSchema) })
-  .openapi('AdminRoleList');
-
-export const AdminRoleDetailSchema = AdminRoleSchema.extend({
-  permissions: z.array(
-    z.object({
-      key: z.string(),
-      allowed_scopes: z.array(z.enum(scopeKinds)),
-      /** Given by a scoped grant of the role; the others need a global grant (rule 29). */
-      scopable: z.boolean(),
-    }),
-  ),
-}).openapi('AdminRoleDetail');
-
-export const AdminRoleMatrixSchema = z
-  .object({
-    permissions: z.array(z.string()),
-    roles: z.array(
-      z.object({
-        id: z.uuid(),
-        key: z.string(),
-        name: z.string(),
-        is_system: z.boolean(),
-        archived_at: z.iso.datetime().nullable(),
-        permissions: z.array(z.string()),
-      }),
-    ),
-  })
-  .openapi('AdminRoleMatrix');
-
-export const ADMIN_GRANT_STATUSES = ['live', 'expired', 'revoked'] as const;
-
-export const AdminGrantSchema = z
-  .object({
-    id: z.uuid(),
-    admin_id: z.uuid(),
-    role_id: z.uuid(),
-    role_key: z.string(),
-    scope_kind: z.enum(scopeKinds),
-    scope_value: z.string().nullable(),
-    granted_by: z.uuid().nullable(),
-    granted_at: z.iso.datetime(),
-    expires_at: z.iso.datetime().nullable(),
-    revoked_at: z.iso.datetime().nullable(),
-    revoked_by: z.uuid().nullable(),
-    is_break_glass: z.boolean(),
-    /** Expired grants stop working at `expires_at`, with no job (rule 30). */
-    status: z.enum(ADMIN_GRANT_STATUSES),
-  })
-  .openapi('AdminGrant');
-
-export const AdminGrantPageSchema = cursorPage(AdminGrantSchema).openapi('AdminGrantPage');
-
-export const AdminGrantListQuerySchema = listQuerySchema(['granted_at'], 'granted_at').extend({
-  admin_id: z.uuid().optional(),
-  role_id: z.uuid().optional(),
-  status: z.enum(ADMIN_GRANT_STATUSES).optional(),
-});
-
-export const AdminEffectivePermissionListSchema = z
-  .object({
-    items: z.array(
-      z.object({
-        permission_key: z.string(),
-        scope_kind: z.enum(scopeKinds),
-        scope_value: z.string().nullable(),
-        role_key: z.string(),
-      }),
-    ),
-  })
-  .openapi('AdminEffectivePermissionList');
-
-/** Every A05 write: a reason (5–2,000), and optionally the admin asked to approve it. */
-const approvalRequest = {
-  reason: AdminReasonSchema,
-  approver_id: z.uuid().optional(),
-};
-
-const roleKey = z.string().regex(/^[a-z_]{3,40}$/);
-const roleName = boundedText({ min: 2, max: 60 });
-const roleDescription = boundedText({ min: 10, max: 500, multiline: true });
-const maxHolders = z.number().int().min(1).max(32767);
-const permissionKeys = z.array(z.string().min(1).max(100)).max(500);
-
-export const AdminRoleCreateSchema = z
-  .object({
-    key: roleKey,
-    name: roleName,
-    description: roleDescription,
-    max_holders: maxHolders.optional(),
-    /** Every key's `depends_on` must be in the list too; nothing is added for you. */
-    permissions: permissionKeys,
-    ...approvalRequest,
-  })
-  .openapi('AdminRoleCreate');
-
-export const AdminRoleCloneSchema = z
-  .object({
-    key: roleKey,
-    name: roleName,
-    description: roleDescription,
-    max_holders: maxHolders.optional(),
-    ...approvalRequest,
-  })
-  .openapi('AdminRoleClone');
-
-export const AdminRoleUpdateSchema = z
-  .object({
-    name: roleName.optional(),
-    description: roleDescription.optional(),
-    /** `null` removes the limit. */
-    max_holders: maxHolders.nullable().optional(),
-    ...approvalRequest,
-  })
-  .openapi('AdminRoleUpdate');
-
-export const AdminRolePermissionsSchema = z
-  .object({ permissions: permissionKeys, ...approvalRequest })
-  .openapi('AdminRolePermissions');
-
-/** Retire, restore and revoke: only the reason. */
-export const AdminApprovalReasonSchema = z
-  .object({ ...approvalRequest })
-  .openapi('AdminApprovalReason');
-
-export const AdminGrantCreateSchema = z
-  .object({
-    admin_id: z.uuid(),
-    role_id: z.uuid(),
-    /** `own` is refused (DEC-010); at least one permission of the role must allow the kind. */
-    scope_kind: z.enum(['global', 'country', 'city', 'queue']),
-    /** ISO country code, city id, or queue; absent exactly when `global`. */
-    scope_value: z.string().min(1).max(100).optional(),
-    expires_at: z.iso.datetime().optional(),
-    ...approvalRequest,
-  })
-  .openapi('AdminGrantCreate');
-
-export const AdminGrantExtendSchema = z
-  .object({
-    /** Later than the current expiry; shortening a grant is a revoke. */
-    expires_at: z.iso.datetime(),
-    ...approvalRequest,
-  })
-  .openapi('AdminGrantExtend');
-
 /** `POST /me/sessions/revoke-others`: how many of the caller's other sessions were ended. */
 export const AdminOwnSessionsRevokeOthersResultSchema = z
   .object({ revoked: z.number().int().nonnegative() })
@@ -814,3 +622,63 @@ export const AdminExportPageSchema = cursorPage(AdminExportSchema).openapi('Admi
 export const AdminExportLinkSchema = z
   .object({ url: z.url(), expires_at: z.iso.datetime() })
   .openapi('AdminExportLink');
+
+// Sign-in alerts (MOD-01-API-09 (a), rules 22 and 23, [ADM A03], TRX-121).
+
+export const ADMIN_ALERT_RULES = [
+  'new_network',
+  'new_country',
+  'impossible_travel',
+  'repeated_failures',
+  'spray',
+  'offhours_super_admin',
+  'passkey_anomaly',
+] as const;
+
+export const ADMIN_ALERT_STATUSES = ['open', 'expected', 'not_me', 'network_blocked'] as const;
+
+/** The answers built now; `network_blocked` comes with the IP lists (MOD-17). */
+export const ADMIN_ALERT_ANSWERS = ['expected', 'not_me'] as const;
+
+export const AdminSecurityAlertSchema = z
+  .object({
+    id: z.uuid(),
+    rule: z.enum(ADMIN_ALERT_RULES),
+    /** Null for `spray`, which concerns a network, not one admin. */
+    admin_id: z.uuid().nullable(),
+    ip: z.string().nullable(),
+    /** The network the rule compared: an IPv4 /24 or IPv6 /48 by default (`admin.alerts.prefix`). */
+    ip_prefix: z.string().nullable(),
+    country: z.string().nullable(),
+    city: z.string().nullable(),
+    /** What the rule saw: counts, the window, the session it fired on. Never a secret. */
+    evidence: z.record(z.string(), z.unknown()),
+    status: z.enum(ADMIN_ALERT_STATUSES),
+    responded_by: z.uuid().nullable(),
+    responded_at: z.iso.datetime().nullable(),
+    /** The incident "This wasn't me" opened. */
+    incident_id: z.uuid().nullable(),
+    created_at: z.iso.datetime(),
+  })
+  .openapi('AdminSecurityAlert');
+
+export const AdminSecurityAlertPageSchema =
+  cursorPage(AdminSecurityAlertSchema).openapi('AdminSecurityAlertPage');
+
+/** `GET /security-alerts`: newest first; filters are joined with "and". */
+export const AdminSecurityAlertListQuerySchema = listQuerySchema(
+  ['created_at'],
+  'created_at',
+).extend({
+  admin_id: z.uuid().optional(),
+  status: z.enum(ADMIN_ALERT_STATUSES).optional(),
+  rule: z.enum(ADMIN_ALERT_RULES).optional(),
+});
+
+/**
+ * `POST /security-alerts/{alert_id}/respond`. The reason is required for `not_me` on another
+ * admin's alert (rule 5) and ignored otherwise.
+ */
+export const AdminSecurityAlertRespondSchema = z
+  .object({ answer: z.enum(ADMIN_ALERT_ANSWERS), reason: AdminReasonSchema.optional() })
+  .openapi('AdminSecurityAlertRespond');

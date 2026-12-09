@@ -14,9 +14,9 @@ import { mountAuditRoutes } from './audit-routes';
 import type { Sessions } from '../application/sessions';
 import { mountOwnAccountRoutes } from './own-account-routes';
 import { mountSessionRoutes } from './session-routes';
+import type { SecurityAlerts } from '../application/security-alerts';
+import { mountAlertRoutes } from './alert-routes';
 import { mountApprovalRoutes } from './approval-routes';
-import { mountRbacRoutes } from './rbac-routes';
-import type { RbacReader } from '../infrastructure/rbac-reader';
 import type { ApprovalEngine } from '../infrastructure/approval-engine';
 import { mountSignInRoutes, type SignInRoutesDeps } from './sign-in-routes';
 
@@ -24,6 +24,8 @@ import { mountSignInRoutes, type SignInRoutesDeps } from './sign-in-routes';
 export type AdminSignInWiring = Omit<SignInRoutesDeps, 'guards' | 'rateLimits' | 'idempotency'> & {
   ownAccount: OwnAccount;
   sessions: Sessions;
+  /** Sign-in alerts and the answer to them (MOD-01-API-09 (a)). */
+  securityAlerts: SecurityAlerts;
 };
 
 /** One refusal for every unwired step. */
@@ -53,6 +55,12 @@ const unwired: AdminSignInWiring = {
     options: down,
     verify: down,
   },
+  securityAlerts: {
+    signInAlerts: { afterFailure: down, afterSignIn: down },
+    list: down,
+    access: down,
+    respond: down,
+  },
   sessions: {
     stepUpOptions: down,
     stepUp: down,
@@ -75,15 +83,6 @@ const unwiredApprovals: ApprovalEngine = {
   cancel: down,
   list: down,
   get: down,
-};
-
-const unwiredRbac: RbacReader = {
-  permissions: down,
-  roles: down,
-  role: down,
-  matrix: down,
-  grants: down,
-  effectivePermissions: down,
 };
 
 /** Without a database every audit read refuses (the document still lists the operations). */
@@ -113,8 +112,6 @@ export interface AdminAccessRoutesDeps {
   signIn?: AdminSignInWiring;
   /** The approval engine (MOD-01-API-06); without it the approval routes answer 503. */
   approvals?: ApprovalEngine;
-  /** The reads of roles and grants (MOD-01-API-07); without it they answer 503. */
-  rbac?: RbacReader;
   /** The audit log (MOD-01-API-10); absent in tools and tests that do not read it. */
   auditLog?: AuditLog;
   /** The caller's own exports and their links (GAP-MOD01-05 (d)); absent as `auditLog` is. */
@@ -153,14 +150,14 @@ export const mountAdminAccessRoutes = (router: Router, deps: AdminAccessRoutesDe
     sessions: wiring.sessions,
     idempotency: deps.idempotency,
   });
-  mountApprovalRoutes(router, {
+  mountAlertRoutes(router, {
+    appEnv: wiring.appEnv,
     guards: deps.guards,
-    approvals: deps.approvals ?? unwiredApprovals,
+    alerts: wiring.securityAlerts,
     idempotency: deps.idempotency,
   });
-  mountRbacRoutes(router, {
+  mountApprovalRoutes(router, {
     guards: deps.guards,
-    rbac: deps.rbac ?? unwiredRbac,
     approvals: deps.approvals ?? unwiredApprovals,
     idempotency: deps.idempotency,
   });
