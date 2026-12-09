@@ -26,7 +26,9 @@ import {
   createPlatformConfigModule,
   createReadOnlyGateModule,
   FLAGS_CACHE_KEY,
+  createPlatformAdminRepository,
   registerConfigExecutors,
+  registerPlatformExecutors,
 } from './modules/platform-config';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
@@ -55,6 +57,7 @@ import {
   createPolicyStore,
   createRedisRateLimiter,
   postgresPolicySource,
+  publishPolicyChange,
   subscribeToPolicyChanges,
 } from './platform/rate-limit';
 import {
@@ -189,6 +192,9 @@ const adminAccess = createAdminAccess({
 });
 // MOD-02-API-05: flag, remote-config and maintenance changes through the approval engine.
 registerConfigExecutors(adminAccess.approvalRegistry);
+// MOD-02-API-06: rate limits, vendors and markets; an approved rate-limit change tells every API
+// instance to reload its policies (rule 15).
+registerPlatformExecutors(adminAccess.approvalRegistry, () => publishPolicyChange(redis));
 // MOD-02-API-07: the catalogue changes that need a second admin.
 registerCatalogueExecutors(adminAccess.approvalRegistry);
 // The admin event stream (MOD-00-API-07): MOD-01 decides who receives each event.
@@ -273,6 +279,7 @@ const app = createApp({
         await redis.send('DEL', [FLAGS_CACHE_KEY]);
       },
     },
+    platformAdmin: { repository: createPlatformAdminRepository(adminDatabase) },
     catalogues: {
       repository: createCatalogueRepository(adminDatabase),
       memberOptions: createMemberOptionsSource(database),
