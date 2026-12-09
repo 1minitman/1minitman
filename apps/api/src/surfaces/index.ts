@@ -3,11 +3,12 @@ import { mountAdminAccessRoutes, type AdminAccessRoutesDeps } from '../modules/a
 import type { Notifications } from '../modules/notifications';
 import {
   mountConfigRoute,
+  NEVER_READ_ONLY,
+  READ_ONLY_EXEMPT_ROUTES,
+  readOnlyGuard,
   unwiredConfigBootstrap,
-  mountSiteConfigRoutes,
-  unavailableSiteConfig,
   type ConfigBootstrapReader,
-  type SiteConfig,
+  type ReadOnlyGate,
 } from '../modules/platform-config';
 import type { AdminGuards, MemberGuards } from '../platform/auth';
 import { createRouter, type Router } from '../platform/http/router';
@@ -74,12 +75,11 @@ export interface SurfaceDeps {
    */
   configBootstrap?: ConfigBootstrapReader;
   /**
-   * MOD-02-API-03: the website's config, `GET /public/v1/config`. A website form route attaches
-   * `websiteFormGuard(deps.siteConfig, '<form>')` (platform-config) so it pauses with 503
-   * `maintenance` during website maintenance, unless the form is exempt (rule 13, OD-32).
+   * MOD-02 rule 12: read-only mode for every member write. Applied to the whole member surface
+   * before any route, so a module's write routes are covered without doing anything. Without it
+   * nothing is paused.
    */
-  siteConfig?: SiteConfig;
-  // Absent in tests of other surfaces and in the document emitter: the route answers 503.
+  readOnlyGate?: ReadOnlyGate;
   /** MOD-01: what the admin-access routes read (`GET /admin/v1/me`). */
   adminAccess: {
     readMe: AdminAccessRoutesDeps['readMe'];
@@ -94,10 +94,11 @@ export interface SurfaceDeps {
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
-  member: (router, deps) =>
-    mountConfigRoute(router, deps.configBootstrap ?? unwiredConfigBootstrap),
-  public: (router, deps) =>
-    mountSiteConfigRoutes(router, { siteConfig: deps.siteConfig ?? unavailableSiteConfig }),
+  member: (router, deps) => {
+    router.use('*', readOnlyGuard(deps.readOnlyGate ?? NEVER_READ_ONLY, READ_ONLY_EXEMPT_ROUTES));
+    return mountConfigRoute(router, deps.configBootstrap ?? unwiredConfigBootstrap);
+  },
+  public: (router) => router,
   admin: (router, deps) =>
     mountAdminAccessRoutes(router, {
       guards: deps.auth.admin,
