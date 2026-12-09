@@ -30,17 +30,29 @@ export const contextOf = (caller: Caller, adminId: string, sessionId?: string): 
 
 /**
  * Rule 16: an invited admin becomes `active` once a password is set and a factor is confirmed,
- * whichever comes last. Runs inside the caller's transaction; true when it activated.
+ * whichever comes last. The break-glass account is sealed instead (TRX-134, GAP-MOD01-38): it
+ * needs its hardware passkey, not any factor, and goes to `suspended` with no grant, its
+ * enrolment sessions ended; only break-glass opens it. Runs inside the caller's transaction;
+ * the status reached, or null when not yet ready.
  */
-export const activateIfReady = async (tx: Tx, adminId: string): Promise<boolean> => {
-  const rows = await tx.execute<{ id: string }>(sql`
-    UPDATE admin_users SET status = 'active'
-     WHERE id = ${adminId}::uuid AND status = 'invited' AND password_hash IS NOT NULL
+export const activateIfReady = async (
+  tx: Tx,
+  adminId: string,
+): Promise<'active' | 'suspended' | null> => {
+  const [row] = await tx.execute<{ status: 'active' | 'suspended' }>(sql`
+    UPDATE admin_users u
+       SET status = CASE WHEN u.is_break_glass THEN 'suspended' ELSE 'active' END::admin_status_t
+     WHERE u.id = ${adminId}::uuid AND u.status = 'invited' AND u.password_hash IS NOT NULL
        AND EXISTS (SELECT 1 FROM admin_mfa_factors f
-                    WHERE f.admin_id = ${adminId}::uuid
-                      AND f.confirmed_at IS NOT NULL AND f.revoked_at IS NULL)
-    RETURNING id`);
-  return rows.length > 0;
+                    WHERE f.admin_id = u.id AND f.confirmed_at IS NOT NULL
+                      AND f.revoked_at IS NULL AND (NOT u.is_break_glass OR f.kind = 'webauthn'))
+    RETURNING u.status::text AS status`);
+  if (row?.status === 'suspended') {
+    await tx.execute(sql`
+      UPDATE admin_sessions SET revoked_at = now(), revoke_reason = 'suspended'
+       WHERE admin_id = ${adminId}::uuid AND revoked_at IS NULL`);
+  }
+  return row?.status ?? null;
 };
 
 /** The UNIQUE on `webauthn_credential_id`, and no other constraint (review of #68). */
@@ -301,7 +313,7 @@ export const createSignInRepository = (
               action: 'admin.mfa.enrol',
               targetType: 'admin_mfa_factor',
               targetId: row!.id,
-              after: { kind: 'webauthn', label, ...(activated ? { admin_status: 'active' } : {}) },
+              after: { kind: 'webauthn', label, ...(activated ? { admin_status: activated } : {}) },
               plain: ['kind', 'admin_status'],
             });
             return { id: row!.id };

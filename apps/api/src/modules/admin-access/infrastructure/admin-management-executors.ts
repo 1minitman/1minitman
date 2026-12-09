@@ -162,7 +162,7 @@ const configInt = async (tx: Tx, key: string): Promise<number | null> => {
 };
 
 /** The staff domains, lower case; null when the key is missing or not a list of domains. */
-const allowedDomains = async (tx: Tx): Promise<string[] | null> => {
+export const allowedDomains = async (tx: Tx): Promise<string[] | null> => {
   const [row] = await tx.execute<{ value: unknown }>(
     sql`SELECT value FROM remote_config WHERE key = ${ALLOWED_DOMAINS_KEY}`,
   );
@@ -273,12 +273,16 @@ const queueInvite = async (
   });
 };
 
-/** Mints the token, stores its hash and expiry, and queues the e-mail. */
-const issueInvite = async (
+/**
+ * Mints the token, stores its hash and expiry, and queues the e-mail (N37). With no cipher the
+ * e-mail is not queued: the break-glass account's invite goes only to its custodians, printed
+ * by the bootstrap (TRX-134). The token, for the bootstrap to print, and the expiry.
+ */
+export const issueInvite = async (
   tx: Tx,
-  cipher: FieldCipher,
+  cipher: FieldCipher | null,
   input: { adminId: string; email: string; approvalId: string },
-) => {
+): Promise<{ token: string; expiresAt: Date }> => {
   const hours = await inviteHours(tx);
   const { token, tokenHash } = newInviteToken();
   const [row] = await tx
@@ -290,8 +294,8 @@ const issueInvite = async (
     .where(eq(adminUsers.id, input.adminId))
     .returning({ expiresAt: adminUsers.inviteExpiresAt });
   const expiresAt = row?.expiresAt as Date;
-  await queueInvite(tx, cipher, { ...input, token, expiresAt });
-  return expiresAt;
+  if (cipher) await queueInvite(tx, cipher, { ...input, token, expiresAt });
+  return { token, expiresAt };
 };
 
 const plainGrant = (grant: NewGrant) => ({
@@ -446,7 +450,11 @@ const inviteExecutor = (cipher: FieldCipher): ApprovalExecutor<Invite> => ({
         VALUES (${adminId}::uuid, ${grant.role_id}::uuid, ${grant.scope_kind}::scope_kind_t,
                 ${grant.scope_value}, ${requestedBy}::uuid, ${grant.expires_at}::timestamptz)`);
     }
-    const expiresAt = await issueInvite(tx, cipher, { adminId, email: change.email, approvalId });
+    const { expiresAt } = await issueInvite(tx, cipher, {
+      adminId,
+      email: change.email,
+      approvalId,
+    });
     return {
       before: targetId === null ? null : { status: 'deactivated' },
       after: {
@@ -486,7 +494,7 @@ const resendExecutor = (cipher: FieldCipher): ApprovalExecutor<Record<string, ne
     const admin = await adminOf(tx, targetId, true);
     if (!admin) throw new Error(`admin ${targetId} vanished under its lock`);
     // The old link stops working: its hash is replaced.
-    const expiresAt = await issueInvite(tx, cipher, {
+    const { expiresAt } = await issueInvite(tx, cipher, {
       adminId: admin.id,
       email: admin.email,
       approvalId,
