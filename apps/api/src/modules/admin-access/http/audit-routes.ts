@@ -45,6 +45,9 @@ const runItem = (run: AuditChainRunRow) => ({
   result: run.result,
   first_bad_chain_seq: run.firstBadChainSeq,
   first_bad_created_at: isoOrNull(run.firstBadCreatedAt),
+  last_chain_seq: run.lastChainSeq,
+  break_cause: run.breakCause,
+  null_chain_seq_rows: run.nullChainSeqRows,
   run_by: run.runBy,
   incident_id: run.incidentId,
 });

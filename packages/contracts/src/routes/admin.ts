@@ -723,8 +723,9 @@ export const auditEntryRoute = createRoute({
   tags: ['Admin access'],
   summary: 'One audit row with its changes and hashes',
   description:
-    'The row is addressed by its partition key and id. `chain` says whether the latest finished ' +
-    'verification covering the row found the chain whole.',
+    'The row is addressed by its partition key and id. `chain` says where the row stands in the ' +
+    'latest finished nightly verification: checked and whole, at or past its first bad row, or ' +
+    "not reached (`chain_seq` above the run's `last_chain_seq`).",
   security: ADMIN_SESSION_SECURITY,
   [ADMIN_PERMISSION_EXTENSION]: 'audit.read',
   [RATE_LIMIT_POLICY_EXTENSION]: null,
