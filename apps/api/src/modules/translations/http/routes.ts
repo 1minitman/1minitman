@@ -32,7 +32,6 @@ export const unwiredTranslations: Translations = {
   publish: down,
   importBundle: down,
   catalogue: down,
-  versions: down,
 };
 
 export const stringItem = (row: StringRow) => ({

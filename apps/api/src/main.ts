@@ -21,9 +21,12 @@ import {
 } from './modules/catalogues';
 import { createNotifications } from './modules/notifications';
 import {
+  createConfigAdminRepository,
   createConfigBootstrapModule,
   createPlatformConfigModule,
   createReadOnlyGateModule,
+  FLAGS_CACHE_KEY,
+  registerConfigExecutors,
 } from './modules/platform-config';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
@@ -185,6 +188,8 @@ const adminAccess = createAdminAccess({
     breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
   },
 });
+// MOD-02-API-05: flag, remote-config and maintenance changes through the approval engine.
+registerConfigExecutors(adminAccess.approvalRegistry);
 // MOD-02-API-07: the catalogue changes that need a second admin.
 registerCatalogueExecutors(adminAccess.approvalRegistry);
 // The admin event stream (MOD-00-API-07): MOD-01 decides who receives each event.
@@ -244,12 +249,7 @@ const metricsFlusher = startMetricsFlusher({
 // MOD-02: remote config and flags (API-01), `GET /v1/config` on the member login (API-02), and the
 // website's config behind `GET /public/v1/config` and the website form guard (API-03).
 const platformConfig = createPlatformConfigModule({ database, redis, logger });
-// `i18n` in the bootstrap is each locale's published catalogue version (TRX-035, TRX-142).
-const configBootstrap = createConfigBootstrapModule({
-  database,
-  config: platformConfig,
-  catalogueVersions: translations.versions,
-});
+const configBootstrap = createConfigBootstrapModule({ database, config: platformConfig });
 const readOnlyGate = createReadOnlyGateModule({ database, logger });
 
 const app = createApp({
@@ -283,6 +283,13 @@ const app = createApp({
       exports: adminAccess.exports,
       adminDirectory: adminAccess.adminDirectory,
       adminDevices: adminAccess.adminDevices,
+      breakGlass: adminAccess.breakGlass,
+    },
+    configAdmin: {
+      repository: createConfigAdminRepository(adminDatabase),
+      dropFlagCache: async () => {
+        await redis.send('DEL', [FLAGS_CACHE_KEY]);
+      },
     },
     translations,
     catalogues: {

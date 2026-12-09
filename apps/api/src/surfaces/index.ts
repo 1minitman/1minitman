@@ -8,11 +8,13 @@ import {
 } from '../modules/catalogues';
 import type { Notifications } from '../modules/notifications';
 import {
+  mountConfigAdminRoutes,
   mountConfigRoute,
   NEVER_READ_ONLY,
   READ_ONLY_EXEMPT_ROUTES,
   readOnlyGuard,
   unwiredConfigBootstrap,
+  type ConfigAdminRepository,
   mountSiteConfigRoutes,
   unavailableSiteConfig,
   type ConfigBootstrapReader,
@@ -112,12 +114,18 @@ export interface SurfaceDeps {
     exports?: AdminAccessRoutesDeps['exports'];
     adminDirectory?: AdminAccessRoutesDeps['adminDirectory'];
     adminDevices?: AdminAccessRoutesDeps['adminDevices'];
+    breakGlass?: AdminAccessRoutesDeps['breakGlass'];
   };
   /**
    * MOD-02-API-08: the A25 catalogue API (`/admin/v1/i18n`) and the published catalogue
    * (`GET /v1/i18n/{locale}`, `GET /public/v1/i18n/{locale}`). Left out, each answers 503.
    */
   translations?: Translations;
+  /**
+   * MOD-02-API-05: `/admin/v1/config/*` on the admin login. Absent, the routes are listed and
+   * refuse with 503. `dropFlagCache` clears `cfg:flags` after a kill.
+   */
+  configAdmin?: { repository?: ConfigAdminRepository; dropFlagCache?: () => Promise<void> };
   /**
    * MOD-02-API-07: the catalogues. `repository` on the admin login serves
    * `/admin/v1/catalogues/*`; `memberOptions` on the member login serves `GET /v1/options/{type}`.
@@ -156,11 +164,20 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
         ? { adminDirectory: deps.adminAccess.adminDirectory }
         : {}),
       ...(deps.adminAccess.adminDevices ? { adminDevices: deps.adminAccess.adminDevices } : {}),
+      ...(deps.adminAccess.breakGlass ? { breakGlass: deps.adminAccess.breakGlass } : {}),
     });
     mountCatalogueAdminRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.catalogues?.repository ? { repository: deps.catalogues.repository } : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    mountConfigAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      publishToAdmin: (adminId, event) => deps.realtime.adminStream.publishToAdmin(adminId, event),
+      ...(deps.configAdmin?.repository ? { repository: deps.configAdmin.repository } : {}),
+      ...(deps.configAdmin?.dropFlagCache ? { dropFlagCache: deps.configAdmin.dropFlagCache } : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
     return mountTranslationAdminRoutes(router, {
