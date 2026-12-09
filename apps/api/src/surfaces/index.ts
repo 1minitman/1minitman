@@ -3,8 +3,11 @@ import { mountAdminAccessRoutes, type AdminAccessRoutesDeps } from '../modules/a
 import type { Notifications } from '../modules/notifications';
 import {
   mountConfigRoute,
+  NEVER_READ_ONLY,
+  readOnlyGuard,
   unwiredConfigBootstrap,
   type ConfigBootstrapReader,
+  type ReadOnlyGate,
 } from '../modules/platform-config';
 import type { AdminGuards, MemberGuards } from '../platform/auth';
 import { createRouter, type Router } from '../platform/http/router';
@@ -70,6 +73,12 @@ export interface SurfaceDeps {
    * 503 `dependency_unavailable`.
    */
   configBootstrap?: ConfigBootstrapReader;
+  /**
+   * MOD-02 rule 12: read-only mode for every member write. Applied to the whole member surface
+   * before any route, so a module's write routes are covered without doing anything. Without it
+   * nothing is paused.
+   */
+  readOnlyGate?: ReadOnlyGate;
   /** MOD-01: what the admin-access routes read (`GET /admin/v1/me`). */
   adminAccess: {
     readMe: AdminAccessRoutesDeps['readMe'];
@@ -84,8 +93,10 @@ export interface SurfaceDeps {
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
-  member: (router, deps) =>
-    mountConfigRoute(router, deps.configBootstrap ?? unwiredConfigBootstrap),
+  member: (router, deps) => {
+    router.use('*', readOnlyGuard(deps.readOnlyGate ?? NEVER_READ_ONLY));
+    return mountConfigRoute(router, deps.configBootstrap ?? unwiredConfigBootstrap);
+  },
   public: (router) => router,
   admin: (router, deps) =>
     mountAdminAccessRoutes(router, {
