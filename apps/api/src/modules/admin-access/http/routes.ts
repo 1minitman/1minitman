@@ -22,6 +22,8 @@ import { mountAdminManagementRoutes } from './admin-management-routes';
 import { mountAdminDeviceRoutes } from './admin-device-routes';
 import type { AdminDirectory } from '../infrastructure/admin-directory';
 import type { AdminDevices } from '../infrastructure/admin-devices';
+import type { BreakGlass } from '../infrastructure/break-glass';
+import { mountBreakGlassRoutes } from './break-glass-routes';
 import type { RbacReader } from '../infrastructure/rbac-reader';
 import type { ApprovalEngine } from '../infrastructure/approval-engine';
 import { mountSignInRoutes, type SignInRoutesDeps } from './sign-in-routes';
@@ -100,6 +102,7 @@ const unwiredDirectory: AdminDirectory = {
 };
 
 const unwiredDevices: AdminDevices = { list: down, register: down, revoke: down };
+const unwiredBreakGlass: BreakGlass = { accountId: down, close: down };
 
 const unwiredRbac: RbacReader = {
   permissions: down,
@@ -147,6 +150,8 @@ export interface AdminAccessRoutesDeps {
   adminDirectory?: AdminDirectory;
   /** Trusted devices (MOD-01-API-09 (b)); without it every device route answers 503. */
   adminDevices?: AdminDevices;
+  /** Break-glass (MOD-01-API-09 (c)); without it both routes answer 503. */
+  breakGlass?: BreakGlass;
 }
 
 /** MOD-01 routes on the admin surface router (base path `/admin/v1`). */
@@ -207,6 +212,13 @@ export const mountAdminAccessRoutes = (router: Router, deps: AdminAccessRoutesDe
   mountAdminDeviceRoutes(router, {
     guards: deps.guards,
     devices: deps.adminDevices ?? unwiredDevices,
+    idempotency: deps.idempotency,
+  });
+  mountBreakGlassRoutes(router, {
+    appEnv: wiring.appEnv,
+    guards: deps.guards,
+    breakGlass: deps.breakGlass ?? unwiredBreakGlass,
+    approvals: deps.approvals ?? unwiredApprovals,
     idempotency: deps.idempotency,
   });
   mountAuditRoutes(router, {
