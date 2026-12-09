@@ -66,6 +66,7 @@ export const createSignInRepository = (
     passwordHash: adminUsers.passwordHash,
     passwordSetAt: adminUsers.passwordSetAt,
     lockedUntil: adminUsers.lockedUntil,
+    isBreakGlass: adminUsers.isBreakGlass,
   };
   return {
     async findByEmail(email) {

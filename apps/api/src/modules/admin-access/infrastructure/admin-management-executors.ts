@@ -89,6 +89,7 @@ type AdminRow = {
   invite_expires_at: Date | string | null;
   locked_until: Date | string | null;
   lock_incident_id: string | null;
+  is_break_glass: boolean;
 };
 
 /** The admin row, locked with NO KEY UPDATE when asked: the lock of rule 34 for A08 changes. */
@@ -96,7 +97,7 @@ const adminOf = async (tx: Tx, adminId: string | null, lock = false): Promise<Ad
   if (!adminId) return null;
   const rows = await tx.execute<AdminRow>(sql`
     SELECT id, email::text AS email, status::text AS status, full_name, display_name,
-           invite_expires_at, locked_until, lock_incident_id
+           invite_expires_at, locked_until, lock_incident_id, is_break_glass
     FROM admin_users WHERE id = ${adminId}::uuid
     ${lock ? sql`FOR NO KEY UPDATE` : sql``}`);
   return rows[0] ?? null;
@@ -544,6 +545,18 @@ const updateExecutor: ApprovalExecutor<NameChange> = {
 
 // Suspend, reactivate, deactivate.
 
+/**
+ * The break-glass account opens and closes only through break-glass (MOD-01-API-09 (c),
+ * TRX-123): a plain reactivation would skip the second super admin's approval and the 4-hour
+ * grant, and a plain suspension would skip the close's incident and grant revocation.
+ */
+const breakGlassProblem = (admin: AdminRow): ApprovalCheckRefusal | null =>
+  admin.is_break_glass
+    ? illegal('the break-glass account opens and closes through break-glass', {
+        cause: 'break_glass',
+      })
+    : null;
+
 const statusField = async (tx: Tx, targetId: string | null) => {
   const admin = await adminOf(tx, targetId, true);
   return admin ? { status: admin.status } : null;
@@ -559,7 +572,7 @@ const suspendExecutor = (announce: (adminId: string) => Promise<void>): Approval
     const admin = await adminOf(tx, targetId);
     if (!admin) return { code: 'not_found' };
     if (admin.status !== 'active') return illegal(`the admin is ${admin.status}`);
-    return lastSuperAdminProblem(tx, admin.id);
+    return breakGlassProblem(admin) ?? lastSuperAdminProblem(tx, admin.id);
   },
   barred: (_tx, adminId, targetId) => Promise.resolve(adminId === targetId),
   async execute(tx, { targetId }) {
@@ -587,7 +600,7 @@ const reactivateExecutor: ApprovalExecutor = {
     if (!admin) return { code: 'not_found' };
     // Only from suspended: a deactivated admin comes back only through a re-invite.
     if (admin.status !== 'suspended') return illegal(`the admin is ${admin.status}`);
-    return null;
+    return breakGlassProblem(admin);
   },
   barred: (_tx, adminId, targetId) => Promise.resolve(adminId === targetId),
   async execute(tx, { targetId }) {

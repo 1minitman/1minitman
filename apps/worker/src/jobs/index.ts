@@ -1,5 +1,6 @@
 import { backupSettingsFromProcess } from '../backups/settings';
 import type { JobDefinition } from '../platform/job';
+import { adminBreakGlassExpire } from './admin-break-glass-expire';
 import { createBackupsDump } from './backups-dump';
 import { createExportsAdminBuild } from './exports-admin-build';
 import { createExportsAdminPurge } from './exports-admin-purge';
@@ -28,4 +29,6 @@ export const jobs: JobDefinition[] = [
     storage: exportStorageFromProcess,
     appEnv: process.env.APP_ENV ?? 'local',
   }),
+  // Break-glass closes when its grant ends (MOD-01-API-09 (c), TRX-123).
+  adminBreakGlassExpire,
 ];

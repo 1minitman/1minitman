@@ -60,6 +60,8 @@ import {
   AdminGrantCreateSchema,
   AdminGrantExtendSchema,
   AdminApprovalAcceptedSchema,
+  AdminBreakGlassCloseSchema,
+  AdminBreakGlassClosedSchema,
   AdminExportLinkSchema,
   AdminExportListQuerySchema,
   AdminExportPageSchema,
@@ -371,13 +373,15 @@ export const adminTotpStartRoute = createRoute({
   path: '/me/mfa/totp/start',
   tags: ['Admin access'],
   summary: 'Add an authenticator app: a new secret',
-  description: SECRET_ANSWER_NOTE,
+  description:
+    SECRET_ANSWER_NOTE +
+    ' The break-glass account enrols no authenticator app (409 `illegal_state`, `cause: break_glass`).',
   security: ADMIN_SESSION_SECURITY,
   [ADMIN_PERMISSION_EXTENSION]: null,
   [RATE_LIMIT_POLICY_EXTENSION]: null,
   request: { headers: IdempotencyHeadersSchema, body: json(AdminTotpStartSchema) },
   responses: {
-    ...problemResponses(...OWN_ACCOUNT_PROBLEMS, ...IDEMPOTENCY_KEY_PROBLEMS),
+    ...problemResponses(...OWN_ACCOUNT_PROBLEMS, 'illegal_state', ...IDEMPOTENCY_KEY_PROBLEMS),
     200: {
       description: 'The secret, shown once. Not stored by the client.',
       content: { 'application/json': { schema: AdminTotpEnrolmentSchema } },
@@ -399,6 +403,7 @@ export const adminTotpConfirmRoute = createRoute({
       ...OWN_ACCOUNT_PROBLEMS,
       'not_found',
       'code_wrong',
+      'illegal_state',
       ...IDEMPOTENCY_KEY_PROBLEMS,
     ),
     201: {
@@ -1515,6 +1520,57 @@ export const adminDeviceRevokeRoute = createRoute({
     200: {
       description: 'The revoked device.',
       content: { 'application/json': { schema: AdminDeviceSchema } },
+    },
+  },
+});
+
+// Break-glass (MOD-01-API-09 (c), rule 24, [ADM A03g], TRX-123).
+
+export const adminBreakGlassActivateRoute = createRoute({
+  method: 'post',
+  path: '/break-glass/activate',
+  tags: ['Admin access'],
+  summary: 'Ask to open the break-glass account',
+  description:
+    'Needs `security.break_glass` with step-up and a reason; a second super admin approves ' +
+    '(`approvals.decide` and `security.break_glass`). On approval the single `is_break_glass` ' +
+    'account becomes active with a global `super_admin` grant for 4 hours, and every super ' +
+    'admin gets a `breakglass.activated` notification. 404 when no break-glass account exists; ' +
+    '409 `illegal_state` when it is not suspended or a grant is still open. When no super admin ' +
+    'can sign in, the custodians use the offline CLI instead.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: 'security.break_glass',
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { headers: IdempotencyHeadersSchema, body: json(AdminApprovalReasonSchema) },
+  responses: requestResponses,
+});
+
+export const adminBreakGlassCloseRoute = createRoute({
+  method: 'post',
+  path: '/break-glass/close',
+  tags: ['Admin access'],
+  summary: 'Close the break-glass account now',
+  description:
+    'Needs `security.break_glass` with step-up and a reason: the break-glass session itself or ' +
+    'any super admin. Done at once, never sent for approval. Revokes the grant, ends every ' +
+    "session of the account (the caller's too, when it is the account), suspends it with a " +
+    'password change due, opens a security incident linking the grant and the audit range, and ' +
+    'notifies every super admin (`breakglass.closed`). 409 `illegal_state` when no grant is open. ' +
+    'A grant that reaches its end is closed the same way by the `admin.break_glass.expire` job.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: 'security.break_glass',
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { headers: IdempotencyHeadersSchema, body: json(AdminBreakGlassCloseSchema) },
+  responses: {
+    ...problemResponses(
+      ...PERMISSION_PROBLEMS,
+      ...IDEMPOTENT_WRITE_PROBLEMS,
+      'not_found',
+      'illegal_state',
+    ),
+    200: {
+      description: 'Closed.',
+      content: { 'application/json': { schema: AdminBreakGlassClosedSchema } },
     },
   },
 });
