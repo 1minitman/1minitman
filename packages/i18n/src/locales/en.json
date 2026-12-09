@@ -68,6 +68,8 @@
   "error.internal": "We hit a problem on our side. Try again, or contact support and quote reference {request_id}.",
   "error.expired": "This has expired. Start again to get a new one.",
   "error.not_pending": "That's no longer waiting for an answer. Refresh to see where it stands now.",
+  "error.channel_unavailable": "We can't send a code that way. Choose another option.",
+  "error.already_answered": "You've already answered this. Refresh to see where it stands now.",
   "error.approval_self": "You can't decide your own request. Someone else needs to approve it.",
   "error.approval_target_changed": "This has changed since the request was made. Ask for a new approval.",
   "error.no_connection": "You're offline. Check your connection and try again.",
