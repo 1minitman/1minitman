@@ -208,6 +208,8 @@ describe.skipIf(!url)('admin sign-in alerts on PostgreSQL (MOD-01-API-09 (a), ru
         cipher,
         passkeys: createPasskeyVerifier('http://localhost:5173'),
         breach: { isBreached: () => Promise.resolve(false) },
+        // Rule 8's floor is tested in sign-in.test.ts; here each wrong password would sleep 600 ms.
+        passwordFloorMs: 0,
       },
     });
     const base = testAppDeps();
