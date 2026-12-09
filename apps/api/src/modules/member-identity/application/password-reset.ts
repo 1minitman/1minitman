@@ -42,7 +42,8 @@ export interface ResetStore {
   ): Promise<{ resetId: string; userId: string | null } | null>;
   /**
    * Sets the password (`must_change` false), marks the reset completed (`signed_out_others`)
-   * and queues N19, in one transaction; false when the reset is unknown or already completed.
+   * and queues N19, in one transaction; false when the reset is unknown or already completed,
+   * or when the member's status (read under a row lock) may no longer reset.
    */
   complete(grant: ResetGrant, passwordHash: string): Promise<boolean>;
 }
@@ -157,7 +158,10 @@ export const createPasswordReset = (deps: PasswordResetDeps) => ({
     await sessions.ender.endAll(grant.userId);
     const taken = await deps.tokens.take(input.resetToken);
     if (!taken) throw new ProblemError('unauthenticated');
+    // A member suspended or banned since start is refused here, as an unknown one would be.
     if (!(await deps.store.complete(taken, hash))) throw new ProblemError('unauthenticated');
+    // A session opened with the old password between the first end and the commit ends too.
+    await sessions.ender.endAll(taken.userId);
     return sessions.starter.start({ memberId: taken.userId, ip: input.ip });
   },
 });

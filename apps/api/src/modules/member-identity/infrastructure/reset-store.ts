@@ -2,11 +2,12 @@ import { enqueueNotification, withMemberTx, type Database } from '@1minitman/db'
 import type { RedisClient } from 'bun';
 import { sql } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
-import type {
-  ResetAccount,
-  ResetGrant,
-  ResetStore,
-  ResetTokens,
+import {
+  RESETTABLE_STATUSES,
+  type ResetAccount,
+  type ResetGrant,
+  type ResetStore,
+  type ResetTokens,
 } from '../application/password-reset';
 
 // PostgreSQL and Redis side of password reset (MOD-03-API-05; GAP-MOD03-23, TRX-143).
@@ -42,6 +43,11 @@ export const createResetStore = (database: Database): ResetStore => ({
 
   complete: (grant, passwordHash) =>
     withMemberTx(database, grant.userId, async (tx) => {
+      // The status is read again under a row lock: a member suspended, banned or deleted since
+      // start may not reset, and a status change waits for this transaction (TRX-143 E).
+      const [user] = await tx.execute<{ status: string }>(sql`
+        SELECT status::text AS status FROM users WHERE id = ${grant.userId}::uuid FOR UPDATE`);
+      if (!user || !(RESETTABLE_STATUSES as readonly string[]).includes(user.status)) return false;
       const done = await tx.execute(sql`
         UPDATE password_resets SET completed_at = now(), signed_out_others = true
          WHERE id = ${grant.resetId}::uuid AND user_id = ${grant.userId}::uuid

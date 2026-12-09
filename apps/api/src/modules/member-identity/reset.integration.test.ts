@@ -39,6 +39,8 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
   let rateLimits: RateLimits;
   const sent: { to: string; code: string; locale: string }[] = [];
   const ended: string[] = [];
+  /** Each end's member and whether the old password was still set at that moment. */
+  const endings: { memberId: string; oldPassword: boolean }[] = [];
   const started: string[] = [];
   const addresses: string[] = [];
   let failEnd = false;
@@ -51,10 +53,13 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
   };
   const sessions = {
     ender: {
-      endAll: (memberId: string) => {
-        if (failEnd) return Promise.reject(new Error('deny list down'));
+      endAll: async (memberId: string) => {
+        if (failEnd) throw new Error('deny list down');
         ended.push(memberId);
-        return Promise.resolve();
+        const rows = await admin.db.execute(sql`
+          SELECT 1 FROM password_credentials
+           WHERE user_id = ${memberId}::uuid AND password_hash = '$argon2id$synthetic-old'`);
+        endings.push({ memberId, oldPassword: rows.length > 0 });
       },
     },
     starter: {
@@ -270,7 +275,12 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(await json(res)).toMatchObject({ token_type: 'Bearer', refresh_token: 'r'.repeat(43) });
-    expect(ended.filter((m) => m === id)).toHaveLength(1);
+    // Once before the password changes, and again after it commits, so a session opened with the
+    // old password in between ends too; then this device is signed in.
+    expect(endings.filter((e) => e.memberId === id)).toEqual([
+      { memberId: id, oldPassword: true },
+      { memberId: id, oldPassword: false },
+    ]);
     expect(started.filter((m) => m === id)).toHaveLength(1);
     const [credential] = await admin.db.execute<{ hash: string; must_change: boolean }>(sql`
       SELECT password_hash AS hash, must_change FROM password_credentials
@@ -297,6 +307,24 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
     expect(
       (await post('complete', { reset_token: 'short', new_password: NEW_PASSWORD })).status,
     ).toBe(401);
+  });
+
+  test('complete: a member suspended or banned since start is refused and nothing changes', async () => {
+    for (const status of ['suspended', 'banned']) {
+      const { email, id } = await member();
+      const token = await tokenFor(email);
+      await admin.db.execute(
+        sql`UPDATE users SET status = ${status}::account_status_t WHERE id = ${id}::uuid`,
+      );
+      const res = await post('complete', { reset_token: token, new_password: NEW_PASSWORD });
+      expect(res.status).toBe(401);
+      expect((await json(res)).reason).toBe('unauthenticated');
+      const [credential] = await admin.db.execute<{ hash: string }>(sql`
+        SELECT password_hash AS hash FROM password_credentials WHERE user_id = ${id}::uuid`);
+      expect(credential!.hash).toBe('$argon2id$synthetic-old');
+      expect(await resetsFor(email)).toEqual([{ user_id: id, completed: false, others: true }]);
+      expect(started).not.toContain(id);
+    }
   });
 
   test('complete: a provider-only member gains a password', async () => {
