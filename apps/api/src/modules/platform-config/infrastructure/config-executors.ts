@@ -2,7 +2,7 @@ import type { Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApprovalExecutor, ApprovalRegistry } from '../../admin-access';
-import { remoteValueProblem } from '../domain/config-admin';
+import { ADMIN_RULE46_KEYS, adminRuleProblem, remoteValueProblem } from '../domain/config-admin';
 import { parseFlagRules } from '../domain/flags';
 
 // The admin config changes that need a second admin (MOD-02-API-05; rules 5–7; GAP-MOD02-18,
@@ -134,6 +134,22 @@ const lockRemote = async (tx: Tx, key: string | null) =>
         )
       )[0];
 
+/** The facts MOD-01 rule 46 compares an `admin.*` value with, read in the write's transaction. */
+const adminRuleFacts = async (tx: Tx) => {
+  const roles = await rows(tx, sql`SELECT key FROM admin_roles`);
+  const idle = await rows(
+    tx,
+    sql`SELECT key, value FROM remote_config
+         WHERE key IN ('admin.session_idle_minutes', 'admin.session_idle_warning_minutes')`,
+  );
+  const valueOf = (key: string) => idle.find((row) => row.key === key)?.value;
+  return {
+    roleKeys: new Set(roles.map((row) => String(row.key))),
+    idleMinutes: valueOf('admin.session_idle_minutes'),
+    idleWarningMinutes: valueOf('admin.session_idle_warning_minutes'),
+  };
+};
+
 /** The remote-config permissions that have an executor; a row naming another one is refused. */
 export const REMOTE_CONFIG_PERMISSIONS = ['config.remote', 'sanctions.manage'] as const;
 
@@ -166,7 +182,13 @@ export const remoteUpdateExecutor = (permissionKey: string): ApprovalExecutor<Re
         details: { detail: `the key is now governed by ${String(row.permission_key)}` },
       };
     }
-    const problem = remoteValueProblem(row as never, change.value);
+    const problem =
+      remoteValueProblem(row as never, change.value) ??
+      // MOD-01 rule 46, checked when asked and again when approved: the other idle key or the
+      // roles may have changed in between.
+      ((ADMIN_RULE46_KEYS as readonly string[]).includes(key ?? '')
+        ? adminRuleProblem(key ?? '', change.value, await adminRuleFacts(tx))
+        : null);
     return problem ? fieldError('value', problem) : null;
   },
   async execute(tx, { approvalId, targetId, change, requestedBy }) {
