@@ -17,3 +17,4 @@ export * from './errors/field-errors';
 export * from './schemas/catalogues';
 export * from './schemas/config-admin';
 export * from './schemas/platform-admin';
+export * from './schemas/member-signup';

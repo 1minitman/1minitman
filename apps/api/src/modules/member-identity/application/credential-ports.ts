@@ -109,3 +109,17 @@ export interface IntegrityVerifier {
     nonce: string;
   }): Promise<IntegrityVerdict>;
 }
+
+/**
+ * Emails a one-time code (GAP-MOD03-24: the "Your code" template is MOD-11's, TRX-059). Unwired
+ * until MOD-11 seeds it: a flow that needs it answers 503 for every address alike.
+ */
+export interface CodeEmailSender {
+  send(input: {
+    to: string;
+    code: string;
+    purpose: OtpPurpose;
+    locale: 'en' | 'pcm' | 'fr';
+    expiresAt: Date;
+  }): Promise<void>;
+}

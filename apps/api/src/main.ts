@@ -34,7 +34,9 @@ import {
   accessTokenIssuer,
   accessTokenKeysFromEnv,
   createAccessTokens,
+  createEmailSignupModule,
   createSessionTokens,
+  integrityVerifierFor,
 } from './modules/member-identity';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
@@ -286,6 +288,18 @@ const configBootstrap = createConfigBootstrapModule({
   catalogueVersions: translations.versions,
 });
 const readOnlyGate = createReadOnlyGateModule({ database, logger });
+// Email sign-up (MOD-03-API-03a). The code e-mail waits for MOD-11's "Your code" template
+// (GAP-MOD03-24), so `email/start` answers 503 until a sender is wired; `email/verify` needs the
+// member token key pair.
+const memberSignup = createEmailSignupModule({
+  database,
+  redis,
+  rateLimits,
+  flags: platformConfig.flags,
+  integrity: integrityVerifierFor(env.APP_ENV),
+  ...(sessionTokens ? { sessions: sessionTokens } : {}),
+  logger,
+});
 
 const app = createApp({
   env,
@@ -310,6 +324,7 @@ const app = createApp({
     configBootstrap,
     readOnlyGate,
     memberIdentity: sessionTokens ? { tokens: sessionTokens } : {},
+    memberSignup,
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),
