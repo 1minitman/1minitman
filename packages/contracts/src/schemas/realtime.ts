@@ -121,5 +121,28 @@ export type AdminStreamEvent = z.infer<typeof AdminStreamEventSchema>;
 export const ADMIN_SESSION_REVOKED = 'session.revoked';
 export const AdminSessionRevokedDataSchema = z.strictObject({});
 
+/**
+ * MOD-01 `security.alert` (rule 22, TRX-121): a sign-in alert was raised. Sent to the admin it is
+ * about (except `spray`) and to every holder of `admins.manage`; the bell row is written with it.
+ */
+export const ADMIN_SECURITY_ALERT = 'security.alert';
+export const AdminSecurityAlertEventDataSchema = z.strictObject({
+  id: z.uuid(),
+  rule: z.string(),
+  admin_id: z.uuid().nullable(),
+});
+
+/**
+ * MOD-01 `audit.appended` (GAP-MOD01-05 (e), TRX-121): an audit row was committed. Sent to
+ * holders of `audit.read`; the console refreshes an open audit list. The id is a 64-bit number
+ * as text.
+ */
+export const ADMIN_AUDIT_APPENDED = 'audit.appended';
+export const AdminAuditAppendedDataSchema = z.strictObject({
+  id: z.string().regex(/^\d{1,19}$/),
+  action: z.string(),
+  created_at: TimestampSchema,
+});
+
 /** The client falls back to polling this often while the stream is down [ADM §1.6]. */
 export const ADMIN_STREAM_POLL_SECONDS = 30;

@@ -10,6 +10,36 @@ interface Props {
 const { locale } = Astro.props;
 const t = createTranslator(locale);
 const links = HEADER_LINKS.filter((link) => link.ready);
+
+// W05 [WEB W05], board W-01 Shell: one button cycling System → Light → Dark. The state shown
+// follows `data-theme`, which the inline head script sets before first paint, so the label is
+// right without waiting for this component's script. Icons from the one stroke set.
+const MODES = [
+  {
+    mode: 'system',
+    label: 'site.theme.system',
+    aria: 'site.theme.aria.system',
+    on: 'site.theme.on.system',
+    icon: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z',
+    fill: 'M12 2a10 10 0 0 0 0 20z',
+  },
+  {
+    mode: 'light',
+    label: 'site.theme.light',
+    aria: 'site.theme.aria.light',
+    on: 'site.theme.on.light',
+    icon: 'M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42',
+    fill: '',
+  },
+  {
+    mode: 'dark',
+    label: 'site.theme.dark',
+    aria: 'site.theme.aria.dark',
+    on: 'site.theme.on.dark',
+    icon: 'M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z',
+    fill: '',
+  },
+] as const;
 ---
 
 <header class="sticky top-0 z-10 border-b border-border bg-bg">
@@ -35,16 +65,38 @@ const links = HEADER_LINKS.filter((link) => link.ready);
       )
     }
     <div class="ml-auto flex items-center gap-3">
-      <label class="sr-only" for="theme">Theme</label>
-      <select
+      <button
+        type="button"
         id="theme"
-        data-testid="header.theme.select"
-        class="h-11 rounded-sm border border-border-strong bg-bg px-2 text-body-sm"
+        data-testid="header.theme"
+        aria-label={t('site.theme.aria.system')}
+        data-aria={JSON.stringify(Object.fromEntries(MODES.map((m) => [m.mode, t(m.aria)])))}
+        data-on={JSON.stringify(Object.fromEntries(MODES.map((m) => [m.mode, t(m.on)])))}
+        class="theme-toggle flex h-11 items-center gap-1.5 rounded-sm border border-border-strong bg-bg px-3 text-body-sm font-bold"
       >
-        <option value="system">System</option>
-        <option value="light">Light</option>
-        <option value="dark">Dark</option>
-      </select>
+        {
+          MODES.map((m) => (
+            <span class={`theme-state theme-${m.mode} items-center gap-1.5`}>
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d={m.icon} />
+                {m.fill && <path d={m.fill} fill="currentColor" stroke="none" />}
+              </svg>
+              {t(m.label)}
+            </span>
+          ))
+        }
+      </button>
+      <p id="theme-status" role="status" class="sr-only" data-testid="header.theme.status"></p>
       {
         DOWNLOAD_LINK.ready && (
           <a
@@ -61,26 +113,30 @@ const links = HEADER_LINKS.filter((link) => link.ready);
 </header>
 
 <script>
+  import { applyTheme, currentTheme, nextTheme } from '../lib/theme';
+
   // Theme toggle (W05). The no-flash part runs inline in <head>; this only handles changes.
-  const select = document.querySelector<HTMLSelectElement>('#theme');
-  if (select) {
-    let saved = 'system';
-    try {
-      saved = localStorage.getItem('mm-theme') ?? 'system';
-    } catch {
-      // Storage blocked: stay on System.
-    }
-    select.value = saved;
-    select.addEventListener('change', () => {
-      const value = select.value;
-      if (value === 'system') document.documentElement.removeAttribute('data-theme');
-      else document.documentElement.setAttribute('data-theme', value);
-      try {
-        if (value === 'system') localStorage.removeItem('mm-theme');
-        else localStorage.setItem('mm-theme', value);
-      } catch {
-        // Applied for this visit only.
-      }
+  const button = document.querySelector<HTMLButtonElement>('#theme');
+  const status = document.querySelector<HTMLElement>('#theme-status');
+  if (button) {
+    const aria = JSON.parse(button.dataset.aria ?? '{}') as Record<string, string>;
+    const on = JSON.parse(button.dataset.on ?? '{}') as Record<string, string>;
+    const root = document.documentElement;
+    button.setAttribute('aria-label', aria[currentTheme(root)] ?? '');
+    button.addEventListener('click', () => {
+      const theme = nextTheme(currentTheme(root));
+      applyTheme(root, theme, safeStorage());
+      button.setAttribute('aria-label', aria[theme] ?? '');
+      if (status) status.textContent = on[theme] ?? '';
     });
+  }
+
+  /** `localStorage`, or nothing when the browser refuses it: the theme then lasts this visit. */
+  function safeStorage(): Storage | undefined {
+    try {
+      return window.localStorage;
+    } catch {
+      return undefined;
+    }
   }
 </script>

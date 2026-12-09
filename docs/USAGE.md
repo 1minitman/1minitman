@@ -243,12 +243,17 @@ Add a file under `apps/site/src/pages/`, then set `ready: true` for its link in
 The website ships no inline code: its Content-Security-Policy allows none, and the build fails
 on an inline script, a `<style>` element or a style attribute. Put scripts in a component's
 `<script>` (Astro emits a file) and styles in classes. Run `pnpm check:site` before you push: it
-builds the site and runs the colour, link, JSON-LD, size and browser tests.
+builds the site and runs the colour, link, JSON-LD, size and browser tests, then Lighthouse.
 
 Size budgets are in `budgets.json` at the repository root. After a build, `pnpm check:budgets`
 measures every page of the website against them (HTML, CSS, first-view JavaScript, the text font,
 hero images, which are the files matching `heroPattern` there, and the first view as a whole); add `-- --report` to see each measure. Text files
 are counted gzip-compressed, and 1 KB is 1,000 bytes.
+
+Lighthouse CI holds the website to its budgets: every category 95 or more, LCP at most 2.5 s, CLS
+at most 0.1, on the home page of each locale (median of three runs, throttled mobile profile).
+The numbers are in `apps/site/lighthouserc.json`; to run it alone after a build,
+`pnpm --filter @1minitman/site lighthouse`. Reports land in `apps/site/.lighthouseci/`.
 
 The member app's download size is the `app` section of the same file. After an Android release
 build (section 7), `pnpm --filter @1minitman/mobile check:size` works out what one phone downloads

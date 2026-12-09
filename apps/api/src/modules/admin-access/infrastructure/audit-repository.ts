@@ -7,7 +7,7 @@ import {
   adminUsers,
   remoteConfig,
 } from '@1minitman/db/schema';
-import { and, desc, eq, gte, isNotNull, lte, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
 import { defineKeysetList } from '../../../platform/pagination';
 import type {
   AuditChainRunRow,
@@ -75,6 +75,9 @@ const runColumns = {
   result: adminAuditChainRuns.result,
   firstBadChainSeq: sql<string | null>`(${adminAuditChainRuns.firstBadChainSeq})::text`,
   firstBadCreatedAt: adminAuditChainRuns.firstBadCreatedAt,
+  lastChainSeq: sql<string | null>`(${adminAuditChainRuns.lastChainSeq})::text`,
+  breakCause: adminAuditChainRuns.breakCause,
+  nullChainSeqRows: adminAuditChainRuns.nullChainSeqRows,
   runBy: adminAuditChainRuns.runBy,
   incidentId: adminAuditChainRuns.incidentId,
 };
@@ -130,8 +133,7 @@ export const createAuditLogRepository = (database: Database): AuditLogRepository
       return (row as AuditEntryDetailRow | undefined) ?? null;
     },
 
-    async coveringRun(createdAt) {
-      const at = sql`${createdAt}::timestamptz`;
+    async latestNightlyRun() {
       const [row] = await db
         .select(runColumns)
         .from(adminAuditChainRuns)
@@ -139,8 +141,7 @@ export const createAuditLogRepository = (database: Database): AuditLogRepository
           and(
             isNotNull(adminAuditChainRuns.finishedAt),
             isNotNull(adminAuditChainRuns.result),
-            lte(adminAuditChainRuns.rangeFrom, at),
-            gte(adminAuditChainRuns.rangeTo, at),
+            isNull(adminAuditChainRuns.runBy),
           ),
         )
         .orderBy(desc(adminAuditChainRuns.startedAt), desc(adminAuditChainRuns.id))

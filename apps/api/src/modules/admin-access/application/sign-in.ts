@@ -15,6 +15,7 @@ import type {
   LoginLimiter,
   PasskeyVerifier,
   SignInAdmin,
+  SignInAlerts,
   SignInFactor,
   SignInRepository,
   SignInState,
@@ -99,6 +100,8 @@ export interface SignInDeps {
   pendingSeconds: number;
   /** Null when passkeys are not configured: the passkey step answers 503 (TOTP still works). */
   passkeys: PasskeyVerifier | null;
+  /** The sign-in alerts (MOD-01-API-09 (a)); none in tools and older tests. */
+  alerts?: SignInAlerts;
 }
 
 const emailDigest = (email: string) =>
@@ -126,6 +129,7 @@ export const createSignIn = (deps: SignInDeps) => {
       step,
       success: failureReason === null,
       failureReason,
+      ipCountry: caller.country ?? null,
     });
 
   const lockedRefusal = (seconds: number): Refusal => ({
@@ -142,6 +146,8 @@ export const createSignIn = (deps: SignInDeps) => {
     wrong: Refusal,
   ): Promise<Refusal> => {
     const counted = await deps.limiter.fail(email);
+    // The failed step is already recorded, so the rules count it (rule 22).
+    await deps.alerts?.afterFailure({ caller, adminId: admin?.id ?? null });
     if (counted.outcome === 'unavailable') return { ok: false, code: 'dependency_unavailable' };
     if (counted.outcome !== 'allowed') {
       if (admin) {
@@ -162,6 +168,11 @@ export const createSignIn = (deps: SignInDeps) => {
       return { ok: false, code: 'mfa_enrolment_required', details: { cause: 'invited' } };
     }
     if (admin.status !== 'active') return { ok: false, code: 'suspended' };
+    // A lock by "This wasn't me" or an admin (rule 23): no new session until it ends, as no
+    // request of an existing one is served (the pipeline's status step).
+    if (admin.lockedUntil && admin.lockedUntil > now()) {
+      return { ok: false, code: 'locked', details: { until: admin.lockedUntil.toISOString() } };
+    }
     return null;
   };
 
@@ -341,6 +352,12 @@ export const createSignIn = (deps: SignInDeps) => {
       });
       await deps.state.end(pendingToken!);
       await attempt(admin.email, admin, caller, 'mfa', null);
+      await deps.alerts?.afterSignIn({
+        caller,
+        adminId: admin.id,
+        sessionId: session.sessionId,
+        at: now(),
+      });
       return { ok: true, session };
     });
   };
