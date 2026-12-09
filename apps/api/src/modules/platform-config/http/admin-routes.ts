@@ -182,7 +182,7 @@ export const mountConfigAdminRoutes = (router: Router, deps: ConfigAdminDeps): R
       ...superAdmins.map((adminId) =>
         deps.publishToAdmin?.(adminId, {
           type: CONFIG_CHANGED_EVENT,
-          data: { kind: 'flag', key, enabled: false, killed: true },
+          data: { kind: 'flag', key, action: 'config.flag.kill', enabled: false, killed: true },
           permission: null,
         }),
       ),
