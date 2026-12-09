@@ -39,13 +39,20 @@ export interface FakeState {
   ended: 'idle' | 'expired' | 'revoked' | null;
   /** The signed-in admin's sessions, and everyone's (A03). */
   ownSessions: FakeSession[];
-  adminSessions: (FakeSession & { admin_id: string })[];
+  adminSessions: FakeAdminSession[];
   /** How far the page's clock was moved ahead of this process's (`forwardClock`), in ms. */
   clockAhead: number;
   /** Sent on the stream when a tab connects: `session.revoked` ends the tab's session. */
   streamEvents: string[];
   /** Every request seen, in order. */
-  calls: { method: string; path: string; body: unknown; idempotencyKey: string | null }[];
+  calls: {
+    method: string;
+    path: string;
+    /** The query string as sent, without `?`. */
+    query: string;
+    body: unknown;
+    idempotencyKey: string | null;
+  }[];
 }
 
 export interface FakeSession {
@@ -73,6 +80,13 @@ export const SAFARI_IPHONE =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
 export const EDGE_WINDOWS =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0';
+
+/** A row of everyone's list: the session, and the admin it belongs to by id, name and masked e-mail. */
+export type FakeAdminSession = FakeSession & {
+  admin_id: string;
+  admin_display_name: string;
+  admin_email_masked: string;
+};
 
 export const fakeSession = (change: Partial<FakeSession> = {}): FakeSession => ({
   id: SESSION_ID,
@@ -301,10 +315,12 @@ const DEFAULTS: Record<string, Handler> = {
     const refused = permitted(state, 'admins.manage');
     if (refused) return refused;
     const live = query.get('live');
+    const status = query.get('status');
     const admin = query.get('admin_id');
     const items = state.adminSessions.filter(
       (item) =>
         (live === null || (item.status === 'live') === (live === 'true')) &&
+        (status === null || item.status === status) &&
         (admin === null || item.admin_id === admin),
     );
     return {
@@ -321,6 +337,23 @@ const DEFAULTS: Record<string, Handler> = {
     found.status = 'revoked';
     found.revoke_reason = 'admin';
     return { status: 204 };
+  },
+  'POST /admin/v1/me/sessions/revoke-others': (_body, state) => {
+    if (!signedIn(state)) return problem(401, 'unauthenticated');
+    const others = state.ownSessions.filter(
+      (item) => item.status === 'live' && item.id !== SESSION_ID,
+    );
+    others.forEach((item) => {
+      item.status = 'revoked';
+      item.revoke_reason = 'sign_out_others';
+    });
+    for (const row of state.adminSessions) {
+      if (others.some((item) => item.id === row.id)) {
+        row.status = 'revoked';
+        row.revoke_reason = 'sign_out_others';
+      }
+    }
+    return { status: 200, json: { revoked: others.length } };
   },
   'POST /admin/v1/admin-sessions/revoke-all': (body, state) => {
     const refused = permitted(state, 'admins.sessions.revoke') ?? badReason(body);
@@ -552,6 +585,7 @@ export const fakeConsoleApi = async (
     state.calls.push({
       method: request.method(),
       path,
+      query: url.search.slice(1),
       body,
       idempotencyKey: (await request.headerValue('idempotency-key')) ?? null,
     });
