@@ -15,11 +15,7 @@ import {
 import { createRangeBreachCheck } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
 import { createNotifications } from './modules/notifications';
-import {
-  createConfigAdminRepository,
-  FLAGS_CACHE_KEY,
-  registerConfigExecutors,
-} from './modules/platform-config';
+import { createConfigBootstrapModule, createPlatformConfigModule } from './modules/platform-config';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
 import {
@@ -179,8 +175,6 @@ const adminAccess = createAdminAccess({
     breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
   },
 });
-// MOD-02-API-05: flag, remote-config and maintenance changes through the approval engine.
-registerConfigExecutors(adminAccess.approvalRegistry);
 // The admin event stream (MOD-00-API-07): MOD-01 decides who receives each event.
 const adminStream = createAdminStreamHub({
   relay,
@@ -219,6 +213,10 @@ const metricsFlusher = startMetricsFlusher({
   logger,
 });
 
+// MOD-02: remote config, flags and `GET /v1/config` on the member login.
+const platformConfig = createPlatformConfigModule({ database, redis, logger });
+const configBootstrap = createConfigBootstrapModule({ database, config: platformConfig });
+
 const app = createApp({
   env,
   logger,
@@ -238,6 +236,7 @@ const app = createApp({
     realtime: { gateway, adminStream },
     webhooks,
     notifications,
+    configBootstrap,
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),
@@ -247,12 +246,6 @@ const app = createApp({
       exports: adminAccess.exports,
       adminDirectory: adminAccess.adminDirectory,
       adminDevices: adminAccess.adminDevices,
-    },
-    configAdmin: {
-      repository: createConfigAdminRepository(adminDatabase),
-      dropFlagCache: async () => {
-        await redis.send('DEL', [FLAGS_CACHE_KEY]);
-      },
     },
   },
 });
