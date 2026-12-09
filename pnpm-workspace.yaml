@@ -75,3 +75,9 @@ minimumReleaseAge: 4320
 # Refuse a version whose publishing trust is weaker than an earlier version of the same package
 # (for example signed provenance yesterday, a plain token upload today: a stolen-token pattern).
 trustPolicy: no-downgrade
+# Owner decision of 9 Dec 2026 (GAP-MOD00-64): Lighthouse CI 0.16.1 needs chromium-bidi, which
+# published with a trusted publisher until 157.0.8080-0 (30 Sep 2026) and without provenance
+# since. Only the exact version(s) below pass the check; any other release of the package is
+# still held to it. Remove an entry once a later version publishes with provenance again.
+trustPolicyExclude:
+  - chromium-bidi@157.0.8090-0
