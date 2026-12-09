@@ -32,15 +32,16 @@ import { createSessionRepository } from './infrastructure/session-repository';
 import { createSignInRepository } from './infrastructure/signin-repository';
 import { PENDING_SIGNIN_SECONDS } from './infrastructure/signin-state';
 import { createApprovalRegistry, type ApprovalRegistry } from './application/approval-registry';
-import {
-  createApprovalAnnouncer,
-  type ApprovalAnnouncerDeps,
-} from './infrastructure/approval-announcer';
 import { createApprovalEngine, type ApprovalEngine } from './infrastructure/approval-engine';
 import { registerRbacExecutors } from './infrastructure/rbac-executors';
 import { createRbacReader, type RbacReader } from './infrastructure/rbac-reader';
 import { registerAdminManagementExecutors } from './infrastructure/admin-management-executors';
 import { createAdminDirectory, type AdminDirectory } from './infrastructure/admin-directory';
+import {
+  createAdminDevices,
+  registerDeviceExecutors,
+  type AdminDevices,
+} from './infrastructure/admin-devices';
 import { createQueueReassigners, type QueueReassigners } from './application/queue-reassigner';
 
 export {
@@ -86,6 +87,8 @@ export interface AdminAccess {
   exports: Exports;
   /** The admin list and detail, and the unlock without approval (MOD-01-API-08). */
   adminDirectory: AdminDirectory;
+  /** Trusted devices: list, registration through approval, revocation (MOD-01-API-09 (b)). */
+  adminDevices: AdminDevices;
   /**
    * Where each module that owns a work queue registers its `QueueReassigner` (rule 41,
    * GAP-MOD01-31): a deactivated admin's work goes back through every one of them.
@@ -105,11 +108,6 @@ export interface AdminAccessDeps {
   exportsStorage?: Pick<ObjectStorage, 'presignDownload'> | null;
   /** After sessions end, `session.revoked` to the admin's tabs (MOD-01-API-05c); none in tools. */
   sessionsEnded?: SessionsEnded;
-  /**
-   * Sends an approval event to one admin's tabs (`AdminStreamHub.publishToAdmin`); with it, every
-   * committed request and decision also writes the bell rows (TRX-116). None in tools.
-   */
-  approvalEvents?: ApprovalAnnouncerDeps['publishToAdmin'];
   /** The `_enc` cipher when no `signIn` deps are given (tests); else `signIn.cipher`. */
   fieldCipher?: FieldCipher;
   /** Pending sign-ins and TOTP step claims (Redis), and the `_enc` column cipher. */
@@ -136,7 +134,6 @@ export const createAdminAccess = ({
   now = () => new Date(),
   exportsStorage,
   sessionsEnded,
-  approvalEvents,
   signIn: signInDeps,
   fieldCipher,
 }: AdminAccessDeps): AdminAccess => {
@@ -152,6 +149,7 @@ export const createAdminAccess = ({
     reassigners: queueReassigners,
     ...(sessionsEnded ? { sessionsEnded } : {}),
   });
+  registerDeviceExecutors(approvalRegistry);
   const session: AdminAccess['session'] = async (request) => {
     const token = readSessionToken(appEnv, request.headers.get('cookie'));
     if (!token || !isWellFormedToken(token)) return { allow: false, code: 'unauthenticated' };
@@ -171,6 +169,7 @@ export const createAdminAccess = ({
     sessionLive: (sessionId) => sessionRepository.sessionLive(sessionId, now()),
   });
   const repository = createSignInRepository(database);
+  const approvals = createApprovalEngine({ database, registry: approvalRegistry, now });
   const signIn: AdminSignInWiring | undefined = signInDeps && {
     appEnv,
     pendingSeconds: PENDING_SIGNIN_SECONDS,
@@ -243,14 +242,7 @@ export const createAdminAccess = ({
     ...(signIn ? { signIn } : {}),
     streamFilter,
     approvalRegistry,
-    approvals: createApprovalEngine({
-      database,
-      registry: approvalRegistry,
-      now,
-      ...(approvalEvents
-        ? { settled: createApprovalAnnouncer({ database, publishToAdmin: approvalEvents }) }
-        : {}),
-    }),
+    approvals,
     rbac: createRbacReader(database),
     auditLog: createAuditLog({ repository: createAuditLogRepository(database) }),
     exports: createExports({
@@ -265,6 +257,12 @@ export const createAdminAccess = ({
       now,
     }),
     adminDirectory: createAdminDirectory(database, now),
+    adminDevices: createAdminDevices({
+      database,
+      approvals,
+      recentlyVerified: (sessionId, at) => repository.recentlyVerified(sessionId, at),
+      now,
+    }),
     queueReassigners,
   };
 };
@@ -332,12 +330,6 @@ export type {
   ApprovalRegistry,
 } from './application/approval-registry';
 export { APPROVAL_EXPIRY_KEY, createApprovalEngine } from './infrastructure/approval-engine';
-export {
-  APPROVAL_CREATED_EVENT,
-  APPROVAL_DECIDED_EVENT,
-  APPROVAL_REQUESTED_NOTIFICATION,
-  approvalTitle,
-} from './infrastructure/approval-announcer';
 export type { ApprovalEngine, ApprovalRow, ApprovalStatus } from './infrastructure/approval-engine';
 export { approvalAccepted } from './http/approval-routes';
 
@@ -349,3 +341,4 @@ export type {
   QueueReassignment,
 } from './application/queue-reassigner';
 export type { AdminDirectory } from './infrastructure/admin-directory';
+export type { AdminDevices } from './infrastructure/admin-devices';
