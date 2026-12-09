@@ -71,7 +71,7 @@ describe.skipIf(!ready)('the website config on PostgreSQL', () => {
   test('only an active maintenance window for web counts (plan §4.3 rule 11)', async () => {
     const now = new Date();
     const at = (offset: number) => new Date(now.getTime() + offset);
-    const base = { messageKey: 'test.site_maint', startsAt: at(-HOUR) };
+    const base = { messageKey: 'maint.test', startsAt: at(-HOUR) };
     await admin!.db.insert(maintenanceWindows).values([
       { ...base, endsAt: at(HOUR), statusPageUrl: marker('active-web') },
       { ...base, endsAt: null, platforms: ['web', 'ios'], statusPageUrl: marker('open-ended') },

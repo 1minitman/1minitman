@@ -4,7 +4,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApprovalExecutor, ApprovalRegistry } from '../../admin-access';
 import { isTimeZone, secretKeyPath } from '../domain/platform-admin';
-import { withConfigNews, type ConfigNews } from './config-news';
+import { notifySuperAdmins } from './admin-sql';
 
 // The platform changes that need a second admin (MOD-02-API-06; rules 5, 15, 16, 23;
 // GAP-MOD02-25 to GAP-MOD02-29, TRX-136), registered with the MOD-01 engine. As for flags and
@@ -164,7 +164,6 @@ export const vendorRotateExecutor: ApprovalExecutor<Record<string, never>> = {
     const row = await lockVendor(tx, vendor);
     return row ? { rotation_due_at: row.rotation_due_at ?? null } : null;
   },
-  // The super admins' bell row and config.changed come from `withConfigNews` at registration.
   async execute(tx, { approvalId, targetId, requestedBy, audit: _audit }) {
     const before = await lockVendor(tx, targetId);
     const [after] = await rows(
@@ -174,6 +173,16 @@ export const vendorRotateExecutor: ApprovalExecutor<Record<string, never>> = {
                  updated_by = ${requestedBy}::uuid
            WHERE vendor = ${targetId} RETURNING rotation_due_at`,
     );
+    await notifySuperAdmins(tx, {
+      type: VENDOR_ROTATE_NOTIFICATION,
+      title: (translate('en', 'admin.config.notification.vendor_rotate') as string).replace(
+        '{vendor}',
+        targetId ?? '',
+      ),
+      body: null,
+      link: `/platform/vendors/${targetId ?? ''}`,
+      dedupeKey: `vendor-rotate:${targetId ?? ''}`,
+    });
     return {
       before: {
         rotation_due_at: before?.rotation_due_at ?? null,
@@ -461,27 +470,15 @@ export const cityUpdateExecutor: ApprovalExecutor<CityUpdate> = {
  * Registers the platform executors with the MOD-01 engine; called once at start-up. `publish`
  * tells every API instance to reload its rate-limit policies after an approved change.
  */
-/** The bell title of an approved rotation (GAP-MOD02-25). */
-const rotateTitle = (vendor: string) =>
-  (translate('en', 'admin.config.notification.vendor_rotate') as string).replace(
-    '{vendor}',
-    vendor,
-  );
-
-/**
- * Every executor here also tells the super admins (GAP-MOD02-34, GAP-MOD02-37): a bell row in
- * the change, `config.changed` through `news` after commit.
- */
 export const registerPlatformExecutors = (
   registry: ApprovalRegistry,
   publish?: PolicyPublisher,
-  news?: ConfigNews,
 ): void => {
-  registry.register(withConfigNews(rateLimitUpdateExecutor(publish), 'rate_limit', news));
-  registry.register(withConfigNews(vendorUpdateExecutor, 'vendor', news));
-  registry.register(withConfigNews(vendorRotateExecutor, 'vendor', news, rotateTitle));
-  registry.register(withConfigNews(countryCreateExecutor, 'country', news));
-  registry.register(withConfigNews(countryUpdateExecutor, 'country', news));
-  registry.register(withConfigNews(cityCreateExecutor, 'city', news));
-  registry.register(withConfigNews(cityUpdateExecutor, 'city', news));
+  registry.register(rateLimitUpdateExecutor(publish));
+  registry.register(vendorUpdateExecutor);
+  registry.register(vendorRotateExecutor);
+  registry.register(countryCreateExecutor);
+  registry.register(countryUpdateExecutor);
+  registry.register(cityCreateExecutor);
+  registry.register(cityUpdateExecutor);
 };

@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 import {
-  AdminConfigChangedDataSchema,
   AdminStreamEventSchema,
   AuthFrameSchema,
   ClientFrameSchema,
@@ -86,25 +85,5 @@ describe('realtime envelopes', () => {
     expect(AdminStreamEventSchema.safeParse({ type: 'queue.counts', data: {} }).success).toBe(
       false,
     );
-  });
-});
-
-describe('config.changed (GAP-MOD02-37)', () => {
-  test('a kind, a key and the audit action; enabled and killed only as booleans', () => {
-    const ok = (data: unknown) => AdminConfigChangedDataSchema.safeParse(data).success;
-    expect([
-      ok({ kind: 'rate_limit', key: 'login.ip', action: 'security.rate_limit.update' }),
-      ok({
-        kind: 'flag',
-        key: 'calls.enabled',
-        action: 'config.flag.kill',
-        enabled: false,
-        killed: true,
-      }),
-      ok({ kind: 'market', key: 'NG', action: 'config.market.country.update' }),
-      ok({ kind: 'city', key: '', action: 'config.market.city.update' }),
-      ok({ kind: 'city', key: '1', action: 'Config.Market' }),
-      ok({ kind: 'vendor', key: 'resend', action: 'config.vendor.rotate', extra: 1 }),
-    ]).toEqual([true, true, false, false, false, false]);
   });
 });

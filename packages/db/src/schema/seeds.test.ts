@@ -1,18 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { count, eq, inArray, not, sql } from 'drizzle-orm';
+import { count, eq, sql } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { createDatabase, type Database } from '../client';
-import {
-  databaseReady,
-  TEST_CATALOGUE_KEY_PREFIX,
-  TEST_COUNTRY_CODES,
-  TEST_JOB_PREFIX,
-  TEST_KEY_PREFIX,
-  TEST_LANGUAGE_CODE,
-  TEST_SECRET_REF_PREFIX,
-  TEST_STORE_URL_PREFIX,
-  withSharedTablesLock,
-} from '../test-env';
+import { databaseReady, TEST_JOB_PREFIX, TEST_KEY_PREFIX } from '../test-env';
 import {
   appVersions,
   cities,
@@ -37,9 +27,6 @@ import {
 // already in the baseline"), and MOD-02 rule 24, the launch seeds [ADM A31], [OD-01], [OD-09].
 // The counts are the migrated database's: the baseline [SQL] plus the later migrations named
 // beside each one. A migration that changes a seed changes its count here, with its reason.
-// The API and worker suites share CI's database and run beside this one, so every read leaves out
-// the rows they add, by the markers in `test-env.ts` (P-0182, P-0185); a seeded row they change
-// for a moment (`pcm` as an app locale) is read under the shared-tables lock they hold for it.
 const url = process.env.ADMIN_DATABASE_URL;
 const ready = databaseReady({ ADMIN_DATABASE_URL: url });
 
@@ -155,12 +142,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       'twilio',
       'whatsapp',
     ]);
-    // The API's vendor tests set a marked reference on `daily` for their run.
-    expect(
-      vendors.filter(
-        (row) => row.secretRef !== null && !row.secretRef.startsWith(TEST_SECRET_REF_PREFIX),
-      ),
-    ).toEqual([]);
+    expect(vendors.filter((row) => row.secretRef !== null)).toEqual([]);
     expect(vendors.find((row) => row.vendor === 'carrier')?.settings).toMatchObject({
       enabled: false,
     });
@@ -179,14 +161,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   });
 
   test('languages: 34, of which en, pcm and fr are the app locales [DDR M21]', async () => {
-    const rows = await withSharedTablesLock(
-      () =>
-        admin.db
-          .select()
-          .from(languages)
-          .where(sql`NOT (${languages.code} ~ ${TEST_LANGUAGE_CODE.source})`),
-      url,
-    );
+    const rows = await admin.db.select().from(languages);
     expect(rows).toHaveLength(34);
     expect(rows.filter((row) => row.isAppLocale).map((row) => row.code).sort()).toEqual([
       'en',
@@ -198,24 +173,12 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   test('catalogues: option sets, options, prompts, message effects, report reasons', async () => {
     const counted = async (table: PgTable) =>
       (await admin.db.select({ n: count() }).from(table))[0]?.n;
-    const seededCount = async (table: typeof options | typeof prompts) =>
-      (
-        await admin.db
-          .select({ n: count() })
-          .from(table)
-          .where(sql`NOT starts_with(${table.key}, ${TEST_CATALOGUE_KEY_PREFIX})`)
-      )[0]?.n;
     expect(await counted(optionSets)).toBe(18);
-    expect(await seededCount(options)).toBe(101);
-    expect(await seededCount(prompts)).toBe(8);
+    expect(await counted(options)).toBe(101);
+    expect(await counted(prompts)).toBe(8);
     expect(await counted(messageEffects)).toBe(4);
     expect(
-      await keysOf(
-        admin.db
-          .select({ key: reportReasons.key })
-          .from(reportReasons)
-          .where(sql`NOT starts_with(${reportReasons.key}, ${TEST_CATALOGUE_KEY_PREFIX})`),
-      ),
+      await keysOf(admin.db.select({ key: reportReasons.key }).from(reportReasons)),
     ).toEqual(['fake', 'harass', 'minor', 'money', 'offline', 'other', 'photos']);
     // A message effect is never below CLASSIC (rule 18).
     const effects = await admin.db.select().from(messageEffects);
@@ -234,15 +197,9 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   });
 
   test('no seed yet for app_versions and maintenance_windows', async () => {
-    const [versions] = await admin.db
-      .select({ n: count() })
-      .from(appVersions)
-      .where(sql`NOT starts_with(${appVersions.storeUrl}, ${TEST_STORE_URL_PREFIX})`);
-    const [windows] = await admin.db
-      .select({ n: count() })
-      .from(maintenanceWindows)
-      .where(sql`NOT starts_with(${maintenanceWindows.messageKey}, ${TEST_KEY_PREFIX})`);
-    expect([versions?.n, windows?.n]).toEqual([0, 0]);
+    for (const table of [appVersions, maintenanceWindows]) {
+      expect((await admin.db.select({ n: count() }).from(table))[0]?.n).toBe(0);
+    }
   });
 
   test('i18n_strings: only the 53 English names 0015 seeds, published (TRX-127 (3))', async () => {
@@ -263,10 +220,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     });
 
     test('only NG is a launch market, and only NG has an emergency number: 112', async () => {
-      const rows = await admin.db
-        .select()
-        .from(countries)
-        .where(not(inArray(countries.iso2, [...TEST_COUNTRY_CODES])));
+      const rows = await admin.db.select().from(countries);
       // 6 in the first baseline insert (NG, GH, KE, CI, GB, US) and the 13 M47 dial-code countries.
       expect(rows).toHaveLength(19);
       expect(rows.filter((row) => row.isLaunchMarket).map((row) => row.iso2)).toEqual(['NG']);
@@ -285,8 +239,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
           adminArea: cities.adminArea,
           marketStatus: cities.marketStatus,
         })
-        .from(cities)
-        .where(not(inArray(cities.country, [...TEST_COUNTRY_CODES])));
+        .from(cities);
       const shown = rows.filter((row) => row.marketStatus !== null);
       expect(shown.filter((row) => row.marketStatus === 'live')).toEqual([
         { country: 'NG', name: 'Lagos', adminArea: expect.anything(), marketStatus: 'live' },
