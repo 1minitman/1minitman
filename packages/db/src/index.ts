@@ -34,3 +34,10 @@ export { recordWebhookEvent } from './webhooks';
 export type { NewWebhookEvent, StoredWebhookEvent } from './webhooks';
 export { auditHashInput, auditLogConditions, auditLogWhere, likePrefix } from './audit-log';
 export type { AuditLogFilters } from './audit-log';
+export { PUBLIC_REMOTE_CONFIG_KEYS, REMOTE_CONFIG_KEYS } from './generated/remote-config-keys';
+export type { RemoteConfigKey, RemoteConfigValue } from './generated/remote-config-keys';
+export type {
+  RemoteConfigKeySpec,
+  RemoteConfigValueOf,
+  RemoteConfigValueType,
+} from './remote-config-keys';

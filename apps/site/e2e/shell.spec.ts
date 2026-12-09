@@ -78,7 +78,9 @@ test('a saved theme is applied before first paint, under the policy', async ({ b
 
 test('the theme control works with external scripts only', async ({ page }) => {
   await page.goto('/');
-  await page.locator('#theme').selectOption('dark');
+  await page.locator('#theme').click();
+  await page.locator('#theme').click();
+  await expect(page.getByTestId('header.theme.status')).toHaveText('Dark theme on');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
