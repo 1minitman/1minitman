@@ -132,10 +132,11 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     });
   });
 
-  test('worker_jobs: 71 jobs, none both destructive and runnable now', async () => {
-    // 66 in the baseline (54 + 12 in v3.4), 4 added by 0007 and `i18n.publish` by 0015 (TRX-127).
+  test('worker_jobs: 72 jobs (+1 TRX-123), none both destructive and runnable now', async () => {
+    // 66 in the baseline (54 + 12 in v3.4), 4 added by 0007, `i18n.publish` by 0015 (TRX-127) and
+    // `admin.break_glass.expire` by 0016 (TRX-123).
     const jobs = await admin.db.select().from(workerJobs);
-    expect(jobs).toHaveLength(71);
+    expect(jobs).toHaveLength(72);
     expect(jobs.filter((job) => job.isDestructive && job.runNowAllowed)).toEqual([]);
   });
 

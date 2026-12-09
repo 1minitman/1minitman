@@ -266,6 +266,7 @@ const app = createApp({
       exports: adminAccess.exports,
       adminDirectory: adminAccess.adminDirectory,
       adminDevices: adminAccess.adminDevices,
+      breakGlass: adminAccess.breakGlass,
     },
     configAdmin: {
       repository: createConfigAdminRepository(adminDatabase),
