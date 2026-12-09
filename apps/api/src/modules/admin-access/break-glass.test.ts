@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import {
   BREAK_GLASS_ACTIVATED,
@@ -211,6 +212,11 @@ describe.skipIf(!url)('break-glass on PostgreSQL (MOD-01-API-09 (c), rule 24)', 
             adminId: account,
             kind: 'webauthn',
             label: 'test key',
+            // A valid passkey row (admin_mfa_factors_check1): the worker suite may have made the
+            // account without a factor, and the account holds no authenticator app (TRX-123 (8)).
+            webauthnCredentialId: new Uint8Array(randomBytes(16)),
+            webauthnPublicKey: new Uint8Array(randomBytes(32)),
+            webauthnSignCount: 0,
             confirmedAt: new Date(),
           }),
         );
