@@ -59,12 +59,23 @@ describe.skipIf(!ready)('migration 0025 and the OTP SMS failover', () => {
       { key: 'vendor.otp_sms_fallback', value: 'twilio', value_type: 'string', is_public: false },
       { key: 'vendor.otp_sms_primary', value: 'termii', value_type: 'string', is_public: false },
     ]);
-    const jobs = await sql<{ name: string; cron: string; schedule: string }[]>`
-      SELECT name, cron, schedule FROM worker_jobs
+    const jobs = await sql<{ name: string; cron: string; schedule: string; description: string }[]>`
+      SELECT name, cron, schedule, description FROM worker_jobs
        WHERE name IN ('vendor.health', 'i18n.publish') ORDER BY name`;
     expect(jobs.map((row) => ({ ...row }))).toEqual([
-      { name: 'i18n.publish', cron: '*/15 * * * *', schedule: 'on publish' },
-      { name: 'vendor.health', cron: '* * * * *', schedule: 'every minute' },
+      {
+        name: 'i18n.publish',
+        cron: '*/15 * * * *',
+        schedule: 'on publish',
+        description:
+          'Check that the newest published snapshot of each locale is present and matches its recorded SHA-256',
+      },
+      {
+        name: 'vendor.health',
+        cron: '* * * * *',
+        schedule: 'every minute',
+        description: 'Probe vendors; OTP failover',
+      },
     ]);
   });
 

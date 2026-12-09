@@ -6,7 +6,8 @@
 --    many consecutive failed probes of the primary switch codes to the fallback (the same number
 --    of consecutive good probes switch back). Values are vendor codes of `vendor_settings`.
 -- 2. `vendor.health` runs every minute ([TR §11]); `i18n.publish` checks the newest publish of
---    each locale every 15 minutes (GAP-MOD02-36). The schedule text of both rows is kept.
+--    each locale every 15 minutes (GAP-MOD02-36). The schedule text of both rows is kept;
+--    the description of `i18n.publish` now says what the job does (GAP-MOD02-35).
 --
 -- Run notes
 --   * The migrator session must not carry app.env = 'production': the four-eyes trigger on
@@ -21,3 +22,6 @@ ON CONFLICT (key) DO NOTHING;
 
 UPDATE worker_jobs SET cron = '* * * * *'    WHERE name = 'vendor.health' AND cron IS NULL;
 UPDATE worker_jobs SET cron = '*/15 * * * *' WHERE name = 'i18n.publish'  AND cron IS NULL;
+UPDATE worker_jobs
+   SET description = 'Check that the newest published snapshot of each locale is present and matches its recorded SHA-256'
+ WHERE name = 'i18n.publish';
