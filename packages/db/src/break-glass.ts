@@ -173,7 +173,7 @@ export interface BreakGlassClosed {
 }
 
 /**
- * Closes the account (point 15): the grant revoked, every session ended, the account suspended
+ * Closes the account (point 15): the grant revoked (and any other grant it holds), every session ended, the account suspended
  * with `lock_reason = 'break_glass_close'` and a password change due, an incident opened for
  * review with links to the grant and the audit range, every super admin told. Writes
  * `breakglass.close` and `security.incident.create`. Refuses `not_open` when no grant is open.
@@ -186,11 +186,14 @@ export const closeBreakGlass = async (
   if (!account) throw new BreakGlassRefused('no_account');
   const grant = await openBreakGlassGrant(tx, account.id);
   if (!grant) throw new BreakGlassRefused('not_open');
-  const [closed] = await tx.execute<{ closed_at: string }>(sql`
+  // Every grant of the account, not only the break-glass one: none may outlive the close.
+  const revoked = await tx.execute<{ id: string; closed_at: string }>(sql`
     UPDATE admin_user_roles SET revoked_at = now(), revoked_by = ${input.closedBy}::uuid
-    WHERE id = ${grant.id}::uuid
-    RETURNING to_char(revoked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
-      AS closed_at`);
+    WHERE admin_id = ${account.id}::uuid AND revoked_at IS NULL
+    RETURNING id::text AS id,
+      to_char(revoked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS closed_at`);
+  const closed = revoked.find((row) => row.id === grant.id);
+  const otherGrantsRevoked = revoked.length - 1;
   const sessions = await tx.execute(sql`
     UPDATE admin_sessions SET revoked_at = now(), revoke_reason = 'break_glass_close'
     WHERE admin_id = ${account.id}::uuid AND revoked_at IS NULL RETURNING id`);
@@ -238,8 +241,9 @@ export const closeBreakGlass = async (
       grant_id: grant.id,
       incident_id: incident!.id,
       sessions_ended: sessions.length,
+      other_grants_revoked: otherGrantsRevoked,
     },
-    plain: ['status', 'cause', 'grant_id', 'incident_id', 'sessions_ended'],
+    plain: ['status', 'cause', 'grant_id', 'incident_id', 'sessions_ended', 'other_grants_revoked'],
   });
   return {
     adminId: account.id,

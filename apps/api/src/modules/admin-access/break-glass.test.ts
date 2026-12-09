@@ -445,8 +445,48 @@ describe.skipIf(!url)('break-glass on PostgreSQL (MOD-01-API-09 (c), rule 24)', 
     });
   });
 
+  test('a grant to the open break-glass account is refused; it holds only its own', async () => {
+    const asked = await access.approvals.request(actor(requester), {
+      action: 'grant.create',
+      targetId: account,
+      change: { role_id: superRole, scope_kind: 'global', scope_value: null, expires_at: null },
+      reason: REASON,
+    });
+    expect(asked).toMatchObject({
+      ok: false,
+      code: 'illegal_state',
+      details: { cause: 'break_glass' },
+    });
+  });
+
+  test('a plain deactivation of the break-glass account is refused', async () => {
+    const deactivate = await access.approvals.request(actor(requester), {
+      action: 'admin.deactivate',
+      targetId: account,
+      change: { reassign_to: null },
+      reason: REASON,
+    });
+    expect(deactivate).toMatchObject({
+      ok: false,
+      code: 'illegal_state',
+      details: { cause: 'break_glass' },
+    });
+  });
+
   test('the break-glass session closes itself: everything ends, an incident opens', async () => {
     const [grant] = await openGrants();
+    // A plain grant made some other way (not through grant.create) does not outlive the close.
+    const [otherRole] = await database.db
+      .select({ id: adminRoles.id })
+      .from(adminRoles)
+      .where(sql`${adminRoles.key} <> 'super_admin'`)
+      .limit(1);
+    const [plain] = await withAdminTx(database, (tx) =>
+      tx
+        .insert(adminUserRoles)
+        .values({ adminId: account, roleId: otherRole!.id, scopeKind: 'global' })
+        .returning({ id: adminUserRoles.id }),
+    );
     const self = await sessionFor(account);
     const closed = await post(self, '/break-glass/close', { reason: REASON });
     expect(closed.status).toBe(200);
@@ -477,7 +517,45 @@ describe.skipIf(!url)('break-glass on PostgreSQL (MOD-01-API-09 (c), rule 24)', 
     expect(told).toEqual(expect.arrayContaining([requester.adminId, approver.adminId]));
     const [row] = await auditRows('breakglass.close', account);
     expect(row).toMatchObject({ actor_kind: 'admin', admin_id: account, reason: REASON });
-    expect(row!.after).toMatchObject({ cause: 'closed', status: 'suspended', break_glass: true });
+    expect(row!.after).toMatchObject({
+      cause: 'closed',
+      status: 'suspended',
+      other_grants_revoked: 1,
+      break_glass: true,
+    });
+    const [left] = await database.db.execute<{ revoked: boolean }>(sql`
+      SELECT revoked_at IS NOT NULL AS revoked FROM admin_user_roles WHERE id = ${plain!.id}::uuid`);
+    expect(left!.revoked).toBe(true);
+  });
+
+  test('a re-invite of the break-glass account is refused, even once deactivated', async () => {
+    const [row] = await database.db.execute<{ email: string }>(sql`
+      SELECT email::text AS email FROM admin_users WHERE id = ${account}::uuid`);
+    await withAdminTx(database, (tx) =>
+      tx.execute(sql`UPDATE admin_users SET status = 'deactivated' WHERE id = ${account}::uuid`),
+    );
+    try {
+      const invite = await access.approvals.request(actor(requester), {
+        action: 'admin.invite',
+        targetId: account,
+        change: {
+          email: row!.email,
+          full_name: 'Synthetic Break Glass Account',
+          display_name: 'Break glass',
+          roles: [
+            { role_id: superRole, scope_kind: 'global', scope_value: null, expires_at: null },
+          ],
+        },
+        reason: REASON,
+      });
+      expect(invite).toMatchObject({
+        ok: false,
+        code: 'illegal_state',
+        details: { cause: 'break_glass' },
+      });
+    } finally {
+      await seal();
+    }
   });
 
   test('closing with no open grant is 409; a plain reactivation is refused', async () => {
