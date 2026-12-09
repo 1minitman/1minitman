@@ -46,10 +46,12 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   const keysOf = async (rows: Promise<{ key: string }[]>) =>
     (await rows).map((row) => row.key).sort();
 
-  test('remote_config: 114 keys, 47 public, 10 not set', async () => {
+  test('remote_config: 113 keys, 46 public, 10 not set', async () => {
     // 86 in the baseline, 11 added by 0007 (TRX change set), 13 by 0009 (admin access), 4 by
-    // 0014 (admin sign-in alerts, none public).
-    // Public: 41 in the baseline, 4 of the added keys, and 2 SLA keys made public by 0007 (SC-11).
+    // 0014 (admin sign-in alerts, none public); 0018 (MOD-03) removes 3 (one public,
+    // login.lockout_minutes) and adds 2, neither public.
+    // Public: 41 in the baseline, 4 of the added keys, and 2 SLA keys made public by 0007 (SC-11),
+    // less the one 0018 removes.
     const [row] = await admin.db
       .select({
         all: count(),
@@ -58,7 +60,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       })
       .from(remoteConfig)
       .where(sql`${remoteConfig.key} NOT LIKE 'test.%'`);
-    expect(row).toEqual({ all: 114, public: 47, notSet: 10 });
+    expect(row).toEqual({ all: 113, public: 46, notSet: 10 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
@@ -132,11 +134,11 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     });
   });
 
-  test('worker_jobs: 72 jobs (+1 TRX-123), none both destructive and runnable now', async () => {
-    // 66 in the baseline (54 + 12 in v3.4), 4 added by 0007, `i18n.publish` by 0015 (TRX-127) and
-    // `admin.break_glass.expire` by 0016 (TRX-123).
+  test('worker_jobs: 74 jobs, none both destructive and runnable now', async () => {
+    // 66 in the baseline (54 + 12 in v3.4), 4 added by 0007, `i18n.publish` by 0015 (TRX-127),
+    // `admin.break_glass.expire` by 0016 (TRX-123) and 2 by 0018 (TRX-131).
     const jobs = await admin.db.select().from(workerJobs);
-    expect(jobs).toHaveLength(72);
+    expect(jobs).toHaveLength(74);
     expect(jobs.filter((job) => job.isDestructive && job.runNowAllowed)).toEqual([]);
   });
 
