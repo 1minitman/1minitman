@@ -8,11 +8,13 @@ import {
 } from '../modules/catalogues';
 import type { Notifications } from '../modules/notifications';
 import {
+  mountConfigAdminRoutes,
   mountConfigRoute,
   NEVER_READ_ONLY,
   READ_ONLY_EXEMPT_ROUTES,
   readOnlyGuard,
   unwiredConfigBootstrap,
+  type ConfigAdminRepository,
   mountSiteConfigRoutes,
   unavailableSiteConfig,
   type ConfigBootstrapReader,
@@ -109,6 +111,11 @@ export interface SurfaceDeps {
     breakGlass?: AdminAccessRoutesDeps['breakGlass'];
   };
   /**
+   * MOD-02-API-05: `/admin/v1/config/*` on the admin login. Absent, the routes are listed and
+   * refuse with 503. `dropFlagCache` clears `cfg:flags` after a kill.
+   */
+  configAdmin?: { repository?: ConfigAdminRepository; dropFlagCache?: () => Promise<void> };
+  /**
    * MOD-02-API-07: the catalogues. `repository` on the admin login serves
    * `/admin/v1/catalogues/*`; `memberOptions` on the member login serves `GET /v1/options/{type}`.
    * Absent, the routes are listed and refuse with 503.
@@ -130,28 +137,41 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
   public: (router, deps) =>
     mountSiteConfigRoutes(router, { siteConfig: deps.siteConfig ?? unavailableSiteConfig }),
   admin: (router, deps) =>
-    mountCatalogueAdminRoutes(
-      mountAdminAccessRoutes(router, {
-        guards: deps.auth.admin,
-        readMe: deps.adminAccess.readMe,
-        rateLimits: deps.rateLimits,
-        idempotency: deps.idempotency,
-        stream: (c, principal) => deps.realtime.adminStream.stream(c, principal),
-        ...(deps.adminAccess.signIn ? { signIn: deps.adminAccess.signIn } : {}),
-        ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
-        ...(deps.adminAccess.rbac ? { rbac: deps.adminAccess.rbac } : {}),
-        ...(deps.adminAccess.auditLog ? { auditLog: deps.adminAccess.auditLog } : {}),
-        ...(deps.adminAccess.exports ? { exports: deps.adminAccess.exports } : {}),
-        ...(deps.adminAccess.adminDirectory
-          ? { adminDirectory: deps.adminAccess.adminDirectory }
-          : {}),
-        ...(deps.adminAccess.adminDevices ? { adminDevices: deps.adminAccess.adminDevices } : {}),
-        ...(deps.adminAccess.breakGlass ? { breakGlass: deps.adminAccess.breakGlass } : {}),
-      }),
+    mountConfigAdminRoutes(
+      mountCatalogueAdminRoutes(
+        mountAdminAccessRoutes(router, {
+          guards: deps.auth.admin,
+          readMe: deps.adminAccess.readMe,
+          rateLimits: deps.rateLimits,
+          idempotency: deps.idempotency,
+          stream: (c, principal) => deps.realtime.adminStream.stream(c, principal),
+          ...(deps.adminAccess.signIn ? { signIn: deps.adminAccess.signIn } : {}),
+          ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+          ...(deps.adminAccess.rbac ? { rbac: deps.adminAccess.rbac } : {}),
+          ...(deps.adminAccess.auditLog ? { auditLog: deps.adminAccess.auditLog } : {}),
+          ...(deps.adminAccess.exports ? { exports: deps.adminAccess.exports } : {}),
+          ...(deps.adminAccess.adminDirectory
+            ? { adminDirectory: deps.adminAccess.adminDirectory }
+            : {}),
+          ...(deps.adminAccess.adminDevices ? { adminDevices: deps.adminAccess.adminDevices } : {}),
+          ...(deps.adminAccess.breakGlass ? { breakGlass: deps.adminAccess.breakGlass } : {}),
+        }),
+        {
+          guards: deps.auth.admin,
+          idempotency: deps.idempotency,
+          ...(deps.catalogues?.repository ? { repository: deps.catalogues.repository } : {}),
+          ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+        },
+      ),
       {
         guards: deps.auth.admin,
         idempotency: deps.idempotency,
-        ...(deps.catalogues?.repository ? { repository: deps.catalogues.repository } : {}),
+        publishToAdmin: (adminId, event) =>
+          deps.realtime.adminStream.publishToAdmin(adminId, event),
+        ...(deps.configAdmin?.repository ? { repository: deps.configAdmin.repository } : {}),
+        ...(deps.configAdmin?.dropFlagCache
+          ? { dropFlagCache: deps.configAdmin.dropFlagCache }
+          : {}),
         ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
       },
     ),

@@ -6,3 +6,4 @@ export * from './admin';
 export * from './catalogues';
 export * from './config';
 export * from './public';
+export * from './config-admin';

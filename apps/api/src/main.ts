@@ -21,9 +21,12 @@ import {
 } from './modules/catalogues';
 import { createNotifications } from './modules/notifications';
 import {
+  createConfigAdminRepository,
   createConfigBootstrapModule,
   createPlatformConfigModule,
   createReadOnlyGateModule,
+  FLAGS_CACHE_KEY,
+  registerConfigExecutors,
 } from './modules/platform-config';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
@@ -184,6 +187,8 @@ const adminAccess = createAdminAccess({
     breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
   },
 });
+// MOD-02-API-05: flag, remote-config and maintenance changes through the approval engine.
+registerConfigExecutors(adminAccess.approvalRegistry);
 // MOD-02-API-07: the catalogue changes that need a second admin.
 registerCatalogueExecutors(adminAccess.approvalRegistry);
 // The admin event stream (MOD-00-API-07): MOD-01 decides who receives each event.
@@ -262,6 +267,12 @@ const app = createApp({
       adminDirectory: adminAccess.adminDirectory,
       adminDevices: adminAccess.adminDevices,
       breakGlass: adminAccess.breakGlass,
+    },
+    configAdmin: {
+      repository: createConfigAdminRepository(adminDatabase),
+      dropFlagCache: async () => {
+        await redis.send('DEL', [FLAGS_CACHE_KEY]);
+      },
     },
     catalogues: {
       repository: createCatalogueRepository(adminDatabase),
