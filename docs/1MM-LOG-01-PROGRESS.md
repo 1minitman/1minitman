@@ -23,7 +23,7 @@ States: Not started → API in progress → API gate passed → Admin → Web �
 | Module                                                                                                                   | State           | Since       | Last entry | Open gaps |
 | ------------------------------------------------------------------------------------------------------------------------ | --------------- | ----------- | ---------- | --------- |
 | [MOD-00 Foundations and platform runtime](execution/1MM-EXE-MOD-00-FOUNDATIONS.md)                                       | API gate passed | 8 Dec 2026  | P-0116     | 57        |
-| [MOD-01 Admin access and governance](execution/1MM-EXE-MOD-01-ADMIN-ACCESS-AND-GOVERNANCE.md)                            | API in progress | 8 Dec 2026  | P-0130     | 22        |
+| [MOD-01 Admin access and governance](execution/1MM-EXE-MOD-01-ADMIN-ACCESS-AND-GOVERNANCE.md)                            | API in progress | 8 Dec 2026  | P-0130     | 24        |
 | [MOD-02 Platform configuration, catalogues and localisation](execution/1MM-EXE-MOD-02-PLATFORM-CONFIG-AND-CATALOGUES.md) | Not started     | 24 Nov 2026 | P-0005     | 13        |
 | [MOD-03 Member identity and authentication](execution/1MM-EXE-MOD-03-MEMBER-IDENTITY-AND-AUTH.md)                        | Not started     | 24 Nov 2026 | P-0005     | 13        |
 | [MOD-04 Profile, media and prompts](execution/1MM-EXE-MOD-04-PROFILE-MEDIA-AND-PROMPTS.md)                               | Not started     | 24 Nov 2026 | P-0005     | 8         |
