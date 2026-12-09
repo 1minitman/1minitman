@@ -150,6 +150,8 @@ const adminAccess = createAdminAccess({
       data: {},
       permission: null,
     }),
+  // Approval events and bell rows after each committed request and decision (TRX-116).
+  approvalEvents: (adminId, event) => adminStream.publishToAdmin(adminId, event),
   signIn: {
     state: createRedisSignInState(redis),
     cipher: createFieldCipher(fieldKeys),
@@ -210,6 +212,7 @@ const app = createApp({
       auditLog: adminAccess.auditLog,
       exports: adminAccess.exports,
       adminDirectory: adminAccess.adminDirectory,
+      adminDevices: adminAccess.adminDevices,
     },
   },
 });
