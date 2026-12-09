@@ -51,3 +51,26 @@ export type CredentialCore = ReturnType<typeof createCredentialCore>;
 
 export { fingerprintHash } from './domain/device';
 export { integrityVerifierFor } from './infrastructure/credential-adapters';
+
+// MOD-03-API-05: password reset (R1-R4). The code email (GAP-MOD03-24) and the session ports
+// (#160's token service, #167's sign-out) are wired by the composition root once they exist;
+// until then start or complete answers 503.
+export {
+  createPasswordReset,
+  normaliseEmail,
+  RESETTABLE_STATUSES,
+  type PasswordReset,
+  type PasswordResetDeps,
+  type ResetStore,
+  type ResetTokens,
+  type SessionEnder,
+  type SessionStarter,
+} from './application/password-reset';
+export type { CodeEmailSender } from './application/credential-ports';
+export {
+  createRedisResetTokens,
+  createResetStore,
+  resetTokenKey,
+} from './infrastructure/reset-store';
+export { createCredentialConfig } from './infrastructure/credential-store';
+export { mountResetRoutes, type ResetRoutesDeps } from './http/reset-routes';

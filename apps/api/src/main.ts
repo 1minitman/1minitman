@@ -1,4 +1,12 @@
 import { assertAppEnv, createDatabase } from '@1minitman/db';
+import {
+  createCredentialConfig,
+  createCredentialCore,
+  createPasswordReset,
+  createRedisResetTokens,
+  createResetStore,
+  integrityVerifierFor,
+} from './modules/member-identity';
 import { RedisClient } from 'bun';
 import { createApp } from './app';
 import { loadEnv } from './config/env';
@@ -174,6 +182,25 @@ const adminAccess = createAdminAccess({
     breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
   },
 });
+// Password reset (MOD-03-API-05): the credential core of MOD-03-API-01 behind R1-R4. The code
+// email (GAP-MOD03-24, MOD-11) and the session ports (MOD-03-API-02, -08) are not wired yet, so
+// start and complete answer 503 for every address alike; verify works.
+const credentialCore = createCredentialCore({
+  database,
+  redis,
+  rateLimits,
+  breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
+  integrity: integrityVerifierFor(env.APP_ENV),
+  logger,
+});
+const credentialConfig = createCredentialConfig(database);
+const memberRecovery = createPasswordReset({
+  otp: credentialCore.otp,
+  store: createResetStore(database),
+  tokens: createRedisResetTokens(redis),
+  newPassword: credentialCore.newPassword,
+  otpTtlMinutes: () => credentialConfig.otpTtlMinutes(),
+});
 // The admin event stream (MOD-00-API-07): MOD-01 decides who receives each event.
 const adminStream = createAdminStreamHub({
   relay,
@@ -221,6 +248,7 @@ const app = createApp({
     redis: redisProbe(redis),
   }),
   surfaces: {
+    memberIdentity: { reset: memberRecovery },
     rateLimits,
     auth: {
       // Deny by default until MOD-03 supplies token verification and MOD-01 the admin checks.

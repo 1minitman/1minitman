@@ -1,4 +1,5 @@
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
+import { mountResetRoutes, type ResetRoutesDeps } from '../modules/member-identity';
 import { mountAdminAccessRoutes, type AdminAccessRoutesDeps } from '../modules/admin-access';
 import type { Notifications } from '../modules/notifications';
 import type { AdminGuards, MemberGuards } from '../platform/auth';
@@ -71,10 +72,12 @@ export interface SurfaceDeps {
     adminDirectory?: AdminAccessRoutesDeps['adminDirectory'];
     adminDevices?: AdminAccessRoutesDeps['adminDevices'];
   };
+  /** MOD-03: password reset (MOD-03-API-05); absent, its routes answer 503. */
+  memberIdentity?: ResetRoutesDeps;
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
-  member: (router) => router,
+  member: (router, deps) => mountResetRoutes(router, deps.memberIdentity ?? {}),
   public: (router) => router,
   admin: (router, deps) =>
     mountAdminAccessRoutes(router, {
