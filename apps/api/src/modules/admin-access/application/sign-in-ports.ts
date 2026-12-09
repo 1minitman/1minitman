@@ -13,11 +13,6 @@ export interface SignInAdmin {
    * refused with `locked` until then, as every request already is.
    */
   lockedUntil: Date | null;
-  /**
-   * `admin_users.is_break_glass`: the dormant account, which enrols no TOTP: only its hardware
-   * passkey and its sealed recovery codes (point 14, TRX-123). Absent is false.
-   */
-  isBreakGlass?: boolean;
 }
 
 export interface SignInFactor {
