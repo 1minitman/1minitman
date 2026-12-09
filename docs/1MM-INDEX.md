@@ -126,6 +126,7 @@ Every derived document is named `1MM-<SERIES>-<NN>-<UPPER-KEBAB-TITLE>.md`.
 | [1MM-LOG-04](1MM-LOG-04-OPEN-DECISIONS-AND-FOLLOW-UPS.md)  | Owner decisions still needed, and repository follow-ups                                                                          | Whoever raises the gap                          |
 | [1MM-LOG-05](1MM-LOG-05-PROGRESS-ARCHIVE-P0001-P0050.md)   | Progress log archive: entries P-0001 to P-0050, moved unchanged from 1MM-LOG-01                                                  | Closed; nobody adds to it                       |
 | [1MM-LOG-06](1MM-LOG-06-PROGRESS-ARCHIVE-P0051-P0099.md)   | Progress log archive: entries P-0051 to P-0099, moved unchanged from 1MM-LOG-01                                                  | Closed; nobody adds to it                       |
+| [1MM-LOG-07](1MM-LOG-07-PROGRESS-ARCHIVE-P0100-P0149.md)   | Progress log archive: entries P-0100 to P-0149, moved unchanged from 1MM-LOG-01                                                  | Closed; nobody adds to it                       |
 
 ## Other documents
 
@@ -147,13 +148,14 @@ The product specification (Technical Reference, admin and website specifications
 
 ## Change log
 
-| Version | Date        | Change                                                               |
-| ------- | ----------- | -------------------------------------------------------------------- |
-| v1.6    | 8 Dec 2026  | Added 1MM-LOG-05 and 1MM-LOG-06, the progress log archives (P-0128). |
-| v1.5    | 8 Dec 2026  | ADR count 86 (1MM-ADR-0086 added).                                   |
-| v1.4    | 8 Dec 2026  | ADR count 85 (1MM-ADR-0085 added).                                   |
-| v1.3    | 29 Nov 2026 | ADR count 83 (1MM-ADR-0083 added).                                   |
-| v1.4    | 7 Dec 2026  | ADR count 84 (1MM-ADR-0084 added).                                   |
-| v1.2    | 29 Nov 2026 | ADR count 82 (1MM-ADR-0082 added).                                   |
-| v1.1    | 26 Nov 2026 | Added 1MM-DEFERRED-GO-LIVE-DECISIONS.                                |
-| v1.0    | 24 Nov 2026 | First map of the documentation set.                                  |
+| Version | Date        | Change                                                                    |
+| ------- | ----------- | ------------------------------------------------------------------------- |
+| v1.7    | 9 Dec 2026  | Added 1MM-LOG-07, the progress log archive for P-0100 to P-0149 (P-0184). |
+| v1.6    | 8 Dec 2026  | Added 1MM-LOG-05 and 1MM-LOG-06, the progress log archives (P-0128).      |
+| v1.5    | 8 Dec 2026  | ADR count 86 (1MM-ADR-0086 added).                                        |
+| v1.4    | 8 Dec 2026  | ADR count 85 (1MM-ADR-0085 added).                                        |
+| v1.3    | 29 Nov 2026 | ADR count 83 (1MM-ADR-0083 added).                                        |
+| v1.4    | 7 Dec 2026  | ADR count 84 (1MM-ADR-0084 added).                                        |
+| v1.2    | 29 Nov 2026 | ADR count 82 (1MM-ADR-0082 added).                                        |
+| v1.1    | 26 Nov 2026 | Added 1MM-DEFERRED-GO-LIVE-DECISIONS.                                     |
+| v1.0    | 24 Nov 2026 | First map of the documentation set.                                       |
