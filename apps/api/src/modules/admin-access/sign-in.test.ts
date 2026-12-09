@@ -533,9 +533,12 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       const admin = await makeAdmin('burst');
       const from = nextIp();
       const pending = cookiesOf(await signInPassword(admin.email, from));
+      // Wrong codes only: a right code inside the burst could win the race under load, finish the
+      // sign-in and end the pending step, so the later calls would answer 401, not 423
+      // (GAP-MOD01-35). The right code is sent after the lockout instead, below.
       const wrong = Array.from({ length: 60 }, (_, i) => String(100000 + i));
       const answers = await Promise.all(
-        [...wrong, code(admin.secret)].map((c) =>
+        wrong.map((c) =>
           call('/auth/mfa/totp', { factor_id: admin.factorId, code: c }, from, pending),
         ),
       );
@@ -547,6 +550,14 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         ).status;
       }
       expect(last).toBe(423);
+      // The lockout holds against the right code too.
+      const right = await call(
+        '/auth/mfa/totp',
+        { factor_id: admin.factorId, code: code(admin.secret) },
+        from,
+        pending,
+      );
+      expect(right.status).toBe(423);
       const checked = await database.db
         .select({ id: adminLoginAttempts.id })
         .from(adminLoginAttempts)
