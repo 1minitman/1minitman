@@ -14,6 +14,9 @@ import { Route as SplatRouteImport } from './routes/$'
 import { Route as DesignRouteImport } from './routes/[_]design'
 import { Route as OverviewRouteImport } from './routes/overview'
 import { Route as SignedOutRouteImport } from './routes/signed-out'
+import { Route as AccessGrantsRouteImport } from './routes/access.grants'
+import { Route as AccessMatrixRouteImport } from './routes/access.matrix'
+import { Route as AccessPermissionsRouteImport } from './routes/access.permissions'
 import { Route as AccessSessionsRouteImport } from './routes/access.sessions'
 import { Route as AccountPreferencesRouteImport } from './routes/account.preferences'
 import { Route as AccountSecurityRouteImport } from './routes/account.security'
@@ -23,6 +26,8 @@ import { Route as EnrolRecoveryCodesRouteImport } from './routes/enrol.recovery-
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as SignInIndexRouteImport } from './routes/sign-in.index'
 import { Route as SignInMfaRouteImport } from './routes/sign-in.mfa'
+import { Route as AccessRolesIndexRouteImport } from './routes/access.roles.index'
+import { Route as AccessRolesRoleIdRouteImport } from './routes/access.roles.$roleId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -47,6 +52,21 @@ const OverviewRoute = OverviewRouteImport.update({
 const SignedOutRoute = SignedOutRouteImport.update({
   id: '/signed-out',
   path: '/signed-out',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccessGrantsRoute = AccessGrantsRouteImport.update({
+  id: '/access/grants',
+  path: '/access/grants',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccessMatrixRoute = AccessMatrixRouteImport.update({
+  id: '/access/matrix',
+  path: '/access/matrix',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccessPermissionsRoute = AccessPermissionsRouteImport.update({
+  id: '/access/permissions',
+  path: '/access/permissions',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AccessSessionsRoute = AccessSessionsRouteImport.update({
@@ -94,6 +114,16 @@ const SignInMfaRoute = SignInMfaRouteImport.update({
   path: '/sign-in/mfa',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AccessRolesIndexRoute = AccessRolesIndexRouteImport.update({
+  id: '/access/roles/',
+  path: '/access/roles/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccessRolesRoleIdRoute = AccessRolesRoleIdRouteImport.update({
+  id: '/access/roles/$roleId',
+  path: '/access/roles/$roleId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -101,6 +131,9 @@ export interface FileRoutesByFullPath {
   '/_design': typeof DesignRoute
   '/overview': typeof OverviewRoute
   '/signed-out': typeof SignedOutRoute
+  '/access/grants': typeof AccessGrantsRoute
+  '/access/matrix': typeof AccessMatrixRoute
+  '/access/permissions': typeof AccessPermissionsRoute
   '/access/sessions': typeof AccessSessionsRoute
   '/account/preferences': typeof AccountPreferencesRoute
   '/account/security': typeof AccountSecurityRoute
@@ -110,6 +143,8 @@ export interface FileRoutesByFullPath {
   '/invite/$token': typeof InviteTokenRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in/': typeof SignInIndexRoute
+  '/access/roles/$roleId': typeof AccessRolesRoleIdRoute
+  '/access/roles/': typeof AccessRolesIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -117,6 +152,9 @@ export interface FileRoutesByTo {
   '/_design': typeof DesignRoute
   '/overview': typeof OverviewRoute
   '/signed-out': typeof SignedOutRoute
+  '/access/grants': typeof AccessGrantsRoute
+  '/access/matrix': typeof AccessMatrixRoute
+  '/access/permissions': typeof AccessPermissionsRoute
   '/access/sessions': typeof AccessSessionsRoute
   '/account/preferences': typeof AccountPreferencesRoute
   '/account/security': typeof AccountSecurityRoute
@@ -126,6 +164,8 @@ export interface FileRoutesByTo {
   '/invite/$token': typeof InviteTokenRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in': typeof SignInIndexRoute
+  '/access/roles/$roleId': typeof AccessRolesRoleIdRoute
+  '/access/roles': typeof AccessRolesIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -134,6 +174,9 @@ export interface FileRoutesById {
   '/_design': typeof DesignRoute
   '/overview': typeof OverviewRoute
   '/signed-out': typeof SignedOutRoute
+  '/access/grants': typeof AccessGrantsRoute
+  '/access/matrix': typeof AccessMatrixRoute
+  '/access/permissions': typeof AccessPermissionsRoute
   '/access/sessions': typeof AccessSessionsRoute
   '/account/preferences': typeof AccountPreferencesRoute
   '/account/security': typeof AccountSecurityRoute
@@ -143,6 +186,8 @@ export interface FileRoutesById {
   '/invite/$token': typeof InviteTokenRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in/': typeof SignInIndexRoute
+  '/access/roles/$roleId': typeof AccessRolesRoleIdRoute
+  '/access/roles/': typeof AccessRolesIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -152,6 +197,9 @@ export interface FileRouteTypes {
     | '/_design'
     | '/overview'
     | '/signed-out'
+    | '/access/grants'
+    | '/access/matrix'
+    | '/access/permissions'
     | '/access/sessions'
     | '/account/preferences'
     | '/account/security'
@@ -161,6 +209,8 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/sign-in/mfa'
     | '/sign-in/'
+    | '/access/roles/$roleId'
+    | '/access/roles/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -168,6 +218,9 @@ export interface FileRouteTypes {
     | '/_design'
     | '/overview'
     | '/signed-out'
+    | '/access/grants'
+    | '/access/matrix'
+    | '/access/permissions'
     | '/access/sessions'
     | '/account/preferences'
     | '/account/security'
@@ -177,6 +230,8 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/sign-in/mfa'
     | '/sign-in'
+    | '/access/roles/$roleId'
+    | '/access/roles'
   id:
     | '__root__'
     | '/'
@@ -184,6 +239,9 @@ export interface FileRouteTypes {
     | '/_design'
     | '/overview'
     | '/signed-out'
+    | '/access/grants'
+    | '/access/matrix'
+    | '/access/permissions'
     | '/access/sessions'
     | '/account/preferences'
     | '/account/security'
@@ -193,6 +251,8 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/sign-in/mfa'
     | '/sign-in/'
+    | '/access/roles/$roleId'
+    | '/access/roles/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -201,6 +261,9 @@ export interface RootRouteChildren {
   DesignRoute: typeof DesignRoute
   OverviewRoute: typeof OverviewRoute
   SignedOutRoute: typeof SignedOutRoute
+  AccessGrantsRoute: typeof AccessGrantsRoute
+  AccessMatrixRoute: typeof AccessMatrixRoute
+  AccessPermissionsRoute: typeof AccessPermissionsRoute
   AccessSessionsRoute: typeof AccessSessionsRoute
   AccountPreferencesRoute: typeof AccountPreferencesRoute
   AccountSecurityRoute: typeof AccountSecurityRoute
@@ -210,6 +273,8 @@ export interface RootRouteChildren {
   InviteTokenRoute: typeof InviteTokenRoute
   SignInMfaRoute: typeof SignInMfaRoute
   SignInIndexRoute: typeof SignInIndexRoute
+  AccessRolesRoleIdRoute: typeof AccessRolesRoleIdRoute
+  AccessRolesIndexRoute: typeof AccessRolesIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -247,6 +312,27 @@ declare module '@tanstack/react-router' {
       path: '/signed-out'
       fullPath: '/signed-out'
       preLoaderRoute: typeof SignedOutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/access/grants': {
+      id: '/access/grants'
+      path: '/access/grants'
+      fullPath: '/access/grants'
+      preLoaderRoute: typeof AccessGrantsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/access/matrix': {
+      id: '/access/matrix'
+      path: '/access/matrix'
+      fullPath: '/access/matrix'
+      preLoaderRoute: typeof AccessMatrixRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/access/permissions': {
+      id: '/access/permissions'
+      path: '/access/permissions'
+      fullPath: '/access/permissions'
+      preLoaderRoute: typeof AccessPermissionsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/access/sessions': {
@@ -312,6 +398,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SignInMfaRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/access/roles/': {
+      id: '/access/roles/'
+      path: '/access/roles'
+      fullPath: '/access/roles/'
+      preLoaderRoute: typeof AccessRolesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/access/roles/$roleId': {
+      id: '/access/roles/$roleId'
+      path: '/access/roles/$roleId'
+      fullPath: '/access/roles/$roleId'
+      preLoaderRoute: typeof AccessRolesRoleIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -321,6 +421,9 @@ const rootRouteChildren: RootRouteChildren = {
   DesignRoute: DesignRoute,
   OverviewRoute: OverviewRoute,
   SignedOutRoute: SignedOutRoute,
+  AccessGrantsRoute: AccessGrantsRoute,
+  AccessMatrixRoute: AccessMatrixRoute,
+  AccessPermissionsRoute: AccessPermissionsRoute,
   AccessSessionsRoute: AccessSessionsRoute,
   AccountPreferencesRoute: AccountPreferencesRoute,
   AccountSecurityRoute: AccountSecurityRoute,
@@ -330,6 +433,8 @@ const rootRouteChildren: RootRouteChildren = {
   InviteTokenRoute: InviteTokenRoute,
   SignInMfaRoute: SignInMfaRoute,
   SignInIndexRoute: SignInIndexRoute,
+  AccessRolesRoleIdRoute: AccessRolesRoleIdRoute,
+  AccessRolesIndexRoute: AccessRolesIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
