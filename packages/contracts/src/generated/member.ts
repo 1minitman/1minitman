@@ -173,6 +173,96 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/options/{type}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One catalogue, for a picker
+         * @description Active rows only, in the catalogue's fixed order. `type` is `languages`, `industries`, `vibe-tags`, `cities`, `report-reasons`, `message-effects`, or `option-set.<set_key>` (then `set` describes the set). Labels are i18n keys. `q` matches untranslated fields only (names, aliases, slugs, keys); clients filter by translated label themselves. Message effects come with `min_role`: the client shows the ones above the member locked.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                    cursor?: string;
+                    q?: string;
+                };
+                header?: never;
+                path: {
+                    type: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of the catalogue. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberOptionsPage"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/i18n/{locale}": {
         parameters: {
             query?: never;
@@ -359,6 +449,65 @@ export interface components {
             until: string | null;
             status_page_url: string | null;
         } | null;
+        MemberOptionsPage: {
+            items: components["schemas"]["MemberOptionItem"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+            type: string;
+            set?: {
+                key: string;
+                label_key: string;
+                question_key: string | null;
+                multi_select: boolean;
+                max_select: number | null;
+                premium_only: boolean;
+                can_be_dealbreaker: boolean;
+                needs_consent: string | null;
+            };
+        };
+        MemberOptionItem: {
+            code: string;
+            name_key: string;
+            native_name: string;
+            aliases: string[];
+            is_app_locale: boolean;
+        } | {
+            id: number;
+            slug: string;
+            label_key: string;
+        } | {
+            id: number;
+            slug: string;
+            /** @enum {string} */
+            category: "interest" | "lifestyle" | "music" | "food" | "faith" | "sport" | "culture" | "going_out" | "travel" | "fitness" | "career" | "pets" | "home" | "other";
+            label_key: string;
+        } | {
+            id: number;
+            name: string;
+            country: string;
+            admin_area: string | null;
+            /** @enum {string|null} */
+            market_status: "live" | "beta" | "waitlist" | null;
+        } | {
+            key: string;
+            label_key: string;
+            sort: number;
+        } | {
+            key: string;
+            label_key: string;
+            animation_ref: string;
+            plays_once: boolean;
+            /** @enum {string} */
+            min_role: "BASIC" | "PENDING_REVIEW" | "ACTIVE" | "CLASSIC" | "SUPER";
+        } | {
+            id: number;
+            key: string;
+            label_key: string;
+            sort: number;
+            is_prefer_not_to_say: boolean;
+        };
         I18nCatalogue: {
             /** @enum {string} */
             locale: "en" | "pcm" | "fr";

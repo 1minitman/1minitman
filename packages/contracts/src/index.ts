@@ -13,3 +13,4 @@ export * from './schemas/i18n';
 export * from './schemas/public-config';
 export * from './errors/registry';
 export * from './errors/field-errors';
+export * from './schemas/catalogues';

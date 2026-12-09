@@ -1,5 +1,11 @@
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
 import { mountAdminAccessRoutes, type AdminAccessRoutesDeps } from '../modules/admin-access';
+import {
+  mountCatalogueAdminRoutes,
+  mountMemberOptionRoutes,
+  type CatalogueRepository,
+  type MemberOptionsSource,
+} from '../modules/catalogues';
 import type { Notifications } from '../modules/notifications';
 import {
   mountConfigRoute,
@@ -112,12 +118,22 @@ export interface SurfaceDeps {
    * (`GET /v1/i18n/{locale}`, `GET /public/v1/i18n/{locale}`). Left out, each answers 503.
    */
   translations?: Translations;
+  /**
+   * MOD-02-API-07: the catalogues. `repository` on the admin login serves
+   * `/admin/v1/catalogues/*`; `memberOptions` on the member login serves `GET /v1/options/{type}`.
+   * Absent, the routes are listed and refuse with 503.
+   */
+  catalogues?: { repository?: CatalogueRepository; memberOptions?: MemberOptionsSource };
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
   member: (router, deps) => {
     router.use('*', readOnlyGuard(deps.readOnlyGate ?? NEVER_READ_ONLY, READ_ONLY_EXEMPT_ROUTES));
     mountConfigRoute(router, deps.configBootstrap ?? unwiredConfigBootstrap);
+    mountMemberOptionRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.catalogues?.memberOptions ? { source: deps.catalogues.memberOptions } : {}),
+    });
     return mountCatalogueRoute(router, 'member', deps.translations ?? unwiredTranslations);
   },
   public: (router, deps) => {
@@ -140,6 +156,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
         ? { adminDirectory: deps.adminAccess.adminDirectory }
         : {}),
       ...(deps.adminAccess.adminDevices ? { adminDevices: deps.adminAccess.adminDevices } : {}),
+    });
+    mountCatalogueAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.catalogues?.repository ? { repository: deps.catalogues.repository } : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
     return mountTranslationAdminRoutes(router, {
       guards: deps.auth.admin,

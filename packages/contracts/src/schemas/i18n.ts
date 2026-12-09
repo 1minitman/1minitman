@@ -13,7 +13,9 @@ export type I18nStatus = z.infer<typeof I18nStatusSchema>;
 
 /** The `i18n_strings.key` check [SQL]: 2 to 160 of letters, digits, `_`, `.` and `-`. */
 export const I18N_KEY_PATTERN = /^[a-zA-Z0-9_.-]{2,160}$/;
-export const I18nKeySchema = z.string().regex(I18N_KEY_PATTERN, 'Expected a translation key');
+export const TranslationKeySchema = z
+  .string()
+  .regex(I18N_KEY_PATTERN, 'Expected a translation key');
 
 /**
  * The published catalogue of one locale, as members and the website read it: the newest
@@ -35,7 +37,7 @@ export const I18nLocaleParamsSchema = z.object({ locale: AppLocaleSchema });
 /** One `i18n_strings` row as A25 shows it. */
 export const AdminI18nStringSchema = z
   .object({
-    key: I18nKeySchema,
+    key: TranslationKeySchema,
     locale: AppLocaleSchema,
     value: z.string(),
     description: z.string().nullable(),
@@ -68,7 +70,7 @@ export const AdminI18nListQuerySchema = z.object({
 export const AdminI18nPageSchema = cursorPage(AdminI18nStringSchema).openapi('AdminI18nPage');
 
 export const AdminI18nStringParamsSchema = z.object({
-  key: I18nKeySchema,
+  key: TranslationKeySchema,
   locale: AppLocaleSchema,
 });
 
