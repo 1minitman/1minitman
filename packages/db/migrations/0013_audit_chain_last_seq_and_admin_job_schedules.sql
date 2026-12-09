@@ -28,7 +28,7 @@ ALTER TABLE admin_audit_chain_runs
 COMMENT ON COLUMN admin_audit_chain_runs.break_cause IS
   'TRX-119: chain_mismatch (first_bad_chain_seq is set) or null_chain_seq; set exactly when result = broken.';
 COMMENT ON COLUMN admin_audit_chain_runs.null_chain_seq_rows IS
-  'TRX-119: rows of admin_audit_log with no chain_seq when the run started; NULL for runs before 0012.';
+  'TRX-119: rows of admin_audit_log with no chain_seq when the run started; NULL for runs before 0013.';
 
 UPDATE worker_jobs SET cron = '30 2 * * *'  WHERE name = 'audit.verify_chain' AND cron IS NULL;
 UPDATE worker_jobs SET cron = '*/15 * * * *' WHERE name = 'approvals.expire'  AND cron IS NULL;

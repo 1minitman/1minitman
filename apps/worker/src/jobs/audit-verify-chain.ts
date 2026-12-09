@@ -234,7 +234,7 @@ const notifyBroken = async (database: Database, key: string, title: string): Pro
  * batches of 5,000, storing one `admin_audit_chain_runs` row with the last `chain_seq` checked.
  * A break records the first bad row, opens (or links) a security incident and raises
  * `chain.broken`; a walk that stops half-way is `failed` and keeps the rows it reached. Schedule:
- * `worker_jobs.cron` (migration 0012). Not run on demand (`run_now_allowed` is false).
+ * `worker_jobs.cron` (migration 0013). Not run on demand (`run_now_allowed` is false).
  *
  * A full walk can pass pg-boss's 15-minute default expiry, so an attempt may run 3 hours (TRX-119
  * (7)). A walk cut short at that point is `failed` with its `last_chain_seq`, and the rows after it

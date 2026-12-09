@@ -59,7 +59,7 @@ export interface AuditChainRunRow {
   lastChainSeq: string | null;
   /** Why a broken run is broken (TRX-119); null unless `result` is `broken`. */
   breakCause: 'chain_mismatch' | 'null_chain_seq' | null;
-  /** Rows with no `chain_seq` when the run started; null for runs before migration 0012. */
+  /** Rows with no `chain_seq` when the run started; null for runs before migration 0013. */
   nullChainSeqRows: number | null;
   runBy: string | null;
   incidentId: string | null;
