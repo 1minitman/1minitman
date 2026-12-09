@@ -8,8 +8,8 @@ import { describe, expect, test } from 'bun:test';
  * connection with `app.env = 'production'`.
  *
  * - `proof`: the tests.
- * - `partB`: the rule's endpoints are in open pull requests (#159, #165, #166, #173); part (b)
- *   adds their proofs once they merge.
+ * - `partB`: part (b) adds the rule's proofs once #165, #166 and #173 merge (coordinator,
+ *   9 Dec 2026).
  * - `recommendation`: the plan states it as a recommendation, not a check, so nothing enforces it.
  */
 type Row =
@@ -20,6 +20,7 @@ type Row =
 const API = 'apps/api/src/modules';
 const PC = `${API}/platform-config`;
 const CA = `${PC}/config-admin.integration.test.ts`;
+const PA = `${PC}/platform-admin.integration.test.ts`;
 
 const GATE_RULES: Record<number, Row> = {
   1: {
@@ -53,8 +54,10 @@ const GATE_RULES: Record<number, Row> = {
       `${CA} › the database refuses an unapproved flag or remote-config write (42501)`,
       `${CA} › rule 5: an approval is used once, and only for its own permission, table and key`,
       `${CA} › the approved change goes through; the kill switch off needs none`,
+      `${PA} › the database refuses unapproved writes to rate limits, vendors and markets`,
+      `${PA} › approved, a rate limit, a rotation and a new city go through the trigger`,
     ],
-    partB: 'rate limits, vendors and markets (#159)',
+    partB: 'the writes of #165, #166 and #173',
   },
   6: {
     proof: [
@@ -120,9 +123,9 @@ const GATE_RULES: Record<number, Row> = {
       `${PC}/http/site-config-routes.test.ts › an incident still shows during maintenance`,
     ],
   },
-  15: { partB: 'rate limits (#159)' },
-  16: { partB: 'vendors and rotation (#159)' },
-  17: { partB: 'jobs (#159, #166)' },
+  15: { partB: 'rate limits' },
+  16: { partB: 'vendors and rotation' },
+  17: { partB: 'jobs (with #166)' },
   18: {
     proof: [
       `${API}/catalogues/catalogues.integration.test.ts › is_active false deactivates (no DELETE) and audits .deactivate`,
@@ -155,7 +158,13 @@ const GATE_RULES: Record<number, Row> = {
       `${API}/translations/domain.test.ts › the brand name and slogan are never translated; English may change them`,
     ],
   },
-  23: { partB: 'markets (#159)' },
+  23: {
+    proof: [
+      `${PC}/domain/platform-admin.test.ts › live and beta warn; waitlist, no status and a verified country do not`,
+      `${PA} › a city opened where no emergency number is verified warns, and still asks`,
+      `${PA} › a city moved to live warns only while the number is unverified`,
+    ],
+  },
   24: {
     proof: [
       'packages/db/src/schema/seeds.test.ts › offers off, international discovery on',
@@ -197,11 +206,7 @@ describe("MOD-02's API gate: rules 1–24", () => {
     const unproven = Object.entries(GATE_RULES)
       .filter(([, row]) => !row.proof || row.proof.length === 0)
       .map(([rule]) => Number(rule));
-    expect([partB, recommendations, unproven]).toEqual([
-      [5, 15, 16, 17, 23],
-      [21],
-      [15, 16, 17, 21, 23],
-    ]);
+    expect([partB, recommendations, unproven]).toEqual([[5, 15, 16, 17], [21], [15, 16, 17, 21]]);
   });
 
   test('each proof is a plain, non-skipped test in the named file', async () => {
