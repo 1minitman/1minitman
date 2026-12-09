@@ -19,12 +19,18 @@ export interface Crumb {
   to?: string;
 }
 
+const isUnder = (path: string, route: string) => path === route || path.startsWith(`${route}/`);
+
+/** Whether a nav item is the current one: its own route, or one of its module's `pages`. */
+export const isCurrentItem = (item: NavItem, path: string) =>
+  path === item.to || (item.pages ?? []).some((route) => isUnder(path, route));
+
 export const findNavEntry = (path: string): { group: NavGroup; item: NavItem } | undefined => {
-  // The longest route that the path is, or sits under.
+  // The longest route that the path is, or sits under (a module's other pages count).
   let best: { group: NavGroup; item: NavItem } | undefined;
   for (const group of NAVIGATION) {
     for (const item of group.items) {
-      const under = path === item.to || path.startsWith(`${item.to}/`);
+      const under = isUnder(path, item.to) || isCurrentItem(item, path);
       if (under && (!best || item.to.length > best.item.to.length)) best = { group, item };
     }
   }

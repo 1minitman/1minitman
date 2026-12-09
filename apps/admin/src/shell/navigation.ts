@@ -13,6 +13,11 @@ export interface NavItem {
   milestone: 'M1' | 'M2' | 'M3' | 'M4' | 'M5' | 'M6' | 'M7' | 'M8';
   /** The permission that shows the item; null when every admin has the page. */
   permission: string | null;
+  /**
+   * Other routes of the same module, with the pages under them: the item stays current there
+   * (A05's permissions, matrix and grants pages sit under "Roles" on the boards).
+   */
+  pages?: readonly string[];
 }
 export interface NavGroup {
   /** Catalogue key of the group's name. */
@@ -267,6 +272,7 @@ export const NAVIGATION: NavGroup[] = [
         module: 'A05',
         milestone: 'M2',
         permission: 'roles.read',
+        pages: ['/access/roles', '/access/permissions', '/access/matrix', '/access/grants'],
       },
       {
         label: 'admin.nav.access_approvals',
