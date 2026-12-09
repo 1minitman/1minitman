@@ -64,7 +64,7 @@ export {
 export {
   compareVersions,
   flagPatchKind,
-  isWindowActive,
+  isWindowInForce,
   PREVIEW_WINDOW_DAYS,
   remoteValueProblem,
   versionPreview,

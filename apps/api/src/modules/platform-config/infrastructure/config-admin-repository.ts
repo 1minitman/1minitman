@@ -7,7 +7,7 @@ import {
   compareVersions,
   decodeCursor,
   encodeCursor,
-  isWindowActive,
+  isWindowInForce,
   PREVIEW_WINDOW_DAYS,
   versionPreview,
   type VersionPreview,
@@ -75,7 +75,7 @@ export const windowOut = (row: Row, now = new Date()) => ({
   ends_at: iso(row.ends_at),
   created_at: iso(row.created_at),
   cancelled_at: iso(row.cancelled_at),
-  is_active: isWindowActive(
+  is_active: isWindowInForce(
     {
       starts_at: new Date(row.starts_at as string),
       ends_at: row.ends_at ? new Date(row.ends_at as string) : null,

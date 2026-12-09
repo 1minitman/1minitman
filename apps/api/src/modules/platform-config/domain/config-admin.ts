@@ -50,7 +50,7 @@ export const compareVersions = (a: string, b: string): number => {
 };
 
 /** Rule 11: the window is in force now (for some platform). */
-export const isWindowActive = (
+export const isWindowInForce = (
   window: { starts_at: Date; ends_at: Date | null; cancelled_at: Date | null },
   now: Date,
 ): boolean =>
