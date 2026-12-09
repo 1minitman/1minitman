@@ -3,7 +3,6 @@ import {
   adminLoginAttempts,
   adminMfaFactors,
   adminRecoveryCodes,
-  adminSecurityAlerts,
   adminSessions,
   adminTrustedDevices,
   adminUsers,
@@ -11,7 +10,10 @@ import {
 } from '@1minitman/db/schema';
 import { and, desc, eq, gt, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { PasskeyEnrolmentRepository } from '../application/passkey-enrolment';
+import type { AlertRaised } from '../application/security-alerts';
+import { raiseAlert } from './alerts-repository';
 import type { Caller, SignInFactor, SignInRepository } from '../application/sign-in-ports';
+import type { AlertMailer } from './alert-mail';
 import { withAuditedAdminTx, type AuditContext } from './audit-writer';
 import { reauthWindowFromConfig } from './pipeline-ports';
 
@@ -54,6 +56,8 @@ const isDuplicateCredential = (error: unknown): boolean => {
 
 export const createSignInRepository = (
   database: Database,
+  alertRaised?: AlertRaised,
+  mail?: AlertMailer,
 ): SignInRepository & PasskeyEnrolmentRepository => {
   const { db } = database;
   const readWindow = reauthWindowFromConfig(database);
@@ -63,6 +67,7 @@ export const createSignInRepository = (
     status: adminUsers.status,
     passwordHash: adminUsers.passwordHash,
     passwordSetAt: adminUsers.passwordSetAt,
+    lockedUntil: adminUsers.lockedUntil,
   };
   return {
     async findByEmail(email) {
@@ -143,6 +148,7 @@ export const createSignInRepository = (
         step: attempt.step,
         success: attempt.success,
         failureReason: attempt.failureReason,
+        ipCountry: attempt.ipCountry,
       });
     },
     async consumeRecoveryCode(adminId, digest, ip) {
@@ -236,24 +242,20 @@ export const createSignInRepository = (
       });
     },
     async passkeyAnomaly({ caller, adminId, factorId, stored, received }) {
-      await withAuditedAdminTx(database, contextOf(caller, adminId), async (tx, audit) => {
-        const [alert] = await tx
-          .insert(adminSecurityAlerts)
-          .values({
-            rule: 'passkey_anomaly',
-            adminId,
-            ...(caller.ip ? { ip: caller.ip } : {}),
-            evidence: { mfa_factor_id: factorId, stored_sign_count: stored, sign_count: received },
-          })
-          .returning({ id: adminSecurityAlerts.id });
-        await audit({
-          action: 'admin.security_alert.raise',
-          targetType: 'admin_security_alert',
-          targetId: alert!.id,
-          after: { rule: 'passkey_anomaly', mfa_factor_id: factorId },
-          plain: ['rule', 'mfa_factor_id'],
-        });
-      });
+      // An alert like the sign-in rules' (TRX-121): bell rows, `security.alert.create`, stream.
+      const raised = await raiseAlert(
+        database,
+        contextOf(caller, adminId),
+        {
+          rule: 'passkey_anomaly',
+          adminId,
+          ip: caller.ip,
+          country: caller.country ?? null,
+          evidence: { mfa_factor_id: factorId, stored_sign_count: stored, sign_count: received },
+        },
+        mail,
+      );
+      if (raised) await alertRaised?.(raised).catch(() => undefined);
     },
     async recentlyVerified(sessionId, at) {
       const minutes = Number(await readWindow());
