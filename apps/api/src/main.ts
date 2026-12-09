@@ -14,7 +14,28 @@ import {
 } from './modules/admin-access';
 import { createRangeBreachCheck } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
+import {
+  createCatalogueRepository,
+  createMemberOptionsSource,
+  registerCatalogueExecutors,
+} from './modules/catalogues';
 import { createNotifications } from './modules/notifications';
+import {
+  createConfigAdminRepository,
+  createConfigBootstrapModule,
+  createPlatformConfigModule,
+  createReadOnlyGateModule,
+  FLAGS_CACHE_KEY,
+  createPlatformAdminRepository,
+  registerConfigExecutors,
+  registerPlatformExecutors,
+} from './modules/platform-config';
+import {
+  accessTokenIssuer,
+  accessTokenKeysFromEnv,
+  createAccessTokens,
+  createSessionTokens,
+} from './modules/member-identity';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
 import {
@@ -26,6 +47,7 @@ import {
 import { createRedisIdempotencyStore } from './platform/idempotency';
 import { createLogger } from './platform/logger';
 import { createR2Storage, r2ConfigFromEnv } from './platform/storage';
+import { createDirectorySnapshotStore, createTranslationsModule } from './modules/translations';
 import {
   createRequestMetrics,
   createSentryTelemetry,
@@ -42,6 +64,7 @@ import {
   createPolicyStore,
   createRedisRateLimiter,
   postgresPolicySource,
+  publishPolicyChange,
   subscribeToPolicyChanges,
 } from './platform/rate-limit';
 import {
@@ -96,9 +119,27 @@ const rateLimits = { policies: rateLimitPolicies, limiter: createRedisRateLimite
 // stream filter until MOD-01, which also mounts GET /admin/v1/stream.
 const realtimeSubscriber = new RedisClient(env.REDIS_URL);
 const relay = createRedisRelay({ subscriber: realtimeSubscriber, publisher: redis, logger });
+// Member tokens (MOD-03-API-02): with the Ed25519 key pair, access tokens verify, `M+` reads the
+// re-auth window and `POST /v1/auth/refresh` rotates. Without it (only `local` may start so)
+// every guarded member route stays 401 and refresh answers 503.
+const accessTokenKeys = accessTokenKeysFromEnv(env);
+const accessTokens = accessTokenKeys
+  ? createAccessTokens(accessTokenKeys, accessTokenIssuer(env.APP_ENV))
+  : null;
+const sessionTokens = accessTokens
+  ? createSessionTokens({ database, redis, access: accessTokens, logger })
+  : null;
+if (!sessionTokens) {
+  logger.warn('member tokens are off: no JWT key pair', {
+    missing: ['JWT_PRIVATE_KEY', 'JWT_PUBLIC_KEY'],
+  });
+}
 const memberAuthPorts = {
   ...denyAllMemberAuthPorts(),
   denyList: createRedisSessionDenyList(redis),
+  ...(accessTokens && sessionTokens
+    ? { tokens: accessTokens, recentAuth: sessionTokens.recentAuth }
+    : {}),
 };
 const gateway = createWebSocketGateway({
   tokens: memberAuthPorts.tokens,
@@ -174,6 +215,13 @@ const adminAccess = createAdminAccess({
     breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
   },
 });
+// MOD-02-API-05: flag, remote-config and maintenance changes through the approval engine.
+registerConfigExecutors(adminAccess.approvalRegistry);
+// MOD-02-API-06: rate limits, vendors and markets; an approved rate-limit change tells every API
+// instance to reload its policies (rule 15).
+registerPlatformExecutors(adminAccess.approvalRegistry, () => publishPolicyChange(redis));
+// MOD-02-API-07: the catalogue changes that need a second admin.
+registerCatalogueExecutors(adminAccess.approvalRegistry);
 // The admin event stream (MOD-00-API-07): MOD-01 decides who receives each event.
 const adminStream = createAdminStreamHub({
   relay,
@@ -203,6 +251,22 @@ if (env.APP_ENV !== 'local' && !env.ADMIN_EDGE_SECRET) {
   });
 }
 
+// Translations (MOD-02-API-08): publish snapshots go to a directory until the owner creates an
+// R2 bucket for them (TRX-129). On a hosted service that directory does not outlive a deploy, so
+// there it is not durable and a publish is refused with 503 (GAP-MOD02-17).
+const translations = createTranslationsModule({
+  adminDatabase,
+  memberDatabase: database,
+  snapshots: createDirectorySnapshotStore(env.I18N_SNAPSHOT_DIR, {
+    durable: env.APP_ENV === 'local',
+  }),
+});
+if (env.APP_ENV !== 'local') {
+  logger.warn('translation publishing is off: no R2 bucket for snapshots yet', {
+    missing: ['an R2 bucket for i18n snapshots (owner item, TRX-129)'],
+  });
+}
+
 // Request rollups (MOD-00 behaviour 15): measured in memory, flushed each minute to
 // api_request_rollups and api_request_samples on the member pool, off the request path.
 const metrics = createRequestMetrics();
@@ -211,6 +275,17 @@ const metricsFlusher = startMetricsFlusher({
   sink: postgresMetricsSink(database),
   logger,
 });
+
+// MOD-02: remote config and flags (API-01), `GET /v1/config` on the member login (API-02), and the
+// website's config behind `GET /public/v1/config` and the website form guard (API-03).
+const platformConfig = createPlatformConfigModule({ database, redis, logger });
+// `i18n` in the bootstrap is each locale's published catalogue version (TRX-035, TRX-142).
+const configBootstrap = createConfigBootstrapModule({
+  database,
+  config: platformConfig,
+  catalogueVersions: translations.versions,
+});
+const readOnlyGate = createReadOnlyGateModule({ database, logger });
 
 const app = createApp({
   env,
@@ -223,7 +298,7 @@ const app = createApp({
   surfaces: {
     rateLimits,
     auth: {
-      // Deny by default until MOD-03 supplies token verification and MOD-01 the admin checks.
+      // Member tokens from MOD-03-API-02 when the key pair is set; deny-all otherwise.
       member: createMemberGuards(memberAuthPorts),
       admin: createAdminGuards(adminAccess.ports),
     },
@@ -231,6 +306,10 @@ const app = createApp({
     realtime: { gateway, adminStream },
     webhooks,
     notifications,
+    siteConfig: platformConfig.siteConfig,
+    configBootstrap,
+    readOnlyGate,
+    memberIdentity: sessionTokens ? { tokens: sessionTokens } : {},
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),
@@ -240,6 +319,19 @@ const app = createApp({
       exports: adminAccess.exports,
       adminDirectory: adminAccess.adminDirectory,
       adminDevices: adminAccess.adminDevices,
+      breakGlass: adminAccess.breakGlass,
+    },
+    configAdmin: {
+      repository: createConfigAdminRepository(adminDatabase),
+      dropFlagCache: async () => {
+        await redis.send('DEL', [FLAGS_CACHE_KEY]);
+      },
+    },
+    platformAdmin: { repository: createPlatformAdminRepository(adminDatabase) },
+    translations,
+    catalogues: {
+      repository: createCatalogueRepository(adminDatabase),
+      memberOptions: createMemberOptionsSource(database),
     },
   },
 });

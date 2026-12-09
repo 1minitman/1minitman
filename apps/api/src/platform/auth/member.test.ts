@@ -82,6 +82,29 @@ describe('requireMember', () => {
     expect(calls).toBe(0);
   });
 
+  test('the admin cookie is not a credential on /v1 (MOD-01 rule 4): 401, never verified', async () => {
+    const seen: string[] = [];
+    const app = appWith(
+      ports({
+        tokens: {
+          // A verifier that would accept anything: only what reaches it can let a request in.
+          verify: (token) => {
+            seen.push(token);
+            return Promise.resolve(MEMBER);
+          },
+        },
+      }),
+    );
+    for (const cookie of ['mm_admin=admin-session-token', 'mm_admin=good.token.sig; other=1']) {
+      await expectProblem(
+        await app.request('/v1/me', { headers: { cookie } }),
+        401,
+        'unauthenticated',
+      );
+    }
+    expect(seen).toEqual([]);
+  });
+
   test('a malformed header or a token the verifier refuses: 401 unauthenticated', async () => {
     const app = appWith(ports());
     await expectProblem(

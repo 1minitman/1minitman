@@ -5,6 +5,7 @@ import { jobs, pendingJobs } from './jobs';
 import { postgresCatalogue } from './platform/catalogue';
 import { postgresFailureNotifier } from './platform/failure-notifier';
 import { createLogger, errorLabel } from './platform/logger';
+import { grantJobReads } from './platform/queue-grants';
 import { createSentryReporter } from './platform/reporter';
 import { startRunner } from './platform/runner';
 import { createShutdown } from './platform/shutdown';
@@ -38,6 +39,8 @@ const boss = new PgBoss({
 boss.on('error', (error) => logger.error('queue error', { error: errorLabel(error) }));
 
 await boss.start();
+// The admin API's read of pgboss.job (TRX-136): the table exists only now. Never fatal.
+await grantJobReads(boss.getDb(), logger);
 await startRunner(boss, jobs, {
   catalogue: postgresCatalogue(database),
   pending: pendingJobs,
