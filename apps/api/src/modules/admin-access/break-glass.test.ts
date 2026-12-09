@@ -339,15 +339,43 @@ describe.skipIf(!url)('break-glass on PostgreSQL (MOD-01-API-09 (c), rule 24)', 
       FROM admin_audit_log WHERE action = ${action} AND target_id = ${targetId}
       ORDER BY id DESC`);
 
-  /** Opens through the routes and an approval; the grant. */
+  /** The newest audit chain position; rows written after it have a higher `chain_seq`. */
+  const chainNow = async () =>
+    (
+      await database.db.execute<{ seq: string | null }>(sql`
+        SELECT max(chain_seq)::text AS seq FROM admin_audit_log`)
+    )[0]?.seq ?? '0';
+
+  /** Every action an admin wrote after a chain position, in chain order. */
+  const auditSince = async (adminId: string, seq: string) =>
+    (
+      await database.db.execute<{ action: string }>(sql`
+        SELECT action FROM admin_audit_log
+        WHERE admin_id = ${adminId}::uuid AND chain_seq > ${seq}::bigint
+        ORDER BY chain_seq`)
+    ).map((row) => row.action);
+
+  /** Every action written under an approval, in chain order. */
+  const auditOfApproval = async (approvalId: string) =>
+    (
+      await database.db.execute<{ action: string }>(sql`
+        SELECT action FROM admin_audit_log WHERE approval_id = ${approvalId}::uuid
+        ORDER BY chain_seq`)
+    ).map((row) => row.action);
+
+  /** Opens through the routes and an approval; the grant and what each step audited. */
   const activate = async () => {
+    const beforeRequest = await chainNow();
     const asked = await post(requester, '/break-glass/activate', { reason: REASON });
     expect(asked.status).toBe(202);
+    const requested = await auditSince(requester.adminId, beforeRequest);
     const { approval_id } = (await asked.json()) as { approval_id: string };
+    const beforeApproval = await chainNow();
     const approved = await access.approvals.approve(actor(approver), approval_id, null);
     expect(approved.ok).toBe(true);
+    const executed = await auditSince(approver.adminId, beforeApproval);
     const [grant] = await openGrants();
-    return { approvalId: approval_id, grant: grant! };
+    return { approvalId: approval_id, grant: grant!, requested, executed };
   };
 
   test('activation needs security.break_glass', async () => {
@@ -357,7 +385,16 @@ describe.skipIf(!url)('break-glass on PostgreSQL (MOD-01-API-09 (c), rule 24)', 
   });
 
   test('activation is approved by a second super admin: 4 hours, everyone told', async () => {
-    const { approvalId, grant } = await activate();
+    const { approvalId, grant, requested, executed: approvedAudit } = await activate();
+    // MOD-01 API gate item 3: the request, the approval and the execution, exactly.
+    expect(requested).toEqual(['breakglass.activate.request']);
+    expect(approvedAudit).toEqual(['approval.approve', 'breakglass.activate', 'approval.execute']);
+    expect(await auditOfApproval(approvalId)).toEqual([
+      'breakglass.activate.request',
+      'approval.approve',
+      'breakglass.activate',
+      'approval.execute',
+    ]);
     expect((await accountRow()).status).toBe('active');
     expect(grant.by).toBe(requester.adminId);
     const hours =
@@ -494,8 +531,14 @@ describe.skipIf(!url)('break-glass on PostgreSQL (MOD-01-API-09 (c), rule 24)', 
         .returning({ id: adminUserRoles.id }),
     );
     const self = await sessionFor(account);
+    const beforeClose = await chainNow();
     const closed = await post(self, '/break-glass/close', { reason: REASON });
     expect(closed.status).toBe(200);
+    // MOD-01 API gate item 3: everything the close wrote, exactly.
+    expect(await auditSince(account, beforeClose)).toEqual([
+      'security.incident.create',
+      'breakglass.close',
+    ]);
     const body = (await closed.json()) as {
       admin_id: string;
       grant_id: string;
@@ -583,9 +626,14 @@ describe.skipIf(!url)('break-glass on PostgreSQL (MOD-01-API-09 (c), rule 24)', 
     // A request made now sees an open grant and is refused at once.
     const late = await post(requester, '/break-glass/activate', { reason: REASON });
     expect(late.status).toBe(409);
+    const beforeClose = await chainNow();
     const closed = await post(approver, '/break-glass/close', { reason: REASON });
     expect(closed.status).toBe(200);
     expect(closed.headers.getSetCookie()).toEqual([]);
+    expect(await auditSince(approver.adminId, beforeClose)).toEqual([
+      'security.incident.create',
+      'breakglass.close',
+    ]);
     const [row] = await auditRows('breakglass.close', account);
     expect(row).toMatchObject({ admin_id: approver.adminId });
     expect(row!.after).not.toHaveProperty('break_glass');
