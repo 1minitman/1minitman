@@ -5,7 +5,6 @@ import {
   adminRecoveryCodes,
   adminSecurityAlerts,
   adminSessions,
-  adminTrustedDevices,
   adminUsers,
   remoteConfig,
 } from '@1minitman/db/schema';
@@ -188,17 +187,6 @@ export const createSignInRepository = (
                 ...(signCount === undefined ? {} : { webauthnSignCount: signCount }),
               })
               .where(eq(adminMfaFactors.id, factorId));
-            // The approved trusted device this passkey is (MOD-01-API-09 (b), TRX-122).
-            await tx
-              .update(adminTrustedDevices)
-              .set({ lastUsedAt: at })
-              .where(
-                and(
-                  eq(adminTrustedDevices.mfaFactorId, factorId),
-                  isNotNull(adminTrustedDevices.approvedBy),
-                  isNull(adminTrustedDevices.revokedAt),
-                ),
-              );
           }
           await audit({
             action,

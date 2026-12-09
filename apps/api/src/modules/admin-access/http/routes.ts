@@ -17,9 +17,7 @@ import { mountSessionRoutes } from './session-routes';
 import { mountApprovalRoutes } from './approval-routes';
 import { mountRbacRoutes } from './rbac-routes';
 import { mountAdminManagementRoutes } from './admin-management-routes';
-import { mountAdminDeviceRoutes } from './admin-device-routes';
 import type { AdminDirectory } from '../infrastructure/admin-directory';
-import type { AdminDevices } from '../infrastructure/admin-devices';
 import type { RbacReader } from '../infrastructure/rbac-reader';
 import type { ApprovalEngine } from '../infrastructure/approval-engine';
 import { mountSignInRoutes, type SignInRoutesDeps } from './sign-in-routes';
@@ -89,8 +87,6 @@ const unwiredDirectory: AdminDirectory = {
   isSuperAdmin: down,
 };
 
-const unwiredDevices: AdminDevices = { list: down, register: down, revoke: down };
-
 const unwiredRbac: RbacReader = {
   permissions: down,
   roles: down,
@@ -135,8 +131,6 @@ export interface AdminAccessRoutesDeps {
   exports?: Exports;
   /** Admin accounts (MOD-01-API-08); without it the reads and the unlock answer 503. */
   adminDirectory?: AdminDirectory;
-  /** Trusted devices (MOD-01-API-09 (b)); without it every device route answers 503. */
-  adminDevices?: AdminDevices;
 }
 
 /** MOD-01 routes on the admin surface router (base path `/admin/v1`). */
@@ -186,11 +180,6 @@ export const mountAdminAccessRoutes = (router: Router, deps: AdminAccessRoutesDe
     guards: deps.guards,
     directory: deps.adminDirectory ?? unwiredDirectory,
     approvals: deps.approvals ?? unwiredApprovals,
-    idempotency: deps.idempotency,
-  });
-  mountAdminDeviceRoutes(router, {
-    guards: deps.guards,
-    devices: deps.adminDevices ?? unwiredDevices,
     idempotency: deps.idempotency,
   });
   mountAuditRoutes(router, {

@@ -127,37 +127,6 @@ export interface ApprovalExecutor<Change extends ApprovalFields = ApprovalFields
    * served to every admin who may open it, e.g. an invitee's e-mail to non-managers.
    */
   maskFor?(readerPermissions: ReadonlySet<string>): readonly string[];
-  /**
-   * Runs in the request's own transaction, once the approval row and its `.request` audit row
-   * are written (MOD-01-API-09 (b), TRX-122): for a request that is itself a pending row the
-   * owner can see, e.g. a trusted device waiting for approval. A throw undoes the request.
-   */
-  afterRequest?(
-    tx: Tx,
-    input: {
-      approvalId: string;
-      targetId: string | null;
-      change: Change;
-      requestedBy: string;
-      audit: ApprovalAuditFn;
-    },
-  ): Promise<void>;
-  /**
-   * Runs in the transaction that rejects or cancels a pending request (TRX-122): it closes what
-   * `afterRequest` made pending. Not run on expiry, nor when deactivation cancels a leaver's
-   * requests (TRX-120), which ends their pending rows itself. Without it, nothing happens.
-   */
-  onClosed?(
-    tx: Tx,
-    input: {
-      approvalId: string;
-      targetId: string | null;
-      status: 'rejected' | 'cancelled';
-      note: string | null;
-      closedBy: string;
-      audit: ApprovalAuditFn;
-    },
-  ): Promise<void>;
   /** Where the target sits, for the approver's scope (rule 33). Global when omitted. */
   scopeOf?(tx: Tx, targetId: string | null, change: Change): Promise<ScopeTarget>;
   /**

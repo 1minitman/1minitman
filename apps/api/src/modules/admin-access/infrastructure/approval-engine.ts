@@ -361,13 +361,6 @@ export const createApprovalEngine = ({
             },
             plain: ['status', 'expires_at', 'approver_id'],
           });
-          await executor.afterRequest?.(tx, {
-            approvalId: row.id,
-            targetId: input.targetId,
-            change,
-            requestedBy: actor.adminId,
-            audit,
-          });
           return { ok: true as const, approvalId: row.id, expiresAt };
         },
       ),
@@ -577,14 +570,6 @@ export const createApprovalEngine = ({
           after: { status: 'rejected' },
           plain: ['status'],
         });
-        await registry.get(row.action)?.onClosed?.(tx, {
-          approvalId: row.id,
-          targetId: row.targetId,
-          status: 'rejected',
-          note,
-          closedBy: actor.adminId,
-          audit,
-        });
         return { ok: true as const, approval: after as ApprovalRow };
       }),
     );
@@ -622,14 +607,6 @@ export const createApprovalEngine = ({
             before: { status: 'pending' },
             after: { status: 'cancelled' },
             plain: ['status'],
-          });
-          await registry.get(row.action)?.onClosed?.(tx, {
-            approvalId: row.id,
-            targetId: row.targetId,
-            status: 'cancelled',
-            note: null,
-            closedBy: actor.adminId,
-            audit,
           });
           return { ok: true as const, approval: after as ApprovalRow };
         },
