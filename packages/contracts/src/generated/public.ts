@@ -103,6 +103,84 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/public/v1/i18n/{locale}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The published strings of a locale
+         * @description For the website and the billing web app. The newest publish's snapshot, byte for byte (TRX-082): an edit in A25 changes nothing here until it is reviewed and published. `ETag` names the version; send it back as `If-None-Match` for a 304. Overlay the strings on the bundled catalogue; a key missing here falls back to the bundle, then to English (rule 20). 503 when the snapshot cannot be read or does not match its recorded SHA-256.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "if-none-match"?: string;
+                };
+                path: {
+                    locale: "en" | "pcm" | "fr";
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The catalogue. */
+                200: {
+                    headers: {
+                        ETag: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["I18nCatalogue"];
+                    };
+                };
+                /** @description Unchanged since the `If-None-Match` version. */
+                304: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -157,6 +235,14 @@ export interface components {
                     latency_ms?: number;
                     detail?: string;
                 };
+            };
+        };
+        I18nCatalogue: {
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            version: number;
+            strings: {
+                [key: string]: string;
             };
         };
     };
