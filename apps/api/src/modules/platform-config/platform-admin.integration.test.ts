@@ -57,8 +57,10 @@ describe.skipIf(!url || !queueUrl || !memberUrl)('the platform admin API on Post
   const policy = 'reports.user';
   let policyBefore: Record<string, unknown> = {};
   const vendor = 'daily';
-  const jobOk = `test.cfgjobs_${letters}`;
-  const jobNo = `test.cfgjobs_${letters}_no`;
+  // The worker's catalogue test leaves out rows named with TEST_JOB_PREFIX (`test_wrk_`); with any
+  // other name, these rows change its count of the seeded jobs while both suites share a database.
+  const jobOk = `test_wrk_cfgjobs_${letters}.ok`;
+  const jobNo = `test_wrk_cfgjobs_${letters}.no`;
   const runIds = { done: crypto.randomUUID(), failed: crypto.randomUUID() };
 
   interface Who {
