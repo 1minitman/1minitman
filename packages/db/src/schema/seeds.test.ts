@@ -46,8 +46,9 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   const keysOf = async (rows: Promise<{ key: string }[]>) =>
     (await rows).map((row) => row.key).sort();
 
-  test('remote_config: 110 keys, 47 public, 10 not set', async () => {
-    // 86 in the baseline, 11 added by 0007 (TRX change set), 13 by 0009 (admin access).
+  test('remote_config: 114 keys, 47 public, 10 not set', async () => {
+    // 86 in the baseline, 11 added by 0007 (TRX change set), 13 by 0009 (admin access), 4 by
+    // 0014 (admin sign-in alerts, none public).
     // Public: 41 in the baseline, 4 of the added keys, and 2 SLA keys made public by 0007 (SC-11).
     const [row] = await admin.db
       .select({
@@ -57,7 +58,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       })
       .from(remoteConfig)
       .where(sql`${remoteConfig.key} NOT LIKE 'test.%'`);
-    expect(row).toEqual({ all: 110, public: 47, notSet: 10 });
+    expect(row).toEqual({ all: 114, public: 47, notSet: 10 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
