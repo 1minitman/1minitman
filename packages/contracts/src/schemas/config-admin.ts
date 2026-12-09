@@ -1,5 +1,6 @@
 import { z } from '@hono/zod-openapi';
 import { AdminReasonSchema } from './admin';
+import { CONFIG_PLATFORMS, MAINTENANCE_KINDS } from './config';
 import { cursorPage, CursorQuerySchema } from './pagination';
 import { boundedText } from './text';
 
@@ -13,14 +14,7 @@ import { boundedText } from './text';
 const approval = { reason: AdminReasonSchema, approver_id: z.uuid().optional() };
 const KEY = /^[a-z0-9_.]{2,80}$/;
 const SEMVER = /^[0-9]+\.[0-9]+\.[0-9]+$/;
-export const CONFIG_PLATFORMS = ['ios', 'android', 'web'] as const;
 export const APP_VERSION_PLATFORMS = ['ios', 'android'] as const;
-export const MAINTENANCE_KINDS = [
-  'required_update',
-  'recommended_update',
-  'maintenance',
-  'offline_banner',
-] as const;
 export const REMOTE_VALUE_TYPES = ['int', 'number', 'bool', 'string', 'json'] as const;
 
 /** The `rules` of a flag (TRX-128): every field optional, ANDed; unknown fields refused. */

@@ -5,7 +5,7 @@ import {
   decodeCursor,
   encodeCursor,
   flagPatchKind,
-  isWindowActive,
+  isWindowInForce,
   remoteValueProblem,
   versionPreview,
 } from './config-admin';
@@ -65,12 +65,12 @@ describe('rule 11: an active window', () => {
   const at = (iso: string) => new Date(iso);
   test('started, not ended, not cancelled', () => {
     const base = { starts_at: at('2026-12-09T11:00:00Z'), ends_at: null, cancelled_at: null };
-    expect(isWindowActive(base, now)).toBe(true);
-    expect(isWindowActive({ ...base, starts_at: now }, now)).toBe(true);
-    expect(isWindowActive({ ...base, starts_at: at('2026-12-09T13:00:00Z') }, now)).toBe(false);
-    expect(isWindowActive({ ...base, ends_at: now }, now)).toBe(false);
-    expect(isWindowActive({ ...base, ends_at: at('2026-12-09T12:00:01Z') }, now)).toBe(true);
-    expect(isWindowActive({ ...base, cancelled_at: at('2026-12-09T11:30:00Z') }, now)).toBe(false);
+    expect(isWindowInForce(base, now)).toBe(true);
+    expect(isWindowInForce({ ...base, starts_at: now }, now)).toBe(true);
+    expect(isWindowInForce({ ...base, starts_at: at('2026-12-09T13:00:00Z') }, now)).toBe(false);
+    expect(isWindowInForce({ ...base, ends_at: now }, now)).toBe(false);
+    expect(isWindowInForce({ ...base, ends_at: at('2026-12-09T12:00:01Z') }, now)).toBe(true);
+    expect(isWindowInForce({ ...base, cancelled_at: at('2026-12-09T11:30:00Z') }, now)).toBe(false);
   });
 });
 

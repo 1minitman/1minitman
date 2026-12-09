@@ -17,6 +17,8 @@ import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
 import { createNotifications } from './modules/notifications';
 import {
   createConfigAdminRepository,
+  createConfigBootstrapModule,
+  createPlatformConfigModule,
   FLAGS_CACHE_KEY,
   createPlatformAdminRepository,
   registerConfigExecutors,
@@ -225,6 +227,10 @@ const metricsFlusher = startMetricsFlusher({
   logger,
 });
 
+// MOD-02: remote config, flags and `GET /v1/config` on the member login.
+const platformConfig = createPlatformConfigModule({ database, redis, logger });
+const configBootstrap = createConfigBootstrapModule({ database, config: platformConfig });
+
 const app = createApp({
   env,
   logger,
@@ -244,6 +250,7 @@ const app = createApp({
     realtime: { gateway, adminStream },
     webhooks,
     notifications,
+    configBootstrap,
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),
