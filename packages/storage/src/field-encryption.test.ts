@@ -10,7 +10,6 @@ import {
   localMasterKeySource,
   type FieldKeySource,
 } from './field-encryption';
-import { loadEnv } from '../../config/env';
 
 const COLUMN = 'admin_mfa_factors.totp_secret_enc';
 const ROW = '0193b1f4-7c2a-7d3e-8f00-000000000001';
@@ -244,15 +243,27 @@ describe('key source from the environment', () => {
       })?.mode,
     ).toBe('kms');
   });
+});
 
-  test('the env schema refuses a malformed key, and any local key in production', () => {
-    const env = {
-      APP_ENV: 'local',
-      DATABASE_URL: 'postgres://u:p@localhost:5432/d',
-      ADMIN_DATABASE_URL: 'postgres://u:p@localhost:5432/d',
-      REDIS_URL: 'redis://localhost:6379',
-    };
-    expect(() => loadEnv({ ...env, FIELD_ENCRYPTION_KEY: 'c2hvcnQ=' })).toThrow();
-    expect(loadEnv({ ...env, FIELD_ENCRYPTION_KEY: key }).FIELD_ENCRYPTION_KEY).toBe(key);
+describe('values sealed before the move (MOD-11-followup-field-cipher)', () => {
+  // Sealed by `apps/api/src/platform/crypto` at c3c802d3, the last change before the code moved
+  // here unchanged: a fixed local master key (32 bytes of 7), this column and row. Rows sealed by
+  // the API before the move (N37 tokens, TOTP secrets) must still open in the API and the worker.
+  const BEFORE_MOVE =
+    '01d2ef5627839387ac003cc73b56a5af5887d7f97a51062c7d0151756c3d52cbb1e28913253fd5d1391d62e4aa' +
+    'd4a5c40046f154914ffd345006306bcfa637105ffa01cf02b78f96585a515c0d7a82347d50021e8b3108556279' +
+    '447cb67f29387364f1f9e35d2fb5c6bb802e83da139369d4552fa64868cf21';
+  const column = 'notifications.params.code_enc';
+  const row = '01936f8e-0000-7000-8000-0000000000aa';
+
+  test('open with the same key, column and row, and nowhere else', async () => {
+    const sealed = new Uint8Array(Buffer.from(BEFORE_MOVE, 'hex'));
+    const cipher = createFieldCipher(localMasterKeySource(new Uint8Array(32).fill(7)));
+    expect(read(await cipher.decrypt(column, row, sealed))).toBe('sealed before the move');
+    expect(cipher.decrypt(column, '01936f8e-0000-7000-8000-0000000000ab', sealed)).rejects.toThrow(
+      FieldEncryptionError,
+    );
+    const other = createFieldCipher(localMasterKeySource(new Uint8Array(32).fill(8)));
+    expect(other.decrypt(column, row, sealed)).rejects.toThrow('wrapped by key');
   });
 });

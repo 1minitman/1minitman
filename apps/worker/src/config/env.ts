@@ -62,6 +62,21 @@ const EnvSchema = z
      * host. Tolerated in `local` only, where every key is a throwaway.
      */
     BACKUP_PRIVATE_KEY: optional,
+    // ---- notifications.deliver (MOD-11-followup-field-cipher, GAP-MOD11-13): the worker sends the
+    // e-mail the outbox holds and opens what the API sealed in it. Optional outside production.
+    /** Resend (OD-06): the API key with sending access. Required in production. */
+    RESEND_API_KEY: optional,
+    /** `Name <address@domain>` on a domain verified at Resend. Required in production. */
+    EMAIL_FROM: optional,
+    /**
+     * The local master key that wraps field data keys before production (1MM-ADR-0083), the same
+     * value as the API's in that environment: 32 random bytes in base64. Refused in production,
+     * where the KMS key (`AWS_KMS_KEY_ID`) wraps them.
+     */
+    FIELD_ENCRYPTION_KEY: optional.refine(
+      (v) => v === undefined || Buffer.from(v, 'base64').byteLength === 32,
+      { message: 'must be 32 bytes in base64 (openssl rand -base64 32)' },
+    ),
   })
   .superRefine((env, ctx) => {
     if (env.APP_ENV === 'production' && env.BACKUP_ENCRYPTION === 'keypair') {
@@ -70,6 +85,24 @@ const EnvSchema = z
         path: ['BACKUP_ENCRYPTION'],
         message: 'production backups use a KMS data key (TRX-011): set kms or leave it empty',
       });
+    }
+    if (env.APP_ENV === 'production') {
+      for (const name of ['RESEND_API_KEY', 'EMAIL_FROM'] as const) {
+        if (!env[name]) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [name],
+            message: 'required in production: the worker sends the outbox e-mail',
+          });
+        }
+      }
+      if (env.FIELD_ENCRYPTION_KEY) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['FIELD_ENCRYPTION_KEY'],
+          message: 'refused in production: field data keys are wrapped by KMS (AWS_KMS_KEY_ID)',
+        });
+      }
     }
     if (env.APP_ENV !== 'local' && env.BACKUP_PRIVATE_KEY) {
       ctx.addIssue({
