@@ -210,6 +210,9 @@ export const createApprovalEngine = ({
       if (scopes.length === 0) return { ok: false, code: 'permission', details: { permission } };
       if (!scopeAllows(scopes, target, adminId)) return { ok: false, code: 'not_found' };
     }
+    if (executor.barred && (await executor.barred(tx, adminId, request.targetId, change))) {
+      return { ok: false, code: 'permission', details: { permission: request.permissionKey } };
+    }
     return null;
   };
 
@@ -279,6 +282,14 @@ export const createApprovalEngine = ({
           if (hours === null) return refuse('dependency_unavailable');
           const before = await executor.current(tx, input.targetId, change);
           if (before === null) return refuse('not_found');
+          if (
+            executor.barred &&
+            (await executor.barred(tx, actor.adminId, input.targetId, change))
+          ) {
+            return refuse('permission', { permission: executor.permissionKey });
+          }
+          const checked = executor.check ? await executor.check(tx, input.targetId, change) : null;
+          if (checked) return refuse(checked.code, checked.details);
           if (input.approverId) {
             if (input.approverId === actor.adminId) {
               return refuse(
@@ -390,6 +401,8 @@ export const createApprovalEngine = ({
           const { executor, change } = await decidable(tx, actor, row, ['pending', 'failed']);
           const live = await executor.current(tx, row.targetId, change);
           if (!sameFields(row.payload.before, live)) return refuse('approval_target_changed');
+          const checked = executor.check ? await executor.check(tx, row.targetId, change) : null;
+          if (checked) return refuse(checked.code, checked.details);
           const at = now();
           const target = row.targetId === null ? {} : { targetId: row.targetId };
           if (row.status === 'pending') {
@@ -429,6 +442,7 @@ export const createApprovalEngine = ({
                 approvalId: row.id,
                 targetId: row.targetId,
                 change,
+                requestedBy: row.requestedBy,
               });
               await inner
                 .update(adminApprovals)
