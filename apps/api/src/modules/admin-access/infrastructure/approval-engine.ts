@@ -165,8 +165,8 @@ const isActive = async (tx: Tx, adminId: string): Promise<boolean> => {
 };
 
 /**
- * What happened to a request, after its transaction committed. The hook for the approval
- * events and notifications of `MOD-01-API-07` (GAP-MOD01-20): none is published yet.
+ * What happened to a request, after its transaction committed. The composition root wires it
+ * to the approval events and bell rows (`approval-announcer.ts`, TRX-116).
  */
 export interface ApprovalSettled {
   approvalId: string;
@@ -360,6 +360,13 @@ export const createApprovalEngine = ({
               ...(input.approverId ? { approver_id: input.approverId } : {}),
             },
             plain: ['status', 'expires_at', 'approver_id'],
+          });
+          await executor.afterRequest?.(tx, {
+            approvalId: row.id,
+            targetId: input.targetId,
+            change,
+            requestedBy: actor.adminId,
+            audit,
           });
           return { ok: true as const, approvalId: row.id, expiresAt };
         },
@@ -570,6 +577,14 @@ export const createApprovalEngine = ({
           after: { status: 'rejected' },
           plain: ['status'],
         });
+        await registry.get(row.action)?.onClosed?.(tx, {
+          approvalId: row.id,
+          targetId: row.targetId,
+          status: 'rejected',
+          note,
+          closedBy: actor.adminId,
+          audit,
+        });
         return { ok: true as const, approval: after as ApprovalRow };
       }),
     );
@@ -607,6 +622,14 @@ export const createApprovalEngine = ({
             before: { status: 'pending' },
             after: { status: 'cancelled' },
             plain: ['status'],
+          });
+          await registry.get(row.action)?.onClosed?.(tx, {
+            approvalId: row.id,
+            targetId: row.targetId,
+            status: 'cancelled',
+            note: null,
+            closedBy: actor.adminId,
+            audit,
           });
           return { ok: true as const, approval: after as ApprovalRow };
         },

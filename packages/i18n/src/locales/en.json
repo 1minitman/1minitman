@@ -724,5 +724,22 @@
   "admin.sessions.only_this": "Only this session is signed in.",
   "admin.sessions.empty": "No sessions to show.",
   "admin.sessions.footnote": "Sessions lock after {minutes} minutes idle.",
-  "admin.sessions.load_failed": "The sessions didn't load."
+  "admin.sessions.load_failed": "The sessions didn't load.",
+  "admin.approvals.notification.requested": "Approval needed: {action}",
+  "admin.approvals.notification.decided": "Request {status}: {action}",
+  "admin.approvals.action.role.create": "Create a role",
+  "admin.approvals.action.role.update": "Edit a role",
+  "admin.approvals.action.role.permissions.set": "Change a role's permissions",
+  "admin.approvals.action.role.clone": "Copy a role",
+  "admin.approvals.action.role.retire": "Retire a role",
+  "admin.approvals.action.role.restore": "Restore a role",
+  "admin.approvals.action.grant.create": "Grant a role",
+  "admin.approvals.action.grant.revoke": "Remove a role from an admin",
+  "admin.approvals.action.grant.extend": "Extend a role grant",
+  "admin.approvals.status.approved": "approved",
+  "admin.approvals.status.rejected": "rejected",
+  "admin.approvals.status.cancelled": "cancelled",
+  "admin.approvals.status.expired": "expired",
+  "admin.approvals.status.failed": "failed",
+  "admin.approvals.status.executed": "done"
 }
