@@ -350,7 +350,7 @@ const archiveExecutor = (
 
 // Grants.
 
-type NewGrant = {
+export type NewGrant = {
   role_id: string;
   /** `own` only so that `check` refuses it by name. */
   scope_kind: GrantScopeKind | 'own';
@@ -535,29 +535,60 @@ const liveGrantsOf = async (tx: Tx, adminId: string, roleId: string) =>
     expires_at: iso(row.expires_at),
   }));
 
+/** A grant as a request carries it; null when malformed. */
+export const parseGrant = (change: unknown): NewGrant | null => {
+  const value = change as Partial<NewGrant> | null;
+  if (!value || typeof value.role_id !== 'string') return null;
+  // `own` parses so that `check` can refuse it by name (DEC-010), not as a malformed change.
+  const kind = value.scope_kind === 'own' ? 'own' : value.scope_kind;
+  if (kind !== 'own' && !GRANT_SCOPE_KINDS.includes(kind as GrantScopeKind)) return null;
+  const global = kind === 'global' || kind === 'own';
+  const scopeValue = value.scope_value ?? null;
+  if (global !== (scopeValue === null)) return null;
+  if (scopeValue !== null && !isText(scopeValue, 1, 100)) return null;
+  const expires = value.expires_at ?? null;
+  if (expires !== null && iso(expires) === null) return null;
+  return {
+    role_id: value.role_id,
+    scope_kind: kind as GrantScopeKind | 'own',
+    scope_value: scopeValue,
+    expires_at: expires === null ? null : iso(expires),
+  };
+};
+
+/**
+ * The grant rules for an invite's initial roles (MOD-01-API-08, TRX-120; [ADM A08] "scope per
+ * A05 rule 7"): the rules of `grant.create` that do not depend on an existing admin. `adminId`
+ * is the deactivated admin being re-invited, or null for a new one; neither holds a live grant.
+ */
+export const inviteGrantProblem = async (
+  tx: Tx,
+  adminId: string | null,
+  change: NewGrant,
+): Promise<ApprovalCheckRefusal | null> => {
+  if (change.scope_kind === 'own') {
+    return field('roles', 'not_allowed', 'own is not a scope a grant can have');
+  }
+  const role = await roleOf(tx, change.role_id);
+  if (!role) return field('roles', 'not_allowed', 'no such role');
+  if (role.archived_at) return illegal('the role is retired');
+  if (change.expires_at !== null && new Date(change.expires_at) <= new Date()) {
+    return field('roles', 'out_of_range', 'the expiry is in the past');
+  }
+  // The nil uuid names no admin: every holder counts as another one.
+  const holder = adminId ?? '00000000-0000-0000-0000-000000000000';
+  return (
+    (await scopeProblem(tx, role.id, change.scope_kind, change.scope_value)) ??
+    (await secondSuperAdminProblem(tx, role, holder, change.expires_at)) ??
+    (await holdersProblem(tx, role, holder))
+  );
+};
+
 const grantCreateExecutor: ApprovalExecutor<NewGrant> = {
   action: 'grant.create',
   permissionKey: ROLES_PERMISSION,
   targetType: 'admin_user',
-  parse(change) {
-    const value = change as Partial<NewGrant> | null;
-    if (!value || typeof value.role_id !== 'string') return null;
-    // `own` parses so that `check` can refuse it by name (DEC-010), not as a malformed change.
-    const kind = value.scope_kind === 'own' ? 'own' : value.scope_kind;
-    if (kind !== 'own' && !GRANT_SCOPE_KINDS.includes(kind as GrantScopeKind)) return null;
-    const global = kind === 'global' || kind === 'own';
-    const scopeValue = value.scope_value ?? null;
-    if (global !== (scopeValue === null)) return null;
-    if (scopeValue !== null && !isText(scopeValue, 1, 100)) return null;
-    const expires = value.expires_at ?? null;
-    if (expires !== null && iso(expires) === null) return null;
-    return {
-      role_id: value.role_id,
-      scope_kind: kind as GrantScopeKind | 'own',
-      scope_value: scopeValue,
-      expires_at: expires === null ? null : iso(expires),
-    };
-  },
+  parse: parseGrant,
   async current(tx, targetId, change) {
     // The admin row is the lock (rule 34): a first grant has no grant row to lock, so without
     // it two approvals for one admin both read "no grants" and both insert. NO KEY UPDATE

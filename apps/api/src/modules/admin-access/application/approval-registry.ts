@@ -17,13 +17,30 @@ export type ApprovalFields = Record<string, unknown>;
  * compares `before` with the target now and refuses on any difference (rule 34); the console's
  * diff shows `before`, `after` and the live values.
  *
- * Served as stored, to everyone who may open the request (`GET /approvals/:id`). An executor
- * whose touched fields hold personal data must not be registered until the detail masks them.
+ * Served to everyone who may open the request (`GET /approvals`, `GET /approvals/:id`), with the
+ * fields the executor's `maskFor` names shown as `[masked]` to readers who lack the permission.
  */
 export interface ApprovalPayload {
   before: ApprovalFields;
   after: ApprovalFields;
 }
+
+/**
+ * One further audit row an executor writes in the change's transaction (a port of the audit
+ * writer's entry: the fields an executor needs).
+ */
+export interface ApprovalAuditEntry {
+  action: string;
+  targetType: string;
+  targetId?: string;
+  approvalId?: string;
+  before?: Record<string, unknown> | null;
+  after?: Record<string, unknown> | null;
+  /** Fields known to hold no personal data (rule 37); every other value is masked. */
+  plain?: readonly string[];
+}
+
+export type ApprovalAuditFn = (entry: ApprovalAuditEntry) => Promise<unknown>;
 
 /** What `execute` returns: the target's row before and after, for the audit row of the verb. */
 export interface ApprovalExecution {
@@ -31,6 +48,12 @@ export interface ApprovalExecution {
   after: Record<string, unknown> | null;
   /** Fields of the target table known to hold no personal data (rule 37). */
   plain?: readonly string[];
+  /**
+   * Runs once the change has committed, never inside it: news for other processes, such as
+   * `session.revoked` to the tabs of an admin whose sessions the change ended (PostgreSQL first,
+   * then pub/sub, [TR §4.2]). Its failure is swallowed: the change stands.
+   */
+  afterCommit?: () => Promise<void>;
 }
 
 /** A refusal of an executor's own rule: the problem code and its extension members. */
@@ -91,6 +114,19 @@ export interface ApprovalExecutor<Change extends ApprovalFields = ApprovalFields
    * Asking answers 403 `permission`; deciding answers 403 `permission`, after the scope check.
    */
   barred?(tx: Tx, adminId: string, targetId: string | null, change: Change): Promise<boolean>;
+  /**
+   * Who may decide, beyond holding the permissions (MOD-01-API-08, TRX-120): false when
+   * `adminId` may not, e.g. an MFA reset is decided only by an active `super_admin` (rule 43).
+   * It depends on the admin alone, not on the request, so the "waiting for me" list can ask it
+   * once per action. Deciding answers 403 `permission`; naming such an approver is a field error.
+   */
+  mayDecide?(tx: Tx, adminId: string): Promise<boolean>;
+  /**
+   * Fields of the payload (and of the live values) that a reader with these effective
+   * permissions sees only as `[masked]` (MOD-01-API-08, TRX-120): personal data in a request,
+   * served to every admin who may open it, e.g. an invitee's e-mail to non-managers.
+   */
+  maskFor?(readerPermissions: ReadonlySet<string>): readonly string[];
   /** Where the target sits, for the approver's scope (rule 33). Global when omitted. */
   scopeOf?(tx: Tx, targetId: string | null, change: Change): Promise<ScopeTarget>;
   /**
@@ -110,10 +146,19 @@ export interface ApprovalExecutor<Change extends ApprovalFields = ApprovalFields
    * `enforce_config_approval` accepts the write when the row names this approval in
    * `approval_id`, with `target_type` the table and `target_id` the key; that trigger then marks
    * the approval executed itself.
+   *
+   * `audit` writes further rows in the same transaction, for what the change does besides its
+   * own verb (`admin.queue.reassign`, a cancelled request): give each the approval's id.
    */
   execute(
     tx: Tx,
-    input: { approvalId: string; targetId: string | null; change: Change; requestedBy: string },
+    input: {
+      approvalId: string;
+      targetId: string | null;
+      change: Change;
+      requestedBy: string;
+      audit: ApprovalAuditFn;
+    },
   ): Promise<ApprovalExecution>;
 }
 
