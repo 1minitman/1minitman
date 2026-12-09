@@ -1,0 +1,47 @@
+// Public face of the module: other code imports from here, never from inner folders.
+// MOD-02-API-01: the config domain. The remote-config reader with the `cfg:*` cache, JSON null as
+// "not set", the public filter, and the flag evaluator (GAP-MOD02-14). Routes come in API-02 on.
+import type { RedisClient } from 'bun';
+import type { Database } from '@1minitman/db';
+import type { Logger } from '../../platform/logger';
+import { createPlatformConfig, type PlatformConfig } from './application/platform-config';
+import { createPostgresConfigSource } from './infrastructure/postgres-config-source';
+import { createRedisConfigCache } from './infrastructure/redis-config-cache';
+
+export type { FlagReader, PlatformConfig, RemoteConfigReader } from './application/platform-config';
+export { createPlatformConfig } from './application/platform-config';
+export {
+  evaluateFlag,
+  MEMBER_ROLES,
+  parseFlagRules,
+  parseVersion,
+  PLATFORMS,
+  rolloutBucket,
+  type FlagCaller,
+  type FlagRow,
+  type FlagRules,
+  type MemberRole,
+  type Platform,
+} from './domain/flags';
+export type { ConfigCache, ConfigSource } from './domain/ports';
+export { publicConfig, valueIfSet, type RemoteConfigRow } from './domain/remote-config';
+export { createPostgresConfigSource } from './infrastructure/postgres-config-source';
+export {
+  CONFIG_CACHE_TIMEOUT_MS,
+  CONFIG_CACHE_TTL_SECONDS,
+  createRedisConfigCache,
+  FLAGS_CACHE_KEY,
+  REMOTE_CONFIG_CACHE_KEY,
+} from './infrastructure/redis-config-cache';
+
+/** Builds the module on the member database login and the shared Redis. */
+export const createPlatformConfigModule = (deps: {
+  database: Database;
+  redis: RedisClient;
+  logger: Logger;
+}): PlatformConfig =>
+  createPlatformConfig({
+    source: createPostgresConfigSource(deps.database),
+    cache: createRedisConfigCache(deps.redis),
+    logger: deps.logger,
+  });
