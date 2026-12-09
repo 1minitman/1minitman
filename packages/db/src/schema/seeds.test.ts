@@ -46,12 +46,10 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   const keysOf = async (rows: Promise<{ key: string }[]>) =>
     (await rows).map((row) => row.key).sort();
 
-  test('remote_config: 113 keys, 46 public, 10 not set', async () => {
+  test('remote_config: 114 keys, 47 public, 10 not set', async () => {
     // 86 in the baseline, 11 added by 0007 (TRX change set), 13 by 0009 (admin access), 4 by
-    // 0014 (admin sign-in alerts, none public); 0018 (MOD-03) removes 3 (one public,
-    // login.lockout_minutes) and adds 2, neither public.
-    // Public: 41 in the baseline, 4 of the added keys, and 2 SLA keys made public by 0007 (SC-11),
-    // less the one 0018 removes.
+    // 0014 (admin sign-in alerts, none public).
+    // Public: 41 in the baseline, 4 of the added keys, and 2 SLA keys made public by 0007 (SC-11).
     const [row] = await admin.db
       .select({
         all: count(),
@@ -60,7 +58,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       })
       .from(remoteConfig)
       .where(sql`${remoteConfig.key} NOT LIKE 'test.%'`);
-    expect(row).toEqual({ all: 113, public: 46, notSet: 10 });
+    expect(row).toEqual({ all: 114, public: 47, notSet: 10 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
@@ -134,8 +132,9 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     });
   });
 
-  test('worker_jobs: 72 jobs, none both destructive and runnable now', async () => {
-    // 66 in the baseline (54 + 12 in v3.4), 4 added by 0007 and 2 by 0018 (TRX-131).
+  test('worker_jobs: 72 jobs (+1 TRX-123), none both destructive and runnable now', async () => {
+    // 66 in the baseline (54 + 12 in v3.4), 4 added by 0007, `i18n.publish` by 0015 (TRX-127) and
+    // `admin.break_glass.expire` by 0016 (TRX-123).
     const jobs = await admin.db.select().from(workerJobs);
     expect(jobs).toHaveLength(72);
     expect(jobs.filter((job) => job.isDestructive && job.runNowAllowed)).toEqual([]);
@@ -177,10 +176,19 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     });
   });
 
-  test('no seed yet for app_versions, maintenance_windows and i18n_strings', async () => {
-    for (const table of [appVersions, maintenanceWindows, i18nStrings]) {
+  test('no seed yet for app_versions and maintenance_windows', async () => {
+    for (const table of [appVersions, maintenanceWindows]) {
       expect((await admin.db.select({ n: count() }).from(table))[0]?.n).toBe(0);
     }
+  });
+
+  test('i18n_strings: only the 53 English names 0015 seeds, published (TRX-127 (3))', async () => {
+    const names = await admin.db
+      .select({ locale: i18nStrings.locale, status: i18nStrings.status })
+      .from(i18nStrings)
+      .where(sql`${i18nStrings.key} LIKE 'lang.%' OR ${i18nStrings.key} LIKE 'country.%'`);
+    expect(names).toHaveLength(53);
+    expect(names.every((row) => row.locale === 'en' && row.status === 'published')).toBe(true);
   });
 
   describe('rule 24: the launch seeds [ADM A31], [OD-01], [OD-09]', () => {
