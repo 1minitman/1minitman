@@ -39,6 +39,11 @@ export const AdminMeSchema = z
       mfa_required: z.boolean(),
       /** While true the session may only change the password and sign out (MOD-01 rule 49). */
       password_change_required: z.boolean(),
+      /**
+       * Who sent the invite (`admin_users.invited_by`, GAP-MOD01-22 (a), TRX-120); null for an
+       * admin made by a tool or whose inviter's row is gone.
+       */
+      invited_by: z.object({ id: z.uuid(), display_name: z.string() }).nullable(),
     }),
     roles: z.array(
       z.object({
@@ -826,3 +831,224 @@ export const AdminExportPageSchema = cursorPage(AdminExportSchema).openapi('Admi
 export const AdminExportLinkSchema = z
   .object({ url: z.url(), expires_at: z.iso.datetime() })
   .openapi('AdminExportLink');
+
+// Admin user management (MOD-01-API-08, rules 41–45 and 48, [ADM A08]; TRX-120).
+
+const fullName = boundedText({ min: 2, max: 120 });
+const displayName = boundedText({ min: 2, max: 40 });
+
+/** An initial role of an invite: the A05 grant rules apply (scope, holders, second super admin). */
+export const AdminInviteRoleSchema = z
+  .object({
+    role_id: z.uuid(),
+    scope_kind: z.enum(['global', 'country', 'city', 'queue']),
+    scope_value: z.string().min(1).max(100).optional(),
+    expires_at: z.iso.datetime().optional(),
+  })
+  .openapi('AdminInviteRole');
+
+export const AdminInviteSchema = z
+  .object({
+    /** On a staff domain (`admin.allowed_email_domains`, exact; rule 45); stored lower case. */
+    email: z.string().trim().toLowerCase().max(254).pipe(z.email()),
+    full_name: fullName,
+    /** What members see in support chat. */
+    display_name: displayName,
+    roles: z.array(AdminInviteRoleSchema).min(1),
+    ...approvalRequest,
+  })
+  .openapi('AdminInvite');
+
+export const AdminUpdateSchema = z
+  .object({
+    full_name: fullName.optional(),
+    display_name: displayName.optional(),
+    ...approvalRequest,
+  })
+  .refine((body) => body.full_name !== undefined || body.display_name !== undefined, {
+    message: 'change at least one name',
+    path: ['full_name'],
+  })
+  .openapi('AdminUpdate');
+
+export const AdminDeactivateSchema = z
+  .object({
+    /** An active admin who takes the leaver's work; absent: it goes back to its queues. */
+    reassign_to: z.uuid().optional(),
+    ...approvalRequest,
+  })
+  .openapi('AdminDeactivate');
+
+export const ADMIN_LIST_SORTS = ['created_at:desc', 'display_name:asc'] as const;
+
+/**
+ * `GET /admins`. Sorts `field:direction` ([ADM §1.4]); last sign-in and status are not sorts
+ * (TRX-120): the status filter and `inactive_days` cover them. `q` is an exact e-mail when it holds
+ * `@`, otherwise the start of either name.
+ */
+export const AdminUserListQuerySchema = listQuerySchema(ADMIN_LIST_SORTS, 'created_at:desc').extend(
+  {
+    status: z.enum(ADMIN_STATUSES).optional(),
+    role: z
+      .string()
+      .regex(/^[a-z_]{3,40}$/)
+      .optional(),
+    country: z
+      .string()
+      .regex(/^[A-Z]{2}$/)
+      .optional(),
+    mfa_gap: z.enum(['true', 'false']).optional(),
+    /** No audit row in this many days. */
+    inactive_days: z.enum(['30', '60', '90']).optional(),
+    q: z.string().trim().min(1).max(254).optional(),
+  },
+);
+
+export const AdminUserRoleChipSchema = z.object({
+  key: z.string(),
+  name: z.string(),
+  scope_kind: z.string(),
+  scope_value: z.string().nullable(),
+  expires_at: z.iso.datetime().nullable(),
+  is_break_glass: z.boolean(),
+});
+
+export const AdminUserSchema = z
+  .object({
+    id: z.uuid(),
+    display_name: z.string(),
+    full_name: z.string(),
+    /** Masked as `j***@1minit.com` (GAP-MOD01-28) to a reader without `admins.manage`. */
+    email: z.string(),
+    status: z.enum(ADMIN_STATUSES),
+    /** Live grants. */
+    roles: z.array(AdminUserRoleChipSchema),
+    /** Confirmed live factors; `gap` when the admin is in `v_admin_mfa_gaps`. */
+    mfa: z.object({
+      factors: z.number().int().nonnegative(),
+      kinds: z.array(z.string()),
+      gap: z.boolean(),
+    }),
+    last_login_at: z.iso.datetime().nullable(),
+    /** The newest audit row of this admin. */
+    last_activity_at: z.iso.datetime().nullable(),
+    live_sessions: z.number().int().nonnegative(),
+    invited_by: z.object({ id: z.uuid(), display_name: z.string() }).nullable(),
+    invite_expires_at: z.iso.datetime().nullable(),
+    created_at: z.iso.datetime(),
+  })
+  .openapi('AdminUser');
+
+export const AdminUserPageSchema = cursorPage(AdminUserSchema).openapi('AdminUserPage');
+
+/**
+ * `GET /admins/{admin_id}`: the profile and security tabs. Roles, sessions and activity are the
+ * lists `GET /grants`, `GET /admin-sessions` and `GET /audit` with `admin_id`. No secret.
+ */
+export const AdminUserDetailSchema = AdminUserSchema.extend({
+  deactivated_at: z.iso.datetime().nullable(),
+  recovery_codes_left: z.number().int().nonnegative(),
+  lock: z.object({
+    locked: z.boolean(),
+    locked_until: z.iso.datetime().nullable(),
+    failed_logins: z.number().int().nonnegative(),
+    lock_reason: z.string().nullable(),
+    lock_incident_id: z.uuid().nullable(),
+    /** An early unlock needs a second admin while this is true (rule 44). */
+    incident_open: z.boolean(),
+  }),
+  factors: z.array(
+    z.object({
+      id: z.uuid(),
+      kind: z.string(),
+      label: z.string(),
+      created_at: z.iso.datetime(),
+      last_used_at: z.iso.datetime().nullable(),
+      revoked_at: z.iso.datetime().nullable(),
+    }),
+  ),
+}).openapi('AdminUserDetail');
+
+/** `POST /admins/{admin_id}/unlock` done at once (no open incident). */
+export const AdminUnlockResultSchema = z
+  .object({ unlocked: z.literal(true) })
+  .openapi('AdminUnlockResult');
+
+// Trusted devices (MOD-01-API-09 (b), [ADM A03]; TRX-122). A device is one of the admin's own
+// confirmed passkeys; device certificates and enforcement wait (GAP-MOD01-34).
+
+export const ADMIN_DEVICE_PLATFORMS = [
+  'macos',
+  'windows',
+  'linux',
+  'chromeos',
+  'ios',
+  'android',
+  'other',
+] as const;
+
+/**
+ * `pending`: waiting for approval; `active`: approved; `rejected`, `cancelled` (by its owner) and
+ * `expired` (undecided in time): never active; `revoked`: was active.
+ */
+export const ADMIN_DEVICE_STATUSES = [
+  'pending',
+  'active',
+  'rejected',
+  'cancelled',
+  'expired',
+  'revoked',
+] as const;
+
+export const AdminDeviceSchema = z
+  .object({
+    id: z.uuid(),
+    admin: z.object({ id: z.uuid(), display_name: z.string() }),
+    label: z.string(),
+    platform: z.enum(ADMIN_DEVICE_PLATFORMS),
+    /** The passkey the device is (`admin_mfa_factors`); null only for a certificate device. */
+    mfa_factor_id: z.uuid().nullable(),
+    status: z.enum(ADMIN_DEVICE_STATUSES),
+    registered_at: z.iso.datetime(),
+    /** The address the registration was asked from. */
+    registered_ip: z.string().nullable(),
+    /** The last sign-in with the device's passkey since it was approved. */
+    last_used_at: z.iso.datetime().nullable(),
+    approval_id: z.uuid().nullable(),
+    approved_by: z.uuid().nullable(),
+    rejected_at: z.iso.datetime().nullable(),
+    /** The rejecting admin's note, or `cancelled` / `expired`. */
+    reject_reason: z.string().nullable(),
+    revoked_at: z.iso.datetime().nullable(),
+    revoked_by: z.uuid().nullable(),
+  })
+  .openapi('AdminDevice');
+
+export const AdminDevicePageSchema = cursorPage(AdminDeviceSchema).openapi('AdminDevicePage');
+
+/**
+ * `GET /admin-devices`: newest first. Without `admins.manage` only the caller's own devices, and
+ * `admin_id` of another admin is 403; with it, everyone's unless `admin_id` is given.
+ */
+export const AdminDeviceListQuerySchema = listQuerySchema(
+  ['registered_at:desc'],
+  'registered_at:desc',
+).extend({
+  admin_id: z.uuid().optional(),
+  status: z.enum(ADMIN_DEVICE_STATUSES).optional(),
+});
+
+/** `POST /admin-devices`: one of your own confirmed passkeys. */
+export const AdminDeviceRegisterSchema = z
+  .object({
+    mfa_factor_id: z.uuid(),
+    label: boundedText({ min: 1, max: 60 }),
+    platform: z.enum(ADMIN_DEVICE_PLATFORMS),
+    reason: AdminReasonSchema,
+  })
+  .openapi('AdminDeviceRegister');
+
+/** `POST /admin-devices/{device_id}/revoke`: done at once, no approval (TRX-026). */
+export const AdminDeviceRevokeSchema = z
+  .object({ reason: AdminReasonSchema })
+  .openapi('AdminDeviceRevoke');

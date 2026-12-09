@@ -68,6 +68,8 @@ export interface SurfaceDeps {
     rbac?: AdminAccessRoutesDeps['rbac'];
     auditLog?: AdminAccessRoutesDeps['auditLog'];
     exports?: AdminAccessRoutesDeps['exports'];
+    adminDirectory?: AdminAccessRoutesDeps['adminDirectory'];
+    adminDevices?: AdminAccessRoutesDeps['adminDevices'];
   };
 }
 
@@ -86,6 +88,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.adminAccess.rbac ? { rbac: deps.adminAccess.rbac } : {}),
       ...(deps.adminAccess.auditLog ? { auditLog: deps.adminAccess.auditLog } : {}),
       ...(deps.adminAccess.exports ? { exports: deps.adminAccess.exports } : {}),
+      ...(deps.adminAccess.adminDirectory
+        ? { adminDirectory: deps.adminAccess.adminDirectory }
+        : {}),
+      ...(deps.adminAccess.adminDevices ? { adminDevices: deps.adminAccess.adminDevices } : {}),
     }),
 };
 

@@ -1,5 +1,17 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import {
+  AdminDeactivateSchema,
+  AdminInviteSchema,
+  AdminUnlockResultSchema,
+  AdminDeviceListQuerySchema,
+  AdminDevicePageSchema,
+  AdminDeviceRegisterSchema,
+  AdminDeviceRevokeSchema,
+  AdminDeviceSchema,
+  AdminUpdateSchema,
+  AdminUserDetailSchema,
+  AdminUserListQuerySchema,
+  AdminUserPageSchema,
   AdminMeSchema,
   AdminMfaFactorSchema,
   AdminPasskeyRegisterStartSchema,
@@ -1216,5 +1228,231 @@ export const adminGrantExtendRoute = createRoute({
     params: grantParams,
     headers: IdempotencyHeadersSchema,
     body: json(AdminGrantExtendSchema),
+  },
+});
+
+// Admin user management (MOD-01-API-08, rules 41–45 and 48, [ADM A08]; TRX-120).
+
+const adminParams = z.object({ admin_id: z.uuid() });
+
+const adminsReadBase = {
+  method: 'get' as const,
+  tags: ['Admin users'],
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: 'admins.read',
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+};
+
+export const adminUsersListRoute = createRoute({
+  ...adminsReadBase,
+  path: '/admins',
+  summary: 'Admin accounts',
+  description:
+    'Newest first, or `sort=display_name:asc`. Filters `status`, `role` (key), `country` (a grant scoped to it), `mfa_gap`, `inactive_days` (30, 60, 90: no audit row in that time) and `q` (an exact e-mail, or the start of a name). E-mail is masked (`j***@1minit.com`, GAP-MOD01-28) without `admins.manage`.',
+  request: { query: AdminUserListQuerySchema },
+  responses: readResponses('One page of admins.', AdminUserPageSchema),
+});
+
+export const adminUserRoute = createRoute({
+  ...adminsReadBase,
+  path: '/admins/{admin_id}',
+  summary: 'One admin: profile and security, without secrets',
+  request: { params: adminParams },
+  responses: readResponses('The admin.', AdminUserDetailSchema),
+});
+
+const adminRequestResponses = {
+  ...problemResponses(
+    ...PERMISSION_PROBLEMS,
+    ...IDEMPOTENT_WRITE_PROBLEMS,
+    'not_found',
+    'illegal_state',
+    'duplicate',
+    'dependency_unavailable',
+  ),
+  202: requestResponses[202],
+};
+
+/** An A08 write: `admins.manage` (reason, step-up, approval); 202 with the request (rule 7). */
+const adminRequestBase = (summary: string, description: string) => ({
+  tags: ['Admin users'],
+  summary,
+  description:
+    description +
+    " Not on your own account (rule 42). Needs `admins.manage` with step-up, and a second admin's approval: the answer is 202 with the request (`GET /approvals/{approval_id}`).",
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: 'admins.manage',
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  responses: adminRequestResponses,
+});
+
+const adminAction = <B extends z.ZodType>(
+  path: string,
+  summary: string,
+  description: string,
+  body: B,
+) =>
+  createRoute({
+    ...adminRequestBase(summary, description),
+    method: 'post',
+    path: `/admins/{admin_id}/${path}`,
+    request: { params: adminParams, headers: IdempotencyHeadersSchema, body: json(body) },
+  });
+
+export const adminInviteRoute = createRoute({
+  ...adminRequestBase(
+    'Invite an admin',
+    'A staff-domain address (rule 45) with at least one role. On approval the admin is `invited` and N37 is queued with the link; the e-mail names no role. An address of a deactivated admin re-invites that admin (same row; only a super admin may ask); any other address in use is 409 `duplicate`.',
+  ),
+  method: 'post',
+  path: '/admins/invite',
+  request: { headers: IdempotencyHeadersSchema, body: json(AdminInviteSchema) },
+});
+
+export const adminResendInviteRoute = adminAction(
+  'resend-invite',
+  'Send a new invite link',
+  'Only to an `invited` admin; the old link stops working.',
+  AdminApprovalReasonSchema,
+);
+
+export const adminUpdateRoute = createRoute({
+  ...adminRequestBase('Change the names of an admin', 'Full name, display name, or both.'),
+  method: 'patch',
+  path: '/admins/{admin_id}',
+  request: {
+    params: adminParams,
+    headers: IdempotencyHeadersSchema,
+    body: json(AdminUpdateSchema),
+  },
+});
+
+export const adminSuspendRoute = adminAction(
+  'suspend',
+  'Suspend an admin',
+  'Only an active admin, never the last active super admin (409 `illegal_state`, `cause: last_super_admin`). Ends every session; grants are kept.',
+  AdminApprovalReasonSchema,
+);
+
+export const adminReactivateRoute = adminAction(
+  'reactivate',
+  'Reactivate a suspended admin',
+  'Only from `suspended`; a deactivated admin is re-invited instead.',
+  AdminApprovalReasonSchema,
+);
+
+export const adminDeactivateRoute = adminAction(
+  'deactivate',
+  'Deactivate an admin (a leaver)',
+  'Never the last active super admin. Ends sessions; revokes grants, factors, recovery codes and trusted devices; moves their work to its queues or to `reassign_to` (rule 41); cancels their pending requests.',
+  AdminDeactivateSchema,
+);
+
+export const adminResetMfaRoute = adminAction(
+  'reset-mfa',
+  'Reset the MFA of an admin',
+  'The reason says how identity was checked. Approved only by a super admin (rule 43). Revokes factors, recovery codes and sessions; the next sign-in enrols a factor and changes the password.',
+  AdminApprovalReasonSchema,
+);
+
+export const adminUnlockRoute = createRoute({
+  method: 'post',
+  path: '/admins/{admin_id}/unlock',
+  tags: ['Admin users'],
+  summary: 'Unlock a locked admin early',
+  description:
+    "Needs `admins.unlock` with a reason and step-up. 200 when done. While a security incident linked to the lock is open, a second admin's approval is needed (rule 44, OD-29): 202 with the request.",
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: 'admins.unlock',
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: {
+    params: adminParams,
+    headers: IdempotencyHeadersSchema,
+    body: json(AdminApprovalReasonSchema),
+  },
+  responses: {
+    ...adminRequestResponses,
+    200: {
+      description: 'Unlocked.',
+      content: { 'application/json': { schema: AdminUnlockResultSchema } },
+    },
+  },
+});
+
+// Trusted devices (MOD-01-API-09 (b), [ADM A03]; TRX-122). Every signed-in admin lists and
+// registers their own; `admins.manage` sees everyone's and revokes any. Enforcement of
+// `admin.trusted_device_required_roles` and device certificates wait (GAP-MOD01-34).
+
+const deviceParams = z.object({ device_id: z.uuid() });
+
+export const adminDevicesListRoute = createRoute({
+  method: 'get',
+  path: '/admin-devices',
+  tags: ['Admin access'],
+  summary: 'Trusted devices',
+  description:
+    "Newest first. Your own devices; with `admins.manage`, everyone's (or one admin's with `admin_id`). `admin_id` of another admin without `admins.manage` is 403 `permission`. Filter `status`.",
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { query: AdminDeviceListQuerySchema },
+  responses: {
+    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'permission', 'validation'),
+    200: {
+      description: 'One page of devices.',
+      content: { 'application/json': { schema: AdminDevicePageSchema } },
+    },
+  },
+});
+
+export const adminDeviceRegisterRoute = createRoute({
+  method: 'post',
+  path: '/admin-devices',
+  tags: ['Admin access'],
+  summary: 'Register one of your passkeys as a trusted device',
+  description:
+    'Any signed-in admin, for one of their own confirmed passkeys, with a reason and step-up. The device is `pending` until an admin with `admins.manage` approves it (`admin.device.register`): the answer is 202 with the request. A passkey that is already a live or pending device is 409 `duplicate`.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { headers: IdempotencyHeadersSchema, body: json(AdminDeviceRegisterSchema) },
+  responses: {
+    ...problemResponses(
+      ...OWN_ACCOUNT_PROBLEMS,
+      ...IDEMPOTENCY_KEY_PROBLEMS,
+      'not_found',
+      'illegal_state',
+      'duplicate',
+    ),
+    202: requestResponses[202],
+  },
+});
+
+export const adminDeviceRevokeRoute = createRoute({
+  method: 'post',
+  path: '/admin-devices/{device_id}/revoke',
+  tags: ['Admin access'],
+  summary: 'Revoke a trusted device',
+  description:
+    "Done at once, with no approval (TRX-026): your own device, or anyone's with `admins.manage`; a reason and step-up either way. Only an `active` device: a pending one is cancelled through its request (409 `illegal_state`, `cause: pending`). Another admin's device without `admins.manage` is 404.",
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: {
+    params: deviceParams,
+    headers: IdempotencyHeadersSchema,
+    body: json(AdminDeviceRevokeSchema),
+  },
+  responses: {
+    ...problemResponses(
+      ...OWN_ACCOUNT_PROBLEMS,
+      ...IDEMPOTENCY_KEY_PROBLEMS,
+      'not_found',
+      'illegal_state',
+    ),
+    200: {
+      description: 'The revoked device.',
+      content: { 'application/json': { schema: AdminDeviceSchema } },
+    },
   },
 });
