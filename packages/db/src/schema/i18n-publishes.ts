@@ -3,7 +3,7 @@ import { integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import type { AppLocale } from './notifications';
 import { sha256Hash, TIMESTAMPTZ } from './types';
 
-// MOD-02-DB-02 (migration 0016, TRX-082, TRX-127). Constraints and foreign keys are owned by the
+// MOD-02-DB-02 (migration 0015, TRX-082, TRX-127). Constraints and foreign keys are owned by the
 // SQL migration; the model carries names, types, nullability and defaults.
 
 /**

@@ -6,13 +6,13 @@ import { i18nPublishes } from './schema';
 import { databaseReady } from './test-env';
 import { withAdminTx } from './transactions';
 
-// Proves migration 0016 (MOD-02-DB-02, TRX-127) on a real database: the publish record of TRX-082,
+// Proves migration 0015 (MOD-02-DB-02, TRX-127) on a real database: the publish record of TRX-082,
 // the i18n.publish job and the English names of the seeded languages and countries (TRX-036).
 // Rows written here are synthetic and rolled back.
 const url = process.env.ADMIN_DATABASE_URL;
 const ready = databaseReady({ ADMIN_DATABASE_URL: url });
 
-describe.skipIf(!ready)('migration 0016: translation publishes and English names', () => {
+describe.skipIf(!ready)('migration 0015: translation publishes and English names', () => {
   const sql = postgres(url ?? '', { max: 1, onnotice: () => {} });
   const database = createDatabase({
     url: url ?? '',
