@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
+import { TEST_STORE_URL_PREFIX } from '@1minitman/db/test-support';
 import {
   adminAuditLog,
   adminMfaFactors,
@@ -720,7 +721,7 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
         platform: 'android',
         min_supported: '1.1.0',
         latest: '1.2.0',
-        store_url: `https://play.google.com/store/apps/details?id=test.${letters}`,
+        store_url: `${TEST_STORE_URL_PREFIX}android/${letters}`,
         reason,
       };
       const statuses = [];
@@ -748,7 +749,7 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
         platform: 'ios',
         min_supported: '1.1.0',
         latest: '1.2.0',
-        store_url: 'https://apps.apple.com/app/id000000000',
+        store_url: `${TEST_STORE_URL_PREFIX}ios/${letters}`,
         reason,
       };
       expect(

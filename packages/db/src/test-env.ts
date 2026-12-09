@@ -10,6 +10,21 @@
 export const TEST_JOB_PREFIX = 'test_wrk_';
 export const TEST_KEY_PREFIX = 'test.';
 
+// More markers for rows tests add to, or values they set on, seeded tables (P-0185). The db seeds
+// test leaves out exactly these, so its counts stay those of the migrations.
+/** Keys of the catalogue rows tests add: prompts, options, report reasons. */
+export const TEST_CATALOGUE_KEY_PREFIX = 'test_';
+/** Language codes tests add: ISO 639 keeps `qaa`–`qtz` for local use; a region may follow. */
+export const TEST_LANGUAGE_CODE = /^q[a-t][a-z](-[A-Z]{2})?$/;
+/** Countries tests add: ISO 3166-1 leaves `QM`–`QZ` to users; no seed takes one. */
+export const TEST_COUNTRY_CODES: readonly string[] = [...'MNOPQRSTUVWXYZ'].map((c) => `Q${c}`);
+/** Their dial code: +999 is reserved by the ITU and dials no country. */
+export const TEST_DIAL_CODE = '+999';
+/** Store URLs of the app versions tests add: the `.invalid` name never resolves (RFC 2606). */
+export const TEST_STORE_URL_PREFIX = 'https://test.invalid/';
+/** Secret references tests set on a seeded vendor, cleared again afterwards. */
+export const TEST_SECRET_REF_PREFIX = 'vault://test/';
+
 const isCi = (env: Record<string, string | undefined>) => {
   const value = env.CI?.trim().toLowerCase();
   return Boolean(value) && value !== 'false' && value !== '0';
