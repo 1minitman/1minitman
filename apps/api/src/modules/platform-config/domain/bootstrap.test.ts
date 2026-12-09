@@ -32,6 +32,19 @@ describe('updateState (rule 10 and TRX-132)', () => {
     expect(updateState({ platform: 'ios', version, row })).toBe(state);
   });
 
+  test('rule 10: below min_supported is required, below latest recommended, else none', () => {
+    const versions = ['0.9.9', '1.3.9', '1.4.0', '1.6.1', '1.6.2', '1.6.3', '2.0.0'];
+    expect(versions.map((version) => updateState({ platform: 'ios', version, row }))).toEqual([
+      'required',
+      'required',
+      'recommended',
+      'recommended',
+      'none',
+      'none',
+      'none',
+    ]);
+  });
+
   test('versions compare as numbers, not text', () => {
     expect(
       updateState({ platform: 'ios', version: '1.10.0', row: { ...row, latest: '1.9.0' } }),
