@@ -27,6 +27,7 @@ import {
   registerPlatformExecutors,
   VENDOR_ROTATE_NOTIFICATION,
 } from './index';
+import { PgBoss } from 'pg-boss';
 
 // MOD-02-API-06 on PostgreSQL: rate limits, markets, vendors, webhook health and jobs (rules 15–17,
 // 23; GAP-MOD02-24 to GAP-MOD02-29, TRX-136), the approval executors on the MOD-01 engine, and the
@@ -144,6 +145,20 @@ describe.skipIf(!url || !queueUrl || !memberUrl)('the platform admin API on Post
     database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 4 });
     production = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'production', max: 2 });
     queue = createDatabase({ url: queueUrl ?? '', surface: 'worker', appEnv: 'local', max: 1 });
+    // The pgboss tables and functions are made by pg-boss when it starts, as the worker does; this
+    // suite may run before the worker's (or with no worker at all, as on CI), so it starts pg-boss
+    // itself once, with nothing scheduled or supervised. `pnpm db:roles` made the schema.
+    const boss = new PgBoss({
+      connectionString: queueUrl ?? '',
+      createSchema: false,
+      schedule: false,
+      supervise: false,
+    });
+    await boss.start();
+    await boss.stop({ graceful: false });
+    // The one queue grant of roles.sql (TRX-136), which lands on the `pnpm db:roles` after
+    // pg-boss first made pgboss.job; made here as the queue's own login, as roles.sql makes it.
+    await queue.db.execute(sql`GRANT SELECT ON pgboss.job TO app_admin_api`);
     member = createDatabase({ url: memberUrl ?? '', surface: 'member', appEnv: 'local', max: 1 });
     access = createAdminAccess({ appEnv: 'local', database });
     registerPlatformExecutors(access.approvalRegistry, () => {
