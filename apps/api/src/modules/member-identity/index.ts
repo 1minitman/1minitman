@@ -78,3 +78,20 @@ export {
   type TokenPair,
 } from './infrastructure/token-sessions';
 export { mountTokenRoutes, type TokenRoutesDeps } from './http/token-routes';
+
+// MOD-03-API-03a: email sign-up (E1, E2) and the first abuse-rule evaluator (ruling R9).
+export {
+  createEmailSignupModule,
+  REGISTRATION_OPEN_FLAG,
+  type EmailSignupModuleDeps,
+  type SignupFlags,
+} from './signup-module';
+export type { EmailSignup } from './application/email-signup';
+export type {
+  AbuseRuleEvaluator,
+  AbuseRuleSource,
+  AbuseHitRecorder,
+  AbuseVerdict,
+} from './application/abuse-rules';
+export type { CodeEmailSender } from './application/credential-ports';
+export { mountSignupRoutes, type SignupRoutesDeps } from './http/signup-routes';

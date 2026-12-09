@@ -6,7 +6,12 @@ import {
   type CatalogueRepository,
   type MemberOptionsSource,
 } from '../modules/catalogues';
-import { mountTokenRoutes, type TokenRoutesDeps } from '../modules/member-identity';
+import {
+  mountSignupRoutes,
+  mountTokenRoutes,
+  type EmailSignup,
+  type TokenRoutesDeps,
+} from '../modules/member-identity';
 import type { Notifications } from '../modules/notifications';
 import {
   mountConfigAdminRoutes,
@@ -139,6 +144,11 @@ export interface SurfaceDeps {
   catalogues?: { repository?: CatalogueRepository; memberOptions?: MemberOptionsSource };
   /** MOD-03: the member token service (`POST /v1/auth/refresh`); absent without a signing key. */
   memberIdentity?: TokenRoutesDeps;
+  /**
+   * MOD-03-API-03a: email sign-up (`POST /v1/auth/email/start`, `/verify`). Absent, both answer
+   * 503.
+   */
+  memberSignup?: EmailSignup;
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
@@ -150,6 +160,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.catalogues?.memberOptions ? { source: deps.catalogues.memberOptions } : {}),
     });
     mountTokenRoutes(router, deps.memberIdentity ?? {});
+    mountSignupRoutes(router, {
+      rateLimits: deps.rateLimits,
+      ...(deps.memberSignup ? { signup: deps.memberSignup } : {}),
+    });
     return mountCatalogueRoute(router, 'member', deps.translations ?? unwiredTranslations);
   },
   public: (router, deps) => {
