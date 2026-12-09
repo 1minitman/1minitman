@@ -75,6 +75,11 @@ export const mountSignInRoutes = (router: Router, deps: SignInRoutesDeps): Route
     return deps.signIn;
   };
   const member = deps.guards.requireMember();
+  // PM6 takes every status that can sign in, so a suspended member can still lock out an
+  // intruder; a sign-up session has no other device to answer for (GAP-MOD03-62).
+  const signInAnswerer = deps.guards.requireMember({
+    allow: ['active', 'restricted', 'suspended', 'banned', 'deletion_pending'],
+  });
 
   // `login.ip`: 50 sign-ins per 15 minutes from an address (rule 8). The account pause is counted
   // on wrong passwords only, by the lockout service.
@@ -136,7 +141,7 @@ export const mountSignInRoutes = (router: Router, deps: SignInRoutesDeps): Route
     return c.body(null, 204);
   });
 
-  router.on('POST', '/me/security/sign-ins/:id/answer', member);
+  router.on('POST', '/me/security/sign-ins/:id/answer', signInAnswerer);
   router.openapi(signInAnswerRoute, async (c) => {
     await need().answer(currentMember(c), {
       signInId: c.req.valid('param').id,
