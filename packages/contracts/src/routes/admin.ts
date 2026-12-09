@@ -64,6 +64,10 @@ import {
   AdminExportListQuerySchema,
   AdminExportPageSchema,
   AdminExportSchema,
+  AdminSecurityAlertListQuerySchema,
+  AdminSecurityAlertPageSchema,
+  AdminSecurityAlertRespondSchema,
+  AdminSecurityAlertSchema,
   AuditChainStatusSchema,
   AuditEntryDetailSchema,
   AuditEntryPageSchema,
@@ -1020,6 +1024,65 @@ export const adminApprovalCancelRoute = createRoute({
     200: {
       description: 'Cancelled.',
       content: { 'application/json': { schema: AdminApprovalSchema } },
+    },
+  },
+});
+
+// Sign-in alerts (MOD-01-API-09 (a), rules 22 and 23, [ADM A03], TRX-121).
+
+export const adminSecurityAlertsListRoute = createRoute({
+  method: 'get',
+  path: '/security-alerts',
+  tags: ['Admin access'],
+  summary: 'Sign-in alerts, newest first',
+  description:
+    "Your own alerts; every admin's with `admins.manage`, which also filters by `admin_id`. " +
+    "Without it, another admin's id gives an empty page. Filters `status` and `rule`. Keyset " +
+    'pages of 25, 50 or 100.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { query: AdminSecurityAlertListQuerySchema },
+  responses: {
+    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'validation'),
+    200: {
+      description: 'One page of alerts.',
+      content: { 'application/json': { schema: AdminSecurityAlertPageSchema } },
+    },
+  },
+});
+
+export const adminSecurityAlertRespondRoute = createRoute({
+  method: 'post',
+  path: '/security-alerts/{alert_id}/respond',
+  tags: ['Admin access'],
+  summary: 'Answer an alert: expected, or "This wasn\'t me"',
+  description:
+    'Rule 23. The admin the alert is about may answer it as it is. Anyone else needs ' +
+    '`admins.manage` with step-up and a reason (kept in the audit row), for either answer. An ' +
+    'alert you may not see is 404. `not_me` locks ' +
+    'the account for `admin.security_alert_lock_hours` at once (no approval), requires a new ' +
+    'password, ends every session of the admin, the one that answers included (the cookie is ' +
+    'cleared then), and opens a security incident. A `spray` alert names no admin, so `not_me` ' +
+    'on it, like any answer to an answered alert, is 409 `illegal_state`.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: {
+    params: z.object({ alert_id: z.uuid() }),
+    headers: IdempotencyHeadersSchema,
+    body: json(AdminSecurityAlertRespondSchema),
+  },
+  responses: {
+    ...problemResponses(
+      ...PERMISSION_PROBLEMS,
+      ...IDEMPOTENT_WRITE_PROBLEMS,
+      'not_found',
+      'illegal_state',
+    ),
+    200: {
+      description: 'The alert as answered.',
+      content: { 'application/json': { schema: AdminSecurityAlertSchema } },
     },
   },
 });
