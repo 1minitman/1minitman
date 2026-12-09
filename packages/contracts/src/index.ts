@@ -12,3 +12,4 @@ export * from './schemas/config';
 export * from './schemas/public-config';
 export * from './errors/registry';
 export * from './errors/field-errors';
+export * from './schemas/catalogues';
