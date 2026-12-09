@@ -89,7 +89,8 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     }
   });
 
-  test('rate_limit_policies: the 15 policies [TR §13.3]', async () => {
+  // 15 in the baseline [TR §13.3] and otp.send.email from 0021 (GAP-MOD03-15).
+  test('rate_limit_policies: the 16 policies', async () => {
     expect(await keysOf(admin.db.select({ key: rateLimitPolicies.key }).from(rateLimitPolicies))).toEqual(
       [
         'admin.login',
@@ -100,6 +101,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
         'messages.daily',
         'messages.user',
         'otp.send',
+        'otp.send.email',
         'otp.verify.email',
         'otp.verify.sms',
         'public.forms',
@@ -134,10 +136,11 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     });
   });
 
-  test('worker_jobs: 72 jobs, none both destructive and runnable now', async () => {
-    // 66 in the baseline (54 + 12 in v3.4), 4 added by 0007 and 2 by 0018 (TRX-131).
+  test('worker_jobs: 74 jobs, none both destructive and runnable now', async () => {
+    // 66 in the baseline (54 + 12 in v3.4), 4 added by 0007, `i18n.publish` by 0015 (TRX-127),
+    // `admin.break_glass.expire` by 0016 (TRX-123) and 2 by 0018 (TRX-131).
     const jobs = await admin.db.select().from(workerJobs);
-    expect(jobs).toHaveLength(72);
+    expect(jobs).toHaveLength(74);
     expect(jobs.filter((job) => job.isDestructive && job.runNowAllowed)).toEqual([]);
   });
 
@@ -177,10 +180,19 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     });
   });
 
-  test('no seed yet for app_versions, maintenance_windows and i18n_strings', async () => {
-    for (const table of [appVersions, maintenanceWindows, i18nStrings]) {
+  test('no seed yet for app_versions and maintenance_windows', async () => {
+    for (const table of [appVersions, maintenanceWindows]) {
       expect((await admin.db.select({ n: count() }).from(table))[0]?.n).toBe(0);
     }
+  });
+
+  test('i18n_strings: only the 53 English names 0015 seeds, published (TRX-127 (3))', async () => {
+    const names = await admin.db
+      .select({ locale: i18nStrings.locale, status: i18nStrings.status })
+      .from(i18nStrings)
+      .where(sql`${i18nStrings.key} LIKE 'lang.%' OR ${i18nStrings.key} LIKE 'country.%'`);
+    expect(names).toHaveLength(53);
+    expect(names.every((row) => row.locale === 'en' && row.status === 'published')).toBe(true);
   });
 
   describe('rule 24: the launch seeds [ADM A31], [OD-01], [OD-09]', () => {

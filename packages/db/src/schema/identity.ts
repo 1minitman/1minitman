@@ -567,10 +567,7 @@ export const userSettings = pgTable('user_settings', {
 /** Append-only consent log; a withdrawal is a new row. PII: personal. */
 export const consentRecords = pgTable('consent_records', {
   id: uuid().primaryKey().default(uuidV7),
-  /** NULL once an onboarding purge replaced it with `subjectPseudonym` (0022, GAP-MOD03-21). */
-  userId: uuid('user_id'),
-  /** One random id per purged person; exactly one of this and `userId` is set (0022). */
-  subjectPseudonym: uuid('subject_pseudonym'),
+  userId: uuid('user_id').notNull(),
   kind: consentKind().notNull(),
   action: consentAction().notNull(),
   documentId: uuid('document_id'),

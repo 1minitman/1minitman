@@ -3,12 +3,15 @@ import type { PendingJob } from '../platform/catalogue';
 /**
  * Catalogued jobs whose handlers are not built yet, with the module that builds each one
  * (master plan section 6.7 for the 66 baseline rows; TRX-049 for the four rows of migration 0007;
- * TRX-131 for the two rows of migration 0018).
+ * TRX-127 for `i18n.publish` of migration 0015; TRX-131 for the two rows of migration 0018).
  * When a module adds a handler to `./index.ts` it removes the job from this list; the catalogue
  * test fails while a job is in both, or in neither.
  */
 export const pendingJobs: readonly PendingJob[] = [
+  { name: 'i18n.publish', owner: 'MOD-02' },
   { name: 'vendor.health', owner: 'MOD-02' },
+  { name: 'auth.device_challenges.expire', owner: 'MOD-03', task: 'MOD-03-WRK-01' },
+  { name: 'auth.onboarding.purge', owner: 'MOD-03', task: 'MOD-03-WRK-01' },
   { name: 'media.process', owner: 'MOD-04' },
   { name: 'media.transcribe', owner: 'MOD-04' },
   { name: 'restrictions.expire', owner: 'MOD-05' },
