@@ -1,0 +1,564 @@
+import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
+import { RedisClient } from 'bun';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { sql } from 'drizzle-orm';
+import { createHash, generateKeyPairSync } from 'node:crypto';
+import {
+  createMemberGuards,
+  createRedisSessionDenyList,
+  sessionDenyKey,
+} from '../../platform/auth';
+import { requestContext } from '../../platform/http/middleware';
+import { errorHandler, notFoundHandler } from '../../platform/http/problem';
+import { createRouter, type Router } from '../../platform/http/router';
+import { createLogger } from '../../platform/logger';
+import { hashPassword } from '../../platform/passwords';
+import {
+  createPolicyStore,
+  createRedisRateLimiter,
+  postgresPolicySource,
+  type RateLimits,
+} from '../../platform/rate-limit';
+import type { CodeEmailSender } from './application/credential-ports';
+import { accountSubject } from './application/lockout-service';
+import type { CodePhoneSender, MemberSignInDeps } from './application/member-sign-in';
+import { signInMember } from './application/sign-in';
+import { destinationHash } from './domain/otp';
+import {
+  accessTokenIssuer,
+  accessTokenKeysFromEnv,
+  createAccessTokens,
+  createCredentialCore,
+  createSessionTokens,
+  createSignInModule,
+  createSignInStore,
+  createRedisPendingSignIns,
+  mountSignInRoutes,
+  pendingSignInKey,
+  reauthKey,
+} from './index';
+import { localIntegrityVerifier, otpCooldownKey } from './infrastructure/credential-adapters';
+import { createCredentialConfig } from './infrastructure/credential-store';
+
+// Integration: MOD-03-API-04 through the HTTP routes, on the local PostgreSQL and Redis
+// (`pnpm services:up`, `pnpm db:migrate`). Every member is made for this run and deleted after it,
+// with every row and key it left; the seeded config and policy rows are only read.
+const databaseUrl = process.env.DATABASE_URL;
+const adminUrl = process.env.ADMIN_DATABASE_URL;
+const redisUrl = process.env.REDIS_URL;
+const ready = Boolean(databaseUrl && adminUrl && redisUrl);
+// In CI a missing service must fail the run, never skip it (GAP-STD01-09).
+const ci = !['', 'false', '0'].includes(process.env.CI?.trim().toLowerCase() ?? '');
+if (ci && !ready) {
+  throw new Error('Sign-in tests need DATABASE_URL, ADMIN_DATABASE_URL and REDIS_URL in CI');
+}
+
+const logger = createLogger('error');
+const run = crypto.randomUUID().replaceAll('-', '').slice(0, 12);
+const PASSWORD = 'a synthetic sign-in passphrase';
+const PHONE = '+2348030000000';
+/** A test address per run (RFC 2544 benchmark range), so `login.ip` counts this run alone. */
+const IP = `198.18.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
+
+const sha = (value: string) => createHash('sha256').update(value).digest('hex');
+
+/** The codes the fake senders were asked to send, newest last. */
+const sent: { to: string; code: string; purpose: string; channel: string }[] = [];
+const emailSender: CodeEmailSender = {
+  send: (input) => {
+    sent.push({ to: input.to, code: input.code, purpose: input.purpose, channel: 'email' });
+    return Promise.resolve();
+  },
+};
+const phoneSender: CodePhoneSender = {
+  send: (input) => {
+    sent.push({ to: input.to, code: input.code, purpose: input.purpose, channel: input.channel });
+    return Promise.resolve();
+  },
+};
+const lastCode = () => sent.at(-1)!.code;
+const otherCode = (code: string) => (code === '000000' ? '000001' : '000000');
+
+describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () => {
+  let database: Database;
+  let admin: Database;
+  let redis: RedisClient;
+  let rateLimits: RateLimits;
+  let signInDeps: Omit<MemberSignInDeps, 'senders'> | null = null;
+  const members: string[] = [];
+  const redisKeys = new Set<string>([`rl:login.ip:${IP}`, `lock:login.ip:${IP}`]);
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+  const access = createAccessTokens(
+    accessTokenKeysFromEnv({
+      JWT_PRIVATE_KEY: privateKey.export({ format: 'pem', type: 'pkcs8' }).toString(),
+      JWT_PUBLIC_KEY: publicKey.export({ format: 'pem', type: 'spki' }).toString(),
+    })!,
+    accessTokenIssuer('local'),
+  );
+
+  /** The app with the module, with or without code senders. */
+  const appWith = (senders: MemberSignInDeps['senders']) => {
+    const sessions = createSessionTokens({ database, redis, access, logger });
+    const core = createCredentialCore({
+      database,
+      redis,
+      rateLimits,
+      breach: { isBreached: () => Promise.resolve(false) },
+      integrity: localIntegrityVerifier,
+      logger,
+    });
+    const signIn = createSignInModule({ database, redis, core, sessions, logger, senders });
+    const guards = createMemberGuards({
+      tokens: access,
+      denyList: createRedisSessionDenyList(redis),
+      recentAuth: sessions.recentAuth,
+    });
+    const app = createRouter();
+    app.use('*', requestContext(logger));
+    app.onError(errorHandler);
+    app.notFound(notFoundHandler);
+    const v1 = createRouter().basePath('/v1') as Router;
+    mountSignInRoutes(v1, { guards, rateLimits, signIn });
+    app.route('/', v1);
+    return app;
+  };
+  let app: ReturnType<typeof appWith>;
+
+  const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+    app.request(`/v1${path}`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-client-platform': 'ios',
+        'cf-connecting-ip': IP,
+        ...headers,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+
+  let n = 0;
+  /** A member with a password; `status` defaults to active. */
+  const newMember = async (status = 'active') => {
+    n += 1;
+    const email = `signin.${run}.${n}@example.test`;
+    const [row] = await admin.db.execute<{ id: string }>(sql`
+      INSERT INTO users (email, first_name, status, onboarding_step, email_verified_at)
+      VALUES (${email}, 'Synthetic', ${status}::account_status_t, 10, now())
+      RETURNING id::text AS id`);
+    const id = row!.id;
+    members.push(id);
+    await admin.db.execute(sql`
+      INSERT INTO password_credentials (user_id, password_hash)
+      VALUES (${id}::uuid, ${await hashPassword(PASSWORD)})`);
+    for (const policy of ['login.account', 'otp.verify.email', 'otp.send.email']) {
+      const subject = policy === 'login.account' ? accountSubject(email) : sha(email);
+      redisKeys.add(`rl:${policy}:${subject}`).add(`lock:${policy}:${subject}`);
+    }
+    redisKeys.add(otpCooldownKey(destinationHash('email', email)));
+    return { id, email };
+  };
+
+  const login = (email: string, deviceId: string, extra: Record<string, unknown> = {}) =>
+    post('/auth/password/login', { email, password: PASSWORD, device_id: deviceId, ...extra });
+
+  const trackPending = (token: string) => redisKeys.add(pendingSignInKey(token));
+
+  /** Signs in on a new device through L1, L2 and L3; returns the signed-in body. */
+  const signInNewDevice = async (email: string, deviceId: string) => {
+    const first = (await (await login(email, deviceId)).json()) as { pending_token: string };
+    trackPending(first.pending_token);
+    // One code per address a minute (rule 6): a second device in the same test starts fresh.
+    await redis.del(otpCooldownKey(destinationHash('email', email)));
+    expect((await post('/auth/device/start', { ...first, channel: 'email' })).status).toBe(202);
+    const verified = await post('/auth/device/verify', {
+      pending_token: first.pending_token,
+      code: lastCode(),
+    });
+    expect(verified.status).toBe(200);
+    const body = (await verified.json()) as { access_token: string; status: string };
+    const { sessionId } = (await access.verify(body.access_token))!;
+    redisKeys.add(reauthKey(sessionId)).add(sessionDenyKey(sessionId));
+    return { ...body, sessionId };
+  };
+
+  beforeAll(async () => {
+    database = createDatabase({ url: databaseUrl!, surface: 'member', appEnv: 'local', max: 4 });
+    admin = createDatabase({ url: adminUrl!, surface: 'admin', appEnv: 'local', max: 2 });
+    redis = new RedisClient(redisUrl!);
+    const policies = createPolicyStore(postgresPolicySource(database));
+    await policies.reload();
+    rateLimits = { policies, limiter: createRedisRateLimiter(redis) };
+    app = appWith({ email: emailSender, phone: phoneSender });
+    const core = createCredentialCore({
+      database,
+      redis,
+      rateLimits,
+      breach: { isBreached: () => Promise.resolve(false) },
+      integrity: localIntegrityVerifier,
+      logger,
+    });
+    signInDeps = {
+      database,
+      repository: createSignInStore(database),
+      pending: createRedisPendingSignIns({
+        redis,
+        ttlMinutes: () => createCredentialConfig(database).otpTtlMinutes(),
+      }),
+      sessions: createSessionTokens({ database, redis, access, logger }),
+      otp: core.otp,
+      lockout: core.lockout,
+      integrity: core.integrity,
+      logger,
+    };
+  });
+
+  afterAll(async () => {
+    if (members.length > 0) {
+      const ids = sql.join(
+        members.map((id) => sql`${id}::uuid`),
+        sql`, `,
+      );
+      await admin.db.execute(sql`DELETE FROM login_attempts WHERE user_id IN (${ids})`);
+      await admin.db.execute(sql`DELETE FROM otp_challenges WHERE user_id IN (${ids})`);
+      await admin.db.execute(sql`DELETE FROM account_lockouts WHERE user_id IN (${ids})`);
+      await admin.db.execute(sql`DELETE FROM notifications WHERE user_id IN (${ids})`);
+      await admin.db.execute(sql`DELETE FROM users WHERE id IN (${ids})`);
+    }
+    await admin.db.execute(
+      sql`DELETE FROM login_attempts WHERE identifier_hash = ${Buffer.from(accountSubject(`nobody.${run}@example.test`), 'hex')}`,
+    );
+    for (const key of redisKeys) await redis.del(key);
+    redis.close();
+    await Promise.all([database.close(), admin.close()]);
+  });
+
+  const attempts = async (memberId: string) => [
+    ...(await admin.db.execute<{ success: boolean; failure: string | null; method: string }>(sql`
+      SELECT success, failure_reason AS failure, method FROM login_attempts
+       WHERE user_id = ${memberId}::uuid ORDER BY id`)),
+  ];
+
+  test('an unknown address and a wrong password give the same 401, each recorded', async () => {
+    const { id, email } = await newMember();
+    const nobody = await login(`nobody.${run}@example.test`, `device-${run}-a`);
+    expect(nobody.status).toBe(401);
+    expect(((await nobody.json()) as { reason: string }).reason).toBe('invalid_credentials');
+    const wrong = await post('/auth/password/login', {
+      email,
+      password: 'not the passphrase',
+      device_id: `device-${run}-a`,
+    });
+    expect(wrong.status).toBe(401);
+    expect(((await wrong.json()) as { reason: string }).reason).toBe('invalid_credentials');
+    expect(await attempts(id)).toEqual([
+      { success: false, failure: 'invalid_credentials', method: 'password' },
+    ]);
+  });
+
+  test('five wrong passwords pause the account; the right one then answers 423 too', async () => {
+    const { id, email } = await newMember();
+    const statuses: number[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      const res = await post('/auth/password/login', {
+        email,
+        password: `wrong ${i}`,
+        device_id: `device-${run}-b`,
+      });
+      statuses.push(res.status);
+    }
+    expect(statuses).toEqual([401, 401, 401, 401, 423]);
+    const right = await login(email, `device-${run}-b`);
+    expect(right.status).toBe(423);
+    expect(((await right.json()) as { until?: string }).until).toBeString();
+    const rows = await attempts(id);
+    expect(rows.map((r) => r.failure)).toEqual([
+      'invalid_credentials',
+      'invalid_credentials',
+      'invalid_credentials',
+      'invalid_credentials',
+      'locked',
+      'locked',
+    ]);
+  });
+
+  test('an unseen device needs the code; L3 trusts it, opens the session and queues N18', async () => {
+    const { id, email } = await newMember();
+    const device = `device-${run}-c`;
+    const first = await login(email, device);
+    expect(first.status).toBe(200);
+    const pending = (await first.json()) as {
+      status: string;
+      pending_token: string;
+      channels: string[];
+    };
+    trackPending(pending.pending_token);
+    expect(pending.status).toBe('device_confirmation_required');
+    expect(pending.channels).toEqual(['email']);
+    expect(await attempts(id)).toEqual([]);
+
+    // A phone channel is not open without a verified number.
+    const sms = await post('/auth/device/start', {
+      pending_token: pending.pending_token,
+      channel: 'sms',
+    });
+    expect(sms.status).toBe(422);
+    expect(((await sms.json()) as { reason: string }).reason).toBe('channel_unavailable');
+
+    const started = await post('/auth/device/start', {
+      pending_token: pending.pending_token,
+      channel: 'email',
+    });
+    expect(started.status).toBe(202);
+    expect(sent.at(-1)).toMatchObject({ to: email, purpose: 'new_device', channel: 'email' });
+
+    const wrong = await post('/auth/device/verify', {
+      pending_token: pending.pending_token,
+      code: otherCode(lastCode()),
+    });
+    expect(wrong.status).toBe(422);
+
+    const verified = await post('/auth/device/verify', {
+      pending_token: pending.pending_token,
+      code: lastCode(),
+    });
+    expect(verified.status).toBe(200);
+    expect(verified.headers.get('cache-control')).toBe('no-store');
+    const body = (await verified.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      status: 'signed_in',
+      token_type: 'Bearer',
+      account_status: 'active',
+      onboarding_step: 10,
+      new_device: true,
+    });
+
+    const [deviceRow] = await admin.db.execute<{ trusted: boolean; verdict: string }>(sql`
+      SELECT trusted_at IS NOT NULL AS trusted, integrity_verdict AS verdict FROM devices
+       WHERE user_id = ${id}::uuid AND fingerprint_hash = ${Buffer.from(sha(device), 'hex')}`);
+    expect(deviceRow).toEqual({ trusted: true, verdict: 'unavailable' });
+    const [challenge] = await admin.db.execute<{
+      confirmed: boolean;
+      alerted: boolean;
+      answer: string;
+      otp: boolean;
+    }>(sql`
+      SELECT confirmed_at IS NOT NULL AS confirmed, alert_email_sent_at IS NOT NULL AS alerted,
+             answer::text AS answer, otp_challenge_id IS NOT NULL AS otp
+        FROM new_device_challenges WHERE user_id = ${id}::uuid`);
+    expect(challenge).toEqual({ confirmed: true, alerted: true, answer: 'pending', otp: true });
+    const n18 = await admin.db.execute<{ id: string }>(sql`
+      SELECT id::text AS id FROM notifications
+       WHERE user_id = ${id}::uuid AND template_code = 'N18'`);
+    expect(n18.length).toBeGreaterThan(0);
+    const [session] = await admin.db.execute<{ method: string; device: boolean }>(sql`
+      SELECT auth_method AS method, device_id IS NOT NULL AS device FROM sessions
+       WHERE user_id = ${id}::uuid`);
+    expect(session).toEqual({ method: 'password', device: true });
+    expect(await attempts(id)).toEqual([{ success: true, failure: null, method: 'password' }]);
+
+    // The pending token is spent.
+    const again = await post('/auth/device/verify', {
+      pending_token: pending.pending_token,
+      code: lastCode(),
+    });
+    expect(again.status).toBe(401);
+
+    // The device is trusted now: the next sign-in opens a session at once.
+    const trusted = await login(email, device);
+    expect(trusted.status).toBe(200);
+    expect(await trusted.json()).toMatchObject({ status: 'signed_in', new_device: false });
+  });
+
+  test('a verified phone adds the phone channels, and the code goes to the number', async () => {
+    const { id, email } = await newMember();
+    await admin.db.execute(sql`
+      INSERT INTO phone_numbers (user_id, e164, country, number_type, verified_at, verified_channel)
+      VALUES (${id}::uuid, ${PHONE}, 'NG', 'mobile', now(), 'sms')`);
+    redisKeys
+      .add(otpCooldownKey(destinationHash('sms', PHONE)))
+      .add(`rl:otp.send:${sha(PHONE)}`)
+      .add(`lock:otp.verify.sms:${sha(PHONE)}`)
+      .add(`rl:otp.verify.sms:${sha(PHONE)}`);
+    const pending = (await (await login(email, `device-${run}-d`)).json()) as {
+      pending_token: string;
+      channels: string[];
+    };
+    trackPending(pending.pending_token);
+    expect(pending.channels).toEqual(['email', 'sms', 'whatsapp', 'voice']);
+    const started = await post('/auth/device/start', {
+      pending_token: pending.pending_token,
+      channel: 'whatsapp',
+    });
+    expect(started.status).toBe(202);
+    expect(sent.at(-1)).toMatchObject({ to: PHONE, channel: 'whatsapp' });
+    const verified = await post('/auth/device/verify', {
+      pending_token: pending.pending_token,
+      code: lastCode(),
+    });
+    expect(verified.status).toBe(200);
+  });
+
+  test('a failed integrity verdict is 403 and recorded; a missing platform is 422', async () => {
+    const { id, email } = await newMember();
+    const failed = await login(email, `device-${run}-e`, { integrity_token: 'local:failed' });
+    expect(failed.status).toBe(403);
+    expect(await attempts(id)).toEqual([
+      { success: false, failure: 'integrity_failed', method: 'password' },
+    ]);
+    const noPlatform = await app.request('/v1/auth/password/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': IP },
+      body: JSON.stringify({ email, password: PASSWORD, device_id: `device-${run}-e` }),
+    });
+    expect(noPlatform.status).toBe(422);
+  });
+
+  test('a suspended member signs in and is told the status (rule 26)', async () => {
+    const { email } = await newMember('suspended');
+    const body = await signInNewDevice(email, `device-${run}-f`);
+    expect(body).toMatchObject({ status: 'signed_in', account_status: 'suspended' });
+  });
+
+  test('re-auth by password and by e-mail code opens the window; a wrong password is 401', async () => {
+    const { email } = await newMember();
+    const { access_token: token, sessionId } = await signInNewDevice(email, `device-${run}-g`);
+    const auth = { authorization: `Bearer ${token}` };
+    expect((await post('/auth/reauth', { password: 'wrong' }, auth)).status).toBe(401);
+    expect(await redis.exists(reauthKey(sessionId))).toBe(false);
+    expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(204);
+    expect(await redis.exists(reauthKey(sessionId))).toBe(true);
+    await redis.del(reauthKey(sessionId));
+
+    // The new-device code's cool-down must pass before another code goes to the address.
+    await redis.del(otpCooldownKey(destinationHash('email', email)));
+    expect((await post('/auth/reauth/start', undefined, auth)).status).toBe(202);
+    expect(sent.at(-1)).toMatchObject({ to: email, purpose: 'reauth' });
+    expect((await post('/auth/reauth', { code: otherCode(lastCode()) }, auth)).status).toBe(422);
+    expect((await post('/auth/reauth', { code: lastCode() }, auth)).status).toBe(204);
+    expect(await redis.exists(reauthKey(sessionId))).toBe(true);
+    expect((await post('/auth/reauth', { password: PASSWORD })).status).toBe(401);
+  });
+
+  test('PM6 not_me ends every session, retires the password and is answered once', async () => {
+    const { id, email } = await newMember();
+    const first = await signInNewDevice(email, `device-${run}-h`);
+    const second = await signInNewDevice(email, `device-${run}-i`);
+    const [challenge] = await admin.db.execute<{ id: string }>(sql`
+      SELECT c.id::text AS id FROM new_device_challenges c JOIN devices d ON d.id = c.device_id
+       WHERE c.user_id = ${id}::uuid AND d.fingerprint_hash = ${Buffer.from(sha(`device-${run}-i`), 'hex')}`);
+    const auth = { authorization: `Bearer ${first.access_token}` };
+
+    const missing = await post(
+      `/me/security/sign-ins/${crypto.randomUUID()}/answer`,
+      { answer: 'not_me' },
+      auth,
+    );
+    expect(missing.status).toBe(404);
+
+    const answered = await post(
+      `/me/security/sign-ins/${challenge!.id}/answer`,
+      { answer: 'not_me' },
+      auth,
+    );
+    expect(answered.status).toBe(204);
+    const sessions = await admin.db.execute<{ reason: string | null }>(sql`
+      SELECT revoke_reason AS reason FROM sessions WHERE user_id = ${id}::uuid`);
+    expect(sessions.map((s) => s.reason)).toEqual(['not_me', 'not_me']);
+    expect(await redis.exists(sessionDenyKey(first.sessionId))).toBe(true);
+    expect(await redis.exists(sessionDenyKey(second.sessionId))).toBe(true);
+    const [reset] = await admin.db.execute<{ source: string; must: boolean }>(sql`
+      SELECT r.source, p.must_change AS must FROM password_resets r
+        JOIN password_credentials p ON p.user_id = r.user_id WHERE r.user_id = ${id}::uuid`);
+    expect(reset).toEqual({ source: 'not_me', must: true });
+    const [device] = await admin.db.execute<{ revoked: boolean; trusted: boolean }>(sql`
+      SELECT revoked_at IS NOT NULL AS revoked, trusted_at IS NOT NULL AS trusted FROM devices
+       WHERE user_id = ${id}::uuid AND fingerprint_hash = ${Buffer.from(sha(`device-${run}-i`), 'hex')}`);
+    expect(device).toEqual({ revoked: true, trusted: false });
+
+    // The old password no longer signs in, and says nothing more than a wrong one (GAP-MOD03-48).
+    const retired = await login(email, `device-${run}-h`);
+    expect(retired.status).toBe(401);
+    expect(((await retired.json()) as { reason: string }).reason).toBe('invalid_credentials');
+
+    // The session that answered is ended too.
+    const after = await post(
+      `/me/security/sign-ins/${challenge!.id}/answer`,
+      { answer: 'was_me' },
+      auth,
+    );
+    expect(after.status).toBe(401);
+  });
+
+  test('was_me is recorded once; a second answer is 409', async () => {
+    const { id, email } = await newMember();
+    const signedIn = await signInNewDevice(email, `device-${run}-j`);
+    const [challenge] = await admin.db.execute<{ id: string }>(sql`
+      SELECT id::text AS id FROM new_device_challenges WHERE user_id = ${id}::uuid`);
+    const auth = { authorization: `Bearer ${signedIn.access_token}` };
+    const path = `/me/security/sign-ins/${challenge!.id}/answer`;
+    expect((await post(path, { answer: 'was_me' }, auth)).status).toBe(204);
+    const again = await post(path, { answer: 'not_me' }, auth);
+    expect(again.status).toBe(409);
+    expect(((await again.json()) as { reason: string }).reason).toBe('already_answered');
+  });
+
+  test('without code senders the code steps answer 503', async () => {
+    const { email } = await newMember();
+    const unwired = appWith({});
+    const res = await unwired.request('/v1/auth/password/login', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-client-platform': 'android',
+        'cf-connecting-ip': IP,
+      },
+      body: JSON.stringify({ email, password: PASSWORD, device_id: `device-${run}-k` }),
+    });
+    const pending = (await res.json()) as { pending_token: string };
+    trackPending(pending.pending_token);
+    const start = await unwired.request('/v1/auth/device/start', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': IP },
+      body: JSON.stringify({ pending_token: pending.pending_token, channel: 'email' }),
+    });
+    expect(start.status).toBe(503);
+  });
+
+  test('signInMember with deviceProven confirms an unseen device in the same step', async () => {
+    const { id } = await newMember();
+    const [otp] = await admin.db.execute<{ id: string }>(sql`
+      INSERT INTO otp_challenges (purpose, channel, user_id, destination_hash, destination_hint,
+                                  code_hash, expires_at, max_attempts)
+      VALUES ('phone_sign_in', 'sms', ${id}::uuid, ${Buffer.from(sha(`proof-${run}`), 'hex')},
+              '•••• 0000', '$argon2id$synthetic', now() + interval '5 minutes', 3)
+      RETURNING id::text AS id`);
+    const outcome = await withMemberTx(database, id, (tx) =>
+      signInMember(
+        {
+          store: signInDeps!.repository,
+          pending: signInDeps!.pending,
+          sessions: signInDeps!.sessions,
+        },
+        tx,
+        {
+          member: { id, status: 'active', onboardingStep: 10 },
+          method: 'phone_otp',
+          identifierHash: sha(PHONE),
+          device: {
+            fingerprintHash: sha(`device-${run}-l`),
+            platform: 'android',
+            integrity: 'meets_device',
+            ip: '192.0.2.7',
+          },
+          deviceProven: { otpChallengeId: otp!.id },
+        },
+      ),
+    );
+    expect(outcome).toMatchObject({ kind: 'signed_in', newDevice: true });
+    await outcome.afterCommit();
+    const [session] = await admin.db.execute<{ method: string }>(sql`
+      SELECT auth_method AS method FROM sessions WHERE user_id = ${id}::uuid`);
+    expect(session!.method).toBe('phone_otp');
+    expect(await attempts(id)).toEqual([{ success: true, failure: null, method: 'phone_otp' }]);
+  });
+});

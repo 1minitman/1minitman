@@ -6,7 +6,12 @@ import {
   type CatalogueRepository,
   type MemberOptionsSource,
 } from '../modules/catalogues';
-import { mountTokenRoutes, type TokenRoutesDeps } from '../modules/member-identity';
+import {
+  mountSignInRoutes,
+  mountTokenRoutes,
+  type MemberSignIn,
+  type TokenRoutesDeps,
+} from '../modules/member-identity';
 import type { Notifications } from '../modules/notifications';
 import {
   mountConfigAdminRoutes,
@@ -137,8 +142,11 @@ export interface SurfaceDeps {
    * Absent, the routes are listed and refuse with 503.
    */
   catalogues?: { repository?: CatalogueRepository; memberOptions?: MemberOptionsSource };
-  /** MOD-03: the member token service (`POST /v1/auth/refresh`); absent without a signing key. */
-  memberIdentity?: TokenRoutesDeps;
+  /**
+   * MOD-03: the member token service (`POST /v1/auth/refresh`) and member sign-in (API-04);
+   * each absent without a signing key, and its routes answer 503.
+   */
+  memberIdentity?: TokenRoutesDeps & { signIn?: MemberSignIn };
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
@@ -150,6 +158,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.catalogues?.memberOptions ? { source: deps.catalogues.memberOptions } : {}),
     });
     mountTokenRoutes(router, deps.memberIdentity ?? {});
+    mountSignInRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.memberIdentity?.signIn ? { signIn: deps.memberIdentity.signIn } : {}),
+    });
     return mountCatalogueRoute(router, 'member', deps.translations ?? unwiredTranslations);
   },
   public: (router, deps) => {

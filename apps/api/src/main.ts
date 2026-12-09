@@ -34,7 +34,10 @@ import {
   accessTokenIssuer,
   accessTokenKeysFromEnv,
   createAccessTokens,
+  createCredentialCore,
   createSessionTokens,
+  createSignInModule,
+  integrityVerifierFor,
 } from './modules/member-identity';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
@@ -134,6 +137,25 @@ if (!sessionTokens) {
     missing: ['JWT_PRIVATE_KEY', 'JWT_PUBLIC_KEY'],
   });
 }
+// Member sign-in (MOD-03-API-04) on the credential core (API-01) and the token service. The code
+// senders stay unwired until MOD-11 seeds the code templates (GAP-MOD03-24, -46): the code steps
+// answer 503, as the password reset does.
+const memberSignIn = sessionTokens
+  ? createSignInModule({
+      database,
+      redis,
+      core: createCredentialCore({
+        database,
+        redis,
+        rateLimits,
+        breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
+        integrity: integrityVerifierFor(env.APP_ENV),
+        logger,
+      }),
+      sessions: sessionTokens,
+      logger,
+    })
+  : null;
 const memberAuthPorts = {
   ...denyAllMemberAuthPorts(),
   denyList: createRedisSessionDenyList(redis),
@@ -309,7 +331,10 @@ const app = createApp({
     siteConfig: platformConfig.siteConfig,
     configBootstrap,
     readOnlyGate,
-    memberIdentity: sessionTokens ? { tokens: sessionTokens } : {},
+    memberIdentity: {
+      ...(sessionTokens ? { tokens: sessionTokens } : {}),
+      ...(memberSignIn ? { signIn: memberSignIn } : {}),
+    },
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),

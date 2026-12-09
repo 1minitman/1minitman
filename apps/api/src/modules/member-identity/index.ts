@@ -14,6 +14,14 @@ import {
   createRedisResendCooldown,
 } from './infrastructure/credential-adapters';
 import { createCredentialConfig, createCredentialStore } from './infrastructure/credential-store';
+import {
+  createMemberSignIn,
+  type MemberSignIn,
+  type MemberSignInDeps,
+} from './application/member-sign-in';
+import { createSignInStore } from './infrastructure/sign-in-store';
+import { createRedisPendingSignIns } from './infrastructure/pending-sign-ins';
+import type { SessionTokens as SessionTokensType } from './infrastructure/token-sessions';
 
 // MOD-03 member identity. Each task adds its own block of exports.
 
@@ -78,3 +86,64 @@ export {
   type TokenPair,
 } from './infrastructure/token-sessions';
 export { mountTokenRoutes, type TokenRoutesDeps } from './http/token-routes';
+
+// MOD-03-API-04: member sign-in. `signInMember` is the shared "sign in on this device" step that
+// the Google, Apple (API-06a) and phone (API-07) sign-ins call too.
+export {
+  confirmPendingSignIn,
+  signInMember,
+  type AccountStatus,
+  type CodeChannel,
+  type PendingSignIn,
+  type PendingSignIns,
+  type SignInDeps,
+  type SignInDevice,
+  type SignInFailure,
+  type SignInInput,
+  type SignInMember,
+  type SignInMethod,
+  type SignInOutcome,
+  type SignInStore,
+} from './application/sign-in';
+export {
+  createMemberSignIn,
+  type CodePhoneSender,
+  type MemberSignIn,
+  type MemberSignInDeps,
+  type SignInRepository,
+  type SignInSessions,
+} from './application/member-sign-in';
+export type { CodeEmailSender } from './application/credential-ports';
+export { createSignInStore } from './infrastructure/sign-in-store';
+export {
+  createRedisPendingSignIns,
+  PENDING_TIMEOUT_MS,
+  pendingSignInKey,
+} from './infrastructure/pending-sign-ins';
+export { mountSignInRoutes, type SignInRoutesDeps } from './http/sign-in-routes';
+
+/** The sign-in service from the credential core and the token service. */
+export const createSignInModule = (deps: {
+  database: Database;
+  redis: RedisClient;
+  core: CredentialCore;
+  sessions: SessionTokensType;
+  logger: Logger;
+  senders?: MemberSignInDeps['senders'];
+}): MemberSignIn => {
+  const repository = createSignInStore(deps.database);
+  return createMemberSignIn({
+    database: deps.database,
+    repository,
+    pending: createRedisPendingSignIns({
+      redis: deps.redis,
+      ttlMinutes: () => createCredentialConfig(deps.database).otpTtlMinutes(),
+    }),
+    sessions: deps.sessions,
+    otp: deps.core.otp,
+    lockout: deps.core.lockout,
+    integrity: deps.core.integrity,
+    senders: deps.senders ?? {},
+    logger: deps.logger,
+  });
+};
