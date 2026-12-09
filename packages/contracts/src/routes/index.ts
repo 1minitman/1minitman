@@ -3,4 +3,5 @@
 export * from './system';
 export * from './operation';
 export * from './admin';
+export * from './catalogues';
 export * from './config';
