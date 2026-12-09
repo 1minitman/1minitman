@@ -10,4 +10,4 @@ export * from './public';
 export * from './config-admin';
 export * from './platform-admin';
 export * from './member-auth';
-export * from './member-signin';
+export * from './member-signup';
