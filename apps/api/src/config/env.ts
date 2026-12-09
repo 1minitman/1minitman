@@ -98,6 +98,14 @@ const EnvSchema = z
         message: 'must be an origin such as https://admin.example.com, with no path',
       }),
     /**
+     * Member access tokens (MOD-03-API-02, [TR §8.1]): the Ed25519 key pair as PEM, line breaks
+     * written as `\n` (`.env.example` has the openssl steps). Set on the host only, never in the
+     * repository. Empty on `local`: member sign-in is off and `/v1` routes answer 401 or 503.
+     * Required outside local.
+     */
+    JWT_PRIVATE_KEY: z.string().default(''),
+    JWT_PUBLIC_KEY: z.string().default(''),
+    /**
      * Field encryption of `_enc` columns (TRX-057 as amended, 1MM-ADR-0083). Before production:
      * the local master key, 32 random bytes in base64 (`openssl rand -base64 32`), one per
      * environment, set on the host only. Refused in production, which uses the KMS key below.
@@ -157,6 +165,17 @@ const EnvSchema = z
         path: ['PWNED_RANGE_URL'],
         message: `only local may change it; outside local it is ${PWNED_RANGE_URL}`,
       });
+    }
+    if (env.APP_ENV !== 'local') {
+      for (const key of ['JWT_PRIVATE_KEY', 'JWT_PUBLIC_KEY'] as const) {
+        if (!env[key].trim()) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'required outside local: the Ed25519 key pair of member access tokens',
+          });
+        }
+      }
     }
     if (env.APP_ENV === 'production' && env.FIELD_ENCRYPTION_KEY) {
       ctx.addIssue({

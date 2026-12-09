@@ -1,5 +1,6 @@
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
 import { mountAdminAccessRoutes, type AdminAccessRoutesDeps } from '../modules/admin-access';
+import { mountTokenRoutes, type TokenRoutesDeps } from '../modules/member-identity';
 import type { Notifications } from '../modules/notifications';
 import type { AdminGuards, MemberGuards } from '../platform/auth';
 import { createRouter, type Router } from '../platform/http/router';
@@ -71,10 +72,12 @@ export interface SurfaceDeps {
     adminDirectory?: AdminAccessRoutesDeps['adminDirectory'];
     adminDevices?: AdminAccessRoutesDeps['adminDevices'];
   };
+  /** MOD-03: the member token service (`POST /v1/auth/refresh`); absent without a signing key. */
+  memberIdentity?: TokenRoutesDeps;
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
-  member: (router) => router,
+  member: (router, deps) => mountTokenRoutes(router, deps.memberIdentity ?? {}),
   public: (router) => router,
   admin: (router, deps) =>
     mountAdminAccessRoutes(router, {
