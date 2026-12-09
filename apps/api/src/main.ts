@@ -14,6 +14,11 @@ import {
 } from './modules/admin-access';
 import { createRangeBreachCheck } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
+import {
+  createCatalogueRepository,
+  createMemberOptionsSource,
+  registerCatalogueExecutors,
+} from './modules/catalogues';
 import { createNotifications } from './modules/notifications';
 import {
   createConfigBootstrapModule,
@@ -31,7 +36,6 @@ import {
 import { createRedisIdempotencyStore } from './platform/idempotency';
 import { createLogger } from './platform/logger';
 import { createR2Storage, r2ConfigFromEnv } from './platform/storage';
-import { createDirectorySnapshotStore, createTranslationsModule } from './modules/translations';
 import {
   createRequestMetrics,
   createSentryTelemetry,
@@ -180,6 +184,8 @@ const adminAccess = createAdminAccess({
     breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
   },
 });
+// MOD-02-API-07: the catalogue changes that need a second admin.
+registerCatalogueExecutors(adminAccess.approvalRegistry);
 // The admin event stream (MOD-00-API-07): MOD-01 decides who receives each event.
 const adminStream = createAdminStreamHub({
   relay,
@@ -206,22 +212,6 @@ if (!env.ADMIN_CONSOLE_ORIGIN) {
 if (env.APP_ENV !== 'local' && !env.ADMIN_EDGE_SECRET) {
   logger.warn('admin surface is closed: ADMIN_EDGE_SECRET not set', {
     missing: ['ADMIN_EDGE_SECRET'],
-  });
-}
-
-// Translations (MOD-02-API-08): publish snapshots go to a directory until the owner creates an
-// R2 bucket for them (TRX-129). On a hosted service that directory does not outlive a deploy, so
-// there it is not durable and a publish is refused with 503 (GAP-MOD02-17).
-const translations = createTranslationsModule({
-  adminDatabase,
-  memberDatabase: database,
-  snapshots: createDirectorySnapshotStore(env.I18N_SNAPSHOT_DIR, {
-    durable: env.APP_ENV === 'local',
-  }),
-});
-if (env.APP_ENV !== 'local') {
-  logger.warn('translation publishing is off: no R2 bucket for snapshots yet', {
-    missing: ['an R2 bucket for i18n snapshots (owner item, TRX-129)'],
   });
 }
 
@@ -272,7 +262,10 @@ const app = createApp({
       adminDirectory: adminAccess.adminDirectory,
       adminDevices: adminAccess.adminDevices,
     },
-    translations,
+    catalogues: {
+      repository: createCatalogueRepository(adminDatabase),
+      memberOptions: createMemberOptionsSource(database),
+    },
   },
 });
 
