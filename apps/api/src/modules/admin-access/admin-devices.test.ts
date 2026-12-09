@@ -212,6 +212,22 @@ describe.skipIf(!url)('trusted devices on PostgreSQL (MOD-01-API-09 (b))', () =>
         ORDER BY created_at, id`)
     ).map((row) => row.action);
 
+  /** The newest audit chain position; rows written after it have a higher `chain_seq`. */
+  const chainNow = async () =>
+    (
+      await database.db.execute<{ seq: string | null }>(sql`
+        SELECT max(chain_seq)::text AS seq FROM admin_audit_log`)
+    )[0]?.seq ?? '0';
+
+  /** Every action an admin wrote after a chain position, in chain order. */
+  const auditSince = async (adminId: string, seq: string) =>
+    (
+      await database.db.execute<{ action: string }>(sql`
+        SELECT action FROM admin_audit_log
+        WHERE admin_id = ${adminId}::uuid AND chain_seq > ${seq}::bigint
+        ORDER BY chain_seq`)
+    ).map((row) => row.action);
+
   let owner: Who;
   let other: Who;
   let decider: Who;
@@ -282,8 +298,10 @@ describe.skipIf(!url)('trusted devices on PostgreSQL (MOD-01-API-09 (b))', () =>
       });
     }
 
+    const beforeRequest = await chainNow();
     const asked = await register(owner, key);
     if (!asked.ok) throw new Error(`not asked: ${asked.code}`);
+    expect(await auditSince(owner.adminId, beforeRequest)).toEqual([`${REGISTER_ACTION}.request`]);
     const row = await device(asked.deviceId);
     expect(row).toMatchObject({
       admin_id: owner.adminId,
@@ -308,6 +326,18 @@ describe.skipIf(!url)('trusted devices on PostgreSQL (MOD-01-API-09 (b))', () =>
     expect(await deviceAudit(asked.deviceId)).toEqual([
       `${REGISTER_ACTION}.request`,
       REGISTER_ACTION,
+    ]);
+    expect(
+      (
+        await database.db.execute<{ action: string }>(sql`
+          SELECT action FROM admin_audit_log WHERE approval_id = ${asked.approvalId}::uuid
+          ORDER BY chain_seq`)
+      ).map((row) => row.action),
+    ).toEqual([
+      `${REGISTER_ACTION}.request`,
+      'approval.approve',
+      REGISTER_ACTION,
+      'approval.execute',
     ]);
     // An approved device's passkey cannot be registered again.
     expect(await register(owner, key)).toMatchObject({ ok: false, code: 'duplicate' });
@@ -431,10 +461,18 @@ describe.skipIf(!url)('trusted devices on PostgreSQL (MOD-01-API-09 (b))', () =>
     expect(
       await access.adminDevices.revoke(actor(other), crypto.randomUUID(), REASON),
     ).toMatchObject({ ok: false, code: 'not_found' });
+    const beforeRevoke = await chainNow();
     const revoked = await access.adminDevices.revoke(actor(owner), ownDevice, REASON);
     expect(revoked).toMatchObject({ ok: true, device: { status: 'revoked' } });
     expect(await device(ownDevice)).toMatchObject({ revoked_by: owner.adminId });
     expect(await deviceAudit(ownDevice)).toContain('admin.device.revoke');
+    // MOD-01 API gate item 3: everything the revocation wrote, exactly.
+    expect(await auditSince(owner.adminId, beforeRevoke)).toEqual(['admin.device.revoke']);
+    expect(await deviceAudit(ownDevice)).toEqual([
+      `${REGISTER_ACTION}.request`,
+      REGISTER_ACTION,
+      'admin.device.revoke',
+    ]);
     // Again: not active any more.
     expect(await access.adminDevices.revoke(actor(owner), ownDevice, REASON)).toMatchObject({
       ok: false,

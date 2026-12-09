@@ -98,6 +98,9 @@ jobs:
       # The database behaviour tests (parallel connections on the PostgreSQL service above) fail
       # instead of skipping when CI is set and a connection URL is missing (GAP-STD01-09).
       - run: pnpm test
+      # MOD-01 rule 50: the admin edge worker is not a workspace, so `pnpm test` never reaches it.
+      - name: Admin edge worker tests
+        run: node --test infra/workers/admin-edge/worker.test.mjs
       - run: pnpm build
       - name: No server-only settings in client bundles
         run: pnpm check:client-bundles
