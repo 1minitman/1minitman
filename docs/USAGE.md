@@ -117,6 +117,7 @@ token with `POST /admin/v1/invites/{token}/accept`.
 | `pnpm db:migrate`                           | Apply new database migrations.                                                         |
 | `pnpm db:status`                            | List migrations and whether each is applied.                                           |
 | `pnpm db:pull`                              | Write reference Drizzle models from the live database to `packages/db/.introspected/`. |
+| `pnpm db:config-keys`                       | Rewrite the typed remote-config key registry from the migrated database.               |
 | `pnpm services:reset`                       | Wipe the local database and Redis and start clean.                                     |
 | `pnpm build`                                | Production builds of everything.                                                       |
 | `pnpm format`                               | Format the code.                                                                       |
@@ -217,6 +218,8 @@ Three platform helpers cover rules 6 to 8 of the MOD-00 plan (§4.3):
    table-specific `REVOKE` to `packages/db/roles/roles.sql`).
 3. If code needs the table, add its model in `packages/db/src/schema/` (copy from `pnpm db:pull`
    output and tidy).
+4. If the migration adds, removes or retypes a `remote_config` key, run `pnpm db:config-keys`:
+   it rewrites `packages/db/src/generated/remote-config-keys.ts`, and a test fails until it does.
 
 The schema has 221 tables already. `packages/db/SCHEMA_DATA_DICTIONARY.md` explains each one.
 
