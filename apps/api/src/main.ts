@@ -34,7 +34,12 @@ import {
   accessTokenIssuer,
   accessTokenKeysFromEnv,
   createAccessTokens,
+  createCredentialCore,
+  createEmailSignupModule,
   createSessionTokens,
+  createSignInModule,
+  integrityVerifierFor,
+  postgresAccountStatus,
 } from './modules/member-identity';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
@@ -55,6 +60,7 @@ import {
   startMetricsFlusher,
 } from './platform/observability';
 import {
+  type AdminEventInput,
   createAdminStreamHub,
   createRedisConnectionRegistry,
   createRedisRelay,
@@ -134,9 +140,29 @@ if (!sessionTokens) {
     missing: ['JWT_PRIVATE_KEY', 'JWT_PUBLIC_KEY'],
   });
 }
+// Member sign-in (MOD-03-API-04) on the credential core (API-01) and the token service. The code
+// senders stay unwired until MOD-11 seeds the code templates (GAP-MOD03-24, -46): the code steps
+// answer 503, as the password reset does.
+const memberSignIn = sessionTokens
+  ? createSignInModule({
+      database,
+      redis,
+      core: createCredentialCore({
+        database,
+        redis,
+        rateLimits,
+        breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
+        integrity: integrityVerifierFor(env.APP_ENV),
+        logger,
+      }),
+      sessions: sessionTokens,
+      logger,
+    })
+  : null;
 const memberAuthPorts = {
   ...denyAllMemberAuthPorts(),
   denyList: createRedisSessionDenyList(redis),
+  accountStatus: postgresAccountStatus(database),
   ...(accessTokens && sessionTokens
     ? { tokens: accessTokens, recentAuth: sessionTokens.recentAuth }
     : {}),
@@ -216,10 +242,18 @@ const adminAccess = createAdminAccess({
   },
 });
 // MOD-02-API-05: flag, remote-config and maintenance changes through the approval engine.
-registerConfigExecutors(adminAccess.approvalRegistry);
+// GAP-MOD02-34: each approved config change rings the super admins' bell and, after commit,
+// sends them config.changed. Called after a commit, so `adminStream` is defined by then.
+const configNews = (adminId: string, event: AdminEventInput) =>
+  adminStream.publishToAdmin(adminId, event);
+registerConfigExecutors(adminAccess.approvalRegistry, configNews);
 // MOD-02-API-06: rate limits, vendors and markets; an approved rate-limit change tells every API
 // instance to reload its policies (rule 15).
-registerPlatformExecutors(adminAccess.approvalRegistry, () => publishPolicyChange(redis));
+registerPlatformExecutors(
+  adminAccess.approvalRegistry,
+  () => publishPolicyChange(redis),
+  configNews,
+);
 // MOD-02-API-07: the catalogue changes that need a second admin.
 registerCatalogueExecutors(adminAccess.approvalRegistry);
 // The admin event stream (MOD-00-API-07): MOD-01 decides who receives each event.
@@ -286,6 +320,18 @@ const configBootstrap = createConfigBootstrapModule({
   catalogueVersions: translations.versions,
 });
 const readOnlyGate = createReadOnlyGateModule({ database, logger });
+// Email sign-up (MOD-03-API-03a). The code e-mail waits for MOD-11's "Your code" template
+// (GAP-MOD03-24), so `email/start` answers 503 until a sender is wired; `email/verify` needs the
+// member token key pair.
+const memberSignup = createEmailSignupModule({
+  database,
+  redis,
+  rateLimits,
+  flags: platformConfig.flags,
+  integrity: integrityVerifierFor(env.APP_ENV),
+  ...(sessionTokens ? { sessions: sessionTokens } : {}),
+  logger,
+});
 
 const app = createApp({
   env,
@@ -309,7 +355,11 @@ const app = createApp({
     siteConfig: platformConfig.siteConfig,
     configBootstrap,
     readOnlyGate,
-    memberIdentity: sessionTokens ? { tokens: sessionTokens } : {},
+    memberIdentity: {
+      ...(sessionTokens ? { tokens: sessionTokens } : {}),
+      ...(memberSignIn ? { signIn: memberSignIn } : {}),
+    },
+    memberSignup,
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),

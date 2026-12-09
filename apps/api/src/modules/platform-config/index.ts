@@ -170,3 +170,10 @@ export const createReadOnlyGateModule = (deps: {
   logger: Logger;
 }): ReadOnlyGate =>
   createReadOnlyGate({ source: createPostgresBootstrapSource(deps.database), logger: deps.logger });
+export {
+  changedTitle,
+  configChangedEvent,
+  withConfigNews,
+  type ConfigKind,
+  type ConfigNews,
+} from './infrastructure/config-news';

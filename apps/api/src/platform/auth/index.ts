@@ -15,12 +15,22 @@ export type {
   AdminRequest,
   AdminSessionResult,
 } from './admin';
-export { bearerToken, createMemberGuards, currentMember, denyAllMemberAuthPorts } from './member';
+export {
+  bearerToken,
+  createMemberGuards,
+  currentMember,
+  DEFAULT_MEMBER_STATUSES,
+  denyAllMemberAuthPorts,
+  statusRefusal,
+} from './member';
 export type {
   AccessTokenVerifier,
+  AccountStatus,
+  AccountStatusReader,
   MemberAuthPorts,
   MemberGuards,
   RecentAuthCheck,
+  RequireMemberOptions,
   SessionDenyList,
 } from './member';
 export type { AdminPrincipal, MemberPrincipal } from './principals';
