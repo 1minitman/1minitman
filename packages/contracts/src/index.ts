@@ -8,6 +8,7 @@ export * from './schemas/headers';
 export * from './schemas/text';
 export * from './schemas/realtime';
 export * from './schemas/admin';
+export * from './schemas/config';
 export * from './errors/registry';
 export * from './errors/field-errors';
 export * from './schemas/config-admin';
