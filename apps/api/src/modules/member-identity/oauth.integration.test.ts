@@ -449,6 +449,60 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
     ]);
   });
 
+  test('a link token takes only the code sent for it, never the code of another link', async () => {
+    const member = await passwordMember();
+    const google = person(member.email);
+    const tokenA = (
+      await oauth('google', { sub: google.sub, email: member.email, email_verified: true })
+    ).body.link_token as string;
+    expect((await post('/auth/oauth/link/start', { link_token: tokenA })).status).toBe(202);
+    // A's challenge has used its five sends; a second link (Apple, same address) then starts a
+    // new challenge with its own code.
+    await admin.db.execute(sql`
+      UPDATE otp_challenges SET sends = 5
+       WHERE user_id = ${member.id}::uuid AND purpose = 'link_provider'`);
+    await redis.del(otpCooldownKey(destinationHash('email', member.email)));
+    const apple = person(member.email);
+    const tokenB = (
+      await oauth('apple', {
+        sub: apple.sub,
+        email: member.email,
+        email_verified: 'true',
+        is_private_email: 'false',
+      })
+    ).body.link_token as string;
+    expect((await post('/auth/oauth/link/start', { link_token: tokenB })).status).toBe(202);
+    const codeB = sent.at(-1)!.code;
+
+    const crossed = await post('/auth/oauth/link', { link_token: tokenA, code: codeB });
+    expect(crossed.status).toBe(410);
+    expect(((await crossed.json()) as { reason: string }).reason).toBe('code_expired');
+    expect([...(await identities(member.id))]).toEqual([]);
+  });
+
+  test('a password retired by "It wasn\'t me" cannot link: code only, and it counts', async () => {
+    const member = await passwordMember();
+    await admin.db.execute(sql`
+      UPDATE password_credentials SET must_change = true WHERE user_id = ${member.id}::uuid`);
+    const who = person(member.email);
+    const res = await oauth('google', { sub: who.sub, email: member.email, email_verified: true });
+    expect(res.body).toMatchObject({ status: 'link_required', proofs: ['code'] });
+
+    const tried = await post('/auth/oauth/link', {
+      link_token: res.body.link_token,
+      password: PASSWORD,
+    });
+    expect(tried.status).toBe(401);
+    expect(((await tried.json()) as { reason: string }).reason).toBe('invalid_credentials');
+    // Counted as a wrong password toward the sign-in pause (rule 8).
+    const rows = await admin.db.execute<{ failure: string | null; method: string }>(sql`
+      SELECT failure_reason AS failure, method FROM login_attempts
+       WHERE user_id = ${member.id}::uuid AND success = false`);
+    expect([...rows]).toEqual([{ failure: 'invalid_credentials', method: 'password' }]);
+    expect(await redis.exists(`rl:login.account:${accountSubject(member.email)}`)).toBe(true);
+    expect([...(await identities(member.id))]).toEqual([]);
+  });
+
   test('an unknown or spent link token is 401 on both link routes', async () => {
     const junk = 'x'.repeat(43);
     expect((await post('/auth/oauth/link/start', { link_token: junk })).status).toBe(401);
