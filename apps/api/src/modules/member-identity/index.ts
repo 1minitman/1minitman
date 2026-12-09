@@ -176,3 +176,6 @@ export type {
   AbuseVerdict,
 } from './application/abuse-rules';
 export { mountSignupRoutes, type SignupRoutesDeps } from './http/signup-routes';
+
+// GAP-MOD03-62, GAP-MOD03-63: the account status the member guard reads.
+export { postgresAccountStatus } from './infrastructure/account-status';

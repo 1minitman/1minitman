@@ -39,6 +39,7 @@ import {
   createSessionTokens,
   createSignInModule,
   integrityVerifierFor,
+  postgresAccountStatus,
 } from './modules/member-identity';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
@@ -161,6 +162,7 @@ const memberSignIn = sessionTokens
 const memberAuthPorts = {
   ...denyAllMemberAuthPorts(),
   denyList: createRedisSessionDenyList(redis),
+  accountStatus: postgresAccountStatus(database),
   ...(accessTokens && sessionTokens
     ? { tokens: accessTokens, recentAuth: sessionTokens.recentAuth }
     : {}),

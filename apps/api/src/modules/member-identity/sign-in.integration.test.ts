@@ -35,6 +35,7 @@ import {
   reauthKey,
   type SessionTokens,
 } from './index';
+import { postgresAccountStatus } from './infrastructure/account-status';
 import { localIntegrityVerifier, otpCooldownKey } from './infrastructure/credential-adapters';
 
 // Integration: MOD-03-API-04 through the HTTP routes, on the local PostgreSQL and Redis
@@ -111,6 +112,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
       tokens: access,
       denyList: createRedisSessionDenyList(redis),
       recentAuth: sessions.recentAuth,
+      accountStatus: postgresAccountStatus(database),
     });
     const app = createRouter();
     app.use('*', requestContext(logger));
@@ -395,6 +397,19 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     const { email } = await newMember('suspended');
     const body = await signInNewDevice(email, `device-${run}-f`);
     expect(body).toMatchObject({ status: 'signed_in', account_status: 'suspended' });
+
+    // GAP-MOD03-62: PM6 still answers for a suspended member (an unknown challenge is 404, past
+    // the guard); re-auth keeps the default and is refused.
+    const auth = { authorization: `Bearer ${body.access_token}` };
+    const pm6 = await post(
+      `/me/security/sign-ins/${crypto.randomUUID()}/answer`,
+      { answer: 'not_me' },
+      auth,
+    );
+    expect(pm6.status).toBe(404);
+    const reauth = await post('/auth/reauth', { password: PASSWORD }, auth);
+    expect(reauth.status).toBe(403);
+    expect(((await reauth.json()) as { reason: string }).reason).toBe('suspended');
   });
 
   test('re-auth by password and by e-mail code opens the window; a wrong password is 401', async () => {
