@@ -32,6 +32,10 @@ import { createSessionRepository } from './infrastructure/session-repository';
 import { createSignInRepository } from './infrastructure/signin-repository';
 import { PENDING_SIGNIN_SECONDS } from './infrastructure/signin-state';
 import { createApprovalRegistry, type ApprovalRegistry } from './application/approval-registry';
+import {
+  createApprovalAnnouncer,
+  type ApprovalAnnouncerDeps,
+} from './infrastructure/approval-announcer';
 import { createApprovalEngine, type ApprovalEngine } from './infrastructure/approval-engine';
 import { registerRbacExecutors } from './infrastructure/rbac-executors';
 import { createRbacReader, type RbacReader } from './infrastructure/rbac-reader';
@@ -108,6 +112,11 @@ export interface AdminAccessDeps {
   exportsStorage?: Pick<ObjectStorage, 'presignDownload'> | null;
   /** After sessions end, `session.revoked` to the admin's tabs (MOD-01-API-05c); none in tools. */
   sessionsEnded?: SessionsEnded;
+  /**
+   * Sends an approval event to one admin's tabs (`AdminStreamHub.publishToAdmin`); with it, every
+   * committed request and decision also writes the bell rows (TRX-116). None in tools.
+   */
+  approvalEvents?: ApprovalAnnouncerDeps['publishToAdmin'];
   /** The `_enc` cipher when no `signIn` deps are given (tests); else `signIn.cipher`. */
   fieldCipher?: FieldCipher;
   /** Pending sign-ins and TOTP step claims (Redis), and the `_enc` column cipher. */
@@ -134,6 +143,7 @@ export const createAdminAccess = ({
   now = () => new Date(),
   exportsStorage,
   sessionsEnded,
+  approvalEvents,
   signIn: signInDeps,
   fieldCipher,
 }: AdminAccessDeps): AdminAccess => {
@@ -169,7 +179,14 @@ export const createAdminAccess = ({
     sessionLive: (sessionId) => sessionRepository.sessionLive(sessionId, now()),
   });
   const repository = createSignInRepository(database);
-  const approvals = createApprovalEngine({ database, registry: approvalRegistry, now });
+  const approvals = createApprovalEngine({
+    database,
+    registry: approvalRegistry,
+    now,
+    ...(approvalEvents
+      ? { settled: createApprovalAnnouncer({ database, publishToAdmin: approvalEvents }) }
+      : {}),
+  });
   const signIn: AdminSignInWiring | undefined = signInDeps && {
     appEnv,
     pendingSeconds: PENDING_SIGNIN_SECONDS,
@@ -330,6 +347,12 @@ export type {
   ApprovalRegistry,
 } from './application/approval-registry';
 export { APPROVAL_EXPIRY_KEY, createApprovalEngine } from './infrastructure/approval-engine';
+export {
+  APPROVAL_CREATED_EVENT,
+  APPROVAL_DECIDED_EVENT,
+  APPROVAL_REQUESTED_NOTIFICATION,
+  approvalTitle,
+} from './infrastructure/approval-announcer';
 export type { ApprovalEngine, ApprovalRow, ApprovalStatus } from './infrastructure/approval-engine';
 export { approvalAccepted } from './http/approval-routes';
 

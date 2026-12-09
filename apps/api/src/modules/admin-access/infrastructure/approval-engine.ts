@@ -165,8 +165,8 @@ const isActive = async (tx: Tx, adminId: string): Promise<boolean> => {
 };
 
 /**
- * What happened to a request, after its transaction committed. The hook for the approval
- * events and notifications of `MOD-01-API-07` (GAP-MOD01-20): none is published yet.
+ * What happened to a request, after its transaction committed. The composition root wires it
+ * to the approval events and bell rows (`approval-announcer.ts`, TRX-116).
  */
 export interface ApprovalSettled {
   approvalId: string;
