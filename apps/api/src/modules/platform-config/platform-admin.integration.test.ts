@@ -14,6 +14,7 @@ import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
 import { testAppDeps } from '../../platform/observability/test-support';
+import type { AdminEventInput } from '../../platform/realtime';
 import {
   createAdminAccess,
   createApprovalEngine,
@@ -22,6 +23,7 @@ import {
 } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import {
+  configChangedEvent,
   createPlatformAdminRepository,
   QueueUnavailableError,
   registerPlatformExecutors,
@@ -52,6 +54,8 @@ describe.skipIf(!url || !queueUrl || !memberUrl)('the platform admin API on Post
   const admins: string[] = [];
   const roleIds: string[] = [];
   let publishes = 0;
+  // config.changed events, by admin (GAP-MOD02-34).
+  const news: { adminId: string; event: AdminEventInput }[] = [];
   /** A user-assigned ISO code no seed uses, chosen in beforeAll. */
   let iso = '';
   const policy = 'reports.user';
@@ -161,10 +165,17 @@ describe.skipIf(!url || !queueUrl || !memberUrl)('the platform admin API on Post
     await queue.db.execute(sql`GRANT SELECT ON pgboss.job TO app_admin_api`);
     member = createDatabase({ url: memberUrl ?? '', surface: 'member', appEnv: 'local', max: 1 });
     access = createAdminAccess({ appEnv: 'local', database });
-    registerPlatformExecutors(access.approvalRegistry, () => {
-      publishes += 1;
-      return Promise.resolve();
-    });
+    registerPlatformExecutors(
+      access.approvalRegistry,
+      () => {
+        publishes += 1;
+        return Promise.resolve();
+      },
+      (adminId, event) => {
+        news.push({ adminId, event });
+        return Promise.resolve();
+      },
+    );
     const all = [
       'security.rate_limits',
       'config.markets',
@@ -302,6 +313,23 @@ describe.skipIf(!url || !queueUrl || !memberUrl)('the platform admin API on Post
     expect(result).toMatchObject({ ok: true });
     return id;
   };
+  /** The super admin's bell rows behind one console link (GAP-MOD02-34). */
+  const bellOf = async (link: string) =>
+    await database.db
+      .select({ type: adminNotifications.type, title: adminNotifications.title })
+      .from(adminNotifications)
+      .where(
+        and(eq(adminNotifications.adminId, superAdmin.adminId), eq(adminNotifications.link, link)),
+      )
+      .orderBy(adminNotifications.createdAt);
+  /** The config.changed events the super admin got for one key. */
+  const newsOf = (key: string) =>
+    news
+      .filter(
+        (item) =>
+          item.adminId === superAdmin.adminId && (item.event.data as { key: string }).key === key,
+      )
+      .map((item) => item.event);
   const auditActions = async (approvalId: string) =>
     (
       await database.db
@@ -351,6 +379,20 @@ describe.skipIf(!url || !queueUrl || !memberUrl)('the platform admin API on Post
       const row = await json(await call(editor, 'GET', path));
       expect(row).toMatchObject({ max_requests: 7, lockout_seconds: null, approval_id: id });
       expect(publishes).toBe(before + 1);
+      // GAP-MOD02-34: the super admins' bell, then config.changed after commit.
+      expect(await bellOf(`/platform/rate-limits/${policy}`)).toEqual([
+        {
+          type: 'security.rate_limit.update',
+          title: `Config change approved: rate_limit ${policy}`,
+        },
+      ]);
+      expect(newsOf(policy)).toEqual([
+        configChangedEvent({
+          kind: 'rate_limit',
+          key: policy,
+          action: 'security.rate_limit.update',
+        }),
+      ]);
     });
   });
 
@@ -403,14 +445,20 @@ describe.skipIf(!url || !queueUrl || !memberUrl)('the platform admin API on Post
       const card = await json(await call(editor, 'GET', `/config/vendors/${vendor}`));
       expect(card.rotation_due_at).not.toBeNull();
       expect(card.secret_last4).toBe('ab12');
-      const bell = await database.db
-        .select({ type: adminNotifications.type, link: adminNotifications.link })
-        .from(adminNotifications)
-        .where(eq(adminNotifications.adminId, superAdmin.adminId));
-      expect(bell).toContainEqual({
-        type: VENDOR_ROTATE_NOTIFICATION,
-        link: `/platform/vendors/${vendor}`,
-      });
+      // One bell row, with the rotation's own title, and config.changed (GAP-MOD02-25, -34).
+      const bell = (await bellOf(`/platform/vendors/${vendor}`)).filter(
+        (row) => row.type === VENDOR_ROTATE_NOTIFICATION,
+      );
+      expect(bell).toEqual([
+        { type: VENDOR_ROTATE_NOTIFICATION, title: `Secret rotation approved: ${vendor}` },
+      ]);
+      expect(
+        newsOf(vendor).filter(
+          (event) => (event.data as { action: string }).action === 'config.vendor.rotate',
+        ),
+      ).toEqual([
+        configChangedEvent({ kind: 'vendor', key: vendor, action: 'config.vendor.rotate' }),
+      ]);
       const audit = await lastAudit(vendor);
       expect(JSON.stringify(audit)).not.toContain('vault://');
     });
