@@ -86,10 +86,12 @@ export const rulesMatch = (rules: FlagRules, caller: FlagCaller): boolean => {
 
 /**
  * The caller's bucket for a flag, 0–99: the first 4 bytes of SHA-256(`<flag_key>:<user_id>`),
- * big-endian, mod 100. Salting by flag means the same members are not first into every rollout.
+ * big-endian, mod 100, with the user id in its canonical lower-case form (TRX-128), so the same
+ * member lands in the same bucket however the id was written. Salting by flag means the same
+ * members are not first into every rollout.
  */
 export const rolloutBucket = (flagKey: string, userId: string): number =>
-  createHash('sha256').update(`${flagKey}:${userId}`).digest().readUInt32BE(0) % 100;
+  createHash('sha256').update(`${flagKey}:${userId.toLowerCase()}`).digest().readUInt32BE(0) % 100;
 
 export type FlagOutcome = { on: boolean; invalidRules?: true };
 

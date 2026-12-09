@@ -36,6 +36,15 @@ describe('rollout bucket', () => {
     expect(rolloutBucket('groups.enabled', A)).toBe(57);
   });
 
+  test('hashes the user id in lower case, so an upper-case id gives the same bucket', () => {
+    const id = '0194f3a2-7c1d-7b2e-9f00-abcdef123456';
+    expect(rolloutBucket('calls.enabled', id.toUpperCase())).toBe(
+      rolloutBucket('calls.enabled', id),
+    );
+    // Reference computed outside this code (Python hashlib) for the lower-case id.
+    expect(rolloutBucket('calls.enabled', id)).toBe(20);
+  });
+
   test('is stable for a member and spread across members', () => {
     expect(rolloutBucket('calls.enabled', A)).toBe(rolloutBucket('calls.enabled', A));
     const buckets = Array.from({ length: 2000 }, (_, i) => rolloutBucket('x.y', `member-${i}`));
