@@ -55,6 +55,7 @@ import {
   startMetricsFlusher,
 } from './platform/observability';
 import {
+  type AdminEventInput,
   createAdminStreamHub,
   createRedisConnectionRegistry,
   createRedisRelay,
@@ -216,10 +217,18 @@ const adminAccess = createAdminAccess({
   },
 });
 // MOD-02-API-05: flag, remote-config and maintenance changes through the approval engine.
-registerConfigExecutors(adminAccess.approvalRegistry);
+// GAP-MOD02-34: each approved config change rings the super admins' bell and, after commit,
+// sends them config.changed. Called after a commit, so `adminStream` is defined by then.
+const configNews = (adminId: string, event: AdminEventInput) =>
+  adminStream.publishToAdmin(adminId, event);
+registerConfigExecutors(adminAccess.approvalRegistry, configNews);
 // MOD-02-API-06: rate limits, vendors and markets; an approved rate-limit change tells every API
 // instance to reload its policies (rule 15).
-registerPlatformExecutors(adminAccess.approvalRegistry, () => publishPolicyChange(redis));
+registerPlatformExecutors(
+  adminAccess.approvalRegistry,
+  () => publishPolicyChange(redis),
+  configNews,
+);
 // MOD-02-API-07: the catalogue changes that need a second admin.
 registerCatalogueExecutors(adminAccess.approvalRegistry);
 // The admin event stream (MOD-00-API-07): MOD-01 decides who receives each event.
