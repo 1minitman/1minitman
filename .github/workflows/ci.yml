@@ -71,6 +71,8 @@ jobs:
         run: pnpm db:migrate
       - name: Apply database roles (least privilege)
         run: pnpm db:roles
+      - name: Seed the legal placeholders (non-production drafts, ruling R12)
+        run: pnpm db:seed:legal-drafts
       - name: Drizzle models match the migrated schema
         run: pnpm db:lint-schema
       - name: Generated API client is up to date
@@ -175,6 +177,8 @@ jobs:
         run: pnpm db:migrate
       - name: Apply database roles (least privilege)
         run: pnpm db:roles
+      - name: Seed the legal placeholders (non-production drafts, ruling R12)
+        run: pnpm db:seed:legal-drafts
       # The browser only, without `--with-deps` (see admin-e2e above).
       - name: Install Chromium for Playwright
         run: pnpm --filter @1minitman/admin exec playwright install chromium

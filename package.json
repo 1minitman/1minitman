@@ -19,6 +19,7 @@
     "db:roles": "pnpm --filter @1minitman/db roles",
     "db:lint-schema": "pnpm --filter @1minitman/db lint:schema",
     "db:config-keys": "pnpm --filter @1minitman/db config-keys",
+    "db:seed:legal-drafts": "pnpm --filter @1minitman/db seed:legal-drafts",
     "db:pull": "pnpm --filter @1minitman/db pull",
     "i18n:import": "pnpm --filter @1minitman/api i18n:import",
     "i18n:export": "pnpm --filter @1minitman/api i18n:export",
