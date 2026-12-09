@@ -37,6 +37,10 @@ import {
   type ApprovalAnnouncerDeps,
 } from './infrastructure/approval-announcer';
 import { createApprovalEngine, type ApprovalEngine } from './infrastructure/approval-engine';
+import { createSecurityAlerts, type AlertRaised } from './application/security-alerts';
+import { createAlertsRepository } from './infrastructure/alerts-repository';
+import { createAlertMailer } from './infrastructure/alert-mail';
+import type { Logger } from '../../platform/logger';
 import { registerRbacExecutors } from './infrastructure/rbac-executors';
 import { createRbacReader, type RbacReader } from './infrastructure/rbac-reader';
 import { registerAdminManagementExecutors } from './infrastructure/admin-management-executors';
@@ -112,6 +116,10 @@ export interface AdminAccessDeps {
   exportsStorage?: Pick<ObjectStorage, 'presignDownload'> | null;
   /** After sessions end, `session.revoked` to the admin's tabs (MOD-01-API-05c); none in tools. */
   sessionsEnded?: SessionsEnded;
+  /** After an alert is written, `security.alert` to its recipients (MOD-01-API-09 (a)). */
+  alertRaised?: AlertRaised;
+  /** Where an alert rule that failed is reported; the sign-in goes on (MOD-01-API-09 (a)). */
+  logger?: Pick<Logger, 'warn'>;
   /**
    * Sends an approval event to one admin's tabs (`AdminStreamHub.publishToAdmin`); with it, every
    * committed request and decision also writes the bell rows (TRX-116). None in tools.
@@ -143,6 +151,8 @@ export const createAdminAccess = ({
   now = () => new Date(),
   exportsStorage,
   sessionsEnded,
+  alertRaised,
+  logger,
   approvalEvents,
   signIn: signInDeps,
   fieldCipher,
@@ -154,8 +164,9 @@ export const createAdminAccess = ({
   // So do admin accounts (MOD-01-API-08). Without the field cipher (tools), an invite cannot
   // seal its token and refuses with 503 when approved.
   const queueReassigners = createQueueReassigners();
+  const cipher = signInDeps?.cipher ?? fieldCipher ?? noCipher;
   registerAdminManagementExecutors(approvalRegistry, {
-    cipher: signInDeps?.cipher ?? fieldCipher ?? noCipher,
+    cipher,
     reassigners: queueReassigners,
     ...(sessionsEnded ? { sessionsEnded } : {}),
   });
@@ -178,7 +189,19 @@ export const createAdminAccess = ({
     ports,
     sessionLive: (sessionId) => sessionRepository.sessionLive(sessionId, now()),
   });
-  const repository = createSignInRepository(database);
+  // Each alert that names an admin e-mails them N38 (GAP-MOD01-07); no field key, no e-mail.
+  const alertMail = createAlertMailer(cipher, logger);
+  const repository = createSignInRepository(database, alertRaised, alertMail);
+  const securityAlerts =
+    signInDeps &&
+    createSecurityAlerts({
+      repository: createAlertsRepository(database, alertMail),
+      state: signInDeps.state,
+      ...(alertRaised ? { alertRaised } : {}),
+      ...(sessionsEnded ? { sessionsEnded } : {}),
+      ...(logger ? { logger } : {}),
+      now,
+    });
   const approvals = createApprovalEngine({
     database,
     registry: approvalRegistry,
@@ -200,6 +223,7 @@ export const createAdminAccess = ({
         limiter,
         now,
         pendingSeconds: PENDING_SIGNIN_SECONDS,
+        alerts: securityAlerts!.signInAlerts,
         // The pipeline's IP step, for an admin who has no session yet.
         ipAllowed: async (ip) =>
           (
@@ -218,6 +242,7 @@ export const createAdminAccess = ({
             verified,
             ...(caller.ip ? { ip: caller.ip } : {}),
             ...(caller.userAgent ? { userAgent: caller.userAgent } : {}),
+            ...(caller.country ? { ipCountry: caller.country } : {}),
             now: now(),
           }),
       }),
@@ -243,6 +268,7 @@ export const createAdminAccess = ({
       ...(sessionsEnded ? { sessionsEnded } : {}),
       now,
     }),
+    securityAlerts: securityAlerts!,
     passkeyEnrolment: createPasskeyEnrolment({
       repository,
       state: signInDeps.state,
@@ -297,7 +323,21 @@ export {
   withAuditedAdminTx,
   writeAudit,
 } from './infrastructure/audit-writer';
-export type { AuditContext, AuditedRow, AuditEntry, AuditFn } from './infrastructure/audit-writer';
+export type {
+  AuditAppended,
+  AuditContext,
+  AuditedRow,
+  AuditEntry,
+  AuditFn,
+} from './infrastructure/audit-writer';
+export { onAuditCommitted } from './infrastructure/audit-writer';
+/** The stream event of a committed audit row, and who receives it (GAP-MOD01-05 (e)). */
+export const AUDIT_APPENDED_EVENT = 'audit.appended';
+export const AUDIT_APPENDED_PERMISSION = 'audit.read';
+
+// MOD-01-API-09 (a): sign-in alerts and the stream events they and the audit log raise.
+export { SECURITY_ALERT_EVENT } from './application/security-alerts';
+export type { AlertRaised, RaisedAlert } from './application/security-alerts';
 export {
   AUDIT_MASKED,
   AUDIT_SECRET,
