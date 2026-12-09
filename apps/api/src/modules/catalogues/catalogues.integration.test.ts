@@ -38,6 +38,7 @@ describe.skipIf(!adminUrl || !memberUrl)('the catalogue API on PostgreSQL', () =
   let access: AdminAccess;
   let app: ReturnType<typeof createApp>;
   let unwiredApp: ReturnType<typeof createApp>;
+  let memberStatus: 'active' | 'onboarding' | 'suspended' = 'active';
   const run = crypto.randomUUID().slice(0, 8);
   /** Digits as letters, for keys and codes that take letters only. */
   const letters = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'a');
@@ -167,6 +168,7 @@ describe.skipIf(!adminUrl || !memberUrl)('the catalogue API on PostgreSQL', () =
       },
       denyList: { isDenied: () => Promise.resolve(false) },
       recentAuth: { isRecent: () => Promise.resolve(false) },
+      accountStatus: { statusOf: () => Promise.resolve(memberStatus) },
     });
     const auth = { member: memberGuards, admin: createAdminGuards(access.ports) };
     app = createApp({
@@ -632,6 +634,17 @@ describe.skipIf(!adminUrl || !memberUrl)('the catalogue API on PostgreSQL', () =
 
     test('a member token is required', async () => {
       expect((await get('languages', 'wrong')).status).toBe(401);
+    });
+
+    test('sign-up reads the lists; a suspended account does not (GAP-MOD03-62)', async () => {
+      try {
+        memberStatus = 'onboarding';
+        expect((await get('languages')).status).toBe(200);
+        memberStatus = 'suspended';
+        expect((await get('languages')).status).toBe(403);
+      } finally {
+        memberStatus = 'active';
+      }
     });
 
     test('languages: active only, popularity then code, no admin fields', async () => {

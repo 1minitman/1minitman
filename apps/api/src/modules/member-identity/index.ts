@@ -95,3 +95,6 @@ export type {
 } from './application/abuse-rules';
 export type { CodeEmailSender } from './application/credential-ports';
 export { mountSignupRoutes, type SignupRoutesDeps } from './http/signup-routes';
+
+// GAP-MOD03-62, GAP-MOD03-63: the account status the member guard reads.
+export { postgresAccountStatus } from './infrastructure/account-status';
