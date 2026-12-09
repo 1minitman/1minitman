@@ -6,14 +6,24 @@ import { databaseReady } from './test-env';
 // Proves migration 0022_onboarding_purge_keeps_consents.sql (MOD-03-WRK-01; GAP-MOD03-21, owner
 // 9 Dec 2026, option (b); TRX-141) on a real database, as the roles that use it: app_worker runs
 // the purge, app_api must not. Every row written here is synthetic and rolled back.
-const urls = { worker: process.env.WORKER_DATABASE_URL, member: process.env.DATABASE_URL };
+const urls = {
+  worker: process.env.WORKER_DATABASE_URL,
+  member: process.env.DATABASE_URL,
+  admin: process.env.ADMIN_DATABASE_URL,
+  owner: process.env.DATABASE_MIGRATION_URL,
+};
 const ready = databaseReady(urls);
 const worker = postgres(urls.worker ?? '', { max: 1, onnotice: () => {} });
 const member = postgres(urls.member ?? '', { max: 1, onnotice: () => {} });
+const admin = postgres(urls.admin ?? '', { max: 1, onnotice: () => {} });
+/** The migration login, which owns `consent_records` (and so the purge function). */
+const owner = postgres(urls.owner ?? '', { max: 1, onnotice: () => {} });
 
 afterAll(async () => {
   await worker.end();
   await member.end();
+  await admin.end();
+  await owner.end();
 });
 
 type Tx = postgres.TransactionSql;
@@ -212,5 +222,53 @@ describe.skipIf(!ready)('migration 0022: the onboarding purge keeps consents', (
 
   test('the member API cannot run the purge', async () => {
     await refused(member`SELECT purge_onboarding_user(${randomUUID()})`, '42501');
+  });
+
+  test('the trigger allows the pseudonymisation to the table owner only, and only that change', async () => {
+    // Not the owner, even with UPDATE on the table (which no application role has) and past RLS:
+    // a role made for this transaction only, so the trigger itself is what refuses.
+    await rolledBack(owner, async (tx) => {
+      const id = await user(tx);
+      await consent(tx, id, 'terms');
+      const role = `t_consent_${randomUUID().slice(0, 8)}`;
+      await tx.unsafe(`CREATE ROLE ${role} NOLOGIN BYPASSRLS`);
+      await tx.unsafe(`GRANT SELECT, UPDATE ON consent_records TO ${role}`);
+      await tx.unsafe(`SET LOCAL ROLE ${role}`);
+      const error = await attempt(
+        tx,
+        (sp) => sp`UPDATE consent_records SET user_id = NULL, subject_pseudonym = gen_random_uuid()
+                    WHERE user_id = ${id}`,
+      ).then(
+        () => null,
+        (reason: unknown) => reason as { code?: string; message?: string },
+      );
+      expect(error?.code).toBe('42501');
+      expect(error?.message).toContain('append-only');
+      await tx.unsafe('RESET ROLE');
+    });
+    await rolledBack(owner, async (tx) => {
+      const id = await user(tx);
+      await consent(tx, id, 'terms');
+      // The owner, changing anything besides the subject: refused.
+      await refused(
+        attempt(
+          tx,
+          (sp) => sp`UPDATE consent_records
+                        SET user_id = NULL, subject_pseudonym = gen_random_uuid(), version = 'v1'
+                      WHERE user_id = ${id}`,
+        ),
+        '42501',
+      );
+      // The owner, clearing the subject without a pseudonym: refused.
+      await refused(
+        attempt(tx, (sp) => sp`UPDATE consent_records SET user_id = NULL WHERE user_id = ${id}`),
+        '42501',
+      );
+      // The owner, exactly the pseudonymisation: allowed (what purge_onboarding_user does).
+      const done = await tx`
+        UPDATE consent_records SET user_id = NULL, subject_pseudonym = gen_random_uuid()
+         WHERE user_id = ${id} RETURNING id`;
+      expect(done).toHaveLength(1);
+    });
   });
 });
