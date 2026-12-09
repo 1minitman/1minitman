@@ -26,7 +26,7 @@
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
     "@axe-core/playwright": "catalog:",
-    "@lhci/cli": "0.15.1",
+    "@lhci/cli": "0.16.1",
     "@playwright/test": "catalog:",
     "@tailwindcss/vite": "catalog:",
     "@tybys/wasm-util": "^0.10.5",
