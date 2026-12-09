@@ -8,6 +8,11 @@ export interface SignInAdmin {
   passwordHash: string | null;
   /** `admin_users.password_set_at`: when the password was last set; null when never. */
   passwordSetAt: Date | null;
+  /**
+   * `admin_users.locked_until`: a lock by "This wasn't me" or an admin (rule 23); sign-in is
+   * refused with `locked` until then, as every request already is.
+   */
+  lockedUntil: Date | null;
 }
 
 export interface SignInFactor {
@@ -65,6 +70,8 @@ export interface LoginAttempt {
   step: 'password' | 'mfa' | 'invite';
   success: boolean;
   failureReason: string | null;
+  /** ISO 3166 alpha-2 from the edge (`CF-IPCountry`), or null (TRX-121). */
+  ipCountry: string | null;
 }
 
 /** Who is calling, for attempt rows and audit rows. */
@@ -72,6 +79,12 @@ export interface Caller {
   ip: string | null;
   userAgent: string | null;
   requestId?: string;
+  /**
+   * The country the edge reports for the address (`CF-IPCountry`, DEC-009), upper-case alpha-2;
+   * absent when unknown (`XX`, `T1` or missing). City and network are not sent yet
+   * (GAP-MOD01-32).
+   */
+  country?: string;
 }
 
 export interface SignInRepository {
@@ -205,4 +218,18 @@ export interface IssuedAdminSession {
   sessionId: string;
   token: string;
   expiresAt: Date;
+}
+
+/**
+ * The sign-in alerts of [ADM A03] (MOD-01-API-09 (a)): told of every counted failure and every
+ * new session. Never throws and never refuses: an alert is a notice, not a gate.
+ */
+export interface SignInAlerts {
+  afterFailure(input: { caller: Caller; adminId: string | null }): Promise<void>;
+  afterSignIn(input: {
+    caller: Caller;
+    adminId: string;
+    sessionId: string;
+    at: Date;
+  }): Promise<void>;
 }
