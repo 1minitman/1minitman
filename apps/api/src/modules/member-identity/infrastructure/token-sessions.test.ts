@@ -5,6 +5,7 @@ import { sql } from 'drizzle-orm';
 import { generateKeyPairSync } from 'node:crypto';
 import { sessionDenyKey } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
+import type { Logger } from '../../../platform/logger';
 import { accessTokenIssuer, accessTokenKeysFromEnv, createAccessTokens } from './token-access';
 import {
   createSessionTokens,
@@ -159,6 +160,25 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       expect(refusals).toContain('token_reuse');
       expect(refusals.every((r) => r === 'token_reuse' || r === 'session_expired')).toBe(true);
       expect((await sessionRow(pair.sessionId)).reason).toBe('token_reuse');
+    });
+
+    test('a reuse while Redis fails still answers token_reuse, revokes and logs', async () => {
+      const { pair } = await start();
+      await service.refresh(pair.refreshToken);
+      const logged: string[] = [];
+      const failing = {
+        set: () => Promise.reject(new Error('redis down')),
+        exists: (key: string) => redis.exists(key),
+      } as unknown as RedisClient;
+      const logger = { error: (message: string) => logged.push(message) } as unknown as Logger;
+      const degraded = createSessionTokens({ database, redis: failing, access, logger });
+      expect(await degraded.refresh(pair.refreshToken)).toEqual({ refused: 'token_reuse' });
+      expect((await sessionRow(pair.sessionId)).reason).toBe('token_reuse');
+      expect(logged).toEqual(['session deny list not written after token reuse']);
+      // Called directly, a deny that Redis never answers rejects after the timeout.
+      const silent = { set: () => new Promise(() => {}) } as unknown as RedisClient;
+      const stuck = createSessionTokens({ database, redis: silent, access, reauthTimeoutMs: 20 });
+      await expect(stuck.deny([pair.sessionId])).rejects.toThrow(/timed out/);
     });
 
     test('an unknown or malformed token is unauthenticated', async () => {

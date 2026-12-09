@@ -110,7 +110,7 @@ const accessTokens = accessTokenKeys
   ? createAccessTokens(accessTokenKeys, accessTokenIssuer(env.APP_ENV))
   : null;
 const sessionTokens = accessTokens
-  ? createSessionTokens({ database, redis, access: accessTokens })
+  ? createSessionTokens({ database, redis, access: accessTokens, logger })
   : null;
 if (!sessionTokens) {
   logger.warn('member tokens are off: no JWT key pair', {

@@ -6,6 +6,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { RecentAuthCheck } from '../../../platform/auth';
 import { sessionDenyKey } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
+import type { Logger } from '../../../platform/logger';
 import { ACCESS_TOKEN_SECONDS, type AccessTokens } from './token-access';
 
 // The member token service (MOD-03-API-02, rules 13, 14, 25; [TR §8.1], [TR §8.2], TRX-139).
@@ -32,7 +33,7 @@ export const DENY_SECONDS = ACCESS_TOKEN_SECONDS + 60;
 /** The re-auth window of a session (GAP-MOD03-08 (b), TRX-139). */
 export const reauthKey = (sessionId: string) => `reauth:${sessionId}`;
 
-/** Every Redis read on a request has a timeout (1MM-STD-16 §6), as the deny list's. */
+/** Every Redis command on a request has a timeout (1MM-STD-16 §6), as the deny list's read. */
 export const REAUTH_TIMEOUT_MS = 100;
 
 const digest = (token: string) => createHash('sha256').update(token).digest();
@@ -85,7 +86,10 @@ export interface SessionTokens {
       except?: string;
     },
   ): Promise<string[]>;
-  /** Puts sessions on the deny list (after the transaction that revoked them committed). */
+  /**
+   * Puts sessions on the deny list (after the transaction that revoked them committed). Rejects
+   * when Redis fails or does not answer within the timeout; the caller decides what that means.
+   */
   deny(sessionIds: string[]): Promise<void>;
   /** Opens the 5-minute re-auth window of a session (after a successful re-authentication). */
   openReauthWindow(sessionId: string): Promise<void>;
@@ -112,7 +116,9 @@ export const createSessionTokens = (deps: {
   database: Database;
   redis: RedisClient;
   access: AccessTokens;
+  /** One timeout for every Redis command here (the window read and the deny-list writes). */
   reauthTimeoutMs?: number;
+  logger?: Logger;
 }): SessionTokens => {
   const { database, redis, access } = deps;
   const reauthTimeoutMs = deps.reauthTimeoutMs ?? REAUTH_TIMEOUT_MS;
@@ -145,7 +151,13 @@ export const createSessionTokens = (deps: {
   };
 
   const deny = async (sessionIds: string[]) => {
-    for (const id of sessionIds) await redis.set(sessionDenyKey(id), '1', 'EX', DENY_SECONDS);
+    for (const id of sessionIds) {
+      await withTimeout(
+        redis.set(sessionDenyKey(id), '1', 'EX', DENY_SECONDS),
+        reauthTimeoutMs,
+        'session deny list',
+      );
+    }
   };
 
   return {
@@ -224,7 +236,19 @@ export const createSessionTokens = (deps: {
       });
 
       if ('pair' in outcome) return outcome.pair;
-      if (outcome.reused) await deny([outcome.reused]);
+      if (outcome.reused) {
+        // The revocation is committed: the session can never refresh again. The deny entry only
+        // stops its last access token early (at most 15 minutes), so a Redis failure here is
+        // logged and the answer stays `token_reuse` rather than a 500 (review of #160).
+        try {
+          await deny([outcome.reused]);
+        } catch (error) {
+          deps.logger?.error('session deny list not written after token reuse', {
+            session_id: outcome.reused,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
       return { refused: outcome.refused };
     },
 
