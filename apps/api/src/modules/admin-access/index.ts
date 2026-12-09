@@ -144,6 +144,12 @@ export interface AdminAccessDeps {
     breach: BreachCheck;
     /** Tests only: wraps the password check to count calls (rule 8). */
     verifyPassword?: (password: string, hash: string) => Promise<boolean>;
+    /**
+     * Tests only: the floor every password-step answer waits for (rule 8), 600 ms when left out.
+     * Suites that do not test rule 8 pass 0, so each wrong password does not cost a real sleep;
+     * the rule-8 tests in `sign-in.test.ts` keep the default.
+     */
+    passwordFloorMs?: number;
   };
 }
 
@@ -229,6 +235,9 @@ export const createAdminAccess = ({
         cipher: signInDeps.cipher,
         passkeys: signInDeps.passkeys,
         verifyPassword: signInDeps.verifyPassword,
+        ...(signInDeps.passwordFloorMs === undefined
+          ? {}
+          : { passwordFloorMs: signInDeps.passwordFloorMs }),
         limiter,
         now,
         pendingSeconds: PENDING_SIGNIN_SECONDS,
