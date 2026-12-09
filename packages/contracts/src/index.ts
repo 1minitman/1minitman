@@ -9,5 +9,6 @@ export * from './schemas/text';
 export * from './schemas/realtime';
 export * from './schemas/admin';
 export * from './schemas/member-auth';
+export * from './schemas/member-me';
 export * from './errors/registry';
 export * from './errors/field-errors';

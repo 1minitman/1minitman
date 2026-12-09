@@ -25,3 +25,15 @@ export {
   type TokenPair,
 } from './infrastructure/token-sessions';
 export { mountTokenRoutes, type TokenRoutesDeps } from './http/token-routes';
+
+// MOD-03-API-08: the member's own account, sign-out and the entitlement source.
+export { createSignOut, type SignOut, type SignOutScope } from './infrastructure/sign-out';
+export {
+  createAccountRepository,
+  ENTITLEMENT_CACHE_TIMEOUT_MS,
+  postgresEntitlementSource,
+  redisEntitlementCache,
+  SETTINGS_DEFAULTS,
+  type AccountRepository,
+} from './infrastructure/account-repository';
+export { mountAccountRoutes, type AccountRoutesDeps } from './http/account-routes';

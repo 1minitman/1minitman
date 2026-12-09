@@ -1,6 +1,11 @@
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
 import { mountAdminAccessRoutes, type AdminAccessRoutesDeps } from '../modules/admin-access';
-import { mountTokenRoutes, type TokenRoutesDeps } from '../modules/member-identity';
+import {
+  mountAccountRoutes,
+  mountTokenRoutes,
+  type AccountRoutesDeps,
+  type TokenRoutesDeps,
+} from '../modules/member-identity';
 import type { Notifications } from '../modules/notifications';
 import type { AdminGuards, MemberGuards } from '../platform/auth';
 import { createRouter, type Router } from '../platform/http/router';
@@ -72,12 +77,19 @@ export interface SurfaceDeps {
     adminDirectory?: AdminAccessRoutesDeps['adminDirectory'];
     adminDevices?: AdminAccessRoutesDeps['adminDevices'];
   };
-  /** MOD-03: the member token service (`POST /v1/auth/refresh`); absent without a signing key. */
-  memberIdentity?: TokenRoutesDeps;
+  /**
+   * MOD-03: the member token service (`POST /v1/auth/refresh`, absent without a signing key) and
+   * the member's own account (MOD-03-API-08; sign-out also needs the token service).
+   */
+  memberIdentity?: TokenRoutesDeps & Omit<AccountRoutesDeps, 'guards'>;
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
-  member: (router, deps) => mountTokenRoutes(router, deps.memberIdentity ?? {}),
+  member: (router, deps) =>
+    mountAccountRoutes(mountTokenRoutes(router, deps.memberIdentity ?? {}), {
+      ...deps.memberIdentity,
+      guards: deps.auth.member,
+    }),
   public: (router) => router,
   admin: (router, deps) =>
     mountAdminAccessRoutes(router, {

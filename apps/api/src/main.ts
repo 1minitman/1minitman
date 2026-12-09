@@ -14,12 +14,17 @@ import {
 } from './modules/admin-access';
 import { createRangeBreachCheck } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
+import { createEntitlementResolver } from '@1minitman/entitlements';
 import { createNotifications } from './modules/notifications';
 import {
   accessTokenIssuer,
   accessTokenKeysFromEnv,
   createAccessTokens,
+  createAccountRepository,
   createSessionTokens,
+  createSignOut,
+  postgresEntitlementSource,
+  redisEntitlementCache,
 } from './modules/member-identity';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
@@ -255,7 +260,25 @@ const app = createApp({
     realtime: { gateway, adminStream },
     webhooks,
     notifications,
-    memberIdentity: sessionTokens ? { tokens: sessionTokens } : {},
+    memberIdentity: {
+      ...(sessionTokens
+        ? {
+            tokens: sessionTokens,
+            signOut: createSignOut({ database, tokens: sessionTokens, logger }),
+          }
+        : {}),
+      // MOD-03-API-08: the member's own account and the read-only entitlements (ruling R2).
+      repository: createAccountRepository(database),
+      entitlements: createEntitlementResolver({
+        source: postgresEntitlementSource(database),
+        cache: redisEntitlementCache(redis),
+        onCacheError: (operation, error) =>
+          logger.warn('entitlement cache unavailable, read from the database', {
+            operation,
+            error: error instanceof Error ? error.message : String(error),
+          }),
+      }),
+    },
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),
