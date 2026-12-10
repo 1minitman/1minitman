@@ -1,0 +1,154 @@
+import type { Database } from '@1minitman/db';
+import { accountLockouts, otpChallenges, remoteConfig } from '@1minitman/db/schema';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import type {
+  CredentialConfig,
+  CredentialStore,
+  OtpChallenge,
+} from '../application/credential-ports';
+import { OTP_MAX_TTL_MINUTES } from '../domain/otp';
+import { MEMBER_PASSWORD_MAX_LENGTH } from '../domain/password-rule';
+import { ProblemError } from '../../../platform/errors';
+
+// PostgreSQL side of the credential core (MOD-03-API-01): `otp_challenges`, `account_lockouts`
+// and the three remote-config values it reads. Hashes travel as hex in the application and as
+// `sha256_hash` bytes in the table. Expiry is computed in SQL from the row's own `created_at`, so
+// the table's ten-minute CHECK holds whatever the API clock says.
+
+const bytes = (hex: string) => Buffer.from(hex, 'hex');
+const hex = (value: Uint8Array) => Buffer.from(value).toString('hex');
+
+type Row = typeof otpChallenges.$inferSelect;
+
+const toChallenge = (row: Row): OtpChallenge => ({
+  id: row.id,
+  purpose: row.purpose,
+  channel: row.channel,
+  userId: row.userId,
+  destinationHash: hex(row.destinationHash),
+  codeHash: row.codeHash,
+  expiresAt: row.expiresAt,
+  attempts: row.attempts,
+  maxAttempts: row.maxAttempts,
+  sends: row.sends,
+  lastSentAt: row.lastSentAt,
+  lockedUntil: row.lockedUntil,
+  consumedAt: row.consumedAt,
+  createdAt: row.createdAt,
+});
+
+const minutes = (value: number) => sql`make_interval(mins => ${value})`;
+
+export const createCredentialStore = (database: Database): CredentialStore => {
+  const { db } = database;
+  return {
+    async liveChallenge(destinationHash, purpose) {
+      const [row] = await db
+        .select()
+        .from(otpChallenges)
+        .where(
+          and(
+            eq(otpChallenges.destinationHash, bytes(destinationHash)),
+            eq(otpChallenges.purpose, purpose),
+            isNull(otpChallenges.consumedAt),
+          ),
+        )
+        .orderBy(desc(otpChallenges.createdAt))
+        .limit(1);
+      return row ? toChallenge(row) : null;
+    },
+
+    async createChallenge(input) {
+      const [row] = await db
+        .insert(otpChallenges)
+        .values({
+          purpose: input.purpose,
+          channel: input.channel,
+          userId: input.userId,
+          destinationHash: bytes(input.destinationHash),
+          destinationHint: input.destinationHint,
+          newEmail: input.newEmail,
+          codeHash: input.codeHash,
+          expiresAt: sql`now() + ${minutes(Math.min(input.ttlMinutes, OTP_MAX_TTL_MINUTES))}`,
+          maxAttempts: input.maxAttempts,
+          deviceId: input.deviceId,
+          ip: input.ip,
+        })
+        .returning();
+      return toChallenge(row!);
+    },
+
+    async resend(id, codeHash, ttlMinutes) {
+      const [row] = await db
+        .update(otpChallenges)
+        .set({
+          codeHash,
+          sends: sql`${otpChallenges.sends} + 1`,
+          lastSentAt: sql`now()`,
+          expiresAt: sql`least(now() + ${minutes(ttlMinutes)}, ${otpChallenges.createdAt} + ${minutes(OTP_MAX_TTL_MINUTES)})`,
+        })
+        .where(eq(otpChallenges.id, id))
+        .returning();
+      return toChallenge(row!);
+    },
+
+    async recordWrongCode(id) {
+      const [row] = await db
+        .update(otpChallenges)
+        .set({ attempts: sql`least(${otpChallenges.attempts} + 1, ${otpChallenges.maxAttempts})` })
+        .where(eq(otpChallenges.id, id))
+        .returning({ attempts: otpChallenges.attempts });
+      return row?.attempts ?? 0;
+    },
+
+    async lockChallenge(id, until) {
+      await db.update(otpChallenges).set({ lockedUntil: until }).where(eq(otpChallenges.id, id));
+    },
+
+    async consume(id) {
+      const rows = await db
+        .update(otpChallenges)
+        .set({ consumedAt: sql`now()` })
+        .where(and(eq(otpChallenges.id, id), isNull(otpChallenges.consumedAt)))
+        .returning({ id: otpChallenges.id });
+      return rows.length === 1;
+    },
+
+    async recordLockout(lock) {
+      await db.insert(accountLockouts).values({
+        subjectKind: lock.subjectKind,
+        subjectHash: bytes(lock.subjectHash),
+        userId: lock.userId,
+        reason: lock.reason,
+        lockedUntil: lock.lockedUntil,
+      });
+    },
+  };
+};
+
+/**
+ * The remote-config values of the core, read on each call and validated: a missing, non-integer
+ * or impossible value is 503 `dependency_unavailable`, never a guessed default. Only limits with a
+ * source are applied (no bounds are seeded for these keys, GAP-MOD03-14): a minimum length above
+ * the hashing bound would refuse every password, and a code cannot outlive the table's ten minutes.
+ */
+export const createCredentialConfig = (database: Database): CredentialConfig => {
+  const { db } = database;
+  const readInt = async (key: string, min: number, max: number) => {
+    const [row] = await db
+      .select({ value: remoteConfig.value })
+      .from(remoteConfig)
+      .where(eq(remoteConfig.key, key))
+      .limit(1);
+    const value = row?.value;
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+      throw new ProblemError('dependency_unavailable');
+    }
+    return value;
+  };
+  return {
+    passwordMinLength: () => readInt('auth.password_min_length', 1, MEMBER_PASSWORD_MAX_LENGTH),
+    otpTtlMinutes: () => readInt('otp.ttl_minutes', 1, OTP_MAX_TTL_MINUTES),
+    otpResendSeconds: () => readInt('otp.resend_seconds', 1, Number.MAX_SAFE_INTEGER),
+  };
+};

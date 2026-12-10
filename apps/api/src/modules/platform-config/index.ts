@@ -116,6 +116,18 @@ export {
   remoteUpdateExecutor,
 } from './infrastructure/config-executors';
 export { mountConfigAdminRoutes, type ConfigAdminDeps } from './http/admin-routes';
+// MOD-02-API-06: rate limits, markets, vendors, webhook health and jobs.
+export { mountPlatformAdminRoutes, type PlatformAdminDeps } from './http/platform-routes';
+export {
+  createPlatformAdminRepository,
+  QueueUnavailableError,
+  type PlatformAdminRepository,
+} from './infrastructure/platform-admin-repository';
+export {
+  registerPlatformExecutors,
+  VENDOR_ROTATE_NOTIFICATION,
+  type PolicyPublisher,
+} from './infrastructure/platform-executors';
 
 /** Builds the module on the member database login and the shared Redis. */
 export const createPlatformConfigModule = (deps: {
@@ -138,8 +150,8 @@ export const createPlatformConfigModule = (deps: {
 };
 
 /**
- * `GET /v1/config` on the member login (MOD-02-API-02). `catalogueVersions` comes from the
- * translations module once it is wired (MOD-02-API-08); until then every locale reads 0.
+ * `GET /v1/config` on the member login (MOD-02-API-02). `catalogueVersions` is the translations
+ * module's `versions` (MOD-02-API-08); without it every locale reads 0.
  */
 export const createConfigBootstrapModule = (deps: {
   database: Database;
@@ -158,3 +170,10 @@ export const createReadOnlyGateModule = (deps: {
   logger: Logger;
 }): ReadOnlyGate =>
   createReadOnlyGate({ source: createPostgresBootstrapSource(deps.database), logger: deps.logger });
+export {
+  changedTitle,
+  configChangedEvent,
+  withConfigNews,
+  type ConfigKind,
+  type ConfigNews,
+} from './infrastructure/config-news';

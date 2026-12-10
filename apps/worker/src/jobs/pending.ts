@@ -3,7 +3,7 @@ import type { PendingJob } from '../platform/catalogue';
 /**
  * Catalogued jobs whose handlers are not built yet, with the module that builds each one
  * (master plan section 6.7 for the 66 baseline rows; TRX-049 for the four rows of migration 0007;
- * TRX-127 for `i18n.publish` of migration 0015).
+ * TRX-127 for `i18n.publish` of migration 0015; TRX-131 for the two rows of migration 0018).
  * When a module adds a handler to `./index.ts` it removes the job from this list; the catalogue
  * test fails while a job is in both, or in neither.
  */

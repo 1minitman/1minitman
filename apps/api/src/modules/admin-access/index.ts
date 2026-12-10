@@ -144,6 +144,12 @@ export interface AdminAccessDeps {
     breach: BreachCheck;
     /** Tests only: wraps the password check to count calls (rule 8). */
     verifyPassword?: (password: string, hash: string) => Promise<boolean>;
+    /**
+     * Tests only: the floor every password-step answer waits for (rule 8), 600 ms when left out.
+     * Suites that do not test rule 8 pass 0, so each wrong password does not cost a real sleep;
+     * the rule-8 tests in `sign-in.test.ts` keep the default.
+     */
+    passwordFloorMs?: number;
   };
 }
 
@@ -229,6 +235,9 @@ export const createAdminAccess = ({
         cipher: signInDeps.cipher,
         passkeys: signInDeps.passkeys,
         verifyPassword: signInDeps.verifyPassword,
+        ...(signInDeps.passwordFloorMs === undefined
+          ? {}
+          : { passwordFloorMs: signInDeps.passwordFloorMs }),
         limiter,
         now,
         pendingSeconds: PENDING_SIGNIN_SECONDS,
@@ -370,6 +379,22 @@ export { mountAdminAccessRoutes } from './http/routes';
 export type { AuditLog } from './application/audit-log';
 export { createPasskeyVerifier } from './infrastructure/passkey-verifier';
 export { inviteTokenDigest, newInviteToken } from './application/sign-in';
+// MOD-01-API-09 (d): the first admins, for the bootstrap CLI (TRX-134).
+export { activateIfReady } from './infrastructure/signin-repository';
+export {
+  BOOTSTRAP_ROLE,
+  BootstrapRefused,
+  bootstrapAdmins,
+  type BootstrapInput,
+  type BootstrapInvite,
+  type BootstrapPerson,
+  type BootstrapRefusal,
+} from './infrastructure/bootstrap';
+export {
+  DISPLAY_NAME,
+  FULL_NAME,
+  normaliseEmail,
+} from './infrastructure/admin-management-executors';
 export { INVITE_ENROLMENT_ROUTES } from './infrastructure/pipeline-ports';
 export type { AdminAccessRoutesDeps, AdminSignInWiring } from './http/routes';
 

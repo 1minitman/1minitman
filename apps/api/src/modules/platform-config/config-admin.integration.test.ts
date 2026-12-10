@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
+import { TEST_STORE_URL_PREFIX, withSharedTablesLock } from '@1minitman/db/test-support';
 import {
   adminAuditLog,
   adminMfaFactors,
@@ -15,6 +16,7 @@ import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
 import { createLogger } from '../../platform/logger';
 import { testAppDeps } from '../../platform/observability/test-support';
+import type { AdminEventInput } from '../../platform/realtime';
 import {
   createAdminAccess,
   createApprovalEngine,
@@ -23,6 +25,7 @@ import {
 } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import {
+  configChangedEvent,
   CONFIG_CHANGED_EVENT,
   createConfigAdminRepository,
   createPlatformConfig,
@@ -57,6 +60,8 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
   const roleIds: string[] = [];
   const events: { adminId: string; type: string }[] = [];
   let cacheDrops = 0;
+  // config.changed events, by admin (GAP-MOD02-34).
+  const news: { adminId: string; event: AdminEventInput }[] = [];
   let memberId = '';
   const versionIds: string[] = [];
   const windowIds: string[] = [];
@@ -148,7 +153,10 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
     // The same login, with app.env = 'production' in every transaction: the four-eyes trigger on.
     production = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'production', max: 2 });
     access = createAdminAccess({ appEnv: 'local', database });
-    registerConfigExecutors(access.approvalRegistry);
+    registerConfigExecutors(access.approvalRegistry, (adminId, event) => {
+      news.push({ adminId, event });
+      return Promise.resolve();
+    });
     const all = [
       'config.flags',
       'config.remote',
@@ -229,25 +237,33 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
   });
 
   afterAll(async () => {
-    await withAdminTx(database, async (tx) => {
-      await tx.execute(sql`DELETE FROM feature_flags WHERE key LIKE ${`test.%${run}%`}`);
-      await tx.execute(sql`DELETE FROM remote_config WHERE key LIKE ${`test.cfg_${run}%`}`);
-      if (versionIds.length > 0) {
-        await tx.execute(sql`DELETE FROM app_versions WHERE id IN ${versionIds}`);
-      }
-      await tx.execute(
-        sql`DELETE FROM maintenance_windows WHERE message_key = ${`test.maintenance_${letters}`}`,
-      );
-      await tx.execute(sql`DELETE FROM users WHERE id = ${memberId}::uuid`);
-      await tx.delete(adminNotifications).where(inArray(adminNotifications.adminId, admins));
-      await tx.delete(adminUserRoles).where(inArray(adminUserRoles.adminId, admins));
-      await tx.delete(adminRolePermissions).where(inArray(adminRolePermissions.roleId, roleIds));
-      await tx.delete(adminRoles).where(inArray(adminRoles.id, roleIds));
-      await tx
-        .update(adminSessions)
-        .set({ revokedAt: new Date(), revokeReason: 'test_cleanup' })
-        .where(and(inArray(adminSessions.adminId, admins), isNull(adminSessions.revokedAt)));
-    });
+    // A cascading delete of users takes the shared-tables lock, so it waits for the worker's
+    // partition DDL instead of deadlocking with it (40P01; test-env.ts).
+    await withSharedTablesLock(
+      () =>
+        withAdminTx(database, async (tx) => {
+          await tx.execute(sql`DELETE FROM feature_flags WHERE key LIKE ${`test.%${run}%`}`);
+          await tx.execute(sql`DELETE FROM remote_config WHERE key LIKE ${`test.cfg_${run}%`}`);
+          if (versionIds.length > 0) {
+            await tx.execute(sql`DELETE FROM app_versions WHERE id IN ${versionIds}`);
+          }
+          await tx.execute(
+            sql`DELETE FROM maintenance_windows WHERE message_key = ${`test.maintenance_${letters}`}`,
+          );
+          await tx.execute(sql`DELETE FROM users WHERE id = ${memberId}::uuid`);
+          await tx.delete(adminNotifications).where(inArray(adminNotifications.adminId, admins));
+          await tx.delete(adminUserRoles).where(inArray(adminUserRoles.adminId, admins));
+          await tx
+            .delete(adminRolePermissions)
+            .where(inArray(adminRolePermissions.roleId, roleIds));
+          await tx.delete(adminRoles).where(inArray(adminRoles.id, roleIds));
+          await tx
+            .update(adminSessions)
+            .set({ revokedAt: new Date(), revokeReason: 'test_cleanup' })
+            .where(and(inArray(adminSessions.adminId, admins), isNull(adminSessions.revokedAt)));
+        }),
+      url,
+    );
     await Promise.all([database.close(), production.close()]);
   });
 
@@ -351,7 +367,12 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
       const id = await approve(
         await call(editor, 'PATCH', path, { rollout_percent: 50, reason }, { 'if-match': etag }),
       );
-      expect(await auditActions(id)).toContain('config.flag.update');
+      expect((await auditActions(id)).sort()).toEqual([
+        'approval.approve',
+        'approval.execute',
+        'config.flag.update',
+        'config.flag.update.request',
+      ]);
       expect((await json(await call(editor, 'GET', path))).rollout_percent).toBe(50);
       expect(await etagOf(path)).not.toBe(etag);
     });
@@ -401,10 +422,14 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
             eq(adminNotifications.adminId, superAdmin.adminId),
             like(adminNotifications.link, `%${killKey}`),
           ),
-        );
-      expect(bell).toEqual([{ type: FLAG_KILL_NOTIFICATION }]);
-      expect(events).toContainEqual({ adminId: superAdmin.adminId, type: CONFIG_CHANGED_EVENT });
-      expect(cacheDrops).toBeGreaterThan(0);
+        )
+        .orderBy(adminNotifications.createdAt);
+      // The approved create rang first (GAP-MOD02-34), then the kill.
+      expect(bell).toEqual([{ type: 'config.flag.create' }, { type: FLAG_KILL_NOTIFICATION }]);
+      expect(events.filter((event) => event.adminId === superAdmin.adminId)).toEqual([
+        { adminId: superAdmin.adminId, type: CONFIG_CHANGED_EVENT },
+      ]);
+      expect(cacheDrops).toBe(1);
 
       // An override set through the endpoint stays without effect on the killed switch.
       const put = await call(editor, 'PUT', `${path}/overrides/${memberId}`, {
@@ -437,6 +462,123 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
       );
       expect(on.status).toBe(202);
     });
+  });
+
+  test('GAP-MOD02-34: an approved flag or remote-config change rings the super admins, then config.changed', async () => {
+    const bellOf = async (link: string) =>
+      await database.db
+        .select({ type: adminNotifications.type, title: adminNotifications.title })
+        .from(adminNotifications)
+        .where(
+          and(
+            eq(adminNotifications.adminId, superAdmin.adminId),
+            eq(adminNotifications.link, link),
+          ),
+        )
+        .orderBy(adminNotifications.createdAt);
+    const newsOf = (key: string) =>
+      news
+        .filter(
+          (item) =>
+            item.adminId === superAdmin.adminId && (item.event.data as { key: string }).key === key,
+        )
+        .map((item) => item.event);
+    // GAP-MOD02-39: a live break-glass super-admin grant hears nothing (the shared rule; the
+    // break-glass account itself is covered with superAdminRecipients' own callers).
+    const [superRole] = await database.db
+      .select({ id: adminRoles.id })
+      .from(adminRoles)
+      .where(eq(adminRoles.key, 'super_admin'));
+    const glassGrant = await makeAdmin('glass_grant', superRole?.id);
+    await withAdminTx(database, (tx) =>
+      tx.execute(sql`
+        UPDATE admin_user_roles SET is_break_glass = true, expires_at = granted_at + interval '1 hour'
+         WHERE admin_id = ${glassGrant.adminId}::uuid`),
+    );
+    const flag = `test.news_${run}`;
+    await approve(
+      await call(editor, 'POST', '/config/flags', {
+        key: flag,
+        description: 'a test flag',
+        enabled: false,
+        rollout_percent: 0,
+        reason,
+      }),
+    );
+    const key = `test.cfg_${run}_news`;
+    await withAdminTx(database, (tx) =>
+      tx.execute(sql`
+        INSERT INTO remote_config (key, value, value_type, description, is_public, permission_key)
+        VALUES (${key}, '1', 'int', 'config test key', false, 'config.remote')`),
+    );
+    const path = `/config/remote/${key}`;
+    // Asked but not yet approved: nothing yet.
+    const asked = await call(
+      editor,
+      'PUT',
+      path,
+      { value: 2, reason },
+      { 'if-match': await etagOf(path) },
+    );
+    expect([await bellOf(`/platform/remote-config/${key}`), newsOf(key)]).toEqual([[], []]);
+    await approve(asked);
+    expect([
+      await bellOf(`/platform/flags/${flag}`),
+      await bellOf(`/platform/remote-config/${key}`),
+      newsOf(flag),
+      newsOf(key),
+    ]).toEqual([
+      [{ type: 'config.flag.create', title: `Config change approved: flag ${flag}` }],
+      [{ type: 'config.remote.update', title: `Config change approved: remote_config ${key}` }],
+      [configChangedEvent({ kind: 'flag', key: flag, action: 'config.flag.create' })],
+      [configChangedEvent({ kind: 'remote_config', key, action: 'config.remote.update' })],
+    ]);
+    expect([
+      await database.db
+        .select({ type: adminNotifications.type })
+        .from(adminNotifications)
+        .where(eq(adminNotifications.adminId, glassGrant.adminId)),
+      news.filter((item) => item.adminId === glassGrant.adminId),
+    ]).toEqual([[], []]);
+  });
+
+  test('rule 7: turning a kill switch off still needs a fresh re-auth', async () => {
+    const key = `test.kill2_${run}`;
+    await approve(
+      await call(editor, 'POST', '/config/flags', {
+        key,
+        description: 'a test kill switch',
+        enabled: true,
+        rollout_percent: 100,
+        is_kill_switch: true,
+        reason,
+      }),
+    );
+    const stale = await makeAdmin('stale', await role('stale', ['config.flags']));
+    await withAdminTx(database, (tx) =>
+      tx
+        .update(adminSessions)
+        .set({ reauthAt: new Date(Date.now() - 3_600_000) })
+        .where(eq(adminSessions.id, stale.sessionId)),
+    );
+    const path = `/config/flags/${key}`;
+    const refused = await call(
+      stale,
+      'PATCH',
+      path,
+      { enabled: false, reason },
+      { 'if-match': await etagOf(path) },
+    );
+    expect([refused.status, (await json(refused)).reason]).toEqual([403, 'reauth_required']);
+    expect((await json(await call(editor, 'GET', path))).enabled).toBe(true);
+    const fresh = await call(
+      editor,
+      'PATCH',
+      path,
+      { enabled: false, reason },
+      { 'if-match': await etagOf(path) },
+    );
+    expect([fresh.status, (await json(fresh)).enabled]).toEqual([200, false]);
   });
 
   describe('member overrides (GAP-MOD02-22)', () => {
@@ -488,9 +630,14 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
       expect((await put(0)).status).toBe(422);
       expect((await put(7, { is_public: true })).status).toBe(422);
       const id = await approve(await put(7));
-      expect(await auditActions(id)).toContain('config.remote.update');
+      expect((await auditActions(id)).sort()).toEqual([
+        'approval.approve',
+        'approval.execute',
+        'config.remote.update',
+        'config.remote.update.request',
+      ]);
       const row = await json(await call(editor, 'GET', path));
-      expect(row).toMatchObject({ value: 7, version: 2 });
+      expect([row.value, row.version, row.min_value, row.max_value]).toEqual([7, 2, 1, 10]);
       expect((await put(8)).status).toBe(412);
     });
 
@@ -532,7 +679,12 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
       const id = await approve(
         await call(editor, 'PUT', path, { value: { steps: 2 }, reason }, { 'if-match': etag }),
       );
-      expect(await auditActions(id)).toContain('config.remote.update.sanctions_manage');
+      expect((await auditActions(id)).sort()).toEqual([
+        'approval.approve',
+        'approval.execute',
+        'config.remote.update.sanctions_manage',
+        'config.remote.update.sanctions_manage.request',
+      ]);
     });
 
     test('the list filters by group and pages by key', async () => {
@@ -572,12 +724,40 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
       if (empty.devices === 0) expect(empty.share_below_latest).toBeNull();
     });
 
+    test('rule 9: a version not in the x.y.z form, or an unknown platform, is 422', async () => {
+      const body = {
+        platform: 'android',
+        min_supported: '1.1.0',
+        latest: '1.2.0',
+        store_url: `${TEST_STORE_URL_PREFIX}android/${letters}`,
+        reason,
+      };
+      const statuses = [];
+      for (const change of [
+        { latest: '1.2' },
+        { latest: 'v1.2.0' },
+        { min_supported: '1.1.0-beta' },
+        { min_supported: '1.1.0.4' },
+        { platform: 'web' },
+        { platform: 'windows' },
+      ]) {
+        statuses.push(
+          (await call(editor, 'POST', '/config/app-versions', { ...body, ...change })).status,
+        );
+      }
+      expect(statuses).toEqual([422, 422, 422, 422, 422, 422]);
+      const [count] = (await database.db.execute(
+        sql`SELECT count(*)::int AS n FROM app_versions WHERE store_url = ${body.store_url}`,
+      )) as unknown as { n: number }[];
+      expect(count?.n).toBe(0);
+    });
+
     test('append a row: no approval, latest at least min_supported, current per platform', async () => {
       const body = {
         platform: 'ios',
         min_supported: '1.1.0',
         latest: '1.2.0',
-        store_url: 'https://apps.apple.com/app/id000000000',
+        store_url: `${TEST_STORE_URL_PREFIX}ios/${letters}`,
         reason,
       };
       expect(
@@ -696,6 +876,74 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
       expect(
         await refused(sql`UPDATE feature_flags SET rollout_percent = 10 WHERE key = ${flagKey}`),
       ).toBe(true);
+    });
+
+    // An approved approval inserted for the test, as the engine leaves one before it executes.
+    const approved = async (permissionKey: string, targetType: string, targetId: string) => {
+      const [row] = (await database.db.execute(
+        sql`INSERT INTO admin_approvals (permission_key, action, target_type, target_id, reason,
+                                         requested_by, status, decided_by, decided_at)
+            VALUES (${permissionKey}, 'test.rule5', ${targetType}, ${targetId}, ${reason},
+                    ${editor.adminId}::uuid, 'approved', ${decider.adminId}::uuid, now())
+            RETURNING id::text AS id`,
+      )) as unknown as { id: string }[];
+      return row?.id ?? '';
+    };
+    const tryWrite = async (statement: ReturnType<typeof sql>) => {
+      try {
+        await withAdminTx(production, (tx) => tx.execute(statement));
+        return 'written';
+      } catch (error) {
+        for (let e: unknown = error; e; e = (e as { cause?: unknown }).cause) {
+          if ((e as { code?: string }).code === '42501') return '42501';
+        }
+        throw error;
+      }
+    };
+    const remoteRow = async (key: string) =>
+      (
+        (await database.db.execute(
+          sql`SELECT value, permission_key FROM remote_config WHERE key = ${key}`,
+        )) as unknown as { value: unknown; permission_key: string }[]
+      )[0];
+
+    test('rule 5: an approval is used once, and only for its own permission, table and key', async () => {
+      const own = await approved('config.remote', 'remote_config', prodKey);
+      const otherPermission = await approved('config.flags', 'remote_config', prodKey);
+      const otherTable = await approved('config.remote', 'feature_flags', prodKey);
+      const write = (key: string, value: number, approvalId: string) =>
+        tryWrite(
+          sql`UPDATE remote_config SET value = ${String(value)}::jsonb, approval_id = ${approvalId}::uuid
+               WHERE key = ${key}`,
+        );
+      expect([
+        await write(remoteKey, 3, own),
+        await write(prodKey, 3, otherPermission),
+        await write(prodKey, 3, otherTable),
+        await write(prodKey, 3, own),
+        await write(prodKey, 4, own),
+        await tryWrite(sql`UPDATE remote_config SET value = '5' WHERE key = ${prodKey}`),
+      ]).toEqual(['42501', '42501', '42501', 'written', '42501', '42501']);
+      expect(await remoteRow(prodKey)).toEqual({ value: 3, permission_key: 'config.remote' });
+      const statuses = (await database.db.execute(
+        sql`SELECT status::text AS status FROM admin_approvals
+             WHERE id IN (${own}::uuid, ${otherPermission}::uuid, ${otherTable}::uuid)
+             ORDER BY array_position(ARRAY[${own}, ${otherPermission}, ${otherTable}]::uuid[], id)`,
+      )) as unknown as { status: string }[];
+      expect(statuses.map((row) => row.status)).toEqual(['executed', 'approved', 'approved']);
+    });
+
+    test("rule 6: changing a key's permission needs an approval under the old permission", async () => {
+      const move = async (approvalId: string) =>
+        tryWrite(
+          sql`UPDATE remote_config SET permission_key = 'config.remote', approval_id = ${approvalId}::uuid
+               WHERE key = ${sanctionsKey}`,
+        );
+      expect([
+        await move(await approved('config.remote', 'remote_config', sanctionsKey)),
+        await move(await approved('sanctions.manage', 'remote_config', sanctionsKey)),
+      ]).toEqual(['42501', 'written']);
+      expect((await remoteRow(sanctionsKey))?.permission_key).toBe('config.remote');
     });
 
     test('the approved change goes through; the kill switch off needs none', async () => {
