@@ -232,6 +232,8 @@ describe.skipIf(!databaseTestsReady)('auth.onboarding.purge', () => {
       const [row] = await worker.sql<{ n: number }[]>`
         SELECT count(*)::int AS n FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`;
       if (row!.n > 0) return;
+      // A pause between polls only spares the database; the order comes from the condition above.
+      await Bun.sleep(10);
     }
     throw new Error(`no session waited on backend ${pid}: the run never reached the held row`);
   };
