@@ -18282,7 +18282,7 @@
           }
         ],
         "x-admin-permission": null,
-        "x-rate-limit-policy": null,
+        "x-rate-limit-policy": "admin.search",
         "parameters": [
           {
             "schema": {
