@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { createMemoryRateLimiter, type LimitRule } from './index';
+import { toSeconds } from './rate-limiter';
 
 const keys = { counter: 'rl:test.policy:s', lock: 'lock:test.policy:s' };
 const rule = (overrides: Partial<LimitRule> = {}): LimitRule => ({
@@ -97,6 +98,24 @@ describe('memory limiter, algorithm details', () => {
     time.advance(5_000);
     expect((await limiter.consume(keys, r)).outcome).toBe('allowed');
     expect((await limiter.consume(keys, r)).outcome).toBe('limited');
+  });
+
+  test('token bucket: half a token is not a request', async () => {
+    const time = clock();
+    const limiter = createMemoryRateLimiter(time.now);
+    const r = rule({ limit: 2, algorithm: 'token_bucket' });
+    await limiter.consume(keys, r);
+    await limiter.consume(keys, r);
+    // 2 tokens per 10 s: after 2.5 s the bucket holds half a token.
+    time.advance(2_500);
+    expect(await limiter.consume(keys, r)).toMatchObject({
+      outcome: 'limited',
+      retryAfterSeconds: 3,
+    });
+  });
+
+  test('a retry time is whole seconds and never 0', () => {
+    expect([0, 1, 999, 1_000, 1_001].map(toSeconds)).toEqual([1, 1, 1, 1, 2]);
   });
 
   test('changing the algorithm restarts the count', async () => {
