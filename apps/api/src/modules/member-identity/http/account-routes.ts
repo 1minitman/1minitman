@@ -23,7 +23,6 @@ import type { Router } from '../../../platform/http/router';
 import type { PasswordChange } from '../infrastructure/password-change';
 import type { SignOut } from '../infrastructure/sign-out';
 import type { AccountRepository } from '../infrastructure/account-repository';
-import { clearOnSignOut, type WebSessionOptions } from './web-session';
 
 /** What the account routes need; without them (no database or tokens) every route answers 503. */
 export interface AccountRoutesDeps {
@@ -32,8 +31,6 @@ export interface AccountRoutesDeps {
   entitlements?: EntitlementResolver;
   signOut?: SignOut;
   passwordChange?: PasswordChange;
-  /** The web app's cookie session: sign-out clears its refresh cookie (MOD-03-API-09). */
-  web?: WebSessionOptions;
 }
 
 const need = <T>(dep: T | undefined): T => {
@@ -137,7 +134,6 @@ export const mountAccountRoutes = (router: Router, deps: AccountRoutesDeps): Rou
 
   router.openapi(logoutRoute, async (c) => {
     await need(deps.signOut).end(currentMember(c), { kind: 'this' });
-    clearOnSignOut(c, deps.web);
     return c.body(null, 204);
   });
   return router;
