@@ -61,8 +61,9 @@ const iso = (value: Date | string | null) =>
 export const grantList = defineKeysetList({
   list: 'admin.grants',
   sorts: {
-    granted_at: { column: adminUserRoles.grantedAt, kind: 'timestamp', direction: 'desc' },
+    'granted_at:desc': { column: adminUserRoles.grantedAt, kind: 'timestamp', direction: 'desc' },
   },
+  formerly: { 'granted_at:desc': 'granted_at' },
   id: adminUserRoles.id,
 });
 
