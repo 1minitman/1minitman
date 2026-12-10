@@ -515,6 +515,21 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     writes: [['broadcast.cancel'], ['approval.cancel', 'broadcast.cancel']],
     proof: "MOD-11's gate",
   },
+
+  // MOD-11 announcements (MOD-11-API-05c, GAP-MOD11-42): a draft is created; a PATCH changes
+  // fields or publishes (`announcement.update`), ends it, or for an all-member audience asks a
+  // second admin to publish it (rule 18).
+  'POST /admin/v1/announcements': {
+    module: 'MOD-11',
+    writes: [['announcement.create']],
+    proof: "MOD-11's gate",
+  },
+  'PATCH /admin/v1/announcements/{id}': {
+    module: 'MOD-11',
+    writes: [['announcement.update'], ['announcement.end'], ['announcement.publish.request']],
+    executes: 'announcement.publish',
+    proof: "MOD-11's gate",
+  },
 };
 
 /** Every write under `/admin/v1` in the built admin document, as `METHOD /path{template}`. */
@@ -532,7 +547,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    expect(writes.length).toBe(99);
+    expect(writes.length).toBe(101);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
