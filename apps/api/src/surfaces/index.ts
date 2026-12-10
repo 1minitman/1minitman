@@ -9,6 +9,8 @@ import {
 import {
   mountAccountRoutes,
   mountOAuthRoutes,
+  mountOnboardingRoutes,
+  mountPhoneSignInRoutes,
   mountSignInRoutes,
   mountSignupRoutes,
   mountResetRoutes,
@@ -17,6 +19,8 @@ import {
   type EmailSignup,
   type ResetRoutesDeps,
   type OAuthSignIn,
+  type Onboarding,
+  type PhoneSignIn,
   type SignInModule,
   type TokenRoutesDeps,
   webSessionGuard,
@@ -172,6 +176,10 @@ export interface SurfaceDeps {
   memberSignup?: EmailSignup;
   /** MOD-03-API-06a: Google and Apple sign-in and S2. Absent, the four routes answer 503. */
   memberOAuth?: OAuthSignIn;
+  /** MOD-03-API-03b: `PATCH /v1/me/onboarding`, `POST /v1/me/onboarding/complete`. Absent, 503. */
+  memberOnboarding?: Onboarding;
+  /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
+  memberPhone?: PhoneSignIn;
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
@@ -201,6 +209,14 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountOAuthRoutes(router, {
       rateLimits: deps.rateLimits,
       ...(deps.memberOAuth ? { oauth: deps.memberOAuth } : {}),
+    });
+    mountOnboardingRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberOnboarding ? { onboarding: deps.memberOnboarding } : {}),
+    });
+    mountPhoneSignInRoutes(router, {
+      rateLimits: deps.rateLimits,
+      ...(deps.memberPhone ? { phone: deps.memberPhone } : {}),
     });
     return mountCatalogueRoute(router, 'member', deps.translations ?? unwiredTranslations);
   },

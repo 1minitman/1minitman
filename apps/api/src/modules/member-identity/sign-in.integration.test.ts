@@ -521,6 +521,23 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     });
   });
 
+  test('PM6 refuses a session whose account is back in onboarding: 409 (GAP-MOD03-62)', async () => {
+    const { id, email } = await newMember();
+    const body = await signInNewDevice(email, `device-${run}-o`);
+    expect(body).toMatchObject({ status: 'signed_in' });
+    // The guard reads the status on every call, so the change takes effect at once.
+    await admin.db.execute(
+      sql`UPDATE users SET status = 'onboarding'::account_status_t WHERE id = ${id}::uuid`,
+    );
+    const pm6 = await post(
+      `/me/security/sign-ins/${crypto.randomUUID()}/answer`,
+      { answer: 'not_me' },
+      { authorization: `Bearer ${body.access_token}` },
+    );
+    expect(pm6.status).toBe(409);
+    expect(((await pm6.json()) as { reason: string }).reason).toBe('onboarding_incomplete');
+  });
+
   describe('PUT /v1/me/password (MOD-03-API-08, GAP-MOD03-76)', () => {
     const NEW_PASSWORD = 'a new synthetic passphrase';
     const put = (token: string, body: unknown, target = app) =>

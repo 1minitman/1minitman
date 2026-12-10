@@ -227,3 +227,12 @@ export { mountAccountRoutes, type AccountRoutesDeps } from './http/account-route
 export { createOAuthModule, oauthAudiencesFromEnv, type OAuthModuleDeps } from './oauth-module';
 export type { OAuthSignIn } from './application/oauth-sign-in';
 export { mountOAuthRoutes, type OAuthRoutesDeps } from './http/oauth-routes';
+
+// MOD-03-API-03b: onboarding steps, completion and the age gate.
+export { createOnboardingModule, type OnboardingModuleDeps } from './signup-module';
+export type { Onboarding } from './application/onboarding';
+export { mountOnboardingRoutes, type OnboardingRoutesDeps } from './http/onboarding-routes';
+// MOD-03-API-07: phone sign-in (P1; GAP-MOD03-34 to -40).
+export { createPhoneSignInModule, type PhoneSignInModuleDeps } from './phone-module';
+export type { PhoneSignIn } from './application/phone-sign-in';
+export { mountPhoneSignInRoutes, type PhoneSignInRoutesDeps } from './http/phone-sign-in-routes';
