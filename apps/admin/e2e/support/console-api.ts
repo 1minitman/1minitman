@@ -495,6 +495,7 @@ const DEFAULTS: Record<string, Handler> = {
 
 const PATTERNS: [RegExp, string][] = [
   [/^\/admin\/v1\/invites\/[^/]+\/accept$/, '/admin/v1/invites/{token}/accept'],
+  [/^\/admin\/v1\/audit\/[^/]+\/\d+$/, '/admin/v1/audit/{created_at}/{id}'],
   [/^\/admin\/v1\/me\/mfa\/[0-9a-f-]{36}$/, '/admin/v1/me/mfa/{factor_id}'],
   [/^\/admin\/v1\/me\/sessions\/[0-9a-f-]{36}$/, '/admin/v1/me/sessions/{session_id}'],
   [/^\/admin\/v1\/admin-sessions\/[0-9a-f-]{36}$/, '/admin/v1/admin-sessions/{session_id}'],
