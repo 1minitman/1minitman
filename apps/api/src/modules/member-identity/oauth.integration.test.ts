@@ -84,6 +84,11 @@ const emailSender: CodeEmailSender = {
   },
 };
 
+/** One argon2 hash of the test password for every fixture in this file: each hash costs
+ * ~130 ms, and no test here tells two records apart by their hash. */
+let passwordHashOnce: Promise<string> | undefined;
+const sharedPasswordHash = () => (passwordHashOnce ??= hashPassword(PASSWORD));
+
 describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API-06a)', () => {
   let database: Database;
   let admin: Database;
@@ -233,7 +238,7 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
       RETURNING id::text AS id`);
     await admin.db.execute(sql`
       INSERT INTO password_credentials (user_id, password_hash)
-      VALUES (${row!.id}::uuid, ${await hashPassword(PASSWORD)})`);
+      VALUES (${row!.id}::uuid, ${await sharedPasswordHash()})`);
     for (const policy of ['login.account', 'otp.verify.email', 'otp.send.email']) {
       const subject = policy === 'login.account' ? accountSubject(email) : sha(email);
       redisKeys.add(`rl:${policy}:${subject}`).add(`lock:${policy}:${subject}`);

@@ -86,6 +86,11 @@ const phoneSender: CodePhoneSender = {
 const lastCode = () => sent.at(-1)!.code;
 const otherCode = (code: string) => (code === '000000' ? '000001' : '000000');
 
+/** One argon2 hash of the test password for every fixture in this file: each hash costs
+ * ~130 ms, and no test here tells two records apart by their hash. */
+let passwordHashOnce: Promise<string> | undefined;
+const sharedPasswordHash = () => (passwordHashOnce ??= hashPassword(PASSWORD));
+
 describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () => {
   let database: Database;
   let admin: Database;
@@ -179,7 +184,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     members.push(id);
     await admin.db.execute(sql`
       INSERT INTO password_credentials (user_id, password_hash)
-      VALUES (${id}::uuid, ${await hashPassword(PASSWORD)})`);
+      VALUES (${id}::uuid, ${await sharedPasswordHash()})`);
     for (const policy of ['login.account', 'otp.verify.email', 'otp.send.email']) {
       const subject = policy === 'login.account' ? accountSubject(email) : sha(email);
       redisKeys.add(`rl:${policy}:${subject}`).add(`lock:${policy}:${subject}`);
