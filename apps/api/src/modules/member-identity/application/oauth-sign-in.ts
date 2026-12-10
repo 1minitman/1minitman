@@ -73,8 +73,7 @@ export interface LinkIdentityInput {
   emailVerified: boolean;
   isPrivateRelay: boolean;
   nameShared: boolean;
-  /** `settings`: added from D17 (MOD-03-API-06b). */
-  linkedVia: 'signup' | 'link_password' | 'link_email_code' | 'settings';
+  linkedVia: 'signup' | 'link_password' | 'link_email_code';
 }
 
 /** PostgreSQL in `infrastructure/oauth-store.ts`. */

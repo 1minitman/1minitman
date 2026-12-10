@@ -1,4 +1,5 @@
 import { createDatabase, type Database } from '@1minitman/db';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
@@ -223,7 +224,7 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
   };
 
   /** A member with a password, as e-mail sign-up and onboarding leave one. */
-  const passwordMember = async (email = `${fresh('member')}@example.test`) => {
+  const signedUpMember = async (email = `${fresh('member')}@example.test`) => {
     emails.push(email);
     const [row] = await admin.db.execute<{ id: string }>(sql`
       INSERT INTO users (email, first_name, status, onboarding_step, email_verified_at)
@@ -283,7 +284,11 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
       ]) {
         await admin.db.execute(sql`DELETE FROM ${sql.identifier(table)} WHERE user_id IN (${ids})`);
       }
-      await admin.db.execute(sql`DELETE FROM users WHERE email IN (${list})`);
+      // Takes the shared-tables lock: the cascade must not deadlock with partition DDL (40P01).
+      await withSharedTablesLock(
+        () => admin.db.execute(sql`DELETE FROM users WHERE email IN (${list})`),
+        adminUrl,
+      );
     }
     for (const key of redisKeys) await redis.del(key);
     redis.close();
@@ -390,7 +395,7 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
   });
 
   test('S2 by password: link_required, a wrong password counts, the right one links', async () => {
-    const member = await passwordMember();
+    const member = await signedUpMember();
     const who = person(member.email);
     const res = await oauth('google', { sub: who.sub, email: member.email, email_verified: true });
     expect(res.body).toMatchObject({ status: 'link_required', proofs: ['password', 'code'] });
@@ -422,7 +427,7 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
   });
 
   test('S2 by e-mail code: link/start sends it, a wrong code counts, the right one links', async () => {
-    const member = await passwordMember();
+    const member = await signedUpMember();
     const who = person(member.email);
     const res = await oauth('google', { sub: who.sub, email: member.email, email_verified: true });
     const linkToken = res.body.link_token as string;
@@ -450,7 +455,7 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
   });
 
   test('a link token takes only the code sent for it, never the code of another link', async () => {
-    const member = await passwordMember();
+    const member = await signedUpMember();
     const google = person(member.email);
     const tokenA = (
       await oauth('google', { sub: google.sub, email: member.email, email_verified: true })
@@ -481,7 +486,7 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
   });
 
   test('a password retired by "It wasn\'t me" cannot link: code only, and it counts', async () => {
-    const member = await passwordMember();
+    const member = await signedUpMember();
     await admin.db.execute(sql`
       UPDATE password_credentials SET must_change = true WHERE user_id = ${member.id}::uuid`);
     const who = person(member.email);
@@ -527,7 +532,7 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
   });
 
   test('Apple: a private-relay address matches by sub only; the shared name is kept', async () => {
-    const member = await passwordMember(`${fresh('relay')}@privaterelay.appleid.com`);
+    const member = await signedUpMember(`${fresh('relay')}@privaterelay.appleid.com`);
     const who = person(member.email);
     const claims = {
       sub: who.sub,
@@ -599,7 +604,7 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
   });
 
   test('relinking an unlinked identity brings its row back (GAP-MOD03-30)', async () => {
-    const member = await passwordMember();
+    const member = await signedUpMember();
     const who = person(member.email);
     const claims = { sub: who.sub, email: member.email, email_verified: true };
     const first = await oauth('google', claims);

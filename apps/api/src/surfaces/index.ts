@@ -8,17 +8,23 @@ import {
 } from '../modules/catalogues';
 import {
   mountOAuthRoutes,
-  mountSignInMethodsRoutes,
+  mountOnboardingRoutes,
   mountSignInRoutes,
   mountSignupRoutes,
+  mountResetRoutes,
   mountTokenRoutes,
   type EmailSignup,
+  type ResetRoutesDeps,
   type OAuthSignIn,
-  type SignInMethods,
+  type Onboarding,
   type SignInModule,
   type TokenRoutesDeps,
 } from '../modules/member-identity';
-import type { Notifications } from '../modules/notifications';
+import {
+  mountTemplateAdminRoutes,
+  type Notifications,
+  type TemplateRepository,
+} from '../modules/notifications';
 import {
   mountConfigAdminRoutes,
   mountConfigRoute,
@@ -140,6 +146,8 @@ export interface SurfaceDeps {
    * refuse with 503. `dropFlagCache` clears `cfg:flags` after a kill.
    */
   configAdmin?: { repository?: ConfigAdminRepository; dropFlagCache?: () => Promise<void> };
+  /** MOD-11 admin templates; absent, the routes answer 503. */
+  notificationTemplates?: { repository?: TemplateRepository };
   /** MOD-02-API-06: rate limits, markets, vendors, webhook health and jobs. Absent, 503. */
   platformAdmin?: { repository?: PlatformAdminRepository };
   /**
@@ -149,11 +157,11 @@ export interface SurfaceDeps {
    */
   catalogues?: { repository?: CatalogueRepository; memberOptions?: MemberOptionsSource };
   /**
-   * MOD-03: the member token service (`POST /v1/auth/refresh`) and member sign-in (API-04, with
-   * the bound `signInMember` that API-06a and API-07 call); each absent without a signing key, and
-   * its routes answer 503.
+   * MOD-03: the member token service (`POST /v1/auth/refresh`), member sign-in (API-04, with
+   * the bound `signInMember` that API-06a and API-07 call) and password reset (API-05); each
+   * absent without its dependencies, and its routes answer 503.
    */
-  memberIdentity?: TokenRoutesDeps & { signIn?: SignInModule };
+  memberIdentity?: TokenRoutesDeps & { signIn?: SignInModule } & ResetRoutesDeps;
   /**
    * MOD-03-API-03a: email sign-up (`POST /v1/auth/email/start`, `/verify`). Absent, both answer
    * 503.
@@ -161,8 +169,8 @@ export interface SurfaceDeps {
   memberSignup?: EmailSignup;
   /** MOD-03-API-06a: Google and Apple sign-in and S2. Absent, the four routes answer 503. */
   memberOAuth?: OAuthSignIn;
-  /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
-  memberSignInMethods?: SignInMethods;
+  /** MOD-03-API-03b: `PATCH /v1/me/onboarding`, `POST /v1/me/onboarding/complete`. Absent, 503. */
+  memberOnboarding?: Onboarding;
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
@@ -174,6 +182,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.catalogues?.memberOptions ? { source: deps.catalogues.memberOptions } : {}),
     });
     mountTokenRoutes(router, deps.memberIdentity ?? {});
+    mountResetRoutes(router, deps.memberIdentity ?? {});
     mountSignInRoutes(router, {
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
@@ -187,10 +196,9 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       rateLimits: deps.rateLimits,
       ...(deps.memberOAuth ? { oauth: deps.memberOAuth } : {}),
     });
-    mountSignInMethodsRoutes(router, {
+    mountOnboardingRoutes(router, {
       guards: deps.auth.member,
-      rateLimits: deps.rateLimits,
-      ...(deps.memberSignInMethods ? { methods: deps.memberSignInMethods } : {}),
+      ...(deps.memberOnboarding ? { onboarding: deps.memberOnboarding } : {}),
     });
     return mountCatalogueRoute(router, 'member', deps.translations ?? unwiredTranslations);
   },
@@ -228,6 +236,14 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       publishToAdmin: (adminId, event) => deps.realtime.adminStream.publishToAdmin(adminId, event),
       ...(deps.configAdmin?.repository ? { repository: deps.configAdmin.repository } : {}),
       ...(deps.configAdmin?.dropFlagCache ? { dropFlagCache: deps.configAdmin.dropFlagCache } : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    mountTemplateAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.notificationTemplates?.repository
+        ? { repository: deps.notificationTemplates.repository }
+        : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
     mountPlatformAdminRoutes(router, {
