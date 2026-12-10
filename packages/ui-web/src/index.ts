@@ -16,6 +16,7 @@ export {
   DATE_PRESETS,
   DateRangeFilter,
   resolveDateRange,
+  type AnyDateRange,
   type DatePreset,
   type DateRangeFilterProps,
   type DateRangeValue,
