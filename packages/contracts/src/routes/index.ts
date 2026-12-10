@@ -17,3 +17,5 @@ export * from './member-signin';
 export * from './member-signup';
 export * from './member-onboarding';
 export * from './member-recovery';
+export * from './member-me';
+export * from './member-setup';

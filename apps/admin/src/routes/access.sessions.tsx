@@ -16,11 +16,17 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { createFileRoute } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { formatDayTime } from '../auth/format';
-import { deviceText, methodText, placeText, sessionLabel } from '../auth/session-text';
+import {
+  deviceText,
+  methodText,
+  placeText,
+  sessionLabel,
+  sessionStatusText,
+} from '../auth/session-text';
 import { SignOutOthers } from '../auth/sign-out-others';
 import { isStepUpCancelled, needsStepUp, useStepUp } from '../auth/step-up';
 import { api } from '../lib/api';
-import { t, type MessageKey } from '../lib/i18n';
+import { t } from '../lib/i18n';
 import { useActionKey } from '../lib/idempotency';
 import { dataTableLabels, errorStateLabels } from '../lib/labels';
 import { call, problemMessage, problemOf } from '../lib/problem';
@@ -60,18 +66,6 @@ interface Row {
   current: boolean;
 }
 
-const REVOKED: Record<string, MessageKey> = {
-  sign_out: 'admin.sessions.status_revoked_sign_out',
-  sign_out_others: 'admin.sessions.status_revoked_sign_out_others',
-  password_changed: 'admin.sessions.status_revoked_password_changed',
-  admin: 'admin.sessions.status_revoked_admin',
-};
-const statusText = ({ status, revoke_reason }: Row['session']) => {
-  if (status === 'live') return t('admin.sessions.status_live');
-  if (status === 'idle') return t('admin.sessions.status_idle');
-  if (status === 'expired') return t('admin.sessions.status_expired');
-  return t(REVOKED[revoke_reason ?? ''] ?? 'admin.sessions.status_revoked');
-};
 /** Names one row for a screen reader and for the confirmations: device, place, start. */
 const rowLabel = ({ session }: Row) => sessionLabel(session);
 
@@ -285,7 +279,7 @@ function Sessions() {
             tone={row.session.status === 'live' ? 'success' : 'neutral'}
             form={row.session.status === 'idle' ? 'dashed' : 'soft'}
           >
-            {statusText(row.session)}
+            {sessionStatusText(row.session)}
           </StatusBadge>
         ),
       },

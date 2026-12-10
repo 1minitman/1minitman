@@ -201,6 +201,22 @@ export {
 } from './infrastructure/reset-store';
 export { createCredentialConfig } from './infrastructure/credential-store';
 export { mountResetRoutes, type ResetRoutesDeps } from './http/reset-routes';
+// MOD-03-API-08: the member's own account, sign-out and the entitlement source.
+export { createSignOut, type SignOut, type SignOutScope } from './infrastructure/sign-out';
+export {
+  createPasswordChange,
+  type PasswordChange,
+  type PasswordChangeDeps,
+} from './infrastructure/password-change';
+export {
+  createAccountRepository,
+  ENTITLEMENT_CACHE_TIMEOUT_MS,
+  postgresEntitlementSource,
+  redisEntitlementCache,
+  SETTINGS_DEFAULTS,
+  type AccountRepository,
+} from './infrastructure/account-repository';
+export { mountAccountRoutes, type AccountRoutesDeps } from './http/account-routes';
 // MOD-03-API-06a: Google and Apple sign-in, S2 linking and OB4 (rules 16, 18).
 export { createOAuthModule, oauthAudiencesFromEnv, type OAuthModuleDeps } from './oauth-module';
 export type { OAuthSignIn } from './application/oauth-sign-in';
@@ -210,6 +226,12 @@ export { mountOAuthRoutes, type OAuthRoutesDeps } from './http/oauth-routes';
 export { createOnboardingModule, type OnboardingModuleDeps } from './signup-module';
 export type { Onboarding } from './application/onboarding';
 export { mountOnboardingRoutes, type OnboardingRoutesDeps } from './http/onboarding-routes';
+
+// MOD-03-API-03c: nickname, location, consents and the legal read.
+export { createMemberSetupModule, type MemberSetupModuleDeps } from './signup-module';
+export type { MemberSetup } from './application/member-setup';
+export { mountMemberSetupRoutes, type MemberSetupRoutesDeps } from './http/member-setup-routes';
+
 // MOD-03-API-07: phone sign-in (P1; GAP-MOD03-34 to -40).
 export { createPhoneSignInModule, type PhoneSignInModuleDeps } from './phone-module';
 export type { PhoneSignIn } from './application/phone-sign-in';
