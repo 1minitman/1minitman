@@ -853,6 +853,10 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
       expect('items' in waiting && waiting.items.some((i) => i.id === asked.approvalId)).toBe(
         false,
       );
+      // The waiting count leaves it out the same way (GAP-MOD01-48).
+      if (!('items' in waiting) || waiting.has_more) throw new Error('one page expected');
+      expect(await access.approvals.count(decider.adminId, 'waiting')).toBe(waiting.items.length);
+      expect(await access.approvals.count(superDecider.adminId, 'waiting')).toBeGreaterThan(0);
       const waitingSuper = await access.approvals.list(
         superDecider.adminId,
         { limit: 100, sort: 'requested_at:desc' },

@@ -2908,18 +2908,22 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Approval requests, newest first
-         * @description `tab=waiting`: pending requests you could decide; `tab=mine` (default): your requests; `tab=all`: every request, with `approvals.read`. Filter by `status` and `permission_key`. Keyset pages of 25, 50 or 100.
+         * Approval requests
+         * @description `tab=waiting`: pending requests you could decide; `tab=mine` (default): your requests; `tab=all`: every request, with `approvals.read`. Filter by `status`, `permission_key`, `requester_id`, `target_type`, and `from` / `to` on the request time. Sort `requested_at:desc` (default), `requested_at:asc`, `expires_at:asc` or `expires_at:desc`. Keyset pages of 25, 50 or 100.
          */
         get: {
             parameters: {
                 query?: {
                     limit?: number;
                     cursor?: string;
-                    sort?: "requested_at:desc" | "requested_at";
+                    sort?: "requested_at:desc" | "requested_at:asc" | "expires_at:asc" | "expires_at:desc" | "requested_at" | "expires_at";
                     tab?: "waiting" | "mine" | "all";
                     status?: "pending" | "approved" | "rejected" | "expired" | "executed" | "cancelled" | "failed";
                     permission_key?: string;
+                    requester_id?: string;
+                    target_type?: string;
+                    from?: string;
+                    to?: string;
                 };
                 header?: never;
                 path?: never;
@@ -2991,6 +2995,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/approvals/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How many requests wait for you
+         * @description `tab=waiting`: the pending requests you could decide, the same set as the waiting list (GAP-MOD01-48). For the navigation and top-bar badges.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    tab?: "waiting";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The count. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminApprovalCount"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/approvals/{approval_id}": {
         parameters: {
             query?: never;
@@ -3000,7 +3090,7 @@ export interface paths {
         };
         /**
          * One approval request, with the target now and its audit rows
-         * @description Shown to the requester, to an admin who may decide it, and to holders of `approvals.read`; anyone else gets 404.
+         * @description Shown to the requester, to an admin who may decide it, and to holders of `approvals.read`; anyone else gets 404. `can_decide` says whether you may approve it now, and `refusal` why not (GAP-MOD01-44).
          */
         get: {
             parameters: {
@@ -16894,6 +16984,9 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        AdminApprovalCount: {
+            count: number;
+        };
         AdminApprovalDetail: components["schemas"]["AdminApproval"] & {
             current: {
                 [key: string]: unknown;
@@ -16906,7 +16999,14 @@ export interface components {
                 /** Format: date-time */
                 created_at: string;
             }[];
+            can_decide: boolean;
+            refusal: components["schemas"]["AdminApprovalRefusal"];
         };
+        AdminApprovalRefusal: {
+            /** @enum {string} */
+            reason: "requester" | "not_eligible" | "permission" | "scope" | "named_approver" | "not_pending";
+            permission: string | null;
+        } | null;
         AdminApprovalApprove: {
             note?: string;
         };
