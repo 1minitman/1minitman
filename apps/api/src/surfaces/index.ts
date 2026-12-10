@@ -27,6 +27,7 @@ import {
   type SignInMethods,
   type SignInModule,
   type TokenRoutesDeps,
+  webSessionGuard,
 } from '../modules/member-identity';
 import {
   mountTemplateAdminRoutes,
@@ -62,6 +63,7 @@ import type { IdempotencyStore } from '../platform/idempotency';
 import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
+import { mountConsoleRoutes, type ConsoleRepository } from '../modules/console';
 import { mountWebhookRoutes, type WebhookIntake } from '../platform/webhooks';
 
 /**
@@ -152,6 +154,11 @@ export interface SurfaceDeps {
    */
   adminSearch?: AdminSearch;
   /**
+   * MOD-00 stage B: the shell's notifications and saved views (GAP-MOD00-07). Left out, those
+   * routes answer 503.
+   */
+  console?: { repository?: ConsoleRepository };
+  /**
    * MOD-02-API-08: the A25 catalogue API (`/admin/v1/i18n`) and the published catalogue
    * (`GET /v1/i18n/{locale}`, `GET /public/v1/i18n/{locale}`). Left out, each answers 503.
    */
@@ -197,6 +204,9 @@ export interface SurfaceDeps {
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
   member: (router, deps) => {
+    // The web app's CSRF and origin check comes before every member route (MOD-03-API-09).
+    const web = deps.memberIdentity?.web;
+    if (web) router.use('*', webSessionGuard(web));
     router.use('*', readOnlyGuard(deps.readOnlyGate ?? NEVER_READ_ONLY, READ_ONLY_EXEMPT_ROUTES));
     mountConfigRoute(router, deps.configBootstrap ?? unwiredConfigBootstrap);
     mountMemberOptionRoutes(router, {
@@ -210,14 +220,17 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
       ...(deps.memberIdentity?.signIn ? { signIn: deps.memberIdentity.signIn } : {}),
+      ...(web ? { web } : {}),
     });
     mountSignupRoutes(router, {
       rateLimits: deps.rateLimits,
       ...(deps.memberSignup ? { signup: deps.memberSignup } : {}),
+      ...(web ? { web } : {}),
     });
     mountOAuthRoutes(router, {
       rateLimits: deps.rateLimits,
       ...(deps.memberOAuth ? { oauth: deps.memberOAuth } : {}),
+      ...(web ? { web } : {}),
     });
     mountOnboardingRoutes(router, {
       guards: deps.auth.member,
@@ -230,6 +243,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountPhoneSignInRoutes(router, {
       rateLimits: deps.rateLimits,
       ...(deps.memberPhone ? { phone: deps.memberPhone } : {}),
+      ...(web ? { web } : {}),
     });
     mountSignInMethodsRoutes(router, {
       guards: deps.auth.member,
@@ -264,6 +278,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       rateLimits: deps.rateLimits,
       search: deps.adminSearch ?? emptyAdminSearch,
+    });
+    mountConsoleRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.console?.repository ? { repository: deps.console.repository } : {}),
     });
     mountCatalogueAdminRoutes(router, {
       guards: deps.auth.admin,

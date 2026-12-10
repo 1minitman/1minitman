@@ -4,6 +4,7 @@ import {
   adminApprovalCancelRoute,
   adminApprovalRejectRoute,
   adminApprovalRoute,
+  adminApprovalsCountRoute,
   adminApprovalsListRoute,
 } from '@1minitman/contracts/routes';
 import type { Context } from 'hono';
@@ -58,11 +59,24 @@ export const mountApprovalRoutes = (
   // Reads: any admin; the engine narrows what each one sees.
   router.use(adminApprovalsListRoute.path, deps.guards.requireAdminSession());
   router.openapi(adminApprovalsListRoute, async (c) => {
-    const { tab, status, permission_key: permissionKey, ...query } = c.req.valid('query');
+    const {
+      tab,
+      status,
+      permission_key: permissionKey,
+      requester_id: requesterId,
+      target_type: targetType,
+      from,
+      to,
+      ...query
+    } = c.req.valid('query');
     const page = await approvals.list(currentAdmin(c).adminId, query, {
       tab,
       ...(status ? { status } : {}),
       ...(permissionKey ? { permissionKey } : {}),
+      ...(requesterId ? { requesterId } : {}),
+      ...(targetType ? { targetType } : {}),
+      ...(from ? { from: new Date(from) } : {}),
+      ...(to ? { to: new Date(to) } : {}),
     });
     if ('ok' in page) return refuse(page);
     return c.json({ ...page, items: page.items.map(approvalItem) }, 200);
@@ -83,17 +97,26 @@ export const mountApprovalRoutes = (
     deps.guards.requireAdminSession(),
     idempotent(deps.idempotency),
   );
+  // Before `/approvals/:approval_id`, which would read `count` as an id.
+  router.on('GET', adminApprovalsCountRoute.path, deps.guards.requireAdminSession());
+  router.openapi(adminApprovalsCountRoute, async (c) => {
+    const { tab } = c.req.valid('query');
+    return c.json({ count: await approvals.count(currentAdmin(c).adminId, tab) }, 200);
+  });
+
   // GET only: the decisions above are POSTs with their own guards.
   router.on('GET', '/approvals/:approval_id', deps.guards.requireAdminSession());
 
   router.openapi(adminApprovalRoute, async (c) => {
     const found = await approvals.get(currentAdmin(c).adminId, c.req.valid('param').approval_id);
     if ('ok' in found) return refuse(found);
-    const { current, audit, ...row } = found;
+    const { current, audit, refusal, ...row } = found;
     return c.json(
       {
         ...approvalItem(row),
         current,
+        can_decide: refusal === null,
+        refusal,
         audit: audit.map((entry) => ({
           id: entry.id,
           action: entry.action,
