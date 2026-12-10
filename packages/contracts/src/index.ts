@@ -25,3 +25,4 @@ export * from './schemas/member-sign-in-methods';
 export * from './schemas/member-signin';
 export * from './schemas/member-signup';
 export * from './schemas/member-onboarding';
+export * from './schemas/member-setup';
