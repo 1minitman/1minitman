@@ -13,7 +13,13 @@ import {
   type ExportFixture,
 } from './support/audit';
 import { WIDTHS, violations } from './support/axe';
-import { GOOD_CODE, fakeConsoleApi, type FakeConsole, type FakeState } from './support/console-api';
+import {
+  GOOD_CODE,
+  fakeConsoleApi,
+  forwardClock,
+  type FakeConsole,
+  type FakeState,
+} from './support/console-api';
 import { fontsReady } from './support/fonts';
 import { answerRbac } from './support/rbac';
 import { mockSystem } from './support/shell';
@@ -252,12 +258,22 @@ test.describe('tamper check', () => {
 });
 
 const EXPORTER = [...READER, 'audit.export'];
+/** How often the console reads an export that is still building (`audit-export.tsx`). */
+const BUILDING_POLL_MS = 5_000;
+/** Moves the page's clock on one poll at a time until `shown` holds (at most a few polls). */
+const nextPollsUntil = (page: Page, shown: () => Promise<void>) =>
+  expect(async () => {
+    await forwardClock(page, BUILDING_POLL_MS);
+    await shown();
+  }).toPass({ intervals: [0], timeout: 10_000 });
 const exportCalls = (console: FakeConsole) => console.sent('POST /admin/v1/audit/exports');
 
 test.describe('audit export', () => {
   test('exports the listed rows after "Confirm it\'s you", then downloads the ready file', async ({
     page,
   }) => {
+    // The page's clock: the outcome is read again on the next poll, not after real seconds.
+    await page.clock.install();
     const items: ExportFixture[] = [];
     const build = { done: false };
     const console = await open(
@@ -289,8 +305,10 @@ test.describe('audit export', () => {
     const outcome = page.getByTestId('audit.export-outcome');
     await expect(outcome).toContainText('Building your file…');
     build.done = true;
-    // Read again every few seconds while building.
-    await expect(outcome).toContainText('Your export is ready', { timeout: 15_000 });
+    // Read again on each poll while building, until the outcome shows it.
+    await nextPollsUntil(page, () =>
+      expect(outcome).toContainText('Your export is ready', { timeout: 1_000 }),
+    );
     await expect(outcome).toContainText('30,118 rows · 5.2 MB · The link works for 24 hours.');
     expect(exportCalls(console)).toEqual([
       {
@@ -339,14 +357,16 @@ test.describe('audit export', () => {
   });
 
   test('an export that fails says so', async ({ page }) => {
+    await page.clock.install();
     await open(page, '/access/audit', { permissions: EXPORTER }, { exports: { after: 'failed' } });
     await page.getByTestId('audit.export').click();
     const dialog = page.getByRole('dialog', { name: 'Export the audit log' });
     await dialog.getByTestId('audit.export-reason').fill('Regulator evidence for 2026');
     await dialog.getByTestId('audit.export-start').click();
-    await expect(page.getByTestId('audit.export-outcome')).toContainText(
-      "The export didn't finish",
-      { timeout: 15_000 },
+    await nextPollsUntil(page, () =>
+      expect(page.getByTestId('audit.export-outcome')).toContainText("The export didn't finish", {
+        timeout: 1_000,
+      }),
     );
   });
 
