@@ -43,6 +43,8 @@ export interface DataTableColumn<TRow extends RowData> {
   cell: (row: TRow) => ReactNode;
   /** Only for fields the endpoint lists as indexed and sortable. */
   sortable?: boolean;
+  /** The direction a first press on this header asks for (a deadline: soonest first). */
+  firstDirection?: 'asc' | 'desc';
   /** False for columns that must stay (the name). Default true. */
   hideable?: boolean;
   /** Right-aligned tabular figures. */
@@ -161,6 +163,7 @@ export const DataTable = <TRow extends RowData>({
         // the API, so the value is never used: the accessor is there to pass that check.
         accessorFn: () => null,
         enableSorting: column.sortable === true,
+        ...(column.firstDirection ? { sortDescFirst: column.firstDirection === 'desc' } : {}),
         enableHiding: column.hideable !== false,
       })),
     [columns],

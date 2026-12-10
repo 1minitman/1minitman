@@ -1,7 +1,13 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DateRangeFilter, resolveDateRange, type DateRangeValue } from './date-range-filter';
+import {
+  DateRangeFilter,
+  resolveDateRange,
+  type AnyDateRange,
+  type DatePreset,
+  type DateRangeValue,
+} from './date-range-filter';
 import { FilterBar, type FilterBarProps } from './filter-bar';
 
 const labels = { moreFilters: 'More filters', clearAll: 'Clear all', closeMoreFilters: 'Close' };
@@ -139,6 +145,13 @@ describe('resolveDateRange', () => {
     expect(iso(resolveDateRange(value, now, lagos))).toEqual([from, to]);
   });
 
+  it('"24h" is the last 24 hours up to now, in any zone', () => {
+    expect(iso(resolveDateRange({ preset: '24h' }, now, lagos))).toEqual([
+      '2026-12-05T23:30:00.000Z',
+      '2026-12-06T23:30:00.000Z',
+    ]);
+  });
+
   it('follows the zone: the same instant is a different day in UTC', () => {
     expect(iso(resolveDateRange({ preset: 'today' }, now, 'UTC'))).toEqual([
       '2026-12-06T00:00:00.000Z',
@@ -159,6 +172,7 @@ describe('resolveDateRange', () => {
 
 describe('DateRangeFilter', () => {
   const presets = {
+    '24h': 'Last 24 hours',
     today: 'Today',
     '7d': '7 days',
     '30d': '30 days',
@@ -166,10 +180,11 @@ describe('DateRangeFilter', () => {
     this_month: 'This month',
     custom: 'Custom',
   };
-  const Filter = () => {
+  const Filter = ({ only }: { only?: DatePreset[] }) => {
     const [value, setValue] = useState<DateRangeValue>({ preset: '7d' });
     return (
       <DateRangeFilter
+        {...(only ? { presets: only } : {})}
         label="Joined"
         value={value}
         onChange={setValue}
@@ -180,6 +195,16 @@ describe('DateRangeFilter', () => {
       />
     );
   };
+
+  it('offers only the presets a page lists, in its order', () => {
+    render(<Filter only={['24h', '7d', 'custom']} />);
+    const select = screen.getByRole('combobox', { name: 'Joined' });
+    expect([...select.querySelectorAll('option')].map((option) => option.textContent)).toEqual([
+      'Last 24 hours',
+      '7 days',
+      'Custom',
+    ]);
+  });
 
   it('lists the six presets and shows the range in the console zone, with UTC on hover', () => {
     render(<Filter />);
@@ -207,5 +232,37 @@ describe('DateRangeFilter', () => {
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-08-01' } });
     fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-08-31' } });
     expect(screen.getByText(/WAT/)).toHaveTextContent('1 Aug 2026, 00:00 – 31 Aug 2026, 23:59 WAT');
+  });
+
+  it('offers "any time" first where the range is optional, with no range shown for it', () => {
+    const AnyFilter = () => {
+      const [value, setValue] = useState<DateRangeValue | AnyDateRange>({ preset: 'any' });
+      return (
+        <DateRangeFilter
+          presets={['7d', 'custom']}
+          anyLabel="Any time"
+          label="Requested"
+          value={value}
+          onChange={setValue}
+          timeZone="Africa/Lagos"
+          timeZoneLabel="WAT"
+          now={() => new Date('2026-12-06T23:30:00Z')}
+          labels={{ presets, from: 'From', to: 'To', utc: 'UTC' }}
+        />
+      );
+    };
+    render(<AnyFilter />);
+    const select = screen.getByRole('combobox', { name: 'Requested' });
+    expect([...select.querySelectorAll('option')].map((option) => option.textContent)).toEqual([
+      'Any time',
+      '7 days',
+      'Custom',
+    ]);
+    expect(select).toHaveValue('any');
+    expect(screen.queryByText(/WAT/)).toBeNull();
+    fireEvent.change(select, { target: { value: '7d' } });
+    expect(screen.getByText(/WAT/)).toHaveTextContent('1 Dec 2026, 00:00 – 7 Dec 2026, 23:59 WAT');
+    fireEvent.change(select, { target: { value: 'any' } });
+    expect(screen.queryByText(/WAT/)).toBeNull();
   });
 });

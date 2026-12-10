@@ -51,6 +51,7 @@ import {
   normaliseEmail,
 } from './domain/email';
 import { mountSignupRoutes, SIGNUP_IP_POLICY } from './http/signup-routes';
+import type { WebSessionOptions } from './http/web-session';
 import { localIntegrityVerifier } from './infrastructure/credential-adapters';
 import { createEmailSignupModule, REGISTRATION_OPEN_FLAG } from './signup-module';
 
@@ -323,6 +324,7 @@ const harness = (
         resendAt: new Date(AT.getTime() + 60_000),
       });
     },
+    verifyChallenge: () => Promise.reject(new Error('not used by sign-up')),
     verify: (input) => {
       calls.push(`verify ${input.purpose} ${input.destination} ${input.code}`);
       if (input.code !== '123456') return Promise.reject(new ProblemError('code_wrong'));
@@ -521,6 +523,7 @@ describe('email/verify', () => {
     expect(result.outcome).toBe('onboarding');
     expect(calls).toEqual([
       `integrity ios null ${integrityNonce(DEVICE, NEW_ADDRESS)}`,
+      `age ${DEVICE_HASH}`,
       `verify signup_email ${NEW_ADDRESS} 123456`,
     ]);
     expect(opened).toEqual([
@@ -567,6 +570,15 @@ describe('email/verify', () => {
     expect(calls.some((c) => c.startsWith('verify'))).toBe(false);
   });
 
+  test('a device under the age-gate block opens nothing and keeps the code (rule 20)', async () => {
+    const { signup, calls, opened } = harness({ ageBlocked: true });
+    expect((await problemOf(signup.verify(verifyInput(NEW_ADDRESS)))).code).toBe(
+      'age_gate_blocked',
+    );
+    expect(calls.some((c) => c.startsWith('verify'))).toBe(false);
+    expect(opened).toHaveLength(0);
+  });
+
   test('refuses a malformed address', async () => {
     const { signup } = harness();
     expect((await problemOf(signup.verify(verifyInput('broken')))).code).toBe('validation');
@@ -591,13 +603,17 @@ describe('routes', () => {
     return { policies: store, limiter: createMemoryRateLimiter() };
   };
 
-  const appWith = async (signup?: EmailSignup) => {
+  const appWith = async (signup?: EmailSignup, web?: WebSessionOptions) => {
     const app = createRouter();
     app.use('*', requestContext(createLogger('error')));
     app.onError(errorHandler);
     app.notFound(notFoundHandler);
     const v1 = createRouter().basePath('/v1') as Router;
-    mountSignupRoutes(v1, { rateLimits: await rateLimits(), ...(signup ? { signup } : {}) });
+    mountSignupRoutes(v1, {
+      rateLimits: await rateLimits(),
+      ...(signup ? { signup } : {}),
+      ...(web ? { web } : {}),
+    });
     app.route('/', v1);
     return app;
   };
@@ -607,6 +623,7 @@ describe('routes', () => {
     path: string,
     body: unknown,
     platform: string | null = 'android',
+    extra: Record<string, string> = {},
   ) =>
     app.request(`/v1/auth/email/${path}`, {
       method: 'POST',
@@ -614,6 +631,7 @@ describe('routes', () => {
         'Content-Type': 'application/json',
         'CF-Connecting-IP': '203.0.113.9',
         ...(platform ? { 'X-Client-Platform': platform } : {}),
+        ...extra,
       },
       body: JSON.stringify(body),
     });
@@ -667,6 +685,42 @@ describe('routes', () => {
         refresh_token_expires_at: AT.toISOString(),
       },
     });
+  });
+
+  // P-0211 (rule 28, TRX-145; closes GAP-MOD03-80): in the web app's cookie mode the onboarding
+  // session's refresh token is set in the HttpOnly cookie and left out of `tokens`.
+  test('email/verify in web mode sets the refresh cookie and answers no refresh token', async () => {
+    const web: WebSessionOptions = {
+      appEnv: 'staging',
+      allowedOrigins: ['https://pay.example.test'],
+    };
+    const res = await send(await appWith(harness().signup, web), 'verify', verifyBody, 'web', {
+      'X-Client-Mode': 'web',
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(res.headers.get('set-cookie')).toStartWith('__Host-mm_refresh=r;');
+    expect(res.headers.get('set-cookie')).toContain('HttpOnly');
+    expect(await res.json()).toEqual({
+      outcome: 'onboarding',
+      onboarding_step: 3,
+      tokens: {
+        token_type: 'Bearer',
+        access_token: 'a',
+        access_token_expires_at: AT.toISOString(),
+        refresh_token_expires_at: AT.toISOString(),
+      },
+    });
+  });
+
+  test('email/verify in web mode without the cookie options is 503; nothing checked or opened', async () => {
+    const { signup, calls, opened } = harness();
+    const res = await send(await appWith(signup), 'verify', verifyBody, 'web', {
+      'X-Client-Mode': 'web',
+    });
+    expect(res.status).toBe(503);
+    expect(calls).toEqual([]);
+    expect(opened).toEqual([]);
   });
 
   test('email/verify answers account_exists with no tokens', async () => {

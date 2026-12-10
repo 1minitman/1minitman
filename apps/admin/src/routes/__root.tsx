@@ -26,7 +26,7 @@ const SignedIn = ({ children }: { children: ReactNode }) => {
       labels={{ region: t('admin.common.notifications'), dismiss: t('admin.common.dismiss') }}
     >
       <StepUpProvider>
-        <AppShell>{children}</AppShell>
+        <AppShell session>{children}</AppShell>
         <SessionWatch />
       </StepUpProvider>
     </ToastProvider>

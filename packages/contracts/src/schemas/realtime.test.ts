@@ -6,6 +6,8 @@ import {
   ClientFrameSchema,
   EchoDataSchema,
   ErrorFrameDataSchema,
+  INBOX_CHANGED_EVENT,
+  InboxChangedDataSchema,
   EventTypeSchema,
   PresenceHeartbeatDataSchema,
   ReadyFrameDataSchema,
@@ -86,6 +88,15 @@ describe('realtime envelopes', () => {
     expect(AdminStreamEventSchema.safeParse({ type: 'queue.counts', data: {} }).success).toBe(
       false,
     );
+  });
+
+  test('inbox.changed is a server frame that carries nothing about the row', () => {
+    const frame = { type: INBOX_CHANGED_EVENT, data: {} };
+    expect(ServerFrameSchema.safeParse(frame).success).toBe(true);
+    expect(InboxChangedDataSchema.safeParse(frame.data).success).toBe(true);
+    for (const data of [{ count: 3 }, { template: 'N01' }, undefined]) {
+      expect(InboxChangedDataSchema.safeParse(data).success).toBe(false);
+    }
   });
 });
 

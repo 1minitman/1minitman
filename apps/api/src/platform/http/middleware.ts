@@ -2,6 +2,7 @@ import { REQUEST_ID_PATTERN } from '@1minitman/contracts';
 import { createMiddleware } from 'hono/factory';
 import type { Logger } from '../logger';
 import type { AppEnv } from './context';
+import { requestPathForOutput } from './problem';
 
 /** A request id on every response and log line. A well-formed inbound id is kept. */
 export const requestContext = (logger: Logger) =>
@@ -17,7 +18,7 @@ export const requestContext = (logger: Logger) =>
     // Path only: query strings can carry personal data.
     c.get('logger').info('request', {
       method: c.req.method,
-      path: c.req.path,
+      path: requestPathForOutput(c),
       status: c.res.status,
       duration_ms: Math.round(performance.now() - started),
     });

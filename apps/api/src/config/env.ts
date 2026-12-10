@@ -102,6 +102,12 @@ const EnvSchema = z
     TWILIO_MESSAGING_SERVICE_SID: z.string().default(''),
     TWILIO_FROM_NUMBER: z.string().default(''),
     /**
+     * The SIM-swap signal of phone sign-in (rule 15; GAP-MOD03-77). No vendor is chosen: `off`
+     * asks nothing; `console` logs each check and finds no swap, for local and staging. Production
+     * refuses `console`, and signs nobody in by phone until a vendor adapter exists.
+     */
+    SIM_SWAP_SIGNAL: z.enum(['off', 'console']).default('off'),
+    /**
      * The admin console's origin (`https://<admin host>`), whose host is the passkey relying-party
      * id (WebAuthn, MOD-01 rule 13; GAP-MOD01-01 fixed the host). Empty: the passkey endpoints
      * answer 503 and TOTP stays available.
@@ -120,6 +126,18 @@ const EnvSchema = z
      */
     JWT_PRIVATE_KEY: z.string().default(''),
     JWT_PUBLIC_KEY: z.string().default(''),
+    /**
+     * Google and Apple sign-in (MOD-03-API-06a, GAP-MOD03-28): the audiences an id token may carry.
+     * Public values, not secrets. The API never reads the `EXPO_PUBLIC_*` copies the app builds
+     * with. A provider with none of its values set refuses every token (401
+     * `provider_token_invalid`).
+     */
+    GOOGLE_OAUTH_WEB_CLIENT_ID: z.string().default(''),
+    GOOGLE_OAUTH_IOS_CLIENT_ID: z.string().default(''),
+    GOOGLE_OAUTH_ANDROID_CLIENT_ID: z.string().default(''),
+    /** Apple's Services ID (the website) and the app's bundle id (iOS). */
+    APPLE_SERVICES_ID: z.string().default(''),
+    APPLE_APP_BUNDLE_ID: z.string().default(''),
     /**
      * Field encryption of `_enc` columns (TRX-057 as amended, 1MM-ADR-0083). Before production:
      * the local master key, 32 random bytes in base64 (`openssl rand -base64 32`), one per
@@ -197,6 +215,14 @@ const EnvSchema = z
         code: 'custom',
         path: ['FIELD_ENCRYPTION_KEY'],
         message: 'refused in production: field data keys are wrapped by KMS (AWS_KMS_KEY_ID)',
+      });
+    }
+    if (env.APP_ENV === 'production' && env.SIM_SWAP_SIGNAL !== 'off') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SIM_SWAP_SIGNAL'],
+        message:
+          'refused in production: only a SIM-swap vendor turns phone sign-in on (GAP-MOD03-77)',
       });
     }
     if (env.APP_ENV !== 'local' && env.ORIGIN_SHARED_SECRET.length < ORIGIN_SECRET_MIN_LENGTH) {

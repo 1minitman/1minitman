@@ -29,6 +29,13 @@ test('an invalid setting is refused with its name', () => {
 describe('e-mail and field encryption settings (MOD-11-followup-field-cipher)', () => {
   const key = Buffer.from(new Uint8Array(32).fill(7)).toString('base64');
   const mail = { RESEND_API_KEY: 're_synthetic', EMAIL_FROM: '1minitman <no-reply@example.test>' };
+  // A production worker also needs the link bases of its e-mails (MOD-11-WRK-01a, GAP-MOD11-14)
+  // and Redis for the inbox signal (MOD-11-WRK-01b, GAP-MOD11-16).
+  const links = {
+    ADMIN_CONSOLE_ORIGIN: 'https://admin.example.test',
+    PUBLIC_SITE_URL: 'https://www.example.test',
+    REDIS_URL: 'rediss://default:synthetic@redis.example.test:6379',
+  };
 
   test('optional outside production, and kept when set', () => {
     const none = loadEnv({ ...base, APP_ENV: 'staging' });
@@ -54,9 +61,92 @@ describe('e-mail and field encryption settings (MOD-11-followup-field-cipher)', 
   test('production needs the Resend key and sender, and refuses the local field key', () => {
     const production = { ...base, APP_ENV: 'production', BACKUP_ENCRYPTION: 'kms' };
     expect(() => loadEnv(production)).toThrow(/RESEND_API_KEY[\s\S]*EMAIL_FROM/);
-    expect(loadEnv({ ...production, ...mail }).EMAIL_FROM).toBe(mail.EMAIL_FROM);
-    expect(() => loadEnv({ ...production, ...mail, FIELD_ENCRYPTION_KEY: key })).toThrow(
+    expect(() => loadEnv({ ...production, ...mail })).toThrow(
+      /ADMIN_CONSOLE_ORIGIN[\s\S]*PUBLIC_SITE_URL/,
+    );
+    expect(loadEnv({ ...production, ...mail, ...links }).EMAIL_FROM).toBe(mail.EMAIL_FROM);
+    expect(() => loadEnv({ ...production, ...mail, ...links, FIELD_ENCRYPTION_KEY: key })).toThrow(
       /FIELD_ENCRYPTION_KEY: refused in production/,
     );
+  });
+});
+
+describe('e-mail link bases (MOD-11-WRK-01a, GAP-MOD11-14)', () => {
+  test('optional outside production, and kept when set', () => {
+    const none = loadEnv({ ...base, APP_ENV: 'staging' });
+    expect([none.ADMIN_CONSOLE_ORIGIN, none.PUBLIC_SITE_URL]).toEqual([undefined, undefined]);
+    const set = loadEnv({
+      ...base,
+      ADMIN_CONSOLE_ORIGIN: 'http://localhost:5173',
+      PUBLIC_SITE_URL: 'http://localhost:4321',
+    });
+    expect([set.ADMIN_CONSOLE_ORIGIN, set.PUBLIC_SITE_URL]).toEqual([
+      'http://localhost:5173',
+      'http://localhost:4321',
+    ]);
+  });
+
+  test('the console base is an origin with no path; the site base is a URL', () => {
+    expect(() =>
+      loadEnv({ ...base, ADMIN_CONSOLE_ORIGIN: 'https://admin.example.test/x' }),
+    ).toThrow(/ADMIN_CONSOLE_ORIGIN/);
+    expect(() => loadEnv({ ...base, PUBLIC_SITE_URL: 'not a url' })).toThrow(/PUBLIC_SITE_URL/);
+  });
+
+  test('https outside local', () => {
+    const staging = { ...base, APP_ENV: 'staging' };
+    expect(() =>
+      loadEnv({ ...staging, ADMIN_CONSOLE_ORIGIN: 'http://admin.example.test' }),
+    ).toThrow(/ADMIN_CONSOLE_ORIGIN: must use https outside local/);
+    expect(() => loadEnv({ ...staging, PUBLIC_SITE_URL: 'http://www.example.test' })).toThrow(
+      /PUBLIC_SITE_URL: must use https outside local/,
+    );
+  });
+});
+
+describe('SMS and inbox signal settings (MOD-11-WRK-01b, TRX-151)', () => {
+  test('Termii and Redis are optional outside production, and kept when set', () => {
+    const none = loadEnv({ ...base, APP_ENV: 'staging' });
+    expect([
+      none.TERMII_API_KEY,
+      none.TERMII_SENDER_ID,
+      none.TERMII_BASE_URL,
+      none.REDIS_URL,
+    ]).toEqual([undefined, undefined, undefined, undefined]);
+    const set = loadEnv({
+      ...base,
+      APP_ENV: 'staging',
+      TERMII_API_KEY: 'synthetic',
+      TERMII_SENDER_ID: 'Synthetic',
+      TERMII_BASE_URL: 'https://termii.example.test',
+      REDIS_URL: 'redis://localhost:6379',
+    });
+    expect([set.TERMII_SENDER_ID, set.TERMII_BASE_URL, set.REDIS_URL]).toEqual([
+      'Synthetic',
+      'https://termii.example.test',
+      'redis://localhost:6379',
+    ]);
+  });
+
+  test('a base URL or Redis URL that is not a URL is refused', () => {
+    expect(() => loadEnv({ ...base, TERMII_BASE_URL: 'termii' })).toThrow(/TERMII_BASE_URL/);
+    expect(() => loadEnv({ ...base, REDIS_URL: 'localhost' })).toThrow(/REDIS_URL/);
+  });
+
+  test('production needs Redis but not Termii', () => {
+    const production = {
+      ...base,
+      APP_ENV: 'production',
+      BACKUP_ENCRYPTION: 'kms',
+      RESEND_API_KEY: 're_synthetic',
+      EMAIL_FROM: '1minitman <no-reply@example.test>',
+      ADMIN_CONSOLE_ORIGIN: 'https://admin.example.test',
+      PUBLIC_SITE_URL: 'https://www.example.test',
+    };
+    expect(() => loadEnv(production)).toThrow(
+      'REDIS_URL: required in production: the worker refreshes inbox badges',
+    );
+    const redis = 'rediss://default:synthetic@redis.example.test:6379';
+    expect(loadEnv({ ...production, REDIS_URL: redis }).TERMII_API_KEY).toBe(undefined);
   });
 });

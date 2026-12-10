@@ -15,24 +15,27 @@ import { CLIENT_PLATFORM_HEADER } from '../../../platform/observability/observe'
 import { clientIp, rateLimit, type RateLimits } from '../../../platform/rate-limit';
 import type { CodeSent, MemberSignIn } from '../application/member-sign-in';
 import type { SignInOutcome } from '../application/sign-in';
+import { answerTokens, webMode, type WebSessionOptions } from './web-session';
 
 /** Without the sign-in service (no signing key, database or Redis), every route answers 503. */
 export interface SignInRoutesDeps {
   guards: MemberGuards;
   rateLimits: RateLimits;
   signIn?: MemberSignIn;
+  /** The web app's cookie session: in web mode L1 and L3 set the refresh cookie (MOD-03-API-09). */
+  web?: WebSessionOptions;
 }
 
 const PLATFORMS = ['ios', 'android', 'web'] as const;
 
 /** A real address only: the edge's `unknown` placeholder is not stored. */
-const ipOf = (c: Context<AppEnv>) => {
+export const ipOf = (c: Context<AppEnv>) => {
   const ip = clientIp(c);
   return ip && ip !== 'unknown' ? ip : null;
 };
 
 /** `X-Client-Platform` names the device's platform (`devices.platform` is required). */
-const platformOf = (c: Context<AppEnv>) => {
+export const platformOf = (c: Context<AppEnv>) => {
   const value = c.req.header(CLIENT_PLATFORM_HEADER);
   const platform = PLATFORMS.find((p) => p === value);
   if (!platform) {
@@ -49,20 +52,29 @@ const platformOf = (c: Context<AppEnv>) => {
   return platform;
 };
 
-const signedIn = (outcome: Extract<SignInOutcome, { kind: 'signed_in' }>) => ({
+type SignedInOutcome = Extract<SignInOutcome, { kind: 'signed_in' }>;
+
+const signedInWith = <T extends object>(tokens: T, outcome: SignedInOutcome) => ({
   status: 'signed_in' as const,
-  token_type: 'Bearer' as const,
-  access_token: outcome.tokens.accessToken,
-  access_token_expires_at: outcome.tokens.accessTokenExpiresAt.toISOString(),
-  refresh_token: outcome.tokens.refreshToken,
-  refresh_token_expires_at: outcome.tokens.refreshTokenExpiresAt.toISOString(),
+  ...tokens,
   // `deleted` accounts are never found, so it never reaches here.
   account_status: outcome.accountStatus as Exclude<typeof outcome.accountStatus, 'deleted'>,
   onboarding_step: outcome.onboardingStep,
   new_device: outcome.newDevice,
 });
 
-const codeSent = (sent: CodeSent) => ({
+/**
+ * The signed-in answer (L1, L3, Google and Apple sign-in and link): the token pair, or in web mode
+ * the access token with the refresh token set in the cookie (`answerTokens`, MOD-03-API-09).
+ * Never cached.
+ */
+export const answerSignedIn = (
+  c: Context<AppEnv>,
+  web: WebSessionOptions | undefined,
+  outcome: SignedInOutcome,
+) => signedInWith(answerTokens(c, web, outcome.tokens), outcome);
+
+export const codeSent = (sent: CodeSent) => ({
   destination_hint: sent.destinationHint,
   resend_at: sent.resendAt.toISOString(),
   expires_at: sent.expiresAt.toISOString(),
@@ -86,6 +98,8 @@ export const mountSignInRoutes = (router: Router, deps: SignInRoutesDeps): Route
   router.on('POST', '/auth/password/login', rateLimit(deps.rateLimits, 'login.ip'));
   router.openapi(passwordLoginRoute, async (c) => {
     const body = c.req.valid('json');
+    // Web mode on a server without the cookie settings answers 503 before anything is checked.
+    const web = webMode(c, deps.web);
     const outcome = await need().login({
       email: body.email,
       password: body.password,
@@ -97,7 +111,7 @@ export const mountSignInRoutes = (router: Router, deps: SignInRoutesDeps): Route
     });
     // Tokens are never logged (rule 27) and the answer is not cached on the way.
     c.header('Cache-Control', 'no-store');
-    if (outcome.kind === 'signed_in') return c.json(signedIn(outcome), 200);
+    if (outcome.kind === 'signed_in') return c.json(answerSignedIn(c, web, outcome), 200);
     return c.json(
       {
         status: 'device_confirmation_required' as const,
@@ -121,12 +135,12 @@ export const mountSignInRoutes = (router: Router, deps: SignInRoutesDeps): Route
 
   router.openapi(deviceVerifyRoute, async (c) => {
     const body = c.req.valid('json');
+    const web = webMode(c, deps.web);
     const outcome = await need().deviceVerify({
       pendingToken: body.pending_token,
       code: body.code,
     });
-    c.header('Cache-Control', 'no-store');
-    return c.json(signedIn(outcome), 200);
+    return c.json(answerSignedIn(c, web, outcome), 200);
   });
 
   router.on('POST', '/auth/reauth/start', member);

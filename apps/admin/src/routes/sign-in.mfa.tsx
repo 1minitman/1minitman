@@ -58,7 +58,7 @@ function SecondStep() {
     const next = pending?.next;
     forgetSession(queryClient);
     // The guard reads the new session and sends an unfinished one to its setup step.
-    void navigate({ to: next ?? '/overview' });
+    void navigate({ to: next ?? '/' });
   };
 
   const refused = (error: unknown, wrong: Message) => {

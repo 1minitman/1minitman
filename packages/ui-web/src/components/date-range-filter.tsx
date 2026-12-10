@@ -5,7 +5,11 @@ import { Select, TextInput } from './input';
 
 /** The preset list of admin spec A01. */
 export const DATE_PRESETS = ['today', '7d', '30d', '90d', 'this_month', 'custom'] as const;
-export type DatePreset = (typeof DATE_PRESETS)[number];
+/**
+ * Every preset: A01's, and the rolling last 24 hours, which a page offers by listing it in
+ * `presets` (the audit log's default, admin spec A07).
+ */
+export type DatePreset = (typeof DATE_PRESETS)[number] | '24h';
 
 export type DateRangeValue =
   | { preset: Exclude<DatePreset, 'custom'> }
@@ -59,6 +63,7 @@ export const resolveDateRange = (value: DateRangeValue, now: Date, timeZone: str
     const [ty = 0, tm = 1, td = 1] = value.to.split('-').map(Number);
     return { from: zonedInstant(fy, fm, fd, timeZone), to: zonedInstant(ty, tm, td + 1, timeZone) };
   }
+  if (value.preset === '24h') return { from: new Date(now.getTime() - 86_400_000), to: now };
   if (value.preset === 'today') return { from: startOfToday, to: startOfTomorrow };
   if (value.preset === 'this_month') {
     return { from: zonedInstant(today.year, today.month, 1, timeZone), to: startOfTomorrow };
@@ -71,14 +76,19 @@ export const resolveDateRange = (value: DateRangeValue, now: Date, timeZone: str
   };
 };
 
-export interface DateRangeFilterProps {
+/** No range: the filter is off. Offered only where the page passes `anyLabel`. */
+export interface AnyDateRange {
+  preset: 'any';
+}
+
+interface DateRangeFilterBase {
   label: string;
-  value: DateRangeValue;
-  onChange: (value: DateRangeValue) => void;
   /** The console display zone (IANA name), for the range shown under the control. */
   timeZone: string;
   /** Short name of that zone shown to the admin ("WAT"). */
   timeZoneLabel: string;
+  /** The presets offered, in order; A01's list when unset. */
+  presets?: readonly DatePreset[];
   /** The clock, injectable for tests. */
   now?: () => Date;
   labels: {
@@ -91,6 +101,17 @@ export interface DateRangeFilterProps {
   className?: string;
 }
 
+export type DateRangeFilterProps = DateRangeFilterBase &
+  (
+    | { anyLabel?: undefined; value: DateRangeValue; onChange: (value: DateRangeValue) => void }
+    | {
+        /** Offers "any time" first, for a page where the range is optional. */
+        anyLabel: string;
+        value: DateRangeValue | AnyDateRange;
+        onChange: (value: DateRangeValue | AnyDateRange) => void;
+      }
+  );
+
 /**
  * A date range from the preset list, or a custom pair of dates. The chosen range is shown
  * in the console time zone, with the same range in UTC on hover and to screen readers.
@@ -101,10 +122,13 @@ export const DateRangeFilter = ({
   onChange,
   timeZone,
   timeZoneLabel,
+  presets = DATE_PRESETS,
   now = () => new Date(),
   labels,
   className,
+  anyLabel,
 }: DateRangeFilterProps) => {
+  const choose = onChange as (choice: DateRangeValue | AnyDateRange) => void;
   const rangeId = useId();
   const format = (date: Date, zone: string) =>
     new Intl.DateTimeFormat('en-GB', {
@@ -112,8 +136,10 @@ export const DateRangeFilter = ({
       dateStyle: 'medium',
       timeStyle: 'short',
     }).format(date);
-  const complete = value.preset !== 'custom' || (value.from !== '' && value.to !== '');
-  const range = complete ? resolveDateRange(value, now(), timeZone) : undefined;
+  const range =
+    value.preset === 'any' || (value.preset === 'custom' && (value.from === '' || value.to === ''))
+      ? undefined
+      : resolveDateRange(value, now(), timeZone);
   // The interval is half-open; show its last included minute, as a person would read it.
   const lastMinute = range ? new Date(range.to.getTime() - 60_000) : undefined;
 
@@ -126,11 +152,12 @@ export const DateRangeFilter = ({
             aria-describedby={range ? rangeId : undefined}
             value={value.preset}
             onChange={(event) => {
-              const preset = event.target.value as DatePreset;
-              onChange(preset === 'custom' ? { preset, from: '', to: '' } : { preset });
+              const preset = event.target.value as DatePreset | 'any';
+              choose(preset === 'custom' ? { preset, from: '', to: '' } : { preset });
             }}
           >
-            {DATE_PRESETS.map((preset) => (
+            {anyLabel ? <option value="any">{anyLabel}</option> : null}
+            {presets.map((preset) => (
               <option key={preset} value={preset}>
                 {labels.presets[preset]}
               </option>
@@ -147,7 +174,7 @@ export const DateRangeFilter = ({
                 type="date"
                 value={value.from}
                 max={value.to || undefined}
-                onChange={(event) => onChange({ ...value, from: event.target.value })}
+                onChange={(event) => choose({ ...value, from: event.target.value })}
               />
             )}
           </Field>
@@ -158,7 +185,7 @@ export const DateRangeFilter = ({
                 type="date"
                 value={value.to}
                 min={value.from || undefined}
-                onChange={(event) => onChange({ ...value, to: event.target.value })}
+                onChange={(event) => choose({ ...value, to: event.target.value })}
               />
             )}
           </Field>

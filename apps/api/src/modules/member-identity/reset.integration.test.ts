@@ -1,0 +1,491 @@
+import { createDatabase, type Database } from '@1minitman/db';
+import { RedisClient } from 'bun';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { sql } from 'drizzle-orm';
+import { requestContext } from '../../platform/http/middleware';
+import { errorHandler, notFoundHandler } from '../../platform/http/problem';
+import { createRouter, type Router } from '../../platform/http/router';
+import { createLogger } from '../../platform/logger';
+import {
+  createPolicyStore,
+  createRedisRateLimiter,
+  postgresPolicySource,
+  type RateLimits,
+} from '../../platform/rate-limit';
+import type { CodeEmailSender } from './application/credential-ports';
+import { createPasswordReset, type PasswordResetDeps } from './application/password-reset';
+import { destinationHash } from './domain/otp';
+import { mountResetRoutes } from './http/reset-routes';
+import type { WebSessionOptions } from './http/web-session';
+import { createCredentialCore } from './index';
+import { localIntegrityVerifier, otpCooldownKey } from './infrastructure/credential-adapters';
+import { createCredentialConfig } from './infrastructure/credential-store';
+import { createRedisResetTokens, createResetStore } from './infrastructure/reset-store';
+
+// MOD-03-API-05 on PostgreSQL and Redis (GAP-MOD03-23, TRX-143): the reset routes over the real
+// credential core, store and token keys; the code email and the session ports are recorders.
+// Members, challenges, resets and keys made here are removed afterwards.
+const databaseUrl = process.env.DATABASE_URL;
+const adminUrl = process.env.ADMIN_DATABASE_URL;
+const redisUrl = process.env.REDIS_URL;
+const ready = Boolean(databaseUrl && adminUrl && redisUrl);
+const run = crypto.randomUUID().replaceAll('-', '').slice(0, 10);
+const BREACHED = 'a breached synthetic passphrase';
+const NEW_PASSWORD = 'a fresh synthetic passphrase';
+
+describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)', () => {
+  let database: Database;
+  let admin: Database;
+  let redis: RedisClient;
+  let rateLimits: RateLimits;
+  const sent: { to: string; code: string; locale: string }[] = [];
+  const ended: string[] = [];
+  /** Each end's member and whether the old password was still set at that moment. */
+  const endings: { memberId: string; oldPassword: boolean }[] = [];
+  const started: string[] = [];
+  const addresses: string[] = [];
+  let failEnd = false;
+
+  const sender: CodeEmailSender = {
+    send: (input) => {
+      sent.push({ to: input.to, code: input.code, locale: input.locale });
+      return Promise.resolve();
+    },
+  };
+  const sessions = {
+    ender: {
+      endAll: async (memberId: string) => {
+        if (failEnd) throw new Error('deny list down');
+        ended.push(memberId);
+        const rows = await admin.db.execute(sql`
+          SELECT 1 FROM password_credentials
+           WHERE user_id = ${memberId}::uuid AND password_hash = '$argon2id$synthetic-old'`);
+        endings.push({ memberId, oldPassword: rows.length > 0 });
+      },
+    },
+    starter: {
+      start: ({ memberId }: { memberId: string }) => {
+        started.push(memberId);
+        return Promise.resolve({
+          accessToken: 'header.claims.signature',
+          accessTokenExpiresAt: new Date('2026-12-09T12:15:00.000Z'),
+          refreshToken: 'r'.repeat(43),
+          refreshTokenExpiresAt: new Date('2027-01-08T12:00:00.000Z'),
+        });
+      },
+    },
+  };
+
+  const coreOf = () =>
+    createCredentialCore({
+      database,
+      redis,
+      rateLimits,
+      breach: { isBreached: (p) => Promise.resolve(p === BREACHED) },
+      integrity: localIntegrityVerifier,
+      logger: createLogger('error'),
+    });
+  const appWith = (
+    overrides: Partial<PasswordResetDeps> = {},
+    wired = true,
+    web?: WebSessionOptions,
+  ) => {
+    const core = coreOf();
+    const config = createCredentialConfig(database);
+    const reset = createPasswordReset({
+      otp: core.otp,
+      store: createResetStore(database),
+      tokens: createRedisResetTokens(redis),
+      newPassword: core.newPassword,
+      otpTtlMinutes: () => config.otpTtlMinutes(),
+      sender,
+      sessions,
+      ...overrides,
+    });
+    const app = createRouter();
+    app.use('*', requestContext(createLogger('error')));
+    app.onError(errorHandler);
+    app.notFound(notFoundHandler);
+    const v1 = createRouter().basePath('/v1') as Router;
+    mountResetRoutes(v1, { ...(wired ? { reset } : {}), ...(web ? { web } : {}) });
+    app.route('/', v1);
+    return app;
+  };
+  let app: ReturnType<typeof appWith>;
+
+  const post = (path: string, body: unknown, target = app, extra: Record<string, string> = {}) =>
+    target.request(`/v1/auth/password/reset/${path}`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'cf-connecting-ip': '198.51.100.7',
+        ...extra,
+      },
+      body: JSON.stringify(body),
+    });
+  const json = async (res: Response) => (await res.json()) as Record<string, unknown>;
+
+  let n = 0;
+  const address = () => {
+    n += 1;
+    const email = `reset.${run}.${n}@example.test`;
+    addresses.push(email);
+    return email;
+  };
+  const member = async (status = 'active', withPassword = true) => {
+    const email = address();
+    const [row] = await admin.db.execute<{ id: string }>(sql`
+      INSERT INTO users (email, first_name, status, onboarding_step, locale,
+                         deletion_scheduled_for)
+      VALUES (${email}, 'Synthetic', ${status}::account_status_t, 10, 'fr',
+              ${status === 'deletion_pending' ? sql`now() + interval '30 days'` : sql`NULL`})
+      RETURNING id::text AS id`);
+    if (withPassword) {
+      await admin.db.execute(sql`
+        INSERT INTO password_credentials (user_id, password_hash, must_change)
+        VALUES (${row!.id}::uuid, '$argon2id$synthetic-old', true)`);
+    }
+    return { email, id: row!.id };
+  };
+  const resetsFor = async (email: string) => [
+    ...(await admin.db.execute<{ user_id: string | null; completed: boolean; others: boolean }>(sql`
+      SELECT r.user_id::text AS user_id, r.completed_at IS NOT NULL AS completed,
+             r.signed_out_others AS others
+        FROM password_resets r JOIN otp_challenges c ON c.id = r.otp_challenge_id
+       WHERE c.destination_hash = decode(${destinationHash('email', email)}, 'hex')`)),
+  ];
+  const codeFor = (email: string) => sent.findLast((s) => s.to === email)?.code;
+  const tokenFor = async (email: string) => {
+    expect((await post('start', { email })).status).toBe(202);
+    const res = await post('verify', { email, code: codeFor(email) });
+    expect(res.status).toBe(200);
+    return (await json(res)).reset_token as string;
+  };
+
+  beforeAll(async () => {
+    database = createDatabase({ url: databaseUrl!, surface: 'member', appEnv: 'local', max: 4 });
+    admin = createDatabase({ url: adminUrl!, surface: 'admin', appEnv: 'local', max: 2 });
+    redis = new RedisClient(redisUrl!);
+    const policies = createPolicyStore(postgresPolicySource(database));
+    await policies.reload();
+    rateLimits = { policies, limiter: createRedisRateLimiter(redis) };
+    app = appWith();
+  });
+
+  afterAll(async () => {
+    const hashes = addresses.map((email) => destinationHash('email', email));
+    for (const hash of hashes) {
+      await admin.db.execute(sql`
+        DELETE FROM password_resets WHERE otp_challenge_id IN (
+          SELECT id FROM otp_challenges WHERE destination_hash = decode(${hash}, 'hex'))`);
+      await admin.db.execute(
+        sql`DELETE FROM otp_challenges WHERE destination_hash = decode(${hash}, 'hex')`,
+      );
+      await admin.db.execute(
+        sql`DELETE FROM account_lockouts WHERE subject_hash = decode(${hash}, 'hex')`,
+      );
+      for (const key of [
+        otpCooldownKey(hash),
+        `rl:otp.send.email:${hash}`,
+        `rl:otp.verify.email:${hash}`,
+        `lock:otp.verify.email:${hash}`,
+      ]) {
+        await redis.del(key);
+      }
+    }
+    await admin.db.execute(sql`DELETE FROM users WHERE email LIKE ${`reset.${run}.%`}`);
+    redis.close();
+    await database.close();
+    await admin.close();
+  });
+
+  test('start: a member who may reset gets a code in their language', async () => {
+    const { email, id } = await member();
+    const res = await post('start', { email: `  ${email.toUpperCase()} ` });
+    expect(res.status).toBe(202);
+    expect(Object.keys(await json(res)).sort()).toEqual(['expires_at', 'resend_at']);
+    expect(sent.findLast((s) => s.to === email)).toMatchObject({ locale: 'fr' });
+    expect(codeFor(email)).toMatch(/^\d{6}$/);
+    expect(await resetsFor(email)).toEqual([{ user_id: id, completed: false, others: true }]);
+  });
+
+  test('start: unknown, suspended, banned and deleted addresses get the same answer and no email', async () => {
+    const unknown = address();
+    const others = [unknown];
+    for (const status of ['suspended', 'banned', 'deleted'])
+      others.push((await member(status)).email);
+    const before = sent.length;
+    for (const email of others) {
+      const res = await post('start', { email });
+      expect(res.status).toBe(202);
+      expect(Object.keys(await json(res)).sort()).toEqual(['expires_at', 'resend_at']);
+      expect(await resetsFor(email)).toEqual([{ user_id: null, completed: false, others: true }]);
+    }
+    expect(sent.length).toBe(before);
+    // A second start within the cool-down is refused alike for a member and for nobody.
+    const known = (await member()).email;
+    await post('start', { email: known });
+    expect((await post('start', { email: known })).status).toBe(409);
+    expect((await post('start', { email: unknown })).status).toBe(409);
+  });
+
+  test('rule 4: the same answer and comparable timing for an account and for nobody', async () => {
+    const rounds = 8;
+    const knownMs: number[] = [];
+    const unknownMs: number[] = [];
+    const knownEmails: string[] = [];
+    for (let i = 0; i < rounds; i += 1) knownEmails.push((await member()).email);
+    for (let i = 0; i < rounds; i += 1) {
+      for (const [email, into] of [
+        [knownEmails[i]!, knownMs],
+        [address(), unknownMs],
+      ] as const) {
+        const t0 = performance.now();
+        const res = await post('start', { email });
+        into.push(performance.now() - t0);
+        expect(res.status).toBe(202);
+        const body = await json(res);
+        expect(new Date(body.expires_at as string).getTime()).toBeGreaterThan(Date.now());
+      }
+    }
+    const median = (xs: number[]) => [...xs].sort((x, y) => x - y)[Math.floor(xs.length / 2)]!;
+    // Both paths hash one code and write the same rows; only the email is skipped.
+    const typical = median([...knownMs, ...unknownMs]);
+    expect(Math.abs(median(knownMs) - median(unknownMs))).toBeLessThan(Math.max(50, typical / 6));
+  });
+
+  test('verify: a wrong code says so alike for an account and for nobody; a right one gives a token once', async () => {
+    const { email } = await member();
+    const nobody = address();
+    await post('start', { email });
+    await post('start', { email: nobody });
+    for (const target of [email, nobody]) {
+      const res = await post('verify', { email: target, code: '000000' });
+      expect(res.status).toBe(422);
+      expect((await json(res)).reason).toBe('code_wrong');
+    }
+    const right = await post('verify', { email, code: codeFor(email) });
+    expect(right.status).toBe(200);
+    expect(right.headers.get('cache-control')).toBe('no-store');
+    const body = await json(right);
+    expect(body.reset_token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const life = new Date(body.reset_token_expires_at as string).getTime() - Date.now();
+    expect(life).toBeGreaterThan(590_000);
+    expect(life).toBeLessThanOrEqual(600_000);
+    expect((await post('verify', { email, code: codeFor(email) })).status).toBe(410);
+  });
+
+  test('complete: every session ends first, the password is set, N19 queued, this device signed in', async () => {
+    const { email, id } = await member('deletion_pending');
+    const token = await tokenFor(email);
+    // A breached password is refused and the token stays usable.
+    const refused = await post('complete', { reset_token: token, new_password: BREACHED });
+    expect(refused.status).toBe(422);
+    expect(ended).not.toContain(id);
+    const res = await post('complete', { reset_token: token, new_password: NEW_PASSWORD });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(await json(res)).toMatchObject({ token_type: 'Bearer', refresh_token: 'r'.repeat(43) });
+    // Once before the password changes, and again after it commits, so a session opened with the
+    // old password in between ends too; then this device is signed in.
+    expect(endings.filter((e) => e.memberId === id)).toEqual([
+      { memberId: id, oldPassword: true },
+      { memberId: id, oldPassword: false },
+    ]);
+    expect(started.filter((m) => m === id)).toHaveLength(1);
+    const [credential] = await admin.db.execute<{ hash: string; must_change: boolean }>(sql`
+      SELECT password_hash AS hash, must_change FROM password_credentials
+       WHERE user_id = ${id}::uuid`);
+    expect(credential!.hash).toStartWith('$argon2id$');
+    expect(credential!.hash).not.toBe('$argon2id$synthetic-old');
+    expect(credential!.must_change).toBe(false);
+    expect(await resetsFor(email)).toEqual([{ user_id: id, completed: true, others: true }]);
+    const [queued] = await admin.db.execute<{ count: number }>(sql`
+      SELECT count(*)::int AS count FROM notifications
+       WHERE user_id = ${id}::uuid AND template_code = 'N19'`);
+    expect(queued!.count).toBeGreaterThan(0);
+    const [status] = await admin.db.execute<{ status: string }>(
+      sql`SELECT status::text AS status FROM users WHERE id = ${id}::uuid`,
+    );
+    expect(status!.status).toBe('deletion_pending');
+    // The token works once.
+    expect(
+      (await post('complete', { reset_token: token, new_password: NEW_PASSWORD })).status,
+    ).toBe(401);
+    expect(
+      (await post('complete', { reset_token: 'x'.repeat(43), new_password: NEW_PASSWORD })).status,
+    ).toBe(401);
+    expect(
+      (await post('complete', { reset_token: 'short', new_password: NEW_PASSWORD })).status,
+    ).toBe(401);
+  });
+
+  // P-0211 (rule 28, TRX-145; closes GAP-MOD03-80): in the web app's cookie mode the new
+  // session's refresh token is set in the HttpOnly cookie and left out of the answer.
+  test('complete: web mode sets the refresh cookie and answers no refresh token', async () => {
+    const web: WebSessionOptions = {
+      appEnv: 'staging',
+      allowedOrigins: ['https://pay.example.test'],
+    };
+    const { email, id } = await member();
+    const token = await tokenFor(email);
+    const res = await post(
+      'complete',
+      { reset_token: token, new_password: NEW_PASSWORD },
+      appWith({}, true, web),
+      { 'x-client-mode': 'web' },
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(res.headers.get('set-cookie')).toStartWith(`__Host-mm_refresh=${'r'.repeat(43)};`);
+    expect(res.headers.get('set-cookie')).toContain('HttpOnly');
+    const body = await json(res);
+    expect(body).toMatchObject({ token_type: 'Bearer' });
+    expect(body).not.toHaveProperty('refresh_token');
+    expect(started.filter((m) => m === id)).toHaveLength(1);
+    expect(await resetsFor(email)).toEqual([{ user_id: id, completed: true, others: true }]);
+  });
+
+  test('complete: web mode without the cookie options is 503 and the token still works', async () => {
+    const { email, id } = await member();
+    const token = await tokenFor(email);
+    const res = await post('complete', { reset_token: token, new_password: NEW_PASSWORD }, app, {
+      'x-client-mode': 'web',
+    });
+    expect(res.status).toBe(503);
+    expect(endings.filter((e) => e.memberId === id)).toEqual([]);
+    expect(await resetsFor(email)).toEqual([{ user_id: id, completed: false, others: true }]);
+    expect(
+      (await post('complete', { reset_token: token, new_password: NEW_PASSWORD })).status,
+    ).toBe(200);
+  });
+
+  test('complete: a member suspended or banned since start is refused and nothing changes', async () => {
+    for (const status of ['suspended', 'banned']) {
+      const { email, id } = await member();
+      const token = await tokenFor(email);
+      await admin.db.execute(
+        sql`UPDATE users SET status = ${status}::account_status_t WHERE id = ${id}::uuid`,
+      );
+      const res = await post('complete', { reset_token: token, new_password: NEW_PASSWORD });
+      expect(res.status).toBe(401);
+      expect((await json(res)).reason).toBe('unauthenticated');
+      const [credential] = await admin.db.execute<{ hash: string }>(sql`
+        SELECT password_hash AS hash FROM password_credentials WHERE user_id = ${id}::uuid`);
+      expect(credential!.hash).toBe('$argon2id$synthetic-old');
+      expect(await resetsFor(email)).toEqual([{ user_id: id, completed: false, others: true }]);
+      expect(started).not.toContain(id);
+    }
+  });
+
+  test('verify: the right code for an address with no account gives no token', async () => {
+    // No code is e-mailed to nobody, so the issued code is read at the OTP port.
+    const core = coreOf();
+    let code = '';
+    const capturing = appWith({
+      otp: {
+        issue: async (input) => {
+          const issued = await core.otp.issue(input);
+          code = issued.code;
+          return issued;
+        },
+        verify: (input) => core.otp.verify(input),
+      },
+    });
+    const nobody = address();
+    expect((await post('start', { email: nobody }, capturing)).status).toBe(202);
+    expect(code).toMatch(/^[0-9]{6}$/);
+    const res = await post('verify', { email: nobody, code }, capturing);
+    expect(res.status).toBe(410);
+    expect((await json(res)).reason).toBe('code_expired');
+  });
+
+  test('complete: a spent token is refused before any session is ended', async () => {
+    const { email, id } = await member();
+    const token = await tokenFor(email);
+    expect(
+      (await post('complete', { reset_token: token, new_password: NEW_PASSWORD })).status,
+    ).toBe(200);
+    const ends = endings.filter((e) => e.memberId === id).length;
+    expect(
+      (await post('complete', { reset_token: token, new_password: NEW_PASSWORD })).status,
+    ).toBe(401);
+    expect(endings.filter((e) => e.memberId === id)).toHaveLength(ends);
+    expect(started.filter((m) => m === id)).toHaveLength(1);
+  });
+
+  test('store: a completed reset is never found for its code or completed again', async () => {
+    const { email, id } = await member();
+    const token = await tokenFor(email);
+    expect(
+      (await post('complete', { reset_token: token, new_password: NEW_PASSWORD })).status,
+    ).toBe(200);
+    const [reset] = await admin.db.execute<{ id: string; challenge: string }>(sql`
+      SELECT id::text AS id, otp_challenge_id::text AS challenge FROM password_resets
+       WHERE user_id = ${id}::uuid`);
+    const store = createResetStore(database);
+    expect(await store.resetForChallenge(reset!.challenge)).toBeNull();
+    expect(
+      await store.complete({ resetId: reset!.id, userId: id }, '$argon2id$synthetic-again'),
+    ).toBe(false);
+    const [credential] = await admin.db.execute<{ hash: string }>(sql`
+      SELECT password_hash AS hash FROM password_credentials WHERE user_id = ${id}::uuid`);
+    expect(credential!.hash).not.toBe('$argon2id$synthetic-again');
+  });
+
+  test('complete: a provider-only member gains a password', async () => {
+    const { email, id } = await member('active', false);
+    const token = await tokenFor(email);
+    expect(
+      (await post('complete', { reset_token: token, new_password: NEW_PASSWORD })).status,
+    ).toBe(200);
+    const rows = await admin.db.execute(
+      sql`SELECT 1 FROM password_credentials WHERE user_id = ${id}::uuid`,
+    );
+    expect(rows).toHaveLength(1);
+  });
+
+  test('complete: when sessions cannot be ended nothing changes and the token still works', async () => {
+    const { email, id } = await member();
+    const token = await tokenFor(email);
+    failEnd = true;
+    try {
+      const res = await post('complete', { reset_token: token, new_password: NEW_PASSWORD });
+      expect(res.status).toBe(500);
+    } finally {
+      failEnd = false;
+    }
+    const [credential] = await admin.db.execute<{ hash: string }>(sql`
+      SELECT password_hash AS hash FROM password_credentials WHERE user_id = ${id}::uuid`);
+    expect(credential!.hash).toBe('$argon2id$synthetic-old');
+    expect(await resetsFor(email)).toEqual([{ user_id: id, completed: false, others: true }]);
+    expect(
+      (await post('complete', { reset_token: token, new_password: NEW_PASSWORD })).status,
+    ).toBe(200);
+  });
+
+  test('unwired: no code email or no session ports answer 503 for every address alike', async () => {
+    const { email } = await member();
+    const noSender = appWith({ sender: undefined });
+    for (const target of [email, address()]) {
+      expect((await post('start', { email: target }, noSender)).status).toBe(503);
+    }
+    const token = await tokenFor(email);
+    const noSessions = appWith({ sessions: undefined });
+    expect(
+      (await post('complete', { reset_token: token, new_password: NEW_PASSWORD }, noSessions))
+        .status,
+    ).toBe(503);
+    const bare = appWith({}, false);
+    expect((await post('start', { email }, bare)).status).toBe(503);
+    expect((await post('verify', { email, code: '123456' }, bare)).status).toBe(503);
+    expect(
+      (await post('complete', { reset_token: token, new_password: NEW_PASSWORD }, bare)).status,
+    ).toBe(503);
+    expect((await post('start', { email: 'not-an-email' })).status).toBe(422);
+    expect(
+      (await post('complete', { reset_token: token, new_password: 'x', sign_out_others: false }))
+        .status,
+    ).toBe(422);
+  });
+});
