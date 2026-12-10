@@ -205,3 +205,8 @@ export { mountResetRoutes, type ResetRoutesDeps } from './http/reset-routes';
 export { createOAuthModule, oauthAudiencesFromEnv, type OAuthModuleDeps } from './oauth-module';
 export type { OAuthSignIn } from './application/oauth-sign-in';
 export { mountOAuthRoutes, type OAuthRoutesDeps } from './http/oauth-routes';
+
+// MOD-03-API-03b: onboarding steps, completion and the age gate.
+export { createOnboardingModule, type OnboardingModuleDeps } from './signup-module';
+export type { Onboarding } from './application/onboarding';
+export { mountOnboardingRoutes, type OnboardingRoutesDeps } from './http/onboarding-routes';

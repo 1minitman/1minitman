@@ -1523,6 +1523,189 @@
           }
         ]
       },
+      "OnboardingStepResponse": {
+        "type": "object",
+        "properties": {
+          "onboarding_step": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10,
+            "description": "The screen to show next."
+          }
+        },
+        "required": [
+          "onboarding_step"
+        ]
+      },
+      "OnboardingStepRequest": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "step": {
+                "type": "string",
+                "enum": [
+                  "name"
+                ]
+              },
+              "first_name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40,
+                "description": "E3. Never shown to other members."
+              },
+              "last_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1,
+                "maxLength": 40
+              }
+            },
+            "required": [
+              "step",
+              "first_name"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "step": {
+                "type": "string",
+                "enum": [
+                  "password"
+                ]
+              },
+              "password": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024,
+                "description": "E5, e-mail path only. Minimum `auth.password_min_length`; breach-checked."
+              }
+            },
+            "required": [
+              "step",
+              "password"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "step": {
+                "type": "string",
+                "enum": [
+                  "birth_date"
+                ]
+              },
+              "birth_date": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "description": "C1, sent after the confirm sheet. Locked once saved. Under 18 on the day (UTC): the account is deleted, the device blocked for 30 days, and 403 `age_gate_blocked`.",
+                "example": "1998-04-21"
+              }
+            },
+            "required": [
+              "step",
+              "birth_date"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "step": {
+                "type": "string",
+                "enum": [
+                  "gender"
+                ]
+              },
+              "gender": {
+                "$ref": "#/components/schemas/Gender"
+              }
+            },
+            "required": [
+              "step",
+              "gender"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "step": {
+                "type": "string",
+                "enum": [
+                  "interested_in"
+                ]
+              },
+              "interested_in": {
+                "$ref": "#/components/schemas/Interest"
+              }
+            },
+            "required": [
+              "step",
+              "interested_in"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "step": {
+                "type": "string",
+                "enum": [
+                  "intention"
+                ]
+              },
+              "intention": {
+                "$ref": "#/components/schemas/Intention"
+              }
+            },
+            "required": [
+              "step",
+              "intention"
+            ]
+          }
+        ]
+      },
+      "Gender": {
+        "type": "string",
+        "enum": [
+          "man",
+          "woman"
+        ]
+      },
+      "Interest": {
+        "type": "string",
+        "enum": [
+          "men",
+          "women",
+          "both"
+        ]
+      },
+      "Intention": {
+        "type": "string",
+        "enum": [
+          "long_term",
+          "long_open_short",
+          "short_term",
+          "friends",
+          "figuring_out"
+        ],
+        "description": "C4. Creates the profile; the nickname defaults to the first name cut to 20 characters. When that cannot be a nickname, 422 on `nickname`: set one on E4, then send C4 again (GAP-MOD03-53)."
+      },
+      "OnboardingCompleteResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "active"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
       "I18nCatalogue": {
         "type": "object",
         "properties": {
@@ -3088,7 +3271,7 @@
           "Member auth"
         ],
         "summary": "Check a sign-up code",
-        "description": "E2. A right code is used once. For a new address it creates the account in onboarding and opens an onboarding session (GAP-MOD03-01); for an account whose set-up is unfinished it opens a session at the saved step (rule 18); for an account past onboarding it answers `account_exists` and creates nothing. Wrong codes count `otp.verify.email` (5 tries, then a 15-minute wait).",
+        "description": "E2. A right code is used once. For a new address it creates the account in onboarding and opens an onboarding session (GAP-MOD03-01); for an account whose set-up is unfinished it opens a session at the saved step (rule 18); for an account past onboarding it answers `account_exists` and creates nothing. Wrong codes count `otp.verify.email` (5 tries, then a 15-minute wait). A device under the age-gate block is refused before the code is used.",
         "security": [],
         "x-rate-limit-policy": "otp.verify.email",
         "parameters": [
@@ -3128,8 +3311,9 @@
             }
           },
           "403": {
-            "description": "`integrity_failed`: Integrity check failed",
+            "description": "`age_gate_blocked`: Age gate blocked; `integrity_failed`: Integrity check failed",
             "x-problem-codes": [
+              "age_gate_blocked",
               "integrity_failed"
             ],
             "content": {
@@ -3712,6 +3896,203 @@
             "description": "`rate_limited`: Too many requests",
             "x-problem-codes": [
               "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/onboarding": {
+      "patch": {
+        "tags": [
+          "Member onboarding"
+        ],
+        "summary": "Save one onboarding step",
+        "description": "E3, E5, C1–C4. Saves at once and answers the next step. A step already done may be sent again; a later one is 409 `illegal_state`, as is a changed birth date. Steps 5–7 wait in the onboarding draft; C4 creates the profile (TRX-067, TRX-159).",
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingStepRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingStepResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`age_gate_blocked`: Age gate blocked",
+            "x-problem-codes": [
+              "age_gate_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/onboarding/complete": {
+      "post": {
+        "tags": [
+          "Member onboarding"
+        ],
+        "summary": "Finish sign-up",
+        "description": "C8. Needs all ten steps: the profile, the four C5 consents and the C6 location. The account becomes active with role BASIC and N11 is queued. Sending it again answers the same.",
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "responses": {
+          "200": {
+            "description": "Sign-up is complete.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingCompleteResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "illegal_state"
             ],
             "content": {
               "application/problem+json": {
