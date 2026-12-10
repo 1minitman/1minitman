@@ -1,0 +1,41 @@
+import { Button } from '@1minitman/ui-web';
+import { useState } from 'react';
+import { counted, t } from '../lib/i18n';
+import { clock, minutesUntil } from '../lib/sign-in';
+import { Frame } from './frame';
+import type { Step } from './steps';
+import { useNow } from './use-now';
+
+/**
+ * X1 Too many tries, from the mobile board (GAP-MOD03-82): the pause the API set (`locked` with
+ * `until`) and a countdown to it. The board's "You can reset your password now" and its reset
+ * button come with MOD-03-WEB-01b. Its line about a message sent to the member is left out: the
+ * API sends none on a lockout (GAP-MOD03-83).
+ */
+export const Locked = ({ until, go }: { until: string; go: (step: Step) => void }) => {
+  const [minutes] = useState(() => minutesUntil(until, Date.now()));
+  const now = useNow(true);
+  const left = new Date(until).getTime() - now;
+  return (
+    <Frame
+      title={counted('auth.locked.title', minutes, { minutes })}
+      lead={t('auth.locked.body')}
+      step="locked"
+      data-testid="locked"
+    >
+      <p className="flex items-baseline gap-2">
+        <span
+          aria-label={t('auth.locked.timerLabel')}
+          className="text-[32px] font-extrabold tabular-nums"
+          data-testid="locked.timer"
+        >
+          {clock(left)}
+        </span>
+        <span className="text-fg-2">{t('auth.locked.until')}</span>
+      </p>
+      <Button variant="secondary" data-testid="locked.back" onClick={() => go({ kind: 'signIn' })}>
+        {t('auth.locked.back')}
+      </Button>
+    </Frame>
+  );
+};
