@@ -976,6 +976,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: null,
   },
+  'site.help_cache_limit': {
+    valueType: 'int',
+    isPublic: true,
+    permissionKey: 'config.remote',
+    unit: 'articles',
+    min: 1,
+    max: 500,
+    group: 'site',
+  },
   'spotlight.gold_priority': {
     valueType: 'bool',
     isPublic: true,
