@@ -175,7 +175,7 @@ const GATE_RULES: Record<number, Row> = {
       `${PHONE_IT} › a recent swap at start: the same 202, no SMS, and the number stops signing in`,
       `${PHONE_IT} › a swap found at verify: 410, no session, and the number stops signing in`,
       `${PHONE_IT} › a signal that cannot answer fails closed: no SMS at start, 503 at verify`,
-      `${PHONE_IT} › production without a vendor: both routes 503 for every number, nothing written`,
+      `${PHONE_IT} › production without a vendor: both routes 404 feature_disabled, nothing written`,
     ],
     deferred:
       'a SIM-swap vendor: production keeps phone sign-in off until one answers (GAP-MOD03-77, PLACEHOLDER)',

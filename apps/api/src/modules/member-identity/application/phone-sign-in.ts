@@ -21,7 +21,8 @@ import type { SignInInput, SignInMember, SignInOutcome, SignInStore } from './si
  * session opens through API-04's `signInMember`, which still sends the new-device alert.
  *
  * Without an SMS sender (MOD-11's template, GAP-MOD03-36) both steps answer 503 for every number,
- * before any lookup. So does production while no SIM-swap vendor answers (GAP-MOD03-77).
+ * before any lookup. Production answers 404 `feature_disabled`, never retried, while no SIM-swap
+ * vendor answers (GAP-MOD03-77), also before any lookup.
  *
  * The SIM-swap signal (rule 15; `sim-swap.ts`), when wired, is asked twice. At `start`, off the
  * request path like the SMS itself, so the answer stays that of any number; a swap, or a signal
@@ -109,7 +110,8 @@ const deviceHash = (deviceId: string) => {
 export const createPhoneSignIn = (deps: PhoneSignInDeps) => {
   const blocked = phoneSignInBlocked(deps.appEnv, deps.simSwap);
   const senderOrUnavailable = () => {
-    if (blocked || !deps.sender) throw new ProblemError('dependency_unavailable');
+    if (blocked) throw new ProblemError('feature_disabled');
+    if (!deps.sender) throw new ProblemError('dependency_unavailable');
     return deps.sender;
   };
 

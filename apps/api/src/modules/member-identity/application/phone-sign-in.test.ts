@@ -182,13 +182,13 @@ describe('phone sign-in, unit (MOD-03-API-07)', () => {
       expect(calls.slice(3)).toEqual([`ask ${account.e164}`]);
     });
 
-    test('production without a vendor: 503 before integrity, lookup or issue', async () => {
+    test('production without a vendor: 404 feature_disabled before integrity, lookup or issue', async () => {
       for (const simSwap of [undefined, { ...signal(true, []), vendor: null }]) {
         const calls: string[] = [];
         const service = startWith(calls, { appEnv: 'production', ...(simSwap ? { simSwap } : {}) });
         for (const run of [() => service.start(startInput), () => service.verify(verifyInput)]) {
           const error = await run().catch((e: unknown) => e);
-          expect((error as ProblemError).code).toBe('dependency_unavailable');
+          expect((error as ProblemError).code).toBe('feature_disabled');
         }
         expect(calls).toEqual([]);
       }

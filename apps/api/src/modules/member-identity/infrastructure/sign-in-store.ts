@@ -26,7 +26,19 @@ const toMember = (row: {
   onboardingStep: row.onboarding_step,
 });
 
-export const createSignInStore = (database: Database): SignInRepository => {
+export interface SignInStoreOptions {
+  /**
+   * Production without a SIM-swap vendor (GAP-MOD03-77): a new-device code goes by e-mail alone
+   * when the member's e-mail is verified. A member without one keeps the phone channels, or they
+   * could not sign in on a new device at all (the residual risk GAP-MOD03-77 records).
+   */
+  phoneCodesBlocked?: boolean;
+}
+
+export const createSignInStore = (
+  database: Database,
+  options: SignInStoreOptions = {},
+): SignInRepository => {
   const store: SignInStore = {
     async upsertDevice(tx, memberId, device) {
       const [row] = await tx.execute<{ id: string; trusted: boolean }>(sql`
@@ -95,12 +107,18 @@ export const createSignInStore = (database: Database): SignInRepository => {
     },
 
     async channels(tx, memberId) {
-      const [phone] = await tx.execute<{ id: string }>(sql`
-        SELECT id::text AS id FROM phone_numbers
-         WHERE user_id = ${memberId}::uuid AND verified_at IS NOT NULL
-           AND released_at IS NULL AND sim_swap_detected_at IS NULL`);
+      const [row] = await tx.execute<{ phone: boolean; email_verified: boolean }>(sql`
+        SELECT EXISTS (SELECT 1 FROM phone_numbers
+                        WHERE user_id = ${memberId}::uuid AND verified_at IS NOT NULL
+                          AND released_at IS NULL AND sim_swap_detected_at IS NULL) AS phone,
+               EXISTS (SELECT 1 FROM users
+                        WHERE id = ${memberId}::uuid AND email_verified_at IS NOT NULL)
+                 AS email_verified`);
+      // GAP-MOD03-77: with no SIM-swap vendor, production keeps the code off the phone when a
+      // verified e-mail can take it.
+      if (options.phoneCodesBlocked && row?.email_verified) return ['email'];
       // E-mail always; SMS, WhatsApp and voice only to a verified number (GAP-MOD03-46).
-      return phone ? ['email', ...PHONE_CHANNELS] : ['email'];
+      return row?.phone ? ['email', ...PHONE_CHANNELS] : ['email'];
     },
   };
 

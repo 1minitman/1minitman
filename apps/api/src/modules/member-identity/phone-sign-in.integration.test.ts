@@ -96,7 +96,16 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
       integrity: localIntegrityVerifier,
       logger,
     });
-    const signIn = createSignInModule({ database, redis, core, sessions, logger, senders: {} });
+    const signIn = createSignInModule({
+      database,
+      redis,
+      core,
+      sessions,
+      logger,
+      senders: {},
+      appEnv,
+      ...(simSwap ? { simSwap } : {}),
+    });
     const phone = createPhoneSignInModule({
       database,
       core,
@@ -583,7 +592,7 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
       }
     });
 
-    test('production without a vendor: both routes 503 for every number, nothing written', async () => {
+    test('production without a vendor: both routes 404 feature_disabled, nothing written', async () => {
       const member = await phoneMember();
       for (const simSwap of [undefined, { vendor: null, recentSwap: vendor.recentSwap }]) {
         current = appWith(true, freshIp(), {
@@ -595,9 +604,10 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
           const askedBefore = asked.length;
           for (const e164 of [member.e164, number()]) {
             const res = await start(e164);
-            expect([res.status, res.body.reason]).toEqual([503, 'dependency_unavailable']);
+            expect([res.status, res.body.reason]).toEqual([404, 'feature_disabled']);
           }
-          expect((await verify(crypto.randomUUID(), '123456')).status).toBe(503);
+          const verified = await verify(crypto.randomUUID(), '123456');
+          expect([verified.status, verified.body.reason]).toEqual([404, 'feature_disabled']);
           expect(sent.length).toBe(before);
           expect(asked.length).toBe(askedBefore);
           expect(await challengesFor(member.e164)).toBe(0);

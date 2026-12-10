@@ -8,6 +8,7 @@ import { checkIntegrity } from './application/integrity';
 import { createLockoutService } from './application/lockout-service';
 import { createOtpService } from './application/otp-service';
 import { checkNewPassword } from './application/passwords';
+import { phoneSignInBlocked, type SimSwapSignal } from './application/sim-swap';
 import {
   argon2CodeHasher,
   createPolicyCounter,
@@ -140,8 +141,13 @@ export const createSignInModule = (deps: {
   sessions: SessionTokensType;
   logger: Logger;
   senders?: MemberSignInDeps['senders'];
+  /** `APP_ENV` and `SIM_SWAP_SIGNAL`: production without a vendor keeps codes off the phone. */
+  appEnv: string;
+  simSwap?: SimSwapSignal;
 }): SignInModule => {
-  const repository = createSignInStore(deps.database);
+  const repository = createSignInStore(deps.database, {
+    phoneCodesBlocked: phoneSignInBlocked(deps.appEnv, deps.simSwap),
+  });
   const pending = createRedisPendingSignIns({
     redis: deps.redis,
     ttlMinutes: () => createCredentialConfig(deps.database).otpTtlMinutes(),
