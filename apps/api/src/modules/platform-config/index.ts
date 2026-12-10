@@ -145,6 +145,7 @@ export const createPlatformConfigModule = (deps: {
     siteConfig: createSiteConfig({
       source: createPostgresSiteConfigSource(deps.database),
       flags: config.flags,
+      remoteConfig: config.remoteConfig,
     }),
   };
 };
