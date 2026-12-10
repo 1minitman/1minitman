@@ -90,6 +90,7 @@
                     "reserved",
                     "breached",
                     "disposable_email",
+                    "provider_email_unverified",
                     "voip_blocked",
                     "not_allowed",
                     "self"
