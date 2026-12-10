@@ -174,6 +174,12 @@ The resources that hold data (the Neon project, the Upstash database, the five R
 `prevent_destroy`: a plan that would delete one fails. To retire one on purpose, remove that
 `lifecycle` block in a reviewed pull request first.
 
+The R2 lifecycle rules in `modules/r2_buckets` carry an `ignore_changes` on the transition slot
+each rule does not use, by rule position (a provider defect leaves `condition = {}` there in
+every plan otherwise). Changing the rules (adding, removing, reordering, or giving a rule another
+transition) means revisiting that list; `tests/r2_lifecycle_order` in `envs/staging` fails until
+the two agree.
+
 Each root has its own key (`edge/terraform.tfstate`, `staging/terraform.tfstate`); `use_lockfile`
 stops two applies at once. R2 keeps no object versions, so save `terraform state pull` (outside
 the repo) before each apply. State holds secrets (the origin secret, database and Redis
