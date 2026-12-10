@@ -22,9 +22,9 @@ import {
 } from './modules/catalogues';
 import {
   createNotifications,
-  createBroadcastRepository,
+  createDeliveryLogs,
+  createTemplatePreview,
   createTemplateRepository,
-  registerBroadcastExecutors,
   registerTemplateExecutors,
 } from './modules/notifications';
 import {
@@ -59,6 +59,8 @@ import {
   createSignOut,
   oauthAudiencesFromEnv,
   integrityVerifierFor,
+  phoneSignInBlocked,
+  simSwapSignalFor,
   postgresAccountStatus,
   postgresEntitlementSource,
   redisEntitlementCache,
@@ -74,7 +76,11 @@ import {
 import { createRedisIdempotencyStore } from './platform/idempotency';
 import { createLogger } from './platform/logger';
 import { createR2Storage, r2ConfigFromEnv } from './platform/storage';
-import { createDirectorySnapshotStore, createTranslationsModule } from './modules/translations';
+import {
+  createDirectorySnapshotStore,
+  createTranslationsModule,
+  icuProblem,
+} from './modules/translations';
 import {
   createRequestMetrics,
   createSentryTelemetry,
@@ -96,6 +102,7 @@ import {
   subscribeToPolicyChanges,
 } from './platform/rate-limit';
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
+import { createConsoleRepository } from './modules/console';
 import {
   createWebhookIntake,
   pendingRowWebhookQueue,
@@ -186,7 +193,9 @@ const memberRecovery = createPasswordReset({
 });
 // Member sign-in (MOD-03-API-04) on the credential core (API-01) and the token service. The code
 // senders stay unwired until MOD-11 seeds the code templates (GAP-MOD03-24, -46): the code steps
-// answer 503, as the password reset does. It shares the credential core above.
+// answer 503, as the password reset does. It shares the credential core above. The SIM-swap signal
+// (rule 15; GAP-MOD03-77) keeps production's new-device codes off the phone when no vendor answers.
+const simSwapSignal = simSwapSignalFor(env.SIM_SWAP_SIGNAL, logger);
 const memberSignIn = sessionTokens
   ? createSignInModule({
       database,
@@ -194,6 +203,8 @@ const memberSignIn = sessionTokens
       core: credentialCore,
       sessions: sessionTokens,
       logger,
+      appEnv: env.APP_ENV,
+      ...(simSwapSignal ? { simSwap: simSwapSignal } : {}),
     })
   : null;
 const memberAuthPorts = {
@@ -294,7 +305,6 @@ registerPlatformExecutors(
 // MOD-02-API-07: the catalogue changes that need a second admin.
 registerCatalogueExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
-registerBroadcastExecutors(adminAccess.approvalRegistry);
 // Admin global search (MOD-00 stage B): modules register their result types here; each is read
 // only by the holders of its permission, checked by MOD-01's pipeline. None is registered yet
 // (members come with MOD-04).
@@ -408,9 +418,20 @@ const memberOAuth =
       })
     : null;
 // Phone sign-in (MOD-03-API-07) on the same core and sign-in step. The SMS sender waits for MOD-11's
-// template (GAP-MOD03-36): both routes answer 503 until it is wired.
+// template (GAP-MOD03-36): both routes answer 503 until it is wired. Production answers 404
+// `feature_disabled` until a SIM-swap vendor answers (rule 15; GAP-MOD03-77).
+if (phoneSignInBlocked(env.APP_ENV, simSwapSignal)) {
+  logger.warn('phone sign-in is off in production: no SIM-swap vendor (GAP-MOD03-77)');
+}
 const memberPhone = memberSignIn
-  ? createPhoneSignInModule({ database, core: credentialCore, signIn: memberSignIn, logger })
+  ? createPhoneSignInModule({
+      database,
+      core: credentialCore,
+      signIn: memberSignIn,
+      appEnv: env.APP_ENV,
+      ...(simSwapSignal ? { simSwap: simSwapSignal } : {}),
+      logger,
+    })
   : null;
 // MOD-03-API-06b: D17's sign-in methods, beside the providers they link.
 const memberSignInMethods = memberOAuth
@@ -448,6 +469,8 @@ const app = createApp({
     readOnlyGate,
     memberIdentity: {
       reset: memberRecovery,
+      // MOD-03-API-09: the billing web app's cookie session; writes only from allowed origins.
+      web: { appEnv: env.APP_ENV, allowedOrigins: env.CORS_ALLOWED_ORIGINS },
       ...(sessionTokens
         ? {
             tokens: sessionTokens,
@@ -496,8 +519,24 @@ const app = createApp({
       adminDevices: adminAccess.adminDevices,
       breakGlass: adminAccess.breakGlass,
     },
-    notificationTemplates: { repository: createTemplateRepository(adminDatabase) },
-    notificationBroadcasts: { repository: createBroadcastRepository(adminDatabase) },
+    notificationTemplates: {
+      repository: createTemplateRepository(adminDatabase),
+      // MOD-11-API-04b: preview and the e-mail test send, through the API's e-mail sender. Both
+      // link bases are optional (GAP-MOD11-20): unset, a `{link}` part says so.
+      preview: createTemplatePreview({
+        database: adminDatabase,
+        email: notifications.email,
+        links: { site: env.PUBLIC_SITE_URL, console: env.ADMIN_CONSOLE_ORIGIN },
+        icuCheck: (value) => {
+          const problem = icuProblem(value);
+          return problem?.code === 'icu_syntax'
+            ? { message: problem.message, line: problem.line, column: problem.column }
+            : null;
+        },
+      }),
+    },
+    notificationLogs: createDeliveryLogs({ database: adminDatabase }),
+    console: { repository: createConsoleRepository(adminDatabase) },
     configAdmin: {
       repository: createConfigAdminRepository(adminDatabase),
       dropFlagCache: async () => {
