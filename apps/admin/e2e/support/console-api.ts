@@ -30,6 +30,8 @@ export interface FakeState {
   passwordMinLength: number | null;
   /** The permission keys `GET /me` lists (all with `requires_reauth`). */
   permissions: string[];
+  /** The role keys `GET /me` lists, all held globally. */
+  roleKeys: string[];
   /** The session's idle expiry and absolute end, as times on the clock (ms). */
   idleExpiresAt: number;
   expiresAt: number;
@@ -166,14 +168,12 @@ const me = (state: FakeState) => {
       mfa_required: true,
       password_change_required: state.passwordChangeRequired,
     },
-    roles: [
-      {
-        key: 'super_admin',
-        scope: { kind: 'global', value: null },
-        expires_at: null,
-        is_break_glass: false,
-      },
-    ],
+    roles: state.roleKeys.map((key) => ({
+      key,
+      scope: { kind: 'global', value: null },
+      expires_at: null,
+      is_break_glass: false,
+    })),
     permissions: state.permissions.map((key) => ({
       key,
       is_sensitive: true,
@@ -496,6 +496,7 @@ const DEFAULTS: Record<string, Handler> = {
 const PATTERNS: [RegExp, string][] = [
   [/^\/admin\/v1\/invites\/[^/]+\/accept$/, '/admin/v1/invites/{token}/accept'],
   [/^\/admin\/v1\/audit\/[^/]+\/\d+$/, '/admin/v1/audit/{created_at}/{id}'],
+  [/^\/admin\/v1\/exports\/[0-9a-f-]{36}\/download-link$/, '/admin/v1/exports/{id}/download-link'],
   [/^\/admin\/v1\/me\/mfa\/[0-9a-f-]{36}$/, '/admin/v1/me/mfa/{factor_id}'],
   [/^\/admin\/v1\/me\/sessions\/[0-9a-f-]{36}$/, '/admin/v1/me/sessions/{session_id}'],
   [/^\/admin\/v1\/admin-sessions\/[0-9a-f-]{36}$/, '/admin/v1/admin-sessions/{session_id}'],
@@ -559,6 +560,7 @@ export const fakeConsoleApi = async (
     adminSessions: [],
     clockAhead: 0,
     streamEvents: [],
+    roleKeys: ['super_admin'],
     calls: [],
     ...initial,
   };

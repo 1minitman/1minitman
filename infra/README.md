@@ -232,7 +232,7 @@ Seal); a sealed value can never be read back, not by the dashboard, the API or T
 | `BACKUP_PUBLIC_KEY`                                           |     | yes    | TF     | `backup_public_key`: public half of `pnpm --filter @1minitman/worker backup:keygen` (owner input)                               |
 | `DATABASE_URL`                                                | yes |        | Sealed | Neon direct host (`neon_host`), login in `app_api`                                                                              |
 | `ADMIN_DATABASE_URL`                                          | yes |        | Sealed | Neon direct host, login in `app_admin_api` with BYPASSRLS                                                                       |
-| `REDIS_URL`                                                   | yes |        | Sealed | `rediss://default:<password>@<redis_endpoint>:<redis_port>`; password from the Upstash console                                  |
+| `REDIS_URL`                                                   | yes | yes    | Sealed | `rediss://default:<password>@<redis_endpoint>:<redis_port>`; password from the Upstash console; the same value on both          |
 | `ORIGIN_SHARED_SECRET`                                        | yes |        | Sealed | `openssl rand -hex 32`; the same value goes in `TF_VAR_origin_secrets` for `envs/edge`                                          |
 | `ADMIN_EDGE_SECRET`                                           | yes |        | Sealed | `openssl rand -hex 32`; the same value goes in `TF_VAR_admin_edge_secret` for `envs/staging` (admin edge Worker, MOD-01-API-01) |
 | `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEY`                           | yes |        | Sealed | Ed25519 PEM pair, one line each with `\n` (`.env.example`); required, the API refuses to start without it (MOD-03-API-02)       |
@@ -243,12 +243,13 @@ Seal); a sealed value can never be read back, not by the dashboard, the API or T
 | `BACKUP_DATABASE_URL`                                         |     | yes    | Sealed | Neon direct host, login in `app_backup` with BYPASSRLS                                                                          |
 | `R2_BACKUPS_ACCESS_KEY_ID`, `R2_BACKUPS_SECRET_ACCESS_KEY`    |     | yes    | Sealed | R2 token, Object Read & Write on `staging-backups` only                                                                         |
 | `SENTRY_DSN_WORKER`                                           |     | yes    | Sealed | Sentry project of the worker (optional)                                                                                         |
-| `EMAIL_FROM`, `TERMII_SENDER_ID`, `TERMII_BASE_URL`           | yes |        | TF     | `email_from`, `termii_sender_id`, `termii_base_url` in `terraform.tfvars` ("Messaging vendors"); worker: `EMAIL_FROM` only      |
+| `EMAIL_FROM`, `TERMII_SENDER_ID`, `TERMII_BASE_URL`           | yes | yes    | TF     | `email_from`, `termii_sender_id`, `termii_base_url` in `terraform.tfvars` ("Messaging vendors")                                 |
 | `RESEND_API_KEY`                                              | yes | yes    | Sealed | Resend, API Keys: a key with **Sending access** on the staging domain only; the same key on both services                       |
 | `ADMIN_CONSOLE_ORIGIN`, `PUBLIC_SITE_URL`                     |     | yes    | TF     | The first origin of the `admin` and `site` Pages projects (`module.pages`): e-mail links (GAP-MOD11-14)                         |
 | `FIELD_ENCRYPTION_KEY`                                        | yes | yes    | Sealed | `openssl rand -base64 32`; the **same value** on both: the worker opens what the API seals (1MM-ADR-0083)                       |
 | `RESEND_WEBHOOK_SECRET`                                       | yes |        | Sealed | Resend, Webhooks, the staging endpoint, Signing secret (`whsec_…`)                                                              |
-| `TERMII_API_KEY`, `TERMII_SECRET_KEY`                         | yes |        | Sealed | Termii dashboard, Settings, API: the API key and the Secret Key                                                                 |
+| `TERMII_API_KEY`                                              | yes | yes    | Sealed | Termii dashboard, Settings, API: the API key; the same value on both services                                                   |
+| `TERMII_SECRET_KEY`                                           | yes |        | Sealed | Termii dashboard, Settings, API: the Secret Key (webhook signatures)                                                            |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`                     | yes |        | Sealed | Twilio console, Account Info; only when Twilio sends SMS (Termii not set, GAP-MOD11-18)                                         |
 | `TWILIO_MESSAGING_SERVICE_SID`, `TWILIO_FROM_NUMBER`          | yes |        | Sealed | Twilio, Messaging Services (`MG…`, preferred; production accepts only this) or a number                                         |
 
@@ -361,7 +362,8 @@ Names only below; every value stays in the password manager and in Railway's sea
    the use case "one-time codes and account notices". Approval is by the networks and can
    take days; nothing can be sent from it before.
 3. **Settings, API**: copy the **API key**, the **Secret Key** and the **Base URL**. On the
-   `api` service add the sealed variables `TERMII_API_KEY` and `TERMII_SECRET_KEY`. Put the
+   `api` service add the sealed variables `TERMII_API_KEY` and `TERMII_SECRET_KEY`, and on the
+   `worker` service `TERMII_API_KEY` with the same value. Put the
    base URL (`https://<host>`, no trailing slash) and the approved sender ID in
    `terraform.tfvars` as `termii_base_url` and `termii_sender_id`, then `terraform apply`.
 4. **Settings, Webhook**: set the event URL to `https://<api_hostname>/webhooks/termii`.
