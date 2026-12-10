@@ -18,6 +18,9 @@ export {
   RESEND_TIMESTAMP_TOLERANCE_SECONDS,
 } from './infrastructure/resend-webhook';
 export { createTermiiWebhookVendor } from './infrastructure/termii-webhook';
+// MOD-11-API-06: the A26 logs and e-mail suppressions.
+export { mountLogAdminRoutes, type LogAdminDeps } from './http/log-admin-routes';
+export { createDeliveryLogs, logWindow, type DeliveryLogs } from './infrastructure/delivery-logs';
 // MOD-11-API-04a: the admin templates.
 export { mountTemplateAdminRoutes, type TemplateAdminDeps } from './http/template-admin-routes';
 export {
