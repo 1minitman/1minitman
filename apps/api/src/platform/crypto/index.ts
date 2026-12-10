@@ -1,3 +1,5 @@
+// Field encryption lives in `@1minitman/storage` (MOD-11-followup-field-cipher, GAP-MOD11-13), so
+// the worker opens what the API seals; the API keeps importing it from here.
 export {
   createFieldCipher,
   DATA_KEY_TTL_MS,
@@ -8,10 +10,10 @@ export {
   fieldKeySourceFromEnv,
   kmsFieldKeySource,
   localMasterKeySource,
-} from './field-encryption';
+} from '@1minitman/storage';
 export type {
   FieldCipher,
   FieldEncryptionEnv,
   FieldKeyMode,
   FieldKeySource,
-} from './field-encryption';
+} from '@1minitman/storage';

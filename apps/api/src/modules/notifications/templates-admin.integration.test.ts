@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
 import {
   adminAuditLog,
   adminMfaFactors,
@@ -154,16 +155,23 @@ describe.skipIf(!url)('the admin template API on PostgreSQL', () => {
 
   afterAll(async () => {
     await clear();
-    await withAdminTx(database, async (tx) => {
-      await tx.execute(sql`DELETE FROM users WHERE id = ${memberId}::uuid`);
-      await tx.delete(adminUserRoles).where(inArray(adminUserRoles.adminId, admins));
-      await tx.delete(adminRolePermissions).where(inArray(adminRolePermissions.roleId, roleIds));
-      await tx.delete(adminRoles).where(inArray(adminRoles.id, roleIds));
-      await tx
-        .update(adminSessions)
-        .set({ revokedAt: new Date(), revokeReason: 'test_cleanup' })
-        .where(and(inArray(adminSessions.adminId, admins), isNull(adminSessions.revokedAt)));
-    });
+    // Takes the shared-tables lock: the cascade must not deadlock with partition DDL (40P01).
+    await withSharedTablesLock(
+      () =>
+        withAdminTx(database, async (tx) => {
+          await tx.execute(sql`DELETE FROM users WHERE id = ${memberId}::uuid`);
+          await tx.delete(adminUserRoles).where(inArray(adminUserRoles.adminId, admins));
+          await tx
+            .delete(adminRolePermissions)
+            .where(inArray(adminRolePermissions.roleId, roleIds));
+          await tx.delete(adminRoles).where(inArray(adminRoles.id, roleIds));
+          await tx
+            .update(adminSessions)
+            .set({ revokedAt: new Date(), revokeReason: 'test_cleanup' })
+            .where(and(inArray(adminSessions.adminId, admins), isNull(adminSessions.revokedAt)));
+        }),
+      url,
+    );
     await database.close();
   });
 
