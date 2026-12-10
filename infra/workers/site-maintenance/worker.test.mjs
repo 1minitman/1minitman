@@ -176,7 +176,8 @@ test('no origin secret: fail open without reading the config', async () => {
   ]) {
     const { response, calls } = await run('/contact', { config: state(), workerEnv });
     assert.equal(response.status, 200);
-    assert.ok(!calls.includes(CONFIG_URL));
+    // Only the page itself was fetched: the config was never read.
+    assert.deepEqual([...calls], ['https://example.test/contact']);
   }
 });
 
@@ -192,7 +193,8 @@ test('a path not listed, or no setup, never reads the config', async () => {
   ]) {
     const { response, calls } = await run('/contact', { config: state(), workerEnv });
     assert.equal(response.status, 200);
-    assert.ok(!calls.includes(CONFIG_URL));
+    // Only the page itself was fetched: the config was never read.
+    assert.deepEqual([...calls], ['https://example.test/contact']);
   }
 });
 
