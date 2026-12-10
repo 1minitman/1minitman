@@ -25,6 +25,8 @@ the detail.
 **2. Values to generate** (password manager)
 
 - [ ] `ORIGIN_SHARED_SECRET`: `openssl rand -hex 32`.
+- [ ] Member token key pair (`JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEY`): `openssl genpkey -algorithm ed25519`
+      and `openssl pkey -pubout`; one pair per environment. The API does not start without it.
 - [ ] Staging backup key pair: `pnpm --filter @1minitman/worker backup:keygen`; the public half
       becomes `backup_public_key`, the private half never leaves the password manager.
 - [ ] Five login passwords (`openssl rand -hex 24`), for the logins of bootstrap step 4.
@@ -233,6 +235,7 @@ Seal); a sealed value can never be read back, not by the dashboard, the API or T
 | `REDIS_URL`                                                   | yes |        | Sealed | `rediss://default:<password>@<redis_endpoint>:<redis_port>`; password from the Upstash console                                  |
 | `ORIGIN_SHARED_SECRET`                                        | yes |        | Sealed | `openssl rand -hex 32`; the same value goes in `TF_VAR_origin_secrets` for `envs/edge`                                          |
 | `ADMIN_EDGE_SECRET`                                           | yes |        | Sealed | `openssl rand -hex 32`; the same value goes in `TF_VAR_admin_edge_secret` for `envs/staging` (admin edge Worker, MOD-01-API-01) |
+| `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEY`                           | yes |        | Sealed | Ed25519 PEM pair, one line each with `\n` (`.env.example`); required, the API refuses to start without it (MOD-03-API-02)       |
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`                    | yes |        | Sealed | R2 token, Object Read & Write on the four staging media and exports buckets                                                     |
 | `SENTRY_DSN_API`                                              | yes |        | Sealed | Sentry project of the API (optional; empty turns Sentry off)                                                                    |
 | `WORKER_DATABASE_URL`                                         |     | yes    | Sealed | Neon direct host, login in `app_worker` with BYPASSRLS                                                                          |
@@ -244,6 +247,8 @@ Seal); a sealed value can never be read back, not by the dashboard, the API or T
 | `RESEND_API_KEY`                                              | yes |        | Sealed | Resend, API Keys: a key with **Sending access** on the staging domain only                                                      |
 | `RESEND_WEBHOOK_SECRET`                                       | yes |        | Sealed | Resend, Webhooks, the staging endpoint, Signing secret (`whsec_…`)                                                              |
 | `TERMII_API_KEY`, `TERMII_SECRET_KEY`                         | yes |        | Sealed | Termii dashboard, Settings, API: the API key and the Secret Key                                                                 |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`                     | yes |        | Sealed | Twilio console, Account Info; only when Twilio sends SMS (Termii not set, GAP-MOD11-18)                                         |
+| `TWILIO_MESSAGING_SERVICE_SID`, `TWILIO_FROM_NUMBER`          | yes |        | Sealed | Twilio, Messaging Services (`MG…`, preferred; production accepts only this) or a number                                         |
 
 Not set on Railway: `DATABASE_MIGRATION_URL` (the Neon owner's direct URL: a GitHub `staging`
 secret for `MOD-00-OPS-03`, and the owner's shell for the bootstrap), `PG_DUMP_PATH` (the worker
@@ -273,7 +278,8 @@ one address (allow-list, alerts, sign-in limit). Report it before any admin goes
 ### One-time bootstrap (owner)
 
 1. Generate and keep in the password manager: `ORIGIN_SHARED_SECRET` and `ADMIN_EDGE_SECRET`
-   (each `openssl rand -hex 32`),
+   (each `openssl rand -hex 32`), the member token key pair (`JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEY`,
+   Ed25519, `.env.example`),
    the staging backup key pair (`pnpm --filter @1minitman/worker backup:keygen`; only the public
    key goes on a host), and two R2 tokens (media and exports buckets; backups bucket).
 2. `terraform apply` in `envs/staging` with `TF_VAR_admin_edge_secret` set (adds `RAILWAY_TOKEN`

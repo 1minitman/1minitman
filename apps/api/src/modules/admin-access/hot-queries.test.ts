@@ -196,7 +196,7 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
     const query = await statementOf(
       () =>
         createSessionRepository(admin).listSessions(
-          { limit: 25, sort: 'created_at' },
+          { limit: 25, sort: 'created_at:desc' },
           { adminId: FIXTURE_ADMIN, live: true },
           new Date(),
         ),
@@ -311,7 +311,7 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
       const query = await statementOf(
         () =>
           createSessionRepository(admin).listSessions(
-            { limit: 25, sort: 'created_at' },
+            { limit: 25, sort: 'created_at:desc' },
             filter,
             new Date(),
           ),
@@ -345,7 +345,7 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
     const query = await statementOf(
       () =>
         createSessionRepository(admin).listSessions(
-          { limit: 25, sort: 'created_at', cursor },
+          { limit: 25, sort: 'created_at:desc', cursor },
           {},
           new Date(),
         ),
@@ -361,7 +361,8 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
 
   test('the sign-in log reads its index on time and id (GAP-MOD01-19 c)', async () => {
     const query = await statementOf(
-      () => createSessionRepository(admin).listLoginAttempts({ limit: 25, sort: 'created_at' }),
+      () =>
+        createSessionRepository(admin).listLoginAttempts({ limit: 25, sort: 'created_at:desc' }),
       'admin_login_attempts',
     );
     expect(

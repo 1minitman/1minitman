@@ -1,7 +1,10 @@
 import { backupSettingsFromProcess } from '../backups/settings';
 import type { JobDefinition } from '../platform/job';
+import { adminBreakGlassExpire } from './admin-break-glass-expire';
 import { approvalsExpire } from './approvals-expire';
 import { auditVerifyChain } from './audit-verify-chain';
+import { authDeviceChallengesExpire } from './auth-device-challenges-expire';
+import { authOnboardingPurge } from './auth-onboarding-purge';
 import { createBackupsDump } from './backups-dump';
 import { createExportsAdminBuild } from './exports-admin-build';
 import { createExportsAdminPurge } from './exports-admin-purge';
@@ -26,10 +29,15 @@ export const jobs: JobDefinition[] = [
   }),
   auditVerifyChain,
   approvalsExpire,
+  // Member auth (MOD-03-WRK-01).
+  authDeviceChallengesExpire,
+  authOnboardingPurge,
   // Console exports (MOD-01-WRK-02): settings read when each job runs.
   createExportsAdminBuild({ storage: exportStorageFromProcess }),
   createExportsAdminPurge({
     storage: exportStorageFromProcess,
     appEnv: process.env.APP_ENV ?? 'local',
   }),
+  // Break-glass closes when its grant ends (MOD-01-API-09 (c), TRX-123).
+  adminBreakGlassExpire,
 ];

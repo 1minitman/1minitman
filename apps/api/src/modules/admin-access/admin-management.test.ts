@@ -274,17 +274,66 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
   const ask = (who: Who, action: string, targetId: string | null, change: object) =>
     access.approvals.request(actor(who), { action, targetId, change, reason: REASON });
 
-  /** Asks as `asker` and approves as `approver`; the approval's outcome. */
-  const through = async (
+  /** The newest audit chain position; rows written after it have a higher `chain_seq`. */
+  const chainNow = async () =>
+    (
+      await database.db.execute<{ seq: string | null }>(sql`
+        SELECT max(chain_seq)::text AS seq FROM admin_audit_log`)
+    )[0]?.seq ?? '0';
+
+  /** Every action an admin wrote after a chain position, in chain order. */
+  const auditSince = async (adminId: string, seq: string) =>
+    (
+      await database.db.execute<{ action: string }>(sql`
+        SELECT action FROM admin_audit_log
+        WHERE admin_id = ${adminId}::uuid AND chain_seq > ${seq}::bigint
+        ORDER BY chain_seq`)
+    ).map((row) => row.action);
+
+  /** Every action written under an approval, in chain order. */
+  const auditOfApproval = async (approvalId: string) =>
+    (
+      await database.db.execute<{ action: string }>(sql`
+        SELECT action FROM admin_audit_log WHERE approval_id = ${approvalId}::uuid
+        ORDER BY chain_seq`)
+    ).map((row) => row.action);
+
+  /**
+   * Asks as `asker` and approves as `approver`, asserting the audit exactly (MOD-01 API gate
+   * item 3): the request writes only `<action>.request`; the approval writes `approval.approve`,
+   * `<action>`, `approval.execute` and, for some actions, more rows before the change (`extra`,
+   * in chain order; `ownExtra` is the part of it that carries this approval's id).
+   */
+  const throughExactly = async (
     action: string,
     targetId: string | null,
     change: object,
     asker: Who = manager,
     approver: Who = decider,
+    extra: string[] = [],
+    ownExtra: string[] = [],
   ) => {
+    const beforeRequest = await chainNow();
     const asked = await ask(asker, action, targetId, change);
     if (!asked.ok) return asked;
-    return access.approvals.approve(actor(approver), asked.approvalId, null);
+    expect(await auditSince(asker.adminId, beforeRequest)).toEqual([`${action}.request`]);
+    const beforeApproval = await chainNow();
+    const done = await access.approvals.approve(actor(approver), asked.approvalId, null);
+    expect(done.ok).toBe(true);
+    expect(await auditSince(approver.adminId, beforeApproval)).toEqual([
+      'approval.approve',
+      ...extra,
+      action,
+      'approval.execute',
+    ]);
+    expect(await auditOfApproval(asked.approvalId)).toEqual([
+      `${action}.request`,
+      'approval.approve',
+      ...ownExtra,
+      action,
+      'approval.execute',
+    ]);
+    return done;
   };
 
   const adminRow = async (adminId: string) =>
@@ -366,7 +415,7 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
     });
 
     test('an approved invite makes an invited admin with its grants and a sealed N37 row', async () => {
-      const done = await through('admin.invite', null, invite('invitee'));
+      const done = await throughExactly('admin.invite', null, invite('invitee'));
       expect(done.ok).toBe(true);
       const [made] = await database.db
         .select({ id: adminUsers.id })
@@ -511,7 +560,7 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
       expect('payload' in own && own.payload.after.email).toBe(email('masked'));
       const page = await access.approvals.list(
         reader.adminId,
-        { limit: 100, sort: 'requested_at' },
+        { limit: 100, sort: 'requested_at:desc' },
         { tab: 'all' },
       );
       const listed =
@@ -544,7 +593,13 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
         ok: false,
         code: 'permission',
       });
-      const done = await through('admin.invite', leaver.adminId, change, superAdmin, decider);
+      const done = await throughExactly(
+        'admin.invite',
+        leaver.adminId,
+        change,
+        superAdmin,
+        decider,
+      );
       expect(done.ok).toBe(true);
       const row = await adminRow(leaver.adminId);
       expect(row?.status).toBe('invited');
@@ -564,7 +619,7 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
         .where(eq(adminUsers.email, email('invitee')));
       const adminId = made?.id ?? '';
       const before = await adminRow(adminId);
-      const done = await through('admin.invite.resend', adminId, {});
+      const done = await throughExactly('admin.invite.resend', adminId, {});
       expect(done.ok).toBe(true);
       const after = await adminRow(adminId);
       expect(hex(after?.invite_token_hash)).not.toBe(hex(before?.invite_token_hash));
@@ -593,7 +648,7 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
 
     test('names change through approval', async () => {
       const target = await makeAdmin('renamed');
-      const done = await through('admin.update', target.adminId, {
+      const done = await throughExactly('admin.update', target.adminId, {
         full_name: 'Renamed Test Admin',
       });
       expect(done.ok).toBe(true);
@@ -604,7 +659,7 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
 
     test('suspend ends sessions and tells the tabs; reactivate only from suspended', async () => {
       const target = await makeAdmin('suspended', [viewerRole]);
-      const done = await through('admin.suspend', target.adminId, {});
+      const done = await throughExactly('admin.suspend', target.adminId, {});
       expect(done.ok).toBe(true);
       expect((await adminRow(target.adminId))?.status).toBe('suspended');
       expect((await liveSessions(target.adminId)).map((s) => s.revoke_reason)).toEqual([
@@ -619,7 +674,7 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
       expect(kept.length).toBe(1);
       const again = await ask(manager, 'admin.suspend', target.adminId, {});
       expect(again).toMatchObject({ ok: false, code: 'illegal_state' });
-      expect((await through('admin.reactivate', target.adminId, {})).ok).toBe(true);
+      expect((await throughExactly('admin.reactivate', target.adminId, {})).ok).toBe(true);
       expect((await adminRow(target.adminId))?.status).toBe('active');
       const active = await ask(manager, 'admin.reactivate', target.adminId, {});
       expect(active).toMatchObject({ ok: false, code: 'illegal_state' });
@@ -702,9 +757,17 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
         reassign_to: leaver.adminId,
       });
       expect(bad).toMatchObject({ ok: false, code: 'validation' });
-      const done = await through('admin.deactivate', leaver.adminId, {
-        reassign_to: taker.adminId,
-      });
+      const done = await throughExactly(
+        'admin.deactivate',
+        leaver.adminId,
+        { reassign_to: taker.adminId },
+        manager,
+        decider,
+        // One moved queue kind, the leaver's pending request cancelled, the request that
+        // named them as approver released.
+        ['admin.queue.reassign', 'approval.cancel', 'approval.reassign'],
+        ['admin.queue.reassign'],
+      );
       expect(done.ok).toBe(true);
       const row = await adminRow(leaver.adminId);
       expect(row?.status).toBe('deactivated');
@@ -770,8 +833,13 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
   describe('MFA reset (rule 43)', () => {
     test('only a super admin other than the requester decides it', async () => {
       const target = await makeAdmin('mfareset');
+      const beforeRequest = await chainNow();
       const asked = await ask(superAdmin, 'admin.mfa.reset', target.adminId, {});
       if (!asked.ok) throw new Error('not asked');
+      // MOD-01 API gate item 3: the request writes exactly its `.request` row.
+      expect(await auditSince(superAdmin.adminId, beforeRequest)).toEqual([
+        'admin.mfa.reset.request',
+      ]);
       // A decider without super_admin: refused, and the request is not waiting for them.
       expect(await access.approvals.approve(actor(decider), asked.approvalId, null)).toMatchObject({
         ok: false,
@@ -779,7 +847,7 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
       });
       const waiting = await access.approvals.list(
         decider.adminId,
-        { limit: 100, sort: 'requested_at' },
+        { limit: 100, sort: 'requested_at:desc' },
         { tab: 'waiting' },
       );
       expect('items' in waiting && waiting.items.some((i) => i.id === asked.approvalId)).toBe(
@@ -787,7 +855,7 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
       );
       const waitingSuper = await access.approvals.list(
         superDecider.adminId,
-        { limit: 100, sort: 'requested_at' },
+        { limit: 100, sort: 'requested_at:desc' },
         { tab: 'waiting' },
       );
       expect(
@@ -810,8 +878,20 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
       });
       expect(named).toMatchObject({ ok: false, code: 'validation' });
 
+      const beforeApproval = await chainNow();
       const done = await access.approvals.approve(actor(superDecider), asked.approvalId, null);
       expect(done.ok).toBe(true);
+      expect(await auditSince(superDecider.adminId, beforeApproval)).toEqual([
+        'approval.approve',
+        'admin.mfa.reset',
+        'approval.execute',
+      ]);
+      expect(await auditOfApproval(asked.approvalId)).toEqual([
+        'admin.mfa.reset.request',
+        'approval.approve',
+        'admin.mfa.reset',
+        'approval.execute',
+      ]);
       const row = await adminRow(target.adminId);
       expect(row?.password_change_required).toBe(true);
       expect((await liveSessions(target.adminId)).map((s) => s.revoke_reason)).toEqual([
@@ -967,15 +1047,24 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
 
     test('writes answer 202 with the request; an address in use is 409', async () => {
       const target = await makeAdmin('httpwrites');
-      for (const [method, path, body] of [
-        ['PATCH', `/admins/${target.adminId}`, { display_name: 'Http Name', reason: REASON }],
-        ['POST', `/admins/${target.adminId}/suspend`, { reason: REASON }],
-        ['POST', `/admins/${target.adminId}/reset-mfa`, { reason: REASON }],
-        ['POST', `/admins/${target.adminId}/deactivate`, { reason: REASON }],
+      for (const [method, path, body, action] of [
+        [
+          'PATCH',
+          `/admins/${target.adminId}`,
+          { display_name: 'Http Name', reason: REASON },
+          'admin.update',
+        ],
+        ['POST', `/admins/${target.adminId}/suspend`, { reason: REASON }, 'admin.suspend'],
+        ['POST', `/admins/${target.adminId}/reset-mfa`, { reason: REASON }, 'admin.mfa.reset'],
+        ['POST', `/admins/${target.adminId}/deactivate`, { reason: REASON }, 'admin.deactivate'],
       ] as const) {
+        const before = await chainNow();
         const response = await call(manager, method, path, body);
         expect(response.status).toBe(202);
+        // MOD-01 API gate item 3: the route writes exactly the request's row.
+        expect(await auditSince(manager.adminId, before)).toEqual([`${action}.request`]);
       }
+      const beforeInvite = await chainNow();
       const invite = await call(manager, 'POST', '/admins/invite', {
         email: email('httpinvite'),
         full_name: 'Http Invited Admin',
@@ -984,6 +1073,7 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
         reason: REASON,
       });
       expect(invite.status).toBe(202);
+      expect(await auditSince(manager.adminId, beforeInvite)).toEqual(['admin.invite.request']);
       const taken = await call(manager, 'POST', '/admins/invite', {
         email: email('decider'),
         full_name: 'Http Invited Admin',
@@ -1003,10 +1093,13 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
     test('unlock: at once without an open incident, through approval with one (rule 44)', async () => {
       const plain = await makeAdmin('lockedplain');
       await lock(plain.adminId, null);
+      const beforeUnlock = await chainNow();
       const done = await call(decider, 'POST', `/admins/${plain.adminId}/unlock`, {
         reason: REASON,
       });
       expect(done.status).toBe(200);
+      // MOD-01 API gate item 3: an unlock at once writes exactly `admin.unlock`.
+      expect(await auditSince(decider.adminId, beforeUnlock)).toEqual(['admin.unlock']);
       const row = await adminRow(plain.adminId);
       expect(row?.locked_until).toBeNull();
       expect(row?.failed_logins).toBe(0);
@@ -1025,14 +1118,28 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
 
       const held = await makeAdmin('lockedheld');
       await lock(held.adminId, 'contained');
+      const beforeAsk = await chainNow();
       const asked = await call(decider, 'POST', `/admins/${held.adminId}/unlock`, {
         reason: REASON,
       });
       expect(asked.status).toBe(202);
+      expect(await auditSince(decider.adminId, beforeAsk)).toEqual(['admin.unlock.request']);
       expect((await adminRow(held.adminId))?.locked_until).not.toBeNull();
       const { approval_id } = (await asked.json()) as { approval_id: string };
+      const beforeApproval = await chainNow();
       const approved = await access.approvals.approve(actor(superDecider), approval_id, null);
       expect(approved.ok).toBe(true);
+      expect(await auditSince(superDecider.adminId, beforeApproval)).toEqual([
+        'approval.approve',
+        'admin.unlock',
+        'approval.execute',
+      ]);
+      expect(await auditOfApproval(approval_id)).toEqual([
+        'admin.unlock.request',
+        'approval.approve',
+        'admin.unlock',
+        'approval.execute',
+      ]);
       expect((await adminRow(held.adminId))?.locked_until).toBeNull();
 
       expect(

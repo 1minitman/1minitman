@@ -215,6 +215,343 @@
           "status",
           "checks"
         ]
+      },
+      "PublicSiteConfig": {
+        "type": "object",
+        "properties": {
+          "banner": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Changes when the message changes, so dismissals reset."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "incident",
+                  "maintenance",
+                  "offer",
+                  "info"
+                ]
+              },
+              "message": {
+                "$ref": "#/components/schemas/LocalisedText"
+              },
+              "link_label": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/LocalisedText"
+                  },
+                  {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                ]
+              },
+              "link_target": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "dismissible": {
+                "type": "boolean",
+                "description": "Always false for an incident."
+              },
+              "starts_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "ends_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "message",
+              "link_label",
+              "link_target",
+              "dismissible",
+              "starts_at",
+              "ends_at"
+            ],
+            "description": "At most one, by priority incident > maintenance > offer > info."
+          },
+          "maintenance": {
+            "$ref": "#/components/schemas/SiteMaintenance"
+          },
+          "app": {
+            "$ref": "#/components/schemas/SiteApp"
+          },
+          "locales": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SiteLocale"
+            }
+          },
+          "contacts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "banner",
+          "maintenance",
+          "app",
+          "locales",
+          "contacts"
+        ]
+      },
+      "LocalisedText": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        },
+        "description": "Locale code → text; `en` is always present."
+      },
+      "SiteMaintenance": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "On when the website setting is on or a maintenance window for `web` is active (DEC-012)."
+          },
+          "message": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LocalisedText"
+              },
+              {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            ]
+          },
+          "until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "status_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "exempt_forms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Forms that stay open during maintenance (the safety report)."
+          }
+        },
+        "required": [
+          "enabled",
+          "message",
+          "until",
+          "status_url",
+          "exempt_forms"
+        ]
+      },
+      "SiteApp": {
+        "type": "object",
+        "properties": {
+          "ios": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "live",
+                  "coming_soon",
+                  "unavailable"
+                ]
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "app_store_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "provider_token": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "status",
+              "url",
+              "app_store_id",
+              "provider_token"
+            ]
+          },
+          "android": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "live",
+                  "coming_soon",
+                  "unavailable"
+                ]
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "package_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "status",
+              "url",
+              "package_name"
+            ]
+          },
+          "countries_available": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "min_os": {
+            "type": "object",
+            "properties": {
+              "ios": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "android": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ios",
+              "android"
+            ]
+          },
+          "cta_label": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LocalisedText"
+              },
+              {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            ]
+          },
+          "badge_assets": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "qr_target": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ios",
+          "android",
+          "countries_available",
+          "min_os",
+          "cta_label",
+          "badge_assets",
+          "qr_target"
+        ]
+      },
+      "SiteLocale": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "native_name": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Offered on the website (DEC-011)."
+          }
+        },
+        "required": [
+          "code",
+          "native_name",
+          "enabled"
+        ]
+      },
+      "I18nCatalogue": {
+        "type": "object",
+        "properties": {
+          "locale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "pcm",
+              "fr"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "strings": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "locale",
+          "version",
+          "strings"
+        ]
       }
     },
     "parameters": {}
@@ -293,6 +630,151 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Readiness"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/public/v1/config": {
+      "get": {
+        "tags": [
+          "Website"
+        ],
+        "summary": "Banner, maintenance state, app availability, languages and contacts for the website",
+        "security": [],
+        "x-rate-limit-policy": null,
+        "responses": {
+          "200": {
+            "description": "The website config. `Cache-Control: public, max-age=60`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicSiteConfig"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/public/v1/i18n/{locale}": {
+      "get": {
+        "tags": [
+          "Translations"
+        ],
+        "summary": "The published strings of a locale",
+        "description": "For the website and the billing web app. The newest publish's snapshot, byte for byte (TRX-082): an edit in A25 changes nothing here until it is reviewed and published. `ETag` names the version; send it back as `If-None-Match` for a 304. Overlay the strings on the bundled catalogue; a key missing here falls back to the bundle, then to English (rule 20). 503 when the snapshot cannot be read or does not match its recorded SHA-256.",
+        "security": [],
+        "x-rate-limit-policy": null,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "pcm",
+                "fr"
+              ]
+            },
+            "required": true,
+            "name": "locale",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "if-none-match",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The catalogue.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^(W\\/)?\"[\\x21\\x23-\\x7E]*\"$"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/I18nCatalogue"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Unchanged since the `If-None-Match` version."
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
