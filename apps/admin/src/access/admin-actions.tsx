@@ -94,18 +94,30 @@ const send = async (write: AdminWrite, header: IdempotencyHeader): Promise<Write
 };
 
 /**
+ * The key holder of each write: one per kind of write and admin acted on, so a write left open on
+ * one admin keeps its key while another admin is acted on, and its retry is still the same request.
+ */
+export const createWriteKeys = (newKey: () => ActionKey = () => createActionKey()) => {
+  const keys = new Map<string, ActionKey>();
+  return (write: AdminWrite): ActionKey => {
+    const slot = 'adminId' in write ? `${write.op}:${write.adminId}` : write.op;
+    const key = keys.get(slot) ?? newKey();
+    keys.set(slot, key);
+    return key;
+  };
+};
+
+/**
  * Sends one A08 write. Each kind of write keeps its key while its last try got no answer or asked
  * for a fresh check, so sending again cannot make a second request.
  */
 export const useAdminWrite = () => {
   const stepUp = useStepUp();
   const queryClient = useQueryClient();
-  const [keys] = useState(() => new Map<string, ActionKey>());
+  const [keyFor] = useState(() => createWriteKeys());
   return useMutation({
     mutationFn: (write: AdminWrite): Promise<WriteOutcome> => {
-      const slot = 'adminId' in write ? `${write.op}:${write.adminId}` : write.op;
-      const key = keys.get(slot) ?? createActionKey();
-      keys.set(slot, key);
+      const key = keyFor(write);
       return stepUp.run(
         () => key.run(write, (header) => send(write, header)),
         t(STEP_UP[write.op]),

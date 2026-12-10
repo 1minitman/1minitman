@@ -80,6 +80,7 @@ export const adminI18nListRoute = createRoute({
   summary: 'Search the translation catalogue',
   description:
     'Rows by key, then locale. `key_prefix` filters by the surface that uses a string (rule 21); ' +
+    '`key` is one key exactly (never a longer key that starts the same); sending both is 422. ' +
     '`missing` lists the English rows with no row yet in that locale. Pages of 25, 50 or 100.',
   request: { query: AdminI18nListQuerySchema },
   responses: {
