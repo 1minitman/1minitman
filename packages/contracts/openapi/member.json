@@ -1200,21 +1200,17 @@
         "additionalProperties": false
       },
       "PasswordLoginResponse": {
-        "oneOf": [
+        "anyOf": [
           {
             "$ref": "#/components/schemas/MemberSignedIn"
           },
           {
+            "$ref": "#/components/schemas/MemberWebSignedIn"
+          },
+          {
             "$ref": "#/components/schemas/DeviceConfirmationRequired"
           }
-        ],
-        "discriminator": {
-          "propertyName": "status",
-          "mapping": {
-            "signed_in": "#/components/schemas/MemberSignedIn",
-            "device_confirmation_required": "#/components/schemas/DeviceConfirmationRequired"
-          }
-        }
+        ]
       },
       "MemberSignedIn": {
         "type": "object",
@@ -1274,6 +1270,66 @@
           "access_token",
           "access_token_expires_at",
           "refresh_token",
+          "refresh_token_expires_at",
+          "account_status",
+          "onboarding_step",
+          "new_device"
+        ]
+      },
+      "MemberWebSignedIn": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "signed_in"
+            ]
+          },
+          "token_type": {
+            "type": "string",
+            "enum": [
+              "Bearer"
+            ]
+          },
+          "access_token": {
+            "type": "string"
+          },
+          "access_token_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "refresh_token_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "account_status": {
+            "type": "string",
+            "enum": [
+              "onboarding",
+              "active",
+              "restricted",
+              "suspended",
+              "banned",
+              "deletion_pending"
+            ]
+          },
+          "onboarding_step": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 10
+          },
+          "new_device": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "status",
+          "token_type",
+          "access_token",
+          "access_token_expires_at",
           "refresh_token_expires_at",
           "account_status",
           "onboarding_step",
@@ -1392,6 +1448,16 @@
         "required": [
           "pending_token",
           "channel"
+        ]
+      },
+      "MemberSignedInResponse": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/MemberSignedIn"
+          },
+          {
+            "$ref": "#/components/schemas/MemberWebSignedIn"
+          }
         ]
       },
       "DeviceVerifyRequest": {
@@ -3084,9 +3150,22 @@
           "Member auth"
         ],
         "summary": "Sign in with e-mail and password (L1)",
-        "description": "Never says whether the e-mail has an account: an unknown e-mail, a wrong password and a password that must be reset give the same 401 in comparable time (rule 4). Five wrong passwords pause the account for 15 minutes (423, rule 8). On a trusted device the answer is `signed_in`; on an unseen one, `device_confirmation_required` with a pending token for `device/start` and `device/verify` (rule 11). Send `X-Client-Platform`.",
+        "description": "Never says whether the e-mail has an account: an unknown e-mail, a wrong password and a password that must be reset give the same 401 in comparable time (rule 4). Five wrong passwords pause the account for 15 minutes (423, rule 8). On a trusted device the answer is `signed_in`; on an unseen one, `device_confirmation_required` with a pending token for `device/start` and `device/verify` (rule 11). Send `X-Client-Platform`. The web app sends `X-Client-Mode: web` and `X-CSRF: 1`: the refresh token is then set in its cookie and left out of the answer (MOD-03-API-09).",
         "security": [],
         "x-rate-limit-policy": "login.ip",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "web"
+              ]
+            },
+            "required": false,
+            "name": "x-client-mode",
+            "in": "header"
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -3122,8 +3201,9 @@
             }
           },
           "403": {
-            "description": "`integrity_failed`: Integrity check failed",
+            "description": "`csrf_failed`: Cross-site request refused; `integrity_failed`: Integrity check failed",
             "x-problem-codes": [
+              "csrf_failed",
               "integrity_failed"
             ],
             "content": {
@@ -3333,9 +3413,22 @@
           "Member auth"
         ],
         "summary": "Confirm the new device with its code (L3)",
-        "description": "The right code trusts the device, opens the session and sends the member the \"New sign-in\" alert (N18, rule 11). The pending token is then spent.",
+        "description": "The right code trusts the device, opens the session and sends the member the \"New sign-in\" alert (N18, rule 11). The pending token is then spent. In cookie mode (`X-Client-Mode: web`) the refresh token is set in the web app cookie and left out (MOD-03-API-09).",
         "security": [],
         "x-rate-limit-policy": null,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "web"
+              ]
+            },
+            "required": false,
+            "name": "x-client-mode",
+            "in": "header"
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -3352,7 +3445,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MemberSignedIn"
+                  "$ref": "#/components/schemas/MemberSignedInResponse"
                 }
               }
             }
@@ -3361,6 +3454,19 @@
             "description": "`unauthenticated`: Not signed in",
             "x-problem-codes": [
               "unauthenticated"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`csrf_failed`: Cross-site request refused",
+            "x-problem-codes": [
+              "csrf_failed"
             ],
             "content": {
               "application/problem+json": {
