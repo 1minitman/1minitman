@@ -14,12 +14,16 @@ import { mountAuditRoutes } from './audit-routes';
 import type { Sessions } from '../application/sessions';
 import { mountOwnAccountRoutes } from './own-account-routes';
 import { mountSessionRoutes } from './session-routes';
+import type { SecurityAlerts } from '../application/security-alerts';
+import { mountAlertRoutes } from './alert-routes';
 import { mountApprovalRoutes } from './approval-routes';
 import { mountRbacRoutes } from './rbac-routes';
 import { mountAdminManagementRoutes } from './admin-management-routes';
 import { mountAdminDeviceRoutes } from './admin-device-routes';
 import type { AdminDirectory } from '../infrastructure/admin-directory';
 import type { AdminDevices } from '../infrastructure/admin-devices';
+import type { BreakGlass } from '../infrastructure/break-glass';
+import { mountBreakGlassRoutes } from './break-glass-routes';
 import type { RbacReader } from '../infrastructure/rbac-reader';
 import type { ApprovalEngine } from '../infrastructure/approval-engine';
 import { mountSignInRoutes, type SignInRoutesDeps } from './sign-in-routes';
@@ -28,6 +32,8 @@ import { mountSignInRoutes, type SignInRoutesDeps } from './sign-in-routes';
 export type AdminSignInWiring = Omit<SignInRoutesDeps, 'guards' | 'rateLimits' | 'idempotency'> & {
   ownAccount: OwnAccount;
   sessions: Sessions;
+  /** Sign-in alerts and the answer to them (MOD-01-API-09 (a)). */
+  securityAlerts: SecurityAlerts;
 };
 
 /** One refusal for every unwired step. */
@@ -56,6 +62,12 @@ const unwired: AdminSignInWiring = {
   passkeyEnrolment: {
     options: down,
     verify: down,
+  },
+  securityAlerts: {
+    signInAlerts: { afterFailure: down, afterSignIn: down },
+    list: down,
+    access: down,
+    respond: down,
   },
   sessions: {
     stepUpOptions: down,
@@ -90,6 +102,7 @@ const unwiredDirectory: AdminDirectory = {
 };
 
 const unwiredDevices: AdminDevices = { list: down, register: down, revoke: down };
+const unwiredBreakGlass: BreakGlass = { accountId: down, close: down };
 
 const unwiredRbac: RbacReader = {
   permissions: down,
@@ -137,6 +150,8 @@ export interface AdminAccessRoutesDeps {
   adminDirectory?: AdminDirectory;
   /** Trusted devices (MOD-01-API-09 (b)); without it every device route answers 503. */
   adminDevices?: AdminDevices;
+  /** Break-glass (MOD-01-API-09 (c)); without it both routes answer 503. */
+  breakGlass?: BreakGlass;
 }
 
 /** MOD-01 routes on the admin surface router (base path `/admin/v1`). */
@@ -171,6 +186,12 @@ export const mountAdminAccessRoutes = (router: Router, deps: AdminAccessRoutesDe
     sessions: wiring.sessions,
     idempotency: deps.idempotency,
   });
+  mountAlertRoutes(router, {
+    appEnv: wiring.appEnv,
+    guards: deps.guards,
+    alerts: wiring.securityAlerts,
+    idempotency: deps.idempotency,
+  });
   mountApprovalRoutes(router, {
     guards: deps.guards,
     approvals: deps.approvals ?? unwiredApprovals,
@@ -191,6 +212,13 @@ export const mountAdminAccessRoutes = (router: Router, deps: AdminAccessRoutesDe
   mountAdminDeviceRoutes(router, {
     guards: deps.guards,
     devices: deps.adminDevices ?? unwiredDevices,
+    idempotency: deps.idempotency,
+  });
+  mountBreakGlassRoutes(router, {
+    appEnv: wiring.appEnv,
+    guards: deps.guards,
+    breakGlass: deps.breakGlass ?? unwiredBreakGlass,
+    approvals: deps.approvals ?? unwiredApprovals,
     idempotency: deps.idempotency,
   });
   mountAuditRoutes(router, {

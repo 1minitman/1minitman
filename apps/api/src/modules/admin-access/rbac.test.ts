@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
 import {
+  adminAuditLog,
   adminMfaFactors,
   adminRolePermissions,
   adminRoles,
@@ -8,7 +9,7 @@ import {
   adminUserRoles,
   adminUsers,
 } from '@1minitman/db/schema';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
 import type { AdminCheckInput } from '../../platform/auth/admin';
@@ -821,6 +822,82 @@ describe.skipIf(!url)('roles and grants on PostgreSQL (rules 25–31)', () => {
       });
       expect(missing.status).toBe(404);
     });
+
+    test('each write route audits exactly its request; its approval, exactly approve, change, execute', async () => {
+      const auditOf = async (approvalId: string) =>
+        (
+          await database.db
+            .select({ action: adminAuditLog.action })
+            .from(adminAuditLog)
+            .where(eq(adminAuditLog.approvalId, approvalId))
+            .orderBy(asc(adminAuditLog.chainSeq))
+        ).map((row) => row.action);
+      const custom = await role('auditwrites', ['users.read']);
+      const subject = await makeAdmin('audit-subject');
+      const day = 86_400_000;
+      const [grant] = await withAdminTx(database, (tx) =>
+        tx
+          .insert(adminUserRoles)
+          .values({
+            adminId: subject.adminId,
+            roleId: custom,
+            expiresAt: new Date(Date.now() + day),
+          })
+          .returning({ id: adminUserRoles.id }),
+      );
+      const grantId = grant?.id ?? '';
+      /** Asks over the route, checks the request's audit, approves and checks the rest. */
+      const audited = async (action: string, method: string, path: string, body: object) => {
+        const res = await call(manager, method, path, { ...body, reason: REASON });
+        expect(res.status).toBe(202);
+        const { approval_id: id } = (await res.json()) as { approval_id: string };
+        expect(await auditOf(id)).toEqual([`${action}.request`]);
+        expect((await access.approvals.approve(actor(decider), id, null)).ok).toBe(true);
+        expect(await auditOf(id)).toEqual([
+          `${action}.request`,
+          'approval.approve',
+          action,
+          'approval.execute',
+        ]);
+      };
+      await audited('role.create', 'POST', '/roles', {
+        key: `a_audit_${letters}`,
+        name: 'Audited role',
+        description: 'A role made to check its audit rows',
+        permissions: ['users.read'],
+      });
+      await audited('role.update', 'PATCH', `/roles/${custom}`, { name: 'Renamed for audit' });
+      await audited('role.permissions.set', 'PUT', `/roles/${custom}/permissions`, {
+        permissions: ['users.read', 'users.ban'],
+      });
+      await audited('role.clone', 'POST', `/roles/${custom}/clone`, {
+        key: `b_audit_${letters}`,
+        name: 'Audited copy',
+        description: 'A copy made to check its audit rows',
+      });
+      await audited('role.retire', 'POST', `/roles/${custom}/retire`, {});
+      await audited('role.restore', 'POST', `/roles/${custom}/restore`, {});
+      await audited('grant.create', 'POST', '/grants', {
+        admin_id: subject.adminId,
+        role_id: custom,
+        scope_kind: 'country',
+        scope_value: 'GH',
+      });
+      await audited('grant.extend', 'POST', `/grants/${grantId}/extend`, {
+        expires_at: new Date(Date.now() + 2 * day).toISOString(),
+      });
+      const [created] = await database.db
+        .select({ id: adminUserRoles.id })
+        .from(adminUserRoles)
+        .where(
+          and(
+            eq(adminUserRoles.adminId, subject.adminId),
+            eq(adminUserRoles.scopeValue, 'GH'),
+            isNull(adminUserRoles.revokedAt),
+          ),
+        );
+      await audited('grant.revoke', 'POST', `/grants/${created?.id ?? ''}/revoke`, {});
+    }, 30_000);
 
     test('a write answers 202 with the request and changes nothing yet (rule 7)', async () => {
       const key = `h_role_${letters}`;

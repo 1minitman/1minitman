@@ -37,6 +37,10 @@ import {
   type ApprovalAnnouncerDeps,
 } from './infrastructure/approval-announcer';
 import { createApprovalEngine, type ApprovalEngine } from './infrastructure/approval-engine';
+import { createSecurityAlerts, type AlertRaised } from './application/security-alerts';
+import { createAlertsRepository } from './infrastructure/alerts-repository';
+import { createAlertMailer } from './infrastructure/alert-mail';
+import type { Logger } from '../../platform/logger';
 import { registerRbacExecutors } from './infrastructure/rbac-executors';
 import { createRbacReader, type RbacReader } from './infrastructure/rbac-reader';
 import { registerAdminManagementExecutors } from './infrastructure/admin-management-executors';
@@ -46,6 +50,11 @@ import {
   registerDeviceExecutors,
   type AdminDevices,
 } from './infrastructure/admin-devices';
+import {
+  createBreakGlass,
+  registerBreakGlassExecutor,
+  type BreakGlass,
+} from './infrastructure/break-glass';
 import { createQueueReassigners, type QueueReassigners } from './application/queue-reassigner';
 
 export {
@@ -93,6 +102,8 @@ export interface AdminAccess {
   adminDirectory: AdminDirectory;
   /** Trusted devices: list, registration through approval, revocation (MOD-01-API-09 (b)). */
   adminDevices: AdminDevices;
+  /** Break-glass: the account's id and the immediate close (MOD-01-API-09 (c)). */
+  breakGlass: BreakGlass;
   /**
    * Where each module that owns a work queue registers its `QueueReassigner` (rule 41,
    * GAP-MOD01-31): a deactivated admin's work goes back through every one of them.
@@ -112,6 +123,10 @@ export interface AdminAccessDeps {
   exportsStorage?: Pick<ObjectStorage, 'presignDownload'> | null;
   /** After sessions end, `session.revoked` to the admin's tabs (MOD-01-API-05c); none in tools. */
   sessionsEnded?: SessionsEnded;
+  /** After an alert is written, `security.alert` to its recipients (MOD-01-API-09 (a)). */
+  alertRaised?: AlertRaised;
+  /** Where an alert rule that failed is reported; the sign-in goes on (MOD-01-API-09 (a)). */
+  logger?: Pick<Logger, 'warn'>;
   /**
    * Sends an approval event to one admin's tabs (`AdminStreamHub.publishToAdmin`); with it, every
    * committed request and decision also writes the bell rows (TRX-116). None in tools.
@@ -129,6 +144,12 @@ export interface AdminAccessDeps {
     breach: BreachCheck;
     /** Tests only: wraps the password check to count calls (rule 8). */
     verifyPassword?: (password: string, hash: string) => Promise<boolean>;
+    /**
+     * Tests only: the floor every password-step answer waits for (rule 8), 600 ms when left out.
+     * Suites that do not test rule 8 pass 0, so each wrong password does not cost a real sleep;
+     * the rule-8 tests in `sign-in.test.ts` keep the default.
+     */
+    passwordFloorMs?: number;
   };
 }
 
@@ -143,6 +164,8 @@ export const createAdminAccess = ({
   now = () => new Date(),
   exportsStorage,
   sessionsEnded,
+  alertRaised,
+  logger,
   approvalEvents,
   signIn: signInDeps,
   fieldCipher,
@@ -154,12 +177,15 @@ export const createAdminAccess = ({
   // So do admin accounts (MOD-01-API-08). Without the field cipher (tools), an invite cannot
   // seal its token and refuses with 503 when approved.
   const queueReassigners = createQueueReassigners();
+  const cipher = signInDeps?.cipher ?? fieldCipher ?? noCipher;
   registerAdminManagementExecutors(approvalRegistry, {
-    cipher: signInDeps?.cipher ?? fieldCipher ?? noCipher,
+    cipher,
     reassigners: queueReassigners,
     ...(sessionsEnded ? { sessionsEnded } : {}),
   });
   registerDeviceExecutors(approvalRegistry);
+  // Opening the break-glass account is an approval too (MOD-01-API-09 (c)).
+  registerBreakGlassExecutor(approvalRegistry);
   const session: AdminAccess['session'] = async (request) => {
     const token = readSessionToken(appEnv, request.headers.get('cookie'));
     if (!token || !isWellFormedToken(token)) return { allow: false, code: 'unauthenticated' };
@@ -178,7 +204,19 @@ export const createAdminAccess = ({
     ports,
     sessionLive: (sessionId) => sessionRepository.sessionLive(sessionId, now()),
   });
-  const repository = createSignInRepository(database);
+  // Each alert that names an admin e-mails them N38 (GAP-MOD01-07); no field key, no e-mail.
+  const alertMail = createAlertMailer(cipher, logger);
+  const repository = createSignInRepository(database, alertRaised, alertMail);
+  const securityAlerts =
+    signInDeps &&
+    createSecurityAlerts({
+      repository: createAlertsRepository(database, alertMail),
+      state: signInDeps.state,
+      ...(alertRaised ? { alertRaised } : {}),
+      ...(sessionsEnded ? { sessionsEnded } : {}),
+      ...(logger ? { logger } : {}),
+      now,
+    });
   const approvals = createApprovalEngine({
     database,
     registry: approvalRegistry,
@@ -197,9 +235,13 @@ export const createAdminAccess = ({
         cipher: signInDeps.cipher,
         passkeys: signInDeps.passkeys,
         verifyPassword: signInDeps.verifyPassword,
+        ...(signInDeps.passwordFloorMs === undefined
+          ? {}
+          : { passwordFloorMs: signInDeps.passwordFloorMs }),
         limiter,
         now,
         pendingSeconds: PENDING_SIGNIN_SECONDS,
+        alerts: securityAlerts!.signInAlerts,
         // The pipeline's IP step, for an admin who has no session yet.
         ipAllowed: async (ip) =>
           (
@@ -218,6 +260,7 @@ export const createAdminAccess = ({
             verified,
             ...(caller.ip ? { ip: caller.ip } : {}),
             ...(caller.userAgent ? { userAgent: caller.userAgent } : {}),
+            ...(caller.country ? { ipCountry: caller.country } : {}),
             now: now(),
           }),
       }),
@@ -243,6 +286,7 @@ export const createAdminAccess = ({
       ...(sessionsEnded ? { sessionsEnded } : {}),
       now,
     }),
+    securityAlerts: securityAlerts!,
     passkeyEnrolment: createPasskeyEnrolment({
       repository,
       state: signInDeps.state,
@@ -280,6 +324,7 @@ export const createAdminAccess = ({
       recentlyVerified: (sessionId, at) => repository.recentlyVerified(sessionId, at),
       now,
     }),
+    breakGlass: createBreakGlass(database, sessionsEnded ? { sessionsEnded } : {}),
     queueReassigners,
   };
 };
@@ -297,7 +342,21 @@ export {
   withAuditedAdminTx,
   writeAudit,
 } from './infrastructure/audit-writer';
-export type { AuditContext, AuditedRow, AuditEntry, AuditFn } from './infrastructure/audit-writer';
+export type {
+  AuditAppended,
+  AuditContext,
+  AuditedRow,
+  AuditEntry,
+  AuditFn,
+} from './infrastructure/audit-writer';
+export { onAuditCommitted } from './infrastructure/audit-writer';
+/** The stream event of a committed audit row, and who receives it (GAP-MOD01-05 (e)). */
+export const AUDIT_APPENDED_EVENT = 'audit.appended';
+export const AUDIT_APPENDED_PERMISSION = 'audit.read';
+
+// MOD-01-API-09 (a): sign-in alerts and the stream events they and the audit log raise.
+export { SECURITY_ALERT_EVENT } from './application/security-alerts';
+export type { AlertRaised, RaisedAlert } from './application/security-alerts';
 export {
   AUDIT_MASKED,
   AUDIT_SECRET,
@@ -308,6 +367,8 @@ export {
 } from './domain/audit-diff';
 export type { ShieldOptions } from './domain/audit-diff';
 export { auditContextFrom } from './http/audit-context';
+// MOD-02-API-07: the caller details another module passes to the approval engine.
+export { callerFrom } from './http/sign-in-routes';
 
 // MOD-01-API-03: the pipeline, scopes and GET /me.
 export { PASSWORD_CHANGE_ROUTES, createPipelinePorts } from './infrastructure/pipeline-ports';
@@ -318,6 +379,22 @@ export { mountAdminAccessRoutes } from './http/routes';
 export type { AuditLog } from './application/audit-log';
 export { createPasskeyVerifier } from './infrastructure/passkey-verifier';
 export { inviteTokenDigest, newInviteToken } from './application/sign-in';
+// MOD-01-API-09 (d): the first admins, for the bootstrap CLI (TRX-134).
+export { activateIfReady } from './infrastructure/signin-repository';
+export {
+  BOOTSTRAP_ROLE,
+  BootstrapRefused,
+  bootstrapAdmins,
+  type BootstrapInput,
+  type BootstrapInvite,
+  type BootstrapPerson,
+  type BootstrapRefusal,
+} from './infrastructure/bootstrap';
+export {
+  DISPLAY_NAME,
+  FULL_NAME,
+  normaliseEmail,
+} from './infrastructure/admin-management-executors';
 export { INVITE_ENROLMENT_ROUTES } from './infrastructure/pipeline-ports';
 export type { AdminAccessRoutesDeps, AdminSignInWiring } from './http/routes';
 
@@ -353,7 +430,12 @@ export {
   APPROVAL_REQUESTED_NOTIFICATION,
   approvalTitle,
 } from './infrastructure/approval-announcer';
-export type { ApprovalEngine, ApprovalRow, ApprovalStatus } from './infrastructure/approval-engine';
+export type {
+  ApprovalActor,
+  ApprovalEngine,
+  ApprovalRow,
+  ApprovalStatus,
+} from './infrastructure/approval-engine';
 export { approvalAccepted } from './http/approval-routes';
 
 // MOD-01-API-08: admin user management and the QueueReassigner port.

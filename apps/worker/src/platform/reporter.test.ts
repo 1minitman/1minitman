@@ -106,7 +106,51 @@ test('an error reaches Sentry with the job tags and nothing personal', async () 
   expect(Object.keys(event.contexts ?? {}).sort()).toEqual(['runtime', 'trace']);
   // And the address is nowhere in what was sent.
   expect(envelopes.join('')).not.toContain(userEmail);
-  // Nor the phone number or the secret (GAP-MOD00-75).
-  expect(envelopes.join('')).not.toContain('0147');
-  expect(envelopes.join('')).not.toContain(secret);
+  // Nor the phone number or the secret (GAP-MOD00-75). Across the whole envelope, only runs a
+  // random id cannot hold: the number as written, its digits, and its last seven digits.
+  const sent = envelopes.join('');
+  const digits = phone.replace(/\D/g, '');
+  expect(sent).not.toContain(phone);
+  expect(sent).not.toContain(digits);
+  expect(sent).not.toContain(digits.slice(-7));
+  expect(sent).not.toContain(secret);
+  // A short piece of the number is checked only in the fields that carry data: a random event,
+  // session, trace or span id, or a timestamp, can hold any four digits (the P-0170 flake).
+  const data = stringsIn([
+    (event as Record<string, unknown>).message,
+    event.exception,
+    (event as Record<string, unknown>).extra,
+    event.contexts,
+    event.breadcrumbs,
+    event.user,
+    event.tags,
+  ]);
+  expect(data.length).toBeGreaterThan(0);
+  for (const value of data) {
+    expect(value).not.toContain(digits.slice(-4));
+    expect(value).not.toContain(secret);
+  }
 });
+
+/** Keys whose values are random or clock-made, never data from the job. */
+const GENERATED_KEYS = new Set([
+  'event_id',
+  'sid',
+  'trace_id',
+  'span_id',
+  'parent_span_id',
+  'timestamp',
+  'start_timestamp',
+]);
+
+/** Every string value under `value`, skipping the generated keys. */
+function stringsIn(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.flatMap(stringsIn);
+  if (value && typeof value === 'object') {
+    return Object.entries(value).flatMap(([key, inner]) =>
+      GENERATED_KEYS.has(key) ? [] : stringsIn(inner),
+    );
+  }
+  return [];
+}

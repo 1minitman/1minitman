@@ -1,0 +1,105 @@
+import { afterAll, describe, expect, test } from 'bun:test';
+import postgres from 'postgres';
+import {
+  PUBLIC_REMOTE_CONFIG_KEYS,
+  REMOTE_CONFIG_KEYS,
+  type RemoteConfigValue,
+} from './generated/remote-config-keys';
+import {
+  readRemoteConfigKeys,
+  renderRemoteConfigKeys,
+  specOf,
+  type RemoteConfigKeyRow,
+} from './remote-config-keys';
+import { databaseReady } from './test-env';
+
+// MOD-02-DB-01: the typed remote-config key registry. The renderer is tested on its own; on
+// PostgreSQL, the committed file must equal what the migrated database renders, so a migration
+// that adds or retypes a key fails here until `pnpm db:config-keys` is run.
+const row = (over: Partial<RemoteConfigKeyRow> = {}): RemoteConfigKeyRow => ({
+  key: 'intro.window_hours',
+  value_type: 'int',
+  is_public: true,
+  permission_key: 'config.remote',
+  unit: 'hours',
+  min_value: '1',
+  max_value: '72.5',
+  group_key: 'intro',
+  ...over,
+});
+
+describe('the registry renderer', () => {
+  test('a row becomes its spec, numbers parsed and nulls kept', () => {
+    expect(specOf(row())).toEqual({
+      valueType: 'int',
+      isPublic: true,
+      permissionKey: 'config.remote',
+      unit: 'hours',
+      min: 1,
+      max: 72.5,
+      group: 'intro',
+    });
+    expect(specOf(row({ unit: null, min_value: null, max_value: null, group_key: null }))).toEqual({
+      valueType: 'int',
+      isPublic: true,
+      permissionKey: 'config.remote',
+      unit: null,
+      min: null,
+      max: null,
+      group: null,
+    });
+  });
+
+  test('it renders each key as a typed entry', () => {
+    const source = renderRemoteConfigKeys([row(), row({ key: 'app.name', value_type: 'string' })]);
+    expect(source).toContain(
+      "  'intro.window_hours': {\n    valueType: 'int',\n    isPublic: true,\n    permissionKey: 'config.remote',\n    unit: 'hours',\n    min: 1,\n    max: 72.5,\n    group: 'intro',\n  },",
+    );
+    expect(source).toContain("  'app.name': {\n    valueType: 'string',");
+    expect(source).toContain('} as const satisfies Record<string, RemoteConfigKeySpec>;');
+  });
+
+  test('it refuses a key or a text it cannot write as a literal', () => {
+    expect(() => renderRemoteConfigKeys([row({ key: "bad'key" })])).toThrow(
+      'key cannot be rendered',
+    );
+    expect(() => renderRemoteConfigKeys([row({ unit: "it's" })])).toThrow('cannot be rendered');
+    expect(() => renderRemoteConfigKeys([row({ group_key: 'a\\b' })])).toThrow(
+      'cannot be rendered',
+    );
+  });
+});
+
+describe('the generated registry', () => {
+  test('keys are typed by their value type', () => {
+    const hours: RemoteConfigValue<'admin.invite_valid_hours'> = 48;
+    expect(hours).toBe(48);
+    expect(REMOTE_CONFIG_KEYS['admin.invite_valid_hours'].valueType).toBe('int');
+    expect(REMOTE_CONFIG_KEYS['app.recommended_update_snooze_days']).toMatchObject({
+      valueType: 'int',
+      isPublic: true,
+    });
+  });
+
+  test('the public keys are the ones marked public', () => {
+    // 47 until 0018 removed the public login.lockout_minutes (TRX-131).
+    expect(PUBLIC_REMOTE_CONFIG_KEYS).toHaveLength(46);
+    expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('app.recommended_update_snooze_days');
+    expect(PUBLIC_REMOTE_CONFIG_KEYS).not.toContain('admin.invite_valid_hours');
+  });
+});
+
+const url = process.env.DATABASE_URL;
+const sql = databaseReady({ DATABASE_URL: url }) ? postgres(url ?? '', { max: 1 }) : null;
+afterAll(() => sql?.end());
+
+describe.skipIf(!sql)('the registry on PostgreSQL', () => {
+  test('the committed file is what the migrated database renders', async () => {
+    const rows = (await readRemoteConfigKeys(sql!)).filter((each) => !each.key.startsWith('test.'));
+    const committed = await Bun.file(
+      new URL('./generated/remote-config-keys.ts', import.meta.url),
+    ).text();
+    expect(committed).toBe(renderRemoteConfigKeys(rows));
+    expect(Object.keys(REMOTE_CONFIG_KEYS)).toHaveLength(rows.length);
+  });
+});

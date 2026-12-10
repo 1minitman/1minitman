@@ -14,6 +14,8 @@
     "status": "bun --env-file=../../.env.development src/cli/migrate.ts status",
     "roles": "bun --env-file=../../.env.development src/cli/roles.ts",
     "lint:schema": "bun --env-file=../../.env.development src/cli/lint-schema.ts",
+    "config-keys": "bun --env-file=../../.env.development src/cli/config-keys.ts",
+    "seed:legal-drafts": "bun --env-file=../../.env.development src/cli/seed-legal-drafts.ts",
     "pull": "bun --env-file=../../.env.development --bun drizzle-kit pull && node scripts/post-pull.mjs",
     "typecheck": "tsc --noEmit",
     "test": "bun --env-file=../../.env.development test"

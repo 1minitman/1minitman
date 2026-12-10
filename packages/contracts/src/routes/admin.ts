@@ -60,10 +60,16 @@ import {
   AdminGrantCreateSchema,
   AdminGrantExtendSchema,
   AdminApprovalAcceptedSchema,
+  AdminBreakGlassCloseSchema,
+  AdminBreakGlassClosedSchema,
   AdminExportLinkSchema,
   AdminExportListQuerySchema,
   AdminExportPageSchema,
   AdminExportSchema,
+  AdminSecurityAlertListQuerySchema,
+  AdminSecurityAlertPageSchema,
+  AdminSecurityAlertRespondSchema,
+  AdminSecurityAlertSchema,
   AuditChainStatusSchema,
   AuditEntryDetailSchema,
   AuditEntryPageSchema,
@@ -367,13 +373,15 @@ export const adminTotpStartRoute = createRoute({
   path: '/me/mfa/totp/start',
   tags: ['Admin access'],
   summary: 'Add an authenticator app: a new secret',
-  description: SECRET_ANSWER_NOTE,
+  description:
+    SECRET_ANSWER_NOTE +
+    ' The break-glass account enrols no authenticator app (409 `illegal_state`, `cause: break_glass`).',
   security: ADMIN_SESSION_SECURITY,
   [ADMIN_PERMISSION_EXTENSION]: null,
   [RATE_LIMIT_POLICY_EXTENSION]: null,
   request: { headers: IdempotencyHeadersSchema, body: json(AdminTotpStartSchema) },
   responses: {
-    ...problemResponses(...OWN_ACCOUNT_PROBLEMS, ...IDEMPOTENCY_KEY_PROBLEMS),
+    ...problemResponses(...OWN_ACCOUNT_PROBLEMS, 'illegal_state', ...IDEMPOTENCY_KEY_PROBLEMS),
     200: {
       description: 'The secret, shown once. Not stored by the client.',
       content: { 'application/json': { schema: AdminTotpEnrolmentSchema } },
@@ -395,6 +403,7 @@ export const adminTotpConfirmRoute = createRoute({
       ...OWN_ACCOUNT_PROBLEMS,
       'not_found',
       'code_wrong',
+      'illegal_state',
       ...IDEMPOTENCY_KEY_PROBLEMS,
     ),
     201: {
@@ -719,8 +728,9 @@ export const auditEntryRoute = createRoute({
   tags: ['Admin access'],
   summary: 'One audit row with its changes and hashes',
   description:
-    'The row is addressed by its partition key and id. `chain` says whether the latest finished ' +
-    'verification covering the row found the chain whole.',
+    'The row is addressed by its partition key and id. `chain` says where the row stands in the ' +
+    'latest finished nightly verification: checked and whole, at or past its first bad row, or ' +
+    "not reached (`chain_seq` above the run's `last_chain_seq`).",
   security: ADMIN_SESSION_SECURITY,
   [ADMIN_PERMISSION_EXTENSION]: 'audit.read',
   [RATE_LIMIT_POLICY_EXTENSION]: null,
@@ -1019,6 +1029,65 @@ export const adminApprovalCancelRoute = createRoute({
     200: {
       description: 'Cancelled.',
       content: { 'application/json': { schema: AdminApprovalSchema } },
+    },
+  },
+});
+
+// Sign-in alerts (MOD-01-API-09 (a), rules 22 and 23, [ADM A03], TRX-121).
+
+export const adminSecurityAlertsListRoute = createRoute({
+  method: 'get',
+  path: '/security-alerts',
+  tags: ['Admin access'],
+  summary: 'Sign-in alerts, newest first',
+  description:
+    "Your own alerts; every admin's with `admins.manage`, which also filters by `admin_id`. " +
+    "Without it, another admin's id gives an empty page. Filters `status` and `rule`. Keyset " +
+    'pages of 25, 50 or 100.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { query: AdminSecurityAlertListQuerySchema },
+  responses: {
+    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'validation'),
+    200: {
+      description: 'One page of alerts.',
+      content: { 'application/json': { schema: AdminSecurityAlertPageSchema } },
+    },
+  },
+});
+
+export const adminSecurityAlertRespondRoute = createRoute({
+  method: 'post',
+  path: '/security-alerts/{alert_id}/respond',
+  tags: ['Admin access'],
+  summary: 'Answer an alert: expected, or "This wasn\'t me"',
+  description:
+    'Rule 23. The admin the alert is about may answer it as it is. Anyone else needs ' +
+    '`admins.manage` with step-up and a reason (kept in the audit row), for either answer. An ' +
+    'alert you may not see is 404. `not_me` locks ' +
+    'the account for `admin.security_alert_lock_hours` at once (no approval), requires a new ' +
+    'password, ends every session of the admin, the one that answers included (the cookie is ' +
+    'cleared then), and opens a security incident. A `spray` alert names no admin, so `not_me` ' +
+    'on it, like any answer to an answered alert, is 409 `illegal_state`.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: {
+    params: z.object({ alert_id: z.uuid() }),
+    headers: IdempotencyHeadersSchema,
+    body: json(AdminSecurityAlertRespondSchema),
+  },
+  responses: {
+    ...problemResponses(
+      ...PERMISSION_PROBLEMS,
+      ...IDEMPOTENT_WRITE_PROBLEMS,
+      'not_found',
+      'illegal_state',
+    ),
+    200: {
+      description: 'The alert as answered.',
+      content: { 'application/json': { schema: AdminSecurityAlertSchema } },
     },
   },
 });
@@ -1452,6 +1521,57 @@ export const adminDeviceRevokeRoute = createRoute({
     200: {
       description: 'The revoked device.',
       content: { 'application/json': { schema: AdminDeviceSchema } },
+    },
+  },
+});
+
+// Break-glass (MOD-01-API-09 (c), rule 24, [ADM A03g], TRX-123).
+
+export const adminBreakGlassActivateRoute = createRoute({
+  method: 'post',
+  path: '/break-glass/activate',
+  tags: ['Admin access'],
+  summary: 'Ask to open the break-glass account',
+  description:
+    'Needs `security.break_glass` with step-up and a reason; a second super admin approves ' +
+    '(`approvals.decide` and `security.break_glass`). On approval the single `is_break_glass` ' +
+    'account becomes active with a global `super_admin` grant for 4 hours, and every super ' +
+    'admin gets a `breakglass.activated` notification. 404 when no break-glass account exists; ' +
+    '409 `illegal_state` when it is not suspended or a grant is still open. When no super admin ' +
+    'can sign in, the custodians use the offline CLI instead.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: 'security.break_glass',
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { headers: IdempotencyHeadersSchema, body: json(AdminApprovalReasonSchema) },
+  responses: requestResponses,
+});
+
+export const adminBreakGlassCloseRoute = createRoute({
+  method: 'post',
+  path: '/break-glass/close',
+  tags: ['Admin access'],
+  summary: 'Close the break-glass account now',
+  description:
+    'Needs `security.break_glass` with step-up and a reason: the break-glass session itself or ' +
+    'any super admin. Done at once, never sent for approval. Revokes the grant, ends every ' +
+    "session of the account (the caller's too, when it is the account), suspends it with a " +
+    'password change due, opens a security incident linking the grant and the audit range, and ' +
+    'notifies every super admin (`breakglass.closed`). 409 `illegal_state` when no grant is open. ' +
+    'A grant that reaches its end is closed the same way by the `admin.break_glass.expire` job.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: 'security.break_glass',
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { headers: IdempotencyHeadersSchema, body: json(AdminBreakGlassCloseSchema) },
+  responses: {
+    ...problemResponses(
+      ...PERMISSION_PROBLEMS,
+      ...IDEMPOTENT_WRITE_PROBLEMS,
+      'not_found',
+      'illegal_state',
+    ),
+    200: {
+      description: 'Closed.',
+      content: { 'application/json': { schema: AdminBreakGlassClosedSchema } },
     },
   },
 });

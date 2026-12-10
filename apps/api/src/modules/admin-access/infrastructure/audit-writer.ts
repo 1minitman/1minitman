@@ -1,5 +1,5 @@
 import { withAdminTx, type Database, type Tx } from '@1minitman/db';
-import { adminAuditLog, adminPermissions } from '@1minitman/db/schema';
+import { adminAuditLog, adminPermissions, adminUsers } from '@1minitman/db/schema';
 import { eq } from 'drizzle-orm';
 import { auditDiff, revealRecord } from '../domain/audit-diff';
 
@@ -95,10 +95,17 @@ export const writeAudit = async (
       .limit(1);
     if (!known) throw new AuditEntryError(`unknown permission key: ${permissionKey}`);
   }
-  const { before, after } = entry.revealed
+  const diff = entry.revealed
     ? { before: null, after: revealRecord(entry.revealed) }
     : auditDiff(entry.before, entry.after, { plain: entry.plain });
   const admin = context.actorKind === 'admin' ? context : undefined;
+  // Rule 24: every action of the break-glass account carries `after.break_glass = true`, added
+  // after masking so no field list can hide it (point 16, TRX-123).
+  const after =
+    admin && (await isBreakGlassAdmin(tx, admin.adminId))
+      ? { ...(diff.after ?? {}), break_glass: true }
+      : diff.after;
+  const before = diff.before;
   const [row] = await tx
     .insert(adminAuditLog)
     .values({
@@ -126,6 +133,16 @@ export const writeAudit = async (
   return row;
 };
 
+/** True when `adminId` is the single `is_break_glass` account. */
+const isBreakGlassAdmin = async (tx: Tx, adminId: string): Promise<boolean> => {
+  const [row] = await tx
+    .select({ isBreakGlass: adminUsers.isBreakGlass })
+    .from(adminUsers)
+    .where(eq(adminUsers.id, adminId))
+    .limit(1);
+  return row?.isBreakGlass ?? false;
+};
+
 /** A write transaction that recorded nothing: rolled back, because rule 37 has no exceptions. */
 export class AuditMissingError extends Error {
   constructor() {
@@ -136,6 +153,38 @@ export class AuditMissingError extends Error {
 
 export type AuditFn = (entry: AuditEntry) => Promise<AuditedRow>;
 
+/** One row an audited transaction wrote, told to listeners once the transaction has committed. */
+export interface AuditAppended {
+  id: number;
+  action: string;
+  createdAt: Date;
+}
+
+const committedListeners = new Set<(rows: AuditAppended[]) => void>();
+
+/**
+ * Hears the rows of every audited transaction once it has committed (GAP-MOD01-05 (e): the
+ * `audit.appended` stream event, TRX-121). A rolled-back transaction tells nothing. A listener
+ * that throws is ignored: the change has committed and stands. Returns the way to stop
+ * listening.
+ */
+export const onAuditCommitted = (listener: (rows: AuditAppended[]) => void): (() => void) => {
+  committedListeners.add(listener);
+  return () => {
+    committedListeners.delete(listener);
+  };
+};
+
+const tellCommitted = (rows: AuditAppended[]) => {
+  for (const listener of committedListeners) {
+    try {
+      listener(rows);
+    } catch {
+      // The transaction has committed; a listener cannot undo it.
+    }
+  }
+};
+
 /**
  * An admin write transaction with its audit: `fn` makes the change and calls `audit(...)` for
  * each thing it changed, revealed or viewed. If `fn` throws, or returns without one audit row,
@@ -145,15 +194,18 @@ export const withAuditedAdminTx = async <T>(
   database: Database,
   context: AuditContext,
   fn: (tx: Tx, audit: AuditFn) => Promise<T>,
-): Promise<T> =>
-  withAdminTx(database, async (tx) => {
-    let written = 0;
+): Promise<T> => {
+  const written: AuditAppended[] = [];
+  const result = await withAdminTx(database, async (tx) => {
     const audit: AuditFn = async (entry) => {
       const row = await writeAudit(tx, context, entry);
-      written += 1;
+      written.push({ id: row.id, action: entry.action, createdAt: row.createdAt });
       return row;
     };
-    const result = await fn(tx, audit);
-    if (written === 0) throw new AuditMissingError();
-    return result;
+    const value = await fn(tx, audit);
+    if (written.length === 0) throw new AuditMissingError();
+    return value;
   });
+  tellCommitted(written);
+  return result;
+};
