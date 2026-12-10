@@ -1,4 +1,5 @@
 import { createDatabase, type Database } from '@1minitman/db';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
@@ -283,7 +284,11 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
       ]) {
         await admin.db.execute(sql`DELETE FROM ${sql.identifier(table)} WHERE user_id IN (${ids})`);
       }
-      await admin.db.execute(sql`DELETE FROM users WHERE email IN (${list})`);
+      // Takes the shared-tables lock: the cascade must not deadlock with partition DDL (40P01).
+      await withSharedTablesLock(
+        () => admin.db.execute(sql`DELETE FROM users WHERE email IN (${list})`),
+        adminUrl,
+      );
     }
     for (const key of redisKeys) await redis.del(key);
     redis.close();
