@@ -21,3 +21,4 @@ export * from './schemas/platform-admin';
 export * from './schemas/member-oauth';
 export * from './schemas/member-signin';
 export * from './schemas/member-signup';
+export * from './schemas/member-onboarding';

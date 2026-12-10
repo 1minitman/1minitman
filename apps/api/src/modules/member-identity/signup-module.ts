@@ -1,11 +1,15 @@
 import type { Database } from '@1minitman/db';
 import type { RedisClient } from 'bun';
 import type { Logger } from '../../platform/logger';
+import type { BreachCheck } from '../../platform/passwords/breach';
+import type { NotificationOutbox } from '../notifications';
 import type { RateLimits } from '../../platform/rate-limit/middleware';
 import { createAbuseRuleEvaluator } from './application/abuse-rules';
 import type { CodeEmailSender, IntegrityVerifier } from './application/credential-ports';
 import { createEmailSignup, type RegistrationGate } from './application/email-signup';
+import { createOnboarding } from './application/onboarding';
 import { createOtpService } from './application/otp-service';
+import { checkNewPassword } from './application/passwords';
 import {
   argon2CodeHasher,
   createPolicyCounter,
@@ -18,6 +22,7 @@ import {
   postgresAgeGate,
   postgresSignupAccounts,
 } from './infrastructure/signup-store';
+import { postgresOnboardingStore, redisSessionCleanup } from './infrastructure/onboarding-store';
 import type { SessionTokens } from './infrastructure/token-sessions';
 
 /** The flag that pauses sign-ups (A5) [SQL] `feature_flags`. */
@@ -67,6 +72,30 @@ export const createEmailSignupModule = (deps: EmailSignupModuleDeps) => {
     }),
     ...(deps.sender ? { sender: deps.sender } : {}),
     ...(deps.sessions ? { accounts: postgresSignupAccounts(deps.database, deps.sessions) } : {}),
+    logger: deps.logger,
+  });
+};
+
+export interface OnboardingModuleDeps {
+  database: Database;
+  redis: RedisClient;
+  breach: BreachCheck;
+  outbox: NotificationOutbox;
+  logger: Logger;
+}
+
+/** Onboarding steps, completion and the age gate (MOD-03-API-03b). */
+export const createOnboardingModule = (deps: OnboardingModuleDeps) => {
+  const config = createCredentialConfig(deps.database);
+  return createOnboarding({
+    store: postgresOnboardingStore(deps.database, deps.outbox),
+    abuse: createAbuseRuleEvaluator({
+      source: postgresAbuseRuleSource(deps.database),
+      hits: postgresAbuseHitRecorder(deps.database),
+      logger: deps.logger,
+    }),
+    newPassword: (raw) => checkNewPassword({ config, breach: deps.breach }, raw),
+    cleanup: redisSessionCleanup(deps.redis),
     logger: deps.logger,
   });
 };

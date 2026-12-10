@@ -1,4 +1,5 @@
 import { createDatabase } from '@1minitman/db';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
 import { afterAll, describe, expect, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
@@ -9,7 +10,7 @@ import { ProblemError } from '../../platform/errors';
 import { createLogger } from '../../platform/logger';
 import { createTestNotifications } from '../notifications';
 import type { OnboardingInput } from './application/onboarding';
-import { entitlementCacheKey } from './infrastructure/onboarding-store';
+import { entitlementCacheKey, postgresOnboardingStore } from './infrastructure/onboarding-store';
 import { postgresSignupAccounts } from './infrastructure/signup-store';
 import {
   accessTokenIssuer,
@@ -76,7 +77,11 @@ afterAll(async () => {
       await admin!.db.execute(sql`
         DELETE FROM abuse_rule_hits
          WHERE user_id IN (SELECT id FROM users WHERE email = ${email})`);
-      await admin!.db.execute(sql`DELETE FROM users WHERE email = ${email}`);
+      // Takes the shared-tables lock: the cascade must not deadlock with partition DDL (40P01).
+      await withSharedTablesLock(
+        () => admin!.db.execute(sql`DELETE FROM users WHERE email = ${email}`),
+        adminUrl,
+      );
     }
     for (const hash of deviceHashes) {
       await admin!.db.execute(
@@ -241,13 +246,45 @@ describe.skipIf(!ready)('onboarding on PostgreSQL and Redis (MOD-03-API-03b)', (
     expect(counts).toEqual({ roles: 1, n11: 1, reason: 'signup_complete' });
   });
 
+  test('rule 20: the under-18 removal is one transaction; a failure after it keeps everything', async () => {
+    const { caller, deviceHash } = await openAccount();
+    const store = postgresOnboardingStore(
+      database!,
+      createTestNotifications().notifications.outbox,
+    );
+    // The delete takes the cascade's locks even though it rolls back: the shared-tables lock
+    // keeps it clear of partition DDL (40P01).
+    const failed = await withSharedTablesLock(
+      () =>
+        store
+          .inTransaction(caller.memberId, async (tx) => {
+            expect(await tx.removeUnderAge(caller.sessionId)).toBe(true);
+            throw new Error('fails after the removal');
+          })
+          .catch((error: unknown) => (error as Error).message),
+      adminUrl,
+    );
+    expect(failed).toBe('fails after the removal');
+    const [left] = await admin!.db.execute<{ users: number; sessions: number; blocks: number }>(sql`
+      SELECT (SELECT count(*)::int FROM users WHERE id = ${caller.memberId}::uuid) AS users,
+             (SELECT count(*)::int FROM sessions WHERE user_id = ${caller.memberId}::uuid) AS sessions,
+             (SELECT count(*)::int FROM age_gate_blocks
+               WHERE device_hash = ${Buffer.from(deviceHash, 'hex')}) AS blocks`);
+    expect(left).toEqual({ users: 1, sessions: 1, blocks: 0 });
+  });
+
   test('under 18: account and sessions gone, device blocked 30 days, session denied', async () => {
     const { caller, deviceHash, email } = await openAccount();
     const onboarding = module();
     await onboarding.save(caller, UP_TO_C3[0]!);
     await onboarding.save(caller, UP_TO_C3[1]!);
+    // The age gate deletes the account: the shared-tables lock keeps the cascade clear of
+    // partition DDL (40P01).
     expect(
-      await failure(onboarding.save(caller, { step: 'birth_date', birthDate: '2012-03-03' })),
+      await withSharedTablesLock(
+        () => failure(onboarding.save(caller, { step: 'birth_date', birthDate: '2012-03-03' })),
+        adminUrl,
+      ),
     ).toBe('age_gate_blocked');
 
     const [left] = await admin!.db.execute<{ users: number; sessions: number; days: number }>(sql`
