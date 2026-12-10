@@ -1,4 +1,9 @@
 import { describe, expect, test } from 'bun:test';
+import type { PasswordReset } from '../modules/member-identity';
+import { requestContext } from '../platform/http/middleware';
+import { errorHandler } from '../platform/http/problem';
+import { createRouter } from '../platform/http/router';
+import { createLogger } from '../platform/logger';
 import { testAppDeps } from '../platform/observability/test-support';
 import {
   createMemoryRateLimiter,
@@ -90,6 +95,45 @@ describe('the member surface', () => {
 
   test('and passes when it is off', async () => {
     expect((await surface(false).request('/v1/probe', { method: 'POST' })).status).toBe(200);
+  });
+
+  // MOD-03-API-05: the reset routes are mounted on the member surface. Unwired they answer 503,
+  // not 404; wired, the surface hands the request to the reset service.
+  test('password reset is mounted: 503 unwired, the service answers when wired', async () => {
+    const start = (memberIdentity: Parameters<typeof createSurfaceRouter>[1]['memberIdentity']) => {
+      // The app's error handling around the surface, as `createApp` sets it up.
+      const app = createRouter();
+      app.use('*', requestContext(createLogger('error')));
+      app.onError(errorHandler);
+      app.route(
+        '/',
+        createSurfaceRouter('member', {
+          ...testAppDeps().surfaces,
+          rateLimits: { policies, limiter: createMemoryRateLimiter() },
+          ...(memberIdentity ? { memberIdentity } : {}),
+        }),
+      );
+      return app.request('/v1/auth/password/reset/start', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'reset@example.test' }),
+      });
+    };
+    expect((await start({})).status).toBe(503);
+    expect((await start(undefined)).status).toBe(503);
+    const at = new Date('2026-12-10T10:00:00Z');
+    const reset = {
+      start: (input: { email: string }) => {
+        expect(input.email).toBe('reset@example.test');
+        return Promise.resolve({ resendAt: at, expiresAt: at });
+      },
+    } as unknown as PasswordReset;
+    const wired = await start({ reset });
+    expect(wired.status).toBe(202);
+    expect(await wired.json()).toEqual({
+      resend_at: at.toISOString(),
+      expires_at: at.toISOString(),
+    });
   });
 
   test('the admin surface is never paused', async () => {
