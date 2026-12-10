@@ -4,7 +4,8 @@ import {
   PhoneStartRequestSchema,
   PhoneVerifyRequestSchema,
 } from '../schemas/member-phone-signin';
-import { SignedInSchema } from '../schemas/member-signin';
+import { ClientModeHeadersSchema } from '../schemas/member-auth';
+import { SignedInResponseSchema } from '../schemas/member-signin';
 import { NO_AUTH, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
 
 // Phone sign-in, P1 (MOD-03-API-07; GAP-MOD03-34 to -40; TRX-163). Public: the code is the
@@ -57,10 +58,11 @@ export const phoneVerifyRoute = createRoute({
     'follows, and the new-device alert is still sent (GAP-MOD03-38). Three wrong codes lock the ' +
     'number for 30 minutes (rule 7). A number that signs nobody in only ever answers as a wrong ' +
     'or expired code. Send `X-Client-Platform`. 404 `feature_disabled` where phone sign-in is ' +
-    'off, as at `start`.',
+    'off, as at `start`. The web app sends `X-Client-Mode: web` and `X-CSRF: 1`: the refresh ' +
+    'token is set in the HttpOnly cookie and left out (TRX-145).',
   security: NO_AUTH,
   [RATE_LIMIT_POLICY_EXTENSION]: null,
-  request: { body: json(PhoneVerifyRequestSchema) },
+  request: { headers: ClientModeHeadersSchema, body: json(PhoneVerifyRequestSchema) },
   responses: {
     ...problemResponses(
       'validation',
@@ -68,12 +70,13 @@ export const phoneVerifyRoute = createRoute({
       'code_wrong',
       'code_expired',
       'locked',
+      'csrf_failed',
       'dependency_unavailable',
       'feature_disabled',
     ),
     200: {
       description: 'Signed in.',
-      content: { 'application/json': { schema: SignedInSchema } },
+      content: { 'application/json': { schema: SignedInResponseSchema } },
     },
   },
 });
