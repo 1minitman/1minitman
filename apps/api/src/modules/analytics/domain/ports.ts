@@ -40,6 +40,11 @@ export interface SeenEvents {
  * `analytics.batch_max_events` (GAP-MOD18-18): the most events one batch may hold, or null while
  * the owner has not set it, when every batch answers 503.
  */
+/** Where the batch maximum is read: the remote-config reader (`analytics.batch_max_events`). */
+export interface BatchMaxSource {
+  get(key: 'analytics.batch_max_events'): Promise<unknown>;
+}
+
 export interface BatchLimit {
   max(): Promise<number | null>;
 }
