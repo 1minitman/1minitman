@@ -105,6 +105,7 @@ export const PROBLEM_CODES = {
   market_waitlist: def('auth', 403, 'never', 'Market waitlist'),
   last_method: def('auth', 409, 'never', 'Last sign-in method'),
   provider_conflict: def('auth', 409, 'never', 'Provider conflict'),
+  method_already_linked: def('auth', 409, 'never', 'Method already linked'),
   already_answered: def('auth', 409, 'refresh', 'Already answered'),
   onboarding_incomplete: def('auth', 409, 'refresh', 'Onboarding incomplete'),
   password_reset_required: def('auth', 409, 'never', 'Password reset required'),
