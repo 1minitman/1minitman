@@ -9,6 +9,8 @@ export type {
   SmsMessage,
   SmsSender,
 } from './ports';
+export { chooseEmailCopy, emailCopyKeys } from './email-copy';
+export type { EmailCopyChoice } from './email-copy';
 export { argumentsOf, buildLink, plainValues, renderCopy } from './render';
 export type { Copy, Link, Rendered } from './render';
 export { smsSegments } from './sms-segments';
