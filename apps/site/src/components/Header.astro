@@ -1,13 +1,18 @@
 ---
 import { createTranslator, type Locale } from '@1minitman/i18n';
 import { localizedPath } from '../lib/i18n';
+import type { SiteLocaleCode } from '../lib/language';
 import { DOWNLOAD_LINK, HEADER_LINKS } from '../lib/navigation';
 import BrandMark from './BrandMark.astro';
+import LanguageSwitcher from './LanguageSwitcher.astro';
 
 interface Props {
   locale: Locale;
+  /** Path without the locale prefix, for the language switcher (W04). */
+  path: string;
+  locales: readonly SiteLocaleCode[];
 }
-const { locale } = Astro.props;
+const { locale, path, locales } = Astro.props;
 const t = createTranslator(locale);
 const links = HEADER_LINKS.filter((link) => link.ready);
 
@@ -65,6 +70,11 @@ const MODES = [
       )
     }
     <div class="ml-auto flex items-center gap-3">
+      <!-- W04: in the header from 1024 px; below that the footer's switcher serves (the mobile
+           menu, where W04 also belongs, is not built yet). -->
+      <div class="hidden lg:block">
+        <LanguageSwitcher locale={locale} path={path} available={locales} place="header" />
+      </div>
       <button
         type="button"
         id="theme"

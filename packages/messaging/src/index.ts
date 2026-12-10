@@ -9,6 +9,10 @@ export type {
   SmsMessage,
   SmsSender,
 } from './ports';
+export { argumentsOf, buildLink, plainValues, renderCopy } from './render';
+export type { Copy, Link, Rendered } from './render';
+export { smsSegments } from './sms-segments';
+export type { SmsSegments } from './sms-segments';
 export { createResendEmailSender, RESEND_API_URL, RESEND_PROVIDER } from './resend';
 export type { ResendConfig } from './resend';
 export {
