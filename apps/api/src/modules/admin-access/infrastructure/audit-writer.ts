@@ -1,5 +1,5 @@
 import { withAdminTx, type Database, type Tx } from '@1minitman/db';
-import { adminAuditLog, adminPermissions } from '@1minitman/db/schema';
+import { adminAuditLog, adminPermissions, adminUsers } from '@1minitman/db/schema';
 import { eq } from 'drizzle-orm';
 import { auditDiff, revealRecord } from '../domain/audit-diff';
 
@@ -95,10 +95,17 @@ export const writeAudit = async (
       .limit(1);
     if (!known) throw new AuditEntryError(`unknown permission key: ${permissionKey}`);
   }
-  const { before, after } = entry.revealed
+  const diff = entry.revealed
     ? { before: null, after: revealRecord(entry.revealed) }
     : auditDiff(entry.before, entry.after, { plain: entry.plain });
   const admin = context.actorKind === 'admin' ? context : undefined;
+  // Rule 24: every action of the break-glass account carries `after.break_glass = true`, added
+  // after masking so no field list can hide it (point 16, TRX-123).
+  const after =
+    admin && (await isBreakGlassAdmin(tx, admin.adminId))
+      ? { ...(diff.after ?? {}), break_glass: true }
+      : diff.after;
+  const before = diff.before;
   const [row] = await tx
     .insert(adminAuditLog)
     .values({
@@ -124,6 +131,16 @@ export const writeAudit = async (
     });
   if (!row) throw new Error('admin_audit_log insert returned no row');
   return row;
+};
+
+/** True when `adminId` is the single `is_break_glass` account. */
+const isBreakGlassAdmin = async (tx: Tx, adminId: string): Promise<boolean> => {
+  const [row] = await tx
+    .select({ isBreakGlass: adminUsers.isBreakGlass })
+    .from(adminUsers)
+    .where(eq(adminUsers.id, adminId))
+    .limit(1);
+  return row?.isBreakGlass ?? false;
 };
 
 /** A write transaction that recorded nothing: rolled back, because rule 37 has no exceptions. */

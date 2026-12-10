@@ -6,6 +6,7 @@ import {
   DEFAULT_PAGE_LIMIT,
   PAGE_LIMITS,
   cursorPage,
+  directedListQuerySchema,
   listQuerySchema,
 } from './pagination';
 
@@ -45,6 +46,39 @@ describe('listQuerySchema', () => {
       expect(fieldErrorsFromIssues(result.error.issues)).toEqual([
         expect.objectContaining({ path: 'sort', code: 'invalid_format' }),
       ]);
+    }
+  });
+});
+
+describe('directedListQuerySchema', () => {
+  const Query = directedListQuerySchema(
+    ['created_at:desc', 'created_at:asc', 'name:asc'] as const,
+    'created_at:desc',
+  );
+
+  test('uses the default sort when none is sent', () => {
+    expect(Query.parse({})).toEqual({ limit: 50, sort: 'created_at:desc' });
+  });
+
+  test('takes every declared field:direction as sent', () => {
+    expect(Query.parse({ sort: 'created_at:asc' }).sort).toBe('created_at:asc');
+    expect(Query.parse({ sort: 'name:asc' }).sort).toBe('name:asc');
+  });
+
+  test("a bare field is the alias of that field's first listed direction", () => {
+    expect(Query.parse({ sort: 'created_at' }).sort).toBe('created_at:desc');
+    expect(Query.parse({ sort: 'name' }).sort).toBe('name:asc');
+  });
+
+  test('an undeclared field or direction is a validation error on `sort`', () => {
+    for (const sort of ['name:desc', 'password_hash', 'created_at:', ':desc']) {
+      const result = Query.safeParse({ sort });
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(fieldErrorsFromIssues(result.error.issues)).toEqual([
+          expect.objectContaining({ path: 'sort', code: 'invalid_format' }),
+        ]);
+      }
     }
   });
 });

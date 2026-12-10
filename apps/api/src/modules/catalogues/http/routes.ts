@@ -233,7 +233,12 @@ export const mountMemberOptionRoutes = (
   deps: { guards: MemberGuards; source?: MemberOptionsSource },
 ): Router => {
   const source = deps.source ?? unwiredOptions;
-  router.on('GET', '/options/:type', deps.guards.requireMember());
+  // C2 and C3 read these during sign-up (GAP-MOD03-62).
+  router.on(
+    'GET',
+    '/options/:type',
+    deps.guards.requireMember({ allow: ['onboarding', 'active', 'restricted'] }),
+  );
   router.openapi(memberOptionsRoute, async (c) => {
     const { type } = c.req.valid('param');
     const query = c.req.valid('query');

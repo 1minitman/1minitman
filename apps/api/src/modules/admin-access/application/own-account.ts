@@ -123,6 +123,13 @@ export const createOwnAccount = (deps: OwnAccountDeps) => {
     return { ok: true };
   };
 
+  /** The break-glass account enrols no TOTP: its hardware key only (point 14, TRX-123). */
+  const noTotp: Refusal = {
+    ok: false,
+    code: 'illegal_state',
+    details: { cause: 'break_glass', detail: 'the break-glass account uses its hardware key' },
+  };
+
   /** Step 1: a new secret, encrypted to its own row before the insert, shown once. */
   const startTotp = async (
     adminId: string,
@@ -131,6 +138,7 @@ export const createOwnAccount = (deps: OwnAccountDeps) => {
   ): Promise<Done<{ factorId: string; secret: string; uri: string }>> => {
     const found = await signedIn(adminId, sessionId);
     if (!found.ok) return found;
+    if (found.admin.isBreakGlass) return noTotp;
     const secret = generateTotpSecret();
     try {
       const factorId = crypto.randomUUID();
@@ -163,6 +171,7 @@ export const createOwnAccount = (deps: OwnAccountDeps) => {
   ): Promise<Done<{ factor: { id: string; kind: 'totp'; label: string } }>> => {
     const found = await signedIn(adminId, sessionId);
     if (!found.ok) return found;
+    if (found.admin.isBreakGlass) return noTotp;
     const pending = await repo.pendingTotp(adminId, factorId);
     if (!pending) return { ok: false, code: 'not_found' };
     let secret: Uint8Array;

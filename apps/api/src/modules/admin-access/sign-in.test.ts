@@ -12,7 +12,7 @@ import {
   adminSessions,
   adminUsers,
 } from '@1minitman/db/schema';
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import * as passwordHashing from '../../platform/passwords/hash';
 import { randomBytes } from 'node:crypto';
 import { createApp } from '../../app';
@@ -56,8 +56,17 @@ const ORIGIN = 'http://localhost:5173';
 const BREACHED = 'a breached synthetic passphrase';
 const breach = { isBreached: (p: string) => Promise.resolve(p === BREACHED) };
 const FLOOR_MS = PASSWORD_STEP_FLOOR_MS;
+/**
+ * The time one password step may take in a test: the floor, or the argon2 check when that is
+ * longer. With all eight cores saturated the check took up to 3.5 s (P-0200); a test that signs
+ * in several times takes this per password step as its ceiling, not the 5 s default for all.
+ */
+const PASSWORD_STEP_CEILING_MS = 3_500;
 /** Password checks done so far: rule 8 is proved by counting, not only by timing. */
 let passwordChecks = 0;
+/** Time spent inside the password verifier so far, and the hashes it was given. */
+let passwordCheckMs = 0;
+const hashesChecked: string[] = [];
 
 describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12, 15)', () => {
   let database: Database;
@@ -145,6 +154,30 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
 
   const code = (secret: Uint8Array, offset = 0) => totpCode(secret, totpStep(clock) + offset);
 
+  /**
+   * The newest audit row id of an admin, or 0: a mark taken just before a request, so
+   * {@link auditSince} returns every row that request wrote for the admin, and nothing else.
+   * Each test makes its own admins, so no other request writes rows for them meanwhile.
+   */
+  const auditMark = async (adminId: string) =>
+    (
+      await database.db
+        .select({ id: adminAuditLog.id })
+        .from(adminAuditLog)
+        .where(eq(adminAuditLog.adminId, adminId))
+        .orderBy(desc(adminAuditLog.id))
+        .limit(1)
+    )[0]?.id ?? 0;
+  /** Every audit action written for the admin after the mark, in the order written. */
+  const auditSince = async (adminId: string, mark: number) =>
+    (
+      await database.db
+        .select({ action: adminAuditLog.action })
+        .from(adminAuditLog)
+        .where(and(eq(adminAuditLog.adminId, adminId), gt(adminAuditLog.id, mark)))
+        .orderBy(adminAuditLog.id)
+    ).map((row) => row.action);
+
   beforeAll(async () => {
     database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 4 });
     access = createAdminAccess({
@@ -169,7 +202,10 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         breach,
         verifyPassword: async (password, hash) => {
           passwordChecks += 1;
+          hashesChecked.push(hash);
+          const started = performance.now();
           const right = await verifyPassword(password, hash);
+          passwordCheckMs += performance.now() - started;
           const hook = afterPasswordCheck;
           if (right && hook) {
             afterPasswordCheck = undefined;
@@ -285,25 +321,42 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     const admins = [await makeAdmin('timing-a'), await makeAdmin('timing-b')];
     const timed = async (email: string, password?: string) => {
       const checksBefore = passwordChecks;
+      const hashMsBefore = passwordCheckMs;
       const start = performance.now();
       const res = await signInPassword(email, nextIp(), password);
-      return { res, ms: performance.now() - start, checks: passwordChecks - checksBefore };
+      const ms = performance.now() - start;
+      const checks = passwordChecks - checksBefore;
+      // The argon2 parameters of the hash checked: `$argon2id$v=19$m=…,t=…,p=…`.
+      const params = hashesChecked.at(-1)!.split('$').slice(0, 4).join('$');
+      // Time spent outside the hash: the account lookup, the attempt row, the answer, and the
+      // floor's wait when the hash ends before it.
+      return { res, checks, params, ms, restMs: ms - (passwordCheckMs - hashMsBefore) };
     };
     const median = (xs: number[]) => [...xs].sort((x, y) => x - y)[Math.floor(xs.length / 2)]!;
     const unknownMs: number[] = [];
     const wrongMs: number[] = [];
+    const restGaps: number[] = [];
     type Problem = Record<string, unknown>;
     let first: { a: Problem; b: Problem } = { a: {}, b: {} };
-    // Alternate the two paths so drift on a shared runner falls on both alike.
+    // Each round times one request of each path back to back, and which goes first alternates,
+    // so drift on a shared runner and any first-of-round cost fall on both alike.
     for (let i = 0; i < 9; i++) {
-      const unknown = await timed(`nobody.${i}.${run}@1minit.com`);
-      const wrong = await timed(admins[i % 2]!.email, 'not the password at all');
+      const unknownCall = () => timed(`nobody.${i}.${run}@1minit.com`);
+      const wrongCall = () => timed(admins[i % 2]!.email, 'not the password at all');
+      const unknownFirst = i % 2 === 0;
+      const one = await (unknownFirst ? unknownCall() : wrongCall());
+      const two = await (unknownFirst ? wrongCall() : unknownCall());
+      const [unknown, wrong] = unknownFirst ? [one, two] : [two, one];
       expect(unknown.res.status).toBe(401);
       expect(wrong.res.status).toBe(401);
-      // The same work on both paths, whatever the clock says: exactly one hash checked each.
+      // The same hash work on both paths, whatever the clock says: exactly one hash checked
+      // each, with the same argon2 cost (the dummy hash is made with the real parameters).
       expect([unknown.checks, wrong.checks]).toEqual([1, 1]);
+      expect(unknown.params).toStartWith('$argon2id$');
+      expect(unknown.params).toBe(wrong.params);
       unknownMs.push(unknown.ms);
       wrongMs.push(wrong.ms);
+      restGaps.push(unknown.restMs - wrong.restMs);
       if (i === 0)
         first = {
           a: (await unknown.res.json()) as Problem,
@@ -315,13 +368,15 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     expect({ ...b, instance: a.instance, request_id: a.request_id } as Problem).toEqual(a);
     // Neither path answers before the floor.
     expect(Math.min(...unknownMs, ...wrongMs)).toBeGreaterThanOrEqual(FLOOR_MS - 5);
-    // Both paths verify one hash and wait the same floor, so their medians match. The bound
-    // scales with this machine (a sixth of the typical time, at least 50 ms): on a runner
-    // where the hash outlasts the floor, a path that skipped the hash would differ by the
-    // hash time over the floor, well past it. Nine alternating samples keep runner noise under it
-    // (five let a 131 ms gap through on a shared runner, #112); the count above is the exact proof.
+    // With the hash work equal, what is left to differ is the time outside it, compared round by
+    // round. Timing whole requests compared mostly the hash: on a loaded runner it is nearly all
+    // of a request and swings by more than the bound from one call to the next (165 ms against
+    // 139 ms on CI). Outside the hash a request takes tens of milliseconds and the rounds agree
+    // within about 10 ms, even with the CPU saturated, so a path with extra work moves this
+    // median by all of that work. The bound: 50 ms, or a twentieth of the typical time on a slow
+    // machine, a third of the sixth the whole-request check allowed.
     const typical = median([...unknownMs, ...wrongMs]);
-    expect(Math.abs(median(unknownMs) - median(wrongMs))).toBeLessThan(Math.max(50, typical / 6));
+    expect(Math.abs(median(restGaps))).toBeLessThan(Math.max(50, typical / 20));
   }, 60_000);
 
   test('password, then TOTP: a session that reads GET /me; attempts and audit written (rules 9, 12)', async () => {
@@ -335,6 +390,8 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     expect(challenge.factors).toEqual([{ id: admin.factorId!, kind: 'totp', label: 'Phone' }]);
     const pending = cookiesOf(first);
     expect(pending).toStartWith('mm_admin_signin=');
+    // A right password writes no audit row: only the attempt (rule 9).
+    expect(await auditSince(admin.adminId, 0)).toEqual([]);
 
     const second = await call(
       '/auth/mfa/totp',
@@ -367,6 +424,8 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       .orderBy(desc(adminAuditLog.id))
       .limit(1);
     expect(audit?.action).toBe('admin.session.create');
+    // Exactly one row for the whole sign-in, written by the factor step.
+    expect(await auditSince(admin.adminId, 0)).toEqual(['admin.session.create']);
 
     // The pending sign-in is spent: the same cookie cannot make a second session.
     const again = await call(
@@ -376,6 +435,7 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       pending,
     );
     expect(again.status).toBe(401);
+    expect(await auditSince(admin.adminId, 0)).toEqual(['admin.session.create']);
   });
 
   test('a TOTP code works once, even with a new pending sign-in (rule 12)', async () => {
@@ -417,9 +477,13 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       for (let i = 0; i < 6; i++) {
         expect((await signInPassword(admin.email, from, 'wrong guess')).status).toBe(401);
       }
+      // A plain failure, of the password or of the code, writes no audit row.
+      expect(await auditSince(admin.adminId, 0)).toEqual([]);
       const tenth = await signInPassword(admin.email, from, 'wrong guess');
       expect(tenth.status).toBe(423);
       expect(await tenth.json()).toMatchObject({ reason: 'locked' });
+      // The locking failure writes exactly the lockout.
+      expect(await auditSince(admin.adminId, 0)).toEqual(['admin.lockout.start']);
       const right = await signInPassword(admin.email, from);
       expect(right.status).toBe(423);
       // Another address is not locked.
@@ -450,8 +514,10 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     );
     const from = nextIp();
     const pending = cookiesOf(await signInPassword(admin.email, from));
+    const mark = await auditMark(admin.adminId);
     const res = await call('/auth/recovery-code', { code: codes[0]!.toLowerCase() }, from, pending);
     expect(res.status).toBe(204);
+    expect(await auditSince(admin.adminId, mark)).toEqual(['admin.recovery_code.use']);
     const session = cookiesOf(res);
     const me = await app.request('/admin/v1/me', {
       headers: { cookie: session, 'cf-connecting-ip': from },
@@ -513,11 +579,13 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         pending,
       ),
     );
+    const mark = await auditMark(admin.adminId);
     const out = await app.request('/admin/v1/auth/sign-out', {
       method: 'POST',
       headers: { cookie: session, 'cf-connecting-ip': from },
     });
     expect(out.status).toBe(204);
+    expect(await auditSince(admin.adminId, mark)).toEqual(['admin.session.sign_out']);
     expect(out.headers.get('set-cookie')).toContain('Max-Age=0');
     const me = await app.request('/admin/v1/me', {
       headers: { cookie: session, 'cf-connecting-ip': from },
@@ -724,8 +792,12 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       expect(audit?.action).toBe('admin.mfa.enrol');
 
       key.counter = 7;
+      // The admin's rows from here on: the password step and the options write none, so the
+      // whole passkey sign-in writes exactly the session it made.
+      const mark = await auditMark(admin.adminId);
       const { res } = await passkeySignIn(admin.email, from, key);
       expect(res.status).toBe(204);
+      expect(await auditSince(admin.adminId, mark)).toEqual(['admin.session.create']);
       const me = await app.request('/admin/v1/me', {
         headers: { cookie: cookiesOf(res), 'cf-connecting-ip': from },
       });
@@ -742,9 +814,12 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       const { admin, from, key } = await withPasskey('pk-clone');
       key.counter = 5;
       expect((await passkeySignIn(admin.email, from, key)).res.status).toBe(204);
+      // The anomaly writes the alert and no session (App. E).
+      const mark = await auditMark(admin.adminId);
       const { res } = await passkeySignIn(admin.email, from, key);
       expect(res.status).toBe(422);
       expect(((await res.json()) as { reason: string }).reason).toBe('code_wrong');
+      expect(await auditSince(admin.adminId, mark)).toEqual(['security.alert.create']);
       const alerts = await database.db
         .select({ rule: adminSecurityAlerts.rule, evidence: adminSecurityAlerts.evidence })
         .from(adminSecurityAlerts)
@@ -1000,31 +1075,45 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     test('invite → password → app code: active; the token works once (rule 16)', async () => {
       const invited = await invite('inv-happy');
       const from = nextIp();
+      // Each request's own rows: a mark of the admin's audit rows just before it.
+      let mark = await auditMark(invited.adminId);
+      const wrote = async () => {
+        const actions = await auditSince(invited.adminId, mark);
+        mark = await auditMark(invited.adminId);
+        return actions;
+      };
       const accepted = await call(`/invites/${invited.token}/accept`, {}, from);
       expect(accepted.status).toBe(204);
+      expect(await wrote()).toEqual(['admin.invite.accept']);
       const session = cookiesOf(accepted);
       expect(session).toStartWith('mm_admin=');
       expect((await call(`/invites/${invited.token}/accept`, {}, nextIp())).status).toBe(410);
+      expect(await wrote()).toEqual([]);
 
       // The enrolment session reaches enrolment only.
       expect((await request('GET', '/me', from, session)).status).toBe(200);
       const outside = await request('POST', '/me/recovery-codes/regenerate', from, session);
       expect(outside.status).toBe(403);
+      expect(await wrote()).toEqual([]);
 
       expect(
         (await request('POST', '/me/password', from, session, { password: NEW_PASSWORD })).status,
       ).toBe(204);
+      expect(await wrote()).toEqual(['admin.password.set']);
       expect(await statusOf(invited.adminId)).toBe('invited');
       const app2 = await addTotp(from, session, 'Phone');
+      expect(await wrote()).toEqual(['admin.mfa.enrol_start']);
       const confirmed = await request('POST', '/me/mfa/totp/confirm', from, session, {
         factor_id: app2.factor_id,
         code: app2.code(),
       });
       expect(confirmed.status).toBe(201);
+      expect(await wrote()).toEqual(['admin.mfa.enrol']);
       expect(await statusOf(invited.adminId)).toBe('active');
 
       const codes = await request('POST', '/me/recovery-codes/regenerate', from, session);
       expect(codes.status).toBe(200);
+      expect(await wrote()).toEqual(['admin.recovery_codes.issue']);
       expect(codes.headers.get('cache-control')).toBe('no-store');
       expect(((await codes.json()) as { codes: string[] }).codes).toHaveLength(10);
       expect(await actionsOf(invited.adminId)).toEqual(
@@ -1262,9 +1351,11 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
           })
         ).status,
       ).toBe(201);
+      const mark = await auditMark(admin.adminId);
       expect((await request('DELETE', `/me/mfa/${admin.factorId}`, from, session)).status).toBe(
         204,
       );
+      expect(await auditSince(admin.adminId, mark)).toEqual(['admin.mfa.remove']);
       expect((await request('DELETE', `/me/mfa/${admin.factorId}`, from, session)).status).toBe(
         404,
       );
@@ -1435,15 +1526,23 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       const session = await signedIn(admin, from);
       await stale((await me(from, session)).session.id);
 
+      let mark = await auditMark(admin.adminId);
+      const wrote = async () => {
+        const actions = await auditSince(admin.adminId, mark);
+        mark = await auditMark(admin.adminId);
+        return actions;
+      };
       const wrong = await send('POST', '/auth/step-up', from, session, {
         factor_id: admin.factorId,
         code: '000000',
       });
       expect(wrong.status).toBe(422);
       expect(await json(wrong)).toMatchObject({ reason: 'code_wrong', tries_left: 9 });
+      expect(await wrote()).toEqual(['admin.stepup.fail']);
 
       const password = await send('POST', '/auth/step-up', from, session, { password: PASSWORD });
       expect(password.status).toBe(422);
+      expect(await wrote()).toEqual([]);
 
       // The sign-in used this step's code; the next step is still inside ±1 (rule 12).
       const right = await send('POST', '/auth/step-up', from, session, {
@@ -1451,6 +1550,7 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         code: code(admin.secret, 1),
       });
       expect(right.status).toBe(200);
+      expect(await wrote()).toEqual(['admin.stepup.success']);
       expect(await json(right)).toEqual({
         reauth_until: new Date(clock.getTime() + 5 * 60_000).toISOString(),
       });
@@ -1479,9 +1579,18 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       const from = nextIp();
       const session = await signedIn(admin, from);
       const key = softwareAuthenticator(ORIGIN);
+      // Each request's own rows: a mark of the admin's audit rows just before it.
+      let mark = await auditMark(admin.adminId);
+      const wrote = async () => {
+        const actions = await auditSince(admin.adminId, mark);
+        mark = await auditMark(admin.adminId);
+        return actions;
+      };
       const options = await send('POST', '/me/mfa/webauthn/register/options', from, session, {
         label: 'Laptop',
       });
+      expect(options.status).toBe(200);
+      expect(await wrote()).toEqual([]);
       const created = await send(
         'POST',
         '/me/mfa/webauthn/register/verify',
@@ -1490,21 +1599,25 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         key.register((await options.json()) as { challenge: string }),
       );
       expect(created.status).toBe(201);
+      expect(await wrote()).toEqual(['admin.mfa.enrol']);
       const id = (await me(from, session)).session.id;
       await stale(id);
 
       const request = await send('POST', '/auth/step-up/webauthn/options', from, session, {});
       expect(request.status).toBe(200);
+      expect(await wrote()).toEqual([]);
       key.counter = 3;
       const assertion = key.assert((await request.json()) as { challenge: string });
       const passed = await send('POST', '/auth/step-up', from, session, { webauthn: assertion });
       expect(passed.status).toBe(200);
+      expect(await wrote()).toEqual(['admin.stepup.success']);
       expect(Date.parse((await json<{ reauth_until: string }>(passed)).reauth_until)).toBe(
         clock.getTime() + 5 * 60_000,
       );
       // The challenge was taken: the same assertion again is refused and counted.
       const replay = await send('POST', '/auth/step-up', from, session, { webauthn: assertion });
       expect(replay.status).toBe(422);
+      expect(await wrote()).toEqual(['admin.stepup.fail']);
     });
 
     test('step-up when the factor secret cannot be read: 503, audited, nothing opened', async () => {
@@ -1567,6 +1680,7 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
           .set({ idleExpiresAt: new Date(clock.getTime() + 60_000) })
           .where(eq(adminSessions.id, id)),
       );
+      const mark = await auditMark(admin.adminId);
       const moved = await send('POST', '/auth/keep-alive', from, session);
       expect(moved.status).toBe(200);
       expect(await json(moved)).toMatchObject({
@@ -1587,6 +1701,8 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         idle_expires_at: end.toISOString(),
         expires_at: end.toISOString(),
       });
+      // Keep-alive is not audited.
+      expect(await auditSince(admin.adminId, mark)).toEqual([]);
     });
 
     test('own sessions: listed, one ended, an ended one 409, another admin 404, current clears the cookie', async () => {
@@ -1606,13 +1722,17 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       expect(list.items).toHaveLength(2);
       expect(list.items.find((s) => s.is_current)?.ip).toBe(b);
 
+      const mark = await auditMark(admin.adminId);
       expect((await send('DELETE', `/me/sessions/${firstId}`, b, second)).status).toBe(204);
+      expect(await auditSince(admin.adminId, mark)).toEqual(['admin.session.revoke']);
       const gone = await send('GET', '/me', a, first);
       expect(gone.status).toBe(401);
       expect(await json(gone)).toMatchObject({ reason: 'session_expired', cause: 'revoked' });
       const again = await send('DELETE', `/me/sessions/${firstId}`, b, second);
       expect(again.status).toBe(409);
       expect((await send('DELETE', `/me/sessions/${otherId}`, b, second)).status).toBe(404);
+      // The refused ones write nothing more.
+      expect(await auditSince(admin.adminId, mark)).toEqual(['admin.session.revoke']);
 
       const listed = await json<{
         items: { id: string; status: string; revoke_reason: string | null }[];
@@ -1634,10 +1754,13 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       const b = nextIp();
       const keep = await signedIn(admin, a);
       const lose = await signedIn(admin, b, 1);
+      const mark = await auditMark(admin.adminId);
       const changed = await send('POST', '/me/password', a, keep, {
         password: 'a different long synthetic phrase',
       });
       expect(changed.status).toBe(204);
+      // One row: the other session ending is part of it, not a row of its own.
+      expect(await auditSince(admin.adminId, mark)).toEqual(['admin.password.set']);
       expect((await send('GET', '/me', a, keep)).status).toBe(200);
       const ended = await send('GET', '/me', b, lose);
       expect(await json(ended)).toMatchObject({ reason: 'session_expired', cause: 'revoked' });
@@ -2008,109 +2131,117 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       expect(unknown.status).toBe(422);
     });
 
-    test('end my other sessions: all but this one, no step-up, a key, one audit entry (TRX-113)', async () => {
-      const admin = await makeAdmin('as-others');
-      const bystander = await makeAdmin('as-others-by');
-      const [a, b, c] = [nextIp(), nextIp(), nextIp()];
-      const first = await signedIn(admin, a);
-      const second = await signedIn(admin, b, 1);
-      const keep = await signedIn(admin, c, -1);
-      const keepId = await sessionIdOf(c, keep);
-      const other = await signedIn(bystander, nextIp());
-      // Someone with the password is between the password and the factor.
-      const pendingIp = nextIp();
-      const pending = cookiesOf(await signInPassword(admin.email, pendingIp));
-      // No step-up is asked for: the window of the asking session is long past.
-      await withAdminTx(database, (tx) =>
-        tx
-          .update(adminSessions)
-          .set({ reauthAt: new Date(clock.getTime() - 3_600_000) })
-          .where(eq(adminSessions.id, keepId)),
-      );
+    test(
+      'end my other sessions: all but this one, no step-up, a key, one audit entry (TRX-113)',
+      async () => {
+        const admin = await makeAdmin('as-others');
+        const bystander = await makeAdmin('as-others-by');
+        const [a, b, c] = [nextIp(), nextIp(), nextIp()];
+        const first = await signedIn(admin, a);
+        const second = await signedIn(admin, b, 1);
+        const keep = await signedIn(admin, c, -1);
+        const keepId = await sessionIdOf(c, keep);
+        const other = await signedIn(bystander, nextIp());
+        // Someone with the password is between the password and the factor.
+        const pendingIp = nextIp();
+        const pending = cookiesOf(await signInPassword(admin.email, pendingIp));
+        // No step-up is asked for: the window of the asking session is long past.
+        await withAdminTx(database, (tx) =>
+          tx
+            .update(adminSessions)
+            .set({ reauthAt: new Date(clock.getTime() - 3_600_000) })
+            .where(eq(adminSessions.id, keepId)),
+        );
 
-      const noKey = await app.request('/admin/v1/me/sessions/revoke-others', {
-        method: 'POST',
-        headers: { 'cf-connecting-ip': c, cookie: keep },
-      });
-      expect(noKey.status).toBe(400);
-      expect(await json(noKey)).toMatchObject({ reason: 'idempotency_key_required' });
-      expect((await send('GET', '/me', a, first)).status).toBe(200);
+        const noKey = await app.request('/admin/v1/me/sessions/revoke-others', {
+          method: 'POST',
+          headers: { 'cf-connecting-ip': c, cookie: keep },
+        });
+        expect(noKey.status).toBe(400);
+        expect(await json(noKey)).toMatchObject({ reason: 'idempotency_key_required' });
+        expect((await send('GET', '/me', a, first)).status).toBe(200);
 
-      const key = crypto.randomUUID();
-      const ended = await send('POST', '/me/sessions/revoke-others', c, keep, undefined, key);
-      expect(ended.status).toBe(200);
-      expect(await json(ended)).toEqual({ revoked: 2 });
-      for (const [from, cookie] of [
-        [a, first],
-        [b, second],
-      ] as const) {
-        const gone = await send('GET', '/me', from, cookie);
-        expect(gone.status).toBe(401);
-        expect(await json(gone)).toMatchObject({ reason: 'session_expired', cause: 'revoked' });
-      }
-      // The asking session and another admin's session are untouched.
-      expect((await send('GET', '/me', c, keep)).status).toBe(200);
-      expect((await send('GET', '/me', a, other)).status).toBe(200);
-      // The sign-in that was half-way cannot finish.
-      const factor = await call(
-        '/auth/mfa/totp',
-        { factor_id: admin.factorId, code: code(admin.secret, 2) },
-        pendingIp,
-        pending,
-      );
-      expect(factor.status).toBe(401);
+        const key = crypto.randomUUID();
+        const mark = await auditMark(admin.adminId);
+        const ended = await send('POST', '/me/sessions/revoke-others', c, keep, undefined, key);
+        expect(ended.status).toBe(200);
+        expect(await json(ended)).toEqual({ revoked: 2 });
+        // One row for the request, none per ended session.
+        expect(await auditSince(admin.adminId, mark)).toEqual(['admin.sessions.revoke_all']);
+        for (const [from, cookie] of [
+          [a, first],
+          [b, second],
+        ] as const) {
+          const gone = await send('GET', '/me', from, cookie);
+          expect(gone.status).toBe(401);
+          expect(await json(gone)).toMatchObject({ reason: 'session_expired', cause: 'revoked' });
+        }
+        // The asking session and another admin's session are untouched.
+        expect((await send('GET', '/me', c, keep)).status).toBe(200);
+        expect((await send('GET', '/me', a, other)).status).toBe(200);
+        // The sign-in that was half-way cannot finish.
+        const factor = await call(
+          '/auth/mfa/totp',
+          { factor_id: admin.factorId, code: code(admin.secret, 2) },
+          pendingIp,
+          pending,
+        );
+        expect(factor.status).toBe(401);
 
-      const rows = await database.db
-        .select({ id: adminSessions.id, reason: adminSessions.revokeReason })
-        .from(adminSessions)
-        .where(eq(adminSessions.adminId, admin.adminId));
-      expect(rows.filter((row) => row.reason === 'sign_out_others')).toHaveLength(2);
-      expect(rows.find((row) => row.id === keepId)?.reason).toBeNull();
+        const rows = await database.db
+          .select({ id: adminSessions.id, reason: adminSessions.revokeReason })
+          .from(adminSessions)
+          .where(eq(adminSessions.adminId, admin.adminId));
+        expect(rows.filter((row) => row.reason === 'sign_out_others')).toHaveLength(2);
+        expect(rows.find((row) => row.id === keepId)?.reason).toBeNull();
 
-      // The replay answers the same and ends nothing more; a new key finds nothing to end.
-      const replay = await send('POST', '/me/sessions/revoke-others', c, keep, undefined, key);
-      expect(await json(replay)).toEqual({ revoked: 2 });
-      const again = await send('POST', '/me/sessions/revoke-others', c, keep);
-      expect(await json(again)).toEqual({ revoked: 0 });
+        // The replay answers the same and ends nothing more; a new key finds nothing to end.
+        const replay = await send('POST', '/me/sessions/revoke-others', c, keep, undefined, key);
+        expect(await json(replay)).toEqual({ revoked: 2 });
+        const again = await send('POST', '/me/sessions/revoke-others', c, keep);
+        expect(await json(again)).toEqual({ revoked: 0 });
 
-      // One entry per request that ran, with the count, as revoke-all writes it.
-      const audit = await database.db
-        .select({
-          targetType: adminAuditLog.targetType,
-          targetId: adminAuditLog.targetId,
-          sessionId: adminAuditLog.sessionId,
-          after: adminAuditLog.after,
-        })
-        .from(adminAuditLog)
-        .where(
-          and(
-            eq(adminAuditLog.adminId, admin.adminId),
-            eq(adminAuditLog.action, 'admin.sessions.revoke_all'),
-          ),
-        )
-        .orderBy(adminAuditLog.id);
-      expect(audit).toEqual([
-        {
-          targetType: 'admin_user',
-          targetId: admin.adminId,
-          sessionId: keepId,
-          after: { revoke_reason: 'sign_out_others', sessions_ended: 2 },
-        },
-        {
-          targetType: 'admin_user',
-          targetId: admin.adminId,
-          sessionId: keepId,
-          after: { revoke_reason: 'sign_out_others', sessions_ended: 0 },
-        },
-      ]);
+        // One entry per request that ran, with the count, as revoke-all writes it.
+        const audit = await database.db
+          .select({
+            targetType: adminAuditLog.targetType,
+            targetId: adminAuditLog.targetId,
+            sessionId: adminAuditLog.sessionId,
+            after: adminAuditLog.after,
+          })
+          .from(adminAuditLog)
+          .where(
+            and(
+              eq(adminAuditLog.adminId, admin.adminId),
+              eq(adminAuditLog.action, 'admin.sessions.revoke_all'),
+            ),
+          )
+          .orderBy(adminAuditLog.id);
+        expect(audit).toEqual([
+          {
+            targetType: 'admin_user',
+            targetId: admin.adminId,
+            sessionId: keepId,
+            after: { revoke_reason: 'sign_out_others', sessions_ended: 2 },
+          },
+          {
+            targetType: 'admin_user',
+            targetId: admin.adminId,
+            sessionId: keepId,
+            after: { revoke_reason: 'sign_out_others', sessions_ended: 0 },
+          },
+        ]);
 
-      // Without a session: 401, as every admin operation.
-      const anonymous = await app.request('/admin/v1/me/sessions/revoke-others', {
-        method: 'POST',
-        headers: { 'cf-connecting-ip': c, 'idempotency-key': crypto.randomUUID() },
-      });
-      expect(anonymous.status).toBe(401);
-    });
+        // Without a session: 401, as every admin operation.
+        const anonymous = await app.request('/admin/v1/me/sessions/revoke-others', {
+          method: 'POST',
+          headers: { 'cf-connecting-ip': c, 'idempotency-key': crypto.randomUUID() },
+        });
+        expect(anonymous.status).toBe(401);
+        // Five password steps: four sign-ins and the one left half-way.
+      },
+      5 * PASSWORD_STEP_CEILING_MS,
+    );
 
     test('the sign-in log: needs audit.read; newest first; ids past 2^53 page exactly', async () => {
       const reader = await manager('log-read', ['audit.read']);
@@ -2251,6 +2382,7 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       const id = await sessionIdOf(targetFrom, targetSession);
       const reason = { reason: 'Lost laptop reported by the admin' };
 
+      const refusedMark = await auditMark(boss.adminId);
       const noKey = await send('DELETE', `/admin-sessions/${id}`, from, bossSession, reason);
       expect(await json(noKey)).toMatchObject({ reason: 'idempotency_key_required' });
       const short = await send(
@@ -2262,7 +2394,9 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         crypto.randomUUID(),
       );
       expect(short.status).toBe(422);
+      expect(await auditSince(boss.adminId, refusedMark)).toEqual([]);
 
+      const mark = await auditMark(boss.adminId);
       const done = await send(
         'DELETE',
         `/admin-sessions/${id}`,
@@ -2272,6 +2406,7 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         crypto.randomUUID(),
       );
       expect(done.status).toBe(204);
+      expect(await auditSince(boss.adminId, mark)).toEqual(['admin.session.revoke']);
       const gone = await send('GET', '/me', targetFrom, targetSession);
       expect(await json(gone)).toMatchObject({ reason: 'session_expired', cause: 'revoked' });
       const [row] = await database.db
@@ -2305,6 +2440,53 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       expect(unknown.status).toBe(404);
     });
 
+    test('rule 5 at the route: a reason of 5 to 2,000 characters, stored whole', async () => {
+      const boss = await manager('as-reason');
+      const from = nextIp();
+      const bossSession = await signedIn(boss, from);
+      let targets = 0;
+      const endOne = async (reason: string) => {
+        targets += 1;
+        const target = await makeAdmin(`as-reason-target-${targets}`);
+        const targetFrom = nextIp();
+        const id = await sessionIdOf(targetFrom, await signedIn(target, targetFrom));
+        const res = await send(
+          'DELETE',
+          `/admin-sessions/${id}`,
+          from,
+          bossSession,
+          { reason },
+          crypto.randomUUID(),
+        );
+        return { res, id };
+      };
+      const storedReason = async (sessionId: string) =>
+        (
+          await database.db
+            .select({ reason: adminAuditLog.reason })
+            .from(adminAuditLog)
+            .where(
+              and(
+                eq(adminAuditLog.action, 'admin.session.revoke'),
+                eq(adminAuditLog.targetId, sessionId),
+              ),
+            )
+        ).map((row) => row.reason);
+
+      for (const tooLong of ['x'.repeat(4), 'x'.repeat(2001)]) {
+        const { res, id } = await endOne(tooLong);
+        expect(res.status).toBe(422);
+        expect(await json(res)).toMatchObject({ reason: 'validation' });
+        expect(await storedReason(id)).toEqual([]);
+      }
+      for (const fits of ['x'.repeat(5), `${'Lost laptop. '.repeat(153)}${'x'.repeat(11)}`]) {
+        const { res, id } = await endOne(fits);
+        expect(res.status).toBe(204);
+        expect(await storedReason(id)).toEqual([fits]);
+      }
+      expect(`${'Lost laptop. '.repeat(153)}${'x'.repeat(11)}`).toHaveLength(2000);
+    });
+
     test('end all of an admin: counted once, the replay answers the same', async () => {
       const boss = await manager('as-all');
       const target = await makeAdmin('as-all-target');
@@ -2314,11 +2496,16 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       await signedIn(target, nextIp(), 1);
       const key = crypto.randomUUID();
       const body = { admin_id: target.adminId, reason: 'Account compromised, ending everything' };
+      const mark = await auditMark(boss.adminId);
       const first = await send('POST', '/admin-sessions/revoke-all', from, bossSession, body, key);
       expect(first.status).toBe(200);
       expect(await json(first)).toEqual({ revoked: 2 });
+      // One row for the request, none per ended session.
+      expect(await auditSince(boss.adminId, mark)).toEqual(['admin.sessions.revoke_all']);
       const replay = await send('POST', '/admin-sessions/revoke-all', from, bossSession, body, key);
       expect(await json(replay)).toEqual({ revoked: 2 });
+      // The replay runs nothing: still the one row.
+      expect(await auditSince(boss.adminId, mark)).toEqual(['admin.sessions.revoke_all']);
       const none = await send(
         'POST',
         '/admin-sessions/revoke-all',

@@ -1,5 +1,5 @@
 import { z } from '@hono/zod-openapi';
-import { cursorPage, listQuerySchema } from './pagination';
+import { cursorPage, directedListQuerySchema, listQuerySchema } from './pagination';
 import { EnvironmentSchema } from './system';
 import { boundedText } from './text';
 
@@ -308,7 +308,10 @@ export const AdminSessionPageSchema = cursorPage(AdminSessionSchema).openapi('Ad
  * `status` keeps the sessions in that one state now, the same value each row carries
  * (GAP-MOD01-26 (b)). Filters are joined with "and": `live=false&status=live` matches nothing.
  */
-export const AdminSessionListQuerySchema = listQuerySchema(['created_at'], 'created_at').extend({
+export const AdminSessionListQuerySchema = directedListQuerySchema(
+  ['created_at:desc'],
+  'created_at:desc',
+).extend({
   admin_id: z.uuid().optional(),
   live: z.enum(['true', 'false']).optional(),
   status: z.enum(ADMIN_SESSION_STATES).optional(),
@@ -339,7 +342,10 @@ export const AdminLoginAttemptPageSchema =
   cursorPage(AdminLoginAttemptSchema).openapi('AdminLoginAttemptPage');
 
 /** `GET /admin-login-attempts`: newest first. */
-export const AdminLoginAttemptListQuerySchema = listQuerySchema(['created_at'], 'created_at');
+export const AdminLoginAttemptListQuerySchema = directedListQuerySchema(
+  ['created_at:desc'],
+  'created_at:desc',
+);
 
 /** Rule 5: the reason is 5 to 2,000 characters and goes into `admin_audit_log.reason`. */
 export const AdminReasonSchema = boundedText({ min: 5, max: 2000, multiline: true });
@@ -436,9 +442,9 @@ export const AdminApprovalDetailSchema = AdminApprovalSchema.extend({
 }).openapi('AdminApprovalDetail');
 
 /** `GET /approvals`: newest first. `tab=all` needs `approvals.read`. */
-export const AdminApprovalListQuerySchema = listQuerySchema(
-  ['requested_at'],
-  'requested_at',
+export const AdminApprovalListQuerySchema = directedListQuerySchema(
+  ['requested_at:desc'],
+  'requested_at:desc',
 ).extend({
   tab: z.enum(ADMIN_APPROVAL_TABS).default('mine'),
   status: z.enum(ADMIN_APPROVAL_STATUSES).optional(),
@@ -554,7 +560,10 @@ export const AdminGrantSchema = z
 
 export const AdminGrantPageSchema = cursorPage(AdminGrantSchema).openapi('AdminGrantPage');
 
-export const AdminGrantListQuerySchema = listQuerySchema(['granted_at'], 'granted_at').extend({
+export const AdminGrantListQuerySchema = directedListQuerySchema(
+  ['granted_at:desc'],
+  'granted_at:desc',
+).extend({
   admin_id: z.uuid().optional(),
   role_id: z.uuid().optional(),
   status: z.enum(ADMIN_GRANT_STATUSES).optional(),
@@ -1111,3 +1120,21 @@ export const AdminDeviceRegisterSchema = z
 export const AdminDeviceRevokeSchema = z
   .object({ reason: AdminReasonSchema })
   .openapi('AdminDeviceRevoke');
+// Break-glass (MOD-01-API-09 (c), rule 24, [ADM A03g], TRX-123).
+
+/** `POST /break-glass/close`: closing is never sent for approval; the reason is audited. */
+export const AdminBreakGlassCloseSchema = z
+  .object({ reason: AdminReasonSchema })
+  .openapi('AdminBreakGlassClose');
+
+export const AdminBreakGlassClosedSchema = z
+  .object({
+    /** The `is_break_glass` account, now suspended with a password change due. */
+    admin_id: z.uuid(),
+    /** The break-glass grant, now revoked. */
+    grant_id: z.uuid(),
+    /** The incident opened to review what the account did. */
+    incident_id: z.uuid(),
+    sessions_ended: z.number().int().nonnegative(),
+  })
+  .openapi('AdminBreakGlassClosed');
