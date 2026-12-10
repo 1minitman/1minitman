@@ -3,8 +3,9 @@ import { expect, test } from 'bun:test';
 import { createLogger } from '../../platform/logger';
 import { createAnalyticsModule } from './index';
 
-// The wiring of `main.ts`: until the owner sets `analytics.batch_max_events` the module answers 503
+// The wiring of `main.ts`: while `analytics.batch_max_events` is not set the module answers 503
 // before it touches the database or Redis (GAP-MOD18-18); a given limit is used instead.
+const notSet = { get: () => Promise.resolve(null) };
 const untouched = new Proxy(
   {},
   {
@@ -19,6 +20,7 @@ test('the module answers 503 while no batch maximum is set', async () => {
     database: untouched as Database,
     redis: untouched as never,
     logger: createLogger('error'),
+    remoteConfig: notSet,
   });
   const member = {
     memberId: '01936f8e-0000-7000-8000-000000000001',
@@ -39,6 +41,7 @@ test('a given limit replaces the default', async () => {
     database: untouched as Database,
     redis: untouched as never,
     logger: createLogger('error'),
+    remoteConfig: notSet,
     limit: { max: () => Promise.resolve(0) },
   });
   const member = {
@@ -58,6 +61,7 @@ test('with a limit, the batch runs in the member transaction on the given databa
     database: untouched as Database,
     redis: untouched as never,
     logger: createLogger('error'),
+    remoteConfig: notSet,
     limit: { max: () => Promise.resolve(10) },
   });
   const member = {
