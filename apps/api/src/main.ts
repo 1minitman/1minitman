@@ -14,6 +14,7 @@ import {
 } from './modules/admin-access';
 import { createRangeBreachCheck } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
+import { createEntitlementResolver } from '@1minitman/entitlements';
 import {
   createCatalogueRepository,
   createMemberOptionsSource,
@@ -39,17 +40,26 @@ import {
   accessTokenKeysFromEnv,
   createAccessTokens,
   createCredentialConfig,
+  createAccountRepository,
   createCredentialCore,
   createEmailSignupModule,
+  createMemberSetupModule,
+  createOnboardingModule,
   createPasswordReset,
   createRedisResetTokens,
   createResetStore,
+  createPhoneSignInModule,
   createSessionTokens,
   createOAuthModule,
+  createSignInMethodsModule,
   createSignInModule,
+  createPasswordChange,
+  createSignOut,
   oauthAudiencesFromEnv,
   integrityVerifierFor,
   postgresAccountStatus,
+  postgresEntitlementSource,
+  redisEntitlementCache,
 } from './modules/member-identity';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
@@ -83,6 +93,7 @@ import {
   publishPolicyChange,
   subscribeToPolicyChanges,
 } from './platform/rate-limit';
+import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import {
   createWebhookIntake,
   pendingRowWebhookQueue,
@@ -150,7 +161,8 @@ if (!sessionTokens) {
     missing: ['JWT_PRIVATE_KEY', 'JWT_PUBLIC_KEY'],
   });
 }
-// The credential core (MOD-03-API-01), shared by sign-in and the password reset.
+// The credential core (MOD-03-API-01), shared by sign-in, the password reset and the password
+// change (MOD-03-API-08).
 const credentialCore = createCredentialCore({
   database,
   redis,
@@ -280,6 +292,15 @@ registerPlatformExecutors(
 // MOD-02-API-07: the catalogue changes that need a second admin.
 registerCatalogueExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
+// Admin global search (MOD-00 stage B): modules register their result types here; each is read
+// only by the holders of its permission, checked by MOD-01's pipeline. None is registered yet
+// (members come with MOD-04).
+const adminSearchRegistry = createAdminSearchRegistry();
+const adminSearch = createAdminSearch({
+  registry: adminSearchRegistry,
+  ports: adminAccess.ports,
+  logger,
+});
 // The admin event stream (MOD-00-API-07): MOD-01 decides who receives each event.
 const adminStream = createAdminStreamHub({
   relay,
@@ -356,6 +377,16 @@ const memberSignup = createEmailSignupModule({
   ...(sessionTokens ? { sessions: sessionTokens } : {}),
   logger,
 });
+// Onboarding (MOD-03-API-03b): the steps after the e-mail code, the age gate and completion.
+const memberOnboarding = createOnboardingModule({
+  database,
+  redis,
+  breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
+  outbox: notifications.outbox,
+  logger,
+});
+// Nickname, location, consents and the legal read (MOD-03-API-03c).
+const memberSetup = createMemberSetupModule({ database, logger, appEnv: env.APP_ENV });
 
 // Google and Apple sign-in (MOD-03-API-06a) on the same core and sign-in step. The S2 code e-mail
 // waits for MOD-11's template (GAP-MOD03-31): `oauth/link/start` answers 503 until it is wired.
@@ -373,6 +404,21 @@ const memberOAuth =
         logger,
       })
     : null;
+// Phone sign-in (MOD-03-API-07) on the same core and sign-in step. The SMS sender waits for MOD-11's
+// template (GAP-MOD03-36): both routes answer 503 until it is wired.
+const memberPhone = memberSignIn
+  ? createPhoneSignInModule({ database, core: credentialCore, signIn: memberSignIn, logger })
+  : null;
+// MOD-03-API-06b: D17's sign-in methods, beside the providers they link.
+const memberSignInMethods = memberOAuth
+  ? createSignInMethodsModule({
+      database,
+      redis,
+      core: credentialCore,
+      audiences: oauthAudiencesFromEnv(env),
+      logger,
+    })
+  : null;
 
 const app = createApp({
   env,
@@ -391,6 +437,7 @@ const app = createApp({
     },
     idempotency: createRedisIdempotencyStore(redis),
     realtime: { gateway, adminStream },
+    adminSearch,
     webhooks,
     notifications,
     siteConfig: platformConfig.siteConfig,
@@ -398,11 +445,43 @@ const app = createApp({
     readOnlyGate,
     memberIdentity: {
       reset: memberRecovery,
-      ...(sessionTokens ? { tokens: sessionTokens } : {}),
+      ...(sessionTokens
+        ? {
+            tokens: sessionTokens,
+            signOut: createSignOut({ database, tokens: sessionTokens, logger }),
+          }
+        : {}),
+      // PUT /v1/me/password (MOD-03-API-08, GAP-MOD03-76): re-auth's check, the E5 policy.
+      ...(sessionTokens && memberSignIn
+        ? {
+            passwordChange: createPasswordChange({
+              database,
+              checkCurrent: (memberId, password) => memberSignIn.checkPassword(memberId, password),
+              newPassword: credentialCore.newPassword,
+              tokens: sessionTokens,
+              logger,
+            }),
+          }
+        : {}),
+      // MOD-03-API-08: the member's own account and the read-only entitlements (ruling R2).
+      repository: createAccountRepository(database),
+      entitlements: createEntitlementResolver({
+        source: postgresEntitlementSource(database),
+        cache: redisEntitlementCache(redis),
+        onCacheError: (operation, error) =>
+          logger.warn('entitlement cache unavailable, read from the database', {
+            operation,
+            error: error instanceof Error ? error.message : String(error),
+          }),
+      }),
       ...(memberSignIn ? { signIn: memberSignIn } : {}),
     },
     memberSignup,
     ...(memberOAuth ? { memberOAuth } : {}),
+    memberOnboarding,
+    memberSetup,
+    ...(memberPhone ? { memberPhone } : {}),
+    ...(memberSignInMethods ? { memberSignInMethods } : {}),
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),

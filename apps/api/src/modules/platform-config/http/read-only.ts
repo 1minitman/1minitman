@@ -26,6 +26,10 @@ export const READ_ONLY_EXEMPT_ROUTES: readonly string[] = [
   '/v1/auth/password/login',
   '/v1/auth/device/start',
   '/v1/auth/device/verify',
+  // MOD-03-API-08 (TRX-144 (4)): the other sign-out routes.
+  '/v1/auth/logout-others',
+  '/v1/me/sessions',
+  '/v1/me/sessions/:id',
 ];
 
 /**

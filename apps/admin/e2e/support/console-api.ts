@@ -30,6 +30,8 @@ export interface FakeState {
   passwordMinLength: number | null;
   /** The permission keys `GET /me` lists (all with `requires_reauth`). */
   permissions: string[];
+  /** The role keys `GET /me` lists, all held globally. */
+  roleKeys: string[];
   /** The session's idle expiry and absolute end, as times on the clock (ms). */
   idleExpiresAt: number;
   expiresAt: number;
@@ -44,6 +46,8 @@ export interface FakeState {
   clockAhead: number;
   /** Sent on the stream when a tab connects: `session.revoked` ends the tab's session. */
   streamEvents: string[];
+  /** The environment `GET /me` reports (the shell's badge reads it). */
+  environment: 'local' | 'dev' | 'demo' | 'staging' | 'production';
   /** Every request seen, in order. */
   calls: {
     method: string;
@@ -166,14 +170,13 @@ const me = (state: FakeState) => {
       mfa_required: true,
       password_change_required: state.passwordChangeRequired,
     },
-    roles: [
-      {
-        key: 'super_admin',
-        scope: { kind: 'global', value: null },
-        expires_at: null,
-        is_break_glass: false,
-      },
-    ],
+    roles: state.roleKeys.map((key) => ({
+      key,
+      name: key,
+      scope: { kind: 'global', value: null },
+      expires_at: null,
+      is_break_glass: false,
+    })),
     permissions: state.permissions.map((key) => ({
       key,
       is_sensitive: true,
@@ -182,7 +185,7 @@ const me = (state: FakeState) => {
       requires_reauth: true,
       scopes: [{ kind: 'global', value: null }],
     })),
-    environment: 'staging',
+    environment: state.environment,
     settings: {
       password_min_length: state.passwordMinLength,
       session_idle_minutes: state.idleMinutes,
@@ -496,9 +499,20 @@ const DEFAULTS: Record<string, Handler> = {
 const PATTERNS: [RegExp, string][] = [
   [/^\/admin\/v1\/invites\/[^/]+\/accept$/, '/admin/v1/invites/{token}/accept'],
   [/^\/admin\/v1\/audit\/[^/]+\/\d+$/, '/admin/v1/audit/{created_at}/{id}'],
+  [/^\/admin\/v1\/exports\/[0-9a-f-]{36}\/download-link$/, '/admin/v1/exports/{id}/download-link'],
   [/^\/admin\/v1\/me\/mfa\/[0-9a-f-]{36}$/, '/admin/v1/me/mfa/{factor_id}'],
   [/^\/admin\/v1\/me\/sessions\/[0-9a-f-]{36}$/, '/admin/v1/me/sessions/{session_id}'],
   [/^\/admin\/v1\/admin-sessions\/[0-9a-f-]{36}$/, '/admin/v1/admin-sessions/{session_id}'],
+  [/^\/admin\/v1\/admins\/[0-9a-f-]{36}$/, '/admin/v1/admins/{admin_id}'],
+  [
+    /^\/admin\/v1\/admins\/[0-9a-f-]{36}\/resend-invite$/,
+    '/admin/v1/admins/{admin_id}/resend-invite',
+  ],
+  [/^\/admin\/v1\/admins\/[0-9a-f-]{36}\/suspend$/, '/admin/v1/admins/{admin_id}/suspend'],
+  [/^\/admin\/v1\/admins\/[0-9a-f-]{36}\/reactivate$/, '/admin/v1/admins/{admin_id}/reactivate'],
+  [/^\/admin\/v1\/admins\/[0-9a-f-]{36}\/deactivate$/, '/admin/v1/admins/{admin_id}/deactivate'],
+  [/^\/admin\/v1\/admins\/[0-9a-f-]{36}\/reset-mfa$/, '/admin/v1/admins/{admin_id}/reset-mfa'],
+  [/^\/admin\/v1\/admins\/[0-9a-f-]{36}\/unlock$/, '/admin/v1/admins/{admin_id}/unlock'],
   [/^\/admin\/v1\/roles\/[0-9a-f-]{36}$/, '/admin/v1/roles/{role_id}'],
   [/^\/admin\/v1\/roles\/[0-9a-f-]{36}\/clone$/, '/admin/v1/roles/{role_id}/clone'],
   [/^\/admin\/v1\/roles\/[0-9a-f-]{36}\/retire$/, '/admin/v1/roles/{role_id}/retire'],
@@ -559,6 +573,8 @@ export const fakeConsoleApi = async (
     adminSessions: [],
     clockAhead: 0,
     streamEvents: [],
+    environment: 'staging',
+    roleKeys: ['super_admin'],
     calls: [],
     ...initial,
   };

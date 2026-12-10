@@ -395,6 +395,13 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     "MOD-02's gate",
     'MOD-02',
   ),
+  // The languages of `/config/markets` (MOD-02-API-06-followup-languages, GAP-MOD02-30): only
+  // `is_app_locale`, through the languages catalogue's approval.
+  'PATCH /admin/v1/config/markets/languages/{code}': gated(
+    'language.app_locale.update',
+    "MOD-02's gate",
+    'MOD-02',
+  ),
   'PATCH /admin/v1/config/vendors/{vendor}': gated(
     'config.vendor.update',
     "MOD-02's gate",
@@ -443,7 +450,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    expect(writes.length).toBe(84);
+    expect(writes.length).toBe(85);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
