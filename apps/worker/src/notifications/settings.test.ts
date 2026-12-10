@@ -4,21 +4,9 @@ import {
   RESEND_PROVIDER,
   SenderError,
   TERMII_PROVIDER,
-  TWILIO_PROVIDER,
 } from '@1minitman/messaging';
 import type { InboxRedis } from './inbox-signal';
 import { deliverySettingsFromEnv, deliverySettingsFromProcess } from './settings';
-
-/** Synthetic Twilio settings: SID-shaped, all zeros and ones, never a real account. */
-const TWILIO = {
-  TWILIO_ACCOUNT_SID: `AC${'0'.repeat(32)}`,
-  TWILIO_AUTH_TOKEN: 'synthetic',
-  TWILIO_MESSAGING_SERVICE_SID: `MG${'1'.repeat(32)}`,
-};
-const providers = (settings: ReturnType<typeof deliverySettingsFromEnv>) =>
-  Object.fromEntries(
-    Object.entries(settings.smsSenders).map(([vendor, sender]) => [vendor, sender.provider]),
-  );
 
 // MOD-11-WRK-01a (TRX-149, decisions (c) and (d)): what notifications.deliver reads from the
 // process when a run starts.
@@ -106,48 +94,29 @@ describe('SMS and the inbox signal (MOD-11-WRK-01b, TRX-151)', () => {
         return redis;
       },
     );
-    expect(providers(deps)).toEqual({ [TERMII_PROVIDER]: TERMII_PROVIDER });
+    expect(deps.sms.provider).toBe(TERMII_PROVIDER);
     expect(urls).toEqual(['redis://localhost:6379']);
     await deps.inbox?.changed('u1');
     deps.inbox?.close();
     expect(calls).toEqual(['del badge:u1', 'publish ch:user:u1', 'close']);
   });
 
-  test('local prints SMS to the console sink for both vendors, never Twilio; no Redis means no signal', async () => {
+  test('local prints SMS to the console sink; no Redis means no signal', async () => {
     const lines: string[] = [];
-    const deps = deliverySettingsFromEnv({ APP_ENV: 'local', ...TWILIO }, (line) =>
-      lines.push(line),
-    );
-    expect(providers(deps)).toEqual({
-      [TERMII_PROVIDER]: CONSOLE_PROVIDER,
-      [TWILIO_PROVIDER]: CONSOLE_PROVIDER,
-    });
-    await deps.smsSenders[TWILIO_PROVIDER]?.send({ to: '+2348000000000', body: 'b' });
+    const deps = deliverySettingsFromEnv({ APP_ENV: 'local' }, (line) => lines.push(line));
+    expect(deps.sms.provider).toBe(CONSOLE_PROVIDER);
+    await deps.sms.send({ to: '+2348000000000', body: 'b' });
     expect(lines).toHaveLength(1);
     expect(deps.inbox).toBeNull();
   });
 
-  test('a hosted environment has a sender only for a vendor whose settings are all there', () => {
-    const partial = { APP_ENV: 'staging', TERMII_API_KEY: 'synthetic' };
-    expect(providers(deliverySettingsFromEnv(partial))).toEqual({});
-    expect(providers(deliverySettingsFromEnv({ ...partial, ...TWILIO }))).toEqual({
-      [TWILIO_PROVIDER]: TWILIO_PROVIDER,
-    });
-    const { TWILIO_AUTH_TOKEN: _token, ...noToken } = TWILIO;
-    expect(providers(deliverySettingsFromEnv({ APP_ENV: 'staging', ...noToken }))).toEqual({});
-  });
-
-  test('Twilio (GAP-MOD11-18): the from-number outside production only; a malformed SID gives no sender', () => {
-    const { TWILIO_MESSAGING_SERVICE_SID: _service, ...account } = TWILIO;
-    const number = { ...account, TWILIO_FROM_NUMBER: '+15005550006' };
-    expect(providers(deliverySettingsFromEnv({ APP_ENV: 'staging', ...number }))).toEqual({
-      [TWILIO_PROVIDER]: TWILIO_PROVIDER,
-    });
-    expect(providers(deliverySettingsFromEnv({ APP_ENV: 'production', ...number }))).toEqual({});
-    expect(providers(deliverySettingsFromEnv({ APP_ENV: 'production', ...TWILIO }))).toEqual({
-      [TWILIO_PROVIDER]: TWILIO_PROVIDER,
-    });
-    const malformed = { ...TWILIO, TWILIO_ACCOUNT_SID: 'ACnot-a-sid' };
-    expect(providers(deliverySettingsFromEnv({ APP_ENV: 'staging', ...malformed }))).toEqual({});
+  test('a hosted environment without Termii gets an SMS sender that refuses, naming what is missing', async () => {
+    const deps = deliverySettingsFromEnv({ APP_ENV: 'staging', TERMII_API_KEY: 'synthetic' });
+    const refused = await deps.sms
+      .send({ to: '+2348000000000', body: 'b' })
+      .catch((error: unknown) => error);
+    expect((refused as SenderError).failure).toBe('not_configured');
+    expect((refused as SenderError).message).toContain('TERMII_SENDER_ID');
+    expect((refused as SenderError).message).not.toContain('TERMII_API_KEY');
   });
 });

@@ -1,9 +1,8 @@
-import { otpSmsVendor, withWorkerTx } from '@1minitman/db';
+import { withWorkerTx } from '@1minitman/db';
 import {
-  deliverOne,
+  deliverNext,
   type Channel,
   type DeliveryDeps,
-  type DeliverySettings,
   type Outcome,
 } from '../notifications/deliver';
 import { defineJob } from '../platform/job';
@@ -23,7 +22,7 @@ const sleep = (ms: number, signal?: AbortSignal) =>
   });
 
 export interface DeliverJobDeps {
-  settings: () => DeliverySettings;
+  settings: () => DeliveryDeps;
   runMs?: number;
   pollMs?: number;
   now?: () => number;
@@ -31,8 +30,7 @@ export interface DeliverJobDeps {
 
 /**
  * `notifications.deliver` v1: e-mail (MOD-11-WRK-01a, TRX-149), SMS and in-app (MOD-11-WRK-01b,
- * TRX-151). An SMS goes through the vendor `otpSmsVendor` names at that moment (GAP-MOD02-33), at
- * most once (TRX-158). Every minute (migration 0024); each run takes due rows one by one until none is left,
+ * TRX-151). Every minute (migration 0024); each run takes due rows one by one until none is left,
  * then polls every 2 s for about 50 s, so a one-time code leaves within seconds. A row left
  * waiting (no copy, no link base, no field key, no vendor key) is skipped for the rest of the run
  * and tried again by the next one; the run logs, once, which templates waited and why, and its
@@ -46,10 +44,7 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
     name: 'notifications.deliver',
     expireInSeconds: 120,
     async handle(_payload, { database, logger, signal }) {
-      const settings: DeliveryDeps = {
-        smsVendor: () => otpSmsVendor(database.sql),
-        ...deps.settings(),
-      };
+      const settings = deps.settings();
       const now = deps.now ?? Date.now;
       const end = now() + (deps.runMs ?? RUN_MS);
       const skip: string[] = [];
@@ -64,7 +59,7 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
       const waitingCounts: Record<string, number> = {};
       try {
         while (!signal?.aborted && now() < end) {
-          const delivered = await deliverOne((fn) => withWorkerTx(database, fn), settings, skip);
+          const delivered = await withWorkerTx(database, (tx) => deliverNext(tx, settings, skip));
           if (!delivered) {
             await sleep(deps.pollMs ?? POLL_MS, signal);
             continue;

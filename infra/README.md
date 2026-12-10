@@ -250,8 +250,8 @@ Seal); a sealed value can never be read back, not by the dashboard, the API or T
 | `RESEND_WEBHOOK_SECRET`                                       | yes |        | Sealed | Resend, Webhooks, the staging endpoint, Signing secret (`whsec_…`)                                                              |
 | `TERMII_API_KEY`                                              | yes | yes    | Sealed | Termii dashboard, Settings, API: the API key; the same value on both services                                                   |
 | `TERMII_SECRET_KEY`                                           | yes |        | Sealed | Termii dashboard, Settings, API: the Secret Key (webhook signatures)                                                            |
-| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`                     | yes | yes    | Sealed | Twilio console, Account Info; the worker's one-time-code fallback (GAP-MOD02-33, TRX-158)                                       |
-| `TWILIO_MESSAGING_SERVICE_SID`, `TWILIO_FROM_NUMBER`          | yes | yes    | Sealed | Twilio, Messaging Services (`MG…`, preferred; production accepts only this) or a number                                         |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`                     | yes |        | Sealed | Twilio console, Account Info; only when Twilio sends SMS (Termii not set, GAP-MOD11-18)                                         |
+| `TWILIO_MESSAGING_SERVICE_SID`, `TWILIO_FROM_NUMBER`          | yes |        | Sealed | Twilio, Messaging Services (`MG…`, preferred; production accepts only this) or a number                                         |
 
 Not set on Railway: `DATABASE_MIGRATION_URL` (the Neon owner's direct URL: a GitHub `staging`
 secret for `MOD-00-OPS-03`, and the owner's shell for the bootstrap), `PG_DUMP_PATH` (the worker

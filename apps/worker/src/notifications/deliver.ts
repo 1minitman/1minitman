@@ -1,10 +1,5 @@
 import type { Tx } from '@1minitman/db';
-import {
-  DEFAULT_SEND_TIMEOUT_MS,
-  SenderError,
-  type EmailSender,
-  type SmsSender,
-} from '@1minitman/messaging';
+import { SenderError, type EmailSender, type SmsSender } from '@1minitman/messaging';
 import { FieldEncryptionUnavailableError, type FieldCipher } from '@1minitman/storage';
 import { sql } from 'drizzle-orm';
 import { argumentsOf, buildLink, plainValues, renderCopy, type Copy } from './render';
@@ -13,18 +8,10 @@ import { argumentsOf, buildLink, plainValues, renderCopy, type Copy } from './re
 // (MOD-11-WRK-01b, TRX-151); templates only (a broadcast row has no template and waits for the
 // broadcast slice); push waits for slice C. Every step runs in the
 // transaction that holds the row (`FOR UPDATE SKIP LOCKED`), so two runs never take the same row.
-// An e-mail is sent inside it with the row's id as the idempotency key: a run that dies after the
-// send and before the commit leaves the row queued, and the next run's send of the same key is not
-// delivered twice (MOD-11 rule 2).
-//
-// SMS vendors take no such key, so an SMS is sent at most once (TRX-158, replacing TRX-151's "can
-// be sent again"). The row's transaction commits a marker first: the vendor that will send
-// (`provider`), one more attempt, and a lease (`scheduled_for`, SMS_LEASE_MS ahead) that keeps
-// other runs off the row. The vendor is called after that commit, and a second transaction writes
-// the result. A queued SMS row that already has a vendor and no message id never reaches a vendor
-// again, whichever vendor is active by then: it ends `failed` with `send_outcome_unknown`. That
-// covers a run that died after the send, a timeout after the vendor accepted, and a failover in
-// between. The member's resend, after the cool-down, is a new row.
+// The vendor call is made inside it with the row's id as the idempotency key: a run that dies
+// after the send and before the commit leaves the row queued, and the next run's send of the
+// same key is not delivered twice (MOD-11 rule 2). Termii takes no such key: an SMS whose run dies
+// between the send and the commit can be sent again by the next run (TRX-151).
 //
 // Nothing about the message reaches a log or the `error` column: no address, body, code or token
 // (rule 23). `error` holds a reason word, or the vendor's failure kind and HTTP status.
@@ -41,22 +28,9 @@ export interface InboxSignal {
   close(): void;
 }
 
-/** The bound on one SMS send; the senders get it too (`timeoutMs`). */
-export const SMS_SEND_TIMEOUT_MS = DEFAULT_SEND_TIMEOUT_MS;
-/**
- * How long a marked SMS row is kept from other runs: longer than a send can take, with the
- * commit of its result, so a row is never judged unknown while its send is still running.
- */
-export const SMS_LEASE_MS = 5 * 60_000;
-/** The end of an SMS row whose send may or may not have reached the member: never sent again. */
-export const SEND_OUTCOME_UNKNOWN = 'send_outcome_unknown';
-
 export interface DeliveryDeps {
   sender: EmailSender;
-  /** The SMS sender of each vendor code this worker can send through. */
-  smsSenders: Readonly<Record<string, SmsSender>>;
-  /** The vendor code that sends one-time codes now (`otpSmsVendor`, GAP-MOD02-33), or null. */
-  smsVendor: () => Promise<string | null>;
+  sms: SmsSender;
   /** Null without REDIS_URL: the inbox row is still written; the badge rebuilds on read. */
   inbox?: InboxSignal | null;
   /** Null when this environment has no field key: rows that need one wait (TRX-149 (c)). */
@@ -66,13 +40,6 @@ export interface DeliveryDeps {
   /** `PUBLIC_SITE_URL`: the base of every other web link (GAP-MOD11-14). */
   siteUrl?: string;
 }
-
-/** What the process settings give; the job adds `smsVendor`, read from the database. */
-export type DeliverySettings = Omit<DeliveryDeps, 'smsVendor'> &
-  Partial<Pick<DeliveryDeps, 'smsVendor'>>;
-
-/** Runs one transaction (`withWorkerTx` on the worker's pool). */
-export type RunTx = <T>(fn: (tx: Tx) => Promise<T>) => Promise<T>;
 
 /** Why a row was left queued for a later run. */
 export type WaitReason =
@@ -120,8 +87,6 @@ interface Row {
   required: string[];
   default_email: boolean;
   is_marketing: boolean;
-  /** Set on a queued SMS row once its send was marked (TRX-158). */
-  provider: string | null;
 }
 
 const FALLBACK_LOCALE = 'en';
@@ -137,7 +102,7 @@ const claim = (tx: Tx, skip: readonly string[]) =>
     sql`SELECT n.id, n.channel::text AS channel, n.user_id, n.template_code, n.locale::text AS locale, n.params,
                n.recipient_kind, n.recipient_enc, n.recipient_ref_id,
                t.category_key, t.title_key, t.body_key, t.deep_link,
-               t.required_channels::text[] AS required, c.default_email, c.is_marketing, n.provider
+               t.required_channels::text[] AS required, c.default_email, c.is_marketing
           FROM notifications n
           JOIN notification_templates t ON t.code = n.template_code
           JOIN notification_categories c ON c.key = t.category_key
@@ -161,19 +126,15 @@ const finish = async (
     error: string | null;
     /** In-app rows are sent with no provider: the inbox row is the delivery. */
     sent?: { provider: string | null; id: string | null };
-    /** A marked SMS row (TRX-158): its attempt is counted already and its vendor is kept. */
-    marked?: boolean;
   },
 ) => {
   const sealed = sealedNames(row.params);
-  const counted = set.status !== 'suppressed' && !set.marked;
-  const provider = set.marked ? sql`provider` : sql`${set.sent?.provider ?? null}`;
   await tx.execute(sql`
     UPDATE notifications
        SET status = ${set.status}::delivery_status_t,
            error = ${set.error},
-           attempts = attempts + ${counted ? 1 : 0},
-           provider = ${provider},
+           attempts = attempts + ${set.status === 'suppressed' ? 0 : 1},
+           provider = ${set.sent?.provider ?? null},
            provider_msg_id = ${set.sent?.id ?? null},
            sent_at = ${set.sent ? sql`now()` : sql`NULL`},
            params = params - ${`{${sealed.join(',')}}`}::text[]
@@ -365,7 +326,7 @@ const attempt = async (
       return done({ kind: 'waiting', reason: 'sender_not_configured' });
     }
     // One attempt, no retry, until the retry keys exist (GAP-MOD11-08, interim).
-    const reason = failureOf(error);
+    const reason = error instanceof SenderError ? error.message : 'send_failed';
     await finish(tx, row, { status: 'failed', error: reason });
     return done({ kind: 'failed', error: reason });
   }
@@ -392,93 +353,15 @@ const deliverEmail = async (tx: Tx, deps: DeliveryDeps, row: Row, done: Done) =>
   );
 };
 
-/** The second step of an SMS: the send, after the marker committed (TRX-158). */
-export interface PendingSms {
-  id: string;
-  send(run: RunTx): Promise<Delivered>;
-}
-
-const failureOf = (error: unknown) =>
-  error instanceof SenderError ? error.message : 'send_failed';
-
-/**
- * SMS (W01, W02): no suppression list exists for numbers; the body is the whole message. A row
- * marked by an earlier run is never sent again. Otherwise the marker is written in this
- * transaction and the send waits for its commit (`PendingSms`).
- */
-const deliverSms = async (
-  tx: Tx,
-  deps: DeliveryDeps,
-  row: Row,
-  done: Done,
-): Promise<Delivered | PendingSms> => {
-  if (row.provider !== null) {
-    await finish(tx, row, { status: 'failed', error: SEND_OUTCOME_UNKNOWN, marked: true });
-    return done({ kind: 'failed', error: SEND_OUTCOME_UNKNOWN });
-  }
+/** SMS (W01, W02): no suppression list exists for numbers; the body is the whole message. */
+const deliverSms = async (tx: Tx, deps: DeliveryDeps, row: Row, done: Done) => {
   const number = await numberOf(deps, row);
   if (!number.ok) return settle(tx, row, done, number.outcome);
   const message = await render(tx, deps, row);
   if (!message.ok) return settle(tx, row, done, message.outcome);
-  const vendor = await deps.smsVendor();
-  const sender = vendor === null ? undefined : deps.smsSenders[vendor];
-  if (vendor === null || !sender) return done({ kind: 'waiting', reason: 'sender_not_configured' });
-  const marked = await one<{ attempts: number }>(
-    tx,
-    sql`UPDATE notifications
-           SET provider = ${vendor}, attempts = attempts + 1,
-               scheduled_for = now() + ${`${SMS_LEASE_MS} milliseconds`}::interval
-         WHERE id = ${row.id}
-     RETURNING attempts`,
+  return attempt(tx, row, done, () =>
+    deps.sms.send({ to: number.value, body: message.value.text }),
   );
-  const attempts = marked?.attempts ?? 0;
-  const sealed = sealedNames(row.params);
-  // The result, unless the row moved on meanwhile (only possible past the lease).
-  const result = (
-    run: RunTx,
-    set: {
-      status: 'sent' | 'failed';
-      error: string | null;
-      sent?: { provider: string; id: string };
-    },
-  ) =>
-    run((next) =>
-      next.execute(sql`
-        UPDATE notifications
-           SET status = ${set.status}::delivery_status_t,
-               error = ${set.error},
-               provider = ${set.sent?.provider ?? vendor},
-               provider_msg_id = ${set.sent?.id ?? null},
-               sent_at = ${set.sent ? sql`now()` : sql`NULL`},
-               params = params - ${`{${sealed.join(',')}}`}::text[]
-         WHERE id = ${row.id} AND attempts = ${attempts} AND provider_msg_id IS NULL
-           AND (status = 'queued' OR error = ${SEND_OUTCOME_UNKNOWN})`),
-    );
-  return {
-    id: row.id,
-    send: async (run) => {
-      // Only the send is caught: a failed write of an accepted send leaves the row marked, and it
-      // ends `send_outcome_unknown` later, never recorded as a send that failed.
-      let sent: Awaited<ReturnType<SmsSender['send']>>;
-      try {
-        sent = await sender.send(
-          { to: number.value, body: message.value.text },
-          { signal: AbortSignal.timeout(SMS_SEND_TIMEOUT_MS) },
-        );
-      } catch (error) {
-        // One attempt, no retry (GAP-MOD11-08, interim); never another vendor for this row.
-        const reason = failureOf(error);
-        await result(run, { status: 'failed', error: reason });
-        return done({ kind: 'failed', error: reason });
-      }
-      await result(run, {
-        status: 'sent',
-        error: null,
-        sent: { provider: sent.provider, id: sent.providerMessageId },
-      });
-      return done({ kind: 'sent' });
-    },
-  };
 };
 
 /**
@@ -499,15 +382,14 @@ const deliverInApp = async (tx: Tx, row: Row & { user_id: string }, done: Done) 
 };
 
 /**
- * Takes the oldest due e-mail, SMS or in-app row not in `skip` and carries it as far as one
- * transaction goes: sent, suppressed, failed, or left queued with a reason; or, for an SMS, marked
- * and ready to send once this transaction commits (`PendingSms`). Null when no row is due.
+ * Takes the oldest due e-mail, SMS or in-app row not in `skip` and carries it as far as it goes:
+ * sent, suppressed, failed, or left queued with a reason. Null when no row is due.
  */
 export const deliverNext = async (
   tx: Tx,
   deps: DeliveryDeps,
   skip: readonly string[] = [],
-): Promise<Delivered | PendingSms | null> => {
+): Promise<Delivered | null> => {
   const row = await claim(tx, skip);
   if (!row) return null;
   const done: Done = (outcome, inboxOf) => ({
@@ -526,17 +408,4 @@ export const deliverNext = async (
     return deliverInApp(tx, { ...row, user_id: row.user_id }, done);
   }
   return deliverEmail(tx, deps, row, done);
-};
-
-/**
- * One row, start to end: `deliverNext` in one transaction, then, for a marked SMS, the send after
- * that commit and its result in a second transaction.
- */
-export const deliverOne = async (
-  run: RunTx,
-  deps: DeliveryDeps,
-  skip: readonly string[] = [],
-): Promise<Delivered | null> => {
-  const first = await run((tx) => deliverNext(tx, deps, skip));
-  return first && 'send' in first ? first.send(run) : first;
 };
