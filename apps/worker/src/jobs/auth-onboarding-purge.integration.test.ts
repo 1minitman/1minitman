@@ -221,6 +221,24 @@ describe.skipIf(!databaseTestsReady)('auth.onboarding.purge', () => {
     for (const id of ids) expect(await exists(id)).toBe(false);
   });
 
+  /**
+   * Waits until some session is blocked by the backend `pid`, i.e. the run is inside
+   * purge_onboarding_user()'s `SELECT … FOR UPDATE` on the row the sign-up holds. A condition, not
+   * a timer, so the interleaving is the same at any load (MOD-03-QA-followup-onboarding-purge-race).
+   */
+  const blockedBy = async (pid: number) => {
+    const deadline = Date.now() + 15_000;
+    while (Date.now() < deadline) {
+      const [row] = await worker.sql<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`;
+      if (row!.n > 0) return;
+    }
+    throw new Error(`no session waited on backend ${pid}: the run never reached the held row`);
+  };
+
+  // The lock-path proof: the run has scanned the account while it was still in onboarding and is
+  // waiting on the sign-up's row lock when the sign-up commits; purge_onboarding_user() then reads
+  // the committed 'active' and refuses (55000), so the account is skipped, never deleted.
   test('an account that finishes onboarding during the run is skipped, not deleted', async () => {
     const finishing = await account(31);
     const due = await account(31);
@@ -228,19 +246,19 @@ describe.skipIf(!databaseTestsReady)('auth.onboarding.purge', () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    let lockTaken!: () => void;
-    const taken = new Promise<void>((resolve) => {
+    let lockTaken!: (pid: number) => void;
+    const taken = new Promise<number>((resolve) => {
       lockTaken = resolve;
     });
     const completing = worker.sql.begin(async (tx) => {
       await tx`UPDATE users SET status = 'active', onboarding_step = 8 WHERE id = ${finishing}`;
-      lockTaken();
+      const [backend] = await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      lockTaken(backend!.pid);
       await held;
     });
-    await taken;
+    const signUpPid = await taken;
     const run = purgeOnboardingAccounts(worker, { onlyUsers: [finishing, due] });
-    // Let the run reach the locked account before the sign-up completes.
-    await Bun.sleep(200);
+    await blockedBy(signUpPid);
     release();
     await completing;
     expect(await run).toEqual({ days: 30, purged: 1, consentsKept: 2, skipped: 1 });
