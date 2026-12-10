@@ -1,6 +1,5 @@
 import { z } from '@hono/zod-openapi';
 import { AdminApprovalAcceptedSchema, AdminReasonSchema } from './admin';
-import { AdminLanguageSchema } from './catalogues';
 import { cursorPage, CursorQuerySchema } from './pagination';
 import { APP_LOCALES } from './primitives';
 import { boundedText } from './text';
@@ -198,20 +197,6 @@ export const AdminMarketAcceptedSchema = AdminApprovalAcceptedSchema.extend({
     z.object({ code: z.literal('emergency_number_unverified'), detail: z.string() }),
   ),
 }).openapi('AdminMarketAccepted');
-
-/*
- * Languages under markets (MOD-02-API-06-followup-languages; GAP-MOD02-30, TRX-027): the same
- * resource as `/catalogues/languages`. Here only `is_app_locale` changes, through approval;
- * a new language and its other fields belong to the catalogue (`catalogues.manage`).
- */
-export const AdminMarketLanguageListSchema = z
-  .object({ items: z.array(AdminLanguageSchema) })
-  .openapi('AdminMarketLanguageList');
-
-export const AdminMarketLanguagePatchSchema = z
-  .object({ is_app_locale: z.boolean(), ...approval })
-  .strict()
-  .openapi('AdminMarketLanguagePatch');
 
 // ---- Vendors ---------------------------------------------------------------------------------
 
