@@ -59,6 +59,8 @@
   "error.registration_closed": "Sign-ups are paused right now. Try again later.",
   "error.age_gate_blocked": "You need to be 18 or older to join.",
   "error.integrity_failed": "We couldn't check this device. Update the app from your app store and try again.",
+  "error.onboarding_incomplete": "A few set-up steps are still open. Finish them to carry on.",
+  "error.deletion_state": "Your account is set to be deleted. Cancel the deletion to continue.",
   "error.payload_too_large": "That's too large. Use something smaller.",
   "error.unsupported_media_type": "That type of file isn't supported. Use one of the listed types.",
   "error.maintenance": "We're doing some maintenance. Try again in a few minutes.",

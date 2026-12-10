@@ -41,9 +41,11 @@ import {
   createCredentialConfig,
   createCredentialCore,
   createEmailSignupModule,
+  createOnboardingModule,
   createPasswordReset,
   createRedisResetTokens,
   createResetStore,
+  createPhoneSignInModule,
   createSessionTokens,
   createOAuthModule,
   createSignInModule,
@@ -356,6 +358,14 @@ const memberSignup = createEmailSignupModule({
   ...(sessionTokens ? { sessions: sessionTokens } : {}),
   logger,
 });
+// Onboarding (MOD-03-API-03b): the steps after the e-mail code, the age gate and completion.
+const memberOnboarding = createOnboardingModule({
+  database,
+  redis,
+  breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
+  outbox: notifications.outbox,
+  logger,
+});
 
 // Google and Apple sign-in (MOD-03-API-06a) on the same core and sign-in step. The S2 code e-mail
 // waits for MOD-11's template (GAP-MOD03-31): `oauth/link/start` answers 503 until it is wired.
@@ -373,6 +383,11 @@ const memberOAuth =
         logger,
       })
     : null;
+// Phone sign-in (MOD-03-API-07) on the same core and sign-in step. The SMS sender waits for MOD-11's
+// template (GAP-MOD03-36): both routes answer 503 until it is wired.
+const memberPhone = memberSignIn
+  ? createPhoneSignInModule({ database, core: credentialCore, signIn: memberSignIn, logger })
+  : null;
 
 const app = createApp({
   env,
@@ -403,6 +418,8 @@ const app = createApp({
     },
     memberSignup,
     ...(memberOAuth ? { memberOAuth } : {}),
+    memberOnboarding,
+    ...(memberPhone ? { memberPhone } : {}),
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),

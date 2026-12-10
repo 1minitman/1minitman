@@ -162,17 +162,46 @@ export const createOtpService = (deps: OtpServiceDeps) => {
     const subject = destinationHash(input.channel, input.destination);
     await assertNotLocked(input.channel, subject);
     const challenge = await deps.store.liveChallenge(subject, input.purpose);
-    if (!challenge || challenge.channel !== input.channel || challenge.expiresAt <= now()) {
+    return checkCode(challenge, input.channel, subject, input.code);
+  };
+
+  /**
+   * As `verify`, for a challenge named by its id (API-07, GAP-MOD03-40): the client holds the
+   * `challenge_id` from `start`, not the destination. A challenge of another purpose or channel,
+   * a used one, or none is 410 `code_expired`; the lock is the destination's, as in `verify`.
+   */
+  const verifyChallenge = async (input: {
+    purpose: OtpPurpose;
+    channel: OtpChannel;
+    challengeId: string;
+    code: string;
+  }): Promise<OtpChallenge> => {
+    const challenge = await deps.store.challengeById(input.challengeId);
+    if (!challenge || challenge.purpose !== input.purpose || challenge.consumedAt !== null) {
+      throw new ProblemError('code_expired');
+    }
+    await assertNotLocked(input.channel, challenge.destinationHash);
+    return checkCode(challenge, input.channel, challenge.destinationHash, input.code);
+  };
+
+  /** The checks shared by both: live, not locked, then the code itself. */
+  const checkCode = async (
+    challenge: OtpChallenge | null,
+    channel: OtpChannel,
+    subject: string,
+    code: string,
+  ): Promise<OtpChallenge> => {
+    if (!challenge || challenge.channel !== channel || challenge.expiresAt <= now()) {
       throw new ProblemError('code_expired');
     }
     if (challenge.lockedUntil !== null && challenge.lockedUntil > now()) {
       throw new ProblemError('locked', { until: iso(challenge.lockedUntil) });
     }
-    if (isOtpCodeShape(input.code) && (await deps.hasher.verify(input.code, challenge.codeHash))) {
+    if (isOtpCodeShape(code) && (await deps.hasher.verify(code, challenge.codeHash))) {
       if (!(await deps.store.consume(challenge.id))) throw new ProblemError('code_expired');
       return challenge;
     }
-    return wrongCode(input.channel, subject, challenge);
+    return wrongCode(channel, subject, challenge);
   };
 
   const wrongCode = async (
@@ -213,7 +242,7 @@ export const createOtpService = (deps: OtpServiceDeps) => {
     });
   };
 
-  return { issue, verify };
+  return { issue, verify, verifyChallenge };
 };
 
 export type OtpService = ReturnType<typeof createOtpService>;
