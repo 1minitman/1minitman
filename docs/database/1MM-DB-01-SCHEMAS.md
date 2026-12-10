@@ -59,6 +59,19 @@ PostgreSQL 16 database migrated to `0006` and one migrated to `0007`:
 | `remote_config` keys                   | 86                     | 97                     | 11 new keys; 4 existing keys updated (bounds on 2, `is_public` on 2); public keys 41 → 47                   |
 | `worker_jobs` rows                     | 66                     | 70                     | 4 new rows; `cron` set on 4 rows (none before)                                                              |
 
+**After migration `0031`** (`0031_announcement_dismissals.sql`, MOD-11-API-05c-b). Counted on
+10 Dec 2026 by catalogue queries (`pg_class` without partitions, `pg_policies`) against a throwaway
+PostgreSQL 16 database migrated to `0031`. Three migrations since `0007` added a table:
+`0015` (`i18n_publishes`), `0020` (`job_run_requests`) and `0031` (`announcement_dismissals`); `0026`
+added a policy (`profiles_insert`). The catalogue also holds `schema_migrations` (the runner's) and
+PostGIS's `spatial_ref_sys`, which are not application tables. The per-domain table in section 4 still
+counts the v3.4 baseline.
+
+| Object             | At `0030`              | At `0031`              | What changed                                       |
+| ------------------ | ---------------------- | ---------------------- | -------------------------------------------------- |
+| Tables             | 223                    | 224                    | `announcement_dismissals`                          |
+| Row-level security | 10 tables, 15 policies | 11 tables, 16 policies | `announcement_dismissals_own` (own rows, all uses) |
+
 ## 2. Engine and extensions
 
 | Item                | Value                                                                                                                                                                             | Source                                     |
@@ -856,3 +869,4 @@ touch database logic are listed in [1MM-DB-03](1MM-DB-03-SQL-STRUCTURE.md) secti
 | v1.0    | 24 Nov 2026 | First issue, against schema v3.4 (`0001_baseline_v3_4.sql`) and migration `0006`                                                                                                                                                                                     |
 | v1.1    | 24 Nov 2026 | Migration `0007_trx_schema_change_set.sql`: counts after 0007 added to section 1 (partitions 135, indexes 1,125, definer functions 6, config keys 97, worker jobs 70), partitions of `edge_security_events`, seeds after 0007, status of GAP-DB01-01 and GAP-DB01-02 |
 | v1.2    | 7 Dec 2026  | Migration `0009_admin_access.sql`: 110 config keys, 46 templates, the admin column and recipient kind (MOD-01-DB-01)                                                                                                                                                 |
+| v1.3    | 10 Dec 2026 | Migration `0031_announcement_dismissals.sql`: counts after 0031 added to section 1 (224 application tables, row-level security on 11 tables with 16 policies), counted from the catalogue, including the tables of 0015 and 0020 (MOD-11-API-05c-b)                  |
