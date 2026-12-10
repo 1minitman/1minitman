@@ -38,6 +38,16 @@ export const webMode = (
   return options;
 };
 
+/**
+ * Routes that issue tokens but do not answer in cookie mode yet (signup verify, Google and Apple
+ * sign-in and link; GAP-MOD03-80, until `MOD-03-API-followup-oauth-signup-cookie-mode`, P-0211):
+ * web mode is refused with 404 `feature_disabled` before any work, so a refresh token never
+ * reaches page script.
+ */
+export const refuseWebMode = (c: Context<AppEnv>): void => {
+  if (asksForWeb(c)) throw new ProblemError('feature_disabled');
+};
+
 /** The refresh token from the cookie, read in web mode only. */
 export const presentedCookie = (c: Context<AppEnv>, web: WebSessionOptions | undefined) =>
   web ? readRefreshCookie(web.appEnv, c.req.header('cookie')) : undefined;

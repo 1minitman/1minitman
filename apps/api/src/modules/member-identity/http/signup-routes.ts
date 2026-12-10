@@ -2,6 +2,7 @@ import { emailStartRoute, emailVerifyRoute } from '@1minitman/contracts/routes';
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
 import { clientIp, rateLimit, type RateLimits } from '../../../platform/rate-limit';
+import { refuseWebMode } from './web-session';
 import type { EmailSignup } from '../application/email-signup';
 
 /** What the sign-up routes need; without `signup` both answer 503. */
@@ -34,6 +35,7 @@ export const mountSignupRoutes = (router: Router, deps: SignupRoutesDeps): Route
   });
 
   router.openapi(emailVerifyRoute, async (c) => {
+    refuseWebMode(c);
     if (!deps.signup) throw new ProblemError('dependency_unavailable');
     const body = c.req.valid('json');
     const result = await deps.signup.verify({

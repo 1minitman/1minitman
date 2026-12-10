@@ -607,6 +607,7 @@ describe('routes', () => {
     path: string,
     body: unknown,
     platform: string | null = 'android',
+    extra: Record<string, string> = {},
   ) =>
     app.request(`/v1/auth/email/${path}`, {
       method: 'POST',
@@ -614,6 +615,7 @@ describe('routes', () => {
         'Content-Type': 'application/json',
         'CF-Connecting-IP': '203.0.113.9',
         ...(platform ? { 'X-Client-Platform': platform } : {}),
+        ...extra,
       },
       body: JSON.stringify(body),
     });
@@ -667,6 +669,23 @@ describe('routes', () => {
         refresh_token_expires_at: AT.toISOString(),
       },
     });
+  });
+
+  // GAP-MOD03-80 (PLACEHOLDER until P-0211): sign-up does not answer in the web app's cookie
+  // mode yet, so web mode is refused before any work and no refresh token reaches page script.
+  test('email/verify refuses web mode with 404 feature_disabled; nothing checked or opened', async () => {
+    const { signup, calls, opened } = harness();
+    const app = await appWith(signup);
+    const res = await send(app, 'verify', verifyBody, 'web', { 'X-Client-Mode': 'web' });
+    expect(res.status).toBe(404);
+    const text = await res.text();
+    expect((JSON.parse(text) as { reason: string }).reason).toBe('feature_disabled');
+    expect(text).not.toContain('refresh_token');
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(calls).toEqual([]);
+    expect(opened).toEqual([]);
+    // Bearer mode on the same server is unchanged.
+    expect((await send(app, 'verify', verifyBody, 'web')).status).toBe(200);
   });
 
   test('email/verify answers account_exists with no tokens', async () => {

@@ -30,13 +30,15 @@ const providerRoute = (provider: 'google' | 'apple', label: string, screen: stri
       'it is not linked to answers `link_required` (S2); otherwise `not_linked` (S1·E). ' +
       '`sign_up`: a new account at step 3, or `account_exists` (OB4) when the identity already ' +
       'has one; an e-mail match is `link_required` too. Nothing is linked silently (rule 16). ' +
-      'Send `X-Client-Platform`.',
+      "Send `X-Client-Platform`. The web app's cookie mode (`X-Client-Mode: web`) is not " +
+      'available here yet: 404 `feature_disabled` before any work (GAP-MOD03-80).',
     security: NO_AUTH,
     [RATE_LIMIT_POLICY_EXTENSION]: 'login.ip',
     request: { body: json(OAuthSignInRequestSchema) },
     responses: {
       ...problemResponses(
         'validation',
+        'feature_disabled',
         'provider_token_invalid',
         'integrity_failed',
         'registration_closed',
@@ -92,13 +94,16 @@ export const oauthLinkRoute = createRoute({
   description:
     'The account password, or the code from `link/start`, proves the account; the identity is ' +
     'linked and the member signed in on this device (or asked to confirm it, rule 11). Wrong ' +
-    'passwords count toward the account pause (423, rule 8). The link token is spent once.',
+    'passwords count toward the account pause (423, rule 8). The link token is spent once. ' +
+    "The web app's cookie mode (`X-Client-Mode: web`) is not available here yet: 404 " +
+    '`feature_disabled` before any work (GAP-MOD03-80).',
   security: NO_AUTH,
   [RATE_LIMIT_POLICY_EXTENSION]: 'login.ip',
   request: { body: json(OAuthLinkRequestSchema) },
   responses: {
     ...problemResponses(
       'validation',
+      'feature_disabled',
       'unauthenticated',
       'invalid_credentials',
       'code_wrong',

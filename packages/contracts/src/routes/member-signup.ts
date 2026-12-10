@@ -59,7 +59,8 @@ export const emailVerifyRoute = createRoute({
     'opens an onboarding session (GAP-MOD03-01); for an account whose set-up is unfinished it ' +
     'opens a session at the saved step (rule 18); for an account past onboarding it answers ' +
     '`account_exists` and creates nothing. Wrong codes count `otp.verify.email` (5 tries, then a ' +
-    '15-minute wait).',
+    "15-minute wait). The web app's cookie mode (`X-Client-Mode: web`) is not available here " +
+    'yet: 404 `feature_disabled` before any work (GAP-MOD03-80).',
   security: NO_AUTH,
   [RATE_LIMIT_POLICY_EXTENSION]: 'otp.verify.email',
   request: {
@@ -72,6 +73,7 @@ export const emailVerifyRoute = createRoute({
   responses: {
     ...problemResponses(
       'validation',
+      'feature_disabled',
       'integrity_failed',
       'code_wrong',
       'code_expired',
