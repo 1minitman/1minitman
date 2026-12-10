@@ -5,6 +5,7 @@ import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { LogBox } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { NetworkBanner } from '@/components/network-banner';
 import { AppProviders } from '@/providers/app-providers';
@@ -13,6 +14,13 @@ import { initSentry, withSentry } from '@/lib/sentry';
 
 // Before anything renders, so a crash on the first screen is reported. Off without a DSN.
 initSentry();
+
+// In development, React Native 0.88 answers the first warning with an "Open debugger to view
+// warnings." toast that sits over the tab bar. Expo hides it in Expo Go and dev-client builds;
+// this app is neither, so it is hidden here (warnings still reach the debugger console).
+// The ImageBackground warning comes from NativeWind's css-interop remapping every core component
+// when it loads; the app never uses ImageBackground. Drop that line when css-interop stops.
+LogBox.ignoreLogs([/Open debugger to view warnings/, 'ImageBackground is deprecated']);
 
 void SplashScreen.preventAutoHideAsync();
 
