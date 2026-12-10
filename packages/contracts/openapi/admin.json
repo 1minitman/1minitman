@@ -1771,6 +1771,18 @@
           "after"
         ]
       },
+      "AdminApprovalCount": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "count"
+        ]
+      },
       "AdminApprovalDetail": {
         "allOf": [
           {
@@ -1817,13 +1829,50 @@
                     "created_at"
                   ]
                 }
+              },
+              "can_decide": {
+                "type": "boolean"
+              },
+              "refusal": {
+                "$ref": "#/components/schemas/AdminApprovalRefusal"
               }
             },
             "required": [
               "current",
-              "audit"
+              "audit",
+              "can_decide",
+              "refusal"
             ]
           }
+        ]
+      },
+      "AdminApprovalRefusal": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "requester",
+              "not_eligible",
+              "permission",
+              "scope",
+              "named_approver",
+              "not_pending"
+            ]
+          },
+          "permission": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "reason",
+          "permission"
         ]
       },
       "AdminApprovalApprove": {
@@ -11300,8 +11349,8 @@
         "tags": [
           "Admin approvals"
         ],
-        "summary": "Approval requests, newest first",
-        "description": "`tab=waiting`: pending requests you could decide; `tab=mine` (default): your requests; `tab=all`: every request, with `approvals.read`. Filter by `status` and `permission_key`. Keyset pages of 25, 50 or 100.",
+        "summary": "Approval requests",
+        "description": "`tab=waiting`: pending requests you could decide; `tab=mine` (default): your requests; `tab=all`: every request, with `approvals.read`. Filter by `status`, `permission_key`, `requester_id`, `target_type`, and `from` / `to` on the request time. Sort `requested_at:desc` (default), `requested_at:asc`, `expires_at:asc` or `expires_at:desc`. Keyset pages of 25, 50 or 100.",
         "security": [
           {
             "adminSession": []
@@ -11333,7 +11382,11 @@
               "type": "string",
               "enum": [
                 "requested_at:desc",
-                "requested_at"
+                "requested_at:asc",
+                "expires_at:asc",
+                "expires_at:desc",
+                "requested_at",
+                "expires_at"
               ],
               "default": "requested_at:desc"
             },
@@ -11380,6 +11433,43 @@
             },
             "required": false,
             "name": "permission_key",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "requester_id",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "required": false,
+            "name": "target_type",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "to",
             "in": "query"
           }
         ],
@@ -11467,13 +11557,124 @@
         }
       }
     },
+    "/admin/v1/approvals/count": {
+      "get": {
+        "tags": [
+          "Admin approvals"
+        ],
+        "summary": "How many requests wait for you",
+        "description": "`tab=waiting`: the pending requests you could decide, the same set as the waiting list (GAP-MOD01-48). For the navigation and top-bar badges.",
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": null,
+        "x-rate-limit-policy": null,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "waiting"
+              ],
+              "default": "waiting"
+            },
+            "required": false,
+            "name": "tab",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The count.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminApprovalCount"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/v1/approvals/{approval_id}": {
       "get": {
         "tags": [
           "Admin approvals"
         ],
         "summary": "One approval request, with the target now and its audit rows",
-        "description": "Shown to the requester, to an admin who may decide it, and to holders of `approvals.read`; anyone else gets 404.",
+        "description": "Shown to the requester, to an admin who may decide it, and to holders of `approvals.read`; anyone else gets 404. `can_decide` says whether you may approve it now, and `refusal` why not (GAP-MOD01-44).",
         "security": [
           {
             "adminSession": []
