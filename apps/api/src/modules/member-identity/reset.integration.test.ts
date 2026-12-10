@@ -75,8 +75,8 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
     },
   };
 
-  const appWith = (overrides: Partial<PasswordResetDeps> = {}, wired = true) => {
-    const core = createCredentialCore({
+  const coreOf = () =>
+    createCredentialCore({
       database,
       redis,
       rateLimits,
@@ -84,6 +84,8 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
       integrity: localIntegrityVerifier,
       logger: createLogger('error'),
     });
+  const appWith = (overrides: Partial<PasswordResetDeps> = {}, wired = true) => {
+    const core = coreOf();
     const config = createCredentialConfig(database);
     const reset = createPasswordReset({
       otp: core.otp,
@@ -355,6 +357,61 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
       expect(await resetsFor(email)).toEqual([{ user_id: id, completed: false, others: true }]);
       expect(started).not.toContain(id);
     }
+  });
+
+  test('verify: the right code for an address with no account gives no token', async () => {
+    // No code is e-mailed to nobody, so the issued code is read at the OTP port.
+    const core = coreOf();
+    let code = '';
+    const capturing = appWith({
+      otp: {
+        issue: async (input) => {
+          const issued = await core.otp.issue(input);
+          code = issued.code;
+          return issued;
+        },
+        verify: (input) => core.otp.verify(input),
+      },
+    });
+    const nobody = address();
+    expect((await post('start', { email: nobody }, capturing)).status).toBe(202);
+    expect(code).toMatch(/^[0-9]{6}$/);
+    const res = await post('verify', { email: nobody, code }, capturing);
+    expect(res.status).toBe(410);
+    expect((await json(res)).reason).toBe('code_expired');
+  });
+
+  test('complete: a spent token is refused before any session is ended', async () => {
+    const { email, id } = await member();
+    const token = await tokenFor(email);
+    expect(
+      (await post('complete', { reset_token: token, new_password: NEW_PASSWORD })).status,
+    ).toBe(200);
+    const ends = endings.filter((e) => e.memberId === id).length;
+    expect(
+      (await post('complete', { reset_token: token, new_password: NEW_PASSWORD })).status,
+    ).toBe(401);
+    expect(endings.filter((e) => e.memberId === id)).toHaveLength(ends);
+    expect(started.filter((m) => m === id)).toHaveLength(1);
+  });
+
+  test('store: a completed reset is never found for its code or completed again', async () => {
+    const { email, id } = await member();
+    const token = await tokenFor(email);
+    expect(
+      (await post('complete', { reset_token: token, new_password: NEW_PASSWORD })).status,
+    ).toBe(200);
+    const [reset] = await admin.db.execute<{ id: string; challenge: string }>(sql`
+      SELECT id::text AS id, otp_challenge_id::text AS challenge FROM password_resets
+       WHERE user_id = ${id}::uuid`);
+    const store = createResetStore(database);
+    expect(await store.resetForChallenge(reset!.challenge)).toBeNull();
+    expect(
+      await store.complete({ resetId: reset!.id, userId: id }, '$argon2id$synthetic-again'),
+    ).toBe(false);
+    const [credential] = await admin.db.execute<{ hash: string }>(sql`
+      SELECT password_hash AS hash FROM password_credentials WHERE user_id = ${id}::uuid`);
+    expect(credential!.hash).not.toBe('$argon2id$synthetic-again');
   });
 
   test('complete: a provider-only member gains a password', async () => {

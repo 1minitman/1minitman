@@ -62,6 +62,7 @@ import type { IdempotencyStore } from '../platform/idempotency';
 import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
+import { mountConsoleRoutes, type ConsoleRepository } from '../modules/console';
 import { mountWebhookRoutes, type WebhookIntake } from '../platform/webhooks';
 
 /**
@@ -151,6 +152,11 @@ export interface SurfaceDeps {
    * Left out, the route answers no groups.
    */
   adminSearch?: AdminSearch;
+  /**
+   * MOD-00 stage B: the shell's notifications and saved views (GAP-MOD00-07). Left out, those
+   * routes answer 503.
+   */
+  console?: { repository?: ConsoleRepository };
   /**
    * MOD-02-API-08: the A25 catalogue API (`/admin/v1/i18n`) and the published catalogue
    * (`GET /v1/i18n/{locale}`, `GET /public/v1/i18n/{locale}`). Left out, each answers 503.
@@ -268,6 +274,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       rateLimits: deps.rateLimits,
       search: deps.adminSearch ?? emptyAdminSearch,
+    });
+    mountConsoleRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.console?.repository ? { repository: deps.console.repository } : {}),
     });
     mountCatalogueAdminRoutes(router, {
       guards: deps.auth.admin,

@@ -1,4 +1,4 @@
-import type { Database, Tx } from '@1minitman/db';
+import { withMemberTx, type Database, type Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import type { PhoneAccount, PhoneSignInStore } from '../application/phone-sign-in';
 import type { AccountStatus } from '../application/sign-in';
@@ -46,5 +46,15 @@ export const createPhoneSignInStore = (database: Database): PhoneSignInStore => 
       sql`${SELECT} WHERE p.user_id = ${memberId}::uuid AND ${SIGNS_IN}`,
     );
     return toAccount(row);
+  },
+
+  async markSimSwap(memberId, e164) {
+    // Both columns at once: the table refuses sign-in on a swapped number [SQL].
+    await withMemberTx(database, memberId, (tx) =>
+      tx.execute(sql`
+        UPDATE phone_numbers SET sim_swap_detected_at = now(), sign_in_enabled = false
+         WHERE user_id = ${memberId}::uuid AND e164 = ${e164} AND released_at IS NULL
+           AND sim_swap_detected_at IS NULL`),
+    );
   },
 });

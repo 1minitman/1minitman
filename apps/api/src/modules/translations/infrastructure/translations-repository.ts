@@ -76,6 +76,7 @@ export const createTranslationsRepository = (databases: {
     // A single read: no transaction, as the other console lists.
     list: async (filters, limit, after) => {
       const where: SQL[] = [];
+      if (filters.key) where.push(eq(i18nStrings.key, filters.key));
       if (filters.keyPrefix) where.push(sql`starts_with(${i18nStrings.key}, ${filters.keyPrefix})`);
       if (filters.locale) where.push(eq(i18nStrings.locale, filters.locale));
       if (filters.status) where.push(eq(i18nStrings.status, filters.status));
