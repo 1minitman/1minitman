@@ -217,11 +217,15 @@ describe('account status (GAP-MOD03-62, GAP-MOD03-63)', () => {
     expect(
       (await asStatus('onboarding').request('/v1/signup-step', bearer('good.token.sig'))).status,
     ).toBe(200);
-    await expectProblem(
-      await asStatus('active').request('/v1/signup-step', bearer('good.token.sig')),
-      401,
-      'session_expired',
-    );
+    // P-0203: a valid member outside a narrower list keeps the session: 409, never 401.
+    for (const status of ['active', 'restricted'] as const) {
+      await expectProblem(
+        await asStatus(status).request('/v1/signup-step', bearer('good.token.sig')),
+        409,
+        'illegal_state',
+      );
+      expect(statusRefusal(status)).toBe('illegal_state');
+    }
   });
 
   test('the status is not read for a refused token or a revoked session', async () => {
