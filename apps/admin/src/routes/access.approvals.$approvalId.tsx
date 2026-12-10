@@ -9,6 +9,7 @@ import {
 } from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
+import { DecisionPanel } from '../access/approval-decision';
 import { approvalQuery } from '../access/approval-queries';
 import { useAdminNames, useHolds } from '../access/rbac-queries';
 import { LoadFailed, Loading, accessCrumbs } from '../access/rbac-ui';
@@ -31,8 +32,8 @@ import { PageHeader } from '../shell/page-header';
 
 // Admin spec A06 `/access/approvals/:id` (MOD-01-ADM-04a), boards A06b and A06c: what the
 // request asks for, why, what it changes field by field (with "+" and "−" and words, never colour
-// alone), whether the target changed since, and the audit rows that carry its id. Approving,
-// rejecting and cancelling come with `MOD-01-ADM-04b`.
+// alone), whether the target changed since, and the audit rows that carry its id. With
+// `MOD-01-ADM-04b`, "Your decision": approve, reject, retry, or cancel your own request.
 
 export const Route = createFileRoute('/access/approvals/$approvalId')({
   component: ApprovalPage,
@@ -256,15 +257,18 @@ function Request({
             )}
           </section>
         </div>
-        <section aria-labelledby="approval-facts" data-testid="approval.facts">
-          <h2 id="approval-facts" className="mb-2 text-heading-sm font-bold">
-            {t('admin.approvals.facts_title')}
-          </h2>
-          <KeyValueList items={facts} />
-          <div className="mt-4">
-            <BackLink />
-          </div>
-        </section>
+        <div className="min-w-0">
+          <DecisionPanel approval={approval} names={names} />
+          <section aria-labelledby="approval-facts" data-testid="approval.facts">
+            <h2 id="approval-facts" className="mb-2 text-heading-sm font-bold">
+              {t('admin.approvals.facts_title')}
+            </h2>
+            <KeyValueList items={facts} />
+            <div className="mt-4">
+              <BackLink />
+            </div>
+          </section>
+        </div>
       </div>
     </>
   );
