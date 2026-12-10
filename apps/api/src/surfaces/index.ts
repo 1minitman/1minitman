@@ -14,7 +14,11 @@ import {
   type SignInModule,
   type TokenRoutesDeps,
 } from '../modules/member-identity';
-import type { Notifications } from '../modules/notifications';
+import {
+  mountTemplateAdminRoutes,
+  type Notifications,
+  type TemplateRepository,
+} from '../modules/notifications';
 import {
   mountConfigAdminRoutes,
   mountConfigRoute,
@@ -136,6 +140,8 @@ export interface SurfaceDeps {
    * refuse with 503. `dropFlagCache` clears `cfg:flags` after a kill.
    */
   configAdmin?: { repository?: ConfigAdminRepository; dropFlagCache?: () => Promise<void> };
+  /** MOD-11 admin templates; absent, the routes answer 503. */
+  notificationTemplates?: { repository?: TemplateRepository };
   /** MOD-02-API-06: rate limits, markets, vendors, webhook health and jobs. Absent, 503. */
   platformAdmin?: { repository?: PlatformAdminRepository };
   /**
@@ -211,6 +217,14 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       publishToAdmin: (adminId, event) => deps.realtime.adminStream.publishToAdmin(adminId, event),
       ...(deps.configAdmin?.repository ? { repository: deps.configAdmin.repository } : {}),
       ...(deps.configAdmin?.dropFlagCache ? { dropFlagCache: deps.configAdmin.dropFlagCache } : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    mountTemplateAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.notificationTemplates?.repository
+        ? { repository: deps.notificationTemplates.repository }
+        : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
     mountPlatformAdminRoutes(router, {
