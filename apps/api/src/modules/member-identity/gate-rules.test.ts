@@ -43,6 +43,7 @@ const SETUP = `${MI}/member-setup.test.ts`;
 const SETUP_IT = `${MI}/member-setup.integration.test.ts`;
 const METHODS_IT = `${MI}/sign-in-methods.integration.test.ts`;
 const ACCOUNT_IT = `${MI}/account.integration.test.ts`;
+const WEB = `${MI}/http/web-session.test.ts`;
 
 const GATE_RULES: Record<number, Row> = {
   1: {
@@ -142,8 +143,9 @@ const GATE_RULES: Record<number, Row> = {
       `${SIGNIN_IT} › an unseen device needs the code; L3 trusts it, opens the session and queues N18`,
       `${SIGNIN_IT} › a verified phone adds the phone channels, and the code goes to the number`,
       `${SIGNIN_IT} › L3 refuses a code from another pending sign-in of the same member`,
+      // #169: the web app goes through the same L2 and L3 (rule 28).
+      `${SIGNIN_IT} › web mode: L1 to L3 set the refresh cookie, answer the access token only, and it refreshes`,
     ],
-    pending: '#169 (L2 and L3 on the web app)',
   },
   12: {
     proof: [
@@ -297,7 +299,25 @@ const GATE_RULES: Record<number, Row> = {
       'apps/api/src/platform/logger.test.ts › no sensitive field or value reaches the line',
     ],
   },
-  28: { proof: [], pending: '#169 (cookie session mode)' },
+  28: {
+    proof: [
+      `${SIGNIN_IT} › web mode: L1 to L3 set the refresh cookie, answer the access token only, and it refreshes`,
+      `${WEB} › reads the cookie, sets the next one and answers the access token only`,
+      `${WEB} › bearer mode never sets the cookie, nor reads it`,
+      `${WEB} › every refusal clears the cookie`,
+      `${WEB} › a cookie-carrying write without X-CSRF, or from another origin, is refused`,
+      `${WEB} › clears the cookie in web mode or when it is held, and only then`,
+      `${MI}/infrastructure/refresh-cookie.test.ts › hosted: __Host-, HttpOnly, Secure, SameSite=Strict, Path=/, until the token expires`,
+      'apps/api/src/app.test.ts › a write carrying the refresh cookie from another origin is refused before the route',
+      'packages/contracts/src/client.test.ts › webSession sends the mode and CSRF headers with credentials; the app client does not',
+      // Until #221, the routes not yet in cookie mode refuse web mode, so no refresh token reaches page script.
+      `${OAUTH_IT} › web mode is refused with 404 feature_disabled before any work (GAP-MOD03-80)`,
+      `${RESET_IT} › complete: web mode is refused with 404 feature_disabled; nothing ends or changes`,
+      `${SIGNUP} › email/verify refuses web mode with 404 feature_disabled; nothing checked or opened`,
+    ],
+    deferred:
+      'cookie mode on sign-up verify, Google and Apple, and reset complete comes with #221 (GAP-MOD03-80, PLACEHOLDER)',
+  },
 };
 
 /** `GET /v1/me/entitlements` per role (#167; coordinator, 10 Dec 2026). */
@@ -336,10 +356,9 @@ describe("MOD-03's API gate: rules 1–28", () => {
   test('the rules still open are exactly those waiting on an open pull request', () => {
     const unproven = rulesWhere((row) => row.proof.length === 0);
     const pending = rulesWhere((row) => row.pending !== undefined);
-    expect(unproven).toEqual([28]);
-    expect(unproven.every((rule) => pending.includes(rule))).toBe(true);
-    expect(pending).toEqual([11, 28]);
-    expect(rulesWhere((row) => row.deferred !== undefined)).toEqual([12, 15, 16, 24, 25]);
+    expect(unproven).toEqual([]);
+    expect(pending).toEqual([]);
+    expect(rulesWhere((row) => row.deferred !== undefined)).toEqual([12, 15, 16, 24, 25, 28]);
   });
 
   test('each proof is a plain, non-skipped test in the named file', async () => {
