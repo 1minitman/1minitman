@@ -180,6 +180,22 @@ export { mountSignupRoutes, type SignupRoutesDeps } from './http/signup-routes';
 // GAP-MOD03-62, GAP-MOD03-63: the account status the member guard reads.
 export { postgresAccountStatus } from './infrastructure/account-status';
 
+// MOD-03-API-08: the member's own account, sign-out and the entitlement source.
+export { createSignOut, type SignOut, type SignOutScope } from './infrastructure/sign-out';
+export {
+  createPasswordChange,
+  type PasswordChange,
+  type PasswordChangeDeps,
+} from './infrastructure/password-change';
+export {
+  createAccountRepository,
+  ENTITLEMENT_CACHE_TIMEOUT_MS,
+  postgresEntitlementSource,
+  redisEntitlementCache,
+  SETTINGS_DEFAULTS,
+  type AccountRepository,
+} from './infrastructure/account-repository';
+export { mountAccountRoutes, type AccountRoutesDeps } from './http/account-routes';
 // MOD-03-API-06a: Google and Apple sign-in, S2 linking and OB4 (rules 16, 18).
 export { createOAuthModule, oauthAudiencesFromEnv, type OAuthModuleDeps } from './oauth-module';
 export type { OAuthSignIn } from './application/oauth-sign-in';
