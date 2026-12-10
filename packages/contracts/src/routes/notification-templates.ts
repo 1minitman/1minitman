@@ -7,7 +7,11 @@ import {
   AdminTemplateCreateSchema,
   AdminTemplatePageSchema,
   AdminTemplatePatchSchema,
+  AdminTemplatePreviewRequestSchema,
+  AdminTemplatePreviewSchema,
   AdminTemplateSchema,
+  AdminTemplateTestSendRequestSchema,
+  AdminTemplateTestSendSchema,
 } from '../schemas/notification-templates';
 import { CursorQuerySchema } from '../schemas/pagination';
 import {
@@ -104,5 +108,40 @@ export const adminTemplatePatchRoute = createRoute({
       description: 'Sent for approval; nothing has changed yet.',
       content: body(AdminApprovalAcceptedSchema),
     },
+  },
+});
+
+export const adminTemplatePreviewRoute = createRoute({
+  ...common,
+  method: 'post',
+  path: '/templates/{code}/preview',
+  summary: 'Preview a template',
+  description:
+    'Renders the title and body for each asked locale and channel with the sample values, as `notifications.deliver` would (MOD-11-API-04b, TRX-164). A part that does not render says why: no copy, a missing value, ICU that delivery cannot render yet (plural, select: GAP-MOD11-19), ICU syntax with line and column, or no link base (GAP-MOD11-20). Nothing is stored or sent; no audit (plan §4).',
+  request: { params: AdminTemplateCodeParamsSchema, body: json(AdminTemplatePreviewRequestSchema) },
+  responses: {
+    ...problemResponses(...READ_PROBLEMS, 'validation', 'not_found', 'dependency_unavailable'),
+    200: {
+      description: 'One item per locale and channel.',
+      content: body(AdminTemplatePreviewSchema),
+    },
+  },
+});
+
+export const adminTemplateTestSendRoute = createRoute({
+  ...common,
+  method: 'post',
+  path: '/templates/{code}/test-send',
+  summary: 'E-mail a test of a template to yourself',
+  description:
+    'Renders the e-mail in one locale and sends it at once to the calling admin\'s own address, subject "[TEST] …" ([ADM A25]). No field or header names the recipient. Not through the outbox: no notification row, preferences or suppression. The template must list `email`, and every part must render, else 422. Push and SMS test sends wait for GAP-MOD11-02; no rate limit yet (GAP-MOD11-21). Audited as `template.test_send`.',
+  request: {
+    params: AdminTemplateCodeParamsSchema,
+    headers: IdempotencyHeadersSchema,
+    body: json(AdminTemplateTestSendRequestSchema),
+  },
+  responses: {
+    ...problemResponses(...WRITE_PROBLEMS, 'not_found', 'provider_error'),
+    202: { description: 'Sent.', content: body(AdminTemplateTestSendSchema) },
   },
 });

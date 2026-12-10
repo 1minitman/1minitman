@@ -80,7 +80,8 @@ export class SmsSenderConfigError extends Error {
  * - otherwise the console sink on `local`, and elsewhere a sender that names Termii's missing
  *   settings.
  *
- * Choosing between the two per send (`otpSmsVendor`, GAP-MOD02-33) is part b of this task.
+ * One-time codes are sent by the worker's `notifications.deliver`, which chooses between the two per
+ * send (`otpSmsVendor`, GAP-MOD02-33) and sends each at most once (TRX-158).
  */
 const smsSenderFromEnv = (env: SenderEnv, consoleOut: ConsoleSinkWriter): SmsSender => {
   const local = env.APP_ENV === 'local';

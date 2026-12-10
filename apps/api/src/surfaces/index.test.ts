@@ -51,7 +51,8 @@ describe('the member surface', () => {
   // GAP-MOD02-23: each decided exemption stays open; its neighbours do not. `/auth/refresh` and
   // the sign-in steps are real routes (MOD-03-API-02, -04) mounted before the probe, so their own
   // body check answers 422: the request got past the guard, which would have answered 503
-  // `maintenance`.
+  // `maintenance`. The refresh token is optional in the body since the web app's cookie mode
+  // (MOD-03-API-09), so its probe sends an empty one, which its body check refuses.
   test.each([
     ['/reports', 'the in-app safety report (owner)', 200],
     ['/auth/logout', 'sign-out (owner; the member guard answers 401)', 401],
@@ -62,7 +63,12 @@ describe('the member surface', () => {
   ])('%s stays open in read-only mode: %s', async (path, _why, status) => {
     const router = surface(true);
     router.post(path, (c) => c.json({ ok: true }));
-    expect((await router.request(`/v1${path}`, { method: 'POST' })).status).toBe(status);
+    const body = path === '/auth/refresh' ? JSON.stringify({ refresh_token: '' }) : undefined;
+    const headers = body ? { 'content-type': 'application/json' } : undefined;
+    expect(
+      (await router.request(`/v1${path}`, { method: 'POST', ...(body ? { body, headers } : {}) }))
+        .status,
+    ).toBe(status);
   });
 
   // TRX-144 (4): the other sign-out routes (MOD-03-API-08) are open too; with no token the member

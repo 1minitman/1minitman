@@ -11,6 +11,7 @@ import { describe, expect, test } from 'bun:test';
  * - `ownerPending`: who does what on staging; an agent never ticks these (coordinator,
  *   10 Dec 2026).
  * - `missing`: no test proves the item yet; named so it is not taken as met.
+ * - `limits`: what the proof does not reach, with the §12 gap that decides it.
  * - `gateOpen`: item 10 is computed from §12 below; the gaps still open are pinned in
  *   `OPEN_GAPS`, so the item stays open without turning develop red.
  */
@@ -20,6 +21,7 @@ interface Row {
   pending?: string;
   ownerPending?: string;
   missing?: string;
+  limits?: { gap: string; note: string };
   gateOpen?: true;
 }
 
@@ -123,9 +125,12 @@ const EXIT_GATE: Record<number, Row> = {
   8: {
     proof: [
       `${AA}/admin-management.test.ts › the detail has the security state and no secrets; unknown is 404`,
+      `${AA}/no-secrets.integration.test.ts › API gate: no /admin/v1 response carries a password hash, TOTP secret, recovery code, session token or invite token (item 8)`,
     ],
-    missing:
-      'P-0219 (`MOD-01-QA-followup-no-secrets-in-responses`): no test yet reads every /admin/v1 response, error bodies included, for a password hash, TOTP secret, recovery code digest or session token; only the admin detail is checked',
+    limits: {
+      gap: 'GAP-MOD01-54',
+      note: 'the writes named in `NO_SUCCESS` of no-secrets.integration.test.ts answer with their problem, not a 2xx: the MOD-02 configuration writes (their answers carry no admin, session, factor or approval data), break-glass close and the export download link',
+    },
   },
   // Staging holds test accounts only [OD-10].
   9: {
@@ -166,7 +171,9 @@ const STATUS_FORMS: [RegExp, Status][] = [
   [/^Device enforcement; device certificates$/, 'waits'],
   [/^Audit contract test$/, 'carried'],
   [/^Owner: the module that creates each queue table$/, 'carried'],
-  [/`?MOD-\d\d-(?:API|ADM|WRK|DB|QA)-/, 'carried'],
+  // A task id carries the gap only at the start of the cell (after one of the three lead-ins in
+  // use), so a cell that merely mentions a task, its decision still open, is not read as carried.
+  [/^(?:Part of |Alert rules in |API side built in )?`?MOD-\d\d-(?:API|ADM|WRK|DB|QA)-/, 'carried'],
 ];
 
 const ROOT = new URL('../../../../../', import.meta.url);
@@ -223,7 +230,8 @@ describe("MOD-01's exit gate: items 1–10", () => {
   test('the items still open are exactly those agreed', () => {
     expect(itemsWhere((row) => row.ownerPending !== undefined)).toEqual([1, 2, 3, 4, 5, 6, 7, 9]);
     expect(itemsWhere((row) => row.pending !== undefined)).toEqual([2, 3]);
-    expect(itemsWhere((row) => row.missing !== undefined)).toEqual([8]);
+    expect(itemsWhere((row) => row.missing !== undefined)).toEqual([]);
+    expect(itemsWhere((row) => row.limits !== undefined)).toEqual([8]);
     expect(itemsWhere((row) => row.gateOpen === true)).toEqual([10]);
   });
 
@@ -244,6 +252,23 @@ describe("MOD-01's exit gate: items 1–10", () => {
     const statuses = await gapStatuses();
     expect(statuses.length).toBeGreaterThan(0);
     expect(statuses.filter(([, status]) => !classify(status))).toEqual([]);
+  });
+
+  test('item 10: a cell that only mentions a task id is not carried', () => {
+    expect(classify('Owner decides; MOD-01-API-12 waits')).toBeUndefined();
+    expect(classify('Part of MOD-01-API-04')).toBe('carried');
+    expect(classify('`MOD-01-ADM-06b`')).toBe('carried');
+  });
+
+  test('item 8: what the scan does not reach is a decided §12 gap', async () => {
+    const statuses = new Map(await gapStatuses());
+    for (const [item, row] of Object.entries(EXIT_GATE)) {
+      if (!row.limits) continue;
+      const status = statuses.get(row.limits.gap);
+      expect(`item ${item}: ${row.limits.gap} ${classify(status ?? '') ?? status}`).toBe(
+        `item ${item}: ${row.limits.gap} decided`,
+      );
+    }
   });
 
   test('item 10: the open §12 gaps are exactly OPEN_GAPS', async () => {

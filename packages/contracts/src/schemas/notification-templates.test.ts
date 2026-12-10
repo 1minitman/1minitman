@@ -3,6 +3,8 @@ import {
   AdminTemplateCodeParamsSchema,
   AdminTemplateCreateSchema,
   AdminTemplatePatchSchema,
+  AdminTemplatePreviewRequestSchema,
+  AdminTemplateTestSendRequestSchema,
   NEW_TEMPLATE_CODE_PATTERN,
 } from './notification-templates';
 
@@ -58,5 +60,45 @@ describe('admin template schemas', () => {
     ).toBe(false);
     expect(AdminTemplatePatchSchema.safeParse({ reason, throttle_rule: 'x' }).success).toBe(false);
     expect(AdminTemplatePatchSchema.safeParse({ is_active: true }).success).toBe(false);
+  });
+});
+
+// MOD-11-API-04b (TRX-164): the preview and test-send bodies.
+describe('template preview and test-send schemas', () => {
+  const preview = (body: unknown) => AdminTemplatePreviewRequestSchema.safeParse(body);
+
+  test('a preview defaults to no values for a member, and takes string, number and boolean values', () => {
+    expect(preview({}).data).toEqual({ params: {}, recipient_kind: 'member' });
+    expect(preview({ params: { name: 'Ada', count: 2, on: true } }).success).toBe(true);
+  });
+
+  test('at most 30 sample values, each named like an ICU argument', () => {
+    const values = (n: number) =>
+      Object.fromEntries(Array.from({ length: n }, (_, i) => [`v${i}`, 'x']));
+    expect(preview({ params: values(30) }).success).toBe(true);
+    expect(preview({ params: values(31) }).success).toBe(false);
+    expect(preview({ params: { 'bad name': 'x' } }).success).toBe(false);
+    expect(preview({ params: { name: { nested: true } } }).success).toBe(false);
+  });
+
+  test('locales and channels are each listed once; unknown fields are refused', () => {
+    expect(preview({ locales: ['en', 'fr'] }).success).toBe(true);
+    expect(preview({ locales: ['en', 'en'] }).success).toBe(false);
+    expect(preview({ locales: [] }).success).toBe(false);
+    expect(preview({ channels: ['sms', 'sms'] }).success).toBe(false);
+    expect(preview({ to: 'x@example.test' }).success).toBe(false);
+  });
+
+  test('a test send needs a locale and a reason, and names no recipient', () => {
+    const send = (body: unknown) => AdminTemplateTestSendRequestSchema.safeParse(body);
+    expect(send({ locale: 'en', reason }).data).toEqual({
+      locale: 'en',
+      params: {},
+      recipient_kind: 'member',
+      reason,
+    });
+    expect(send({ locale: 'en' }).success).toBe(false);
+    expect(send({ reason }).success).toBe(false);
+    expect(send({ locale: 'en', reason, to: 'x@example.test' }).success).toBe(false);
   });
 });

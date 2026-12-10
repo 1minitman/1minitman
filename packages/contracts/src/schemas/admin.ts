@@ -427,6 +427,28 @@ export const AdminApprovalSchema = z
 
 export const AdminApprovalPageSchema = cursorPage(AdminApprovalSchema).openapi('AdminApprovalPage');
 
+/**
+ * Why the reader cannot approve a request (GAP-MOD01-44), in the order approval checks:
+ * `requester` (rule 32); `not_eligible` (inactive, or the action bars them); `permission` (not
+ * held at all; `permission` names it); `scope` (held, but not for this target); `named_approver`
+ * (another admin is named); `not_pending` (decided, past its expiry, or its requester
+ * deactivated). Reject is for `pending` requests only: read `status` for it.
+ */
+export const ADMIN_APPROVAL_REFUSAL_REASONS = [
+  'requester',
+  'not_eligible',
+  'permission',
+  'scope',
+  'named_approver',
+  'not_pending',
+] as const;
+export const AdminApprovalRefusalSchema = z
+  .object({
+    reason: z.enum(ADMIN_APPROVAL_REFUSAL_REASONS),
+    permission: z.string().nullable(),
+  })
+  .openapi('AdminApprovalRefusal');
+
 export const AdminApprovalDetailSchema = AdminApprovalSchema.extend({
   /** The touched fields of the target now; null when it is gone. The console diffs it. */
   current: z.record(z.string(), z.unknown()).nullable(),
@@ -439,17 +461,44 @@ export const AdminApprovalDetailSchema = AdminApprovalSchema.extend({
       created_at: z.iso.datetime(),
     }),
   ),
+  /** True when the reader may approve it now (GAP-MOD01-44). */
+  can_decide: z.boolean(),
+  /** Why not, when `can_decide` is false; null when it is true. */
+  refusal: AdminApprovalRefusalSchema.nullable(),
 }).openapi('AdminApprovalDetail');
 
-/** `GET /approvals`: newest first. `tab=all` needs `approvals.read`. */
+/**
+ * `GET /approvals`. `tab=all` needs `approvals.read`. Sorts are `field:direction` (GAP-MOD01-45,
+ * [ADM §1.4]); a bare field takes its first listed direction (`requested_at` newest first,
+ * `expires_at` soonest first). Filters (GAP-MOD01-46) combine with the tab: `from` inclusive and
+ * `to` exclusive, on `requested_at`.
+ */
 export const AdminApprovalListQuerySchema = directedListQuerySchema(
-  ['requested_at:desc'],
+  ['requested_at:desc', 'requested_at:asc', 'expires_at:asc', 'expires_at:desc'],
   'requested_at:desc',
-).extend({
-  tab: z.enum(ADMIN_APPROVAL_TABS).default('mine'),
-  status: z.enum(ADMIN_APPROVAL_STATUSES).optional(),
-  permission_key: z.string().min(1).max(100).optional(),
+)
+  .extend({
+    tab: z.enum(ADMIN_APPROVAL_TABS).default('mine'),
+    status: z.enum(ADMIN_APPROVAL_STATUSES).optional(),
+    permission_key: z.string().min(1).max(100).optional(),
+    requester_id: z.uuid().optional(),
+    target_type: z.string().min(1).max(100).optional(),
+    from: z.iso.datetime({ offset: true }).optional(),
+    to: z.iso.datetime({ offset: true }).optional(),
+  })
+  .refine((query) => !query.from || !query.to || Date.parse(query.to) > Date.parse(query.from), {
+    path: ['to'],
+    message: 'Must be after from',
+  });
+
+/** `GET /approvals/count` (GAP-MOD01-48): only `waiting` for now. */
+export const AdminApprovalCountQuerySchema = z.object({
+  tab: z.enum(['waiting']).default('waiting'),
 });
+
+export const AdminApprovalCountSchema = z
+  .object({ count: z.number().int().nonnegative() })
+  .openapi('AdminApprovalCount');
 
 /** Approve: the note is optional; the request's reason stands for the decision without one. */
 export const AdminApprovalApproveSchema = z

@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import {
+  approvalsChip,
+  bellLabel,
+  internalLink,
+  isUrgent,
+  moveActive,
+  relativeTime,
+  searchTerm,
+  searchTypeLabel,
+  unreadBadge,
+} from './console-shell';
+
+const NOW = Date.parse('2026-12-10T12:00:00.000Z');
+const ago = (ms: number) => new Date(NOW - ms).toISOString();
+
+describe('relativeTime', () => {
+  it('reads as the board does: minutes, hours, one day, days', () => {
+    expect(relativeTime(ago(20_000), NOW)).toBe('Just now');
+    expect(relativeTime(ago(18 * 60_000), NOW)).toBe('18 min ago');
+    expect(relativeTime(ago(5 * 3_600_000 + 1), NOW)).toBe('5 h ago');
+    expect(relativeTime(ago(30 * 3_600_000), NOW)).toBe('1 day ago');
+    expect(relativeTime(ago(2 * 86_400_000), NOW)).toBe('2 days ago');
+  });
+  it('treats a time just ahead of this clock as now', () => {
+    expect(relativeTime(new Date(NOW + 5_000).toISOString(), NOW)).toBe('Just now');
+  });
+});
+
+describe('the bell', () => {
+  it('marks priority 1 alone as urgent', () => {
+    expect([1, 2, 3].map((priority) => isUrgent({ priority }))).toEqual([true, false, false]);
+  });
+  it('shows the unread count, at most 99+, and nothing at zero', () => {
+    expect(unreadBadge(0)).toBeUndefined();
+    expect(unreadBadge(5)).toBe('5');
+    expect(unreadBadge(99)).toBe('99');
+    expect(unreadBadge(140)).toBe('99+');
+  });
+  it('names the count in its label', () => {
+    expect(bellLabel(0)).toBe('Notifications');
+    expect(bellLabel(5)).toBe('Notifications, 5 unread');
+  });
+});
+
+describe('approvalsChip (GAP-MOD00-84)', () => {
+  it('hides at zero and shows the whole count, with no cap', () => {
+    expect(approvalsChip(0)).toBeUndefined();
+    expect(approvalsChip(6)).toBe('6 waiting for you');
+    expect(approvalsChip(250)).toBe('250 waiting for you');
+  });
+});
+
+describe('searchTerm (GAP-MOD00-82)', () => {
+  it('trims, and takes 2 to 100 characters', () => {
+    expect(searchTerm(' a ')).toEqual({ state: 'short' });
+    expect(searchTerm('  ada ')).toEqual({ state: 'ready', q: 'ada' });
+    expect(searchTerm('x'.repeat(100))).toEqual({ state: 'ready', q: 'x'.repeat(100) });
+    expect(searchTerm('x'.repeat(101))).toEqual({ state: 'long' });
+  });
+  it("names a group by the catalogue's label, or by the type itself", () => {
+    expect(searchTypeLabel('scan.unknown_type')).toBe('scan.unknown_type');
+  });
+});
+
+describe('moveActive', () => {
+  it('starts at an end and wraps', () => {
+    expect(moveActive(-1, 3, 1)).toBe(0);
+    expect(moveActive(-1, 3, -1)).toBe(2);
+    expect(moveActive(2, 3, 1)).toBe(0);
+    expect(moveActive(0, 3, -1)).toBe(2);
+    expect(moveActive(0, 0, 1)).toBe(-1);
+  });
+});
+
+describe('internalLink', () => {
+  it('keeps a console path and drops anything that would leave the console', () => {
+    expect(internalLink('/access/approvals?tab=waiting')).toBe('/access/approvals?tab=waiting');
+    expect(internalLink('/')).toBe('/');
+    for (const link of [
+      'https://other.example/x',
+      '//other.example/x',
+      '/\\other.example',
+      'javascript:alert(1)',
+      'access/audit',
+      '',
+      null,
+      undefined,
+    ]) {
+      expect(internalLink(link)).toBeUndefined();
+    }
+  });
+});

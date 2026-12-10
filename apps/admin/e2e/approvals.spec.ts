@@ -35,6 +35,7 @@ const open = async (
     theme?: 'light' | 'dark';
     changed?: Record<string, Record<string, unknown>>;
     items?: ApprovalFixture[];
+    refusals?: Record<string, { reason: string; permission: string | null }>;
   } = {},
 ) => {
   await page.addInitScript((value) => {
@@ -44,7 +45,11 @@ const open = async (
   const console = await fakeConsoleApi(page, { permissions: ALL, ...initial });
   answerRbac(console);
   const items = options.items ?? approvals();
-  answerApprovals(console, { items, ...(options.changed ? { changed: options.changed } : {}) });
+  answerApprovals(console, {
+    items,
+    ...(options.changed ? { changed: options.changed } : {}),
+    ...(options.refusals ? { refusals: options.refusals } : {}),
+  });
   answerDecisions(console, items);
   await page.goto(path);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
@@ -55,6 +60,105 @@ const listQueries = (console: Awaited<ReturnType<typeof open>>) =>
   console.state.calls
     .filter((call) => call.path === '/admin/v1/approvals')
     .map((call) => new URLSearchParams(call.query));
+
+test.describe('sorts and filters (GAP-MOD01-45, GAP-MOD01-46)', () => {
+  const last = (console: Awaited<ReturnType<typeof open>>) => listQueries(console).at(-1)!;
+
+  test('oldest first by default; Requested and Expires sort from their headers', async ({
+    page,
+  }) => {
+    const console = await open(page, '/access/approvals?tab=all');
+    const table = page.getByTestId('approvals.table');
+    await expect(table.locator('caption')).toHaveText('Approval requests, oldest first');
+    expect(last(console).get('sort')).toBe('requested_at:asc');
+    const times = () =>
+      table.locator('tbody tr').evaluateAll((rows) => rows.map((row) => row.textContent ?? ''));
+    expect((await times()).length).toBeGreaterThan(1);
+
+    await table.getByRole('button', { name: /Expires/ }).click();
+    await expect(page).toHaveURL(/sort=expires_at%3Aasc|sort=expires_at:asc/);
+    await expect(table.locator('caption')).toHaveText('Approval requests, expiring soonest first');
+    expect(last(console).get('sort')).toBe('expires_at:asc');
+    await expect(table.getByRole('columnheader', { name: /Expires/ })).toHaveAttribute(
+      'aria-sort',
+      'ascending',
+    );
+
+    await table
+      .getByRole('button', { name: /Requested/ })
+      .first()
+      .click();
+    await expect(page).not.toHaveURL(/sort=/);
+    expect(last(console).get('sort')).toBe('requested_at:asc');
+    await table
+      .getByRole('button', { name: /Requested/ })
+      .first()
+      .click();
+    await expect(page).toHaveURL(/sort=requested_at%3Adesc|sort=requested_at:desc/);
+    await expect(table.locator('caption')).toHaveText('Approval requests, newest first');
+  });
+
+  test('requester, what it changes and the day it was requested are sent and kept in the URL', async ({
+    page,
+  }) => {
+    const console = await open(page, '/access/approvals?tab=all');
+    await page.getByTestId('approvals.requester').selectOption({ label: 'Bola Admin' });
+    await expect(page).toHaveURL(new RegExp(`requester_id=${OTHER_ADMIN_ID}`));
+    await expect.poll(() => last(console).get('requester_id')).toBe(OTHER_ADMIN_ID);
+
+    await page.getByTestId('approvals.target').selectOption({ label: 'Role grant' });
+    await expect.poll(() => last(console).get('target_type')).toBe('admin_user_role');
+    expect(last(console).get('requester_id')).toBe(OTHER_ADMIN_ID);
+
+    const range = page.getByRole('combobox', { name: 'Requested on' });
+    await expect(range).toHaveValue('any');
+    expect(last(console).has('from')).toBe(false);
+    await range.selectOption('7d');
+    await expect(page).toHaveURL(/range=7d/);
+    await expect.poll(() => last(console).has('from')).toBe(true);
+    const sent = last(console);
+    expect(Date.parse(sent.get('to')!) - Date.parse(sent.get('from')!)).toBeGreaterThan(
+      6 * 86_400_000,
+    );
+
+    await range.selectOption('custom');
+    await page.getByLabel('From', { exact: true }).fill('2026-12-08');
+    await page.getByLabel('To', { exact: true }).fill('2026-12-09');
+    await expect(page).toHaveURL(/range=custom&from=2026-12-08&to=2026-12-09|from=2026-12-08/);
+    await expect
+      .poll(
+        () =>
+          new Date(last(console).get('to')!).getTime() -
+          new Date(last(console).get('from')!).getTime(),
+      )
+      .toBe(2 * 86_400_000);
+
+    // The tab keeps the filters; the reload reads them from the URL.
+    await page.reload();
+    await expect(page.getByTestId('approvals.requester')).toHaveValue(OTHER_ADMIN_ID);
+    await expect(page.getByTestId('approvals.target')).toHaveValue('admin_user_role');
+    await expect(page.getByRole('combobox', { name: 'Requested on' })).toHaveValue('custom');
+    expect(await violations(page)).toEqual([]);
+  });
+
+  test('a filter that matches nothing says so; "Anyone" clears it', async ({ page }) => {
+    await open(page, '/access/approvals?tab=all&target_type=admin_user');
+    await expect(page.getByTestId('approvals.empty')).toContainText(
+      'No requests match these filters.',
+    );
+    await page.getByTestId('approvals.target').selectOption({ label: 'Anything' });
+    await expect(page.getByTestId('approvals.table')).toBeVisible();
+    await expect(page).not.toHaveURL(/target_type/);
+  });
+
+  test('the requester filter is offered only to admins who may list admins', async ({ page }) => {
+    await open(page, '/access/approvals?tab=all', {
+      permissions: ['roles.read', 'approvals.read'],
+    });
+    await expect(page.getByTestId('approvals.target')).toBeVisible();
+    await expect(page.getByTestId('approvals.requester')).toHaveCount(0);
+  });
+});
 
 test.describe('approvals list', () => {
   test('opens on the requests waiting for me, with what, who, why and the time left', async ({
@@ -430,6 +534,41 @@ test.describe('deciding', () => {
     );
     await open(page, page$(APPROVAL.newRole), { permissions: DECIDER }, { items: named });
     await expect(page.getByTestId('approval.why')).toHaveText('Bola Admin decides this request.');
+  });
+
+  test('the API says why an admin can’t approve: scope or the action itself (GAP-MOD01-44)', async ({
+    page,
+  }) => {
+    await open(
+      page,
+      page$(APPROVAL.newRole),
+      { permissions: DECIDER },
+      { refusals: { [APPROVAL.newRole]: { reason: 'scope', permission: null } } },
+    );
+    await expect(page.getByTestId('approval.why')).toHaveText(
+      'You can’t approve this: your access doesn’t cover what it changes.',
+    );
+    await expect(page.getByTestId('approval.approve')).toHaveAttribute('aria-disabled', 'true');
+
+    await open(
+      page,
+      page$(APPROVAL.newRole),
+      { permissions: DECIDER },
+      { refusals: { [APPROVAL.newRole]: { reason: 'not_eligible', permission: null } } },
+    );
+    await expect(page.getByTestId('approval.why')).toHaveText(
+      'You can’t approve this kind of request.',
+    );
+
+    // Past its expiry the API answers `not_pending` while the row still says pending: no decision.
+    await open(
+      page,
+      page$(APPROVAL.newRole),
+      { permissions: DECIDER },
+      { refusals: { [APPROVAL.newRole]: { reason: 'not_pending', permission: null } } },
+    );
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.getByTestId('approval.decision')).toHaveCount(0);
   });
 
   test('a refusal from the API is shown, and the request is read again', async ({ page }) => {

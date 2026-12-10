@@ -280,6 +280,26 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       expect(one).toEqual([first.pair.sessionId]);
     });
 
+    test('revoke spends every live refresh token of the ended sessions only', async () => {
+      const first = await start();
+      const second = await start(first.memberId);
+      await withMemberTx(database, first.memberId, (tx) =>
+        service.revoke(tx, {
+          memberId: first.memberId,
+          reason: 'sign_out',
+          sessionIds: [second.pair.sessionId],
+        }),
+      );
+      const unspent = async (sessionId: string) => {
+        const [row] = await admin.db.execute<{ count: number }>(sql`
+          SELECT count(*)::int AS count FROM refresh_tokens
+           WHERE session_id = ${sessionId}::uuid AND used_at IS NULL`);
+        return row!.count;
+      };
+      expect(await unspent(second.pair.sessionId)).toBe(0);
+      expect(await unspent(first.pair.sessionId)).toBe(1);
+    });
+
     test('with no absolute lifetime configured a session does not open (503)', async () => {
       const memberId = await newMember();
       class RolledBack extends Error {}
