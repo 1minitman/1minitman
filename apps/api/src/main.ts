@@ -22,7 +22,11 @@ import {
 } from './modules/catalogues';
 import {
   createNotifications,
+  createBroadcastRepository,
+  createDeliveryLogs,
+  createTemplatePreview,
   createTemplateRepository,
+  registerBroadcastExecutors,
   registerTemplateExecutors,
 } from './modules/notifications';
 import {
@@ -74,7 +78,11 @@ import {
 import { createRedisIdempotencyStore } from './platform/idempotency';
 import { createLogger } from './platform/logger';
 import { createR2Storage, r2ConfigFromEnv } from './platform/storage';
-import { createDirectorySnapshotStore, createTranslationsModule } from './modules/translations';
+import {
+  createDirectorySnapshotStore,
+  createTranslationsModule,
+  icuProblem,
+} from './modules/translations';
 import {
   createRequestMetrics,
   createSentryTelemetry,
@@ -299,6 +307,7 @@ registerPlatformExecutors(
 // MOD-02-API-07: the catalogue changes that need a second admin.
 registerCatalogueExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
+registerBroadcastExecutors(adminAccess.approvalRegistry);
 // Admin global search (MOD-00 stage B): modules register their result types here; each is read
 // only by the holders of its permission, checked by MOD-01's pipeline. None is registered yet
 // (members come with MOD-04).
@@ -513,7 +522,24 @@ const app = createApp({
       adminDevices: adminAccess.adminDevices,
       breakGlass: adminAccess.breakGlass,
     },
-    notificationTemplates: { repository: createTemplateRepository(adminDatabase) },
+    notificationTemplates: {
+      repository: createTemplateRepository(adminDatabase),
+      // MOD-11-API-04b: preview and the e-mail test send, through the API's e-mail sender. Both
+      // link bases are optional (GAP-MOD11-20): unset, a `{link}` part says so.
+      preview: createTemplatePreview({
+        database: adminDatabase,
+        email: notifications.email,
+        links: { site: env.PUBLIC_SITE_URL, console: env.ADMIN_CONSOLE_ORIGIN },
+        icuCheck: (value) => {
+          const problem = icuProblem(value);
+          return problem?.code === 'icu_syntax'
+            ? { message: problem.message, line: problem.line, column: problem.column }
+            : null;
+        },
+      }),
+    },
+    notificationBroadcasts: { repository: createBroadcastRepository(adminDatabase) },
+    notificationLogs: createDeliveryLogs({ database: adminDatabase }),
     console: { repository: createConsoleRepository(adminDatabase) },
     configAdmin: {
       repository: createConfigAdminRepository(adminDatabase),

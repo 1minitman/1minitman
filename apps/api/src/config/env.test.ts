@@ -126,6 +126,28 @@ describe('ADMIN_CONSOLE_ORIGIN (passkey relying party, MOD-01-API-04c)', () => {
   });
 });
 
+describe('PUBLIC_SITE_URL (template preview links, MOD-11-API-04b, GAP-MOD11-20)', () => {
+  const staging = { ...base, APP_ENV: 'staging', ORIGIN_SHARED_SECRET: 'a'.repeat(64) };
+
+  test('optional everywhere: empty by default', () => {
+    expect(loadEnv(base).PUBLIC_SITE_URL).toBe('');
+    expect(loadEnv(staging).PUBLIC_SITE_URL).toBe('');
+  });
+
+  test('http is allowed in local only; https outside it; a non-URL is refused', () => {
+    expect(loadEnv({ ...base, PUBLIC_SITE_URL: 'http://localhost:4321' }).PUBLIC_SITE_URL).toBe(
+      'http://localhost:4321',
+    );
+    expect(() => loadEnv({ ...staging, PUBLIC_SITE_URL: 'http://example.com' })).toThrow(
+      /PUBLIC_SITE_URL/,
+    );
+    expect(loadEnv({ ...staging, PUBLIC_SITE_URL: 'https://example.com' }).PUBLIC_SITE_URL).toBe(
+      'https://example.com',
+    );
+    expect(() => loadEnv({ ...base, PUBLIC_SITE_URL: 'not a url' })).toThrow(/PUBLIC_SITE_URL/);
+  });
+});
+
 describe('PWNED_RANGE_URL (breached-password range API, P-0103)', () => {
   const hosted = (APP_ENV: string) => ({ ...base, APP_ENV, ORIGIN_SHARED_SECRET: 'a'.repeat(64) });
   const local = 'http://127.0.0.1:4599/range/';

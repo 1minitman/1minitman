@@ -30,15 +30,27 @@ import {
   staticPolicySource,
 } from '../../platform/rate-limit';
 import { createCatalogueRepository, registerCatalogueExecutors } from '../catalogues';
+import { createRecordingSenders } from '@1minitman/messaging';
 import { createConsoleRepository } from '../console';
-import { createTemplateRepository, registerTemplateExecutors } from '../notifications';
+import {
+  createBroadcastRepository,
+  createDeliveryLogs,
+  createTemplatePreview,
+  createTemplateRepository,
+  registerBroadcastExecutors,
+  registerTemplateExecutors,
+} from '../notifications';
 import {
   createConfigAdminRepository,
   createPlatformAdminRepository,
   registerConfigExecutors,
   registerPlatformExecutors,
 } from '../platform-config';
-import { createDirectorySnapshotStore, createTranslationsModule } from '../translations';
+import {
+  createDirectorySnapshotStore,
+  createTranslationsModule,
+  icuProblem,
+} from '../translations';
 import { newRecoveryCodes } from './domain/recovery-codes';
 import { base32Decode, base32Encode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
 import {
@@ -213,6 +225,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
    * authenticator secret, new recovery codes) is searched for in every answer after that one.
    */
   const needles = new Map<string, { forms: string[]; from: number }>();
+  /** The test sends of MOD-11-API-04b: recorded here, never delivered. */
+  const testEmails = createRecordingSenders();
   const add = (label: string, forms: string[], from = 0) =>
     needles.set(label, { forms: [...(needles.get(label)?.forms ?? []), ...forms], from });
 
@@ -253,8 +267,9 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     cookie: string,
     body?: unknown,
     issuesCookie = false,
+    extra: Record<string, string> = {},
   ) => {
-    const res = await record(route, await send(method, path, cookie, body), issuesCookie);
+    const res = await record(route, await send(method, path, cookie, body, extra), issuesCookie);
     const text = answers.at(-1)!.body;
     return {
       res,
@@ -263,10 +278,17 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     };
   };
 
-  const send = (method: string, path: string, cookie: string, body?: unknown) =>
+  const send = (
+    method: string,
+    path: string,
+    cookie: string,
+    body?: unknown,
+    extra: Record<string, string> = {},
+  ) =>
     app.request(`/admin/v1${path}`, {
       method,
       headers: {
+        ...extra,
         'cf-connecting-ip': from(),
         ...(cookie ? { cookie } : {}),
         ...(method === 'GET' ? {} : { 'idempotency-key': crypto.randomUUID() }),
@@ -537,6 +559,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     registerPlatformExecutors(access.approvalRegistry);
     registerCatalogueExecutors(access.approvalRegistry);
     registerTemplateExecutors(access.approvalRegistry);
+    registerBroadcastExecutors(access.approvalRegistry);
     // Every permission, through a test role: no `super_admin` grant (its holders are counted).
     roleId = await withAdminTx(database, async (tx) => {
       const [role] = await tx
@@ -587,7 +610,23 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         adminDevices: access.adminDevices,
         breakGlass: access.breakGlass,
       },
-      notificationTemplates: { repository: createTemplateRepository(database) },
+      notificationTemplates: {
+        repository: createTemplateRepository(database),
+        // MOD-11-API-04b: preview and the e-mail test send, through a sender that records.
+        preview: createTemplatePreview({
+          database,
+          email: testEmails.email,
+          links: { site: undefined, console: undefined },
+          icuCheck: (value) => {
+            const problem = icuProblem(value);
+            return problem?.code === 'icu_syntax'
+              ? { message: problem.message, line: problem.line, column: problem.column }
+              : null;
+          },
+        }),
+      },
+      notificationLogs: createDeliveryLogs({ database }),
+      notificationBroadcasts: { repository: createBroadcastRepository(database) },
       configAdmin: {
         repository: createConfigAdminRepository(database),
         dropFlagCache: () => Promise.resolve(),
@@ -1055,6 +1094,29 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       .where(eq(vendorSettings.vendor, 'termii'));
     if (vendor?.ref) add('vendor_settings.secret_ref (termii)', [vendor.ref]);
 
+    // MOD-11-API-04b: a preview and an e-mail test send of the seeded N39 (e-mail only). The
+    // test send goes to the caller's own address; its answer names it masked, never in full.
+    // (The address is no needle: the admin reads answer with it on purpose.)
+    const n39 = { code: '000000', minutes: 10 };
+    expect(
+      (
+        await call('POST /templates/{code}/preview', 'POST', '/templates/N39/preview', session, {
+          params: n39,
+          locales: ['en'],
+        })
+      ).status,
+    ).toBe(200);
+    const sent = await call(
+      'POST /templates/{code}/test-send',
+      'POST',
+      '/templates/N39/test-send',
+      session,
+      { locale: 'en', params: n39, reason: REASON },
+    );
+    expect(sent.status).toBe(202);
+    expect(answers.at(-1)!.body).not.toContain(a.email);
+    expect(testEmails.emails.map((mail) => mail.to)).toEqual([a.email]);
+
     // A grant to extend and revoke, a device to revoke and an alert to answer.
     const [grant] = await withAdminTx(database, (tx) =>
       tx
@@ -1104,6 +1166,74 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       `/security-alerts/${alert!.id}/respond`,
       session,
       { answer: 'expected', reason: REASON },
+    );
+
+    // The A26 suppressions (MOD-11-API-06): search and remove take the address in the body, and
+    // neither answer carries it, an id or a hash (GAP-MOD11-23, GAP-MOD11-26).
+    const suppressed = `scan.${run}@example.test`;
+    await database.db.execute(
+      sql`INSERT INTO email_suppressions (email, reason) VALUES (${suppressed}, 'hard_bounce')`,
+    );
+    const searched = await call(
+      'POST /email-suppressions/search',
+      'POST',
+      '/email-suppressions/search',
+      session,
+      { email: suppressed },
+    );
+    expect(searched.status).toBe(200);
+    expect(answers.at(-1)!.body).not.toContain(suppressed);
+    const unsuppressed = await call(
+      'POST /email-suppressions/remove',
+      'POST',
+      '/email-suppressions/remove',
+      session,
+      { email: suppressed, reason: REASON },
+    );
+    expect(unsuppressed.status).toBe(200);
+    expect(answers.at(-1)!.body).not.toContain(suppressed);
+
+    // MOD-11 broadcasts (MOD-11-API-05a): a draft is written, edited, estimated, sent for
+    // approval and cancelled by its requester, which also withdraws the request. Its audience is a
+    // user-assigned country code, so the estimate reaches no real member.
+    const draft = await call('POST /broadcasts', 'POST', '/broadcasts', session, {
+      name: 'Scan broadcast',
+      category_key: 'news',
+      channels: ['push'],
+      audience: { countries: ['XZ'] },
+      content: { push: { en: { title: 'Scan', body: 'A broadcast written by the scan' } } },
+      reason: REASON,
+    });
+    expect(draft.status).toBe(201);
+    const broadcast = draft.json.id as string;
+    const tag = draft.res.headers.get('etag') ?? '';
+    for (const [route, method, path, body, status] of [
+      [
+        'PATCH /broadcasts/{id}',
+        'PATCH',
+        '',
+        { name: 'Scan broadcast edited', reason: REASON },
+        200,
+      ],
+      ['POST /broadcasts/{id}/estimate', 'POST', '/estimate', undefined, 200],
+      ['POST /broadcasts/{id}/schedule', 'POST', '/schedule', { reason: REASON }, 202],
+      ['POST /broadcasts/{id}/cancel', 'POST', '/cancel', { reason: REASON }, 200],
+    ] as const) {
+      // PATCH names the version it read (If-Match with the ETag of the draft's last answer).
+      const ifMatch: Record<string, string> = method === 'PATCH' ? { 'if-match': tag } : {};
+      const answer = await call(
+        route,
+        method,
+        `/broadcasts/${broadcast}${path}`,
+        session,
+        body,
+        false,
+        ifMatch,
+      );
+      expect({ route, status: answer.status }).toEqual({ route, status });
+    }
+    await withAdminTx(database, (tx) =>
+      tx.execute(sql`DELETE FROM broadcast_campaigns WHERE id = ${broadcast}::uuid`),
     );
 
     // B decides: approves (and so executes) the rename, rejects the permission change. A cancels
