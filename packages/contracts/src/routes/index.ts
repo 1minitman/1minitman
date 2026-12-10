@@ -13,3 +13,4 @@ export * from './platform-admin';
 export * from './member-auth';
 export * from './member-signin';
 export * from './member-signup';
+export * from './member-recovery';
