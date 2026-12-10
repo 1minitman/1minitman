@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
-import { databaseReady } from './test-env';
+import { databaseReady, TEST_JOB_PREFIX } from './test-env';
 
 // Proves migration 0018_member_identity_onboarding.sql (MOD-03-DB-01; TRX-067, TRX-131) on a real
 // database: `pnpm services:up && pnpm db:migrate && pnpm db:roles`. Every row written here is
@@ -142,7 +142,8 @@ describe.skipIf(!ready)('migration 0018: member identity', () => {
     const [shared] = await admin<{ n: number }[]>`
       SELECT count(*)::int AS n FROM worker_jobs
        WHERE cron IN ('25 * * * *', '45 3 * * *')
-         AND name NOT IN ('auth.device_challenges.expire', 'auth.onboarding.purge')`;
+         AND name NOT IN ('auth.device_challenges.expire', 'auth.onboarding.purge')
+         AND NOT starts_with(name, ${TEST_JOB_PREFIX})`;
     expect(shared!.n).toBe(0);
   });
 
