@@ -202,7 +202,13 @@ export {
 export { createCredentialConfig } from './infrastructure/credential-store';
 export { mountResetRoutes, type ResetRoutesDeps } from './http/reset-routes';
 // MOD-03-API-06a: Google and Apple sign-in, S2 linking and OB4 (rules 16, 18).
-export { createOAuthModule, oauthAudiencesFromEnv, type OAuthModuleDeps } from './oauth-module';
+export {
+  createOAuthModule,
+  createSignInMethodsModule,
+  oauthAudiencesFromEnv,
+  type OAuthModuleDeps,
+  type SignInMethodsModuleDeps,
+} from './oauth-module';
 export type { OAuthSignIn } from './application/oauth-sign-in';
 export { mountOAuthRoutes, type OAuthRoutesDeps } from './http/oauth-routes';
 
@@ -210,3 +216,9 @@ export { mountOAuthRoutes, type OAuthRoutesDeps } from './http/oauth-routes';
 export { createOnboardingModule, type OnboardingModuleDeps } from './signup-module';
 export type { Onboarding } from './application/onboarding';
 export { mountOnboardingRoutes, type OnboardingRoutesDeps } from './http/onboarding-routes';
+// MOD-03-API-06b: a member's sign-in methods (D17; rule 17).
+export type { SignInMethods } from './application/sign-in-methods';
+export {
+  mountSignInMethodsRoutes,
+  type SignInMethodsRoutesDeps,
+} from './http/sign-in-methods-routes';

@@ -47,6 +47,7 @@ import {
   createResetStore,
   createSessionTokens,
   createOAuthModule,
+  createSignInMethodsModule,
   createSignInModule,
   oauthAudiencesFromEnv,
   integrityVerifierFor,
@@ -382,6 +383,16 @@ const memberOAuth =
         logger,
       })
     : null;
+// MOD-03-API-06b: D17's sign-in methods, beside the providers they link.
+const memberSignInMethods = memberOAuth
+  ? createSignInMethodsModule({
+      database,
+      redis,
+      core: credentialCore,
+      audiences: oauthAudiencesFromEnv(env),
+      logger,
+    })
+  : null;
 
 const app = createApp({
   env,
@@ -413,6 +424,7 @@ const app = createApp({
     memberSignup,
     ...(memberOAuth ? { memberOAuth } : {}),
     memberOnboarding,
+    ...(memberSignInMethods ? { memberSignInMethods } : {}),
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),

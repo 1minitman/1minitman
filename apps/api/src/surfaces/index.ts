@@ -9,6 +9,7 @@ import {
 import {
   mountOAuthRoutes,
   mountOnboardingRoutes,
+  mountSignInMethodsRoutes,
   mountSignInRoutes,
   mountSignupRoutes,
   mountResetRoutes,
@@ -17,6 +18,7 @@ import {
   type ResetRoutesDeps,
   type OAuthSignIn,
   type Onboarding,
+  type SignInMethods,
   type SignInModule,
   type TokenRoutesDeps,
 } from '../modules/member-identity';
@@ -171,6 +173,8 @@ export interface SurfaceDeps {
   memberOAuth?: OAuthSignIn;
   /** MOD-03-API-03b: `PATCH /v1/me/onboarding`, `POST /v1/me/onboarding/complete`. Absent, 503. */
   memberOnboarding?: Onboarding;
+  /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
+  memberSignInMethods?: SignInMethods;
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
@@ -199,6 +203,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountOnboardingRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberOnboarding ? { onboarding: deps.memberOnboarding } : {}),
+    });
+    mountSignInMethodsRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.memberSignInMethods ? { methods: deps.memberSignInMethods } : {}),
     });
     return mountCatalogueRoute(router, 'member', deps.translations ?? unwiredTranslations);
   },

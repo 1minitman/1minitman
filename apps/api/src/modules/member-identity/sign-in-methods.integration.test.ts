@@ -1,4 +1,5 @@
 import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
@@ -30,6 +31,8 @@ import { localIntegrityVerifier } from './infrastructure/credential-adapters';
 import { nonceKey } from './infrastructure/provider-nonces';
 import { PROVIDERS, type Fetch } from './infrastructure/provider-tokens';
 import { reauthKey } from './infrastructure/token-sessions';
+import type { SignInMethodsStore } from './application/sign-in-methods';
+import { createSignInMethodsStore } from './infrastructure/sign-in-methods-store';
 
 // Integration: MOD-03-API-06b through the HTTP routes, on the local PostgreSQL and Redis. The
 // providers' keys are generated here and served by a fake fetch: no provider is called. Every
@@ -84,7 +87,7 @@ describe.skipIf(!ready)('sign-in methods through the routes (MOD-03-API-06b)', (
   );
   let sessions: ReturnType<typeof createSessionTokens>;
 
-  const appWith = (withModule: boolean, fetch: Fetch = fetchKeys) => {
+  const appWith = (withModule: boolean, fetch: Fetch = fetchKeys, store?: SignInMethodsStore) => {
     const core = createCredentialCore({
       database,
       redis,
@@ -100,6 +103,7 @@ describe.skipIf(!ready)('sign-in methods through the routes (MOD-03-API-06b)', (
       audiences: AUDIENCES,
       fetch,
       logger,
+      ...(store ? { store } : {}),
     });
     const guards = createMemberGuards({
       tokens: access,
@@ -243,7 +247,11 @@ describe.skipIf(!ready)('sign-in methods through the routes (MOD-03-API-06b)', (
         emails.map((e) => sql`${e}`),
         sql`, `,
       );
-      await admin.db.execute(sql`DELETE FROM users WHERE email IN (${list})`);
+      // Under the shared-tables lock, as the other suites deleting users do (P-0193).
+      await withSharedTablesLock(
+        () => admin.db.execute(sql`DELETE FROM users WHERE email IN (${list})`),
+        adminUrl,
+      );
     }
     for (const key of redisKeys) await redis.del(key);
     redis.close();
@@ -388,12 +396,72 @@ describe.skipIf(!ready)('sign-in methods through the routes (MOD-03-API-06b)', (
 
   test('two removals at once leave one method (rule 17)', async () => {
     const one = await member({ password: true, google: fresh('sub') });
-    const results = await Promise.all([
-      call('DELETE', '/password', one.token),
-      call('DELETE', '/google', one.token),
-    ]);
-    expect(results.map((r) => r.status).sort()).toEqual([204, 409]);
+    // Each removal waits in its read of the methods until both have read, or 1 s. With the
+    // member row locked first, the second cannot read before the first commits, so it waits
+    // out the second and then sees one method. Without the lock both read two and both remove.
+    const base = createSignInMethodsStore();
+    let arrived = 0;
+    const barrier: SignInMethodsStore = {
+      ...base,
+      methods: async (tx, memberId) => {
+        const rows = await base.methods(tx, memberId);
+        arrived += 1;
+        for (let i = 0; i < 20 && arrived < 2; i += 1) await Bun.sleep(50);
+        return rows;
+      },
+    };
+    app = appWith(true, fetchKeys, barrier);
+    try {
+      const results = await Promise.all([
+        call('DELETE', '/password', one.token),
+        call('DELETE', '/google', one.token),
+      ]);
+      expect(results.map((r) => r.status).sort()).toEqual([204, 409]);
+      expect(results.find((r) => r.status === 409)!.body.reason).toBe('last_method');
+    } finally {
+      app = appWith(true);
+    }
     expect(kinds((await call('GET', '', one.token)).body)).toHaveLength(1);
+  });
+
+  test('a released phone is neither listed nor counted (GAP-MOD03-67)', async () => {
+    const one = await member({ password: true, phone: true });
+    await admin.db.execute(sql`
+      UPDATE phone_numbers SET released_at = now() WHERE user_id = ${one.id}::uuid`);
+    expect(kinds((await call('GET', '', one.token)).body)).toEqual(['password']);
+    const last = await call('DELETE', '/password', one.token);
+    expect([last.status, last.body.reason]).toEqual([409, 'last_method']);
+  });
+
+  test('a SIM swap cannot coexist with phone sign-in: the schema refuses it', async () => {
+    // The store's `sim_swap_detected_at IS NULL` filter is defence in depth: a CHECK on
+    // `phone_numbers` already keeps a swapped number from signing in.
+    const one = await member({ password: true, phone: true });
+    const refused = await admin.db
+      .execute(
+        sql`
+        UPDATE phone_numbers SET sim_swap_detected_at = now() WHERE user_id = ${one.id}::uuid`,
+      )
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect(String((refused as { cause?: unknown } | null)?.cause ?? refused)).toContain(
+      'phone_numbers_check1',
+    );
+  });
+
+  test('removing Google leaves Apple linked', async () => {
+    const one = await member({ google: fresh('sub'), apple: fresh('sub') });
+    expect((await call('DELETE', '/google', one.token)).status).toBe(204);
+    expect(kinds((await call('GET', '', one.token)).body)).toEqual(['apple']);
+    const rows = await admin.db.execute<{ provider: string; unlinked: boolean }>(sql`
+      SELECT provider::text AS provider, unlinked_at IS NOT NULL AS unlinked
+        FROM oauth_identities WHERE user_id = ${one.id}::uuid ORDER BY provider`);
+    expect([...rows]).toEqual([
+      { provider: 'apple', unlinked: false },
+      { provider: 'google', unlinked: true },
+    ]);
   });
 
   test('an unknown method is a validation error', async () => {
