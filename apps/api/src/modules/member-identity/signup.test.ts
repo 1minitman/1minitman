@@ -51,7 +51,6 @@ import {
   normaliseEmail,
 } from './domain/email';
 import { mountSignupRoutes, SIGNUP_IP_POLICY } from './http/signup-routes';
-import type { WebSessionOptions } from './http/web-session';
 import { localIntegrityVerifier } from './infrastructure/credential-adapters';
 import { createEmailSignupModule, REGISTRATION_OPEN_FLAG } from './signup-module';
 
@@ -603,17 +602,13 @@ describe('routes', () => {
     return { policies: store, limiter: createMemoryRateLimiter() };
   };
 
-  const appWith = async (signup?: EmailSignup, web?: WebSessionOptions) => {
+  const appWith = async (signup?: EmailSignup) => {
     const app = createRouter();
     app.use('*', requestContext(createLogger('error')));
     app.onError(errorHandler);
     app.notFound(notFoundHandler);
     const v1 = createRouter().basePath('/v1') as Router;
-    mountSignupRoutes(v1, {
-      rateLimits: await rateLimits(),
-      ...(signup ? { signup } : {}),
-      ...(web ? { web } : {}),
-    });
+    mountSignupRoutes(v1, { rateLimits: await rateLimits(), ...(signup ? { signup } : {}) });
     app.route('/', v1);
     return app;
   };
@@ -687,40 +682,21 @@ describe('routes', () => {
     });
   });
 
-  // P-0211 (rule 28, TRX-145; closes GAP-MOD03-80): in the web app's cookie mode the onboarding
-  // session's refresh token is set in the HttpOnly cookie and left out of `tokens`.
-  test('email/verify in web mode sets the refresh cookie and answers no refresh token', async () => {
-    const web: WebSessionOptions = {
-      appEnv: 'staging',
-      allowedOrigins: ['https://pay.example.test'],
-    };
-    const res = await send(await appWith(harness().signup, web), 'verify', verifyBody, 'web', {
-      'X-Client-Mode': 'web',
-    });
-    expect(res.status).toBe(200);
-    expect(res.headers.get('cache-control')).toBe('no-store');
-    expect(res.headers.get('set-cookie')).toStartWith('__Host-mm_refresh=r;');
-    expect(res.headers.get('set-cookie')).toContain('HttpOnly');
-    expect(await res.json()).toEqual({
-      outcome: 'onboarding',
-      onboarding_step: 3,
-      tokens: {
-        token_type: 'Bearer',
-        access_token: 'a',
-        access_token_expires_at: AT.toISOString(),
-        refresh_token_expires_at: AT.toISOString(),
-      },
-    });
-  });
-
-  test('email/verify in web mode without the cookie options is 503; nothing checked or opened', async () => {
+  // GAP-MOD03-80 (PLACEHOLDER until P-0211): sign-up does not answer in the web app's cookie
+  // mode yet, so web mode is refused before any work and no refresh token reaches page script.
+  test('email/verify refuses web mode with 404 feature_disabled; nothing checked or opened', async () => {
     const { signup, calls, opened } = harness();
-    const res = await send(await appWith(signup), 'verify', verifyBody, 'web', {
-      'X-Client-Mode': 'web',
-    });
-    expect(res.status).toBe(503);
+    const app = await appWith(signup);
+    const res = await send(app, 'verify', verifyBody, 'web', { 'X-Client-Mode': 'web' });
+    expect(res.status).toBe(404);
+    const text = await res.text();
+    expect((JSON.parse(text) as { reason: string }).reason).toBe('feature_disabled');
+    expect(text).not.toContain('refresh_token');
+    expect(res.headers.get('set-cookie')).toBeNull();
     expect(calls).toEqual([]);
     expect(opened).toEqual([]);
+    // Bearer mode on the same server is unchanged.
+    expect((await send(app, 'verify', verifyBody, 'web')).status).toBe(200);
   });
 
   test('email/verify answers account_exists with no tokens', async () => {
