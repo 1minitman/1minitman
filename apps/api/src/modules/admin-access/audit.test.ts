@@ -253,6 +253,44 @@ describe.skipIf(!url)('audit writer on PostgreSQL (rules 37, 38)', () => {
     expect(row?.chainSeq).toBeGreaterThan(0);
   });
 
+  test("an approval's id and reason come from the context unless the entry names its own", async () => {
+    const tag = `${runTag}-approval`;
+    const fromContext = crypto.randomUUID();
+    const fromEntry = crypto.randomUUID();
+    await withAuditedAdminTx(
+      database,
+      { ...context, requestId: tag, approvalId: fromContext },
+      async (_tx, audit) => {
+        await audit({ action: 'approval.execute', targetType: 'admin_user', targetId: adminId });
+        await audit({
+          action: 'approval.decide',
+          targetType: 'admin_user',
+          targetId: adminId,
+          approvalId: fromEntry,
+          reason: 'the entry reason',
+        });
+      },
+    );
+    const rows = await database.db
+      .select({
+        action: adminAuditLog.action,
+        approvalId: adminAuditLog.approvalId,
+        reason: adminAuditLog.reason,
+      })
+      .from(adminAuditLog)
+      .where(eq(adminAuditLog.requestId, tag));
+    expect(rows.find((row) => row.action === 'approval.execute')).toEqual({
+      action: 'approval.execute',
+      approvalId: fromContext,
+      reason: 'test',
+    });
+    expect(rows.find((row) => row.action === 'approval.decide')).toEqual({
+      action: 'approval.decide',
+      approvalId: fromEntry,
+      reason: 'the entry reason',
+    });
+  });
+
   test('a failed change leaves no audit row, and an unaudited write rolls back', async () => {
     const marker = `${runTag}-rollback`;
     const failing = withAuditedAdminTx(
