@@ -201,4 +201,37 @@ describe.skipIf(!ready)('MOD-18 analytics on PostgreSQL', () => {
       present: false,
     });
   });
+
+  test('a temporary partitioned parent of the same name, with its own partition, does not count (#267 review)', async () => {
+    const seen = await rolledBack(async (tx) => {
+      // Both in this session's temporary schema, dropped with the rollback: only the parent in
+      // `public` is the one `partitions.ensure` fills.
+      await tx.execute(
+        sql.raw(
+          'CREATE TEMP TABLE analytics_events (occurred_at timestamptz NOT NULL) PARTITION BY RANGE (occurred_at)',
+        ),
+      );
+      await tx.execute(
+        sql.raw(
+          "CREATE TEMP TABLE analytics_events_p203106 PARTITION OF pg_temp.analytics_events FOR VALUES FROM ('2031-06-01') TO ('2031-07-01')",
+        ),
+      );
+      const [temp] = (await tx.execute(sql`
+        SELECT count(*)::int AS partitions FROM pg_inherits i
+          JOIN pg_class p ON p.oid = i.inhparent
+         WHERE p.relname = 'analytics_events' AND p.relnamespace = pg_my_temp_schema()`)) as unknown as {
+        partitions: number;
+      }[];
+      return {
+        partitions: temp?.partitions,
+        coverage: await analyticsPartitionCoverage(tx, new Date('2031-06-01T00:00:00Z')),
+      };
+    });
+    expect(seen.partitions).toBe(1);
+    expect(seen.coverage.months[0]).toEqual({
+      month: '2031-06-01',
+      partition: 'analytics_events_p203106',
+      present: false,
+    });
+  });
 });
