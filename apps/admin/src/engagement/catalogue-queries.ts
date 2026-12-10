@@ -1,15 +1,38 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useHolds } from '../access/rbac-queries';
+import type { SentRequest } from '../access/rbac-ui';
 import { api } from '../lib/api';
-import { LABEL_PREFIX, type AnyRow, type CatalogueKind, type KindRows } from '../lib/catalogues';
+import {
+  LABEL_PREFIX,
+  textId,
+  type AnyRow,
+  type CatalogueKind,
+  type KindRows,
+} from '../lib/catalogues';
 import { call } from '../lib/problem';
 import { collectPages } from '../lib/rbac';
 import { createKeyedActions } from '../platform/config-queries';
 
-// The `/admin/v1/catalogues/*` reads and writes for A24d and A24e (MOD-02-ADM-03a). Every read
-// and write needs `catalogues.manage`; a write carries a reason (S) and no approval or step-up.
-// A change sends the row's content `ETag` back as `If-Match` (TRX-130 (1)).
+// The `/admin/v1/catalogues/*` reads and writes for A24d and A24e (MOD-02-ADM-03a, -03b). Every
+// read needs `catalogues.manage`; a write carries a reason (S) and no step-up. A report reason's
+// handling, and a new report reason, are requests a second admin approves (202, under
+// `abuse_rules.manage`); the rest save at once. A change sends the row's content `ETag` back as
+// `If-Match` (TRX-130 (1)).
+
+/** Where report-reason requests are filed in approvals (the API's executors). */
+export const REPORT_REASON_TARGET = 'report_reason';
+
+/** A 202's request, or null for a change that saved at once (200, 201). */
+export const sentRequest = (answer: unknown): SentRequest | null =>
+  typeof answer === 'object' &&
+  answer !== null &&
+  'approval_id' in answer &&
+  'expires_at' in answer &&
+  typeof answer.approval_id === 'string' &&
+  typeof answer.expires_at === 'string'
+    ? { approval_id: answer.approval_id, expires_at: answer.expires_at }
+    : null;
 
 type Items<K extends CatalogueKind> = { items: KindRows[K][] };
 type Answer<T> = { data?: T; error?: unknown; response: Response };
@@ -28,6 +51,10 @@ const list = async (kind: CatalogueKind): Promise<AnyRow[]> => {
       return tag(kind, await call(api.GET('/admin/v1/catalogues/options')));
     case 'industries':
       return tag(kind, await call(api.GET('/admin/v1/catalogues/industries')));
+    case 'languages':
+      return tag(kind, await call(api.GET('/admin/v1/catalogues/languages')));
+    case 'report-reasons':
+      return tag(kind, await call(api.GET('/admin/v1/catalogues/report-reasons')));
   }
 };
 
@@ -42,19 +69,24 @@ export const optionSetsQuery = queryOptions({
   retry: false,
 });
 
-const one = (kind: CatalogueKind, id: string) => {
+const one = (kind: CatalogueKind, id: string): Promise<Answer<KindRows[CatalogueKind]>> => {
   const number = { params: { path: { id: Number(id) } } };
+  const text = { params: { path: { id } } };
   switch (kind) {
     case 'prompts':
       return api.GET('/admin/v1/catalogues/prompts/{id}', number);
     case 'vibes':
       return api.GET('/admin/v1/catalogues/vibes/{id}', number);
     case 'effects':
-      return api.GET('/admin/v1/catalogues/effects/{id}', { params: { path: { id } } });
+      return api.GET('/admin/v1/catalogues/effects/{id}', text);
     case 'options':
       return api.GET('/admin/v1/catalogues/options/{id}', number);
     case 'industries':
       return api.GET('/admin/v1/catalogues/industries/{id}', number);
+    case 'languages':
+      return api.GET('/admin/v1/catalogues/languages/{id}', text);
+    case 'report-reasons':
+      return api.GET('/admin/v1/catalogues/report-reasons/{id}', text);
   }
 };
 
@@ -64,16 +96,16 @@ export interface RowRead {
   etag: string;
 }
 
-/** True when the path id can name a row of the kind: a number, or an effect's key. */
+/** True when the path id can name a row of the kind: a number, or a key or code. */
 export const validId = (kind: CatalogueKind, id: string) =>
-  kind === 'effects' ? /^[a-z0-9_]{1,40}$/.test(id) : /^[1-9][0-9]{0,4}$/.test(id);
+  textId(kind) ? /^[A-Za-z0-9_-]{1,40}$/.test(id) : /^[1-9][0-9]{0,4}$/.test(id);
 
 export const rowQuery = (kind: CatalogueKind, id: string) =>
   queryOptions({
     queryKey: ['catalogues', kind, 'one', id],
     queryFn: async (): Promise<RowRead> => {
       const pending = one(kind, id);
-      const row = await call(pending as Promise<Answer<KindRows[CatalogueKind]>>);
+      const row = await call(pending);
       const { response } = await pending;
       return {
         item: { kind, row } as AnyRow,
@@ -149,6 +181,10 @@ const post = (kind: CatalogueKind, body: any, header: { 'idempotency-key': strin
       return api.POST('/admin/v1/catalogues/options', init);
     case 'industries':
       return api.POST('/admin/v1/catalogues/industries', init);
+    case 'languages':
+      return api.POST('/admin/v1/catalogues/languages', init);
+    case 'report-reasons':
+      return api.POST('/admin/v1/catalogues/report-reasons', init);
   }
 };
 
@@ -158,52 +194,66 @@ const patch = (change: CatalogueChange, header: { 'idempotency-key': string }) =
     params: { path: { id: Number(change.id) }, header: headers },
     body: change.body as any,
   };
+  const text = { params: { path: { id: change.id }, header: headers }, body: change.body as any };
   switch (change.kind) {
     case 'prompts':
       return api.PATCH('/admin/v1/catalogues/prompts/{id}', number);
     case 'vibes':
       return api.PATCH('/admin/v1/catalogues/vibes/{id}', number);
     case 'effects':
-      return api.PATCH('/admin/v1/catalogues/effects/{id}', {
-        params: { path: { id: change.id }, header: headers },
-        body: change.body as any,
-      });
+      return api.PATCH('/admin/v1/catalogues/effects/{id}', text);
     case 'options':
       return api.PATCH('/admin/v1/catalogues/options/{id}', number);
     case 'industries':
       return api.PATCH('/admin/v1/catalogues/industries/{id}', number);
+    case 'languages':
+      return api.PATCH('/admin/v1/catalogues/languages/{id}', text);
+    case 'report-reasons':
+      return api.PATCH('/admin/v1/catalogues/report-reasons/{id}', text);
   }
 };
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-/** Adds a row (201). One idempotency key per form, kept while a try got no answer. */
+/**
+ * Adds a row (201), or asks for a new report reason (202). One idempotency key per form, kept
+ * while a try got no answer.
+ */
 export const useCatalogueCreate = () => {
   const queryClient = useQueryClient();
   const [keyFor] = useState(() => createKeyedActions());
   return useMutation({
     mutationFn: (create: CatalogueCreate) =>
-      keyFor(`create:${create.kind}`).run(create, (header) =>
-        call(post(create.kind, create.body, header) as Promise<Answer<unknown>>),
-      ),
-    onSettled: (_data, _error, create) =>
-      queryClient.invalidateQueries({ queryKey: ['catalogues', create.kind, 'list'] }),
+      keyFor(`create:${create.kind}`)
+        .run(create, (header) =>
+          call(post(create.kind, create.body, header) as Promise<Answer<unknown>>),
+        )
+        .then(sentRequest),
+    onSettled: (_data, _error, create) => {
+      void queryClient.invalidateQueries({ queryKey: ['platform-requests'] });
+      return queryClient.invalidateQueries({ queryKey: ['catalogues', create.kind, 'list'] });
+    },
   });
 };
 
-/** Changes a row (200); a row changed since it was read is refused (412), not overwritten. */
+/**
+ * Changes a row (200) or asks for a change (202); a row changed since it was read is refused
+ * (412), not overwritten.
+ */
 export const useCatalogueChange = () => {
   const queryClient = useQueryClient();
   const [keyFor] = useState(() => createKeyedActions());
   return useMutation({
     mutationFn: (change: CatalogueChange) =>
-      keyFor(`${change.kind}:${change.id}`).run(change, (header) =>
-        call(patch(change, header) as Promise<Answer<unknown>>),
-      ),
+      keyFor(`${change.kind}:${change.id}`)
+        .run(change, (header) => call(patch(change, header) as Promise<Answer<unknown>>))
+        .then(sentRequest),
     // The open row is read again only after a save: after a refusal (412) the form stays, with
     // "Load the latest" (GAP-MOD02-111).
     onSuccess: (_data, change) =>
       queryClient.invalidateQueries({ queryKey: ['catalogues', change.kind, 'one', change.id] }),
-    onSettled: (_data, _error, change) =>
-      queryClient.invalidateQueries({ queryKey: ['catalogues', change.kind, 'list'] }),
+    onSettled: (_data, _error, change) => {
+      void queryClient.invalidateQueries({ queryKey: ['platform-requests'] });
+      return queryClient.invalidateQueries({ queryKey: ['catalogues', change.kind, 'list'] });
+    },
   });
 };
