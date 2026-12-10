@@ -13,6 +13,7 @@ variables {
   cloudflare_account_id = "00000000000000000000000000000000"
   zone_name             = "example.org"
   api_hostname          = "api.staging.example.org"
+  origin_shared_secret  = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
   access_allowed_emails = ["someone@example.org"]
   pages_hosts = {
     site  = { hostname = "staging.example.org" }
@@ -85,9 +86,24 @@ run "on_routes_each_listed_path_on_the_site_host" {
     error_message = "The Worker reads the API's public config."
   }
   assert {
+    condition     = [for b in cloudflare_workers_script.site_maintenance[0].bindings : b.type if b.name == "ORIGIN_SHARED_SECRET"] == ["secret_text"]
+    error_message = "The Worker gets the origin secret as a secret binding, to send as X-Origin-Secret (P-0280)."
+  }
+  assert {
     condition     = length(module.access_site) == 0 && contains(local.shared_access_hosts, "staging.example.org")
     error_message = "The maintenance edge changes nothing in Access: the site stays in the shared application."
   }
+}
+
+run "on_without_the_origin_secret_is_an_error" {
+  command = plan
+
+  variables {
+    site_maintenance_edge = true
+    origin_shared_secret  = null
+  }
+
+  expect_failures = [cloudflare_workers_script.site_maintenance]
 }
 
 run "on_without_a_site_host_is_an_error" {

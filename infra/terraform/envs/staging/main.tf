@@ -307,7 +307,17 @@ resource "cloudflare_workers_script" "site_maintenance" {
       name = "FORMS"
       text = jsonencode({ for path, form in var.site_maintenance_paths : "${local.site_host}${path}" => form })
     },
+    # The config read is a same-zone subrequest the zone's Transform Rule does not reach, so the
+    # Worker sends X-Origin-Secret itself, as the admin edge does (P-0280).
+    { type = "secret_text", name = "ORIGIN_SHARED_SECRET", text = var.origin_shared_secret },
   ]
+
+  lifecycle {
+    precondition {
+      condition     = var.origin_shared_secret != null
+      error_message = "The website maintenance edge needs origin_shared_secret (TF_VAR_origin_shared_secret, the value Railway's ORIGIN_SHARED_SECRET holds): without it the API's origin lock refuses the config read and the Worker never pauses a page."
+    }
+  }
 }
 
 resource "cloudflare_workers_route" "site_maintenance" {

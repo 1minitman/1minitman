@@ -7,8 +7,10 @@ import { test } from 'node:test';
 import worker, { matchedForm, retryAfter } from './worker.js';
 
 const CONFIG_URL = 'https://api.example.test/public/v1/config';
+const SECRET = 'origin-secret-for-tests-only';
 const env = {
   CONFIG_URL,
+  ORIGIN_SHARED_SECRET: SECRET,
   FORMS: JSON.stringify({
     'example.test/contact*': 'contact',
     'example.test/help/report*': 'safety_report',
@@ -24,6 +26,14 @@ async function run(path, { config, method = 'GET', workerEnv = env, page = W39 }
     const url = String(target instanceof Request ? target.url : target);
     calls.push(url);
     if (url === CONFIG_URL) {
+      calls.configHeaders = new Headers(options?.headers);
+      // The origin lock: no secret, or no client address, is a 404 (the Worker then fails open).
+      if (
+        calls.configHeaders.get('x-origin-secret') !== SECRET ||
+        !calls.configHeaders.get('cf-connecting-ip')
+      ) {
+        return new Response('not found', { status: 404 });
+      }
       if (config instanceof Error) throw config;
       if (typeof config === 'number') return new Response('no', { status: config });
       return Response.json(config);
@@ -55,7 +65,10 @@ async function run(path, { config, method = 'GET', workerEnv = env, page = W39 }
   };
   try {
     const response = await worker.fetch(
-      new Request(`https://example.test${path}`, { method }),
+      new Request(`https://example.test${path}`, {
+        method,
+        headers: { 'CF-Connecting-IP': '203.0.113.7' },
+      }),
       workerEnv,
     );
     return { response, calls, text: method === 'HEAD' ? '' : await response.text() };
@@ -145,6 +158,25 @@ test('the config cannot be read: fail open, the page is served', async () => {
   for (const config of [new TypeError('down'), 500, { nope: true }, state({ exempt_forms: 'x' })]) {
     const { response } = await run('/contact', { config });
     assert.equal(response.status, 200, String(config));
+  }
+});
+
+test("the config read carries the origin secret and the caller's address (P-0280)", async () => {
+  const { response, calls } = await run('/contact', { config: state() });
+  assert.equal(response.status, 503);
+  assert.equal(calls.configHeaders.get('x-origin-secret'), SECRET);
+  assert.equal(calls.configHeaders.get('x-real-ip'), '203.0.113.7');
+  assert.equal(calls.configHeaders.get('cf-connecting-ip'), '203.0.113.7');
+});
+
+test('no origin secret: fail open without reading the config', async () => {
+  for (const workerEnv of [
+    { ...env, ORIGIN_SHARED_SECRET: undefined },
+    { ...env, ORIGIN_SHARED_SECRET: '' },
+  ]) {
+    const { response, calls } = await run('/contact', { config: state(), workerEnv });
+    assert.equal(response.status, 200);
+    assert.ok(!calls.includes(CONFIG_URL));
   }
 });
 

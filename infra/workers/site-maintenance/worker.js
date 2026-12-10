@@ -7,6 +7,11 @@
 //                form the config lists in `maintenance.exempt_forms` always passes (OD-32: the
 //                safety report stays open).
 //   CONFIG_URL   the API's GET /public/v1/config, read at most once a minute per edge location.
+//   ORIGIN_SHARED_SECRET  sent as X-Origin-Secret on that read. The API's origin lock refuses any
+//                request without it (404), and the zone's Transform Rule that adds it does not run
+//                on a Worker's same-zone subrequest (found by MOD-01's item 6 walk for the admin
+//                edge, P-0280). The caller's address goes as X-Real-IP and CF-Connecting-IP, which
+//                the lock also needs.
 //
 // Fails open: when the config cannot be read, or says anything unexpected, the page is served
 // as usual, so an API outage never takes a page down. The banner and the paused submit buttons
@@ -45,10 +50,15 @@ export function retryAfter(until, now = Date.now()) {
 }
 
 /** The maintenance part of the config, or null when it cannot be read or makes no sense. */
-async function maintenance(configUrl) {
+async function maintenance(configUrl, secret, callerIp) {
   try {
+    const headers = { Accept: 'application/json', 'X-Origin-Secret': secret };
+    if (callerIp) {
+      headers['X-Real-IP'] = callerIp;
+      headers['CF-Connecting-IP'] = callerIp;
+    }
     const response = await fetch(configUrl, {
-      headers: { Accept: 'application/json' },
+      headers,
       cf: { cacheTtl: DEFAULT_RETRY_AFTER, cacheEverything: true },
     });
     if (!response.ok) return null;
@@ -74,9 +84,10 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const form = matchedForm(url, parseForms(env.FORMS));
-    if (!form || !env.CONFIG_URL) return fetch(request);
+    if (!form || !env.CONFIG_URL || !env.ORIGIN_SHARED_SECRET) return fetch(request);
 
-    const state = await maintenance(env.CONFIG_URL);
+    const callerIp = request.headers.get('CF-Connecting-IP');
+    const state = await maintenance(env.CONFIG_URL, env.ORIGIN_SHARED_SECRET, callerIp);
     if (!state?.enabled || state.exempt_forms.includes(form)) return fetch(request);
 
     // The W39 page from the site itself; a plain line if even that cannot be read.
