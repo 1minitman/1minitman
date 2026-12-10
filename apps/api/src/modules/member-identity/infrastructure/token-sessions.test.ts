@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
 import { sql } from 'drizzle-orm';
 import { generateKeyPairSync } from 'node:crypto';
@@ -79,7 +80,11 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
     });
 
     afterAll(async () => {
-      await admin.db.execute(sql`DELETE FROM users WHERE email LIKE ${`member.${run}.%`}`);
+      // Takes the shared-tables lock: the cascade must not deadlock with partition DDL (40P01).
+      await withSharedTablesLock(
+        () => admin.db.execute(sql`DELETE FROM users WHERE email LIKE ${`member.${run}.%`}`),
+        adminUrl,
+      );
       redis.close();
       await database.close();
       await admin.close();

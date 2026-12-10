@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Object storage plumbing shared by the API and the worker: the SigV4 signer (S3 on R2, KMS), key rules, server-side object calls, and the local R2 stand-in for tests.",
+  "description": "Object storage and key plumbing shared by the API and the worker: the SigV4 signer (S3 on R2, KMS), key rules, server-side object calls, field encryption of _enc columns, and the local R2 stand-in for tests.",
   "exports": {
     ".": "./src/index.ts",
     "./testing": "./src/testing/local-s3.ts"

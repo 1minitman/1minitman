@@ -89,10 +89,13 @@ beforeAll(async () => {
 afterAll(async () => {
   if (ready && m) {
     const ids = Object.values(m);
-    await worker`DELETE FROM conversations WHERE user_a = ANY(${ids}) OR user_b = ANY(${ids})`;
     // reaction_history has no foreign key to users, so the cascade does not reach it.
     await worker`DELETE FROM reaction_history WHERE actor_id = ANY(${ids})`;
-    await withSharedTablesLock(() => worker`DELETE FROM users WHERE id = ANY(${ids})`);
+    // Conversations cascade into messages, as users do: both wait for partition DDL (40P01).
+    await withSharedTablesLock(async () => {
+      await worker`DELETE FROM conversations WHERE user_a = ANY(${ids}) OR user_b = ANY(${ids})`;
+      await worker`DELETE FROM users WHERE id = ANY(${ids})`;
+    });
   }
   await Promise.all([api.end(), worker.end(), admin.end(), queue.end()]);
 });

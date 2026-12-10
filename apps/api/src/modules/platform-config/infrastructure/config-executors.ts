@@ -2,6 +2,7 @@ import type { Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApprovalExecutor, ApprovalRegistry } from '../../admin-access';
+import { withConfigNews, type ConfigNews } from './config-news';
 import { remoteValueProblem } from '../domain/config-admin';
 import { parseFlagRules } from '../domain/flags';
 
@@ -252,11 +253,15 @@ export const maintenanceStartExecutor: ApprovalExecutor<WindowCreate> = {
 };
 
 /** Registers the config executors with the MOD-01 engine; called once at start-up. */
-export const registerConfigExecutors = (registry: ApprovalRegistry): void => {
-  registry.register(flagCreateExecutor);
-  registry.register(flagUpdateExecutor);
+/**
+ * With `news`, each approved flag and remote-config change also tells the super admins
+ * (GAP-MOD02-34): a bell row in the change, `config.changed` after commit. Maintenance does not.
+ */
+export const registerConfigExecutors = (registry: ApprovalRegistry, news?: ConfigNews): void => {
+  registry.register(withConfigNews(flagCreateExecutor, 'flag', news));
+  registry.register(withConfigNews(flagUpdateExecutor, 'flag', news));
   for (const permission of REMOTE_CONFIG_PERMISSIONS) {
-    registry.register(remoteUpdateExecutor(permission));
+    registry.register(withConfigNews(remoteUpdateExecutor(permission), 'remote_config', news));
   }
   registry.register(maintenanceStartExecutor);
 };

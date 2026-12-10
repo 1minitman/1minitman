@@ -1,8 +1,9 @@
-import { Button, Dialog } from '@1minitman/ui-web';
+import { Button, Dialog, useToast } from '@1minitman/ui-web';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Clock, Lock } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { listenForApprovals } from '../access/approval-events';
 import { api } from '../lib/api';
 import { apiNow } from '../lib/api-clock';
 import { t } from '../lib/i18n';
@@ -17,6 +18,7 @@ import { lockSession, useSessionLocked } from '../lib/session-lock';
 // - "Still there?" before the idle expiry, then the page is locked where it is;
 // - the admin stream tells this tab at once when its session was ended; while the stream is
 //   down the session is read every 30 seconds instead.
+// The same stream carries the approval events (A06, MOD-01-ADM-04a).
 
 const ACTIVITY = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
 const TICK_MS = 5_000;
@@ -33,6 +35,7 @@ const timeLeft = (minutes: number) => {
 export const SessionWatch = () => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const { show: toast } = useToast();
   const me = useQuery(meQuery).data;
   const locked = useSessionLocked();
 
@@ -147,11 +150,12 @@ export const SessionWatch = () => {
       forgetSession(queryClient);
       void navigate({ to: '/signed-out', search: { reason: 'signed-out-elsewhere' } });
     });
+    listenForApprovals(source, queryClient, toast);
     return () => {
       source.close();
       setStreaming(false);
     };
-  }, [sessionId, locked, queryClient, navigate]);
+  }, [sessionId, locked, queryClient, navigate, toast]);
   useEffect(() => {
     if (streaming || locked || sessionId === undefined) return;
     // A session that is over answers 401, and the API client takes the admin where it says.

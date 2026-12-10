@@ -16,4 +16,8 @@ export * from './errors/registry';
 export * from './errors/field-errors';
 export * from './schemas/catalogues';
 export * from './schemas/config-admin';
+export * from './schemas/notification-templates';
 export * from './schemas/platform-admin';
+export * from './schemas/member-oauth';
+export * from './schemas/member-signin';
+export * from './schemas/member-signup';
