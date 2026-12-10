@@ -27,11 +27,11 @@ import { recordingLogger } from '../platform/test-support';
 import { createNotificationsDeliver } from './notifications-deliver';
 
 // notifications.deliver v1 as app_worker: e-mail (MOD-11-WRK-01a, TRX-149), SMS and in-app
-// (MOD-11-WRK-01b, TRX-151). The test makes its own templates (N91–N98) and strings, so it needs no real copy, and dates its rows in 2000 so
+// (MOD-11-WRK-01b, TRX-151). The test makes its own templates (N91–N99) and strings, so it needs no real copy, and dates its rows in 2000 so
 // they are the oldest due rows whatever else the database holds. Every address is synthetic.
 const ready = databaseTestsReady && Boolean(migrationUrl);
 
-const CODES = ['N91', 'N92', 'N93', 'N94', 'N95', 'N96', 'N97', 'N98'] as const;
+const CODES = ['N91', 'N92', 'N93', 'N94', 'N95', 'N96', 'N97', 'N98', 'N99'] as const;
 const CONSOLE = 'https://admin.example.test';
 const SITE = 'https://www.example.test';
 
@@ -91,6 +91,9 @@ describe.skipIf(!ready)('notifications.deliver', () => {
       VALUES ('test.wrk01a.N97.body', 'en', 'Code {code}: {link}', true, 'published')`;
     // In-app: rendered by the client, so no copy at all.
     await template('N98', 'likes', 'D16', [], ['push', 'in_app']);
+    // A required e-mail in a category whose e-mail is off by default.
+    await template('N99', 'likes', 'none');
+    await copy('N99', 'en', 'Required', 'Always sent.');
     const [member] = await owner<{ id: string }[]>`
       INSERT INTO users (email) VALUES (${`member.${run}@example.test`}) RETURNING id`;
     memberId = member!.id;
@@ -367,6 +370,63 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     }
   });
 
+  test('the claim takes the oldest due row first', async () => {
+    const later = await other('N93');
+    const earlier = await other('N93');
+    await owner`UPDATE notifications SET scheduled_for = '1999-06-01T00:00:00Z' WHERE id = ${later}`;
+    await owner`UPDATE notifications SET scheduled_for = '1999-01-01T00:00:00Z' WHERE id = ${earlier}`;
+    const { deps: d } = deps();
+    expect((await deliver(d))?.id).toBe(earlier);
+    expect((await deliver(d))?.id).toBe(later);
+  });
+
+  test('a row another run holds is skipped, not waited for', async () => {
+    const held = await other('N93');
+    const free = await other('N93');
+    await owner`UPDATE notifications SET scheduled_for = '1998-01-01T00:00:00Z' WHERE id = ${held}`;
+    await owner`UPDATE notifications SET scheduled_for = '1998-06-01T00:00:00Z' WHERE id = ${free}`;
+    const { deps: d } = deps();
+    await owner.begin(async (tx) => {
+      await tx`SELECT 1 FROM notifications WHERE id = ${held} FOR UPDATE`;
+      expect((await deliver(d))?.id).toBe(free);
+    });
+    expect((await state(held)).status).toBe('queued');
+  });
+
+  test('rule 13: a sealed address is matched case-folded against the suppression list', async () => {
+    const address = `cased.${run}@example.test`;
+    await owner`INSERT INTO email_suppressions (email, reason) VALUES (${address}, 'complaint')`;
+    await other('N93', { address: `Cased.${run}@Example.TEST` });
+    const { emails, deps: d } = deps();
+    expect((await deliver(d))?.outcome).toEqual({
+      kind: 'suppressed',
+      reason: 'suppressed:complaint',
+    });
+    expect(emails).toEqual([]);
+  });
+
+  test("rule 4: a required e-mail is sent even when the member's switch is off", async () => {
+    await owner`INSERT INTO notification_preferences (user_id, category_key, channel, enabled)
+                VALUES (${memberId}, 'likes', 'email', false)`;
+    try {
+      await memberRow('N99', 'email');
+      const { emails, deps: d } = deps();
+      expect((await deliver(d))?.outcome).toEqual({ kind: 'sent' });
+      expect(emails).toHaveLength(1);
+    } finally {
+      await owner`DELETE FROM notification_preferences WHERE user_id = ${memberId}`;
+    }
+  });
+
+  test('a non-member is sent an optional e-mail whose category is off by default for members', async () => {
+    // N93's category (likes) defaults e-mail off: a member is suppressed (rules 4 and 5 above),
+    // but a non-member has no switch, so the row is sent.
+    await other('N93');
+    const { emails, deps: d } = deps();
+    expect((await deliver(d))?.outcome).toEqual({ kind: 'sent' });
+    expect(emails).toHaveLength(1);
+  });
+
   test('marketing waits for its slice; copy beyond simple arguments waits; a missing value fails', async () => {
     await other('N94', { kind: 'contact' });
     const d = deps().deps;
@@ -590,6 +650,59 @@ describe.skipIf(!ready)('notifications.deliver', () => {
       });
       expect(termii.calls).toHaveLength(1);
       expect(await state(id)).toMatchObject({ status: 'failed', attempts: 1, provider: 'termii' });
+    });
+
+    /** Runs the claim, then `change` (another writer), then the result transaction. */
+    const changedBetween = (change: () => Promise<unknown>): RunTx => {
+      let turns = 0;
+      return async (fn) => {
+        turns += 1;
+        if (turns === 2) await change();
+        return withWorkerTx(worker, fn);
+      };
+    };
+
+    test('a late result is written only to the attempt that sent it, never over a newer state', async () => {
+      // Between the send and its result another writer moved the row on: a newer attempt, a
+      // recorded message id, or an end. The late result changes none of them.
+      const changes = [
+        (id: string) => owner`UPDATE notifications SET attempts = attempts + 1 WHERE id = ${id}`,
+        (id: string) =>
+          owner`UPDATE notifications SET provider_msg_id = 'earlier' WHERE id = ${id}`,
+        (id: string) =>
+          owner`UPDATE notifications SET status = 'suppressed', error = 'ended' WHERE id = ${id}`,
+      ];
+      for (const change of changes) {
+        const id = await smsRow('+2348000000011');
+        const termii = counting('termii');
+        const d = deps({ smsSenders: { termii: termii.sender } }).deps;
+        await deliverOne(
+          changedBetween(() => change(id)),
+          d,
+        );
+        expect(termii.calls).toHaveLength(1);
+        const after = await state(id);
+        expect(after.status).not.toBe('sent');
+        expect(after.sent).toBe(false);
+        expect(after.provider_msg_id).not.toBe('termii-1');
+      }
+    });
+
+    test('every SMS send carries a timeout signal', async () => {
+      await smsRow('+2348000000012');
+      const signals: (AbortSignal | undefined)[] = [];
+      const sender: SmsSender = {
+        provider: 'termii',
+        send: (_message, options) => {
+          signals.push(options?.signal);
+          return Promise.resolve({ provider: 'termii', providerMessageId: 'termii-signal' });
+        },
+      };
+      const d = deps({ smsSenders: { termii: sender } }).deps;
+      expect((await deliver(d))?.outcome).toEqual({ kind: 'sent' });
+      expect(signals).toHaveLength(1);
+      expect(signals[0]).toBeInstanceOf(AbortSignal);
+      expect(signals[0]?.aborted).toBe(false);
     });
 
     test('an accepted send whose result write fails stays marked; it is never recorded as a failed send', async () => {

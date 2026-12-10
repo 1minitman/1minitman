@@ -127,6 +127,22 @@ describe('SMS and the inbox signal (MOD-11-WRK-01b, TRX-151)', () => {
     expect(deps.inbox).toBeNull();
   });
 
+  test('local keeps a configured Termii; the console sink fills only the missing vendor', () => {
+    const deps = deliverySettingsFromEnv(
+      {
+        APP_ENV: 'local',
+        TERMII_API_KEY: 'synthetic',
+        TERMII_SENDER_ID: 'Synthetic',
+        TERMII_BASE_URL: 'https://termii.example.test',
+      },
+      () => {},
+    );
+    expect(providers(deps)).toEqual({
+      [TERMII_PROVIDER]: TERMII_PROVIDER,
+      [TWILIO_PROVIDER]: CONSOLE_PROVIDER,
+    });
+  });
+
   test('a hosted environment has a sender only for a vendor whose settings are all there', () => {
     const partial = { APP_ENV: 'staging', TERMII_API_KEY: 'synthetic' };
     expect(providers(deliverySettingsFromEnv(partial))).toEqual({});
