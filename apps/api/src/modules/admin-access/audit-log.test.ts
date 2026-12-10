@@ -488,6 +488,15 @@ describe.skipIf(!url)('the audit log on PostgreSQL (MOD-01-API-10, rules 39 and 
     expect((await send('/audit/yesterday/1', readerCookie)).status).toBe(422);
     const pastInt8 = `/audit/${encodeURIComponent(item.created_at)}/9223372036854775808`;
     expect((await send(pastInt8, readerCookie)).status).toBe(422);
+    // Not a number at all: a 422 naming the id, never a 500 (P-0220).
+    for (const id of ['abc', '12a', '-1', '1e5', '99999999999999999999']) {
+      const refused = await send(
+        `/audit/${encodeURIComponent(item.created_at)}/${id}`,
+        readerCookie,
+      );
+      expect(refused.status).toBe(422);
+      expect(await json(refused)).toMatchObject({ reason: 'validation' });
+    }
   });
 
   test('chain status: the latest run by start, a running one included', async () => {

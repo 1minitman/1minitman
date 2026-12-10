@@ -737,11 +737,16 @@ export const auditEntryRoute = createRoute({
   request: {
     params: z.object({
       created_at: z.iso.datetime({ offset: true }),
-      // At most the largest bigint: a longer number would fail the cast, not miss a row.
+      // At most the largest bigint: a longer number would fail the cast, not miss a row. Compared
+      // as text, never cast: Zod runs this check even when the pattern failed, and a cast of
+      // `abc` would throw (a 500, not a 422). Up to 19 digits, text order is number order.
       id: z
         .string()
         .regex(/^\d{1,19}$/)
-        .refine((id) => BigInt(id) <= 9223372036854775807n, 'Past the largest 64-bit id'),
+        .refine(
+          (id) => id.length < 19 || id <= '9223372036854775807',
+          'Past the largest 64-bit id',
+        ),
     }),
   },
   responses: {
