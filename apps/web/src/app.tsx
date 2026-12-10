@@ -9,8 +9,6 @@ import { Home } from './home';
 import { api, session } from './lib/api';
 import { t } from './lib/i18n';
 import { problemMessage } from './lib/problem';
-import { MaintenancePage } from './maintenance/maintenance-page';
-import { readConfig, useConfig, useRecheck } from './maintenance/store';
 
 /** A session that ended without the member asking says why (error.token_reuse and the rest). */
 const endedNotice = (reason: string) =>
@@ -19,19 +17,15 @@ const endedNotice = (reason: string) =>
     : undefined;
 
 /**
- * The billing web app (OD-15): sign-in, then the billing pages. Boot reads the config first
- * (MOD-02-WEB-03: maintenance and read-only), then asks the API for a session with the refresh
- * cookie; with one, `GET /v1/me` gives the account's status (MOD-03-WEB-01a).
+ * The billing web app (OD-15): sign-in, then the billing pages. Boot asks the API for a session
+ * with the refresh cookie; with one, `GET /v1/me` gives the account's status (MOD-03-WEB-01a).
  */
 export const App = () => {
   const [step, setStep] = useState<Step>({ kind: 'booting' });
-  const config = useConfig();
-  useRecheck(config.maintenance);
 
   useEffect(() => {
     let live = true;
     const boot = async () => {
-      await readConfig();
       const outcome = await session.refresh();
       if (!outcome.ok) {
         if (live) setStep({ kind: 'signIn', notice: endedNotice(outcome.reason) });
@@ -59,10 +53,6 @@ export const App = () => {
     session.signedIn(accessToken);
     setStep({ kind: 'home', accountStatus });
   };
-
-  // A paused app shows one page and no sign-in form, whatever step it was on.
-  if (config.maintenance.mode === 'paused')
-    return <MaintenancePage maintenance={config.maintenance} />;
 
   switch (step.kind) {
     case 'booting':
