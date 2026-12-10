@@ -26,6 +26,7 @@ import { Route as EnrolPasswordRouteImport } from './routes/enrol.password'
 import { Route as EnrolRecoveryCodesRouteImport } from './routes/enrol.recovery-codes'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as PlatformAppVersionsRouteImport } from './routes/platform.app-versions'
+import { Route as PlatformMaintenanceRouteImport } from './routes/platform.maintenance'
 import { Route as PlatformRemoteConfigRouteImport } from './routes/platform.remote-config'
 import { Route as SignInIndexRouteImport } from './routes/sign-in.index'
 import { Route as SignInMfaRouteImport } from './routes/sign-in.mfa'
@@ -128,6 +129,11 @@ const InviteTokenRoute = InviteTokenRouteImport.update({
 const PlatformAppVersionsRoute = PlatformAppVersionsRouteImport.update({
   id: '/platform/app-versions',
   path: '/platform/app-versions',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformMaintenanceRoute = PlatformMaintenanceRouteImport.update({
+  id: '/platform/maintenance',
+  path: '/platform/maintenance',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PlatformRemoteConfigRoute = PlatformRemoteConfigRouteImport.update({
@@ -240,6 +246,7 @@ export interface FileRoutesByFullPath {
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
   '/invite/$token': typeof InviteTokenRoute
   '/platform/app-versions': typeof PlatformAppVersionsRoute
+  '/platform/maintenance': typeof PlatformMaintenanceRoute
   '/platform/remote-config': typeof PlatformRemoteConfigRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in/': typeof SignInIndexRoute
@@ -277,6 +284,7 @@ export interface FileRoutesByTo {
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
   '/invite/$token': typeof InviteTokenRoute
   '/platform/app-versions': typeof PlatformAppVersionsRoute
+  '/platform/maintenance': typeof PlatformMaintenanceRoute
   '/platform/remote-config': typeof PlatformRemoteConfigRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in': typeof SignInIndexRoute
@@ -315,6 +323,7 @@ export interface FileRoutesById {
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
   '/invite/$token': typeof InviteTokenRoute
   '/platform/app-versions': typeof PlatformAppVersionsRoute
+  '/platform/maintenance': typeof PlatformMaintenanceRoute
   '/platform/remote-config': typeof PlatformRemoteConfigRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in/': typeof SignInIndexRoute
@@ -354,6 +363,7 @@ export interface FileRouteTypes {
     | '/enrol/recovery-codes'
     | '/invite/$token'
     | '/platform/app-versions'
+    | '/platform/maintenance'
     | '/platform/remote-config'
     | '/sign-in/mfa'
     | '/sign-in/'
@@ -391,6 +401,7 @@ export interface FileRouteTypes {
     | '/enrol/recovery-codes'
     | '/invite/$token'
     | '/platform/app-versions'
+    | '/platform/maintenance'
     | '/platform/remote-config'
     | '/sign-in/mfa'
     | '/sign-in'
@@ -428,6 +439,7 @@ export interface FileRouteTypes {
     | '/enrol/recovery-codes'
     | '/invite/$token'
     | '/platform/app-versions'
+    | '/platform/maintenance'
     | '/platform/remote-config'
     | '/sign-in/mfa'
     | '/sign-in/'
@@ -466,6 +478,7 @@ export interface RootRouteChildren {
   EnrolRecoveryCodesRoute: typeof EnrolRecoveryCodesRoute
   InviteTokenRoute: typeof InviteTokenRoute
   PlatformAppVersionsRoute: typeof PlatformAppVersionsRoute
+  PlatformMaintenanceRoute: typeof PlatformMaintenanceRoute
   PlatformRemoteConfigRoute: typeof PlatformRemoteConfigRoute
   SignInMfaRoute: typeof SignInMfaRoute
   SignInIndexRoute: typeof SignInIndexRoute
@@ -605,6 +618,13 @@ declare module '@tanstack/react-router' {
       path: '/platform/app-versions'
       fullPath: '/platform/app-versions'
       preLoaderRoute: typeof PlatformAppVersionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/maintenance': {
+      id: '/platform/maintenance'
+      path: '/platform/maintenance'
+      fullPath: '/platform/maintenance'
+      preLoaderRoute: typeof PlatformMaintenanceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/platform/remote-config': {
@@ -754,6 +774,7 @@ const rootRouteChildren: RootRouteChildren = {
   EnrolRecoveryCodesRoute: EnrolRecoveryCodesRoute,
   InviteTokenRoute: InviteTokenRoute,
   PlatformAppVersionsRoute: PlatformAppVersionsRoute,
+  PlatformMaintenanceRoute: PlatformMaintenanceRoute,
   PlatformRemoteConfigRoute: PlatformRemoteConfigRoute,
   SignInMfaRoute: SignInMfaRoute,
   SignInIndexRoute: SignInIndexRoute,

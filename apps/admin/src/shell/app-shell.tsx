@@ -23,6 +23,7 @@ import { GO_TO } from './shortcut-list';
 import { createShortcutHandler, type Shortcut } from './shortcuts';
 import { ShortcutsDialog } from './shortcuts-dialog';
 import { useMediaQuery } from './use-media-query';
+import { MaintenanceBanner } from '../platform/maintenance-ui';
 import { UrgentBanner } from './urgent-banner';
 import { useOnline } from './use-online';
 import { useEnvironment } from './use-environment';
@@ -286,6 +287,7 @@ export const AppShell = ({
         />
       )}
       {signedIn ? <UrgentBanner /> : null}
+      {signedIn ? <MaintenanceBanner /> : null}
 
       <div className="flex min-h-0 flex-1">
         {small ? (
