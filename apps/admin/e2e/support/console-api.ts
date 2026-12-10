@@ -507,6 +507,9 @@ const PATTERNS: [RegExp, string][] = [
   [/^\/admin\/v1\/grants\/[0-9a-f-]{36}\/revoke$/, '/admin/v1/grants/{grant_id}/revoke'],
   [/^\/admin\/v1\/grants\/[0-9a-f-]{36}\/extend$/, '/admin/v1/grants/{grant_id}/extend'],
   [/^\/admin\/v1\/approvals\/[0-9a-f-]{36}$/, '/admin/v1/approvals/{approval_id}'],
+  [/^\/admin\/v1\/approvals\/[0-9a-f-]{36}\/approve$/, '/admin/v1/approvals/{approval_id}/approve'],
+  [/^\/admin\/v1\/approvals\/[0-9a-f-]{36}\/reject$/, '/admin/v1/approvals/{approval_id}/reject'],
+  [/^\/admin\/v1\/approvals\/[0-9a-f-]{36}\/cancel$/, '/admin/v1/approvals/{approval_id}/cancel'],
 ];
 
 export interface FakeConsole {
