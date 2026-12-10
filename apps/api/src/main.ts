@@ -38,8 +38,12 @@ import {
   accessTokenIssuer,
   accessTokenKeysFromEnv,
   createAccessTokens,
+  createCredentialConfig,
   createCredentialCore,
   createEmailSignupModule,
+  createPasswordReset,
+  createRedisResetTokens,
+  createResetStore,
   createSessionTokens,
   createOAuthModule,
   createSignInModule,
@@ -146,9 +150,7 @@ if (!sessionTokens) {
     missing: ['JWT_PRIVATE_KEY', 'JWT_PUBLIC_KEY'],
   });
 }
-// Member sign-in (MOD-03-API-04) on the credential core (API-01) and the token service. The code
-// senders stay unwired until MOD-11 seeds the code templates (GAP-MOD03-24, -46): the code steps
-// answer 503, as the password reset does.
+// The credential core (MOD-03-API-01), shared by sign-in and the password reset.
 const credentialCore = createCredentialCore({
   database,
   redis,
@@ -157,6 +159,20 @@ const credentialCore = createCredentialCore({
   integrity: integrityVerifierFor(env.APP_ENV),
   logger,
 });
+// Password reset (MOD-03-API-05) behind R1-R4. The code e-mail (GAP-MOD03-24, MOD-11) and the
+// session ports (the token service, MOD-03-API-08's sign-out) are not wired to it yet, so start
+// and complete answer 503 for every address alike; verify works.
+const credentialConfig = createCredentialConfig(database);
+const memberRecovery = createPasswordReset({
+  otp: credentialCore.otp,
+  store: createResetStore(database),
+  tokens: createRedisResetTokens(redis),
+  newPassword: credentialCore.newPassword,
+  otpTtlMinutes: () => credentialConfig.otpTtlMinutes(),
+});
+// Member sign-in (MOD-03-API-04) on the credential core (API-01) and the token service. The code
+// senders stay unwired until MOD-11 seeds the code templates (GAP-MOD03-24, -46): the code steps
+// answer 503, as the password reset does. It shares the credential core above.
 const memberSignIn = sessionTokens
   ? createSignInModule({
       database,
@@ -381,6 +397,7 @@ const app = createApp({
     configBootstrap,
     readOnlyGate,
     memberIdentity: {
+      reset: memberRecovery,
       ...(sessionTokens ? { tokens: sessionTokens } : {}),
       ...(memberSignIn ? { signIn: memberSignIn } : {}),
     },
