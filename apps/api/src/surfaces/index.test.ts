@@ -49,7 +49,7 @@ describe('the member surface', () => {
   // `maintenance`.
   test.each([
     ['/reports', 'the in-app safety report (owner)', 200],
-    ['/auth/logout', 'sign-out (owner)', 200],
+    ['/auth/logout', 'sign-out (owner; the member guard answers 401)', 401],
     ['/auth/refresh', 'token refresh (coordinator)', 422],
     ['/auth/password/login', 'sign-in (coordinator)', 422],
     ['/auth/device/start', 'the new-device code (coordinator)', 422],
@@ -58,6 +58,16 @@ describe('the member surface', () => {
     const router = surface(true);
     router.post(path, (c) => c.json({ ok: true }));
     expect((await router.request(`/v1${path}`, { method: 'POST' })).status).toBe(status);
+  });
+
+  // TRX-144 (4): the other sign-out routes (MOD-03-API-08) are open too; with no token the member
+  // guard answers 401, past the read-only guard.
+  test.each([
+    ['POST', '/auth/logout-others'],
+    ['DELETE', '/me/sessions'],
+    ['DELETE', `/me/sessions/${crypto.randomUUID()}`],
+  ])('%s %s stays open in read-only mode (TRX-144 (4))', async (method, path) => {
+    expect((await surface(true).request(`/v1${path}`, { method })).status).toBe(401);
   });
 
   test('a write next to an exempt one is still paused', async () => {
@@ -73,6 +83,9 @@ describe('the member surface', () => {
       503,
     );
     expect((await router.request('/v1/reports/1/evidence', { method: 'POST' })).status).toBe(503);
+    // Settings and the password change are not sign-out: paused.
+    expect((await router.request('/v1/me/settings', { method: 'PUT' })).status).toBe(503);
+    expect((await router.request('/v1/me/password', { method: 'PUT' })).status).toBe(503);
   });
 
   test('and passes when it is off', async () => {
