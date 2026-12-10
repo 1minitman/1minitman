@@ -19,7 +19,11 @@ import {
   createMemberOptionsSource,
   registerCatalogueExecutors,
 } from './modules/catalogues';
-import { createNotifications } from './modules/notifications';
+import {
+  createNotifications,
+  createTemplateRepository,
+  registerTemplateExecutors,
+} from './modules/notifications';
 import {
   createConfigAdminRepository,
   createConfigBootstrapModule,
@@ -259,6 +263,7 @@ registerPlatformExecutors(
 );
 // MOD-02-API-07: the catalogue changes that need a second admin.
 registerCatalogueExecutors(adminAccess.approvalRegistry);
+registerTemplateExecutors(adminAccess.approvalRegistry);
 // The admin event stream (MOD-00-API-07): MOD-01 decides who receives each event.
 const adminStream = createAdminStreamHub({
   relay,
@@ -392,6 +397,7 @@ const app = createApp({
       adminDevices: adminAccess.adminDevices,
       breakGlass: adminAccess.breakGlass,
     },
+    notificationTemplates: { repository: createTemplateRepository(adminDatabase) },
     configAdmin: {
       repository: createConfigAdminRepository(adminDatabase),
       dropFlagCache: async () => {

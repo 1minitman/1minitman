@@ -1,4 +1,5 @@
 import { createDatabase } from '@1minitman/db';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
 import { afterAll, describe, expect, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
@@ -87,7 +88,11 @@ afterAll(async () => {
   if (ready) {
     const list = [...emails];
     for (const email of list) {
-      await admin!.db.execute(sql`DELETE FROM users WHERE email = ${email}`);
+      // Takes the shared-tables lock: the cascade must not deadlock with partition DDL (40P01).
+      await withSharedTablesLock(
+        () => admin!.db.execute(sql`DELETE FROM users WHERE email = ${email}`),
+        adminUrl,
+      );
       await admin!.db.execute(
         sql`DELETE FROM otp_challenges WHERE destination_hash = ${Buffer.from(destinationHash('email', email), 'hex')}`,
       );
