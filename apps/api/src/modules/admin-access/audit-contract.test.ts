@@ -433,6 +433,20 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     executes: 'template.required_channels.update',
     proof: "MOD-11's gate",
   },
+
+  // MOD-11 A26 suppressions (MOD-11-API-06, TRX-165): the exact search reads only and writes no
+  // audit row; a removal writes one (GAP-MOD11-23, GAP-MOD11-24).
+  'POST /admin/v1/email-suppressions/search': {
+    module: 'MOD-11',
+    writes: [[]],
+    proof: 'logs-admin.integration.test.ts › search is exact, in the body, case-insensitive',
+  },
+  'POST /admin/v1/email-suppressions/remove': {
+    module: 'MOD-11',
+    writes: [['email_suppression.remove']],
+    proof:
+      'logs-admin.integration.test.ts › a removal deletes the row and is audited with only the masked address',
+  },
 };
 
 /** Every write under `/admin/v1` in the built admin document, as `METHOD /path{template}`. */
@@ -450,7 +464,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    expect(writes.length).toBe(85);
+    expect(writes.length).toBe(87);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

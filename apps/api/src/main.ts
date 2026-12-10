@@ -22,6 +22,7 @@ import {
 } from './modules/catalogues';
 import {
   createNotifications,
+  createDeliveryLogs,
   createTemplateRepository,
   registerTemplateExecutors,
 } from './modules/notifications';
@@ -494,6 +495,7 @@ const app = createApp({
       breakGlass: adminAccess.breakGlass,
     },
     notificationTemplates: { repository: createTemplateRepository(adminDatabase) },
+    notificationLogs: createDeliveryLogs({ database: adminDatabase }),
     configAdmin: {
       repository: createConfigAdminRepository(adminDatabase),
       dropFlagCache: async () => {
