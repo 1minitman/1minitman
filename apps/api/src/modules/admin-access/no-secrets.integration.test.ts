@@ -183,6 +183,11 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /i18n/publish': CONFIG_WRITE,
 };
 
+/** One argon2 hash of the test password for every fixture in this file: each hash costs
+ * ~130 ms, and no test here tells two records apart by their hash. */
+let passwordHashOnce: Promise<string> | undefined;
+const sharedPasswordHash = () => (passwordHashOnce ??= hashPassword(PASSWORD));
+
 describe('the secret scanner (P-0219)', () => {
   test('API gate: the scanner finds a secret in a body, a header and a plain Set-Cookie, and an HttpOnly issuing cookie passes', () => {
     const secret = new Uint8Array(randomBytes(20));
@@ -322,7 +327,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     const email = `${label}.${run}@1minit.com`;
     const secret = generateTotpSecret();
     const factorId = crypto.randomUUID();
-    const passwordHash = await hashPassword(PASSWORD);
+    const passwordHash = await sharedPasswordHash();
     const adminId = await withAdminTx(database, async (tx) => {
       const [user] = await tx
         .insert(adminUsers)
@@ -495,7 +500,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
   /** An admin row with no factor, for the writes that need a given status or lock. */
   const plainAdmin = async (label: string, values: Partial<typeof adminUsers.$inferInsert>) => {
     const invitedOnly = values.status === 'invited';
-    const passwordHash = invitedOnly ? null : await hashPassword(PASSWORD);
+    const passwordHash = invitedOnly ? null : await sharedPasswordHash();
     const [row] = await withAdminTx(database, (tx) =>
       tx
         .insert(adminUsers)
