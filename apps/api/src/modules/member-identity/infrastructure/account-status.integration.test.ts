@@ -1,4 +1,5 @@
 import { createDatabase, type Database } from '@1minitman/db';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
 import { postgresAccountStatus } from './account-status';
@@ -20,7 +21,10 @@ describe.skipIf(!memberUrl || !adminUrl)('account status read (GAP-MOD03-63)', (
   });
 
   afterAll(async () => {
-    for (const id of ids) await admin.db.execute(sql`DELETE FROM users WHERE id = ${id}::uuid`);
+    // Takes the shared-tables lock: the cascade must not deadlock with partition DDL (40P01).
+    await withSharedTablesLock(async () => {
+      for (const id of ids) await admin.db.execute(sql`DELETE FROM users WHERE id = ${id}::uuid`);
+    }, adminUrl);
     await Promise.all([database.close(), admin.close()]);
   });
 

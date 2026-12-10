@@ -1,4 +1,5 @@
 import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
@@ -206,7 +207,11 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
       await admin.db.execute(sql`DELETE FROM otp_challenges WHERE user_id IN (${ids})`);
       await admin.db.execute(sql`DELETE FROM account_lockouts WHERE user_id IN (${ids})`);
       await admin.db.execute(sql`DELETE FROM notifications WHERE user_id IN (${ids})`);
-      await admin.db.execute(sql`DELETE FROM users WHERE id IN (${ids})`);
+      // Takes the shared-tables lock: the cascade must not deadlock with partition DDL (40P01).
+      await withSharedTablesLock(
+        () => admin.db.execute(sql`DELETE FROM users WHERE id IN (${ids})`),
+        adminUrl,
+      );
     }
     await admin.db.execute(
       sql`DELETE FROM login_attempts WHERE identifier_hash = ${Buffer.from(accountSubject(`nobody.${run}@example.test`), 'hex')}`,
