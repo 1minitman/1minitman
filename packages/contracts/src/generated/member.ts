@@ -3083,7 +3083,7 @@ export interface paths {
         put?: never;
         /**
          * Send a sign-in code by SMS (P1)
-         * @description Answers 202 for every well-formed number, whether or not it signs an account in (GAP-MOD03-37): a code is sent by SMS only to a verified number with phone sign-in on. Keep `challenge_id` for `verify`. One code a minute and five an hour per number (rule 6), 20 starts an hour per address. Send `X-Client-Platform`. 503 until SMS codes can be sent.
+         * @description Answers 202 for every well-formed number, whether or not it signs an account in (GAP-MOD03-37): a code is sent by SMS only to a verified number with phone sign-in on. Keep `challenge_id` for `verify`. One code a minute and five an hour per number (rule 6), 20 starts an hour per address. Send `X-Client-Platform`. 503 until SMS codes can be sent; 404 `feature_disabled` (never retried) where phone sign-in is off: production until a SIM-swap signal answers (GAP-MOD03-77).
          */
         post: {
             parameters: {
@@ -3109,6 +3109,15 @@ export interface paths {
                 };
                 /** @description `integrity_failed`: Integrity check failed */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `feature_disabled`: Feature disabled */
+                404: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -3189,7 +3198,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in with the SMS code (P1)
-         * @description The right code signs the member in on this device: the code proves it, so no second step follows, and the new-device alert is still sent (GAP-MOD03-38). Three wrong codes lock the number for 30 minutes (rule 7). A number that signs nobody in only ever answers as a wrong or expired code. Send `X-Client-Platform`.
+         * @description The right code signs the member in on this device: the code proves it, so no second step follows, and the new-device alert is still sent (GAP-MOD03-38). Three wrong codes lock the number for 30 minutes (rule 7). A number that signs nobody in only ever answers as a wrong or expired code. Send `X-Client-Platform`. 404 `feature_disabled` where phone sign-in is off, as at `start`.
          */
         post: {
             parameters: {
@@ -3215,6 +3224,15 @@ export interface paths {
                 };
                 /** @description `integrity_failed`: Integrity check failed */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `feature_disabled`: Feature disabled */
+                404: {
                     headers: {
                         [name: string]: unknown;
                     };
