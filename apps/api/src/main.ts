@@ -19,7 +19,11 @@ import {
   createMemberOptionsSource,
   registerCatalogueExecutors,
 } from './modules/catalogues';
-import { createNotifications } from './modules/notifications';
+import {
+  createNotifications,
+  createTemplateRepository,
+  registerTemplateExecutors,
+} from './modules/notifications';
 import {
   createConfigAdminRepository,
   createConfigBootstrapModule,
@@ -34,11 +38,20 @@ import {
   accessTokenIssuer,
   accessTokenKeysFromEnv,
   createAccessTokens,
+  createCredentialConfig,
+  createCredentialCore,
   createEmailSignupModule,
-  createMemberSetupModule,
   createOnboardingModule,
+  createPasswordReset,
+  createRedisResetTokens,
+  createResetStore,
+  createPhoneSignInModule,
   createSessionTokens,
+  createOAuthModule,
+  createSignInModule,
+  oauthAudiencesFromEnv,
   integrityVerifierFor,
+  postgresAccountStatus,
 } from './modules/member-identity';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
@@ -139,9 +152,42 @@ if (!sessionTokens) {
     missing: ['JWT_PRIVATE_KEY', 'JWT_PUBLIC_KEY'],
   });
 }
+// The credential core (MOD-03-API-01), shared by sign-in and the password reset.
+const credentialCore = createCredentialCore({
+  database,
+  redis,
+  rateLimits,
+  breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
+  integrity: integrityVerifierFor(env.APP_ENV),
+  logger,
+});
+// Password reset (MOD-03-API-05) behind R1-R4. The code e-mail (GAP-MOD03-24, MOD-11) and the
+// session ports (the token service, MOD-03-API-08's sign-out) are not wired to it yet, so start
+// and complete answer 503 for every address alike; verify works.
+const credentialConfig = createCredentialConfig(database);
+const memberRecovery = createPasswordReset({
+  otp: credentialCore.otp,
+  store: createResetStore(database),
+  tokens: createRedisResetTokens(redis),
+  newPassword: credentialCore.newPassword,
+  otpTtlMinutes: () => credentialConfig.otpTtlMinutes(),
+});
+// Member sign-in (MOD-03-API-04) on the credential core (API-01) and the token service. The code
+// senders stay unwired until MOD-11 seeds the code templates (GAP-MOD03-24, -46): the code steps
+// answer 503, as the password reset does. It shares the credential core above.
+const memberSignIn = sessionTokens
+  ? createSignInModule({
+      database,
+      redis,
+      core: credentialCore,
+      sessions: sessionTokens,
+      logger,
+    })
+  : null;
 const memberAuthPorts = {
   ...denyAllMemberAuthPorts(),
   denyList: createRedisSessionDenyList(redis),
+  accountStatus: postgresAccountStatus(database),
   ...(accessTokens && sessionTokens
     ? { tokens: accessTokens, recentAuth: sessionTokens.recentAuth }
     : {}),
@@ -235,6 +281,7 @@ registerPlatformExecutors(
 );
 // MOD-02-API-07: the catalogue changes that need a second admin.
 registerCatalogueExecutors(adminAccess.approvalRegistry);
+registerTemplateExecutors(adminAccess.approvalRegistry);
 // The admin event stream (MOD-00-API-07): MOD-01 decides who receives each event.
 const adminStream = createAdminStreamHub({
   relay,
@@ -319,8 +366,28 @@ const memberOnboarding = createOnboardingModule({
   outbox: notifications.outbox,
   logger,
 });
-// Nickname, location, consents and the legal read (MOD-03-API-03c).
-const memberSetup = createMemberSetupModule({ database, logger, appEnv: env.APP_ENV });
+
+// Google and Apple sign-in (MOD-03-API-06a) on the same core and sign-in step. The S2 code e-mail
+// waits for MOD-11's template (GAP-MOD03-31): `oauth/link/start` answers 503 until it is wired.
+const memberOAuth =
+  sessionTokens && memberSignIn
+    ? createOAuthModule({
+        database,
+        redis,
+        rateLimits,
+        flags: platformConfig.flags,
+        core: credentialCore,
+        signIn: memberSignIn,
+        sessions: sessionTokens,
+        audiences: oauthAudiencesFromEnv(env),
+        logger,
+      })
+    : null;
+// Phone sign-in (MOD-03-API-07) on the same core and sign-in step. The SMS sender waits for MOD-11's
+// template (GAP-MOD03-36): both routes answer 503 until it is wired.
+const memberPhone = memberSignIn
+  ? createPhoneSignInModule({ database, core: credentialCore, signIn: memberSignIn, logger })
+  : null;
 
 const app = createApp({
   env,
@@ -344,10 +411,15 @@ const app = createApp({
     siteConfig: platformConfig.siteConfig,
     configBootstrap,
     readOnlyGate,
-    memberIdentity: sessionTokens ? { tokens: sessionTokens } : {},
+    memberIdentity: {
+      reset: memberRecovery,
+      ...(sessionTokens ? { tokens: sessionTokens } : {}),
+      ...(memberSignIn ? { signIn: memberSignIn } : {}),
+    },
     memberSignup,
+    ...(memberOAuth ? { memberOAuth } : {}),
     memberOnboarding,
-    memberSetup,
+    ...(memberPhone ? { memberPhone } : {}),
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),
@@ -359,6 +431,7 @@ const app = createApp({
       adminDevices: adminAccess.adminDevices,
       breakGlass: adminAccess.breakGlass,
     },
+    notificationTemplates: { repository: createTemplateRepository(adminDatabase) },
     configAdmin: {
       repository: createConfigAdminRepository(adminDatabase),
       dropFlagCache: async () => {

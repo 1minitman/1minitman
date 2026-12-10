@@ -7,7 +7,6 @@ import type { RateLimits } from '../../platform/rate-limit/middleware';
 import { createAbuseRuleEvaluator } from './application/abuse-rules';
 import type { CodeEmailSender, IntegrityVerifier } from './application/credential-ports';
 import { createEmailSignup, type RegistrationGate } from './application/email-signup';
-import { createMemberSetup } from './application/member-setup';
 import { createOnboarding } from './application/onboarding';
 import { createOtpService } from './application/otp-service';
 import { checkNewPassword } from './application/passwords';
@@ -23,13 +22,7 @@ import {
   postgresAgeGate,
   postgresSignupAccounts,
 } from './infrastructure/signup-store';
-import {
-  postgresLegalDocuments,
-  postgresSetupConfig,
-  postgresSetupStore,
-} from './infrastructure/member-setup-store';
 import { postgresOnboardingStore, redisSessionCleanup } from './infrastructure/onboarding-store';
-import { betaInviteCodeHash } from '@1minitman/db';
 import type { SessionTokens } from './infrastructure/token-sessions';
 
 /** The flag that pauses sign-ups (A5) [SQL] `feature_flags`. */
@@ -106,24 +99,3 @@ export const createOnboardingModule = (deps: OnboardingModuleDeps) => {
     logger: deps.logger,
   });
 };
-
-export interface MemberSetupModuleDeps {
-  database: Database;
-  logger: Logger;
-  /** Production serves published legal documents only (TRX-140 (6)). */
-  appEnv: string;
-}
-
-/** Nickname, location, consents and the legal read (MOD-03-API-03c). */
-export const createMemberSetupModule = (deps: MemberSetupModuleDeps) =>
-  createMemberSetup({
-    store: postgresSetupStore(deps.database),
-    legal: postgresLegalDocuments(deps.database, deps.appEnv),
-    config: postgresSetupConfig(deps.database),
-    abuse: createAbuseRuleEvaluator({
-      source: postgresAbuseRuleSource(deps.database),
-      hits: postgresAbuseHitRecorder(deps.database),
-      logger: deps.logger,
-    }),
-    inviteCodeHash: betaInviteCodeHash,
-  });

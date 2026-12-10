@@ -600,6 +600,7 @@ describe('routes', () => {
     },
     denyList: { isDenied: () => Promise.resolve(false) },
     recentAuth: { isRecent: () => Promise.resolve(false) },
+    accountStatus: { statusOf: () => Promise.resolve('onboarding') },
   });
 
   const appWith = (onboarding?: Onboarding, signedIn = true) => {
