@@ -453,6 +453,9 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     if (path === '/audit') {
       return `?from=${day.toISOString()}&to=${now.toISOString()}&admin_id=${adminId}`;
     }
+    // Search needs a term of 2 to 100 characters; with no provider registered it answers
+    // `{ groups: [] }`, which is still scanned.
+    if (path === '/search') return '?q=scan';
     if (path === '/config/app-versions/preview') {
       return '?platform=ios&min_supported=1.0.0&latest=1.0.0';
     }
