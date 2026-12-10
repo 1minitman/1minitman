@@ -33,9 +33,11 @@ import { createCatalogueRepository, registerCatalogueExecutors } from '../catalo
 import { createRecordingSenders } from '@1minitman/messaging';
 import { createConsoleRepository } from '../console';
 import {
+  createBroadcastRepository,
   createDeliveryLogs,
   createTemplatePreview,
   createTemplateRepository,
+  registerBroadcastExecutors,
   registerTemplateExecutors,
 } from '../notifications';
 import {
@@ -270,8 +272,9 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     cookie: string,
     body?: unknown,
     issuesCookie = false,
+    extra: Record<string, string> = {},
   ) => {
-    const res = await record(route, await send(method, path, cookie, body), issuesCookie);
+    const res = await record(route, await send(method, path, cookie, body, extra), issuesCookie);
     const text = answers.at(-1)!.body;
     return {
       res,
@@ -280,10 +283,17 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     };
   };
 
-  const send = (method: string, path: string, cookie: string, body?: unknown) =>
+  const send = (
+    method: string,
+    path: string,
+    cookie: string,
+    body?: unknown,
+    extra: Record<string, string> = {},
+  ) =>
     app.request(`/admin/v1${path}`, {
       method,
       headers: {
+        ...extra,
         'cf-connecting-ip': from(),
         ...(cookie ? { cookie } : {}),
         ...(method === 'GET' ? {} : { 'idempotency-key': crypto.randomUUID() }),
@@ -554,6 +564,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     registerPlatformExecutors(access.approvalRegistry);
     registerCatalogueExecutors(access.approvalRegistry);
     registerTemplateExecutors(access.approvalRegistry);
+    registerBroadcastExecutors(access.approvalRegistry);
     // Every permission, through a test role: no `super_admin` grant (its holders are counted).
     roleId = await withAdminTx(database, async (tx) => {
       const [role] = await tx
@@ -620,6 +631,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         }),
       },
       notificationLogs: createDeliveryLogs({ database }),
+      notificationBroadcasts: { repository: createBroadcastRepository(database) },
       configAdmin: {
         repository: createConfigAdminRepository(database),
         dropFlagCache: () => Promise.resolve(),
@@ -1185,6 +1197,49 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     );
     expect(unsuppressed.status).toBe(200);
     expect(answers.at(-1)!.body).not.toContain(suppressed);
+
+    // MOD-11 broadcasts (MOD-11-API-05a): a draft is written, edited, estimated, sent for
+    // approval and cancelled by its requester, which also withdraws the request. Its audience is a
+    // user-assigned country code, so the estimate reaches no real member.
+    const draft = await call('POST /broadcasts', 'POST', '/broadcasts', session, {
+      name: 'Scan broadcast',
+      category_key: 'news',
+      channels: ['push'],
+      audience: { countries: ['XZ'] },
+      content: { push: { en: { title: 'Scan', body: 'A broadcast written by the scan' } } },
+      reason: REASON,
+    });
+    expect(draft.status).toBe(201);
+    const broadcast = draft.json.id as string;
+    const tag = draft.res.headers.get('etag') ?? '';
+    for (const [route, method, path, body, status] of [
+      [
+        'PATCH /broadcasts/{id}',
+        'PATCH',
+        '',
+        { name: 'Scan broadcast edited', reason: REASON },
+        200,
+      ],
+      ['POST /broadcasts/{id}/estimate', 'POST', '/estimate', undefined, 200],
+      ['POST /broadcasts/{id}/schedule', 'POST', '/schedule', { reason: REASON }, 202],
+      ['POST /broadcasts/{id}/cancel', 'POST', '/cancel', { reason: REASON }, 200],
+    ] as const) {
+      // PATCH names the version it read (If-Match with the ETag of the draft's last answer).
+      const ifMatch: Record<string, string> = method === 'PATCH' ? { 'if-match': tag } : {};
+      const answer = await call(
+        route,
+        method,
+        `/broadcasts/${broadcast}${path}`,
+        session,
+        body,
+        false,
+        ifMatch,
+      );
+      expect({ route, status: answer.status }).toEqual({ route, status });
+    }
+    await withAdminTx(database, (tx) =>
+      tx.execute(sql`DELETE FROM broadcast_campaigns WHERE id = ${broadcast}::uuid`),
+    );
 
     // B decides: approves (and so executes) the rename, rejects the permission change. A cancels
     // every request still pending, so none is left open on the shared database.
