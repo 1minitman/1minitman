@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   approvalsChip,
   bellLabel,
+  internalLink,
   isUrgent,
   moveActive,
   relativeTime,
@@ -69,5 +70,24 @@ describe('moveActive', () => {
     expect(moveActive(2, 3, 1)).toBe(0);
     expect(moveActive(0, 3, -1)).toBe(2);
     expect(moveActive(0, 0, 1)).toBe(-1);
+  });
+});
+
+describe('internalLink', () => {
+  it('keeps a console path and drops anything that would leave the console', () => {
+    expect(internalLink('/access/approvals?tab=waiting')).toBe('/access/approvals?tab=waiting');
+    expect(internalLink('/')).toBe('/');
+    for (const link of [
+      'https://other.example/x',
+      '//other.example/x',
+      '/\\other.example',
+      'javascript:alert(1)',
+      'access/audit',
+      '',
+      null,
+      undefined,
+    ]) {
+      expect(internalLink(link)).toBeUndefined();
+    }
   });
 });

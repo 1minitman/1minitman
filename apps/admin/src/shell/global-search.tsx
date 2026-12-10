@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Search } from 'lucide-react';
 import { forwardRef, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { moveActive, searchTerm, searchTypeLabel } from '../lib/console-shell';
+import { internalLink, moveActive, searchTerm, searchTypeLabel } from '../lib/console-shell';
 import { t } from '../lib/i18n';
 import { searchQuery } from './console-queries';
 
@@ -62,7 +62,8 @@ export const GlobalSearch = forwardRef<HTMLInputElement>(function GlobalSearch(_
   const go = (item: AdminSearchItem) => {
     setOpen(false);
     setRaw('');
-    void navigate({ to: item.link as never });
+    const link = internalLink(item.link);
+    if (link) void navigate({ to: link as never });
   };
 
   const optionId = (index: number) => `${listId}-${index}`;

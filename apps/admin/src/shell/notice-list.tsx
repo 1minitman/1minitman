@@ -1,7 +1,7 @@
 import type { AdminNotification } from '@1minitman/contracts';
 import { StatusBadge, cn } from '@1minitman/ui-web';
 import { useNavigate } from '@tanstack/react-router';
-import { isUrgent, relativeTime } from '../lib/console-shell';
+import { internalLink, isUrgent, relativeTime } from '../lib/console-shell';
 import { t } from '../lib/i18n';
 import { useMarkRead } from './console-queries';
 
@@ -26,7 +26,8 @@ export const NoticeList = ({
   const open = (notice: AdminNotification) => {
     if (!notice.read_at) mark.mutate(notice.id);
     onOpened?.();
-    if (notice.link) void navigate({ to: notice.link as never });
+    const link = internalLink(notice.link);
+    if (link) void navigate({ to: link as never });
   };
   return (
     <ul data-testid={testId}>

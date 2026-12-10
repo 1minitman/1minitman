@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
-import { isUrgent } from '../lib/console-shell';
+import { internalLink, isUrgent } from '../lib/console-shell';
 import { t } from '../lib/i18n';
 import { noticesQuery, useMarkRead } from './console-queries';
 
@@ -20,6 +20,7 @@ export const UrgentBanner = () => {
     (item) => isUrgent(item) && !item.read_at && !dismissed.has(item.id),
   );
   if (!notice) return null;
+  const link = internalLink(notice.link);
   return (
     <div
       role="alert"
@@ -28,14 +29,14 @@ export const UrgentBanner = () => {
     >
       <TriangleAlert aria-hidden focusable={false} className="size-4.5 shrink-0 text-error" />
       <span className="min-w-0 flex-1">{notice.title}</span>
-      {notice.link ? (
+      {link ? (
         <Button
           variant="secondary"
           size="compact"
           data-testid="shell.urgent.open"
           onClick={() => {
             mark.mutate(notice.id);
-            void navigate({ to: notice.link as never });
+            void navigate({ to: link as never });
           }}
         >
           {t('admin.notifications.open')}

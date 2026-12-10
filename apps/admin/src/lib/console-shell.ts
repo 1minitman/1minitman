@@ -66,3 +66,11 @@ export const moveActive = (active: number, count: number, step: 1 | -1): number 
   if (active < 0) return step === 1 ? 0 : count - 1;
   return (active + step + count) % count;
 };
+
+/**
+ * A link a notice or a search result may follow: a path inside the console ("/x"), never another
+ * site ("https://…", "//host") or a scheme. Anything else is no link, so a future writer of
+ * `link` cannot turn the bell or the search into an open redirect.
+ */
+export const internalLink = (link: string | null | undefined): string | undefined =>
+  typeof link === 'string' && /^\/(?![/\\])/.test(link) ? link : undefined;
