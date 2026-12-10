@@ -7,23 +7,19 @@ import { t } from '../lib/i18n';
 import { meQuery, signOut } from '../lib/session';
 import { holdsFrom, pageAccess, visibleNavigation } from './access';
 import { BrandMark } from './brand-mark';
-import { ApprovalsChip } from './approvals-chip';
 import { CommandPalette, type PaletteAction } from './command-palette';
 import { EnvironmentBadge } from './environment-badge';
-import { GlobalSearch } from './global-search';
 import { modKeyLabel } from './mod-key';
 import { NavTree } from './nav-tree';
 import { NAVIGATION, type NavGroup } from './navigation';
 import { LiveStatus } from './live-status';
 import { NoAccess } from './no-access';
-import { NotificationsBell } from './notifications-bell';
 import { documentTitle, findNavEntry } from './page-title';
 import { singleKeyShortcutsEnabled } from './preferences';
 import { GO_TO } from './shortcut-list';
 import { createShortcutHandler, type Shortcut } from './shortcuts';
 import { ShortcutsDialog } from './shortcuts-dialog';
 import { useMediaQuery } from './use-media-query';
-import { UrgentBanner } from './urgent-banner';
 import { useOnline } from './use-online';
 import { useEnvironment } from './use-environment';
 import { UserMenu } from './user-menu';
@@ -71,7 +67,6 @@ export const AppShell = ({
 }) => {
   const me = useQuery({ ...meQuery, enabled: session }).data;
   const signedIn = session ? me : undefined;
-  const searchField = useRef<HTMLInputElement>(null);
   const environment = useEnvironment();
   const path = useLocation({ select: (location) => location.pathname });
   const navigate = useNavigate();
@@ -155,7 +150,6 @@ export const AppShell = ({
     const shortcuts: Shortcut[] = [
       { keys: 'mod+k', run: () => setPaletteOpen(true) },
       { keys: '?', run: () => setShortcutsOpen(true) },
-      { keys: '/', run: () => searchField.current?.focus() },
       { keys: 'j', run: () => moveRow(1) },
       { keys: 'k', run: () => moveRow(-1) },
       ...GO_TO.map((entry) => ({ keys: entry.keys, run: () => void navigate({ to: entry.to }) })),
@@ -223,7 +217,7 @@ export const AppShell = ({
       >
         {t('admin.shell.skip_to_content')}
       </a>
-      <header className="flex h-14 shrink-0 items-center gap-0.5 border-b px-1.5 sm:gap-2 sm:px-2 md:gap-3 md:px-6">
+      <header className="flex h-14 shrink-0 items-center gap-2 border-b px-2 md:gap-3 md:px-6">
         {small ? null : (
           <button
             type="button"
@@ -238,7 +232,6 @@ export const AppShell = ({
         )}
         {brand}
         <EnvironmentBadge environment={environment} />
-        {signedIn ? <GlobalSearch ref={searchField} /> : null}
         <div className="flex-1" />
         <button
           type="button"
@@ -266,8 +259,6 @@ export const AppShell = ({
         {signedIn ? (
           <>
             <LiveStatus />
-            <ApprovalsChip canRead={holdsFrom(signedIn)('approvals.read')} />
-            <NotificationsBell />
             <UserMenu
               me={signedIn}
               onShortcuts={() => setShortcutsOpen(true)}
@@ -285,7 +276,6 @@ export const AppShell = ({
           className="shrink-0 rounded-none border-x-0 border-t-0"
         />
       )}
-      {signedIn ? <UrgentBanner /> : null}
 
       <div className="flex min-h-0 flex-1">
         {small ? (

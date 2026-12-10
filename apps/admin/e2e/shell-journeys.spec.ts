@@ -124,17 +124,15 @@ test.describe('navigation', () => {
 });
 
 test.describe('focus order', () => {
-  test('at 1280 px: skip link, brand, search, palette, shortcuts, bell, user menu, navigation, page', async ({
+  test('at 1280 px: skip link, brand, palette, shortcuts, user menu, navigation, page', async ({
     page,
   }) => {
     await openShell(page, '/account/preferences');
-    expect(await tabOrder(page, 8)).toEqual([
+    expect(await tabOrder(page, 6)).toEqual([
       'Skip to content',
       'shell.brand.home',
-      'shell.search',
       'shell.palette.open',
       'shell.shortcuts.open',
-      'shell.bell',
       'shell.user.open',
       'shell.nav.group.overview',
     ]);
@@ -148,17 +146,14 @@ test.describe('focus order', () => {
     expect(await page.evaluate(() => !!document.activeElement?.closest('main'))).toBe(true);
   });
 
-  test('at 375 px: skip link, Menu, brand, palette, bell, user menu, then the page', async ({
-    page,
-  }) => {
+  test('at 375 px: skip link, Menu, brand, palette, user menu, then the page', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 800 });
     await openShell(page, '/account/preferences');
-    expect(await tabOrder(page, 6)).toEqual([
+    expect(await tabOrder(page, 5)).toEqual([
       'Skip to content',
       'shell.menu.open',
       'shell.brand.home',
       'shell.palette.open',
-      'shell.bell',
       'shell.user.open',
     ]);
     await page.keyboard.press('Tab');
@@ -180,7 +175,7 @@ test.describe('focus order', () => {
   test('every top bar control shows a focus ring from the keyboard', async ({ page }) => {
     await openShell(page);
     await page.keyboard.press('Tab');
-    for (let step = 0; step < 6; step += 1) {
+    for (let step = 0; step < 4; step += 1) {
       await page.keyboard.press('Tab');
       const ring = await page.evaluate(() => {
         const style = getComputedStyle(document.activeElement!);
