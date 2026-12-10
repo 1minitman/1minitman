@@ -7,6 +7,9 @@ const base = {
   DATABASE_URL: 'postgres://member@localhost:5432/minitman',
   ADMIN_DATABASE_URL: 'postgres://admin@localhost:5432/minitman',
   REDIS_URL: 'redis://localhost:6379',
+  // Only presence is checked here; main.ts reads the PEM (token-access.test.ts).
+  JWT_PRIVATE_KEY: 'placeholder-private',
+  JWT_PUBLIC_KEY: 'placeholder-public',
 };
 
 describe('loadEnv', () => {
@@ -145,4 +148,24 @@ describe('PWNED_RANGE_URL (breached-password range API, P-0103)', () => {
     for (const bad of ['not a url', 'http://127.0.0.1:4599/range'])
       expect(() => loadEnv({ ...base, PWNED_RANGE_URL: bad })).toThrow(/PWNED_RANGE_URL/);
   });
+});
+
+describe('JWT_PRIVATE_KEY and JWT_PUBLIC_KEY (MOD-03-API-02)', () => {
+  const { JWT_PRIVATE_KEY: _p, JWT_PUBLIC_KEY: _q, ...withoutKeys } = base;
+
+  test('optional in local', () => {
+    expect(loadEnv(withoutKeys).JWT_PRIVATE_KEY).toBe('');
+  });
+
+  test.each(['dev', 'demo', 'staging', 'production'])(
+    '%s refuses to start without both',
+    (APP_ENV) => {
+      const hosted = { ...withoutKeys, APP_ENV, ORIGIN_SHARED_SECRET: 'a'.repeat(64) };
+      expect(() => loadEnv(hosted)).toThrow(/JWT_PRIVATE_KEY/);
+      expect(() => loadEnv({ ...hosted, JWT_PRIVATE_KEY: 'k' })).toThrow(/JWT_PUBLIC_KEY/);
+      expect(loadEnv({ ...hosted, JWT_PRIVATE_KEY: 'k', JWT_PUBLIC_KEY: 'k' }).JWT_PUBLIC_KEY).toBe(
+        'k',
+      );
+    },
+  );
 });

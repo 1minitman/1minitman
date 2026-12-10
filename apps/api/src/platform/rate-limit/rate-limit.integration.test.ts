@@ -47,9 +47,14 @@ afterAll(async () => {
   await Promise.all([database?.close(), admin?.close()]);
 });
 
-/** The 15 rows seeded by migration 0001 [TR §13.3]: key, scope, max, window, lockout. */
+/**
+ * The 15 rows seeded by migration 0001 [TR §13.3] and `otp.send.email` from 0021 (GAP-MOD03-15):
+ * key, scope, max, window, lockout.
+ */
 const SEEDED: [string, string, number, number, number | null][] = [
   ['otp.send', 'phone', 5, 3600, null],
+  ['otp.send.email', 'email', 5, 3600, null],
+  ['otp.phone_start.ip', 'ip', 20, 3600, null],
   ['otp.verify.sms', 'phone', 3, 600, 1800],
   ['otp.verify.email', 'email', 5, 600, 900],
   ['login.account', 'account', 5, 900, 900],
@@ -67,7 +72,7 @@ const SEEDED: [string, string, number, number, number | null][] = [
 ];
 
 describe.skipIf(!ready)('policies from PostgreSQL', () => {
-  test('the 15 seeded policies load with their seeded values', async () => {
+  test('the 17 seeded policies load with their seeded values', async () => {
     const rows = await postgresPolicySource(database!).load();
     const seeded = rows
       .filter((r) => !r.key.startsWith('test.'))

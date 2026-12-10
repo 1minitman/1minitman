@@ -1,0 +1,154 @@
+import {
+  deviceStartRoute,
+  deviceVerifyRoute,
+  passwordLoginRoute,
+  reauthRoute,
+  reauthStartRoute,
+  signInAnswerRoute,
+} from '@1minitman/contracts/routes';
+import type { Context } from 'hono';
+import { currentMember, type MemberGuards } from '../../../platform/auth';
+import { ProblemError } from '../../../platform/errors';
+import type { AppEnv } from '../../../platform/http/context';
+import type { Router } from '../../../platform/http/router';
+import { CLIENT_PLATFORM_HEADER } from '../../../platform/observability/observe';
+import { clientIp, rateLimit, type RateLimits } from '../../../platform/rate-limit';
+import type { CodeSent, MemberSignIn } from '../application/member-sign-in';
+import type { SignInOutcome } from '../application/sign-in';
+
+/** Without the sign-in service (no signing key, database or Redis), every route answers 503. */
+export interface SignInRoutesDeps {
+  guards: MemberGuards;
+  rateLimits: RateLimits;
+  signIn?: MemberSignIn;
+}
+
+const PLATFORMS = ['ios', 'android', 'web'] as const;
+
+/** A real address only: the edge's `unknown` placeholder is not stored. */
+export const ipOf = (c: Context<AppEnv>) => {
+  const ip = clientIp(c);
+  return ip && ip !== 'unknown' ? ip : null;
+};
+
+/** `X-Client-Platform` names the device's platform (`devices.platform` is required). */
+export const platformOf = (c: Context<AppEnv>) => {
+  const value = c.req.header(CLIENT_PLATFORM_HEADER);
+  const platform = PLATFORMS.find((p) => p === value);
+  if (!platform) {
+    throw new ProblemError('validation', {
+      errors: [
+        {
+          path: CLIENT_PLATFORM_HEADER,
+          code: 'invalid_format',
+          message: 'Expected ios, android or web',
+        },
+      ],
+    });
+  }
+  return platform;
+};
+
+export const signedIn = (outcome: Extract<SignInOutcome, { kind: 'signed_in' }>) => ({
+  status: 'signed_in' as const,
+  token_type: 'Bearer' as const,
+  access_token: outcome.tokens.accessToken,
+  access_token_expires_at: outcome.tokens.accessTokenExpiresAt.toISOString(),
+  refresh_token: outcome.tokens.refreshToken,
+  refresh_token_expires_at: outcome.tokens.refreshTokenExpiresAt.toISOString(),
+  // `deleted` accounts are never found, so it never reaches here.
+  account_status: outcome.accountStatus as Exclude<typeof outcome.accountStatus, 'deleted'>,
+  onboarding_step: outcome.onboardingStep,
+  new_device: outcome.newDevice,
+});
+
+export const codeSent = (sent: CodeSent) => ({
+  destination_hint: sent.destinationHint,
+  resend_at: sent.resendAt.toISOString(),
+  expires_at: sent.expiresAt.toISOString(),
+});
+
+/** `POST /v1/auth/password/login`, `/device/{start,verify}`, `/reauth{,/start}`, PM6 (API-04). */
+export const mountSignInRoutes = (router: Router, deps: SignInRoutesDeps): Router => {
+  const need = () => {
+    if (!deps.signIn) throw new ProblemError('dependency_unavailable');
+    return deps.signIn;
+  };
+  const member = deps.guards.requireMember();
+  // PM6 takes every status that can sign in, so a suspended member can still lock out an
+  // intruder; a sign-up session has no other device to answer for (GAP-MOD03-62).
+  const signInAnswerer = deps.guards.requireMember({
+    allow: ['active', 'restricted', 'suspended', 'banned', 'deletion_pending'],
+  });
+
+  // `login.ip`: 50 sign-ins per 15 minutes from an address (rule 8). The account pause is counted
+  // on wrong passwords only, by the lockout service.
+  router.on('POST', '/auth/password/login', rateLimit(deps.rateLimits, 'login.ip'));
+  router.openapi(passwordLoginRoute, async (c) => {
+    const body = c.req.valid('json');
+    const outcome = await need().login({
+      email: body.email,
+      password: body.password,
+      deviceId: body.device_id,
+      integrityToken: body.integrity_token ?? null,
+      platform: platformOf(c),
+      appVersion: null,
+      ip: ipOf(c),
+    });
+    // Tokens are never logged (rule 27) and the answer is not cached on the way.
+    c.header('Cache-Control', 'no-store');
+    if (outcome.kind === 'signed_in') return c.json(signedIn(outcome), 200);
+    return c.json(
+      {
+        status: 'device_confirmation_required' as const,
+        pending_token: outcome.pendingToken,
+        pending_token_expires_at: outcome.expiresAt.toISOString(),
+        channels: outcome.channels,
+      },
+      200,
+    );
+  });
+
+  router.openapi(deviceStartRoute, async (c) => {
+    const body = c.req.valid('json');
+    const sent = await need().deviceStart({
+      pendingToken: body.pending_token,
+      channel: body.channel,
+      ip: ipOf(c),
+    });
+    return c.json(codeSent(sent), 202);
+  });
+
+  router.openapi(deviceVerifyRoute, async (c) => {
+    const body = c.req.valid('json');
+    const outcome = await need().deviceVerify({
+      pendingToken: body.pending_token,
+      code: body.code,
+    });
+    c.header('Cache-Control', 'no-store');
+    return c.json(signedIn(outcome), 200);
+  });
+
+  router.on('POST', '/auth/reauth/start', member);
+  router.openapi(reauthStartRoute, async (c) => {
+    const sent = await need().reauthStart(currentMember(c), ipOf(c));
+    return c.json(codeSent(sent), 202);
+  });
+
+  router.on('POST', '/auth/reauth', member);
+  router.openapi(reauthRoute, async (c) => {
+    await need().reauth(currentMember(c), c.req.valid('json'));
+    return c.body(null, 204);
+  });
+
+  router.on('POST', '/me/security/sign-ins/:id/answer', signInAnswerer);
+  router.openapi(signInAnswerRoute, async (c) => {
+    await need().answer(currentMember(c), {
+      signInId: c.req.valid('param').id,
+      answer: c.req.valid('json').answer,
+      ip: ipOf(c),
+    });
+    return c.body(null, 204);
+  });
+  return router;
+};

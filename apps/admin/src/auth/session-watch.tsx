@@ -1,8 +1,10 @@
-import { Button, Dialog } from '@1minitman/ui-web';
+import { Button, Dialog, useToast } from '@1minitman/ui-web';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Clock, Lock } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { listenForApprovals } from '../access/approval-events';
+import { listenForAudit } from '../access/audit-events';
 import { api } from '../lib/api';
 import { apiNow } from '../lib/api-clock';
 import { t } from '../lib/i18n';
@@ -10,6 +12,7 @@ import { KEEP_ALIVE_EVERY_MS, idlePhase, minutesLeft, type SessionTimes } from '
 import { call } from '../lib/problem';
 import { forgetSession, isSigningOut, meQuery, sessionBegan, signOut } from '../lib/session';
 import { lockSession, useSessionLocked } from '../lib/session-lock';
+import { setStreamConnected } from '../lib/stream-state';
 
 // Admin spec A03, rules 18 and 20, for every signed-in page:
 // - real activity is reported to the API at most once a minute (keep-alive), which is the only
@@ -17,6 +20,8 @@ import { lockSession, useSessionLocked } from '../lib/session-lock';
 // - "Still there?" before the idle expiry, then the page is locked where it is;
 // - the admin stream tells this tab at once when its session was ended; while the stream is
 //   down the session is read every 30 seconds instead.
+// The same stream carries the approval events (A06, MOD-01-ADM-04a) and the audit log's new
+// rows for "Follow live" (A07, MOD-01-ADM-05b).
 
 const ACTIVITY = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
 const TICK_MS = 5_000;
@@ -33,6 +38,7 @@ const timeLeft = (minutes: number) => {
 export const SessionWatch = () => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const { show: toast } = useToast();
   const me = useQuery(meQuery).data;
   const locked = useSessionLocked();
 
@@ -135,6 +141,9 @@ export const SessionWatch = () => {
 
   // The stream: one per tab. `session.revoked` reaches only the tab whose session ended.
   const [streaming, setStreaming] = useState(false);
+  // The top bar's "Live" status (A04) reads the same state.
+  useEffect(() => setStreamConnected(streaming), [streaming]);
+  useEffect(() => () => setStreamConnected(false), []);
   useEffect(() => {
     if (sessionId === undefined || locked || typeof EventSource === 'undefined') return;
     const source = new EventSource(STREAM_PATH, { withCredentials: true });
@@ -147,11 +156,13 @@ export const SessionWatch = () => {
       forgetSession(queryClient);
       void navigate({ to: '/signed-out', search: { reason: 'signed-out-elsewhere' } });
     });
+    listenForApprovals(source, queryClient, toast);
+    listenForAudit(source);
     return () => {
       source.close();
       setStreaming(false);
     };
-  }, [sessionId, locked, queryClient, navigate]);
+  }, [sessionId, locked, queryClient, navigate, toast]);
   useEffect(() => {
     if (streaming || locked || sessionId === undefined) return;
     // A session that is over answers 401, and the API client takes the admin where it says.

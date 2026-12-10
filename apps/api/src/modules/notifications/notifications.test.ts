@@ -75,6 +75,10 @@ const env = (over: Partial<NotificationsEnv> = {}): NotificationsEnv => ({
   TERMII_SENDER_ID: '',
   TERMII_BASE_URL: '',
   TERMII_SECRET_KEY: '',
+  TWILIO_ACCOUNT_SID: '',
+  TWILIO_AUTH_TOKEN: '',
+  TWILIO_MESSAGING_SERVICE_SID: '',
+  TWILIO_FROM_NUMBER: '',
   ...over,
 });
 
@@ -295,6 +299,90 @@ describe('createNotifications()', () => {
       'TERMII_SENDER_ID',
       'TERMII_BASE_URL',
     ]);
+  });
+
+  describe('the SMS sender: Termii, else Twilio (GAP-MOD11-18)', () => {
+    // Synthetic identifiers in Twilio's formats; nothing is sent by these tests.
+    const twilio = {
+      TWILIO_ACCOUNT_SID: `AC${'0'.repeat(32)}`,
+      TWILIO_AUTH_TOKEN: 'test-token-never-real',
+    };
+    const SERVICE = `MG${'1'.repeat(32)}`;
+    const smsFor = (over: Partial<NotificationsEnv>) =>
+      createNotifications({
+        env: env(over),
+        webhooks: intakeWith().intake,
+        logger: capture().logger,
+        consoleOut: () => undefined,
+      }).sms;
+    const refusal = (work: Promise<unknown>) =>
+      work.then(
+        () => null,
+        (e: unknown) => e as SenderError,
+      );
+
+    test('Twilio sends through its Messaging Service when Termii is not set', () => {
+      expect(smsFor({ ...twilio, TWILIO_MESSAGING_SERVICE_SID: SERVICE }).provider).toBe('twilio');
+      expect(
+        smsFor({ APP_ENV: 'production', ...twilio, TWILIO_MESSAGING_SERVICE_SID: SERVICE })
+          .provider,
+      ).toBe('twilio');
+    });
+
+    test('outside production a plain number (default or trial sender) will do', () => {
+      expect(smsFor({ ...twilio, TWILIO_FROM_NUMBER: '+15005550006' }).provider).toBe('twilio');
+    });
+
+    test('production with Twilio selected and no Messaging Service refuses to start', () => {
+      for (const over of [{}, { TWILIO_FROM_NUMBER: '+15005550006' }]) {
+        expect(() => smsFor({ APP_ENV: 'production', ...twilio, ...over })).toThrow(
+          /TWILIO_MESSAGING_SERVICE_SID set; TWILIO_FROM_NUMBER is not accepted there/,
+        );
+      }
+    });
+
+    test('a malformed Twilio setting refuses at start, naming the setting', () => {
+      expect(() =>
+        smsFor({ ...twilio, TWILIO_ACCOUNT_SID: 'ACwrong', TWILIO_MESSAGING_SERVICE_SID: SERVICE }),
+      ).toThrow(/^TWILIO_ACCOUNT_SID must be/);
+    });
+
+    test('Twilio partly set on a hosted environment: every send refuses and names what is missing', async () => {
+      const onlySid = await refusal(
+        smsFor({ TWILIO_ACCOUNT_SID: twilio.TWILIO_ACCOUNT_SID }).send({
+          to: '+2348000000000',
+          body: 't',
+        }),
+      );
+      expect(onlySid).toMatchObject({
+        provider: 'twilio',
+        failure: 'not_configured',
+        details: { missing: ['TWILIO_AUTH_TOKEN', 'TWILIO_MESSAGING_SERVICE_SID'] },
+      });
+    });
+
+    test('Termii, when set, still sends: Twilio is the fallback until part b', () => {
+      expect(
+        smsFor({
+          TERMII_API_KEY: 'TL_test',
+          TERMII_SENDER_ID: 'Test',
+          TERMII_BASE_URL: 'https://termii.example.test',
+          ...twilio,
+          TWILIO_MESSAGING_SERVICE_SID: SERVICE,
+        }).provider,
+      ).toBe('termii');
+    });
+
+    test('never Twilio on local: codes are printed, whatever Twilio settings the file holds', () => {
+      expect(
+        smsFor({
+          APP_ENV: 'local',
+          ...twilio,
+          TWILIO_MESSAGING_SERVICE_SID: SERVICE,
+          TWILIO_FROM_NUMBER: '+15005550006',
+        }).provider,
+      ).toBe('console');
+    });
   });
 
   test('on local, without vendor keys, messages are printed instead of sent', async () => {

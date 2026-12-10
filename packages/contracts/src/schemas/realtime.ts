@@ -102,6 +102,15 @@ export const ECHO_EVENT = 'echo';
 export const EchoDataSchema = z.strictObject({ text: z.string().max(256) });
 
 /**
+ * A member's activity inbox changed (GAP-MOD11-16, decided by the coordinator 9 Dec 2026): sent on
+ * `ch:user:{user_id}` once a row is in `inbox_items`, after `badge:{user_id}` is cleared, so open
+ * clients refetch D16 and the tab badges. It carries nothing about the row: no template, params or
+ * count (rule 23; which response carries the counts is GAP-MOD00-06).
+ */
+export const INBOX_CHANGED_EVENT = 'inbox.changed';
+export const InboxChangedDataSchema = z.strictObject({});
+
+/**
  * One admin Server-Sent Event [ADM §1.6]: the SSE `event` field is `type`; the `data` field is
  * this object as JSON. Feature modules define each event's `data` (MOD-01 `session.revoked`,
  * MOD-09 `queue.counts`, ...).
@@ -143,6 +152,30 @@ export const AdminAuditAppendedDataSchema = z.strictObject({
   action: z.string(),
   created_at: TimestampSchema,
 });
+
+/**
+ * MOD-02 `config.changed` (plan §4.2, GAP-MOD02-34, GAP-MOD02-37): a flag, remote-config, rate
+ * limit, vendor or market change was committed, by an approval or a kill switch turned off. Sent
+ * to the active super admins, each of whom also gets an `admin_notifications` row; in every
+ * environment. `action` is the audit action; `enabled` and `killed` only for a kill switch.
+ */
+export const ADMIN_CONFIG_CHANGED = 'config.changed';
+export const CONFIG_CHANGED_KINDS = [
+  'flag',
+  'remote_config',
+  'rate_limit',
+  'vendor',
+  'country',
+  'city',
+] as const;
+export const AdminConfigChangedDataSchema = z.strictObject({
+  kind: z.enum(CONFIG_CHANGED_KINDS),
+  key: z.string().min(1).max(160),
+  action: EventTypeSchema,
+  enabled: z.boolean().optional(),
+  killed: z.boolean().optional(),
+});
+export type AdminConfigChangedData = z.infer<typeof AdminConfigChangedDataSchema>;
 
 /** The client falls back to polling this often while the stream is down [ADM §1.6]. */
 export const ADMIN_STREAM_POLL_SECONDS = 30;

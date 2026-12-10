@@ -50,6 +50,9 @@ REVOKE ALL ON schema_migrations FROM app_api, app_admin_api, app_worker;
 -- partitions (migration 0006) and dropping expired ones (migration 0008, TRX-055).
 GRANT EXECUTE ON FUNCTION ensure_monthly_partitions(text, date, int) TO app_worker;
 GRANT EXECUTE ON FUNCTION detach_monthly_partition(text, date) TO app_worker;
+-- The onboarding purge (migration 0022, GAP-MOD03-21): deletes an account still in onboarding and
+-- keeps its consent records under a pseudonym. The worker cannot change the ledger otherwise.
+GRANT EXECUTE ON FUNCTION purge_onboarding_user(uuid) TO app_worker;
 
 -- Migration 0007 revoked EXECUTE from PUBLIC on the functions below; these are the only callers.
 -- is_blocked_pair() is called by the profiles_read policy, so every role that reads profiles needs it.
@@ -154,3 +157,18 @@ BEGIN
     EXECUTE format('ALTER ROUTINE %s OWNER TO app_queue', item.name);
   END LOOP;
 END $$;
+
+-- MOD-02-API-06 (GAP-MOD02-24, TRX-136): the admin API reads job runs for the Jobs page (A31)
+-- and nothing else of the queue. It never sends: run-now and retry are rows in
+-- job_run_requests that the worker carries out. pg-boss creates pgboss.job when a worker first
+-- starts, so on a new database the table grant lands on the next `pnpm db:roles`. app_queue owns
+-- the schema, so the grants are made as app_queue (SET only, granted above).
+SET ROLE app_queue;
+GRANT USAGE ON SCHEMA pgboss TO app_admin_api;
+DO $$
+BEGIN
+  IF to_regclass('pgboss.job') IS NOT NULL THEN
+    GRANT SELECT ON pgboss.job TO app_admin_api;
+  END IF;
+END $$;
+RESET ROLE;

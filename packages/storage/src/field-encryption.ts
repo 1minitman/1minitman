@@ -1,10 +1,12 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import { createKmsDataKeyClient, type KmsConfig } from '@1minitman/storage';
+import { createKmsDataKeyClient, type KmsConfig } from './kms';
 
 /*
  * Field encryption of `_enc` columns (TRX-057 as amended 29 Nov 2026, 1MM-ADR-0083): AES-256-GCM
  * with a data key wrapped by KMS in production and by a local master key before it. One shared
- * helper; MOD-01-API-04 is its first writer (the TOTP secret of `admin_mfa_factors`).
+ * helper; MOD-01-API-04 is its first writer (the TOTP secret of `admin_mfa_factors`). Moved here
+ * from `apps/api/src/platform/crypto` unchanged (MOD-11-followup-field-cipher, GAP-MOD11-13), so the
+ * worker opens what the API seals.
  *
  * Stored form (**Recommendation**, GAP-MOD01-15: TRX-057 gives `version ‖ key id ‖ nonce ‖
  * ciphertext ‖ tag` but no place for the wrapped data key, and no table holds one):

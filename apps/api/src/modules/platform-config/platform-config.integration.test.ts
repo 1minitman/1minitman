@@ -1,5 +1,6 @@
 import { createDatabase } from '@1minitman/db';
 import { featureFlagOverrides } from '@1minitman/db/schema';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
 import { afterAll, describe, expect, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
@@ -143,7 +144,11 @@ describe.skipIf(!ready)('the config domain on PostgreSQL and Redis', () => {
       // GAP-MOD02-14: an off kill switch stays off, the override notwithstanding.
       expect(await config.flags.isOn('calls.enabled', { userId: member!.id })).toBe(false);
     } finally {
-      await admin!.db.execute(sql`DELETE FROM users WHERE id = ${member!.id}`);
+      // Takes the shared-tables lock: the cascade must not deadlock with partition DDL (40P01).
+      await withSharedTablesLock(
+        () => admin!.db.execute(sql`DELETE FROM users WHERE id = ${member!.id}`),
+        adminUrl,
+      );
     }
   });
 });
