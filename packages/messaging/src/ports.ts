@@ -52,6 +52,41 @@ export interface SmsSender {
 }
 
 /**
+ * One push notification, already rendered (MOD-11-API-02, TRX-175). `to` is an Expo push token;
+ * `data` reaches the app with the notification (the deep link, the notification's id).
+ */
+export interface PushMessage {
+  to: string;
+  title?: string;
+  body?: string;
+  data?: Record<string, string>;
+  /** `high` wakes the device at once; Expo's default otherwise. */
+  priority?: 'default' | 'normal' | 'high';
+  /** iOS background delivery with no alert or sound (`_contentAvailable`). */
+  contentAvailable?: boolean;
+}
+
+/**
+ * Why the vendor refused one push of a batch (Expo's ticket `details.error`). Rule 12:
+ * `device_not_registered` invalidates the token and is never retried.
+ */
+export type PushTicketError =
+  | 'device_not_registered'
+  | 'message_too_big'
+  | 'message_rate_exceeded'
+  | 'invalid_credentials'
+  | 'other';
+
+/** The vendor's answer for one push, in the order the messages were given. */
+export type PushTicket = { status: 'ok'; id: string } | { status: 'error'; error: PushTicketError };
+
+export interface PushSender {
+  readonly provider: string;
+  /** One ticket per message, in order. A whole-call failure throws a `SenderError`. */
+  send(messages: readonly PushMessage[], options?: SendOptions): Promise<PushTicket[]>;
+}
+
+/**
  * Why a send failed, by what the caller should do next (1MM-STD-16 section 6):
  *
  * - `rejected`: the vendor refused the message (a 4xx). Never retried.

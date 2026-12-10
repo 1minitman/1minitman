@@ -35,6 +35,7 @@ import {
   mountLogAdminRoutes,
   mountAnnouncementAdminRoutes,
   mountAnnouncementMemberRoutes,
+  mountPushTokenMemberRoutes,
   mountTemplateAdminRoutes,
   type DeliveryLogs,
   type Notifications,
@@ -42,6 +43,7 @@ import {
   type TemplatePreview,
   type AnnouncementRepository,
   type MemberAnnouncements,
+  type MemberPushTokens,
   type TemplateRepository,
 } from '../modules/notifications';
 import {
@@ -215,6 +217,7 @@ export interface SurfaceDeps {
   memberSignInMethods?: SignInMethods;
   /** MOD-11-API-05c-b: the member's announcements. Absent, both routes answer 503. */
   memberAnnouncements?: MemberAnnouncements;
+  memberPushTokens?: MemberPushTokens;
   /** MOD-18-API-02: `POST /v1/events`. Absent, it answers 503 after its guards. */
   analyticsEvents?: EventIngest;
 }
@@ -270,6 +273,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountAnnouncementMemberRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberAnnouncements ? { announcements: deps.memberAnnouncements } : {}),
+    });
+    mountPushTokenMemberRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberPushTokens ? { pushTokens: deps.memberPushTokens } : {}),
     });
     mountEventRoutes(router, {
       guards: deps.auth.member,
