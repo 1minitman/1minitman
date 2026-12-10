@@ -384,8 +384,14 @@ describe.skipIf(!ready)('change set 0007 · tables, indexes and seeds', () => {
        WHERE c.relname = ANY(${names}) AND i.indisvalid AND i.indisready`;
     expect(valid.map((row) => row.name).sort()).toEqual([...names].sort());
 
+    // The plan must not depend on the tables' statistics, which autovacuum may refresh at any
+    // moment. With `users` analyzed while (nearly) empty, an index-only scan of `users_pkey` with a
+    // filter costs less than the expression index, so the last-8 lookup flaked. Both settings are
+    // scoped to this rolled-back transaction. (No ANALYZE here: the app logins may not analyze, and
+    // Postgres skips it with only a warning.)
     await rolledBack(worker, async (tx) => {
       await tx`SET LOCAL enable_seqscan = off`;
+      await tx`SET LOCAL enable_indexonlyscan = off`;
       for (const [index, query] of Object.entries(lookups)) {
         const plan = await tx.unsafe<{ 'QUERY PLAN': string }[]>(`EXPLAIN ${query}`);
         expect(plan.map((row) => row['QUERY PLAN']).join('\n')).toContain(index);
