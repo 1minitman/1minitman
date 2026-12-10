@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { violations } from './support/axe';
-import { fakeConsoleApi, type FakeNotice } from './support/console-api';
+import { fakeConsoleApi, problem, type FakeNotice } from './support/console-api';
 import { ALL_VIEW_PERMISSIONS, openShell } from './support/shell';
 
 // MOD-00-ADM-03b: the bell and `/notifications` (board A-A04d; GAP-MOD00-89, GAP-MOD00-90), the
@@ -195,43 +195,57 @@ test.describe('global search', () => {
 test.describe('approvals chip (GAP-MOD00-84)', () => {
   /** A super admin: every view permission, and `approvals.read`. */
   const APPROVERS = [...ALL_VIEW_PERMISSIONS, 'approvals.read', 'approvals.decide'];
-  const page100 = (count: number, more: boolean) => ({
-    status: 200,
-    json: {
-      items: Array.from({ length: count }, (_, i) => ({ id: `a${i}` })),
-      next_cursor: more ? 'next' : null,
-      prev_cursor: null,
-      has_more: more,
-    },
-  });
+  const COUNT = 'GET /admin/v1/approvals/count';
+  const counted = (count: number) => ({ status: 200, json: { count } });
 
-  test('says how many wait for the admin, and links to them', async ({ page }) => {
+  test('says how many wait for the admin, from the count, and links to them', async ({ page }) => {
     const fake = await fakeConsoleApi(page, { permissions: APPROVERS });
-    fake.answer('GET /admin/v1/approvals', () => page100(6, false));
+    fake.answer(COUNT, () => counted(6));
     await openShell(page, '/overview', { session: false });
     const chip = page.getByTestId('shell.approvals-chip');
     await expect(chip).toHaveText('6 waiting for you');
     await expect(chip).toHaveAttribute('title', 'Approvals waiting for you');
-    const asked = fake.state.calls.find((call) => call.path === '/admin/v1/approvals');
-    expect(new URLSearchParams(asked?.query)).toEqual(
-      new URLSearchParams({ tab: 'waiting', limit: '100' }),
-    );
+    const asked = fake.state.calls.find((call) => call.path === '/admin/v1/approvals/count');
+    expect(new URLSearchParams(asked?.query)).toEqual(new URLSearchParams({ tab: 'waiting' }));
+    expect(fake.state.calls.filter((call) => call.path === '/admin/v1/approvals')).toEqual([]);
     await chip.click();
     await expect(page).toHaveURL(/\/access\/approvals\?tab=waiting/);
   });
 
-  test('says 100+ past one page, and is hidden at zero or without approvals.read', async ({
-    page,
-  }) => {
+  test('shows the whole count with no cap, and is hidden at zero', async ({ page }) => {
     const fake = await fakeConsoleApi(page, { permissions: APPROVERS });
-    fake.answer('GET /admin/v1/approvals', () => page100(100, true));
+    fake.answer(COUNT, () => counted(250));
     await openShell(page, '/overview', { session: false });
-    await expect(page.getByTestId('shell.approvals-chip')).toHaveText('100+ waiting for you');
+    await expect(page.getByTestId('shell.approvals-chip')).toHaveText('250 waiting for you');
 
-    fake.answer('GET /admin/v1/approvals', () => page100(0, false));
+    fake.answer(COUNT, () => counted(0));
     await page.reload();
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await expect(page.getByTestId('shell.approvals-chip')).toBeHidden();
+  });
+
+  test('is hidden when the count cannot be read, and the page still works', async ({ page }) => {
+    const fake = await fakeConsoleApi(page, { permissions: APPROVERS });
+    fake.answer(COUNT, () => problem(503, 'dependency_unavailable'));
+    await openShell(page, '/overview', { session: false });
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.getByTestId('shell.approvals-chip')).toBeHidden();
+    expect(fake.state.calls.some((call) => call.path === '/admin/v1/approvals/count')).toBe(true);
+  });
+
+  test('a count that fails on a later read hides the chip, not a stale number', async ({
+    page,
+  }) => {
+    const fake = await fakeConsoleApi(page, { permissions: APPROVERS });
+    let reads = 0;
+    fake.answer(COUNT, () => (++reads === 1 ? counted(6) : problem(503, 'dependency_unavailable')));
+    await openShell(page, '/overview', { session: false });
+    const chip = page.getByTestId('shell.approvals-chip');
+    await expect(chip).toHaveText('6 waiting for you');
+    // The tab comes back into view: the chip reads the count again, and this time it fails.
+    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+    await expect.poll(() => reads).toBeGreaterThan(1);
+    await expect(chip).toBeHidden();
   });
 
   test('is not asked for without approvals.read', async ({ page }) => {
@@ -241,6 +255,8 @@ test.describe('approvals chip (GAP-MOD00-84)', () => {
     });
     await openShell(page, '/access/audit', { session: false });
     await expect(page.getByTestId('shell.approvals-chip')).toBeHidden();
-    expect(fake.state.calls.filter((call) => call.path === '/admin/v1/approvals')).toEqual([]);
+    expect(fake.state.calls.filter((call) => call.path.startsWith('/admin/v1/approvals'))).toEqual(
+      [],
+    );
   });
 });

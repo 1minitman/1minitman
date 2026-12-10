@@ -313,6 +313,7 @@ const DEFAULTS: Record<string, Handler> = {
     return { status: 200, json: { groups } };
   },
   'GET /admin/v1/approvals': () => ({ status: 200, json: emptyPage }),
+  'GET /admin/v1/approvals/count': () => ({ status: 200, json: { count: 0 } }),
   'GET /admin/v1/me': (_body, state) =>
     over(state) ??
     (signedIn(state) ? { status: 200, json: me(state) } : problem(401, 'unauthenticated')),
