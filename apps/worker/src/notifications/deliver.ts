@@ -457,23 +457,26 @@ const deliverSms = async (
   return {
     id: row.id,
     send: async (run) => {
+      // Only the send is caught: a failed write of an accepted send leaves the row marked, and it
+      // ends `send_outcome_unknown` later, never recorded as a send that failed.
+      let sent: Awaited<ReturnType<SmsSender['send']>>;
       try {
-        const sent = await sender.send(
+        sent = await sender.send(
           { to: number.value, body: message.value.text },
           { signal: AbortSignal.timeout(SMS_SEND_TIMEOUT_MS) },
         );
-        await result(run, {
-          status: 'sent',
-          error: null,
-          sent: { provider: sent.provider, id: sent.providerMessageId },
-        });
-        return done({ kind: 'sent' });
       } catch (error) {
         // One attempt, no retry (GAP-MOD11-08, interim); never another vendor for this row.
         const reason = failureOf(error);
         await result(run, { status: 'failed', error: reason });
         return done({ kind: 'failed', error: reason });
       }
+      await result(run, {
+        status: 'sent',
+        error: null,
+        sent: { provider: sent.provider, id: sent.providerMessageId },
+      });
+      return done({ kind: 'sent' });
     },
   };
 };

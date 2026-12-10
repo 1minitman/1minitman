@@ -592,6 +592,24 @@ describe.skipIf(!ready)('notifications.deliver', () => {
       expect(await state(id)).toMatchObject({ status: 'failed', attempts: 1, provider: 'termii' });
     });
 
+    test('an accepted send whose result write fails stays marked; it is never recorded as a failed send', async () => {
+      const id = await smsRow('+2348000000008');
+      const termii = counting('termii');
+      let turns = 0;
+      // The result transaction fails once; the database answers again after that.
+      const flaky: RunTx = (fn) => {
+        turns += 1;
+        return turns === 2
+          ? Promise.reject(new Error('connection lost'))
+          : withWorkerTx(worker, fn);
+      };
+      const d = deps({ smsSenders: { termii: termii.sender } }).deps;
+      await expect(deliverOne(flaky, d)).rejects.toThrow('connection lost');
+      expect(turns).toBe(2);
+      expect(await state(id)).toMatchObject({ status: 'queued', provider: 'termii', error: null });
+      expect(termii.calls).toHaveLength(1);
+    });
+
     test('a failover between the runs does not send the row through the other vendor', async () => {
       const id = await smsRow('+2348000000004');
       const termii = counting('termii');
