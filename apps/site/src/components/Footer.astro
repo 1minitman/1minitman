@@ -2,12 +2,17 @@
 import type { Locale } from '@1minitman/i18n';
 import { PUBLIC_API_URL } from 'astro:env/client';
 import { localizedPath } from '../lib/i18n';
+import type { SiteLocaleCode } from '../lib/language';
 import { FOOTER_LINKS } from '../lib/navigation';
+import LanguageSwitcher from './LanguageSwitcher.astro';
 
 interface Props {
   locale: Locale;
+  /** Path without the locale prefix, for the language switcher (W04). */
+  path: string;
+  locales: readonly SiteLocaleCode[];
 }
-const { locale } = Astro.props;
+const { locale, path, locales } = Astro.props;
 const links = FOOTER_LINKS.filter((link) => link.ready);
 const year = new Date().getFullYear();
 ---
@@ -23,6 +28,9 @@ const year = new Date().getFullYear();
         </nav>
       )
     }
+    <div class="mb-6 flex">
+      <LanguageSwitcher locale={locale} path={path} available={locales} place="footer" />
+    </div>
     <!-- Legal line: exact wording from the website spec (W02). The TIN is never shown. -->
     <p>
       © {year} 1MINITMAN DATING SERVICES · Business name no. 9997907 · Block 9 Flat G, FHS Zuba, Abuja,

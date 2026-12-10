@@ -7,7 +7,11 @@
 // schedule without a rebuild [WEB W06]; the API edge-caches the answer for 60 s (TRX-021).
 import type { PublicSiteConfigBody } from '@1minitman/contracts';
 
-export type SiteConfig = Pick<PublicSiteConfigBody, 'banner' | 'maintenance' | 'help_cache_limit'>;
+export type SiteConfig = Pick<
+  PublicSiteConfigBody,
+  'banner' | 'maintenance' | 'help_cache_limit' | 'locales'
+>;
+export type SiteLocale = SiteConfig['locales'][number];
 type StoredBanner = NonNullable<SiteConfig['banner']>;
 type LocalisedText = Record<string, string>;
 
@@ -65,10 +69,19 @@ export function readConfig(value: unknown): SiteConfig | null {
     return null;
   }
   const limit = value.help_cache_limit;
+  // W04: entries that are not a language are dropped, so one bad entry hides nothing else.
+  const locales = (Array.isArray(value.locales) ? value.locales : []).filter(
+    (entry): entry is SiteLocale =>
+      isRecord(entry) &&
+      typeof entry.code === 'string' &&
+      typeof entry.native_name === 'string' &&
+      typeof entry.enabled === 'boolean',
+  );
   return {
     banner,
     maintenance: { enabled, message, until, status_url, exempt_forms },
     help_cache_limit: typeof limit === 'number' ? limit : null,
+    locales: locales.map(({ code, native_name, enabled }) => ({ code, native_name, enabled })),
   };
 }
 

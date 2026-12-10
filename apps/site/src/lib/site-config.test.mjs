@@ -86,7 +86,19 @@ const show = (cfg, extra = {}) =>
 
 test('reading: the parts the site uses, and null for anything that is not a config', () => {
   const read = readConfig(config({ banner: banner(), help_cache_limit: 80 }));
-  assert.deepEqual(Object.keys(read), ['banner', 'maintenance', 'help_cache_limit']);
+  assert.deepEqual(Object.keys(read), ['banner', 'maintenance', 'help_cache_limit', 'locales']);
+  // W04: the languages, with any entry that is not one dropped; none when the list is missing.
+  const withLocales = readConfig(
+    config({
+      locales: [
+        { code: 'fr', native_name: 'Français', enabled: false, extra: 1 },
+        { code: 'pcm', native_name: 7, enabled: true },
+        'en',
+      ],
+    }),
+  );
+  assert.deepEqual(withLocales.locales, [{ code: 'fr', native_name: 'Français', enabled: false }]);
+  assert.deepEqual(readConfig({ ...config(), locales: undefined }).locales, []);
   assert.equal(read.help_cache_limit, 80);
   assert.equal(readConfig(config({ help_cache_limit: null })).help_cache_limit, null);
   for (const bad of [

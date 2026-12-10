@@ -8,7 +8,10 @@ import { DOWNLOAD_LINK, HELP_LINK } from '../lib/navigation';
 const t = createTranslator('en');
 ---
 
-<BaseLayout locale="en" path="/404" title={t('site.notFound.metaTitle')} description={t('site.notFound.title')} noindex>
+<!-- English only: the language switcher links the other languages to this page (W04). -->
+<BaseLayout
+  locales={['en']}
+  locale="en" path="/404" title={t('site.notFound.metaTitle')} description={t('site.notFound.title')} noindex>
   <section class="mx-auto max-w-(--container-page) px-4 py-16 md:px-6 md:py-24">
     <div class="max-w-[640px]">
       <p class="text-label text-fg-2 uppercase">{t('site.notFound.eyebrow')}</p>
