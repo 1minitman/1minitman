@@ -63,22 +63,10 @@ const signedInWith = <T extends object>(tokens: T, outcome: SignedInOutcome) => 
   new_device: outcome.newDevice,
 });
 
-/** The signed-in answer with the token pair (bearer mode). */
-export const signedIn = (outcome: SignedInOutcome) =>
-  signedInWith(
-    {
-      token_type: 'Bearer' as const,
-      access_token: outcome.tokens.accessToken,
-      access_token_expires_at: outcome.tokens.accessTokenExpiresAt.toISOString(),
-      refresh_token: outcome.tokens.refreshToken,
-      refresh_token_expires_at: outcome.tokens.refreshTokenExpiresAt.toISOString(),
-    },
-    outcome,
-  );
-
 /**
- * L1 and L3's answer: the token pair, or in web mode the access token with the refresh token set
- * in the cookie (`answerTokens`, MOD-03-API-09). Never cached.
+ * The signed-in answer (L1, L3, Google and Apple sign-in and link): the token pair, or in web mode
+ * the access token with the refresh token set in the cookie (`answerTokens`, MOD-03-API-09).
+ * Never cached.
  */
 export const answerSignedIn = (
   c: Context<AppEnv>,
