@@ -45,6 +45,19 @@ export {
   type LinkBases,
   type TemplatePreview,
 } from './infrastructure/template-preview';
+// MOD-11-API-05c: the admin announcements.
+export {
+  mountAnnouncementAdminRoutes,
+  type AnnouncementAdminDeps,
+} from './http/announcement-admin-routes';
+export {
+  PUBLISH_ACTION as ANNOUNCEMENT_PUBLISH_ACTION,
+  registerAnnouncementExecutors,
+} from './infrastructure/announcement-executors';
+export {
+  createAnnouncementRepository,
+  type AnnouncementRepository,
+} from './infrastructure/announcement-repository';
 
 /** What other modules receive (`SurfaceDeps.notifications`). */
 export interface Notifications {
