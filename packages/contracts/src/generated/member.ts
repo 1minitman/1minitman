@@ -1319,7 +1319,7 @@ export interface paths {
         put?: never;
         /**
          * Check a sign-up code
-         * @description E2. A right code is used once. For a new address it creates the account in onboarding and opens an onboarding session (GAP-MOD03-01); for an account whose set-up is unfinished it opens a session at the saved step (rule 18); for an account past onboarding it answers `account_exists` and creates nothing. Wrong codes count `otp.verify.email` (5 tries, then a 15-minute wait).
+         * @description E2. A right code is used once. For a new address it creates the account in onboarding and opens an onboarding session (GAP-MOD03-01); for an account whose set-up is unfinished it opens a session at the saved step (rule 18); for an account past onboarding it answers `account_exists` and creates nothing. Wrong codes count `otp.verify.email` (5 tries, then a 15-minute wait). A device under the age-gate block is refused before the code is used.
          */
         post: {
             parameters: {
@@ -1345,7 +1345,7 @@ export interface paths {
                         "application/json": components["schemas"]["EmailVerifyResponse"];
                     };
                 };
-                /** @description `integrity_failed`: Integrity check failed */
+                /** @description `age_gate_blocked`: Age gate blocked; `integrity_failed`: Integrity check failed */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1858,6 +1858,178 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/onboarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Save one onboarding step
+         * @description E3, E5, C1–C4. Saves at once and answers the next step. A step already done may be sent again; a later one is 409 `illegal_state`, as is a changed birth date. Steps 5–7 wait in the onboarding draft; C4 creates the profile (TRX-067, TRX-159).
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["OnboardingStepRequest"];
+                };
+            };
+            responses: {
+                /** @description Saved. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OnboardingStepResponse"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `age_gate_blocked`: Age gate blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `illegal_state`: Illegal state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/v1/me/onboarding/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish sign-up
+         * @description C8. Needs all ten steps: the profile, the four C5 consents and the C6 location. The account becomes active with role BASIC and N11 is queued. Sending it again answers the same.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Sign-up is complete. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OnboardingCompleteResponse"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `illegal_state`: Illegal state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/i18n/{locale}": {
         parameters: {
             query?: never;
@@ -2286,6 +2458,55 @@ export interface components {
         } | {
             link_token: string;
             code: string;
+        };
+        OnboardingStepResponse: {
+            /** @description The screen to show next. */
+            onboarding_step: number;
+        };
+        OnboardingStepRequest: {
+            /** @enum {string} */
+            step: "name";
+            /** @description E3. Never shown to other members. */
+            first_name: string;
+            last_name?: string | null;
+        } | {
+            /** @enum {string} */
+            step: "password";
+            /** @description E5, e-mail path only. Minimum `auth.password_min_length`; breach-checked. */
+            password: string;
+        } | {
+            /** @enum {string} */
+            step: "birth_date";
+            /**
+             * @description C1, sent after the confirm sheet. Locked once saved. Under 18 on the day (UTC): the account is deleted, the device blocked for 30 days, and 403 `age_gate_blocked`.
+             * @example 1998-04-21
+             */
+            birth_date: string;
+        } | {
+            /** @enum {string} */
+            step: "gender";
+            gender: components["schemas"]["Gender"];
+        } | {
+            /** @enum {string} */
+            step: "interested_in";
+            interested_in: components["schemas"]["Interest"];
+        } | {
+            /** @enum {string} */
+            step: "intention";
+            intention: components["schemas"]["Intention"];
+        };
+        /** @enum {string} */
+        Gender: "man" | "woman";
+        /** @enum {string} */
+        Interest: "men" | "women" | "both";
+        /**
+         * @description C4. Creates the profile; the nickname defaults to the first name cut to 20 characters. When that cannot be a nickname, 422 on `nickname`: set one on E4, then send C4 again (GAP-MOD03-53).
+         * @enum {string}
+         */
+        Intention: "long_term" | "long_open_short" | "short_term" | "friends" | "figuring_out";
+        OnboardingCompleteResponse: {
+            /** @enum {string} */
+            status: "active";
         };
         I18nCatalogue: {
             /** @enum {string} */
