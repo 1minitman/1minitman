@@ -70,6 +70,11 @@ const sha = (value: string) => createHash('sha256').update(value).digest('hex');
 
 type Body = Record<string, unknown> & { methods?: Record<string, unknown>[] };
 
+/** One argon2 hash of the test password for every fixture in this file: each hash costs
+ * ~130 ms, and no test here tells two records apart by their hash. */
+let passwordHashOnce: Promise<string> | undefined;
+const sharedPasswordHash = () => (passwordHashOnce ??= hashPassword('a synthetic passphrase'));
+
 describe.skipIf(!ready)('sign-in methods through the routes (MOD-03-API-06b)', () => {
   let database: Database;
   let admin: Database;
@@ -147,7 +152,7 @@ describe.skipIf(!ready)('sign-in methods through the routes (MOD-03-API-06b)', (
     if (has.password) {
       await admin.db.execute(sql`
         INSERT INTO password_credentials (user_id, password_hash)
-        VALUES (${id}::uuid, ${await hashPassword('a synthetic passphrase')})`);
+        VALUES (${id}::uuid, ${await sharedPasswordHash()})`);
     }
     for (const provider of ['google', 'apple'] as const) {
       const sub = has[provider];
