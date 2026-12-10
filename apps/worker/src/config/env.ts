@@ -77,6 +77,14 @@ const EnvSchema = z
       (v) => v === undefined || Buffer.from(v, 'base64').byteLength === 32,
       { message: 'must be 32 bytes in base64 (openssl rand -base64 32)' },
     ),
+    // Link bases of the e-mails (MOD-11-WRK-01a, GAP-MOD11-14): the names the API, the bootstrap
+    // CLI and the deploy workflow already use. A row whose link needs a missing one stays queued.
+    /** The console's origin (`https://<admin host>`), the base of staff links. */
+    ADMIN_CONSOLE_ORIGIN: optional.refine((v) => v === undefined || /^https?:\/\/[^/]+$/.test(v), {
+      message: 'must be an origin such as https://admin.example.com, with no path',
+    }),
+    /** The public site's URL, the base of every other web link. */
+    PUBLIC_SITE_URL: optional.pipe(z.url().optional()),
   })
   .superRefine((env, ctx) => {
     if (env.APP_ENV === 'production' && env.BACKUP_ENCRYPTION === 'keypair') {
@@ -87,7 +95,12 @@ const EnvSchema = z
       });
     }
     if (env.APP_ENV === 'production') {
-      for (const name of ['RESEND_API_KEY', 'EMAIL_FROM'] as const) {
+      for (const name of [
+        'RESEND_API_KEY',
+        'EMAIL_FROM',
+        'ADMIN_CONSOLE_ORIGIN',
+        'PUBLIC_SITE_URL',
+      ] as const) {
         if (!env[name]) {
           ctx.addIssue({
             code: 'custom',
@@ -103,6 +116,20 @@ const EnvSchema = z
           message: 'refused in production: field data keys are wrapped by KMS (AWS_KMS_KEY_ID)',
         });
       }
+    }
+    if (
+      env.APP_ENV !== 'local' &&
+      (env.ADMIN_CONSOLE_ORIGIN?.startsWith('http:') || env.PUBLIC_SITE_URL?.startsWith('http:'))
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [
+          env.ADMIN_CONSOLE_ORIGIN?.startsWith('http:')
+            ? 'ADMIN_CONSOLE_ORIGIN'
+            : 'PUBLIC_SITE_URL',
+        ],
+        message: 'must use https outside local',
+      });
     }
     if (env.APP_ENV !== 'local' && env.BACKUP_PRIVATE_KEY) {
       ctx.addIssue({
