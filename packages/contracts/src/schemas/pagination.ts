@@ -36,6 +36,33 @@ export const listQuerySchema = <const S extends readonly [string, ...string[]]>(
     sort: z.enum(sorts).default(defaultSort as never),
   });
 
+/** A sort as `field:direction` [ADM §1.4]. */
+export type DirectedSort = `${string}:${'asc' | 'desc'}`;
+
+/**
+ * Query schema of a list whose sorts are `field:direction` [ADM §1.4]. The bare field is also
+ * accepted, as an alias for that field's first listed sort (its default direction), so a client
+ * written before the directional form keeps working (MOD-01-API-followup-list-sort-form). The
+ * handler only ever sees the directional value. List each field's default direction first.
+ */
+export const directedListQuerySchema = <const S extends readonly [DirectedSort, ...DirectedSort[]]>(
+  sorts: S,
+  defaultSort: S[number],
+) => {
+  const aliases = new Map<string, S[number]>();
+  for (const sort of sorts) {
+    const field = sort.slice(0, sort.lastIndexOf(':'));
+    if (!aliases.has(field)) aliases.set(field, sort);
+  }
+  const accepted = [...sorts, ...aliases.keys()] as [string, ...string[]];
+  return CursorQuerySchema.extend({
+    sort: z
+      .enum(accepted)
+      .default(defaultSort)
+      .transform((sort): S[number] => aliases.get(sort) ?? (sort as S[number])),
+  });
+};
+
 /**
  * One page of a list. `has_more` is true when `next_cursor` is set. `count_estimate` is
  * optional and approximate (never a COUNT over the whole table on a hot path).

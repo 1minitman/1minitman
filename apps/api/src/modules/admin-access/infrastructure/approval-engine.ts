@@ -96,8 +96,13 @@ export const READ_PERMISSION = 'approvals.read';
 export const approvalList = defineKeysetList({
   list: 'admin.approvals',
   sorts: {
-    requested_at: { column: adminApprovals.requestedAt, kind: 'timestamp', direction: 'desc' },
+    'requested_at:desc': {
+      column: adminApprovals.requestedAt,
+      kind: 'timestamp',
+      direction: 'desc',
+    },
   },
+  formerly: { 'requested_at:desc': 'requested_at' },
   id: adminApprovals.id,
 });
 

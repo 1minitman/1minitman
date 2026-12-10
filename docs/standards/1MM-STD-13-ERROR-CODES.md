@@ -182,20 +182,21 @@ error objects, analytics and i18n keys.
 `errors[].code` says why one field failed. Clients map `error.field.<code>` to a message, with
 the field's own label.
 
-| Field code         | Meaning                                                                                              | Source                                        |
-| ------------------ | ---------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| `required`         | Missing or empty                                                                                     | zod                                           |
-| `invalid_format`   | Wrong shape (e-mail, phone in E.164, URL, date, enum value, unknown query field)                     | zod; [WEB §5.10] `invalid_*`, `invalid_phone` |
-| `too_short`        | Under the minimum length (for example a password under `auth.password_min_length`)                   | [TR §13.2]                                    |
-| `too_long`         | Over the maximum length (for example text over `intro.text_max_chars`)                               | module plans                                  |
-| `out_of_range`     | Number, date or count outside the allowed range                                                      | zod, CHECK constraints                        |
-| `contact_details`  | The contact-detail filter refused the text (nickname, name, bio, job title, group name, DM note)     | [TR §13.4]                                    |
-| `reserved`         | A reserved name                                                                                      | MOD-03                                        |
-| `breached`         | Password found in a breached-password list                                                           | [TR §13.2]                                    |
-| `disposable_email` | Disposable e-mail domain                                                                             | [WEB §5.10]                                   |
-| `voip_blocked`     | Virtual or VoIP number                                                                               | [WEB §5.10], MOD-06                           |
-| `not_allowed`      | A valid value that is not permitted for this caller or market (inactive option, country not allowed) | module plans                                  |
-| `self`             | The target is the caller (react to, report, block or invite yourself)                                | [SQL `record_reaction`]                       |
+| Field code                  | Meaning                                                                                              | Source                                        |
+| --------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| `required`                  | Missing or empty                                                                                     | zod                                           |
+| `invalid_format`            | Wrong shape (e-mail, phone in E.164, URL, date, enum value, unknown query field)                     | zod; [WEB §5.10] `invalid_*`, `invalid_phone` |
+| `too_short`                 | Under the minimum length (for example a password under `auth.password_min_length`)                   | [TR §13.2]                                    |
+| `too_long`                  | Over the maximum length (for example text over `intro.text_max_chars`)                               | module plans                                  |
+| `out_of_range`              | Number, date or count outside the allowed range                                                      | zod, CHECK constraints                        |
+| `contact_details`           | The contact-detail filter refused the text (nickname, name, bio, job title, group name, DM note)     | [TR §13.4]                                    |
+| `reserved`                  | A reserved name                                                                                      | MOD-03                                        |
+| `breached`                  | Password found in a breached-password list                                                           | [TR §13.2]                                    |
+| `disposable_email`          | Disposable e-mail domain                                                                             | [WEB §5.10]                                   |
+| `provider_email_unverified` | A Google or Apple sign-up whose provider e-mail is not verified                                      | GAP-MOD03-66                                  |
+| `voip_blocked`              | Virtual or VoIP number                                                                               | [WEB §5.10], MOD-06                           |
+| `not_allowed`               | A valid value that is not permitted for this caller or market (inactive option, country not allowed) | module plans                                  |
+| `self`                      | The target is the caller (react to, report, block or invite yourself)                                | [SQL `record_reaction`]                       |
 
 ### 4.4 Authentication and onboarding (MOD-03)
 
@@ -214,6 +215,7 @@ the field's own label.
 | `invite_required`        | 403    | Beta city and `markets.beta_requires_invite` is true [TR §6.1]                                            | `fix`     | Ask for the invite code                    |
 | `market_waitlist`        | 403    | The member's city is not live (MOD-03 GAP-MOD03-09)                                                       | `never`   | Waitlist state                             |
 | `last_method`            | 409    | Removing the last sign-in method [TR §8.2]                                                                | `never`   | Explain; offer to add another method first |
+| `provider_conflict`      | 409    | The account of that e-mail already has another account of this provider (GAP-MOD03-66)                    | `never`   | Sign in with that provider account         |
 | `already_answered`       | 409    | A security sign-in prompt (PM6) was already answered                                                      | `refresh` | Show the recorded answer                   |
 | `onboarding_incomplete`  | 409    | `POST /v1/me/onboarding/complete` before all 10 steps [TR §2.2]                                           | `refresh` | Resume at `users.onboarding_step`          |
 | `version_not_current`    | 422    | A consent names a document version that is not the published one                                          | `refresh` | Re-fetch the legal document, ask again     |
@@ -590,3 +592,4 @@ follow-ups).
 | v1.3    | 7 Dec 2026  | §4.6: `mfa_enrolment_required` (403, never) for MOD-01 rules 11 and 15 (`MOD-01-API-04b`).                                                                                                                                                                                                                   |
 | v1.4    | 8 Dec 2026  | §2.1: extension member `cause` for `session_expired` and `mfa_enrolment_required`; `reauth_required` from the admin pipeline also carries `permission` (`MOD-01-API-05`).                                                                                                                                    |
 | v1.5    | 8 Dec 2026  | §4.6: a failed execution sets the approval `failed` with `execution_error`, not `approved`; approving again retries it (coordinator's decision on GAP-MOD01-10 (a), `MOD-01-API-06`).                                                                                                                        |
+| v1.7    | 9 Dec 2026  | §4.4: `provider_conflict` (409, never); §4.3: field code `provider_email_unverified` (`MOD-03-API-06a`, GAP-MOD03-66).                                                                                                                                                                                       |

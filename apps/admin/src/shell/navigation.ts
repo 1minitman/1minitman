@@ -275,11 +275,13 @@ export const NAVIGATION: NavGroup[] = [
         pages: ['/access/roles', '/access/permissions', '/access/matrix', '/access/grants'],
       },
       {
+        // Every admin sees their own requests and those waiting for them; everyone's needs
+        // `approvals.read` (A06).
         label: 'admin.nav.access_approvals',
         to: '/access/approvals',
         module: 'A06',
         milestone: 'M2',
-        permission: 'approvals.read',
+        permission: null,
       },
       {
         label: 'admin.nav.access_audit',

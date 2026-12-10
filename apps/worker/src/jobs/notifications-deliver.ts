@@ -1,0 +1,106 @@
+import { withWorkerTx } from '@1minitman/db';
+import {
+  deliverNext,
+  type Channel,
+  type DeliveryDeps,
+  type Outcome,
+} from '../notifications/deliver';
+import { defineJob } from '../platform/job';
+
+/** How long one run keeps polling for new rows; the next run starts on the minute (migration 0024). */
+export const RUN_MS = 50_000;
+/** The pause between polls when nothing is due. */
+export const POLL_MS = 2_000;
+
+const sleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener('abort', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+
+export interface DeliverJobDeps {
+  settings: () => DeliveryDeps;
+  runMs?: number;
+  pollMs?: number;
+  now?: () => number;
+}
+
+/**
+ * `notifications.deliver` v1: e-mail (MOD-11-WRK-01a, TRX-149), SMS and in-app (MOD-11-WRK-01b,
+ * TRX-151). Every minute (migration 0024); each run takes due rows one by one until none is left,
+ * then polls every 2 s for about 50 s, so a one-time code leaves within seconds. A row left
+ * waiting (no copy, no link base, no field key, no vendor key) is skipped for the rest of the run
+ * and tried again by the next one; the run logs, once, which templates waited and why, and its
+ * summary counts the waiting rows by reason, so rows stuck for days stay visible. After an inbox
+ * row commits, the member's clients are signalled (GAP-MOD11-16); a failure there is logged with
+ * the row's id only, and the badge rebuilds on read. Only ids, counts, reasons and template codes
+ * are logged (rule 23).
+ */
+export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
+  defineJob({
+    name: 'notifications.deliver',
+    expireInSeconds: 120,
+    async handle(_payload, { database, logger, signal }) {
+      const settings = deps.settings();
+      const now = deps.now ?? Date.now;
+      const end = now() + (deps.runMs ?? RUN_MS);
+      const skip: string[] = [];
+      const counts: Record<Outcome['kind'], number> = {
+        sent: 0,
+        suppressed: 0,
+        failed: 0,
+        waiting: 0,
+      };
+      const channels: Partial<Record<Channel, number>> = {};
+      const waiting = new Map<string, Set<string>>();
+      const waitingCounts: Record<string, number> = {};
+      try {
+        while (!signal?.aborted && now() < end) {
+          const delivered = await withWorkerTx(database, (tx) => deliverNext(tx, settings, skip));
+          if (!delivered) {
+            await sleep(deps.pollMs ?? POLL_MS, signal);
+            continue;
+          }
+          counts[delivered.outcome.kind] += 1;
+          channels[delivered.channel] = (channels[delivered.channel] ?? 0) + 1;
+          if (delivered.inboxOf && settings.inbox) {
+            await settings.inbox.changed(delivered.inboxOf).catch(() => {
+              logger.warn('inbox signal failed', { notification_id: delivered.id });
+            });
+          }
+          if (delivered.outcome.kind === 'waiting') {
+            const { reason } = delivered.outcome;
+            skip.push(delivered.id);
+            waiting.set(
+              reason,
+              (waiting.get(reason) ?? new Set<string>()).add(delivered.templateCode),
+            );
+            waitingCounts[reason] = (waitingCounts[reason] ?? 0) + 1;
+          }
+          if (delivered.outcome.kind === 'failed') {
+            logger.warn('notification failed', {
+              notification_id: delivered.id,
+              template: delivered.templateCode,
+              channel: delivered.channel,
+              error: delivered.outcome.error,
+            });
+          }
+        }
+      } finally {
+        settings.inbox?.close();
+      }
+      for (const [reason, codes] of waiting) {
+        logger.warn('notifications left queued', { reason, templates: [...codes].sort() });
+      }
+      if (counts.sent + counts.suppressed + counts.failed + counts.waiting > 0) {
+        logger.info('notifications delivered', {
+          ...counts,
+          channels,
+          waiting_by_reason: waitingCounts,
+        });
+      }
+    },
+  });

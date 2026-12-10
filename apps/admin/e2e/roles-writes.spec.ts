@@ -189,6 +189,39 @@ test.describe('role builder', () => {
     ]);
   });
 
+  test('after a partial send, sending again sends only the refused request', async ({ page }) => {
+    const console = await open(page, `/access/roles/${ROLE.lagos}/edit`);
+    let tries = 0;
+    console.answer('PUT /admin/v1/roles/{role_id}/permissions', () => {
+      tries += 1;
+      return tries === 1
+        ? problem(409, 'illegal_state')
+        : {
+            status: 202,
+            json: {
+              approval_id: requestId(9),
+              status: 'pending',
+              expires_at: new Date(Date.now() + 72 * 3_600_000).toISOString(),
+            },
+          };
+    });
+    await page.getByTestId('builder.name').fill('Lagos nights');
+    await page.getByTestId('builder.permission.cases.assign').check();
+    await reason(page).fill('Night shift cover');
+    await page.getByTestId('builder.send').click();
+    await expect(page.getByTestId('rbac.sent').getByRole('status')).toHaveCount(1);
+    await expect(page.getByTestId('builder.send')).not.toHaveAttribute('aria-disabled', 'true');
+
+    await page.getByTestId('builder.send').click();
+    await expect(page.getByTestId('rbac.sent').getByRole('status')).toHaveCount(2);
+    await expect(page.getByTestId('builder.send')).toHaveAttribute('aria-disabled', 'true');
+    // The accepted change went once; only the refused one went again.
+    expect(console.sent('PATCH /admin/v1/roles/{role_id}')).toEqual([
+      { name: 'Lagos nights', reason: 'Night shift cover' },
+    ]);
+    expect(console.sent('PUT /admin/v1/roles/{role_id}/permissions')).toHaveLength(2);
+  });
+
   test('system roles are not edited, and phones get no builder', async ({ page }) => {
     await open(page, `/access/roles/${ROLE.reviewer}/edit`);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Edit');

@@ -90,6 +90,23 @@ const newChallenge = (
 describe.skipIf(!ready)('credential store on PostgreSQL (MOD-03-API-01)', () => {
   const store = ready ? createCredentialStore(database!) : null!;
 
+  test('rule 6: the table refuses a code that lives longer than ten minutes', async () => {
+    const hash = track(destinationHash('email', `ttl.${run}@example.test`));
+    const insert = (minutes: number) =>
+      admin!.db.execute(sql`
+        INSERT INTO otp_challenges (purpose, channel, destination_hash, code_hash, expires_at, max_attempts)
+        VALUES ('reauth', 'email', ${bytes(hash)}, 'synthetic', now() + make_interval(mins => ${minutes}), 5)`);
+    const codeOf = (error: unknown) =>
+      (error as { cause?: { code?: string }; code?: string }).cause?.code ??
+      (error as { code?: string }).code;
+    let refused: unknown;
+    await insert(11).catch((error: unknown) => {
+      refused = error;
+    });
+    expect(codeOf(refused)).toBe('23514');
+    await insert(10);
+  });
+
   test('a created challenge is found by its hex hash and purpose, and not by another purpose', async () => {
     const hash = track(destinationHash('sms', `+2340000${run.slice(0, 6)}1`));
     const created = await store.createChallenge(newChallenge(hash));
