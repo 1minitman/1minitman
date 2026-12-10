@@ -16,10 +16,11 @@ import { createAdminAccess } from './index';
  * - `proof`: the tests that assert the row's sets with `toEqual` on the whole set (MOD-01's rows),
  *   as `file › title`; the title must be a plain `test(` in that file, not skipped. MOD-02's
  *   rows are mapped here only; their exact assertions are MOD-02's own gate (coordinator,
- *   9 Dec 2026), and MOD-11's are MOD-11's.
+ *   9 Dec 2026), and MOD-11's are MOD-11's. MOD-00's console rows name their proofs as MOD-01's
+ *   do, as paths from this folder.
  */
 interface Row {
-  module: 'MOD-01' | 'MOD-02' | 'MOD-11';
+  module: 'MOD-00' | 'MOD-01' | 'MOD-02' | 'MOD-11';
   writes: string[][];
   executes?: string;
   proof: string | string[];
@@ -56,6 +57,11 @@ const testTitles = async (file: string): Promise<Set<string>> => {
   }
   return titles;
 };
+
+const CONSOLE_READ =
+  "../console/console.test.ts › notifications: read one, read all, and another admin's id is an unknown id";
+const CONSOLE_VIEWS =
+  '../console/console.test.ts › saved views: create, list, change with If-Match, delete; each write audited';
 
 const AUDIT_CONTRACT: Record<string, Row> = {
   // A02 · authentication and own account.
@@ -433,19 +439,44 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     executes: 'template.required_channels.update',
     proof: "MOD-11's gate",
   },
-
-  // MOD-11 A26 suppressions (MOD-11-API-06, TRX-165): the exact search reads only and writes no
-  // audit row; a removal writes one (GAP-MOD11-23, GAP-MOD11-24).
-  'POST /admin/v1/email-suppressions/search': {
+  // MOD-11-API-04b (TRX-164): a preview writes nothing (plan §4); a test send writes one row.
+  'POST /admin/v1/templates/{code}/preview': {
     module: 'MOD-11',
     writes: [[]],
-    proof: 'logs-admin.integration.test.ts › search is exact, in the body, case-insensitive',
+    proof: "MOD-11's gate",
   },
-  'POST /admin/v1/email-suppressions/remove': {
+  'POST /admin/v1/templates/{code}/test-send': {
     module: 'MOD-11',
-    writes: [['email_suppression.remove']],
-    proof:
-      'logs-admin.integration.test.ts › a removal deletes the row and is audited with only the masked address',
+    writes: [['template.test_send']],
+    proof: "MOD-11's gate",
+  },
+  // MOD-00 console (MOD-00-API-followup-notifications-saved-views, GAP-MOD00-07): the admin's own
+  // notices and saved views. Each write that changes a row is audited; a
+  // repeat mark changes nothing and writes none. Read-all writes one row with the count.
+  'POST /admin/v1/notifications/{notification_id}/read': {
+    module: 'MOD-00',
+    writes: [['admin.notification.read'], []],
+    proof: CONSOLE_READ,
+  },
+  'POST /admin/v1/notifications/read-all': {
+    module: 'MOD-00',
+    writes: [['admin.notification.read_all'], []],
+    proof: CONSOLE_READ,
+  },
+  'POST /admin/v1/saved-views': {
+    module: 'MOD-00',
+    writes: [['admin.saved_view.create']],
+    proof: CONSOLE_VIEWS,
+  },
+  'PATCH /admin/v1/saved-views/{view_id}': {
+    module: 'MOD-00',
+    writes: [['admin.saved_view.update']],
+    proof: CONSOLE_VIEWS,
+  },
+  'DELETE /admin/v1/saved-views/{view_id}': {
+    module: 'MOD-00',
+    writes: [['admin.saved_view.delete']],
+    proof: CONSOLE_VIEWS,
   },
 };
 
@@ -464,7 +495,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    expect(writes.length).toBe(87);
+    expect(writes.length).toBe(92);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
@@ -486,7 +517,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test("each of MOD-01's rows names its proofs as plain, non-skipped tests", async () => {
     const problems: string[] = [];
     for (const [write, row] of Object.entries(AUDIT_CONTRACT)) {
-      if (row.module !== 'MOD-01') continue;
+      if (row.module !== 'MOD-01' && row.module !== 'MOD-00') continue;
       for (const proof of [row.proof].flat()) {
         const [file, name] = proof.split(' › ');
         if (!file?.endsWith('.test.ts') || !name) {
