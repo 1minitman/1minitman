@@ -9,13 +9,11 @@ import type { AppEnv } from '../../../platform/http/context';
 import type { Router } from '../../../platform/http/router';
 import { clientIp } from '../../../platform/rate-limit';
 import type { PasswordReset } from '../application/password-reset';
-import { answerTokens, webMode, type WebSessionOptions } from './web-session';
+import { refuseWebMode } from './web-session';
 
 /** Without the reset service (no database or Redis), every route answers 503. */
 export interface ResetRoutesDeps {
   reset?: PasswordReset;
-  /** The web app's cookie session: in web mode the new session's refresh token is a cookie. */
-  web?: WebSessionOptions;
 }
 
 const need = (deps: ResetRoutesDeps) => {
@@ -53,15 +51,25 @@ export const mountResetRoutes = (router: Router, deps: ResetRoutesDeps): Router 
   });
 
   router.openapi(passwordResetCompleteRoute, async (c) => {
-    const web = webMode(c, deps.web);
+    refuseWebMode(c);
     const body = c.req.valid('json');
     const pair = await need(deps).complete({
       resetToken: body.reset_token,
       newPassword: body.new_password,
       ip: ipOf(c),
     });
-    // Tokens are never logged (rule 27); `answerTokens` marks the answer no-store.
-    return c.json(answerTokens(c, web, pair), 200);
+    // Tokens are never logged (rule 27) and the answer is not cached on the way.
+    c.header('Cache-Control', 'no-store');
+    return c.json(
+      {
+        token_type: 'Bearer' as const,
+        access_token: pair.accessToken,
+        access_token_expires_at: pair.accessTokenExpiresAt.toISOString(),
+        refresh_token: pair.refreshToken,
+        refresh_token_expires_at: pair.refreshTokenExpiresAt.toISOString(),
+      },
+      200,
+    );
   });
   return router;
 };
