@@ -71,7 +71,7 @@ export const normaliseEmail = (value: unknown): string | null => {
   return email.length <= EMAIL_MAX && EMAIL.test(email) ? email : null;
 };
 
-const emailDigest = (email: string) =>
+export const emailDigest = (email: string) =>
   new Uint8Array(createHash('sha256').update(email, 'utf8').digest());
 
 const iso = (value: unknown): string | null => {
@@ -89,6 +89,7 @@ type AdminRow = {
   invite_expires_at: Date | string | null;
   locked_until: Date | string | null;
   lock_incident_id: string | null;
+  is_break_glass: boolean;
 };
 
 /** The admin row, locked with NO KEY UPDATE when asked: the lock of rule 34 for A08 changes. */
@@ -96,7 +97,7 @@ const adminOf = async (tx: Tx, adminId: string | null, lock = false): Promise<Ad
   if (!adminId) return null;
   const rows = await tx.execute<AdminRow>(sql`
     SELECT id, email::text AS email, status::text AS status, full_name, display_name,
-           invite_expires_at, locked_until, lock_incident_id
+           invite_expires_at, locked_until, lock_incident_id, is_break_glass
     FROM admin_users WHERE id = ${adminId}::uuid
     ${lock ? sql`FOR NO KEY UPDATE` : sql``}`);
   return rows[0] ?? null;
@@ -161,7 +162,7 @@ const configInt = async (tx: Tx, key: string): Promise<number | null> => {
 };
 
 /** The staff domains, lower case; null when the key is missing or not a list of domains. */
-const allowedDomains = async (tx: Tx): Promise<string[] | null> => {
+export const allowedDomains = async (tx: Tx): Promise<string[] | null> => {
   const [row] = await tx.execute<{ value: unknown }>(
     sql`SELECT value FROM remote_config WHERE key = ${ALLOWED_DOMAINS_KEY}`,
   );
@@ -272,12 +273,16 @@ const queueInvite = async (
   });
 };
 
-/** Mints the token, stores its hash and expiry, and queues the e-mail. */
-const issueInvite = async (
+/**
+ * Mints the token, stores its hash and expiry, and queues the e-mail (N37). With no cipher the
+ * e-mail is not queued: the break-glass account's invite goes only to its custodians, printed
+ * by the bootstrap (TRX-134). The token, for the bootstrap to print, and the expiry.
+ */
+export const issueInvite = async (
   tx: Tx,
-  cipher: FieldCipher,
+  cipher: FieldCipher | null,
   input: { adminId: string; email: string; approvalId: string },
-) => {
+): Promise<{ token: string; expiresAt: Date }> => {
   const hours = await inviteHours(tx);
   const { token, tokenHash } = newInviteToken();
   const [row] = await tx
@@ -289,8 +294,8 @@ const issueInvite = async (
     .where(eq(adminUsers.id, input.adminId))
     .returning({ expiresAt: adminUsers.inviteExpiresAt });
   const expiresAt = row?.expiresAt as Date;
-  await queueInvite(tx, cipher, { ...input, token, expiresAt });
-  return expiresAt;
+  if (cipher) await queueInvite(tx, cipher, { ...input, token, expiresAt });
+  return { token, expiresAt };
 };
 
 const plainGrant = (grant: NewGrant) => ({
@@ -341,6 +346,20 @@ export const adminByEmail = async (
   return rows[0] ?? null;
 };
 
+/**
+ * The break-glass account opens and closes only through break-glass (MOD-01-API-09 (c),
+ * TRX-123): a plain reactivation would skip the second super admin's approval and the 4-hour
+ * grant, and a plain suspension would skip the close's incident and grant revocation. A
+ * deactivation would leave no account for rule 24, and a re-invite would make it an ordinary
+ * admin with grants that never end.
+ */
+const breakGlassProblem = (admin: AdminRow): ApprovalCheckRefusal | null =>
+  admin.is_break_glass
+    ? illegal('the break-glass account opens and closes through break-glass', {
+        cause: 'break_glass',
+      })
+    : null;
+
 const inviteExecutor = (cipher: FieldCipher): ApprovalExecutor<Invite> => ({
   action: 'admin.invite',
   permissionKey: MANAGE_PERMISSION,
@@ -352,6 +371,10 @@ const inviteExecutor = (cipher: FieldCipher): ApprovalExecutor<Invite> => ({
     return admin ? { status: admin.status } : null;
   },
   async check(tx, targetId, change) {
+    // Never a re-invite of the break-glass account, whatever else is wrong (TRX-123).
+    const target = targetId === null ? null : await adminOf(tx, targetId);
+    const breakGlass = target && breakGlassProblem(target);
+    if (breakGlass) return breakGlass;
     const domain = await staffDomainProblem(tx, change.email);
     if (domain) return domain;
     if ((await configInt(tx, INVITE_VALID_HOURS_KEY)) === null) {
@@ -427,7 +450,11 @@ const inviteExecutor = (cipher: FieldCipher): ApprovalExecutor<Invite> => ({
         VALUES (${adminId}::uuid, ${grant.role_id}::uuid, ${grant.scope_kind}::scope_kind_t,
                 ${grant.scope_value}, ${requestedBy}::uuid, ${grant.expires_at}::timestamptz)`);
     }
-    const expiresAt = await issueInvite(tx, cipher, { adminId, email: change.email, approvalId });
+    const { expiresAt } = await issueInvite(tx, cipher, {
+      adminId,
+      email: change.email,
+      approvalId,
+    });
     return {
       before: targetId === null ? null : { status: 'deactivated' },
       after: {
@@ -467,7 +494,7 @@ const resendExecutor = (cipher: FieldCipher): ApprovalExecutor<Record<string, ne
     const admin = await adminOf(tx, targetId, true);
     if (!admin) throw new Error(`admin ${targetId} vanished under its lock`);
     // The old link stops working: its hash is replaced.
-    const expiresAt = await issueInvite(tx, cipher, {
+    const { expiresAt } = await issueInvite(tx, cipher, {
       adminId: admin.id,
       email: admin.email,
       approvalId,
@@ -559,7 +586,7 @@ const suspendExecutor = (announce: (adminId: string) => Promise<void>): Approval
     const admin = await adminOf(tx, targetId);
     if (!admin) return { code: 'not_found' };
     if (admin.status !== 'active') return illegal(`the admin is ${admin.status}`);
-    return lastSuperAdminProblem(tx, admin.id);
+    return breakGlassProblem(admin) ?? lastSuperAdminProblem(tx, admin.id);
   },
   barred: (_tx, adminId, targetId) => Promise.resolve(adminId === targetId),
   async execute(tx, { targetId }) {
@@ -587,7 +614,7 @@ const reactivateExecutor: ApprovalExecutor = {
     if (!admin) return { code: 'not_found' };
     // Only from suspended: a deactivated admin comes back only through a re-invite.
     if (admin.status !== 'suspended') return illegal(`the admin is ${admin.status}`);
-    return null;
+    return breakGlassProblem(admin);
   },
   barred: (_tx, adminId, targetId) => Promise.resolve(adminId === targetId),
   async execute(tx, { targetId }) {
@@ -626,6 +653,8 @@ const deactivateExecutor = (
     const admin = await adminOf(tx, targetId);
     if (!admin) return { code: 'not_found' };
     if (admin.status === 'deactivated') return illegal('the admin is deactivated');
+    const breakGlass = breakGlassProblem(admin);
+    if (breakGlass) return breakGlass;
     if (change.reassign_to !== null) {
       const to = await adminOf(tx, change.reassign_to);
       if (!to || to.status !== 'active' || to.id === admin.id) {

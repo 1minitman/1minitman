@@ -71,6 +71,8 @@ jobs:
         run: pnpm db:migrate
       - name: Apply database roles (least privilege)
         run: pnpm db:roles
+      - name: Seed the legal placeholders (non-production drafts, ruling R12)
+        run: pnpm db:seed:legal-drafts
       - name: Drizzle models match the migrated schema
         run: pnpm db:lint-schema
       - name: Generated API client is up to date
@@ -98,6 +100,9 @@ jobs:
       # The database behaviour tests (parallel connections on the PostgreSQL service above) fail
       # instead of skipping when CI is set and a connection URL is missing (GAP-STD01-09).
       - run: pnpm test
+      # MOD-01 rule 50: the admin edge worker is not a workspace, so `pnpm test` never reaches it.
+      - name: Admin edge worker tests
+        run: node --test infra/workers/admin-edge/worker.test.mjs
       - run: pnpm build
       - name: No server-only settings in client bundles
         run: pnpm check:client-bundles
@@ -172,6 +177,8 @@ jobs:
         run: pnpm db:migrate
       - name: Apply database roles (least privilege)
         run: pnpm db:roles
+      - name: Seed the legal placeholders (non-production drafts, ruling R12)
+        run: pnpm db:seed:legal-drafts
       # The browser only, without `--with-deps` (see admin-e2e above).
       - name: Install Chromium for Playwright
         run: pnpm --filter @1minitman/admin exec playwright install chromium
@@ -306,8 +313,8 @@ jobs:
   # The website's own gates (MOD-00-WEB-01, [WEB §7]): no raw colour in the source, a build that
   # refuses inline code, links, JSON-LD and security.txt on the built pages, then the browser
   # tests (Playwright and axe: three locales, four widths, both themes) against the build served
-  # with its own _headers, so the Content-Security-Policy is enforced while they run. Needs no
-  # database and holds no secret.
+  # with its own _headers, so the Content-Security-Policy is enforced while they run, and last
+  # the Lighthouse budgets (MOD-00-OPS-05). Needs no database and holds no secret.
   site:
     name: site
     runs-on: ubuntu-latest
@@ -341,3 +348,7 @@ jobs:
         run: pnpm --filter @1minitman/site exec playwright install chromium
       - name: Browser tests (Playwright and axe)
         run: pnpm --filter @1minitman/site e2e
+      # MOD-00-OPS-05: the budgets of 1MM-STD-01 §4.2 (every Lighthouse category 95 or more, LCP
+      # at most 2.5 s, CLS at most 0.1) on the home page of each locale, in the same Chromium.
+      - name: Lighthouse budgets
+        run: pnpm --filter @1minitman/site lighthouse

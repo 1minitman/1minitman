@@ -3,14 +3,17 @@ import {
   adminLoginAttempts,
   adminMfaFactors,
   adminRecoveryCodes,
-  adminSecurityAlerts,
   adminSessions,
+  adminTrustedDevices,
   adminUsers,
   remoteConfig,
 } from '@1minitman/db/schema';
 import { and, desc, eq, gt, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { PasskeyEnrolmentRepository } from '../application/passkey-enrolment';
+import type { AlertRaised } from '../application/security-alerts';
+import { raiseAlert } from './alerts-repository';
 import type { Caller, SignInFactor, SignInRepository } from '../application/sign-in-ports';
+import type { AlertMailer } from './alert-mail';
 import { withAuditedAdminTx, type AuditContext } from './audit-writer';
 import { reauthWindowFromConfig } from './pipeline-ports';
 
@@ -28,17 +31,29 @@ export const contextOf = (caller: Caller, adminId: string, sessionId?: string): 
 
 /**
  * Rule 16: an invited admin becomes `active` once a password is set and a factor is confirmed,
- * whichever comes last. Runs inside the caller's transaction; true when it activated.
+ * whichever comes last. The break-glass account is sealed instead (TRX-134, GAP-MOD01-38): it
+ * needs its hardware passkey, not any factor, and goes to `suspended` with no grant, its
+ * enrolment sessions ended; only break-glass opens it. Runs inside the caller's transaction;
+ * the status reached, or null when not yet ready.
  */
-export const activateIfReady = async (tx: Tx, adminId: string): Promise<boolean> => {
-  const rows = await tx.execute<{ id: string }>(sql`
-    UPDATE admin_users SET status = 'active'
-     WHERE id = ${adminId}::uuid AND status = 'invited' AND password_hash IS NOT NULL
+export const activateIfReady = async (
+  tx: Tx,
+  adminId: string,
+): Promise<'active' | 'suspended' | null> => {
+  const [row] = await tx.execute<{ status: 'active' | 'suspended' }>(sql`
+    UPDATE admin_users u
+       SET status = CASE WHEN u.is_break_glass THEN 'suspended' ELSE 'active' END::admin_status_t
+     WHERE u.id = ${adminId}::uuid AND u.status = 'invited' AND u.password_hash IS NOT NULL
        AND EXISTS (SELECT 1 FROM admin_mfa_factors f
-                    WHERE f.admin_id = ${adminId}::uuid
-                      AND f.confirmed_at IS NOT NULL AND f.revoked_at IS NULL)
-    RETURNING id`);
-  return rows.length > 0;
+                    WHERE f.admin_id = u.id AND f.confirmed_at IS NOT NULL
+                      AND f.revoked_at IS NULL AND (NOT u.is_break_glass OR f.kind = 'webauthn'))
+    RETURNING u.status::text AS status`);
+  if (row?.status === 'suspended') {
+    await tx.execute(sql`
+      UPDATE admin_sessions SET revoked_at = now(), revoke_reason = 'suspended'
+       WHERE admin_id = ${adminId}::uuid AND revoked_at IS NULL`);
+  }
+  return row?.status ?? null;
 };
 
 /** The UNIQUE on `webauthn_credential_id`, and no other constraint (review of #68). */
@@ -53,6 +68,8 @@ const isDuplicateCredential = (error: unknown): boolean => {
 
 export const createSignInRepository = (
   database: Database,
+  alertRaised?: AlertRaised,
+  mail?: AlertMailer,
 ): SignInRepository & PasskeyEnrolmentRepository => {
   const { db } = database;
   const readWindow = reauthWindowFromConfig(database);
@@ -62,6 +79,8 @@ export const createSignInRepository = (
     status: adminUsers.status,
     passwordHash: adminUsers.passwordHash,
     passwordSetAt: adminUsers.passwordSetAt,
+    lockedUntil: adminUsers.lockedUntil,
+    isBreakGlass: adminUsers.isBreakGlass,
   };
   return {
     async findByEmail(email) {
@@ -142,6 +161,7 @@ export const createSignInRepository = (
         step: attempt.step,
         success: attempt.success,
         failureReason: attempt.failureReason,
+        ipCountry: attempt.ipCountry,
       });
     },
     async consumeRecoveryCode(adminId, digest, ip) {
@@ -187,6 +207,17 @@ export const createSignInRepository = (
                 ...(signCount === undefined ? {} : { webauthnSignCount: signCount }),
               })
               .where(eq(adminMfaFactors.id, factorId));
+            // The approved trusted device this passkey is (MOD-01-API-09 (b), TRX-122).
+            await tx
+              .update(adminTrustedDevices)
+              .set({ lastUsedAt: at })
+              .where(
+                and(
+                  eq(adminTrustedDevices.mfaFactorId, factorId),
+                  isNotNull(adminTrustedDevices.approvedBy),
+                  isNull(adminTrustedDevices.revokedAt),
+                ),
+              );
           }
           await audit({
             action,
@@ -224,24 +255,20 @@ export const createSignInRepository = (
       });
     },
     async passkeyAnomaly({ caller, adminId, factorId, stored, received }) {
-      await withAuditedAdminTx(database, contextOf(caller, adminId), async (tx, audit) => {
-        const [alert] = await tx
-          .insert(adminSecurityAlerts)
-          .values({
-            rule: 'passkey_anomaly',
-            adminId,
-            ...(caller.ip ? { ip: caller.ip } : {}),
-            evidence: { mfa_factor_id: factorId, stored_sign_count: stored, sign_count: received },
-          })
-          .returning({ id: adminSecurityAlerts.id });
-        await audit({
-          action: 'admin.security_alert.raise',
-          targetType: 'admin_security_alert',
-          targetId: alert!.id,
-          after: { rule: 'passkey_anomaly', mfa_factor_id: factorId },
-          plain: ['rule', 'mfa_factor_id'],
-        });
-      });
+      // An alert like the sign-in rules' (TRX-121): bell rows, `security.alert.create`, stream.
+      const raised = await raiseAlert(
+        database,
+        contextOf(caller, adminId),
+        {
+          rule: 'passkey_anomaly',
+          adminId,
+          ip: caller.ip,
+          country: caller.country ?? null,
+          evidence: { mfa_factor_id: factorId, stored_sign_count: stored, sign_count: received },
+        },
+        mail,
+      );
+      if (raised) await alertRaised?.(raised).catch(() => undefined);
     },
     async recentlyVerified(sessionId, at) {
       const minutes = Number(await readWindow());
@@ -293,7 +320,7 @@ export const createSignInRepository = (
               action: 'admin.mfa.enrol',
               targetType: 'admin_mfa_factor',
               targetId: row!.id,
-              after: { kind: 'webauthn', label, ...(activated ? { admin_status: 'active' } : {}) },
+              after: { kind: 'webauthn', label, ...(activated ? { admin_status: activated } : {}) },
               plain: ['kind', 'admin_status'],
             });
             return { id: row!.id };

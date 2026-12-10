@@ -163,6 +163,35 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
     },
   };
 
+  /**
+   * The optional hooks of MOD-01-API-09 (b) (TRX-122): `afterRequest` in the request's own
+   * transaction, `onClosed` on reject and cancel. A change asking to fail makes `afterRequest`
+   * throw, which must undo the whole request.
+   */
+  type HookChange = { fail: boolean };
+  const hookCalls: { hook: string; approvalId: string; status?: string; note?: string | null }[] =
+    [];
+  const hookExecutor: ApprovalExecutor<HookChange> = {
+    action: `test_${run}.hooked`,
+    permissionKey: 'users.suspend',
+    targetType: 'admin_role',
+    parse: (change) => {
+      const fail = (change as Partial<HookChange> | null)?.fail;
+      return typeof fail === 'boolean' ? { fail } : null;
+    },
+    current: () => Promise.resolve({}),
+    afterRequest: (_tx, { approvalId, change }) => {
+      if (change.fail) return Promise.reject(new ProblemError('illegal_state'));
+      hookCalls.push({ hook: 'afterRequest', approvalId });
+      return Promise.resolve();
+    },
+    onClosed: (_tx, { approvalId, status, note }) => {
+      hookCalls.push({ hook: 'onClosed', approvalId, status, note });
+      return Promise.resolve();
+    },
+    execute: () => Promise.resolve({ before: null, after: null }),
+  };
+
   const role = async (key: string, permissions: string[]) => {
     const id = await withAdminTx(database, async (tx) => {
       const [row] = await tx
@@ -266,6 +295,7 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
     access = createAdminAccess({ appEnv: 'local', database });
     access.approvalRegistry.register(executor);
     access.approvalRegistry.register(configExecutor);
+    access.approvalRegistry.register(hookExecutor);
     const asks = await role('asks', ['users.suspend']);
     const decides = await role('decides', ['approvals.decide', 'users.suspend']);
     const reads = await role('reads', ['approvals.read']);
@@ -691,6 +721,11 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
       decisionNote: 'not this week',
     });
     expect(await auditOf(rejected)).toContain('approval.reject:approvals.decide');
+    // Exactly: this executor has no onClosed, so nothing else is written for the approval.
+    expect(await auditOf(rejected)).toEqual([
+      `${executor.action}.request:users.suspend`,
+      'approval.reject:approvals.decide',
+    ]);
 
     const cancelled = await asked('cancel');
     expect(await access.approvals.cancel(actor(decider), cancelled)).toEqual({
@@ -701,6 +736,10 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
     expect(done.ok && done.approval.status).toBe('cancelled');
     expect(await rowOf(cancelled)).toMatchObject({ decidedBy: null });
     expect(await auditOf(cancelled)).toContain('approval.cancel:users.suspend');
+    expect(await auditOf(cancelled)).toEqual([
+      `${executor.action}.request:users.suspend`,
+      'approval.cancel:users.suspend',
+    ]);
     expect(await access.approvals.cancel(actor(requester), cancelled)).toEqual({
       ok: false,
       code: 'not_pending',
@@ -744,6 +783,44 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
       mode = 'ok';
     }
     expect(heard).toEqual(['pending', 'pending', 'executed', 'pending', 'rejected', 'failed']);
+  });
+
+  test('afterRequest runs inside the request, onClosed on reject and cancel only (TRX-122)', async () => {
+    const hooked = (fail: boolean, reason: string) =>
+      access.approvals.request(actor(requester), {
+        action: hookExecutor.action,
+        targetId: target,
+        change: { fail },
+        reason,
+      });
+    // A throw in afterRequest undoes the request: no approval row, no audit row.
+    const failReason = `the hook refuses this one ${run}`;
+    // The executor's ProblemError reaches the route, which answers it.
+    await expect(hooked(true, failReason)).rejects.toMatchObject({ code: 'illegal_state' });
+    const [left] = await database.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM admin_approvals WHERE reason = ${failReason}`);
+    expect(left?.n).toBe(0);
+
+    const rejected = await hooked(false, 'the hook test, to be rejected');
+    const cancelled = await hooked(false, 'the hook test, to be cancelled');
+    const approved = await hooked(false, 'the hook test, to be approved');
+    if (!rejected.ok || !cancelled.ok || !approved.ok) throw new Error('not asked');
+    expect(
+      hookCalls.filter((call) => call.hook === 'afterRequest').map((c) => c.approvalId),
+    ).toEqual([rejected.approvalId, cancelled.approvalId, approved.approvalId]);
+
+    const note = 'rejected by the hook test';
+    expect((await access.approvals.reject(actor(decider), rejected.approvalId, note)).ok).toBe(
+      true,
+    );
+    expect((await access.approvals.cancel(actor(requester), cancelled.approvalId)).ok).toBe(true);
+    expect((await access.approvals.approve(actor(decider), approved.approvalId, null)).ok).toBe(
+      true,
+    );
+    expect(hookCalls.filter((call) => call.hook === 'onClosed')).toEqual([
+      { hook: 'onClosed', approvalId: rejected.approvalId, status: 'rejected', note },
+      { hook: 'onClosed', approvalId: cancelled.approvalId, status: 'cancelled', note: null },
+    ]);
   });
 
   describe('over HTTP', () => {
@@ -857,11 +934,20 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
         note: 'not this one',
       });
       expect(((await rejectedRes.json()) as { status: string }).status).toBe('rejected');
+      // The refused short note wrote nothing; the reject wrote exactly its row.
+      expect(await auditOf(rejected)).toEqual([
+        `${executor.action}.request:users.suspend`,
+        'approval.reject:approvals.decide',
+      ]);
 
       const cancelled = await asked('routes cancel');
       const res = await call(requester, 'POST', `/approvals/${cancelled}/cancel`);
       expect(res.status).toBe(200);
       expect(((await res.json()) as { status: string }).status).toBe('cancelled');
+      expect(await auditOf(cancelled)).toEqual([
+        `${executor.action}.request:users.suspend`,
+        'approval.cancel:users.suspend',
+      ]);
     });
 
     test('a decision needs a fresh step-up (rule 6)', async () => {

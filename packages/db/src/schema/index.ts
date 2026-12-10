@@ -1,6 +1,9 @@
 // Drizzle models, one file per schema domain, added as each module is built.
 // Start from `pnpm db:pull` (writes .introspected/), copy the tables you need, tidy them.
 export * from './admin';
+export * from './catalogues';
+export * from './i18n-publishes';
+export * from './identity';
 export * from './notifications';
 export * from './platform';
 export * from './types';
