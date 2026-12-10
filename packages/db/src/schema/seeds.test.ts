@@ -59,10 +59,10 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   const keysOf = async (rows: Promise<{ key: string }[]>) =>
     (await rows).map((row) => row.key).sort();
 
-  test('remote_config: 113 keys, 46 public, 10 not set', async () => {
+  test('remote_config: 116 keys, 46 public, 10 not set', async () => {
     // 86 in the baseline, 11 added by 0007 (TRX change set), 13 by 0009 (admin access), 4 by
     // 0014 (admin sign-in alerts, none public); 0018 (MOD-03) removes 3 (one public,
-    // login.lockout_minutes) and adds 2, neither public.
+    // login.lockout_minutes) and adds 2, neither public; 0025 (MOD-02-WRK-01) adds 3, none public.
     // Public: 41 in the baseline, 4 of the added keys, and 2 SLA keys made public by 0007 (SC-11),
     // less the one 0018 removes.
     const [row] = await admin.db
@@ -73,7 +73,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       })
       .from(remoteConfig)
       .where(sql`NOT starts_with(${remoteConfig.key}, ${TEST_KEY_PREFIX})`);
-    expect(row).toEqual({ all: 113, public: 46, notSet: 10 });
+    expect(row).toEqual({ all: 116, public: 46, notSet: 10 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
@@ -109,8 +109,9 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     }
   });
 
-  // 15 in the baseline [TR §13.3] and otp.send.email from 0021 (GAP-MOD03-15).
-  test('rate_limit_policies: the 16 policies', async () => {
+  // 15 in the baseline [TR §13.3], otp.send.email from 0021 (GAP-MOD03-15) and
+  // otp.phone_start.ip from 0027 (GAP-MOD03-37) and admin.search from 0028 (GAP-MOD00-81).
+  test('rate_limit_policies: the 18 policies', async () => {
     // Seeded policies only: the API's rate-limit tests add `test.` policies while this suite runs.
     const seeded = admin.db
       .select({ key: rateLimitPolicies.key })
@@ -119,12 +120,14 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     expect(await keysOf(seeded)).toEqual(
       [
         'admin.login',
+        'admin.search',
         'export.user',
         'login.account',
         'login.ip',
         'media.upload',
         'messages.daily',
         'messages.user',
+        'otp.phone_start.ip',
         'otp.send',
         'otp.send.email',
         'otp.verify.email',

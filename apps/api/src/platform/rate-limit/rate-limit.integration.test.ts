@@ -54,6 +54,7 @@ afterAll(async () => {
 const SEEDED: [string, string, number, number, number | null][] = [
   ['otp.send', 'phone', 5, 3600, null],
   ['otp.send.email', 'email', 5, 3600, null],
+  ['otp.phone_start.ip', 'ip', 20, 3600, null],
   ['otp.verify.sms', 'phone', 3, 600, 1800],
   ['otp.verify.email', 'email', 5, 600, 900],
   ['login.account', 'account', 5, 900, 900],
@@ -68,10 +69,11 @@ const SEEDED: [string, string, number, number, number | null][] = [
   ['export.user', 'account', 1, 86400, null],
   ['public.forms', 'ip', 10, 3600, null],
   ['admin.login', 'account_ip', 10, 900, 1800],
+  ['admin.search', 'account', 60, 60, null],
 ];
 
 describe.skipIf(!ready)('policies from PostgreSQL', () => {
-  test('the 16 seeded policies load with their seeded values', async () => {
+  test('the 18 seeded policies load with their seeded values', async () => {
     const rows = await postgresPolicySource(database!).load();
     const seeded = rows
       .filter((r) => !r.key.startsWith('test.'))

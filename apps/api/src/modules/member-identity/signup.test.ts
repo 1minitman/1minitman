@@ -323,6 +323,7 @@ const harness = (
         resendAt: new Date(AT.getTime() + 60_000),
       });
     },
+    verifyChallenge: () => Promise.reject(new Error('not used by sign-up')),
     verify: (input) => {
       calls.push(`verify ${input.purpose} ${input.destination} ${input.code}`);
       if (input.code !== '123456') return Promise.reject(new ProblemError('code_wrong'));
@@ -521,6 +522,7 @@ describe('email/verify', () => {
     expect(result.outcome).toBe('onboarding');
     expect(calls).toEqual([
       `integrity ios null ${integrityNonce(DEVICE, NEW_ADDRESS)}`,
+      `age ${DEVICE_HASH}`,
       `verify signup_email ${NEW_ADDRESS} 123456`,
     ]);
     expect(opened).toEqual([
@@ -565,6 +567,15 @@ describe('email/verify', () => {
       'integrity_failed',
     );
     expect(calls.some((c) => c.startsWith('verify'))).toBe(false);
+  });
+
+  test('a device under the age-gate block opens nothing and keeps the code (rule 20)', async () => {
+    const { signup, calls, opened } = harness({ ageBlocked: true });
+    expect((await problemOf(signup.verify(verifyInput(NEW_ADDRESS)))).code).toBe(
+      'age_gate_blocked',
+    );
+    expect(calls.some((c) => c.startsWith('verify'))).toBe(false);
+    expect(opened).toHaveLength(0);
   });
 
   test('refuses a malformed address', async () => {

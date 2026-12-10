@@ -52,11 +52,11 @@ export const readMigrations = (): string => {
     .join('\n');
 };
 
-/** The keys seeded into `rate_limit_policies` by the migrations. */
+/** The keys seeded into `rate_limit_policies` by the migrations, with or without `ON CONFLICT`. */
 export const seededRateLimitPolicies = (): Set<string> => {
   const keys = new Set<string>();
   for (const [, block] of readMigrations().matchAll(
-    /INSERT INTO rate_limit_policies\b[^)]*\)\s*VALUES([\s\S]*?)\);\r?\n/g,
+    /INSERT INTO rate_limit_policies\b[^)]*\)\s*VALUES([\s\S]*?)\)\s*(?:ON CONFLICT[^;]*)?;\r?\n/g,
   )) {
     for (const [, key] of (block ?? '').matchAll(/^\s*\('([^']+)'/gm)) keys.add(key ?? '');
   }

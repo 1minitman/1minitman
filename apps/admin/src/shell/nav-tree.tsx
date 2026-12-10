@@ -17,7 +17,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { t, type MessageKey } from '../lib/i18n';
-import { NAVIGATION, type NavGroup } from './navigation';
+import type { NavGroup } from './navigation';
 import { isCurrentItem } from './page-title';
 
 const ICONS: Partial<Record<MessageKey, LucideIcon>> = {
@@ -36,6 +36,8 @@ const ICONS: Partial<Record<MessageKey, LucideIcon>> = {
 };
 
 export interface NavTreeProps {
+  /** The groups to show: the whole navigation, or what this admin may open (`visibleNavigation`). */
+  groups: readonly NavGroup[];
   /** The group that holds the current page, if any. */
   currentGroup: NavGroup | undefined;
   /** Groups shown open, by label key. */
@@ -50,10 +52,11 @@ export interface NavTreeProps {
 
 /**
  * The grouped navigation (admin spec A04). Group headings are buttons with `aria-expanded`;
- * the current page is marked with `aria-current`. Stage A shows every item; filtering by
- * permission arrives with `GET /me` (MOD-00-ADM-03).
+ * the current page is marked with `aria-current`. The shell passes the groups this admin may
+ * open (MOD-00-ADM-03); a page with no session (the component gallery) gets them all.
  */
 export const NavTree = ({
+  groups,
   currentGroup,
   expanded,
   onToggleGroup,
@@ -64,7 +67,7 @@ export const NavTree = ({
   const path = useRouterState({ select: (state) => state.location.pathname });
   return (
     <ul className="flex flex-col gap-0.5">
-      {NAVIGATION.map((group) => {
+      {groups.map((group) => {
         const Icon = ICONS[group.label] ?? LayoutGrid;
         const open = !rail && expanded.has(group.label);
         const name = t(group.label);
@@ -85,8 +88,8 @@ export const NavTree = ({
                 'flex w-full items-center gap-2.5 rounded-sm text-body-sm font-bold hover:bg-surface hover:text-fg',
                 touch ? 'min-h-11' : 'min-h-10',
                 rail ? 'justify-center' : 'px-2.5 text-left',
-                group === currentGroup ? 'text-fg' : 'text-fg-2',
-                rail && group === currentGroup && 'bg-sunken',
+                group.label === currentGroup?.label ? 'text-fg' : 'text-fg-2',
+                rail && group.label === currentGroup?.label && 'bg-sunken',
               )}
             >
               <Icon aria-hidden focusable={false} className="size-4.5 shrink-0" />

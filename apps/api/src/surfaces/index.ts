@@ -7,12 +7,24 @@ import {
   type MemberOptionsSource,
 } from '../modules/catalogues';
 import {
+  mountAccountRoutes,
+  mountMemberSetupRoutes,
   mountOAuthRoutes,
+  mountOnboardingRoutes,
+  mountPhoneSignInRoutes,
+  mountSignInMethodsRoutes,
   mountSignInRoutes,
   mountSignupRoutes,
+  mountResetRoutes,
   mountTokenRoutes,
+  type AccountRoutesDeps,
   type EmailSignup,
+  type ResetRoutesDeps,
+  type MemberSetup,
   type OAuthSignIn,
+  type Onboarding,
+  type PhoneSignIn,
+  type SignInMethods,
   type SignInModule,
   type TokenRoutesDeps,
 } from '../modules/member-identity';
@@ -48,6 +60,7 @@ import { createRouter, type Router } from '../platform/http/router';
 import type { IdempotencyStore } from '../platform/idempotency';
 import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
+import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
 import { mountWebhookRoutes, type WebhookIntake } from '../platform/webhooks';
 
 /**
@@ -133,6 +146,11 @@ export interface SurfaceDeps {
     breakGlass?: AdminAccessRoutesDeps['breakGlass'];
   };
   /**
+   * MOD-00 stage B: global search over the providers modules register (`GET /admin/v1/search`).
+   * Left out, the route answers no groups.
+   */
+  adminSearch?: AdminSearch;
+  /**
    * MOD-02-API-08: the A25 catalogue API (`/admin/v1/i18n`) and the published catalogue
    * (`GET /v1/i18n/{locale}`, `GET /public/v1/i18n/{locale}`). Left out, each answers 503.
    */
@@ -153,11 +171,13 @@ export interface SurfaceDeps {
    */
   catalogues?: { repository?: CatalogueRepository; memberOptions?: MemberOptionsSource };
   /**
-   * MOD-03: the member token service (`POST /v1/auth/refresh`) and member sign-in (API-04, with
-   * the bound `signInMember` that API-06a and API-07 call); each absent without a signing key, and
-   * its routes answer 503.
+   * MOD-03: the member token service (`POST /v1/auth/refresh`), member sign-in (API-04, with
+   * the bound `signInMember` that API-06a and API-07 call) and password reset (API-05); each
+   * absent without its dependencies, and its routes answer 503. MOD-03-API-08: the member's own
+   * account (sign-out also needs the token service).
    */
-  memberIdentity?: TokenRoutesDeps & { signIn?: SignInModule };
+  memberIdentity?: TokenRoutesDeps & { signIn?: SignInModule } & ResetRoutesDeps &
+    Omit<AccountRoutesDeps, 'guards'>;
   /**
    * MOD-03-API-03a: email sign-up (`POST /v1/auth/email/start`, `/verify`). Absent, both answer
    * 503.
@@ -165,6 +185,13 @@ export interface SurfaceDeps {
   memberSignup?: EmailSignup;
   /** MOD-03-API-06a: Google and Apple sign-in and S2. Absent, the four routes answer 503. */
   memberOAuth?: OAuthSignIn;
+  /** MOD-03-API-03b: `PATCH /v1/me/onboarding`, `POST /v1/me/onboarding/complete`. Absent, 503. */
+  memberOnboarding?: Onboarding;
+  memberSetup?: MemberSetup;
+  /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
+  memberPhone?: PhoneSignIn;
+  /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
+  memberSignInMethods?: SignInMethods;
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
@@ -176,6 +203,8 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.catalogues?.memberOptions ? { source: deps.catalogues.memberOptions } : {}),
     });
     mountTokenRoutes(router, deps.memberIdentity ?? {});
+    mountResetRoutes(router, deps.memberIdentity ?? {});
+    mountAccountRoutes(router, { ...deps.memberIdentity, guards: deps.auth.member });
     mountSignInRoutes(router, {
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
@@ -188,6 +217,23 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountOAuthRoutes(router, {
       rateLimits: deps.rateLimits,
       ...(deps.memberOAuth ? { oauth: deps.memberOAuth } : {}),
+    });
+    mountOnboardingRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberOnboarding ? { onboarding: deps.memberOnboarding } : {}),
+    });
+    mountMemberSetupRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberSetup ? { setup: deps.memberSetup } : {}),
+    });
+    mountPhoneSignInRoutes(router, {
+      rateLimits: deps.rateLimits,
+      ...(deps.memberPhone ? { phone: deps.memberPhone } : {}),
+    });
+    mountSignInMethodsRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.memberSignInMethods ? { methods: deps.memberSignInMethods } : {}),
     });
     return mountCatalogueRoute(router, 'member', deps.translations ?? unwiredTranslations);
   },
@@ -212,6 +258,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
         : {}),
       ...(deps.adminAccess.adminDevices ? { adminDevices: deps.adminAccess.adminDevices } : {}),
       ...(deps.adminAccess.breakGlass ? { breakGlass: deps.adminAccess.breakGlass } : {}),
+    });
+    mountAdminSearchRoute(router, {
+      guards: deps.auth.admin,
+      rateLimits: deps.rateLimits,
+      search: deps.adminSearch ?? emptyAdminSearch,
     });
     mountCatalogueAdminRoutes(router, {
       guards: deps.auth.admin,

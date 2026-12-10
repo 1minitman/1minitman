@@ -4,22 +4,33 @@ import { Search } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import { t } from '../lib/i18n';
 import { fuzzyFilter } from './fuzzy';
-import { NAVIGATION } from './navigation';
+import type { NavGroup } from './navigation';
 import { GO_TO } from './shortcut-list';
 
-interface Target {
-  to: string;
+/** Something the palette runs that is not a page: a preference, the shortcut list, sign-out. */
+export interface PaletteAction {
+  id: string;
   title: string;
+  run: () => void;
+}
+
+interface Target {
+  key: string;
+  title: string;
+  /** A page to open, or an action to run. */
+  to?: string;
+  run?: () => void;
   /** The "g m" shortcut for this page, when it has one. */
   hint?: string;
 }
 
-const targets = (): Target[] =>
-  NAVIGATION.flatMap((group) =>
+const pageTargets = (groups: readonly NavGroup[]): Target[] =>
+  groups.flatMap((group) =>
     group.items.map((item) => {
       const groupName = t(group.label);
       const itemName = t(item.label);
       return {
+        key: item.to,
         to: item.to,
         title: groupName === itemName ? itemName : `${groupName} · ${itemName}`,
         hint: GO_TO.find((entry) => entry.to === item.to)?.keys,
@@ -30,18 +41,38 @@ const targets = (): Target[] =>
 export interface CommandPaletteProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The pages it offers: those this admin may open. */
+  groups: readonly NavGroup[];
+  /** Actions after the pages (stage B); none on a page with no session. */
+  actions?: readonly PaletteAction[];
 }
 
 /**
- * The command palette (admin spec A04), stage A: navigation targets only. It never runs a
- * write. Fuzzy match on titles; up and down arrows move, Enter opens, Esc closes.
+ * The command palette (admin spec A04): the pages this admin may open, then actions that need
+ * no form (theme, density, the shortcut list, sign-out). It never runs a write on a record.
+ * Fuzzy match on titles; up and down arrows move, Enter opens or runs, Esc closes.
  */
-export const CommandPalette = ({ open, onOpenChange }: CommandPaletteProps) => {
+export const CommandPalette = ({
+  open,
+  onOpenChange,
+  groups,
+  actions = [],
+}: CommandPaletteProps) => {
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const listId = useId();
-  const all = useMemo(() => targets(), []);
+  const all = useMemo<Target[]>(
+    () => [
+      ...pageTargets(groups),
+      ...actions.map((action) => ({
+        key: `action:${action.id}`,
+        title: action.title,
+        run: action.run,
+      })),
+    ],
+    [groups, actions],
+  );
   const results = useMemo(() => fuzzyFilter(query, all, (target) => target.title), [all, query]);
   const current = Math.min(active, Math.max(0, results.length - 1));
 
@@ -58,7 +89,8 @@ export const CommandPalette = ({ open, onOpenChange }: CommandPaletteProps) => {
   const go = (target: Target | undefined) => {
     if (!target) return;
     onOpenChange(false);
-    void navigate({ to: target.to });
+    if (target.run) target.run();
+    else if (target.to) void navigate({ to: target.to });
   };
 
   const optionId = (index: number) => `${listId}-${index}`;
@@ -120,7 +152,7 @@ export const CommandPalette = ({ open, onOpenChange }: CommandPaletteProps) => {
       >
         {results.map((target, index) => (
           <li
-            key={target.to}
+            key={target.key}
             id={optionId(index)}
             role="option"
             aria-selected={index === current}

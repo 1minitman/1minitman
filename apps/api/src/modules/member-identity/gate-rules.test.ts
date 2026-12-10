@@ -30,14 +30,24 @@ const CORE = `${MI}/credential-core.test.ts`;
 const CORE_IT = `${MI}/credential-core.integration.test.ts`;
 const TOKENS = `${MI}/infrastructure/token-sessions.test.ts`;
 const RL = 'apps/api/src/platform/rate-limit/rate-limit.integration.test.ts';
-const RL_SEEDED = `${RL} › the 16 seeded policies load with their seeded values`;
+const RL_SEEDED = `${RL} › the 18 seeded policies load with their seeded values`;
 const RL_ENFORCED = `${RL} › every seeded policy is enforced by its key: request N allowed, N+1 refused`;
 const GUARD = 'apps/api/src/platform/auth/member.test.ts';
+const ONB = `${MI}/onboarding.test.ts`;
+const ONB_IT = `${MI}/onboarding.integration.test.ts`;
+const OAUTH_IT = `${MI}/oauth.integration.test.ts`;
+const RESET_IT = `${MI}/reset.integration.test.ts`;
+const PHONE_IT = `${MI}/phone-sign-in.integration.test.ts`;
 
 const GATE_RULES: Record<number, Row> = {
   1: {
-    proof: [`${SIGNIN} › a provider-only member is checked against the dummy hash`],
-    pending: '#191 (the E5 password step), #197 (provider-only accounts), #199 (adding a password)',
+    proof: [
+      `${SIGNIN} › a provider-only member is checked against the dummy hash`,
+      `${ONB_IT} › E3 to C4: names, password, draft, then the profile under row-level security`,
+      `${OAUTH_IT} › a provider-only account offers the code alone`,
+      `${RESET_IT} › complete: a provider-only member gains a password`,
+    ],
+    pending: '#199 (adding a password from D17)',
   },
   2: {
     proof: [
@@ -59,8 +69,10 @@ const GATE_RULES: Record<number, Row> = {
       `${SIGNIN} › an unknown address is checked against the dummy hash`,
       `${SIGNIN} › a wrong password is checked against the stored hash`,
       `${SIGNIN} › a right password that must change is refused after the same check (GAP-MOD03-48)`,
+      `${RESET_IT} › rule 4: the same answer and comparable timing for an account and for nobody`,
+      `${RESET_IT} › start: unknown, suspended, banned and deleted addresses get the same answer and no email`,
+      `${RESET_IT} › verify: a wrong code says so alike for an account and for nobody; a right one gives a token once`,
     ],
-    pending: '#168 (reset start answers the same for an unknown address)',
   },
   5: {
     proof: [
@@ -151,35 +163,75 @@ const GATE_RULES: Record<number, Row> = {
       `${TOKENS} › a session opens with a 90-day end, a 30-day refresh token and a verifying access token`,
     ],
   },
-  15: { proof: [], pending: '#201 (phone sign-in)' },
-  16: { proof: [], pending: '#197 (Google and Apple, S2 linking)' },
+  15: {
+    proof: [
+      `${PHONE_IT} › a number that signs in: an SMS code, and the code signs in on this device`,
+      `${PHONE_IT} › a number with phone sign-in off is a decoy too`,
+      `${PHONE_IT} › an unverified number is a decoy, and cannot be switched on for sign-in`,
+      `${PHONE_IT} › a changed number does not sign in until it is switched on; the old one no longer does`,
+      `${PHONE_IT} › a number that stops signing in before verify signs nobody in`,
+      `${PHONE_IT} › a number replaced after the code was sent signs nobody in`,
+      `${PHONE_IT} › an unknown number gets the same answer and a decoy, never an SMS`,
+    ],
+    deferred:
+      'turning off on a detected SIM swap: no signal vendor yet (GAP-MOD03-77, PLACEHOLDER)',
+  },
+  16: {
+    proof: [
+      `${OAUTH_IT} › the identity signs its member in; a sign-up with it is OB4 account_exists`,
+      `${OAUTH_IT} › Apple: a private-relay address matches by sub only; the shared name is kept`,
+      `${OAUTH_IT} › S2 by password: link_required, a wrong password counts, the right one links`,
+      `${OAUTH_IT} › S2 by e-mail code: link/start sends it, a wrong code counts, the right one links`,
+      `${OAUTH_IT} › an account with another Google identity: not_linked, or 409 for a sign-up`,
+    ],
+    deferred: 'the "provider linked" e-mail waits for MOD-11 templates (GAP-MOD03-31)',
+  },
   17: { proof: [], pending: '#199 (sign-in methods)' },
   18: {
     proof: [
       `${SIGNUP_IT} › an unfinished account resumes at its step on the same device row`,
       `${SIGNUP_IT} › an account past onboarding answers account_exists and nothing is written`,
+      `${OAUTH_IT} › the identity signs its member in; a sign-up with it is OB4 account_exists`,
+      `${OAUTH_IT} › S2 by password: link_required, a wrong password counts, the right one links`,
     ],
-    pending: '#197 (OB4 for a provider id or verified email)',
   },
   19: {
     proof: [
       `${SIGNUP_IT} › an unfinished account resumes at its step on the same device row`,
       'packages/db/src/change-set-0018.test.ts › the name may be empty in onboarding up to step 3, the step a provider sign-up enters at',
+      `${ONB} › each step saves and answers the next; C4 creates the profile from the draft`,
+      `${ONB} › resume: a step already done may be sent again and the step does not go back`,
+      `${ONB} › a later step is refused`,
+      `${ONB} › the e-mail path walks 3, 4, 5 … 9; a provider path skips the password`,
+      `${ONB} › a provider account skips the password and is refused one (rule 19)`,
+      `${OAUTH_IT} › sign-up with Google: the account at step 3, its identity, device and session`,
     ],
-    pending: '#191 (every step saved and resumed), #197 (providers start at step 5)',
   },
   20: {
     proof: [
       `${SIGNUP_IT} › the age gate holds a device until blocked_until`,
       `${SIGNUP} › refuses a device under the age-gate block (rule 20)`,
+      `${ONB} › 18 on the day (UTC) is enough; before 1900 or after today is out of range`,
+      `${ONB} › the birth date is locked once saved, also against an under-18 date`,
+      `${ONB} › under 18: the account is removed, the device blocked, the session ended`,
+      `${ONB_IT} › under 18: account and sessions gone, device blocked 30 days, session denied`,
+      `${ONB_IT} › rule 20: the under-18 removal is one transaction; a failure after it keeps everything`,
+      `${OAUTH_IT} › sign-up gates: registration closed, age gate, integrity`,
     ],
-    pending:
-      '#191 (the 18-or-over check, the locked date, deletion in one transaction, the 30-day block)',
   },
   21: { proof: [], pending: '#192 (C5 consents)' },
   22: { proof: [], pending: '#192 (C6 location snapped to the grid)' },
   23: { proof: [], pending: '#192 (beta invites)' },
-  24: { proof: [], pending: '#192 (nickname rules), #167 (names never shown)' },
+  24: {
+    proof: [
+      `${ONB} › the default nickname is the first name cut to 20 characters (GAP-MOD03-53)`,
+      `${ONB} › a reserved first name is refused before anything is saved`,
+      `${ONB_IT} › a reserved first name is refused and its hit recorded`,
+    ],
+    pending: '#192 (nickname rules)',
+    deferred:
+      'names never shown to other members: the profile read is built with MOD-04 (GAP-MOD03-78)',
+  },
   25: {
     proof: [
       `${GUARD} › re-authenticated within the window: the M+ route runs`,
@@ -237,10 +289,10 @@ describe("MOD-03's API gate: rules 1–28", () => {
   test('the rules still open are exactly those waiting on an open pull request', () => {
     const unproven = rulesWhere((row) => row.proof.length === 0);
     const pending = rulesWhere((row) => row.pending !== undefined);
-    expect(unproven).toEqual([15, 16, 17, 21, 22, 23, 24, 28]);
+    expect(unproven).toEqual([17, 21, 22, 23, 28]);
     expect(unproven.every((rule) => pending.includes(rule))).toBe(true);
-    expect(pending).toEqual([1, 4, 11, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 28]);
-    expect(rulesWhere((row) => row.deferred !== undefined)).toEqual([12, 25]);
+    expect(pending).toEqual([1, 11, 17, 21, 22, 23, 24, 25, 28]);
+    expect(rulesWhere((row) => row.deferred !== undefined)).toEqual([12, 15, 16, 24, 25]);
   });
 
   test('each proof is a plain, non-skipped test in the named file', async () => {

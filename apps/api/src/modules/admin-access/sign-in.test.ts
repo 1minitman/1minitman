@@ -56,8 +56,17 @@ const ORIGIN = 'http://localhost:5173';
 const BREACHED = 'a breached synthetic passphrase';
 const breach = { isBreached: (p: string) => Promise.resolve(p === BREACHED) };
 const FLOOR_MS = PASSWORD_STEP_FLOOR_MS;
+/**
+ * The time one password step may take in a test: the floor, or the argon2 check when that is
+ * longer. With all eight cores saturated the check took up to 3.5 s (P-0200); a test that signs
+ * in several times takes this per password step as its ceiling, not the 5 s default for all.
+ */
+const PASSWORD_STEP_CEILING_MS = 3_500;
 /** Password checks done so far: rule 8 is proved by counting, not only by timing. */
 let passwordChecks = 0;
+/** Time spent inside the password verifier so far, and the hashes it was given. */
+let passwordCheckMs = 0;
+const hashesChecked: string[] = [];
 
 describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12, 15)', () => {
   let database: Database;
@@ -193,7 +202,10 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         breach,
         verifyPassword: async (password, hash) => {
           passwordChecks += 1;
+          hashesChecked.push(hash);
+          const started = performance.now();
           const right = await verifyPassword(password, hash);
+          passwordCheckMs += performance.now() - started;
           const hook = afterPasswordCheck;
           if (right && hook) {
             afterPasswordCheck = undefined;
@@ -309,25 +321,42 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     const admins = [await makeAdmin('timing-a'), await makeAdmin('timing-b')];
     const timed = async (email: string, password?: string) => {
       const checksBefore = passwordChecks;
+      const hashMsBefore = passwordCheckMs;
       const start = performance.now();
       const res = await signInPassword(email, nextIp(), password);
-      return { res, ms: performance.now() - start, checks: passwordChecks - checksBefore };
+      const ms = performance.now() - start;
+      const checks = passwordChecks - checksBefore;
+      // The argon2 parameters of the hash checked: `$argon2id$v=19$m=…,t=…,p=…`.
+      const params = hashesChecked.at(-1)!.split('$').slice(0, 4).join('$');
+      // Time spent outside the hash: the account lookup, the attempt row, the answer, and the
+      // floor's wait when the hash ends before it.
+      return { res, checks, params, ms, restMs: ms - (passwordCheckMs - hashMsBefore) };
     };
     const median = (xs: number[]) => [...xs].sort((x, y) => x - y)[Math.floor(xs.length / 2)]!;
     const unknownMs: number[] = [];
     const wrongMs: number[] = [];
+    const restGaps: number[] = [];
     type Problem = Record<string, unknown>;
     let first: { a: Problem; b: Problem } = { a: {}, b: {} };
-    // Alternate the two paths so drift on a shared runner falls on both alike.
+    // Each round times one request of each path back to back, and which goes first alternates,
+    // so drift on a shared runner and any first-of-round cost fall on both alike.
     for (let i = 0; i < 9; i++) {
-      const unknown = await timed(`nobody.${i}.${run}@1minit.com`);
-      const wrong = await timed(admins[i % 2]!.email, 'not the password at all');
+      const unknownCall = () => timed(`nobody.${i}.${run}@1minit.com`);
+      const wrongCall = () => timed(admins[i % 2]!.email, 'not the password at all');
+      const unknownFirst = i % 2 === 0;
+      const one = await (unknownFirst ? unknownCall() : wrongCall());
+      const two = await (unknownFirst ? wrongCall() : unknownCall());
+      const [unknown, wrong] = unknownFirst ? [one, two] : [two, one];
       expect(unknown.res.status).toBe(401);
       expect(wrong.res.status).toBe(401);
-      // The same work on both paths, whatever the clock says: exactly one hash checked each.
+      // The same hash work on both paths, whatever the clock says: exactly one hash checked
+      // each, with the same argon2 cost (the dummy hash is made with the real parameters).
       expect([unknown.checks, wrong.checks]).toEqual([1, 1]);
+      expect(unknown.params).toStartWith('$argon2id$');
+      expect(unknown.params).toBe(wrong.params);
       unknownMs.push(unknown.ms);
       wrongMs.push(wrong.ms);
+      restGaps.push(unknown.restMs - wrong.restMs);
       if (i === 0)
         first = {
           a: (await unknown.res.json()) as Problem,
@@ -339,13 +368,15 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     expect({ ...b, instance: a.instance, request_id: a.request_id } as Problem).toEqual(a);
     // Neither path answers before the floor.
     expect(Math.min(...unknownMs, ...wrongMs)).toBeGreaterThanOrEqual(FLOOR_MS - 5);
-    // Both paths verify one hash and wait the same floor, so their medians match. The bound
-    // scales with this machine (a sixth of the typical time, at least 50 ms): on a runner
-    // where the hash outlasts the floor, a path that skipped the hash would differ by the
-    // hash time over the floor, well past it. Nine alternating samples keep runner noise under it
-    // (five let a 131 ms gap through on a shared runner, #112); the count above is the exact proof.
+    // With the hash work equal, what is left to differ is the time outside it, compared round by
+    // round. Timing whole requests compared mostly the hash: on a loaded runner it is nearly all
+    // of a request and swings by more than the bound from one call to the next (165 ms against
+    // 139 ms on CI). Outside the hash a request takes tens of milliseconds and the rounds agree
+    // within about 10 ms, even with the CPU saturated, so a path with extra work moves this
+    // median by all of that work. The bound: 50 ms, or a twentieth of the typical time on a slow
+    // machine, a third of the sixth the whole-request check allowed.
     const typical = median([...unknownMs, ...wrongMs]);
-    expect(Math.abs(median(unknownMs) - median(wrongMs))).toBeLessThan(Math.max(50, typical / 6));
+    expect(Math.abs(median(restGaps))).toBeLessThan(Math.max(50, typical / 20));
   }, 60_000);
 
   test('password, then TOTP: a session that reads GET /me; attempts and audit written (rules 9, 12)', async () => {
@@ -2100,112 +2131,117 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       expect(unknown.status).toBe(422);
     });
 
-    test('end my other sessions: all but this one, no step-up, a key, one audit entry (TRX-113)', async () => {
-      const admin = await makeAdmin('as-others');
-      const bystander = await makeAdmin('as-others-by');
-      const [a, b, c] = [nextIp(), nextIp(), nextIp()];
-      const first = await signedIn(admin, a);
-      const second = await signedIn(admin, b, 1);
-      const keep = await signedIn(admin, c, -1);
-      const keepId = await sessionIdOf(c, keep);
-      const other = await signedIn(bystander, nextIp());
-      // Someone with the password is between the password and the factor.
-      const pendingIp = nextIp();
-      const pending = cookiesOf(await signInPassword(admin.email, pendingIp));
-      // No step-up is asked for: the window of the asking session is long past.
-      await withAdminTx(database, (tx) =>
-        tx
-          .update(adminSessions)
-          .set({ reauthAt: new Date(clock.getTime() - 3_600_000) })
-          .where(eq(adminSessions.id, keepId)),
-      );
+    test(
+      'end my other sessions: all but this one, no step-up, a key, one audit entry (TRX-113)',
+      async () => {
+        const admin = await makeAdmin('as-others');
+        const bystander = await makeAdmin('as-others-by');
+        const [a, b, c] = [nextIp(), nextIp(), nextIp()];
+        const first = await signedIn(admin, a);
+        const second = await signedIn(admin, b, 1);
+        const keep = await signedIn(admin, c, -1);
+        const keepId = await sessionIdOf(c, keep);
+        const other = await signedIn(bystander, nextIp());
+        // Someone with the password is between the password and the factor.
+        const pendingIp = nextIp();
+        const pending = cookiesOf(await signInPassword(admin.email, pendingIp));
+        // No step-up is asked for: the window of the asking session is long past.
+        await withAdminTx(database, (tx) =>
+          tx
+            .update(adminSessions)
+            .set({ reauthAt: new Date(clock.getTime() - 3_600_000) })
+            .where(eq(adminSessions.id, keepId)),
+        );
 
-      const noKey = await app.request('/admin/v1/me/sessions/revoke-others', {
-        method: 'POST',
-        headers: { 'cf-connecting-ip': c, cookie: keep },
-      });
-      expect(noKey.status).toBe(400);
-      expect(await json(noKey)).toMatchObject({ reason: 'idempotency_key_required' });
-      expect((await send('GET', '/me', a, first)).status).toBe(200);
+        const noKey = await app.request('/admin/v1/me/sessions/revoke-others', {
+          method: 'POST',
+          headers: { 'cf-connecting-ip': c, cookie: keep },
+        });
+        expect(noKey.status).toBe(400);
+        expect(await json(noKey)).toMatchObject({ reason: 'idempotency_key_required' });
+        expect((await send('GET', '/me', a, first)).status).toBe(200);
 
-      const key = crypto.randomUUID();
-      const mark = await auditMark(admin.adminId);
-      const ended = await send('POST', '/me/sessions/revoke-others', c, keep, undefined, key);
-      expect(ended.status).toBe(200);
-      expect(await json(ended)).toEqual({ revoked: 2 });
-      // One row for the request, none per ended session.
-      expect(await auditSince(admin.adminId, mark)).toEqual(['admin.sessions.revoke_all']);
-      for (const [from, cookie] of [
-        [a, first],
-        [b, second],
-      ] as const) {
-        const gone = await send('GET', '/me', from, cookie);
-        expect(gone.status).toBe(401);
-        expect(await json(gone)).toMatchObject({ reason: 'session_expired', cause: 'revoked' });
-      }
-      // The asking session and another admin's session are untouched.
-      expect((await send('GET', '/me', c, keep)).status).toBe(200);
-      expect((await send('GET', '/me', a, other)).status).toBe(200);
-      // The sign-in that was half-way cannot finish.
-      const factor = await call(
-        '/auth/mfa/totp',
-        { factor_id: admin.factorId, code: code(admin.secret, 2) },
-        pendingIp,
-        pending,
-      );
-      expect(factor.status).toBe(401);
+        const key = crypto.randomUUID();
+        const mark = await auditMark(admin.adminId);
+        const ended = await send('POST', '/me/sessions/revoke-others', c, keep, undefined, key);
+        expect(ended.status).toBe(200);
+        expect(await json(ended)).toEqual({ revoked: 2 });
+        // One row for the request, none per ended session.
+        expect(await auditSince(admin.adminId, mark)).toEqual(['admin.sessions.revoke_all']);
+        for (const [from, cookie] of [
+          [a, first],
+          [b, second],
+        ] as const) {
+          const gone = await send('GET', '/me', from, cookie);
+          expect(gone.status).toBe(401);
+          expect(await json(gone)).toMatchObject({ reason: 'session_expired', cause: 'revoked' });
+        }
+        // The asking session and another admin's session are untouched.
+        expect((await send('GET', '/me', c, keep)).status).toBe(200);
+        expect((await send('GET', '/me', a, other)).status).toBe(200);
+        // The sign-in that was half-way cannot finish.
+        const factor = await call(
+          '/auth/mfa/totp',
+          { factor_id: admin.factorId, code: code(admin.secret, 2) },
+          pendingIp,
+          pending,
+        );
+        expect(factor.status).toBe(401);
 
-      const rows = await database.db
-        .select({ id: adminSessions.id, reason: adminSessions.revokeReason })
-        .from(adminSessions)
-        .where(eq(adminSessions.adminId, admin.adminId));
-      expect(rows.filter((row) => row.reason === 'sign_out_others')).toHaveLength(2);
-      expect(rows.find((row) => row.id === keepId)?.reason).toBeNull();
+        const rows = await database.db
+          .select({ id: adminSessions.id, reason: adminSessions.revokeReason })
+          .from(adminSessions)
+          .where(eq(adminSessions.adminId, admin.adminId));
+        expect(rows.filter((row) => row.reason === 'sign_out_others')).toHaveLength(2);
+        expect(rows.find((row) => row.id === keepId)?.reason).toBeNull();
 
-      // The replay answers the same and ends nothing more; a new key finds nothing to end.
-      const replay = await send('POST', '/me/sessions/revoke-others', c, keep, undefined, key);
-      expect(await json(replay)).toEqual({ revoked: 2 });
-      const again = await send('POST', '/me/sessions/revoke-others', c, keep);
-      expect(await json(again)).toEqual({ revoked: 0 });
+        // The replay answers the same and ends nothing more; a new key finds nothing to end.
+        const replay = await send('POST', '/me/sessions/revoke-others', c, keep, undefined, key);
+        expect(await json(replay)).toEqual({ revoked: 2 });
+        const again = await send('POST', '/me/sessions/revoke-others', c, keep);
+        expect(await json(again)).toEqual({ revoked: 0 });
 
-      // One entry per request that ran, with the count, as revoke-all writes it.
-      const audit = await database.db
-        .select({
-          targetType: adminAuditLog.targetType,
-          targetId: adminAuditLog.targetId,
-          sessionId: adminAuditLog.sessionId,
-          after: adminAuditLog.after,
-        })
-        .from(adminAuditLog)
-        .where(
-          and(
-            eq(adminAuditLog.adminId, admin.adminId),
-            eq(adminAuditLog.action, 'admin.sessions.revoke_all'),
-          ),
-        )
-        .orderBy(adminAuditLog.id);
-      expect(audit).toEqual([
-        {
-          targetType: 'admin_user',
-          targetId: admin.adminId,
-          sessionId: keepId,
-          after: { revoke_reason: 'sign_out_others', sessions_ended: 2 },
-        },
-        {
-          targetType: 'admin_user',
-          targetId: admin.adminId,
-          sessionId: keepId,
-          after: { revoke_reason: 'sign_out_others', sessions_ended: 0 },
-        },
-      ]);
+        // One entry per request that ran, with the count, as revoke-all writes it.
+        const audit = await database.db
+          .select({
+            targetType: adminAuditLog.targetType,
+            targetId: adminAuditLog.targetId,
+            sessionId: adminAuditLog.sessionId,
+            after: adminAuditLog.after,
+          })
+          .from(adminAuditLog)
+          .where(
+            and(
+              eq(adminAuditLog.adminId, admin.adminId),
+              eq(adminAuditLog.action, 'admin.sessions.revoke_all'),
+            ),
+          )
+          .orderBy(adminAuditLog.id);
+        expect(audit).toEqual([
+          {
+            targetType: 'admin_user',
+            targetId: admin.adminId,
+            sessionId: keepId,
+            after: { revoke_reason: 'sign_out_others', sessions_ended: 2 },
+          },
+          {
+            targetType: 'admin_user',
+            targetId: admin.adminId,
+            sessionId: keepId,
+            after: { revoke_reason: 'sign_out_others', sessions_ended: 0 },
+          },
+        ]);
 
-      // Without a session: 401, as every admin operation.
-      const anonymous = await app.request('/admin/v1/me/sessions/revoke-others', {
-        method: 'POST',
-        headers: { 'cf-connecting-ip': c, 'idempotency-key': crypto.randomUUID() },
-      });
-      expect(anonymous.status).toBe(401);
-    });
+        // Without a session: 401, as every admin operation.
+        const anonymous = await app.request('/admin/v1/me/sessions/revoke-others', {
+          method: 'POST',
+          headers: { 'cf-connecting-ip': c, 'idempotency-key': crypto.randomUUID() },
+        });
+        expect(anonymous.status).toBe(401);
+        // Five password steps: four sign-ins and the one left half-way.
+      },
+      5 * PASSWORD_STEP_CEILING_MS,
+    );
 
     test('the sign-in log: needs audit.read; newest first; ids past 2^53 page exactly', async () => {
       const reader = await manager('log-read', ['audit.read']);

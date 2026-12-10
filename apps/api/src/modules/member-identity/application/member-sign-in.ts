@@ -76,7 +76,8 @@ export interface CodePhoneSender {
     to: string;
     channel: Exclude<CodeChannel, 'email'>;
     code: string;
-    purpose: 'new_device';
+    /** `phone_sign_in`: P1's code (API-07). */
+    purpose: 'new_device' | 'phone_sign_in';
     locale: 'en' | 'pcm' | 'fr';
     expiresAt: Date;
   }): Promise<void>;
@@ -355,6 +356,31 @@ export const createMemberSignIn = (deps: MemberSignInDeps) => {
     };
   };
 
+  /** Rule 25's password check: a locked account is refused, a wrong password counts (L1). */
+  const accountPassword = async (
+    account: { id: string; email: string; passwordHash: string | null; mustChange: boolean },
+    password: string,
+  ) => {
+    await deps.lockout.assertNotLocked(account.email);
+    if (!(await passwordMatches(password, account))) {
+      throw await wrongPassword(account.email, account.id);
+    }
+  };
+
+  /**
+   * The signed-in member's current password, checked as at re-auth (`PUT /v1/me/password`,
+   * GAP-MOD03-76). A password that must be reset (PM6) changes only through reset (R1): 409
+   * `password_reset_required` before the password is read, so it never counts toward L1.
+   */
+  const checkPassword = async (memberId: string, password: string): Promise<void> => {
+    const account = await withMemberTx(deps.database, memberId, (tx) =>
+      repository.accountById(tx, memberId),
+    );
+    if (!account) throw unauthenticated();
+    if (account.mustChange) throw new ProblemError('password_reset_required');
+    await accountPassword(account, password);
+  };
+
   /**
    * `POST /v1/auth/reauth` (rule 25): the password, or the e-mail code, opens the 5-minute
    * window of this session. A wrong password counts toward the lockout like L1.
@@ -368,10 +394,7 @@ export const createMemberSignIn = (deps: MemberSignInDeps) => {
     );
     if (!account) throw unauthenticated();
     if ('password' in proof) {
-      await deps.lockout.assertNotLocked(account.email);
-      if (!(await passwordMatches(proof.password, account))) {
-        throw await wrongPassword(account.email, account.id);
-      }
+      await accountPassword(account, proof.password);
     } else {
       const challenge = await deps.otp.verify({
         purpose: 'reauth',
@@ -425,7 +448,7 @@ export const createMemberSignIn = (deps: MemberSignInDeps) => {
     });
   };
 
-  return { login, deviceStart, deviceVerify, reauthStart, reauth, answer };
+  return { login, deviceStart, deviceVerify, reauthStart, reauth, checkPassword, answer };
 };
 
 export type MemberSignIn = ReturnType<typeof createMemberSignIn>;
