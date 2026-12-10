@@ -48,6 +48,13 @@ export interface FakeState {
   streamEvents: string[];
   /** The environment `GET /me` reports (the shell's badge reads it). */
   environment: 'local' | 'dev' | 'demo' | 'staging' | 'production';
+  /** The admin's own notices, newest first (MOD-00-ADM-03b). */
+  notices: FakeNotice[];
+  /** What `GET /search` finds: the items of each group whose title holds the term. */
+  searchGroups: {
+    type: string;
+    items: { id: string; title: string; subtitle?: string; link: string }[];
+  }[];
   /** Every request seen, in order. */
   calls: {
     method: string;
@@ -57,6 +64,17 @@ export interface FakeState {
     body: unknown;
     idempotencyKey: string | null;
   }[];
+}
+
+export interface FakeNotice {
+  id: string;
+  type: string;
+  priority: 1 | 2 | 3;
+  title: string;
+  body: string | null;
+  link: string | null;
+  created_at: string;
+  read_at: string | null;
 }
 
 export interface FakeSession {
@@ -251,7 +269,50 @@ const badReason = (body: unknown) => {
     : undefined;
 };
 
+const emptyPage = { items: [], next_cursor: null, prev_cursor: null, has_more: false };
+
 const DEFAULTS: Record<string, Handler> = {
+  // The shell's own reads and writes (MOD-00-ADM-03b).
+  'GET /admin/v1/notifications': (_body, state, _path, query) => {
+    if (!signedIn(state)) return problem(401, 'unauthenticated');
+    const limit = Number(query.get('limit') ?? 25);
+    const offset = Number(query.get('cursor') || 0);
+    const shown = state.notices.filter((n) => query.get('unread') !== 'true' || !n.read_at);
+    const items = shown.slice(offset, offset + limit);
+    const more = offset + limit < shown.length;
+    return {
+      status: 200,
+      json: {
+        items,
+        next_cursor: more ? String(offset + limit) : null,
+        prev_cursor: null,
+        has_more: more,
+        unread_count: state.notices.filter((n) => !n.read_at).length,
+      },
+    };
+  },
+  'POST /admin/v1/notifications/{notification_id}/read': (_body, state, path) => {
+    const notice = state.notices.find((n) => path.endsWith(`/${n.id}/read`));
+    if (!notice) return problem(404, 'not_found');
+    notice.read_at ??= new Date().toISOString();
+    return { status: 200, json: notice };
+  },
+  'POST /admin/v1/notifications/read-all': (_body, state) => {
+    const unread = state.notices.filter((n) => !n.read_at);
+    for (const n of unread) n.read_at = new Date().toISOString();
+    return { status: 200, json: { marked: unread.length } };
+  },
+  'GET /admin/v1/search': (_body, state, _path, query) => {
+    const q = (query.get('q') ?? '').trim().toLowerCase();
+    const groups = state.searchGroups
+      .map((group) => ({
+        type: group.type,
+        items: group.items.filter((item) => item.title.toLowerCase().includes(q)),
+      }))
+      .filter((group) => group.items.length > 0);
+    return { status: 200, json: { groups } };
+  },
+  'GET /admin/v1/approvals': () => ({ status: 200, json: emptyPage }),
   'GET /admin/v1/me': (_body, state) =>
     over(state) ??
     (signedIn(state) ? { status: 200, json: me(state) } : problem(401, 'unauthenticated')),
@@ -497,6 +558,10 @@ const DEFAULTS: Record<string, Handler> = {
 };
 
 const PATTERNS: [RegExp, string][] = [
+  [
+    /^\/admin\/v1\/notifications\/[0-9a-f-]{36}\/read$/,
+    '/admin/v1/notifications/{notification_id}/read',
+  ],
   [/^\/admin\/v1\/invites\/[^/]+\/accept$/, '/admin/v1/invites/{token}/accept'],
   [/^\/admin\/v1\/audit\/[^/]+\/\d+$/, '/admin/v1/audit/{created_at}/{id}'],
   [/^\/admin\/v1\/exports\/[0-9a-f-]{36}\/download-link$/, '/admin/v1/exports/{id}/download-link'],
@@ -574,6 +639,8 @@ export const fakeConsoleApi = async (
     clockAhead: 0,
     streamEvents: [],
     environment: 'staging',
+    notices: [],
+    searchGroups: [],
     roleKeys: ['super_admin'],
     calls: [],
     ...initial,
