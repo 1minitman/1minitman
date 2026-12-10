@@ -172,15 +172,7 @@ const memberRecovery = createPasswordReset({
 });
 // Member sign-in (MOD-03-API-04) on the credential core (API-01) and the token service. The code
 // senders stay unwired until MOD-11 seeds the code templates (GAP-MOD03-24, -46): the code steps
-// answer 503, as the password reset does.
-const credentialCore = createCredentialCore({
-  database,
-  redis,
-  rateLimits,
-  breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
-  integrity: integrityVerifierFor(env.APP_ENV),
-  logger,
-});
+// answer 503, as the password reset does. It shares the credential core above.
 const memberSignIn = sessionTokens
   ? createSignInModule({
       database,
