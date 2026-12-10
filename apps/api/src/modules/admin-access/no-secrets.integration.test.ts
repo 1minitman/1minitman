@@ -5,6 +5,7 @@ import {
   adminAuditLog,
   adminLoginAttempts,
   adminMfaFactors,
+  adminNotifications,
   adminRecoveryCodes,
   adminRolePermissions,
   adminRoles,
@@ -29,6 +30,7 @@ import {
   staticPolicySource,
 } from '../../platform/rate-limit';
 import { createCatalogueRepository, registerCatalogueExecutors } from '../catalogues';
+import { createConsoleRepository } from '../console';
 import { createTemplateRepository, registerTemplateExecutors } from '../notifications';
 import {
   createConfigAdminRepository,
@@ -460,6 +462,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     // Search needs a term of 2 to 100 characters; with no provider registered it answers
     // `{ groups: [] }`, which is still scanned.
     if (path === '/search') return '?q=scan';
+    if (path === '/saved-views') return '?module=A98';
     if (path === '/config/app-versions/preview') {
       return '?platform=ios&min_supported=1.0.0&latest=1.0.0';
     }
@@ -591,6 +594,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       },
       platformAdmin: { repository: createPlatformAdminRepository(database) },
       catalogues: { repository: createCatalogueRepository(database) },
+      console: { repository: createConsoleRepository(database) },
       ...(memberDatabase
         ? {
             translations: createTranslationsModule({
@@ -671,6 +675,13 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         await tx.delete(adminUserRoles).where(inArray(adminUserRoles.adminId, ids));
         await tx.delete(adminTrustedDevices).where(inArray(adminTrustedDevices.adminId, ids));
         await tx.delete(adminSecurityAlerts).where(inArray(adminSecurityAlerts.adminId, ids));
+        await tx.delete(adminNotifications).where(inArray(adminNotifications.adminId, ids));
+        await tx.execute(
+          sql`DELETE FROM admin_saved_views WHERE admin_id IN (${sql.join(
+            ids.map((id) => sql`${id}::uuid`),
+            sql`, `,
+          )})`,
+        );
         await tx
           .update(adminSessions)
           .set({ revokedAt: new Date(), revokeReason: 'test_cleanup' })
@@ -1127,6 +1138,60 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         {},
       );
     }
+
+    // The console's own rows (P-0223): a notice of A's marked read, then read-all; a saved view
+    // made, changed and deleted, behind its ETag.
+    const [notice] = await withAdminTx(database, (tx) =>
+      tx
+        .insert(adminNotifications)
+        .values({ adminId: a.adminId, type: 'export.ready', title: 'Scan notice', link: '/' })
+        .returning({ id: adminNotifications.id }),
+    );
+    const read = await call(
+      'POST /notifications/{notification_id}/read',
+      'POST',
+      `/notifications/${notice!.id}/read`,
+      session,
+    );
+    expect(read.status).toBe(200);
+    await withAdminTx(database, (tx) =>
+      tx
+        .insert(adminNotifications)
+        .values({ adminId: a.adminId, type: 'export.ready', title: 'Scan notice 2', link: '/' }),
+    );
+    expect(
+      (await call('POST /notifications/read-all', 'POST', '/notifications/read-all', session))
+        .status,
+    ).toBe(200);
+    const view = await call('POST /saved-views', 'POST', '/saved-views', session, {
+      module: 'A98',
+      name: `Scan view ${run}`,
+      query: 'status=open',
+    });
+    expect(view.status).toBe(201);
+    const withTag = (method: string, path: string, tag: string, body?: unknown) =>
+      app.request(`/admin/v1${path}`, {
+        method,
+        headers: {
+          'cf-connecting-ip': from(),
+          cookie: session,
+          'idempotency-key': crypto.randomUUID(),
+          'if-match': tag,
+          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    const viewPath = `/saved-views/${String(view.json.id)}`;
+    const changed = await record(
+      'PATCH /saved-views/{view_id}',
+      await withTag('PATCH', viewPath, view.res.headers.get('etag') ?? '', { name: `Scan ${run}` }),
+    );
+    expect(changed.status).toBe(200);
+    const removed = await record(
+      'DELETE /saved-views/{view_id}',
+      await withTag('DELETE', viewPath, changed.headers.get('etag') ?? ''),
+    );
+    expect(removed.status).toBe(204);
 
     await storedSecrets([
       a.adminId,
