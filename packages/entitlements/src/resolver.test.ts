@@ -57,6 +57,12 @@ describe('parseEntitlementSet', () => {
       'is not int_or_unlimited',
     );
   });
+
+  test('an int entitlement refuses a fraction', () => {
+    expect(() => parseEntitlementSet({ ...fullSet(), 'media.photos_max': 2.5 })).toThrow(
+      'is not int',
+    );
+  });
 });
 
 describe('parseMemberEntitlements', () => {

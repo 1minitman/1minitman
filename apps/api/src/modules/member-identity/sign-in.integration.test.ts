@@ -781,6 +781,37 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     expect((await post('/auth/reauth', { password: PASSWORD })).status).toBe(401);
   });
 
+  test('re-auth by password counts toward the lock, and a locked account cannot re-auth', async () => {
+    const { email } = await newMember();
+    const { access_token: token, sessionId } = await signInNewDevice(email, `device-${run}-lk`);
+    const auth = { authorization: `Bearer ${token}` };
+    const statuses: number[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      statuses.push((await post('/auth/reauth', { password: `wrong ${i}` }, auth)).status);
+    }
+    expect(statuses).toEqual([401, 401, 401, 401, 423]);
+    // The right password is refused while the lock runs, and no window opens.
+    expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(423);
+    expect(await redis.exists(reauthKey(sessionId))).toBe(false);
+  });
+
+  test('a device whose trust was revoked needs the code again', async () => {
+    const { id, email } = await newMember();
+    const device = `device-${run}-rv`;
+    await signInNewDevice(email, device);
+    const trusted = (await (await login(email, device)).json()) as Record<string, unknown>;
+    expect(trusted.access_token).toBeString();
+    await admin.db.execute(sql`
+      UPDATE devices SET revoked_at = now()
+       WHERE user_id = ${id}::uuid AND fingerprint_hash = ${Buffer.from(sha(device), 'hex')}`);
+    const again = await login(email, device);
+    expect(again.status).toBe(200);
+    const body = (await again.json()) as Record<string, unknown>;
+    expect(body.access_token).toBeUndefined();
+    expect(body.pending_token).toBeString();
+    trackPending(body.pending_token as string);
+  });
+
   test('PM6 not_me ends every session, retires the password and is answered once', async () => {
     const { id, email } = await newMember();
     const first = await signInNewDevice(email, `device-${run}-h`);
