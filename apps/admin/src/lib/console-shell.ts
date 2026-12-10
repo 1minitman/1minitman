@@ -32,18 +32,12 @@ export const bellLabel = (unread: number) =>
     ? t('admin.notifications.bell_unread', { count: unread })
     : t('admin.notifications.title');
 
-/** How many approvals the chip reads at most (GAP-MOD00-84). */
-export const APPROVALS_CHIP_LIMIT = 100;
-
 /**
- * The approvals chip (GAP-MOD00-84): "N waiting for you", "100+ waiting for you" when there are
- * more than one page holds; nothing at zero.
+ * The approvals chip (GAP-MOD00-84): "N waiting for you" from `GET /approvals/count`, the whole
+ * count with no cap; nothing at zero.
  */
-export const approvalsChip = (waiting: number, hasMore: boolean): string | undefined => {
-  if (waiting <= 0) return undefined;
-  const count = hasMore ? `${APPROVALS_CHIP_LIMIT}+` : String(waiting);
-  return t('admin.approvals_chip.label', { count });
-};
+export const approvalsChip = (waiting: number): string | undefined =>
+  waiting > 0 ? t('admin.approvals_chip.label', { count: String(waiting) }) : undefined;
 
 export type SearchTerm = { state: 'short' } | { state: 'long' } | { state: 'ready'; q: string };
 

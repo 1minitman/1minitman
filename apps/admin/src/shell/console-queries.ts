@@ -5,7 +5,6 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { api } from '../lib/api';
-import { APPROVALS_CHIP_LIMIT } from '../lib/console-shell';
 import { IDEMPOTENCY_HEADER } from '../lib/idempotency';
 import { call } from '../lib/problem';
 
@@ -54,15 +53,11 @@ export const noticePagesQuery = (unread: boolean) =>
     retry: false,
   });
 
-/** "N waiting for you" (GAP-MOD00-84): one page of the requests the admin may decide. */
+/** "N waiting for you" (GAP-MOD00-84): how many requests the admin may decide. */
 export const waitingApprovalsQuery = queryOptions({
   queryKey: ['approvals', 'waiting-chip'],
   queryFn: () =>
-    call(
-      api.GET('/admin/v1/approvals', {
-        params: { query: { tab: 'waiting', limit: APPROVALS_CHIP_LIMIT } },
-      }),
-    ),
+    call(api.GET('/admin/v1/approvals/count', { params: { query: { tab: 'waiting' } } })),
   refetchInterval: SHELL_POLL_MS,
   refetchOnWindowFocus: true,
   retry: false,
