@@ -54,6 +54,8 @@ export interface LockoutRecord {
 export interface CredentialStore {
   /** The newest unconsumed challenge for this destination and purpose, or null. */
   liveChallenge(destinationHash: string, purpose: OtpPurpose): Promise<OtpChallenge | null>;
+  /** The challenge with this id, used or not, or null (API-07). */
+  challengeById(id: string): Promise<OtpChallenge | null>;
   createChallenge(input: NewOtpChallenge): Promise<OtpChallenge>;
   /** A new code on the same challenge: `sends + 1`, `last_sent_at = now()`, a fresh expiry. */
   resend(id: string, codeHash: string, ttlMinutes: number): Promise<OtpChallenge>;

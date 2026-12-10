@@ -259,7 +259,7 @@ export interface components {
             errors?: {
                 path: string;
                 /** @enum {string} */
-                code: "required" | "invalid_format" | "too_short" | "too_long" | "out_of_range" | "contact_details" | "reserved" | "breached" | "disposable_email" | "voip_blocked" | "not_allowed" | "self";
+                code: "required" | "invalid_format" | "too_short" | "too_long" | "out_of_range" | "contact_details" | "reserved" | "breached" | "disposable_email" | "provider_email_unverified" | "voip_blocked" | "not_allowed" | "self";
                 message: string;
             }[];
             entitlement?: string;

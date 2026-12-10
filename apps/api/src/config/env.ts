@@ -121,6 +121,18 @@ const EnvSchema = z
     JWT_PRIVATE_KEY: z.string().default(''),
     JWT_PUBLIC_KEY: z.string().default(''),
     /**
+     * Google and Apple sign-in (MOD-03-API-06a, GAP-MOD03-28): the audiences an id token may carry.
+     * Public values, not secrets. The API never reads the `EXPO_PUBLIC_*` copies the app builds
+     * with. A provider with none of its values set refuses every token (401
+     * `provider_token_invalid`).
+     */
+    GOOGLE_OAUTH_WEB_CLIENT_ID: z.string().default(''),
+    GOOGLE_OAUTH_IOS_CLIENT_ID: z.string().default(''),
+    GOOGLE_OAUTH_ANDROID_CLIENT_ID: z.string().default(''),
+    /** Apple's Services ID (the website) and the app's bundle id (iOS). */
+    APPLE_SERVICES_ID: z.string().default(''),
+    APPLE_APP_BUNDLE_ID: z.string().default(''),
+    /**
      * Field encryption of `_enc` columns (TRX-057 as amended, 1MM-ADR-0083). Before production:
      * the local master key, 32 random bytes in base64 (`openssl rand -base64 32`), one per
      * environment, set on the host only. Refused in production, which uses the KMS key below.

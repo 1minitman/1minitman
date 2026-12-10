@@ -406,6 +406,24 @@ export const builderRequests = (mode: BuilderMode, draft: RoleDraft): BuilderReq
   return [{ op: 'create', body: { ...columns, permissions, reason } }];
 };
 
+/**
+ * What a request changes, without its reason: two requests with the same key ask for the same
+ * change, whatever reason each gives.
+ */
+export const requestKey = (request: BuilderRequest) => {
+  const { reason: _reason, ...change } = request.body;
+  return JSON.stringify({ ...request, body: change });
+};
+
+/**
+ * The requests still to send after some were accepted: a builder edit whose second request was
+ * refused sends only that one again, not the first a second time (#198 review).
+ */
+export const unsentRequests = (
+  requests: readonly BuilderRequest[],
+  sentKeys: ReadonlySet<string>,
+) => requests.filter((request) => !sentKeys.has(requestKey(request)));
+
 /** The role keys the signed-in admin holds now: none of their permissions can be changed here. */
 export const heldRoleKeys = (roles: readonly { key: string }[] | undefined) =>
   new Set((roles ?? []).map((role) => role.key));

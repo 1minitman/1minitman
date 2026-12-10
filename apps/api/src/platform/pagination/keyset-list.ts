@@ -50,6 +50,11 @@ export const defineKeysetList = <S extends string>(args: {
    * a value past 2^53 reaches the cursor whole.
    */
   idKind?: KeysetIdKind;
+  /**
+   * A sort's former name, when the list renamed it (the bare field before `field:direction`,
+   * MOD-01-API-followup-list-sort-form): cursors issued under it keep paging.
+   */
+  formerly?: Partial<Record<S, string>>;
 }) => ({
   plan(query: ListQuery): PlannedPage {
     const sort = Object.hasOwn(args.sorts, query.sort) ? args.sorts[query.sort as S] : undefined;
@@ -60,7 +65,13 @@ export const defineKeysetList = <S extends string>(args: {
       });
     }
     const idKind = args.idKind ?? 'uuid';
-    const codec = createCursorCodec({ list: args.list, sort: query.sort, kind: sort.kind, idKind });
+    const codec = createCursorCodec({
+      list: args.list,
+      sort: query.sort,
+      kind: sort.kind,
+      idKind,
+      formerly: args.formerly?.[query.sort as S],
+    });
     const position = codec.decode(query.cursor);
     const plan = keysetPlan({ sort, id: args.id, idKind, limit: query.limit, position });
     return {

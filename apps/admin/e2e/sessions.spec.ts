@@ -487,7 +487,8 @@ test.describe('the next admin in this tab', () => {
     await page.getByTestId('sign-in.submit').click();
     await page.getByTestId('mfa.code').fill(GOOD_CODE);
     await page.getByTestId('mfa.confirm').click();
-    await expect(page).toHaveURL(/\/overview$/);
+    // Sign-in lands on the first page this admin may open (none of Overview's permissions).
+    await expect(page).toHaveURL(/\/access\/approvals$/);
     await page.evaluate(() => {
       history.pushState({}, '', '/access/sessions');
       window.dispatchEvent(new PopStateEvent('popstate'));

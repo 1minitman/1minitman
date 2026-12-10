@@ -560,7 +560,7 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
       expect('payload' in own && own.payload.after.email).toBe(email('masked'));
       const page = await access.approvals.list(
         reader.adminId,
-        { limit: 100, sort: 'requested_at' },
+        { limit: 100, sort: 'requested_at:desc' },
         { tab: 'all' },
       );
       const listed =
@@ -847,7 +847,7 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
       });
       const waiting = await access.approvals.list(
         decider.adminId,
-        { limit: 100, sort: 'requested_at' },
+        { limit: 100, sort: 'requested_at:desc' },
         { tab: 'waiting' },
       );
       expect('items' in waiting && waiting.items.some((i) => i.id === asked.approvalId)).toBe(
@@ -855,7 +855,7 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
       );
       const waitingSuper = await access.approvals.list(
         superDecider.adminId,
-        { limit: 100, sort: 'requested_at' },
+        { limit: 100, sort: 'requested_at:desc' },
         { tab: 'waiting' },
       );
       expect(
