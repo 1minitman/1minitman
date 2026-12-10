@@ -6,7 +6,6 @@ import {
   type CatalogueRepository,
   type MemberOptionsSource,
 } from '../modules/catalogues';
-import { mountEventRoutes, type EventIngest } from '../modules/analytics';
 import {
   mountAccountRoutes,
   mountMemberSetupRoutes,
@@ -33,11 +32,15 @@ import {
 import {
   mountBroadcastAdminRoutes,
   mountLogAdminRoutes,
+  mountAnnouncementAdminRoutes,
+  mountAnnouncementMemberRoutes,
   mountTemplateAdminRoutes,
   type DeliveryLogs,
   type Notifications,
   type BroadcastRepository,
   type TemplatePreview,
+  type AnnouncementRepository,
+  type MemberAnnouncements,
   type TemplateRepository,
 } from '../modules/notifications';
 import {
@@ -178,6 +181,7 @@ export interface SurfaceDeps {
   /** MOD-11-API-06: the A26 logs and e-mail suppressions; absent, the routes answer 503. */
   notificationLogs?: DeliveryLogs;
   notificationBroadcasts?: { repository?: BroadcastRepository };
+  notificationAnnouncements?: { repository?: AnnouncementRepository };
   /** MOD-02-API-06: rate limits, markets, vendors, webhook health and jobs. Absent, 503. */
   platformAdmin?: { repository?: PlatformAdminRepository };
   /**
@@ -208,8 +212,8 @@ export interface SurfaceDeps {
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
   memberSignInMethods?: SignInMethods;
-  /** MOD-18-API-02: `POST /v1/events`. Absent, it answers 503 after its guards. */
-  analyticsEvents?: EventIngest;
+  /** MOD-11-API-05c-b: the member's announcements. Absent, both routes answer 503. */
+  memberAnnouncements?: MemberAnnouncements;
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
@@ -260,10 +264,9 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       rateLimits: deps.rateLimits,
       ...(deps.memberSignInMethods ? { methods: deps.memberSignInMethods } : {}),
     });
-    mountEventRoutes(router, {
+    mountAnnouncementMemberRoutes(router, {
       guards: deps.auth.member,
-      rateLimits: deps.rateLimits,
-      ...(deps.analyticsEvents ? { ingest: deps.analyticsEvents } : {}),
+      ...(deps.memberAnnouncements ? { announcements: deps.memberAnnouncements } : {}),
     });
     return mountCatalogueRoute(router, 'member', deps.translations ?? unwiredTranslations);
   },
@@ -334,6 +337,22 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       ...(deps.notificationBroadcasts?.repository
         ? { repository: deps.notificationBroadcasts.repository }
+        : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    mountBroadcastAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.notificationBroadcasts?.repository
+        ? { repository: deps.notificationBroadcasts.repository }
+        : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    mountAnnouncementAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.notificationAnnouncements?.repository
+        ? { repository: deps.notificationAnnouncements.repository }
         : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });

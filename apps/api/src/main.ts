@@ -1,4 +1,3 @@
-import { createAnalyticsModule } from './modules/analytics';
 import { assertAppEnv, createDatabase } from '@1minitman/db';
 import { RedisClient } from 'bun';
 import { createApp } from './app';
@@ -22,11 +21,14 @@ import {
   registerCatalogueExecutors,
 } from './modules/catalogues';
 import {
+  createAnnouncementRepository,
+  createMemberAnnouncements,
   createNotifications,
   createBroadcastRepository,
   createDeliveryLogs,
   createTemplatePreview,
   createTemplateRepository,
+  registerAnnouncementExecutors,
   registerBroadcastExecutors,
   registerTemplateExecutors,
 } from './modules/notifications';
@@ -309,6 +311,7 @@ registerPlatformExecutors(
 registerCatalogueExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
+registerAnnouncementExecutors(adminAccess.approvalRegistry);
 // Admin global search (MOD-00 stage B): modules register their result types here; each is read
 // only by the holders of its permission, checked by MOD-01's pipeline. None is registered yet
 // (members come with MOD-04).
@@ -404,9 +407,6 @@ const memberOnboarding = createOnboardingModule({
 });
 // Nickname, location, consents and the legal read (MOD-03-API-03c).
 const memberSetup = createMemberSetupModule({ database, logger, appEnv: env.APP_ENV });
-// Product events (MOD-18-API-02). Answers 503 until the owner sets `analytics.batch_max_events`
-// (GAP-MOD18-18).
-const analytics = createAnalyticsModule({ database, redis, logger });
 
 // Google and Apple sign-in (MOD-03-API-06a) on the same core and sign-in step. The S2 code e-mail
 // waits for MOD-11's template (GAP-MOD03-31): `oauth/link/start` answers 503 until it is wired.
@@ -515,7 +515,7 @@ const app = createApp({
     memberSetup,
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
-    analyticsEvents: analytics.ingest,
+    memberAnnouncements: createMemberAnnouncements(database),
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),
@@ -544,6 +544,7 @@ const app = createApp({
       }),
     },
     notificationBroadcasts: { repository: createBroadcastRepository(adminDatabase) },
+    notificationAnnouncements: { repository: createAnnouncementRepository(adminDatabase) },
     notificationLogs: createDeliveryLogs({ database: adminDatabase }),
     console: { repository: createConsoleRepository(adminDatabase) },
     configAdmin: {
