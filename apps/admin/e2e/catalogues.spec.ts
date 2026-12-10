@@ -348,6 +348,15 @@ test.describe('languages and report reasons (MOD-02-ADM-03b)', () => {
     await expect(page.getByTestId('catalogues.add')).toHaveCount(0);
   });
 
+  test('a direct visit to add a report reason needs abuse rules', async ({ page }) => {
+    const { console } = await open(page, '/engagement/catalogues/report-reasons/new');
+    await expect(
+      page.getByText("You don't have permission to do this. Ask an admin for access."),
+    ).toBeVisible();
+    await expect(editor(page)).toHaveCount(0);
+    expect(writes(console, 'POST')).toEqual([]);
+  });
+
   test('a new report reason is a request, sorted after the last', async ({ page }) => {
     const { console } = await open(page, '/engagement/catalogues/report-reasons/new', {
       permissions: ABUSE,
