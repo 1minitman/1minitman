@@ -7,11 +7,7 @@
 // schedule without a rebuild [WEB W06]; the API edge-caches the answer for 60 s (TRX-021).
 import type { PublicSiteConfigBody } from '@1minitman/contracts';
 
-export type SiteConfig = Pick<
-  PublicSiteConfigBody,
-  'banner' | 'maintenance' | 'help_cache_limit' | 'locales'
->;
-export type SiteLocale = SiteConfig['locales'][number];
+export type SiteConfig = Pick<PublicSiteConfigBody, 'banner' | 'maintenance' | 'help_cache_limit'>;
 type StoredBanner = NonNullable<SiteConfig['banner']>;
 type LocalisedText = Record<string, string>;
 
@@ -21,8 +17,12 @@ export const CONFIG_KEY = 'mm-site-config';
 export const DISMISSED_KEY = 'mm-banner-dismissed';
 /** Until a config has been read: the coordinator default (GAP-MOD00-56 (h)). */
 export const DEFAULT_HELP_LIMIT = 50;
-/** The bounds of `site.help_cache_limit` (TRX-170). */
-const HELP_LIMIT_RANGE = { min: 1, max: 500 } as const;
+/**
+ * The smallest limit the site takes. No upper bound here: the API holds the key's bounds
+ * (TRX-170), and its maximum is a placeholder the owner may raise (GAP-MOD02-60), so a copy here
+ * would silently ignore a raise.
+ */
+const HELP_LIMIT_MIN = 1;
 const KINDS = ['incident', 'maintenance', 'offer', 'info'] as const;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -69,19 +69,10 @@ export function readConfig(value: unknown): SiteConfig | null {
     return null;
   }
   const limit = value.help_cache_limit;
-  // W04: entries that are not a language are dropped, so one bad entry hides nothing else.
-  const locales = (Array.isArray(value.locales) ? value.locales : []).filter(
-    (entry): entry is SiteLocale =>
-      isRecord(entry) &&
-      typeof entry.code === 'string' &&
-      typeof entry.native_name === 'string' &&
-      typeof entry.enabled === 'boolean',
-  );
   return {
     banner,
     maintenance: { enabled, message, until, status_url, exempt_forms },
     help_cache_limit: typeof limit === 'number' ? limit : null,
-    locales: locales.map(({ code, native_name, enabled }) => ({ code, native_name, enabled })),
   };
 }
 
@@ -270,13 +261,10 @@ export function dismiss(storage: Storage | undefined, id: string): void {
   }
 }
 
-/** The help-article limit for the service worker: the config's, inside its bounds, else 50. */
+/** The help-article limit for the service worker: the config's when a whole number ≥ 1, else 50. */
 export function helpLimit(config: SiteConfig | null): number {
   const limit = config?.help_cache_limit;
-  return typeof limit === 'number' &&
-    Number.isInteger(limit) &&
-    limit >= HELP_LIMIT_RANGE.min &&
-    limit <= HELP_LIMIT_RANGE.max
+  return typeof limit === 'number' && Number.isSafeInteger(limit) && limit >= HELP_LIMIT_MIN
     ? limit
     : DEFAULT_HELP_LIMIT;
 }

@@ -85,11 +85,11 @@ const ICONS = {
     dismissedIds,
     formPause,
     helpLimit,
+    loadConfig,
     savedConfig,
     type Copy,
     type SiteConfig,
   } from '../lib/site-config';
-  import { browserStorage as store, siteConfig } from '../lib/site-config-client';
 
   const root = document.querySelector<HTMLElement>('[data-site-banner]');
   if (root) {
@@ -100,6 +100,13 @@ const ICONS = {
       pausedUntil: data.copyPausedUntil ?? '',
       paused: data.copyPaused ?? '',
       status: data.copyStatus ?? '',
+    };
+    const store = (name: 'localStorage' | 'sessionStorage') => {
+      try {
+        return window[name];
+      } catch {
+        return undefined;
+      }
     };
     const rule = root.querySelector<HTMLElement>('[data-banner-rule]')!;
     const message = root.querySelector<HTMLElement>('[data-banner-message]')!;
@@ -184,7 +191,15 @@ const ICONS = {
     render();
     pauseForms();
 
-    siteConfig().then((loaded) => {
+    // A plain fetch, not the typed client: that one brings the contract's validation library,
+    // which tries eval (refused by the policy) and would add 90 KB to every page. The answer is
+    // checked by readConfig instead.
+    const address = new URL('/public/v1/config', data.apiUrl);
+    loadConfig(async () => {
+      const response = await fetch(address, { headers: { Accept: 'application/json' } });
+      if (!response.ok) throw new Error(`config: ${response.status}`);
+      return response.json();
+    }, store('localStorage')).then((loaded) => {
       config = loaded;
       render();
       pauseForms();

@@ -86,19 +86,7 @@ const show = (cfg, extra = {}) =>
 
 test('reading: the parts the site uses, and null for anything that is not a config', () => {
   const read = readConfig(config({ banner: banner(), help_cache_limit: 80 }));
-  assert.deepEqual(Object.keys(read), ['banner', 'maintenance', 'help_cache_limit', 'locales']);
-  // W04: the languages, with any entry that is not one dropped; none when the list is missing.
-  const withLocales = readConfig(
-    config({
-      locales: [
-        { code: 'fr', native_name: 'Français', enabled: false, extra: 1 },
-        { code: 'pcm', native_name: 7, enabled: true },
-        'en',
-      ],
-    }),
-  );
-  assert.deepEqual(withLocales.locales, [{ code: 'fr', native_name: 'Français', enabled: false }]);
-  assert.deepEqual(readConfig({ ...config(), locales: undefined }).locales, []);
+  assert.deepEqual(Object.keys(read), ['banner', 'maintenance', 'help_cache_limit']);
   assert.equal(read.help_cache_limit, 80);
   assert.equal(readConfig(config({ help_cache_limit: null })).help_cache_limit, null);
   for (const bad of [
@@ -310,13 +298,16 @@ test('dismissals last the visit, once per id; storage that fails loses them quie
   dismiss(undefined, 'b1');
 });
 
-test('the help-article limit: the config value inside 1–500, else 50', () => {
+test('the help-article limit: the config value when a whole number ≥ 1, else 50; no upper bound of its own', () => {
   assert.equal(DEFAULT_HELP_LIMIT, 50);
   assert.equal(helpLimit(null), 50);
   assert.equal(helpLimit(readConfig(config({ help_cache_limit: 120 }))), 120);
   assert.equal(helpLimit(readConfig(config({ help_cache_limit: 1 }))), 1);
   assert.equal(helpLimit(readConfig(config({ help_cache_limit: 500 }))), 500);
-  for (const bad of [0, 501, 2.5, null]) {
+  // An owner raise of the key's placeholder maximum (GAP-MOD02-60) reaches the worker.
+  assert.equal(helpLimit(readConfig(config({ help_cache_limit: 501 }))), 501);
+  assert.equal(helpLimit(readConfig(config({ help_cache_limit: 2000 }))), 2000);
+  for (const bad of [0, -3, 2.5, 2 ** 60, null]) {
     assert.equal(helpLimit(readConfig(config({ help_cache_limit: bad }))), 50, String(bad));
   }
 });

@@ -26,7 +26,8 @@ const HELP_LIMIT_KEY = '/__settings/help-limit';
  * (MOD-02-WEB-02); until one has, the coordinator default (GAP-MOD00-56 (h)).
  */
 const DEFAULT_HELP_LIMIT = 50;
-const HELP_LIMIT_RANGE = { min: 1, max: 500 };
+/** No upper bound here: the API holds the key's bounds, and its maximum may be raised (GAP-MOD02-60). */
+const HELP_LIMIT_MIN = 1;
 const LOCALES = ['pcm', 'fr'];
 const KILL_PATH = '/sw-kill';
 
@@ -105,11 +106,9 @@ async function savedPage(pathname) {
   return (await caches.match(pathname)) ?? (await caches.match(other));
 }
 
-/** A whole number inside the bounds of `site.help_cache_limit`, or null. */
+/** A whole number of at least 1, or null. */
 function validLimit(value) {
-  return Number.isInteger(value) && value >= HELP_LIMIT_RANGE.min && value <= HELP_LIMIT_RANGE.max
-    ? value
-    : null;
+  return Number.isSafeInteger(value) && value >= HELP_LIMIT_MIN ? value : null;
 }
 
 async function helpLimit() {
