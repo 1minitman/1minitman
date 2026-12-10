@@ -144,7 +144,7 @@ export const targetLink = ({
 export const emptyText = (tab: ApprovalTab, filtered: boolean) =>
   filtered ? t('admin.approvals.empty_filtered') : t(`admin.approvals.empty_${tab}`);
 
-/** The parts of the request page's state note, read-only (deciding is `MOD-01-ADM-04b`). */
+/** The request page's state note: what happened to the request, or that it waits for another admin. */
 export const stateNote = (
   approval: Pick<
     ApprovalDetail,
@@ -196,4 +196,60 @@ export const approvalEvent = (raw: string): { id: string; status?: ApprovalStatu
   } catch {
     return null;
   }
+};
+
+// ---- Deciding (MOD-01-ADM-04b) ----
+
+export const DECIDE_PERMISSION = 'approvals.decide';
+/** A decision note: optional to approve, required to reject; 5 to 2,000 characters when given. */
+export const NOTE = { min: 5, max: 2000 } as const;
+
+/**
+ * What the signed-in admin may do with a request, worked out from `GET /me` until the API says
+ * (GAP-MOD01-44): scope and an executor's own bars are refused by the API when asked.
+ * - `decide`: approve or reject a pending request; `retry`: approve a failed one again;
+ * - `own`: the requester, who may cancel while it is pending;
+ * - `other`: another admin is named to decide it;
+ * - `missing`: a permission the admin lacks, named;
+ * - `closed`: nothing is left to decide.
+ */
+export type DecisionView =
+  | { kind: 'decide' | 'retry' }
+  | { kind: 'own'; canCancel: boolean }
+  | { kind: 'other'; approverId: string }
+  | { kind: 'missing'; permission: string }
+  | { kind: 'closed' };
+
+export const decisionView = (
+  approval: Pick<ApprovalDetail, 'status' | 'requested_by' | 'approver_id' | 'permission_key'>,
+  meId: string | undefined,
+  holds: (key: string) => boolean,
+): DecisionView => {
+  const open = approval.status === 'pending' || approval.status === 'failed';
+  if (!open || meId === undefined) return { kind: 'closed' };
+  if (approval.requested_by === meId) {
+    return { kind: 'own', canCancel: approval.status === 'pending' };
+  }
+  if (approval.approver_id !== null && approval.approver_id !== meId) {
+    return { kind: 'other', approverId: approval.approver_id };
+  }
+  for (const permission of [DECIDE_PERMISSION, approval.permission_key]) {
+    if (!holds(permission)) return { kind: 'missing', permission };
+  }
+  return { kind: approval.status === 'pending' ? 'decide' : 'retry' };
+};
+
+/** The note's error for a decision, if any: rejecting needs one; any note given is 5–2,000. */
+export const noteError = (verb: 'approve' | 'reject', note: string): MessageKey | undefined => {
+  const length = [...note.trim()].length;
+  if (length === 0) return verb === 'reject' ? 'admin.approvals.note_required' : undefined;
+  if (length < NOTE.min) return 'admin.approvals.note_too_short';
+  if (length > NOTE.max) return 'admin.approvals.note_too_long';
+  return undefined;
+};
+
+/** The body of an approval: the note trimmed, or none. */
+export const approveBody = (note: string) => {
+  const trimmed = note.trim();
+  return trimmed ? { note: trimmed } : {};
 };
