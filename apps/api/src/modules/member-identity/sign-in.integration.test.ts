@@ -495,25 +495,16 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
       expect((await session(sessionId)).revoked).toBe(false);
     });
 
-    test('a change ends the other sessions as password_changed and queues N19; must_change refuses', async () => {
+    test('a change ends the other sessions as password_changed and queues N19', async () => {
       const { id, email } = await newMember();
       const other = await signInNewDevice(email, `device-${run}-p2`);
       const me = await signInNewDevice(email, `device-${run}-p3`);
       const auth = { authorization: `Bearer ${me.access_token}` };
       expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(204);
-      // A password that must change (PM6 "not me", GAP-MOD03-48) no longer proves anything here,
-      // as at re-auth: the member resets it instead.
-      await admin.db.execute(sql`
-        UPDATE password_credentials SET must_change = true WHERE user_id = ${id}::uuid`);
-      expect((await put(me.access_token, change(true))).status).toBe(401);
-      await admin.db.execute(sql`
-        UPDATE password_credentials SET must_change = false WHERE user_id = ${id}::uuid`);
-
       expect((await put(me.access_token, change(true))).status).toBe(204);
       expect(await session(other.sessionId)).toEqual({ revoked: true, reason: 'password_changed' });
       expect(await redis.exists(sessionDenyKey(other.sessionId))).toBe(true);
       expect((await session(me.sessionId)).revoked).toBe(false);
-      expect((await credential(id)).must_change).toBe(false);
       expect(await n19(id)).toBe(1);
       // The new password signs in; the old one no longer does.
       expect(
@@ -534,6 +525,29 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
           })
         ).status,
       ).toBe(200);
+    });
+
+    // GAP-MOD03-76 as amended (coordinator, 10 Dec 2026): a password that must be reset (PM6 "not
+    // me", GAP-MOD03-48) changes only through reset (R1). 409 comes before the password is read, so
+    // even the right one is refused and nothing counts toward L1.
+    test('must_change: 409 password_reset_required, nothing counted, nothing changed', async () => {
+      const { id, email } = await newMember();
+      const me = await signInNewDevice(email, `device-${run}-p6`);
+      const auth = { authorization: `Bearer ${me.access_token}` };
+      expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(204);
+      await admin.db.execute(sql`
+        UPDATE password_credentials SET must_change = true WHERE user_id = ${id}::uuid`);
+      const before = await credential(id);
+      const counter = `rl:login.account:${accountSubject(email)}`;
+      const counted = await redis.get(counter);
+      for (const current of [PASSWORD, 'not-the-password']) {
+        const res = await put(me.access_token, change(false, current));
+        expect(res.status).toBe(409);
+        expect(((await res.json()) as { reason: string }).reason).toBe('password_reset_required');
+      }
+      expect(await redis.get(counter)).toBe(counted);
+      expect(await credential(id)).toEqual(before);
+      expect(await n19(id)).toBe(0);
     });
 
     test('without sign_out_others the other sessions stay; a deny-list failure changes nothing', async () => {

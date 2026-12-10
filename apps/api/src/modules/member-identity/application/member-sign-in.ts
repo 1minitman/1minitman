@@ -368,13 +368,15 @@ export const createMemberSignIn = (deps: MemberSignInDeps) => {
 
   /**
    * The signed-in member's current password, checked as at re-auth (`PUT /v1/me/password`,
-   * GAP-MOD03-76).
+   * GAP-MOD03-76). A password that must be reset (PM6) changes only through reset (R1): 409
+   * `password_reset_required` before the password is read, so it never counts toward L1.
    */
   const checkPassword = async (memberId: string, password: string): Promise<void> => {
     const account = await withMemberTx(deps.database, memberId, (tx) =>
       repository.accountById(tx, memberId),
     );
     if (!account) throw unauthenticated();
+    if (account.mustChange) throw new ProblemError('password_reset_required');
     await accountPassword(account, password);
   };
 

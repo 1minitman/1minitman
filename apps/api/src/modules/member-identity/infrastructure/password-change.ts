@@ -61,7 +61,7 @@ export const createPasswordChange = (deps: PasswordChangeDeps): PasswordChange =
       await tx.execute(sql`
         UPDATE password_credentials
            SET password_hash = ${hash}, set_at = now(), breach_checked_at = now(),
-               must_change = false, updated_at = now()
+               updated_at = now()
          WHERE user_id = ${memberId}::uuid`);
       if (input.signOutOthers) {
         const rows = await tx.execute<{ id: string }>(sql`

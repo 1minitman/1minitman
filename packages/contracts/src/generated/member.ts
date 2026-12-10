@@ -875,7 +875,7 @@ export interface paths {
         get?: never;
         /**
          * Change the password (PM7)
-         * @description M+: inside the re-auth window. A wrong current password counts toward the sign-in pause, as at re-auth. With `sign_out_others`, every other session ends at once. N19 tells the member by e-mail (GAP-MOD03-76).
+         * @description M+: inside the re-auth window. A wrong current password counts toward the sign-in pause, as at re-auth. With `sign_out_others`, every other session ends at once. N19 tells the member by e-mail. A password that must be reset (PM6) changes only through reset: 409 `password_reset_required`, before the current password is read (GAP-MOD03-76).
          */
         put: {
             parameters: {
@@ -908,6 +908,15 @@ export interface paths {
                 };
                 /** @description `reauth_required`: Re-authentication required */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `password_reset_required`: Password reset required */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };

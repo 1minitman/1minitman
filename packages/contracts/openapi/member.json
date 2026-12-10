@@ -2830,7 +2830,7 @@
         ],
         "x-rate-limit-policy": null,
         "summary": "Change the password (PM7)",
-        "description": "M+: inside the re-auth window. A wrong current password counts toward the sign-in pause, as at re-auth. With `sign_out_others`, every other session ends at once. N19 tells the member by e-mail (GAP-MOD03-76).",
+        "description": "M+: inside the re-auth window. A wrong current password counts toward the sign-in pause, as at re-auth. With `sign_out_others`, every other session ends at once. N19 tells the member by e-mail. A password that must be reset (PM6) changes only through reset: 409 `password_reset_required`, before the current password is read (GAP-MOD03-76).",
         "requestBody": {
           "required": true,
           "content": {
@@ -2864,6 +2864,19 @@
             "description": "`reauth_required`: Re-authentication required",
             "x-problem-codes": [
               "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`password_reset_required`: Password reset required",
+            "x-problem-codes": [
+              "password_reset_required"
             ],
             "content": {
               "application/problem+json": {

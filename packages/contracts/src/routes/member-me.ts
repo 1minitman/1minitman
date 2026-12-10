@@ -151,7 +151,8 @@ export const mePasswordRoute = createRoute({
   description:
     'M+: inside the re-auth window. A wrong current password counts toward the sign-in pause, as ' +
     'at re-auth. With `sign_out_others`, every other session ends at once. N19 tells the member ' +
-    'by e-mail (GAP-MOD03-76).',
+    'by e-mail. A password that must be reset (PM6) changes only through reset: 409 ' +
+    '`password_reset_required`, before the current password is read (GAP-MOD03-76).',
   request: { body: { content: json(MemberPasswordChangeSchema), required: true } },
   responses: {
     ...problemResponses(
@@ -160,6 +161,7 @@ export const mePasswordRoute = createRoute({
       'reauth_required',
       'invalid_credentials',
       'locked',
+      'password_reset_required',
     ),
     204: { description: 'Password changed.' },
   },
