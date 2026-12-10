@@ -44,10 +44,10 @@ describe('the bell', () => {
 });
 
 describe('approvalsChip (GAP-MOD00-84)', () => {
-  it('hides at zero, counts a page, and says 100+ past it', () => {
-    expect(approvalsChip(0, false)).toBeUndefined();
-    expect(approvalsChip(6, false)).toBe('6 waiting for you');
-    expect(approvalsChip(100, true)).toBe('100+ waiting for you');
+  it('hides at zero and shows the whole count, with no cap', () => {
+    expect(approvalsChip(0)).toBeUndefined();
+    expect(approvalsChip(6)).toBe('6 waiting for you');
+    expect(approvalsChip(250)).toBe('250 waiting for you');
   });
 });
 
