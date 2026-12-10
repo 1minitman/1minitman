@@ -22,6 +22,10 @@ export const READ_ONLY_EXEMPT_ROUTES: readonly string[] = [
   '/v1/reports',
   '/v1/auth/logout',
   '/v1/auth/refresh',
+  // MOD-03-API-04: sign-in and its new-device code steps.
+  '/v1/auth/password/login',
+  '/v1/auth/device/start',
+  '/v1/auth/device/verify',
 ];
 
 /**
