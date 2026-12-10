@@ -33,6 +33,7 @@ import { createCatalogueRepository, registerCatalogueExecutors } from '../catalo
 import { createRecordingSenders } from '@1minitman/messaging';
 import { createConsoleRepository } from '../console';
 import {
+  createAnnouncementRepository,
   createBroadcastRepository,
   createDeliveryLogs,
   createTemplatePreview,
@@ -632,6 +633,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       },
       notificationLogs: createDeliveryLogs({ database }),
       notificationBroadcasts: { repository: createBroadcastRepository(database) },
+      notificationAnnouncements: { repository: createAnnouncementRepository(database) },
       configAdmin: {
         repository: createConfigAdminRepository(database),
         dropFlagCache: () => Promise.resolve(),
@@ -1239,6 +1241,32 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     }
     await withAdminTx(database, (tx) =>
       tx.execute(sql`DELETE FROM broadcast_campaigns WHERE id = ${broadcast}::uuid`),
+    );
+
+    // MOD-11 announcements (MOD-11-API-05c-a): a draft is written for a user-assigned country code
+    // (no real member) and edited with the ETag of its answer; both answers are scanned.
+    const drafted = await call('POST /announcements', 'POST', '/announcements', session, {
+      title_key: 'scan.announcement.title',
+      body_key: 'scan.announcement.body',
+      placement: ['inbox'],
+      audience: { countries: ['XZ'] },
+      starts_at: '2026-12-01T08:00:00Z',
+      reason: REASON,
+    });
+    expect(drafted.status).toBe(201);
+    const announcement = drafted.json.id as string;
+    const edited = await call(
+      'PATCH /announcements/{id}',
+      'PATCH',
+      `/announcements/${announcement}`,
+      session,
+      { priority: 1, reason: REASON },
+      false,
+      { 'if-match': drafted.res.headers.get('etag') ?? '' },
+    );
+    expect(edited.status).toBe(200);
+    await withAdminTx(database, (tx) =>
+      tx.execute(sql`DELETE FROM in_app_announcements WHERE id = ${announcement}::uuid`),
     );
 
     // B decides: approves (and so executes) the rename, rejects the permission change. A cancels

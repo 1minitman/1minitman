@@ -32,11 +32,13 @@ import {
 import {
   mountBroadcastAdminRoutes,
   mountLogAdminRoutes,
+  mountAnnouncementAdminRoutes,
   mountTemplateAdminRoutes,
   type DeliveryLogs,
   type Notifications,
   type BroadcastRepository,
   type TemplatePreview,
+  type AnnouncementRepository,
   type TemplateRepository,
 } from '../modules/notifications';
 import {
@@ -177,6 +179,7 @@ export interface SurfaceDeps {
   /** MOD-11-API-06: the A26 logs and e-mail suppressions; absent, the routes answer 503. */
   notificationLogs?: DeliveryLogs;
   notificationBroadcasts?: { repository?: BroadcastRepository };
+  notificationAnnouncements?: { repository?: AnnouncementRepository };
   /** MOD-02-API-06: rate limits, markets, vendors, webhook health and jobs. Absent, 503. */
   platformAdmin?: { repository?: PlatformAdminRepository };
   /**
@@ -326,6 +329,22 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       ...(deps.notificationBroadcasts?.repository
         ? { repository: deps.notificationBroadcasts.repository }
+        : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    mountBroadcastAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.notificationBroadcasts?.repository
+        ? { repository: deps.notificationBroadcasts.repository }
+        : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    mountAnnouncementAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.notificationAnnouncements?.repository
+        ? { repository: deps.notificationAnnouncements.repository }
         : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
