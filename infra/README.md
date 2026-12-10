@@ -302,6 +302,23 @@ then set it everywhere it lives in one sitting: Railway (and redeploy), `terrafo
 gate refuses the requests that carry the old value, so expect a short gap; run the admin edge
 checks above afterwards.
 
+`ADMIN_EDGE_SECRET` on the admin edge Worker is the exception to `terraform apply`: Terraform does
+not see drift in a Worker's `secret_text` binding (a value changed outside Terraform leaves the
+plan clean, and the plan does not prove the live value either). Rotate it through Wrangler and
+Railway, in this order:
+
+1. `wrangler versions secret put ADMIN_EDGE_SECRET --name <script>` with the new value. This
+   makes a new version of the admin edge Worker; it is not live yet. Plain
+   `wrangler secret put` did not leave a live version with the new value when this was last
+   done (10 Dec 2026), so use the versions commands.
+2. `wrangler versions deploy <id>@100% --name <script> -y`, with the version id step 1 printed.
+3. Set the same value as `ADMIN_EDGE_SECRET` on the API service in Railway; the change redeploys
+   it.
+4. Check: `curl -s -o /dev/null -w '%{http_code}' https://<console host>/admin/v1/me` answers
+   `401` (no session yet). Any other answer: stop, and compare the two values.
+5. Set `TF_VAR_admin_edge_secret` to the new value too, so the next `terraform apply` in
+   `envs/staging` writes the same value back rather than the old one.
+
 ### One-time bootstrap (owner)
 
 1. Generate and keep in the password manager: `ORIGIN_SHARED_SECRET` and `ADMIN_EDGE_SECRET`
