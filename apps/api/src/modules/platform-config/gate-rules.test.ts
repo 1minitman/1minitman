@@ -8,8 +8,8 @@ import { describe, expect, test } from 'bun:test';
  * connection with `app.env = 'production'`.
  *
  * - `proof`: the tests.
- * - `partB`: part (b) adds the rule's proofs once #165, #166 and #173 merge (coordinator,
- *   9 Dec 2026).
+ * - `partB`: the open pull requests whose proofs are still to come (#165, #166); part (b)
+ *   (MOD-02-QA-01a-b) added rules 15, 16 and 17 and #173's proofs (coordinator, 10 Dec 2026).
  * - `recommendation`: the plan states it as a recommendation, not a check, so nothing enforces it.
  */
 type Row =
@@ -21,6 +21,9 @@ const API = 'apps/api/src/modules';
 const PC = `${API}/platform-config`;
 const CA = `${PC}/config-admin.integration.test.ts`;
 const PA = `${PC}/platform-admin.integration.test.ts`;
+const RL = 'apps/api/src/platform/rate-limit';
+const SEEDS = 'packages/db/src/schema/seeds.test.ts';
+const RULE46 = `${CA} › MOD-01 rule 46: admin.* values are checked beyond their range`;
 
 const GATE_RULES: Record<number, Row> = {
   1: {
@@ -46,6 +49,7 @@ const GATE_RULES: Record<number, Row> = {
     proof: [
       `${CA} › the value only, typed and in range; approved, the version goes up`,
       `${CA} › rule 4: a value over each database ceiling is 422`,
+      RULE46,
     ],
   },
   5: {
@@ -56,8 +60,9 @@ const GATE_RULES: Record<number, Row> = {
       `${CA} › the approved change goes through; the kill switch off needs none`,
       `${PA} › the database refuses unapproved writes to rate limits, vendors and markets`,
       `${PA} › approved, a rate limit, a rotation and a new city go through the trigger`,
+      RULE46,
     ],
-    partB: 'the writes of #165, #166 and #173',
+    partB: 'the writes of #165 and #166',
   },
   6: {
     proof: [
@@ -123,9 +128,34 @@ const GATE_RULES: Record<number, Row> = {
       `${PC}/http/site-config-routes.test.ts › an incident still shows during maintenance`,
     ],
   },
-  15: { partB: 'rate limits' },
-  16: { partB: 'vendors and rotation' },
-  17: { partB: 'jobs (with #166)' },
+  15: {
+    proof: [
+      `${PA} › a change needs If-Match, a field and an approval; approved, every instance reloads`,
+      `${RL}/rate-limit.integration.test.ts › edit the limit, deactivate, then give it a lockout`,
+      `${RL}/policies.test.ts › a change message reloads; other config messages do not`,
+      `${RL}/policies.test.ts › a reconnect reloads, because a message sent while disconnected is lost`,
+    ],
+  },
+  16: {
+    proof: [
+      `${PA} › cards show secret metadata and health, never a secret or where it is`,
+      `${PA} › a secret-like key at any depth is refused before approval`,
+      `${PA} › a rotation request marks the secret due and tells the super admins`,
+      `${PC}/domain/platform-admin.test.ts › the same keys as jsonb_has_secret_keys()`,
+      `${SEEDS} › vendor_settings: 13 vendors, no secret referenced, carrier off`,
+      // "Never logged": every log line goes through the redaction backstop (MOD-00 behaviour 16).
+      'apps/api/src/platform/logger.test.ts › no sensitive field or value reaches the line',
+    ],
+  },
+  17: {
+    proof: [
+      `${PA} › run now: filed for the worker, once at a time, never for a job that forbids it`,
+      `${PC}/domain/platform-admin.test.ts › only an active job that allows it, never a destructive one`,
+      'apps/worker/src/jobs/catalogue.integration.test.ts › every catalogued cron has five fields, and no destructive job runs on demand',
+      `${SEEDS} › worker_jobs: 74 jobs, none both destructive and runnable now`,
+    ],
+    partB: '#166 (the worker runs a filed request)',
+  },
   18: {
     proof: [
       `${API}/catalogues/catalogues.integration.test.ts › is_active false deactivates (no DELETE) and audits .deactivate`,
@@ -206,7 +236,7 @@ describe("MOD-02's API gate: rules 1–24", () => {
     const unproven = Object.entries(GATE_RULES)
       .filter(([, row]) => !row.proof || row.proof.length === 0)
       .map(([rule]) => Number(rule));
-    expect([partB, recommendations, unproven]).toEqual([[5, 15, 16, 17], [21], [15, 16, 17, 21]]);
+    expect([partB, recommendations, unproven]).toEqual([[5, 17], [21], [21]]);
   });
 
   test('each proof is a plain, non-skipped test in the named file', async () => {
