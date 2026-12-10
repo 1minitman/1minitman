@@ -30,10 +30,12 @@ import {
   webSessionGuard,
 } from '../modules/member-identity';
 import {
+  mountBroadcastAdminRoutes,
   mountLogAdminRoutes,
   mountTemplateAdminRoutes,
   type DeliveryLogs,
   type Notifications,
+  type BroadcastRepository,
   type TemplatePreview,
   type TemplateRepository,
 } from '../modules/notifications';
@@ -174,6 +176,7 @@ export interface SurfaceDeps {
   notificationTemplates?: { repository?: TemplateRepository; preview?: TemplatePreview };
   /** MOD-11-API-06: the A26 logs and e-mail suppressions; absent, the routes answer 503. */
   notificationLogs?: DeliveryLogs;
+  notificationBroadcasts?: { repository?: BroadcastRepository };
   /** MOD-02-API-06: rate limits, markets, vendors, webhook health and jobs. Absent, 503. */
   platformAdmin?: { repository?: PlatformAdminRepository };
   /**
@@ -317,6 +320,14 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.notificationLogs ? { logs: deps.notificationLogs } : {}),
+    });
+    mountBroadcastAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.notificationBroadcasts?.repository
+        ? { repository: deps.notificationBroadcasts.repository }
+        : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
     mountPlatformAdminRoutes(router, {
       guards: deps.auth.admin,
