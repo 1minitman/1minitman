@@ -29,9 +29,11 @@ const ID = '3f1e9d2c-4b5a-4c3d-9e8f-0123456789ab';
 
 /** Records error lines instead of printing them. */
 const errorLines: string[] = [];
+/** The fields of each info line (the access log). */
+const infoFields: Record<string, unknown>[] = [];
 const recordingLogger: Logger = {
   debug: () => {},
-  info: () => {},
+  info: (_message, fields) => void infoFields.push({ ...fields }),
   warn: () => {},
   error: (message) => void errorLines.push(message),
   child: () => recordingLogger,
@@ -51,6 +53,10 @@ const buildApp = () => {
   });
   app.get('/http/:status', (c) => {
     throw new HTTPException(Number(c.req.param('status')) as 400);
+  });
+  // A member route that carries a secret in its path, as an invite or reset link would.
+  app.get('/v1/links/:token/use', () => {
+    throw new ProblemError('expired');
   });
   app.get('/boom', () => {
     throw new Error('database password is hunter2');
@@ -111,6 +117,19 @@ describe('ProblemError', () => {
 });
 
 describe('problem responses', () => {
+  test('instance is the route template, so a token in the path is never echoed', async () => {
+    const token = 'the-raw-link-token';
+    infoFields.length = 0;
+    const res = await send(`/v1/links/${token}/use?x=1`);
+    const body = await problemOf(res);
+    expect(body).toMatchObject({ reason: 'expired', instance: '/v1/links/:token/use' });
+    expect(JSON.stringify(body)).not.toContain(token);
+    for (const [, value] of res.headers) expect(value).not.toContain(token);
+    // The access log line names the route, not the concrete path.
+    expect(infoFields.map((fields) => fields.path)).toEqual(['/v1/links/:token/use']);
+    expect(JSON.stringify(infoFields)).not.toContain(token);
+  });
+
   test('an unknown route is not_found with the request id', async () => {
     const body = await problemOf(await send('/v1/nope?email=a@b.co'));
     expect(body).toMatchObject({ reason: 'not_found', status: 404, instance: '/v1/nope' });
@@ -189,7 +208,9 @@ describe('validation problems', () => {
 
   test('a bad path parameter is invalid_format', async () => {
     const res = await post('/echo/not-a-uuid', JSON.stringify({ nickname: 'abc', age: 1 }));
-    expect((await problemOf(res)).errors).toEqual([
+    const body = await problemOf(res);
+    expect(body.instance).toBe('/echo/:id');
+    expect(body.errors).toEqual([
       { path: 'id', code: 'invalid_format', message: expect.any(String) },
     ]);
   });
