@@ -15,6 +15,8 @@ import {
   LIMITS,
   adminName,
   builderRequests,
+  requestKey,
+  unsentRequests,
   domainName,
   draftErrors,
   groupByDomain,
@@ -101,7 +103,8 @@ export function RoleBuilder({
   const holdsRole = kind === 'edit' && role !== undefined && heldRoleKeys(me?.roles).has(role.key);
   const retired = kind === 'edit' && role?.archived_at != null;
   const permissionsLocked = holdsRole || retired;
-  const done = sent.length > 0;
+  // The changes already sent: after a partial send, only the rest goes again.
+  const [sentKeys, setSentKeys] = useState<ReadonlySet<string>>(new Set());
 
   const mode: BuilderMode =
     kind === 'edit' && role
@@ -118,8 +121,10 @@ export function RoleBuilder({
         : { kind: 'new' };
 
   const errors = draftErrors(draft, { checkKey: kind !== 'edit' });
-  const requests = errors.length === 0 ? builderRequests(mode, draft) : [];
-  const unchanged = kind === 'edit' && errors.length === 0 && requests.length === 0;
+  const planned = errors.length === 0 ? builderRequests(mode, draft) : [];
+  const requests = unsentRequests(planned, sentKeys);
+  const done = sent.length > 0 && requests.length === 0;
+  const unchanged = kind === 'edit' && errors.length === 0 && planned.length === 0;
   const errorOf = (field: DraftField) => {
     const found = errors.find((error) => error.field === field);
     return tried && found ? t(found.message) : undefined;
@@ -141,6 +146,8 @@ export function RoleBuilder({
     writes.mutate(requests, {
       onSuccess: (result) => {
         add(result.sent);
+        const accepted = requests.slice(0, result.sent.length).map(requestKey);
+        setSentKeys((before) => new Set([...before, ...accepted]));
         if (result.failure !== undefined && !result.cancelled) {
           setRefusal(refusalMessage(result.failure, requests[result.sent.length]?.op ?? 'create'));
         }

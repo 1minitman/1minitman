@@ -16,6 +16,8 @@ import {
   heldRoleKeys,
   neededBy,
   parseMaxHolders,
+  requestKey,
+  unsentRequests,
   setChange,
   suggestKey,
   togglePermission,
@@ -38,6 +40,7 @@ import {
   sortRoles,
   type Approval,
   type RoleMatrix,
+  type BuilderRequest,
 } from './rbac';
 
 const role = (name: string, change: Partial<Parameters<typeof filterRoles>[0][number]> = {}) => ({
@@ -561,5 +564,34 @@ describe('paged lists', () => {
     expect(await collectPages(fetchPage)).toEqual([1, 2, 3]);
     expect(cursors).toEqual([undefined, 'b']);
     expect(await collectPages(fetchPage, 1)).toEqual([1, 2]);
+  });
+});
+
+describe('unsentRequests', () => {
+  const update: BuilderRequest = {
+    op: 'update',
+    roleId: 'r1',
+    body: { name: 'Night', reason: 'first try' },
+  };
+  const permissions: BuilderRequest = {
+    op: 'permissions',
+    roleId: 'r1',
+    body: { permissions: ['a'], reason: 'first try' },
+  };
+
+  it('keeps every request when none was sent', () => {
+    expect(unsentRequests([update, permissions], new Set())).toEqual([update, permissions]);
+  });
+
+  it('drops a request already accepted, whatever reason it is sent with again', () => {
+    const sent = new Set([requestKey(update)]);
+    const again = { ...update, body: { ...update.body, reason: 'second try' } };
+    expect(unsentRequests([again, permissions], sent)).toEqual([permissions]);
+  });
+
+  it('sends a changed request again', () => {
+    const sent = new Set([requestKey(update)]);
+    const changed = { ...update, body: { ...update.body, name: 'Day' } };
+    expect(unsentRequests([changed], sent)).toEqual([changed]);
   });
 });
