@@ -18,6 +18,8 @@ import {
   AdminJobRunPageSchema,
   AdminJobRunRequestSchema,
   AdminMarketAcceptedSchema,
+  AdminMarketLanguageListSchema,
+  AdminMarketLanguagePatchSchema,
   AdminRateLimitPageSchema,
   AdminRateLimitPatchSchema,
   AdminRateLimitSchema,
@@ -28,6 +30,7 @@ import {
   AdminWebhookHealthSchema,
   VENDORS,
 } from '../schemas/platform-admin';
+import { AdminLanguageSchema } from '../schemas/catalogues';
 import {
   ADMIN_PERMISSION_EXTENSION,
   ADMIN_SESSION_PROBLEMS,
@@ -237,6 +240,55 @@ export const adminCityPatchRoute = createRoute({
   responses: {
     ...problemResponses(...WRITE_PROBLEMS, ...IF_MATCH_PROBLEMS, 'not_found', 'duplicate'),
     ...marketAccepted,
+  },
+});
+
+const languageParam = z.object({ code: z.string().regex(/^[a-z]{2,3}(-[A-Z]{2})?$/) });
+
+export const adminMarketLanguageListRoute = createRoute({
+  ...common(MARKETS, 'config.markets'),
+  method: 'get',
+  path: '/config/markets/languages',
+  summary: 'Languages',
+  description:
+    'Every language, most popular first: the same rows as `/catalogues/languages` (TRX-027). ' +
+    'Markets decide which are app locales.',
+  responses: {
+    ...problemResponses(...READ_PROBLEMS),
+    200: { description: 'Every language.', content: body(AdminMarketLanguageListSchema) },
+  },
+});
+
+export const adminMarketLanguageGetRoute = createRoute({
+  ...common(MARKETS, 'config.markets'),
+  method: 'get',
+  path: '/config/markets/languages/{code}',
+  summary: 'One language',
+  description: 'The language, with its content `ETag` for `If-Match`.',
+  request: { params: languageParam },
+  responses: {
+    ...problemResponses(...READ_PROBLEMS, 'validation', 'not_found'),
+    200: { description: 'The language.', content: body(AdminLanguageSchema) },
+  },
+});
+
+export const adminMarketLanguagePatchRoute = createRoute({
+  ...common(MARKETS, 'config.markets'),
+  method: 'patch',
+  path: '/config/markets/languages/{code}',
+  summary: 'Make a language an app locale, or stop',
+  description:
+    'Sent for approval (`language.app_locale.update`). Only `en`, `pcm` and `fr` can be app ' +
+    'locales, English is never turned off, and an inactive language is refused (rule 22, ' +
+    'DEC-011). There is no create here: a new language is added in the catalogue (TRX-027).',
+  request: {
+    params: languageParam,
+    headers: writeIfMatchHeaders,
+    body: json(AdminMarketLanguagePatchSchema),
+  },
+  responses: {
+    ...problemResponses(...WRITE_PROBLEMS, ...IF_MATCH_PROBLEMS, 'not_found', 'illegal_state'),
+    ...accepted,
   },
 });
 
