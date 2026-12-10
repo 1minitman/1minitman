@@ -4,7 +4,7 @@ import type { RedisClient } from 'bun';
 import { withMemberTx, type Database } from '@1minitman/db';
 import type { Logger } from '../../platform/logger';
 import { createEventIngest, type EventIngest } from './application/ingest';
-import type { BatchLimit } from './domain/ports';
+import type { BatchLimit, BatchMaxSource } from './domain/ports';
 import { createBatchLimit } from './infrastructure/batch-limit';
 import { createPostgresEventStore } from './infrastructure/postgres-event-store';
 import { createRedisSeenEvents } from './infrastructure/redis-seen-events';
@@ -22,11 +22,12 @@ export {
 export type {
   AnalyticsErasure,
   BatchLimit,
+  BatchMaxSource,
   EventStore,
   MemberEventContext,
   SeenEvents,
 } from './domain/ports';
-export { createBatchLimit } from './infrastructure/batch-limit';
+export { BATCH_MAX_KEY, batchMax, createBatchLimit } from './infrastructure/batch-limit';
 export { createPostgresAnalyticsErasure } from './infrastructure/postgres-erasure';
 export { createPostgresEventStore } from './infrastructure/postgres-event-store';
 export {
@@ -40,7 +41,9 @@ export interface AnalyticsModuleDeps {
   database: Database;
   redis: RedisClient;
   logger: Logger;
-  /** Defaults to the remote-config reader of `analytics.batch_max_events` (GAP-MOD18-18). */
+  /** The remote-config reader; the batch maximum is `analytics.batch_max_events` (GAP-MOD18-18). */
+  remoteConfig: BatchMaxSource;
+  /** Replaces the remote-config limit (tests). */
   limit?: BatchLimit;
 }
 
@@ -48,7 +51,7 @@ export const createAnalyticsModule = (deps: AnalyticsModuleDeps): { ingest: Even
   ingest: createEventIngest({
     store: createPostgresEventStore(),
     seen: createRedisSeenEvents(deps.redis),
-    limit: deps.limit ?? createBatchLimit(),
+    limit: deps.limit ?? createBatchLimit(deps.remoteConfig),
     inMemberTx: (memberId, fn) => withMemberTx(deps.database, memberId, fn),
     logger: deps.logger,
   }),
