@@ -81,6 +81,16 @@ describe('the member surface', () => {
     expect((await surface(true).request(`/v1${path}`, { method })).status).toBe(401);
   });
 
+  // TRX-144 (4): the other sign-out routes (MOD-03-API-08) are open too; with no token the member
+  // guard answers 401, past the read-only guard.
+  test.each([
+    ['POST', '/auth/logout-others'],
+    ['DELETE', '/me/sessions'],
+    ['DELETE', `/me/sessions/${crypto.randomUUID()}`],
+  ])('%s %s stays open in read-only mode (TRX-144 (4))', async (method, path) => {
+    expect((await surface(true).request(`/v1${path}`, { method })).status).toBe(401);
+  });
+
   test('a write next to an exempt one is still paused', async () => {
     const router = surface(true);
     router.post('/auth/password/reset/start', (c) => c.json({ ok: true }));
