@@ -24,3 +24,4 @@ export * from './member-recovery';
 export * from './member-me';
 export * from './member-setup';
 export * from './admin-console';
+export * from './events';

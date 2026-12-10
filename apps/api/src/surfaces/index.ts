@@ -6,6 +6,7 @@ import {
   type CatalogueRepository,
   type MemberOptionsSource,
 } from '../modules/catalogues';
+import { mountEventRoutes, type EventIngest } from '../modules/analytics';
 import {
   mountAccountRoutes,
   mountMemberSetupRoutes,
@@ -207,6 +208,8 @@ export interface SurfaceDeps {
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
   memberSignInMethods?: SignInMethods;
+  /** MOD-18-API-02: `POST /v1/events`. Absent, it answers 503 after its guards. */
+  analyticsEvents?: EventIngest;
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
@@ -256,6 +259,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
       ...(deps.memberSignInMethods ? { methods: deps.memberSignInMethods } : {}),
+    });
+    mountEventRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.analyticsEvents ? { ingest: deps.analyticsEvents } : {}),
     });
     return mountCatalogueRoute(router, 'member', deps.translations ?? unwiredTranslations);
   },

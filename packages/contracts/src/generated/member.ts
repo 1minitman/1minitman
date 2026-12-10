@@ -3631,6 +3631,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a batch of product events
+         * @description Stored only while the member allows analytics; otherwise every event is dropped and nothing is written (rule 1). Unknown names, invalid properties and ids already received are dropped and counted, never refused. 503 while `analytics.batch_max_events` is not set (GAP-MOD18-18) or the de-duplication store is unavailable (TRX-173).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["EventBatchRequest"];
+                };
+            };
+            responses: {
+                /** @description Counted. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EventBatchResponse"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/i18n/{locale}": {
         parameters: {
             query?: never;
@@ -4335,6 +4423,25 @@ export interface components {
             /** @enum {string} */
             method: "password";
             password: string;
+        };
+        EventBatchResponse: {
+            accepted: number;
+            dropped: number;
+        };
+        EventBatchRequest: {
+            events: components["schemas"]["EventIn"][];
+        };
+        EventIn: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: date-time */
+            occurred_at: string;
+            /** Format: uuid */
+            session_id?: string | null;
+            properties?: {
+                [key: string]: unknown;
+            };
         };
         I18nCatalogue: {
             /** @enum {string} */
