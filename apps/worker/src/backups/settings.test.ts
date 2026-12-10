@@ -157,7 +157,12 @@ test('the worker refuses to start in production with the key pair or a private k
   );
   expect(() => loadEnv({ ...base, BACKUP_ENCRYPTION: 'aws' })).toThrow('BACKUP_ENCRYPTION');
   // A production worker also needs its mail settings (MOD-11-followup-field-cipher).
-  const mail = { RESEND_API_KEY: 're_synthetic', EMAIL_FROM: '1minitman <no-reply@example.test>' };
+  const mail = {
+    RESEND_API_KEY: 're_synthetic',
+    EMAIL_FROM: '1minitman <no-reply@example.test>',
+    ADMIN_CONSOLE_ORIGIN: 'https://admin.example.test',
+    PUBLIC_SITE_URL: 'https://www.example.test',
+  };
   expect(
     loadEnv({ ...base, ...mail, APP_ENV: 'production', BACKUP_ENCRYPTION: 'kms' })
       .BACKUP_ENCRYPTION,
