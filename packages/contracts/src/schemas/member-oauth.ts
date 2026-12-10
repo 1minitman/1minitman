@@ -1,5 +1,9 @@
 import { z } from '@hono/zod-openapi';
-import { DeviceConfirmationRequiredSchema, SignedInSchema } from './member-signin';
+import {
+  DeviceConfirmationRequiredSchema,
+  SignedInSchema,
+  WebSignedInSchema,
+} from './member-signin';
 import { DeviceIdSchema, IntegrityTokenSchema, SignupLocaleSchema } from './member-signup';
 
 // Google and Apple sign-in (MOD-03-API-06a; plan §4.1 rows G1, AP1, S1, S2, OB4; rules 16, 18;
@@ -61,13 +65,16 @@ export const NotLinkedSchema = z
 export const AccountExistsSchema = z
   .object({
     status: z.literal('account_exists'),
-    session: z.discriminatedUnion('status', [SignedInSchema, DeviceConfirmationRequiredSchema]),
+    session: z.union([SignedInSchema, WebSignedInSchema, DeviceConfirmationRequiredSchema]),
   })
   .openapi('OAuthAccountExists');
 
+// Plain unions: in cookie mode (`X-Client-Mode: web`) `signed_in` comes without the refresh token
+// (`MemberWebSignedIn`), so two members share that status.
 export const OAuthSignInResponseSchema = z
-  .discriminatedUnion('status', [
+  .union([
     SignedInSchema,
+    WebSignedInSchema,
     DeviceConfirmationRequiredSchema,
     LinkRequiredSchema,
     NotLinkedSchema,
@@ -94,5 +101,5 @@ export const OAuthLinkRequestSchema = z
 export type OAuthLinkRequest = z.infer<typeof OAuthLinkRequestSchema>;
 
 export const OAuthLinkResponseSchema = z
-  .discriminatedUnion('status', [SignedInSchema, DeviceConfirmationRequiredSchema])
+  .union([SignedInSchema, WebSignedInSchema, DeviceConfirmationRequiredSchema])
   .openapi('OAuthLinkResponse');

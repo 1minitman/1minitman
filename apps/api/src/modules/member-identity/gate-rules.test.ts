@@ -43,6 +43,7 @@ const SETUP = `${MI}/member-setup.test.ts`;
 const SETUP_IT = `${MI}/member-setup.integration.test.ts`;
 const METHODS_IT = `${MI}/sign-in-methods.integration.test.ts`;
 const ACCOUNT_IT = `${MI}/account.integration.test.ts`;
+const WEB = `${MI}/http/web-session.test.ts`;
 
 const GATE_RULES: Record<number, Row> = {
   1: {
@@ -142,8 +143,9 @@ const GATE_RULES: Record<number, Row> = {
       `${SIGNIN_IT} › an unseen device needs the code; L3 trusts it, opens the session and queues N18`,
       `${SIGNIN_IT} › a verified phone adds the phone channels, and the code goes to the number`,
       `${SIGNIN_IT} › L3 refuses a code from another pending sign-in of the same member`,
+      // #169: the web app goes through the same L2 and L3 (rule 28).
+      `${SIGNIN_IT} › web mode: L1 to L3 set the refresh cookie, answer the access token only, and it refreshes`,
     ],
-    pending: '#169 (L2 and L3 on the web app)',
   },
   12: {
     proof: [
@@ -177,9 +179,13 @@ const GATE_RULES: Record<number, Row> = {
       `${PHONE_IT} › a number that stops signing in before verify signs nobody in`,
       `${PHONE_IT} › a number replaced after the code was sent signs nobody in`,
       `${PHONE_IT} › an unknown number gets the same answer and a decoy, never an SMS`,
+      `${PHONE_IT} › a recent swap at start: the same 202, no SMS, and the number stops signing in`,
+      `${PHONE_IT} › a swap found at verify: 410, no session, and the number stops signing in`,
+      `${PHONE_IT} › a signal that cannot answer fails closed: no SMS at start, 503 at verify`,
+      `${PHONE_IT} › production without a vendor: both routes 404 feature_disabled, nothing written`,
     ],
     deferred:
-      'turning off on a detected SIM swap: no signal vendor yet (GAP-MOD03-77, PLACEHOLDER)',
+      'a SIM-swap vendor: production keeps phone sign-in off until one answers (GAP-MOD03-77, PLACEHOLDER)',
   },
   16: {
     proof: [
@@ -293,7 +299,24 @@ const GATE_RULES: Record<number, Row> = {
       'apps/api/src/platform/logger.test.ts › no sensitive field or value reaches the line',
     ],
   },
-  28: { proof: [], pending: '#169 (cookie session mode)' },
+  28: {
+    proof: [
+      `${SIGNIN_IT} › web mode: L1 to L3 set the refresh cookie, answer the access token only, and it refreshes`,
+      `${WEB} › reads the cookie, sets the next one and answers the access token only`,
+      `${WEB} › bearer mode never sets the cookie, nor reads it`,
+      `${WEB} › every refusal clears the cookie`,
+      `${WEB} › a cookie-carrying write without X-CSRF, or from another origin, is refused`,
+      `${WEB} › clears the cookie in web mode or when it is held, and only then`,
+      `${MI}/infrastructure/refresh-cookie.test.ts › hosted: __Host-, HttpOnly, Secure, SameSite=Strict, Path=/, until the token expires`,
+      'apps/api/src/app.test.ts › a write carrying the refresh cookie from another origin is refused before the route',
+      'packages/contracts/src/client.test.ts › webSession sends the mode and CSRF headers with credentials; the app client does not',
+      // #221: every other token-issuing route answers the web app the same way (GAP-MOD03-80 closed).
+      `${SIGNUP} › email/verify in web mode sets the refresh cookie and answers no refresh token`,
+      `${OAUTH_IT} › web mode: sign-up, OB4 and link set the refresh cookie, answer no refresh token, and it refreshes`,
+      `${PHONE_IT} › web mode: verify sets the refresh cookie, answers no refresh token, and it refreshes`,
+      `${RESET_IT} › complete: web mode sets the refresh cookie and answers no refresh token`,
+    ],
+  },
 };
 
 /** `GET /v1/me/entitlements` per role (#167; coordinator, 10 Dec 2026). */
@@ -332,9 +355,8 @@ describe("MOD-03's API gate: rules 1–28", () => {
   test('the rules still open are exactly those waiting on an open pull request', () => {
     const unproven = rulesWhere((row) => row.proof.length === 0);
     const pending = rulesWhere((row) => row.pending !== undefined);
-    expect(unproven).toEqual([28]);
-    expect(unproven.every((rule) => pending.includes(rule))).toBe(true);
-    expect(pending).toEqual([11, 28]);
+    expect(unproven).toEqual([]);
+    expect(pending).toEqual([]);
     expect(rulesWhere((row) => row.deferred !== undefined)).toEqual([12, 15, 16, 24, 25]);
   });
 

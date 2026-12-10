@@ -90,6 +90,7 @@ const unwiredApprovals: ApprovalEngine = {
   reject: down,
   cancel: down,
   list: down,
+  count: down,
   get: down,
 };
 

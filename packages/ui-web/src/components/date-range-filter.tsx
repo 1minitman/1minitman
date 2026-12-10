@@ -76,10 +76,13 @@ export const resolveDateRange = (value: DateRangeValue, now: Date, timeZone: str
   };
 };
 
-export interface DateRangeFilterProps {
+/** No range: the filter is off. Offered only where the page passes `anyLabel`. */
+export interface AnyDateRange {
+  preset: 'any';
+}
+
+interface DateRangeFilterBase {
   label: string;
-  value: DateRangeValue;
-  onChange: (value: DateRangeValue) => void;
   /** The console display zone (IANA name), for the range shown under the control. */
   timeZone: string;
   /** Short name of that zone shown to the admin ("WAT"). */
@@ -98,6 +101,17 @@ export interface DateRangeFilterProps {
   className?: string;
 }
 
+export type DateRangeFilterProps = DateRangeFilterBase &
+  (
+    | { anyLabel?: undefined; value: DateRangeValue; onChange: (value: DateRangeValue) => void }
+    | {
+        /** Offers "any time" first, for a page where the range is optional. */
+        anyLabel: string;
+        value: DateRangeValue | AnyDateRange;
+        onChange: (value: DateRangeValue | AnyDateRange) => void;
+      }
+  );
+
 /**
  * A date range from the preset list, or a custom pair of dates. The chosen range is shown
  * in the console time zone, with the same range in UTC on hover and to screen readers.
@@ -112,7 +126,9 @@ export const DateRangeFilter = ({
   now = () => new Date(),
   labels,
   className,
+  anyLabel,
 }: DateRangeFilterProps) => {
+  const choose = onChange as (choice: DateRangeValue | AnyDateRange) => void;
   const rangeId = useId();
   const format = (date: Date, zone: string) =>
     new Intl.DateTimeFormat('en-GB', {
@@ -120,8 +136,10 @@ export const DateRangeFilter = ({
       dateStyle: 'medium',
       timeStyle: 'short',
     }).format(date);
-  const complete = value.preset !== 'custom' || (value.from !== '' && value.to !== '');
-  const range = complete ? resolveDateRange(value, now(), timeZone) : undefined;
+  const range =
+    value.preset === 'any' || (value.preset === 'custom' && (value.from === '' || value.to === ''))
+      ? undefined
+      : resolveDateRange(value, now(), timeZone);
   // The interval is half-open; show its last included minute, as a person would read it.
   const lastMinute = range ? new Date(range.to.getTime() - 60_000) : undefined;
 
@@ -134,10 +152,11 @@ export const DateRangeFilter = ({
             aria-describedby={range ? rangeId : undefined}
             value={value.preset}
             onChange={(event) => {
-              const preset = event.target.value as DatePreset;
-              onChange(preset === 'custom' ? { preset, from: '', to: '' } : { preset });
+              const preset = event.target.value as DatePreset | 'any';
+              choose(preset === 'custom' ? { preset, from: '', to: '' } : { preset });
             }}
           >
+            {anyLabel ? <option value="any">{anyLabel}</option> : null}
             {presets.map((preset) => (
               <option key={preset} value={preset}>
                 {labels.presets[preset]}
@@ -155,7 +174,7 @@ export const DateRangeFilter = ({
                 type="date"
                 value={value.from}
                 max={value.to || undefined}
-                onChange={(event) => onChange({ ...value, from: event.target.value })}
+                onChange={(event) => choose({ ...value, from: event.target.value })}
               />
             )}
           </Field>
@@ -166,7 +185,7 @@ export const DateRangeFilter = ({
                 type="date"
                 value={value.to}
                 min={value.from || undefined}
-                onChange={(event) => onChange({ ...value, to: event.target.value })}
+                onChange={(event) => choose({ ...value, to: event.target.value })}
               />
             )}
           </Field>
