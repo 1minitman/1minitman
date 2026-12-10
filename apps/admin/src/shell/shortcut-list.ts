@@ -15,7 +15,7 @@ export const GO_TO: readonly { keys: string; to: string; label: MessageKey }[] =
 
 /**
  * The list shown by "?". `modifier` rows work even when single-key shortcuts are off. The
- * keys of later stages (search "/", claim "c", queue "[" "]", edit "e") join this list with
+ * keys of later stages (claim "c", queue "[" "]", edit "e") join this list with
  * the screens that use them.
  */
 export const SHORTCUT_HELP: readonly {
@@ -28,6 +28,7 @@ export const SHORTCUT_HELP: readonly {
   { keys: ['j'], label: 'admin.shortcuts.next_row' },
   { keys: ['k'], label: 'admin.shortcuts.previous_row' },
   { keys: ['Enter'], label: 'admin.shortcuts.open_row', modifier: true },
+  { keys: ['/'], label: 'admin.shortcuts.search' },
   { keys: ['?'], label: 'admin.shortcuts.help' },
   { keys: ['Esc'], label: 'admin.shortcuts.close', modifier: true },
 ];

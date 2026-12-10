@@ -89,9 +89,10 @@ export const mountTranslationAdminRoutes = (
 
   router.on('GET', '/i18n', manage);
   router.openapi(adminI18nListRoute, async (c) => {
-    const { limit, cursor, key_prefix, locale, status, missing } = c.req.valid('query');
+    const { limit, cursor, key, key_prefix, locale, status, missing } = c.req.valid('query');
     const rows = await translations.list(
       {
+        ...(key ? { key } : {}),
         ...(key_prefix ? { keyPrefix: key_prefix } : {}),
         ...(locale ? { locale } : {}),
         ...(status ? { status } : {}),

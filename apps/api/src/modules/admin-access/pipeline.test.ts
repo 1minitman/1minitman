@@ -43,6 +43,13 @@ describe('scopeAllows (rule 2)', () => {
     expect(scopeAllows([{ kind: 'queue', value: 'reports' }], { queue: 'help' }, me)).toBe(false);
     expect(scopeAllows([], { country: 'NG' }, me)).toBe(false);
   });
+
+  test('a valued scope without its value covers nothing, not even a row without that field', () => {
+    for (const kind of ['country', 'city', 'queue'] as const) {
+      expect(scopeAllows([{ kind, value: null }], {}, me)).toBe(false);
+      expect(scopeAllows([{ kind, value: null }], { [kind]: null }, me)).toBe(false);
+    }
+  });
 });
 
 interface AdminOperation {

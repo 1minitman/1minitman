@@ -169,3 +169,28 @@ describe('JWT_PRIVATE_KEY and JWT_PUBLIC_KEY (MOD-03-API-02)', () => {
     },
   );
 });
+
+describe('SIM_SWAP_SIGNAL (rule 15; GAP-MOD03-77)', () => {
+  const hosted = { ...base, ORIGIN_SHARED_SECRET: 'a'.repeat(64) };
+
+  test('is off by default, everywhere', () => {
+    expect(loadEnv(base).SIM_SWAP_SIGNAL).toBe('off');
+    expect(loadEnv({ ...hosted, APP_ENV: 'production' }).SIM_SWAP_SIGNAL).toBe('off');
+  });
+
+  test('production refuses to start with the console stand-in: no flag turns phone sign-in on', () => {
+    expect(() => loadEnv({ ...hosted, APP_ENV: 'production', SIM_SWAP_SIGNAL: 'console' })).toThrow(
+      /SIM_SWAP_SIGNAL: refused in production/,
+    );
+  });
+
+  test.each(['local', 'dev', 'demo', 'staging'])('%s may use the console stand-in', (APP_ENV) => {
+    expect(loadEnv({ ...hosted, APP_ENV, SIM_SWAP_SIGNAL: 'console' }).SIM_SWAP_SIGNAL).toBe(
+      'console',
+    );
+  });
+
+  test('an unknown mode is refused', () => {
+    expect(() => loadEnv({ ...base, SIM_SWAP_SIGNAL: 'vendor' })).toThrow(/SIM_SWAP_SIGNAL/);
+  });
+});

@@ -40,6 +40,8 @@ import {
   AdminSessionRevokeAllSchema,
   AdminSessionRevokeSchema,
   AdminApprovalApproveSchema,
+  AdminApprovalCountQuerySchema,
+  AdminApprovalCountSchema,
   AdminApprovalDetailSchema,
   AdminApprovalListQuerySchema,
   AdminApprovalPageSchema,
@@ -909,10 +911,12 @@ export const adminApprovalsListRoute = createRoute({
   method: 'get',
   path: '/approvals',
   tags: ['Admin approvals'],
-  summary: 'Approval requests, newest first',
+  summary: 'Approval requests',
   description:
     '`tab=waiting`: pending requests you could decide; `tab=mine` (default): your requests; ' +
-    '`tab=all`: every request, with `approvals.read`. Filter by `status` and `permission_key`. ' +
+    '`tab=all`: every request, with `approvals.read`. Filter by `status`, `permission_key`, ' +
+    '`requester_id`, `target_type`, and `from` / `to` on the request time. Sort ' +
+    '`requested_at:desc` (default), `requested_at:asc`, `expires_at:asc` or `expires_at:desc`. ' +
     'Keyset pages of 25, 50 or 100.',
   security: ADMIN_SESSION_SECURITY,
   [ADMIN_PERMISSION_EXTENSION]: null,
@@ -927,6 +931,27 @@ export const adminApprovalsListRoute = createRoute({
   },
 });
 
+export const adminApprovalsCountRoute = createRoute({
+  method: 'get',
+  path: '/approvals/count',
+  tags: ['Admin approvals'],
+  summary: 'How many requests wait for you',
+  description:
+    '`tab=waiting`: the pending requests you could decide, the same set as the waiting list ' +
+    '(GAP-MOD01-48). For the navigation and top-bar badges.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { query: AdminApprovalCountQuerySchema },
+  responses: {
+    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'validation'),
+    200: {
+      description: 'The count.',
+      content: { 'application/json': { schema: AdminApprovalCountSchema } },
+    },
+  },
+});
+
 export const adminApprovalRoute = createRoute({
   method: 'get',
   path: '/approvals/{approval_id}',
@@ -934,7 +959,8 @@ export const adminApprovalRoute = createRoute({
   summary: 'One approval request, with the target now and its audit rows',
   description:
     'Shown to the requester, to an admin who may decide it, and to holders of ' +
-    '`approvals.read`; anyone else gets 404.',
+    '`approvals.read`; anyone else gets 404. `can_decide` says whether you may approve it ' +
+    'now, and `refusal` why not (GAP-MOD01-44).',
   security: ADMIN_SESSION_SECURITY,
   [ADMIN_PERMISSION_EXTENSION]: null,
   [RATE_LIMIT_POLICY_EXTENSION]: null,

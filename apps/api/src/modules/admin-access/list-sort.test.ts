@@ -41,7 +41,14 @@ describe.skipIf(!url)('admin list sorts as field:direction', () => {
       field: 'created_at',
       id: 'bigint',
     },
-    { path: '/approvals', list: 'admin.approvals', field: 'requested_at', id: 'uuid' },
+    {
+      path: '/approvals',
+      list: 'admin.approvals',
+      field: 'requested_at',
+      id: 'uuid',
+      // #234 declares both directions of both approval sorts, so no `field:asc` is undeclared here.
+      undeclared: 'requested_at:sideways',
+    },
     { path: '/grants', list: 'admin.grants', field: 'granted_at', id: 'uuid' },
   ] as const;
 
@@ -161,7 +168,9 @@ describe.skipIf(!url)('admin list sorts as field:direction', () => {
     expect((body.errors ?? []).map((error) => error.path)).toContain(name);
   };
 
-  for (const { path, list, field, id } of lists) {
+  for (const route of lists) {
+    const { path, list, field, id } = route;
+    const undeclared = 'undeclared' in route ? route.undeclared : `${field}:asc`;
     test(`${path}: field:desc, the bare alias and no sort return the same page`, async () => {
       const directed = await ids(`${path}?limit=25&sort=${field}:desc`);
       expect(await ids(`${path}?limit=25&sort=${field}`)).toEqual(directed);
@@ -170,7 +179,7 @@ describe.skipIf(!url)('admin list sorts as field:direction', () => {
     });
 
     test(`${path}: an undeclared direction or field is a 422 on sort`, async () => {
-      await sortError(`${path}?sort=${field}:asc`, 'sort');
+      await sortError(`${path}?sort=${undeclared}`, 'sort');
       await sortError(`${path}?sort=password_hash:desc`, 'sort');
     });
 

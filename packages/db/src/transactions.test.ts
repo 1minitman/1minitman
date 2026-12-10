@@ -210,6 +210,20 @@ describe.skipIf(!ready)('row-level security context on PostgreSQL', () => {
     }
   });
 
+  test('an admin transaction clears a stray member id the connection was left with', async () => {
+    // The admin pool has one connection: a session-level value set here is on the connection the
+    // next transaction gets.
+    await admin.db.execute(sql`SELECT set_config('app.user_id', ${a}, false)`);
+    try {
+      const me = await withAdminTx(admin, (tx) =>
+        rows<{ me: string | null }>(tx, sql`SELECT app_current_user_id() AS me`),
+      );
+      expect(me[0]?.me).toBeNull();
+    } finally {
+      await admin.db.execute(sql`SELECT set_config('app.user_id', '', false)`);
+    }
+  });
+
   test('app.env comes from the login, with APP_ENV only as the in-transaction fallback', async () => {
     // No startup parameter: outside a transaction the session shows the role setting, which is
     // unset on the local roles, so app_env() reports its default.
