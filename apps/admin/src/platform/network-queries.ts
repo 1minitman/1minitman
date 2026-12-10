@@ -20,7 +20,7 @@ export const RATE_LIMIT_TARGET = 'rate_limit_policies';
 export const CITY_TARGET = 'cities';
 
 /** Requests still waiting for one target type: all with `approvals.read`, else the admin's own. */
-export const usePendingRequests = (targetType: string) => {
+const usePendingRequests = (targetType: string) => {
   const { holds, me } = useHolds();
   const tab = holds('approvals.read') ? 'all' : 'mine';
   const query = useQuery({
