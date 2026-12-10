@@ -40,7 +40,8 @@ export const webMode = (
 
 /**
  * Routes that issue tokens but do not answer in cookie mode yet (signup verify, Google and Apple
- * sign-in and link; GAP-MOD03-80, until `MOD-03-API-followup-oauth-signup-cookie-mode`, P-0211):
+ * sign-in and link, password reset complete; GAP-MOD03-80, until
+ * `MOD-03-API-followup-oauth-signup-cookie-mode`, P-0211):
  * web mode is refused with 404 `feature_disabled` before any work, so a refresh token never
  * reaches page script.
  */

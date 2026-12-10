@@ -549,7 +549,7 @@ export interface paths {
         put?: never;
         /**
          * Set the new password
-         * @description Sets the password, ends every session of the account and signs this device in (`auth_method = reset`). A refused password leaves the token usable.
+         * @description Sets the password, ends every session of the account and signs this device in (`auth_method = reset`). A refused password leaves the token usable. The web app's cookie mode (`X-Client-Mode: web`) is not available here yet: 404 `feature_disabled` before any work, the token left usable (GAP-MOD03-80).
          */
         post: {
             parameters: {
@@ -575,6 +575,15 @@ export interface paths {
                 };
                 /** @description `unauthenticated`: Not signed in */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `feature_disabled`: Feature disabled */
+                404: {
                     headers: {
                         [name: string]: unknown;
                     };

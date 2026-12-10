@@ -106,10 +106,14 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
   };
   let app: ReturnType<typeof appWith>;
 
-  const post = (path: string, body: unknown, target = app) =>
+  const post = (path: string, body: unknown, target = app, extra: Record<string, string> = {}) =>
     target.request(`/v1/auth/password/reset/${path}`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'cf-connecting-ip': '198.51.100.7' },
+      headers: {
+        'content-type': 'application/json',
+        'cf-connecting-ip': '198.51.100.7',
+        ...extra,
+      },
       body: JSON.stringify(body),
     });
   const json = async (res: Response) => (await res.json()) as Record<string, unknown>;
@@ -307,6 +311,32 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
     expect(
       (await post('complete', { reset_token: 'short', new_password: NEW_PASSWORD })).status,
     ).toBe(401);
+  });
+
+  // GAP-MOD03-80 (PLACEHOLDER until P-0211): reset complete does not answer in the web app's
+  // cookie mode yet, so web mode is refused before any work and no refresh token reaches page
+  // script.
+  test('complete: web mode is refused with 404 feature_disabled; nothing ends or changes', async () => {
+    const { email, id } = await member();
+    const token = await tokenFor(email);
+    const res = await post('complete', { reset_token: token, new_password: NEW_PASSWORD }, app, {
+      'x-client-mode': 'web',
+    });
+    expect(res.status).toBe(404);
+    const text = await res.text();
+    expect((JSON.parse(text) as { reason: string }).reason).toBe('feature_disabled');
+    expect(text).not.toContain('refresh_token');
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(endings.filter((e) => e.memberId === id)).toEqual([]);
+    expect(started.filter((m) => m === id)).toEqual([]);
+    const [credential] = await admin.db.execute<{ hash: string }>(sql`
+      SELECT password_hash AS hash FROM password_credentials WHERE user_id = ${id}::uuid`);
+    expect(credential!.hash).toBe('$argon2id$synthetic-old');
+    expect(await resetsFor(email)).toEqual([{ user_id: id, completed: false, others: true }]);
+    // The reset token was not spent: it completes in bearer mode.
+    expect(
+      (await post('complete', { reset_token: token, new_password: NEW_PASSWORD })).status,
+    ).toBe(200);
   });
 
   test('complete: a member suspended or banned since start is refused and nothing changes', async () => {
