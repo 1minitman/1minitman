@@ -1,5 +1,6 @@
 // Fails when the API contract changes in a way that breaks existing clients, compared with a
 // base branch:   node scripts/check-contract-breaking.mjs origin/develop
+// Tested in apps/site/scripts/contract-breaking.test.mjs (that workspace has the test runner).
 // Released apps keep calling old endpoints for months, so a contract may grow but not shrink.
 // Checked per surface: removed paths, removed operations, removed success responses,
 // removed response fields, and newly required request fields.
@@ -39,10 +40,28 @@ const resolve = (doc, schema) => {
 };
 const jsonSchema = (doc, holder) => resolve(doc, holder?.content?.['application/json']?.schema);
 
-const removedFields = (oldDoc, oldSchema, newDoc, newSchema, path = '') => {
-  const out = [];
+/** The branches of a union (`anyOf`, `oneOf`), resolved; null when the schema is not one. */
+const branchesOf = (doc, schema) => {
+  const union = schema.anyOf ?? schema.oneOf;
+  return union ? union.map((branch) => resolve(doc, branch)) : null;
+};
+
+/**
+ * The fields of the old schema the new one no longer has. A new union (`anyOf`, `oneOf`) that
+ * holds the old schema as a branch, unchanged or with additions only, keeps its fields: a client
+ * that never asks for the other branches gets what it got before (#169's web mode). Any other
+ * union is checked against every branch, so a field one branch drops is reported.
+ */
+export const removedFields = (oldDoc, oldSchema, newDoc, newSchema, path = '') => {
   const before = resolve(oldDoc, oldSchema);
   const after = resolve(newDoc, newSchema);
+  const branches = branchesOf(newDoc, after);
+  if (branches) {
+    const each = branches.map((branch) => removedFields(oldDoc, before, newDoc, branch, path));
+    if (each.some((removed) => removed.length === 0)) return [];
+    return [...new Set(each.flat())];
+  }
+  const out = [];
   for (const [name, child] of Object.entries(before.properties ?? {})) {
     const next = after.properties?.[name];
     if (!next) out.push(`${path}${name}`);
@@ -51,13 +70,9 @@ const removedFields = (oldDoc, oldSchema, newDoc, newSchema, path = '') => {
   return out;
 };
 
-const breaks = [];
-for (const surface of ['member', 'public', 'admin']) {
-  const file = `packages/contracts/openapi/${surface}.json`;
-  const before = fromGit(file);
-  if (!before) continue;
-  const after = JSON.parse(readFileSync(`${root}/${file}`, 'utf8'));
-
+/** Every breaking change of one surface's OpenAPI document, `before` to `after`. */
+export const contractBreaks = (surface, before, after) => {
+  const breaks = [];
   for (const [path, item] of Object.entries(before.paths ?? {})) {
     for (const method of METHODS.filter((m) => item[m])) {
       const label = `${surface}: ${method.toUpperCase()} ${path}`;
@@ -88,13 +103,26 @@ for (const surface of ['member', 'public', 'admin']) {
       }
     }
   }
-}
+  return breaks;
+};
 
-if (breaks.length > 0) {
-  console.error(
-    `Breaking API changes against ${base}:\n${breaks.map((b) => `  - ${b}`).join('\n')}\n\n` +
-      'Add instead of changing: keep the old field or route working, or version the route.',
-  );
-  process.exit(1);
-}
-console.log(`contract: no breaking change against ${base}`);
+const main = () => {
+  const breaks = [];
+  for (const surface of ['member', 'public', 'admin']) {
+    const file = `packages/contracts/openapi/${surface}.json`;
+    const before = fromGit(file);
+    if (!before) continue;
+    const after = JSON.parse(readFileSync(`${root}/${file}`, 'utf8'));
+    breaks.push(...contractBreaks(surface, before, after));
+  }
+  if (breaks.length > 0) {
+    console.error(
+      `Breaking API changes against ${base}:\n${breaks.map((b) => `  - ${b}`).join('\n')}\n\n` +
+        'Add instead of changing: keep the old field or route working, or version the route.',
+    );
+    process.exit(1);
+  }
+  console.log(`contract: no breaking change against ${base}`);
+};
+
+if (import.meta.url === new URL(process.argv[1], 'file://').href) main();
