@@ -3,12 +3,15 @@ import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
 import { rateLimit, type RateLimits } from '../../../platform/rate-limit';
 import type { PhoneSignIn } from '../application/phone-sign-in';
-import { codeSent, ipOf, platformOf, signedIn } from './sign-in-routes';
+import { answerSignedIn, codeSent, ipOf, platformOf } from './sign-in-routes';
+import { webMode, type WebSessionOptions } from './web-session';
 
 /** Without the service, or until SMS codes can be sent (GAP-MOD03-36), both routes answer 503. */
 export interface PhoneSignInRoutesDeps {
   rateLimits: RateLimits;
   phone?: PhoneSignIn;
+  /** The web app's cookie session: in web mode verify sets the refresh cookie (P-0211). */
+  web?: WebSessionOptions;
 }
 
 /** `POST /v1/auth/phone/start`, `/verify` (P1; MOD-03-API-07). */
@@ -33,6 +36,7 @@ export const mountPhoneSignInRoutes = (router: Router, deps: PhoneSignInRoutesDe
   });
 
   router.openapi(phoneVerifyRoute, async (c) => {
+    const web = webMode(c, deps.web);
     const body = c.req.valid('json');
     const outcome = await need().verify({
       challengeId: body.challenge_id,
@@ -46,7 +50,7 @@ export const mountPhoneSignInRoutes = (router: Router, deps: PhoneSignInRoutesDe
     // The code proved the device (GAP-MOD03-38): `signInMember` never asks again.
     if (outcome.kind !== 'signed_in') throw new Error('phone sign-in left a device to confirm');
     c.header('Cache-Control', 'no-store');
-    return c.json(signedIn(outcome), 200);
+    return c.json(answerSignedIn(c, web, outcome), 200);
   });
 
   return router;

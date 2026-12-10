@@ -26,7 +26,10 @@ import {
   createSessionTokens,
   createSignInModule,
   mountPhoneSignInRoutes,
+  mountTokenRoutes,
   reauthKey,
+  webSessionGuard,
+  type WebSessionOptions,
 } from './index';
 import { localIntegrityVerifier, otpCooldownKey } from './infrastructure/credential-adapters';
 
@@ -81,7 +84,7 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
     accessTokenIssuer('local'),
   );
 
-  const appWith = (withSender: boolean | CodePhoneSender, ip = IP) => {
+  const appWith = (withSender: boolean | CodePhoneSender, ip = IP, web?: WebSessionOptions) => {
     const sessions = createSessionTokens({ database, redis, access, logger });
     const core = createCredentialCore({
       database,
@@ -104,7 +107,12 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
     app.onError(errorHandler);
     app.notFound(notFoundHandler);
     const v1 = createRouter().basePath('/v1') as Router;
-    mountPhoneSignInRoutes(v1, { rateLimits, phone });
+    // The web app's cookie session (MOD-03-API-09), as the member surface mounts it.
+    if (web) {
+      v1.use('*', webSessionGuard(web));
+      mountTokenRoutes(v1, { tokens: sessions, web });
+    }
+    mountPhoneSignInRoutes(v1, { rateLimits, phone, ...(web ? { web } : {}) });
     app.route('/', v1);
     return { app, ip };
   };
@@ -451,6 +459,126 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
     } finally {
       current = appWith(true);
     }
+  });
+
+  // MOD-03-API-followup-web-cookie-mode-remaining (P-0211; rule 28, TRX-145, closes GAP-MOD03-80):
+  // phone verify answers the web app in cookie mode, as L1 and L3 do.
+  test('web mode: verify sets the refresh cookie, answers no refresh token, and it refreshes', async () => {
+    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
+    redisKeys.add(`rl:otp.phone_start.ip:${ip}`).add(`lock:otp.phone_start.ip:${ip}`);
+    current = appWith(true, ip, {
+      appEnv: 'staging',
+      allowedOrigins: ['https://pay.example.test'],
+    });
+    const webHeaders = {
+      'x-client-platform': 'web',
+      'x-client-mode': 'web',
+      'x-csrf': '1',
+      origin: 'https://pay.example.test',
+    };
+    const webPost = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+      current.app.request(`/v1${path}`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'cf-connecting-ip': ip,
+          ...webHeaders,
+          ...headers,
+        },
+        body: JSON.stringify(body),
+      });
+    const cookieOf = (res: Response) =>
+      /^__Host-mm_refresh=([^;]+);/.exec(res.headers.get('set-cookie') ?? '')?.[1];
+    try {
+      const member = await phoneMember();
+      const started = await start(member.e164);
+      expect(started.status).toBe(202);
+      const body = {
+        challenge_id: started.body.challenge_id,
+        code: sent.at(-1)!.code,
+        device_id: fresh('device'),
+      };
+      // Without X-CSRF the call is refused before any work: the code is still good after.
+      const noCsrf = await webPost('/auth/phone/verify', body, { 'x-csrf': '' });
+      expect(noCsrf.status).toBe(403);
+      expect(((await noCsrf.json()) as Body).reason).toBe('csrf_failed');
+
+      const res = await webPost('/auth/phone/verify', body);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      expect(res.headers.get('set-cookie')).toContain('HttpOnly');
+      const text = await res.text();
+      expect(text).not.toContain('refresh_token"');
+      const answer = JSON.parse(text) as Body;
+      expect(answer).toMatchObject({ status: 'signed_in', new_device: true });
+      const cookie = cookieOf(res)!;
+      expect(cookie).toBeString();
+      const { sessionId } = (await access.verify(answer.access_token as string))!;
+      redisKeys.add(reauthKey(sessionId)).add(sessionDenyKey(sessionId));
+      // The cookie is the session's refresh token: the refresh reads it and rotates it.
+      const refreshed = await webPost(
+        '/auth/refresh',
+        {},
+        { cookie: `__Host-mm_refresh=${cookie}` },
+      );
+      expect(refreshed.status).toBe(200);
+      expect(cookieOf(refreshed)).not.toBe(cookie);
+      const next = (await refreshed.json()) as { access_token: string };
+      expect((await access.verify(next.access_token))!.sessionId).toBe(sessionId);
+
+      // Bearer mode on the same server: the pair in the body, no cookie.
+      const other = await phoneMember();
+      const again = await start(other.e164);
+      const bearer = await current.app.request('/v1/auth/phone/verify', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-client-platform': 'android',
+          'cf-connecting-ip': ip,
+        },
+        body: JSON.stringify({
+          challenge_id: again.body.challenge_id,
+          code: sent.at(-1)!.code,
+          device_id: fresh('device'),
+        }),
+      });
+      expect(bearer.status).toBe(200);
+      expect(bearer.headers.get('set-cookie')).toBeNull();
+      const pair = (await bearer.json()) as Body;
+      expect(pair).toHaveProperty('refresh_token');
+      const bearerSession = (await access.verify(pair.access_token as string))!.sessionId;
+      redisKeys.add(reauthKey(bearerSession)).add(sessionDenyKey(bearerSession));
+    } finally {
+      current = appWith(true);
+    }
+  });
+
+  test('web mode on a server without the cookie options is 503, and the code is not spent', async () => {
+    const member = await phoneMember();
+    const started = await start(member.e164);
+    const body = {
+      challenge_id: started.body.challenge_id,
+      code: sent.at(-1)!.code,
+      device_id: fresh('device'),
+    };
+    const res = await current.app.request('/v1/auth/phone/verify', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-client-platform': 'web',
+        'cf-connecting-ip': current.ip,
+        'x-client-mode': 'web',
+      },
+      body: JSON.stringify(body),
+    });
+    expect(res.status).toBe(503);
+    expect(((await res.json()) as Body).reason).toBe('dependency_unavailable');
+    // The same code signs in in bearer mode.
+    const ok = await post('/auth/phone/verify', body);
+    expect(ok.status).toBe(200);
+    expect(ok.body).toHaveProperty('refresh_token');
+    const { sessionId } = (await access.verify(ok.body.access_token as string))!;
+    redisKeys.add(reauthKey(sessionId)).add(sessionDenyKey(sessionId));
   });
 
   test('without an SMS sender both routes answer 503 for every number', async () => {

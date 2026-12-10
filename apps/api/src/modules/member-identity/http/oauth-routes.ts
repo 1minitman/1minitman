@@ -12,13 +12,15 @@ import type { Router } from '../../../platform/http/router';
 import { rateLimit, type RateLimits } from '../../../platform/rate-limit';
 import type { OAuthOutcome, OAuthSignIn } from '../application/oauth-sign-in';
 import type { SignInOutcome } from '../application/sign-in';
-import { codeSent, ipOf, platformOf, signedIn } from './sign-in-routes';
-import { refuseWebMode } from './web-session';
+import { answerSignedIn, codeSent, ipOf, platformOf } from './sign-in-routes';
+import { webMode, type WebSessionOptions } from './web-session';
 
 /** Without the service (no signing key, database or Redis), every route answers 503. */
 export interface OAuthRoutesDeps {
   rateLimits: RateLimits;
   oauth?: OAuthSignIn;
+  /** The web app's cookie session: in web mode a session's refresh token goes in the cookie. */
+  web?: WebSessionOptions;
 }
 
 type Session = Extract<
@@ -26,9 +28,9 @@ type Session = Extract<
   { kind: 'signed_in' } | { kind: 'device_confirmation_required' }
 >;
 
-const session = (outcome: Session) =>
+const session = (c: Context<AppEnv>, web: WebSessionOptions | undefined, outcome: Session) =>
   outcome.kind === 'signed_in'
-    ? signedIn(outcome)
+    ? answerSignedIn(c, web, outcome)
     : {
         status: 'device_confirmation_required' as const,
         pending_token: outcome.pendingToken,
@@ -36,7 +38,7 @@ const session = (outcome: Session) =>
         channels: outcome.channels,
       };
 
-const body = (outcome: OAuthOutcome) => {
+const body = (c: Context<AppEnv>, web: WebSessionOptions | undefined, outcome: OAuthOutcome) => {
   switch (outcome.kind) {
     case 'link_required':
       return {
@@ -49,9 +51,9 @@ const body = (outcome: OAuthOutcome) => {
     case 'not_linked':
       return { status: 'not_linked' as const };
     case 'account_exists':
-      return { status: 'account_exists' as const, session: session(outcome.session) };
+      return { status: 'account_exists' as const, session: session(c, web, outcome.session) };
     default:
-      return session(outcome);
+      return session(c, web, outcome);
   }
 };
 
@@ -67,7 +69,8 @@ export const mountOAuthRoutes = (router: Router, deps: OAuthRoutesDeps): Router 
     provider: 'google' | 'apple',
     input: OAuthSignInRequest,
   ) => {
-    refuseWebMode(c);
+    // Before any work: web mode on a server without the cookie options is 503, nothing spent.
+    const web = webMode(c, deps.web);
     const outcome = await need().signIn({
       provider,
       idToken: input.id_token,
@@ -82,7 +85,7 @@ export const mountOAuthRoutes = (router: Router, deps: OAuthRoutesDeps): Router 
     });
     // Tokens are never logged (rule 27) and the answer is not cached on the way.
     c.header('Cache-Control', 'no-store');
-    return body(outcome);
+    return body(c, web, outcome);
   };
 
   // `login.ip`: 50 sign-ins per 15 minutes from an address (rule 8), as L1.
@@ -105,7 +108,7 @@ export const mountOAuthRoutes = (router: Router, deps: OAuthRoutesDeps): Router 
 
   router.on('POST', '/auth/oauth/link', rateLimit(deps.rateLimits, 'login.ip'));
   router.openapi(oauthLinkRoute, async (c) => {
-    refuseWebMode(c);
+    const web = webMode(c, deps.web);
     const input = c.req.valid('json');
     const outcome = await need().link({
       linkToken: input.link_token,
@@ -113,7 +116,7 @@ export const mountOAuthRoutes = (router: Router, deps: OAuthRoutesDeps): Router 
       ip: ipOf(c),
     });
     c.header('Cache-Control', 'no-store');
-    return c.json(session(outcome), 200);
+    return c.json(session(c, web, outcome), 200);
   });
   return router;
 };
