@@ -1,4 +1,5 @@
 import { betaInviteCodeHash, createDatabase } from '@1minitman/db';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
@@ -97,7 +98,11 @@ afterAll(async () => {
       await admin!.db.execute(sql`
         DELETE FROM abuse_rule_hits
          WHERE user_id IN (SELECT id FROM users WHERE email = ${email})`);
-      await admin!.db.execute(sql`DELETE FROM users WHERE email = ${email}`);
+      // Takes the shared-tables lock: the cascade must not deadlock with partition DDL (40P01).
+      await withSharedTablesLock(
+        () => admin!.db.execute(sql`DELETE FROM users WHERE email = ${email}`),
+        adminUrl,
+      );
     }
     for (const id of inviteIds) {
       await admin!.db.execute(sql`DELETE FROM beta_invites WHERE id = ${id}::uuid`);
@@ -207,16 +212,24 @@ describe.skipIf(!ready)('member set-up on PostgreSQL (MOD-03-API-03c)', () => {
   test('C5 consents under row-level security move sign-up to step 10', async () => {
     const { caller } = await accountAtC5();
     expect(await step(caller.memberId)).toBe(9);
+    // Rule 21: each acceptance stores its kind, document version and time.
+    const [before] = await admin!.db.execute<{ at: string }>(sql`SELECT now()::text AS at`);
     await grantC5(caller.memberId);
     expect(await step(caller.memberId)).toBe(10);
-    const rows = await admin!.db.execute<{ kind: string; version: string; doc: boolean }>(sql`
-      SELECT kind::text AS kind, version, document_id IS NOT NULL AS doc
+    const rows = await admin!.db.execute<{
+      kind: string;
+      version: string;
+      doc: boolean;
+      timed: boolean;
+    }>(sql`
+      SELECT kind::text AS kind, version, document_id IS NOT NULL AS doc,
+             created_at >= ${before!.at}::timestamptz AND created_at <= now() AS timed
         FROM consent_records WHERE user_id = ${caller.memberId}::uuid ORDER BY kind::text`);
     expect([...rows]).toEqual([
-      { kind: 'age_18', version: '0.9', doc: false },
-      { kind: 'guidelines', version: '0.9', doc: true },
-      { kind: 'privacy', version: '0.9', doc: true },
-      { kind: 'terms', version: '0.9', doc: true },
+      { kind: 'age_18', version: '0.9', doc: false, timed: true },
+      { kind: 'guidelines', version: '0.9', doc: true, timed: true },
+      { kind: 'privacy', version: '0.9', doc: true, timed: true },
+      { kind: 'terms', version: '0.9', doc: true, timed: true },
     ]);
   });
 
