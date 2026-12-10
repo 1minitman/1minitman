@@ -30,7 +30,10 @@ export const OWN_SESSIONS_LIMIT = 50;
 /** `GET /admin-sessions`: newest first, the id breaking ties. */
 export const adminSessionList = defineKeysetList({
   list: 'admin.sessions',
-  sorts: { created_at: { column: adminSessions.createdAt, kind: 'timestamp', direction: 'desc' } },
+  sorts: {
+    'created_at:desc': { column: adminSessions.createdAt, kind: 'timestamp', direction: 'desc' },
+  },
+  formerly: { 'created_at:desc': 'created_at' },
   id: adminSessions.id,
 });
 
@@ -41,8 +44,13 @@ export const adminSessionList = defineKeysetList({
 export const adminLoginAttemptList = defineKeysetList({
   list: 'admin.login_attempts',
   sorts: {
-    created_at: { column: adminLoginAttempts.createdAt, kind: 'timestamp', direction: 'desc' },
+    'created_at:desc': {
+      column: adminLoginAttempts.createdAt,
+      kind: 'timestamp',
+      direction: 'desc',
+    },
   },
+  formerly: { 'created_at:desc': 'created_at' },
   id: adminLoginAttempts.id,
   idKind: 'bigint',
 });
