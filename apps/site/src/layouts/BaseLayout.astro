@@ -3,6 +3,7 @@ import { LOCALES, translate, type Locale } from '@1minitman/i18n';
 import { themes } from '@1minitman/tokens';
 import Footer from '../components/Footer.astro';
 import Header from '../components/Header.astro';
+import SiteBanner from '../components/SiteBanner.astro';
 import { HTML_LANG, localizedPath } from '../lib/i18n';
 import themeInit from '../inline/theme-init.js?raw';
 import '../styles/global.css';
@@ -57,6 +58,7 @@ const canonical = absolute(localizedPath(locale, path));
     >
       {translate(locale, 'common.skipToContent')}
     </a>
+    <SiteBanner locale={locale} />
     <Header locale={locale} />
     <main id="main" class="flex-1">
       <slot />
