@@ -27,14 +27,16 @@ import {
   type SignInMethods,
   type SignInModule,
   type TokenRoutesDeps,
+  webSessionGuard,
 } from '../modules/member-identity';
 import {
-  mountAnnouncementAdminRoutes,
   mountBroadcastAdminRoutes,
+  mountLogAdminRoutes,
   mountTemplateAdminRoutes,
+  type DeliveryLogs,
   type Notifications,
-  type AnnouncementRepository,
   type BroadcastRepository,
+  type TemplatePreview,
   type TemplateRepository,
 } from '../modules/notifications';
 import {
@@ -65,6 +67,7 @@ import type { IdempotencyStore } from '../platform/idempotency';
 import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
+import { mountConsoleRoutes, type ConsoleRepository } from '../modules/console';
 import { mountWebhookRoutes, type WebhookIntake } from '../platform/webhooks';
 
 /**
@@ -155,6 +158,11 @@ export interface SurfaceDeps {
    */
   adminSearch?: AdminSearch;
   /**
+   * MOD-00 stage B: the shell's notifications and saved views (GAP-MOD00-07). Left out, those
+   * routes answer 503.
+   */
+  console?: { repository?: ConsoleRepository };
+  /**
    * MOD-02-API-08: the A25 catalogue API (`/admin/v1/i18n`) and the published catalogue
    * (`GET /v1/i18n/{locale}`, `GET /public/v1/i18n/{locale}`). Left out, each answers 503.
    */
@@ -165,9 +173,10 @@ export interface SurfaceDeps {
    */
   configAdmin?: { repository?: ConfigAdminRepository; dropFlagCache?: () => Promise<void> };
   /** MOD-11 admin templates; absent, the routes answer 503. */
-  notificationTemplates?: { repository?: TemplateRepository };
+  notificationTemplates?: { repository?: TemplateRepository; preview?: TemplatePreview };
+  /** MOD-11-API-06: the A26 logs and e-mail suppressions; absent, the routes answer 503. */
+  notificationLogs?: DeliveryLogs;
   notificationBroadcasts?: { repository?: BroadcastRepository };
-  notificationAnnouncements?: { repository?: AnnouncementRepository };
   /** MOD-02-API-06: rate limits, markets, vendors, webhook health and jobs. Absent, 503. */
   platformAdmin?: { repository?: PlatformAdminRepository };
   /**
@@ -202,6 +211,9 @@ export interface SurfaceDeps {
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
   member: (router, deps) => {
+    // The web app's CSRF and origin check comes before every member route (MOD-03-API-09).
+    const web = deps.memberIdentity?.web;
+    if (web) router.use('*', webSessionGuard(web));
     router.use('*', readOnlyGuard(deps.readOnlyGate ?? NEVER_READ_ONLY, READ_ONLY_EXEMPT_ROUTES));
     mountConfigRoute(router, deps.configBootstrap ?? unwiredConfigBootstrap);
     mountMemberOptionRoutes(router, {
@@ -215,14 +227,17 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
       ...(deps.memberIdentity?.signIn ? { signIn: deps.memberIdentity.signIn } : {}),
+      ...(web ? { web } : {}),
     });
     mountSignupRoutes(router, {
       rateLimits: deps.rateLimits,
       ...(deps.memberSignup ? { signup: deps.memberSignup } : {}),
+      ...(web ? { web } : {}),
     });
     mountOAuthRoutes(router, {
       rateLimits: deps.rateLimits,
       ...(deps.memberOAuth ? { oauth: deps.memberOAuth } : {}),
+      ...(web ? { web } : {}),
     });
     mountOnboardingRoutes(router, {
       guards: deps.auth.member,
@@ -235,6 +250,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountPhoneSignInRoutes(router, {
       rateLimits: deps.rateLimits,
       ...(deps.memberPhone ? { phone: deps.memberPhone } : {}),
+      ...(web ? { web } : {}),
     });
     mountSignInMethodsRoutes(router, {
       guards: deps.auth.member,
@@ -270,6 +286,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       rateLimits: deps.rateLimits,
       search: deps.adminSearch ?? emptyAdminSearch,
     });
+    mountConsoleRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.console?.repository ? { repository: deps.console.repository } : {}),
+    });
     mountCatalogueAdminRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
@@ -290,21 +311,21 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.notificationTemplates?.repository
         ? { repository: deps.notificationTemplates.repository }
         : {}),
+      ...(deps.notificationTemplates?.preview
+        ? { preview: deps.notificationTemplates.preview }
+        : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    mountLogAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.notificationLogs ? { logs: deps.notificationLogs } : {}),
     });
     mountBroadcastAdminRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.notificationBroadcasts?.repository
         ? { repository: deps.notificationBroadcasts.repository }
-        : {}),
-      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
-    });
-    mountAnnouncementAdminRoutes(router, {
-      guards: deps.auth.admin,
-      idempotency: deps.idempotency,
-      ...(deps.notificationAnnouncements?.repository
-        ? { repository: deps.notificationAnnouncements.repository }
         : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
