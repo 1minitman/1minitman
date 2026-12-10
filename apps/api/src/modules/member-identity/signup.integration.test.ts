@@ -1,4 +1,5 @@
 import { createDatabase } from '@1minitman/db';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
 import { afterAll, describe, expect, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
@@ -13,6 +14,7 @@ import {
 } from '../../platform/rate-limit';
 import type { CodeEmailSender } from './application/credential-ports';
 import { SIGNUP_DEVICE_POLICY } from './application/email-signup';
+import { normaliseEmail } from './domain/email';
 import { destinationHash } from './domain/otp';
 import { localIntegrityVerifier, otpCooldownKey } from './infrastructure/credential-adapters';
 import {
@@ -87,7 +89,11 @@ afterAll(async () => {
   if (ready) {
     const list = [...emails];
     for (const email of list) {
-      await admin!.db.execute(sql`DELETE FROM users WHERE email = ${email}`);
+      // Takes the shared-tables lock: the cascade must not deadlock with partition DDL (40P01).
+      await withSharedTablesLock(
+        () => admin!.db.execute(sql`DELETE FROM users WHERE email = ${email}`),
+        adminUrl,
+      );
       await admin!.db.execute(
         sql`DELETE FROM otp_challenges WHERE destination_hash = ${Buffer.from(destinationHash('email', email), 'hex')}`,
       );
@@ -264,6 +270,22 @@ describe.skipIf(!ready)('email sign-up on PostgreSQL and Redis (MOD-03-API-03a)'
     const [count] = await admin!.db.execute<{ n: number }>(
       sql`SELECT count(*)::int AS n FROM users WHERE email = ${email}`,
     );
+    expect(count!.n).toBe(1);
+  });
+
+  test('API gate: eight parallel sign-ups on one address, however it is spelled, make one account', async () => {
+    const email = address('parallel');
+    const accounts = postgresSignupAccounts(database!, sessions());
+    // Rule 2: verify passes the address through normaliseEmail before the store sees it.
+    const spellings = [email, email.toUpperCase(), ` ${email} `, email.replace('signup', 'SignUp')];
+    const results = await Promise.all(
+      Array.from({ length: 8 }, (_, i) =>
+        accounts.open(openInput(normaliseEmail(spellings[i % 4]!), device(`par-${i}`).hash)),
+      ),
+    );
+    expect(results.map((r) => r.outcome)).toEqual(Array.from({ length: 8 }, () => 'onboarding'));
+    const [count] = await admin!.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM users WHERE lower(email) = ${email}`);
     expect(count!.n).toBe(1);
   });
 
