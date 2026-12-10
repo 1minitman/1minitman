@@ -33,8 +33,16 @@ const toInput = (body: StepBody): OnboardingInput => {
 
 /** `PATCH /v1/me/onboarding` and `POST /v1/me/onboarding/complete` (MOD-03-API-03b). */
 export const mountOnboardingRoutes = (router: Router, deps: OnboardingRoutesDeps): Router => {
-  router.on('PATCH', '/me/onboarding', deps.guards.requireMember());
-  router.on('POST', '/me/onboarding/complete', deps.guards.requireMember());
+  router.on(
+    'PATCH',
+    '/me/onboarding',
+    deps.guards.requireMember({ allow: ['onboarding', 'active', 'restricted'] }),
+  );
+  router.on(
+    'POST',
+    '/me/onboarding/complete',
+    deps.guards.requireMember({ allow: ['onboarding', 'active', 'restricted'] }),
+  );
 
   router.openapi(onboardingStepRoute, async (c) => {
     if (!deps.onboarding) throw new ProblemError('dependency_unavailable');
