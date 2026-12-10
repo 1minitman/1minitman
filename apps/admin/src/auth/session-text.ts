@@ -1,4 +1,4 @@
-import { t } from '../lib/i18n';
+import { t, type MessageKey } from '../lib/i18n';
 import { readUserAgent } from '../lib/user-agent';
 import { formatDayTime } from './format';
 
@@ -34,3 +34,24 @@ export const sessionLabel = (session: SessionFacts) =>
   [deviceText(session), placeText(session), formatDayTime(session.created_at)]
     .filter(Boolean)
     .join(' · ');
+
+const REVOKED: Record<string, MessageKey> = {
+  sign_out: 'admin.sessions.status_revoked_sign_out',
+  sign_out_others: 'admin.sessions.status_revoked_sign_out_others',
+  password_changed: 'admin.sessions.status_revoked_password_changed',
+  admin: 'admin.sessions.status_revoked_admin',
+};
+
+/** A session's state in words; a revoked one says why when the reason is known. */
+export const sessionStatusText = ({
+  status,
+  revoke_reason,
+}: {
+  status: string;
+  revoke_reason?: string | null;
+}) => {
+  if (status === 'live') return t('admin.sessions.status_live');
+  if (status === 'idle') return t('admin.sessions.status_idle');
+  if (status === 'expired') return t('admin.sessions.status_expired');
+  return t(REVOKED[revoke_reason ?? ''] ?? 'admin.sessions.status_revoked');
+};
