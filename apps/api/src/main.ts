@@ -376,6 +376,11 @@ const configBootstrap = createConfigBootstrapModule({
   database,
   config: platformConfig,
   catalogueVersions: translations.versions,
+  // The public OAuth client ids for the web app (TRX-171): the audiences the API checks.
+  oauthClientIds: {
+    googleWeb: env.GOOGLE_OAUTH_WEB_CLIENT_ID,
+    appleServices: env.APPLE_SERVICES_ID,
+  },
 });
 const readOnlyGate = createReadOnlyGateModule({ database, logger });
 // Email sign-up (MOD-03-API-03a). The code e-mail waits for MOD-11's "Your code" template

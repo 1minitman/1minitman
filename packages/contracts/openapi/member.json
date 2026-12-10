@@ -318,6 +318,9 @@
             "additionalProperties": {
               "type": "string"
             }
+          },
+          "oauth": {
+            "$ref": "#/components/schemas/ConfigOAuth"
           }
         },
         "required": [
@@ -328,7 +331,8 @@
           "locales",
           "countries",
           "i18n",
-          "contacts"
+          "contacts",
+          "oauth"
         ]
       },
       "ConfigUpdate": {
@@ -446,6 +450,27 @@
           "message_key",
           "until",
           "status_page_url"
+        ]
+      },
+      "ConfigOAuth": {
+        "type": "object",
+        "properties": {
+          "google_web_client_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "apple_services_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "google_web_client_id",
+          "apple_services_id"
         ]
       },
       "MemberOptionsPage": {
