@@ -28014,7 +28014,7 @@
         "x-rate-limit-policy": null,
         "x-admin-permission": "notifications.templates",
         "summary": "Change a broadcast draft",
-        "description": "Only a draft changes (409 `illegal_state` otherwise); the change clears the estimate. A template or content, never both (content covers exactly the chosen channels, `en` required). The category must exist and is never `security`; a transactional category takes a template only, and a template must belong to the category (rule 17, GAP-MOD11-30). Channels are push, e-mail and in-app (GAP-MOD11-29).",
+        "description": "Only a draft changes (409 `illegal_state` otherwise), at the version read (`If-Match` with its `ETag`; 412 when another edit came first); the change clears the estimate. A template or content, never both (content covers exactly the chosen channels, `en` required). The category must exist and is never `security`; a transactional category takes a template only, and a template must belong to the category (rule 17, GAP-MOD11-30). Channels are push, e-mail and in-app (GAP-MOD11-29).",
         "parameters": [
           {
             "schema": {
@@ -28032,6 +28032,15 @@
             },
             "required": true,
             "name": "idempotency-key",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^(W\\/)?\"[\\x21\\x23-\\x7E]*\"$"
+            },
+            "required": true,
+            "name": "if-match",
             "in": "header"
           }
         ],
@@ -28129,6 +28138,19 @@
               }
             }
           },
+          "412": {
+            "description": "`precondition_failed`: If-Match does not match",
+            "x-problem-codes": [
+              "precondition_failed"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`validation`: Validation failed",
             "x-problem-codes": [
@@ -28146,6 +28168,19 @@
             "description": "`locked`: Locked",
             "x-problem-codes": [
               "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "`precondition_required`: If-Match required",
+            "x-problem-codes": [
+              "precondition_required"
             ],
             "content": {
               "application/problem+json": {

@@ -64,7 +64,8 @@ export const BROADCAST_COLUMNS = sql`b.id, b.name, b.category_key, b.channels::t
   b.audience, b.template_code, b.content, b.deep_link, b.scheduled_for,
   CASE WHEN ${LAPSED} THEN 'draft' ELSE b.status END AS status,
   CASE WHEN ${LAPSED} THEN NULL ELSE b.approval_id END AS approval_id,
-  b.estimate, b.stats, b.created_by, b.created_at, b.updated_at, b.sent_at, b.cancelled_at`;
+  b.estimate, b.stats, b.created_by, b.created_at, b.updated_at, b.sent_at, b.cancelled_at,
+  ((extract(epoch from b.updated_at) * 1000000)::bigint)::text AS version_token`;
 
 const iso = (value: unknown): string | null =>
   value === null || value === undefined ? null : new Date(value as string | Date).toISOString();
@@ -335,7 +336,13 @@ export interface BroadcastRepository {
   get(id: string): Promise<Row | null>;
   create(context: AuditContext, createdBy: string, values: BroadcastCreate): Promise<Result<Row>>;
   /** Only a draft; the change clears the estimate. */
-  update(context: AuditContext, id: string, changes: BroadcastChanges): Promise<Result<Row>>;
+  /** At `version` (the ETag), or 412 `precondition_failed`. */
+  update(
+    context: AuditContext,
+    id: string,
+    version: string,
+    changes: BroadcastChanges,
+  ): Promise<Result<Row>>;
   /** Only a draft; stores the estimate on it. */
   estimate(context: AuditContext, id: string): Promise<Result<Row>>;
   cancel(context: AuditContext, id: string): Promise<Result<Cancelled>>;
@@ -373,9 +380,13 @@ export const createBroadcastRepository = (
   };
 
   /** The row locked, a draft (effectively), or the transaction stops. */
-  const lockDraft = async (tx: Tx, id: string) => {
+  const lockDraft = async (tx: Tx, id: string, version?: string) => {
     const row = await lockBroadcast(tx, id);
     if (!row) return stop('not_found');
+    // The row's `updated_at` in microseconds is its version (1MM-STD-16 §5): a lost update is 412.
+    if (version !== undefined && row.version_token !== version) {
+      return stop('precondition_failed', { detail: 'The broadcast changed since it was read.' });
+    }
     if (row.status !== 'draft') {
       return stop('illegal_state', {
         detail: `The broadcast is ${String(row.status)}; only a draft changes.`,
@@ -398,7 +409,10 @@ export const createBroadcastRepository = (
              WHERE ${sql.join(where, sql` AND `)}
              ORDER BY b.id DESC LIMIT ${limit + 1}`,
       );
-      const items = found.slice(0, limit).map(broadcastOut);
+      const items = found
+        .slice(0, limit)
+        .map(broadcastOut)
+        .map(({ version_token: _token, ...item }) => item);
       const hasMore = found.length > limit;
       return {
         items,
@@ -437,9 +451,9 @@ export const createBroadcastRepository = (
         return created;
       }),
 
-    update: (context, id, changes) =>
+    update: (context, id, version, changes) =>
       audited(database, context, async (tx, audit) => {
-        const locked = await lockDraft(tx, id);
+        const locked = await lockDraft(tx, id, version);
         const fields = FIELDS.filter((field) => changes[field] !== undefined);
         if (fields.length === 0) fieldStop('', 'Nothing to change');
         const next = { ...locked, ...changes } as unknown as BroadcastSource;
