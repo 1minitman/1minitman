@@ -2266,7 +2266,7 @@ export interface paths {
                 query?: {
                     limit?: number;
                     cursor?: string;
-                    sort?: "created_at";
+                    sort?: "created_at:desc" | "created_at";
                     admin_id?: string;
                     live?: "true" | "false";
                     status?: "live" | "idle" | "expired" | "revoked";
@@ -2357,7 +2357,7 @@ export interface paths {
                 query?: {
                     limit?: number;
                     cursor?: string;
-                    sort?: "created_at";
+                    sort?: "created_at:desc" | "created_at";
                 };
                 header?: never;
                 path?: never;
@@ -2916,7 +2916,7 @@ export interface paths {
                 query?: {
                     limit?: number;
                     cursor?: string;
-                    sort?: "requested_at";
+                    sort?: "requested_at:desc" | "requested_at";
                     tab?: "waiting" | "mine" | "all";
                     status?: "pending" | "approved" | "rejected" | "expired" | "executed" | "cancelled" | "failed";
                     permission_key?: string;
@@ -4066,7 +4066,7 @@ export interface paths {
                 query?: {
                     limit?: number;
                     cursor?: string;
-                    sort?: "granted_at";
+                    sort?: "granted_at:desc" | "granted_at";
                     admin_id?: string;
                     role_id?: string;
                     status?: "live" | "expired" | "revoked";

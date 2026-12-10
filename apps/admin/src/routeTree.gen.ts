@@ -26,6 +26,8 @@ import { Route as EnrolRecoveryCodesRouteImport } from './routes/enrol.recovery-
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as SignInIndexRouteImport } from './routes/sign-in.index'
 import { Route as SignInMfaRouteImport } from './routes/sign-in.mfa'
+import { Route as AccessApprovalsIndexRouteImport } from './routes/access.approvals.index'
+import { Route as AccessApprovalsApprovalIdRouteImport } from './routes/access.approvals.$approvalId'
 import { Route as AccessRolesIndexRouteImport } from './routes/access.roles.index'
 import { Route as AccessRolesRoleIdRouteImport } from './routes/access.roles.$roleId'
 import { Route as AccessRolesNewRouteImport } from './routes/access.roles.new'
@@ -116,6 +118,17 @@ const SignInMfaRoute = SignInMfaRouteImport.update({
   path: '/sign-in/mfa',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AccessApprovalsIndexRoute = AccessApprovalsIndexRouteImport.update({
+  id: '/access/approvals/',
+  path: '/access/approvals/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccessApprovalsApprovalIdRoute =
+  AccessApprovalsApprovalIdRouteImport.update({
+    id: '/access/approvals/$approvalId',
+    path: '/access/approvals/$approvalId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const AccessRolesIndexRoute = AccessRolesIndexRouteImport.update({
   id: '/access/roles/',
   path: '/access/roles/',
@@ -155,8 +168,10 @@ export interface FileRoutesByFullPath {
   '/invite/$token': typeof InviteTokenRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in/': typeof SignInIndexRoute
+  '/access/approvals/$approvalId': typeof AccessApprovalsApprovalIdRoute
   '/access/roles/$roleId': typeof AccessRolesRoleIdRoute
   '/access/roles/new': typeof AccessRolesNewRoute
+  '/access/approvals/': typeof AccessApprovalsIndexRoute
   '/access/roles/': typeof AccessRolesIndexRoute
   '/access/roles/$roleId/edit': typeof AccessRolesRoleIdEditRoute
 }
@@ -178,8 +193,10 @@ export interface FileRoutesByTo {
   '/invite/$token': typeof InviteTokenRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in': typeof SignInIndexRoute
+  '/access/approvals/$approvalId': typeof AccessApprovalsApprovalIdRoute
   '/access/roles/$roleId': typeof AccessRolesRoleIdRoute
   '/access/roles/new': typeof AccessRolesNewRoute
+  '/access/approvals': typeof AccessApprovalsIndexRoute
   '/access/roles': typeof AccessRolesIndexRoute
   '/access/roles/$roleId/edit': typeof AccessRolesRoleIdEditRoute
 }
@@ -202,8 +219,10 @@ export interface FileRoutesById {
   '/invite/$token': typeof InviteTokenRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in/': typeof SignInIndexRoute
+  '/access/approvals/$approvalId': typeof AccessApprovalsApprovalIdRoute
   '/access/roles/$roleId': typeof AccessRolesRoleIdRoute
   '/access/roles/new': typeof AccessRolesNewRoute
+  '/access/approvals/': typeof AccessApprovalsIndexRoute
   '/access/roles/': typeof AccessRolesIndexRoute
   '/access/roles/$roleId_/edit': typeof AccessRolesRoleIdEditRoute
 }
@@ -227,8 +246,10 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/sign-in/mfa'
     | '/sign-in/'
+    | '/access/approvals/$approvalId'
     | '/access/roles/$roleId'
     | '/access/roles/new'
+    | '/access/approvals/'
     | '/access/roles/'
     | '/access/roles/$roleId/edit'
   fileRoutesByTo: FileRoutesByTo
@@ -250,8 +271,10 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/sign-in/mfa'
     | '/sign-in'
+    | '/access/approvals/$approvalId'
     | '/access/roles/$roleId'
     | '/access/roles/new'
+    | '/access/approvals'
     | '/access/roles'
     | '/access/roles/$roleId/edit'
   id:
@@ -273,8 +296,10 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/sign-in/mfa'
     | '/sign-in/'
+    | '/access/approvals/$approvalId'
     | '/access/roles/$roleId'
     | '/access/roles/new'
+    | '/access/approvals/'
     | '/access/roles/'
     | '/access/roles/$roleId_/edit'
   fileRoutesById: FileRoutesById
@@ -297,8 +322,10 @@ export interface RootRouteChildren {
   InviteTokenRoute: typeof InviteTokenRoute
   SignInMfaRoute: typeof SignInMfaRoute
   SignInIndexRoute: typeof SignInIndexRoute
+  AccessApprovalsApprovalIdRoute: typeof AccessApprovalsApprovalIdRoute
   AccessRolesRoleIdRoute: typeof AccessRolesRoleIdRoute
   AccessRolesNewRoute: typeof AccessRolesNewRoute
+  AccessApprovalsIndexRoute: typeof AccessApprovalsIndexRoute
   AccessRolesIndexRoute: typeof AccessRolesIndexRoute
   AccessRolesRoleIdEditRoute: typeof AccessRolesRoleIdEditRoute
 }
@@ -424,6 +451,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SignInMfaRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/access/approvals/': {
+      id: '/access/approvals/'
+      path: '/access/approvals'
+      fullPath: '/access/approvals/'
+      preLoaderRoute: typeof AccessApprovalsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/access/approvals/$approvalId': {
+      id: '/access/approvals/$approvalId'
+      path: '/access/approvals/$approvalId'
+      fullPath: '/access/approvals/$approvalId'
+      preLoaderRoute: typeof AccessApprovalsApprovalIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/access/roles/': {
       id: '/access/roles/'
       path: '/access/roles'
@@ -473,8 +514,10 @@ const rootRouteChildren: RootRouteChildren = {
   InviteTokenRoute: InviteTokenRoute,
   SignInMfaRoute: SignInMfaRoute,
   SignInIndexRoute: SignInIndexRoute,
+  AccessApprovalsApprovalIdRoute: AccessApprovalsApprovalIdRoute,
   AccessRolesRoleIdRoute: AccessRolesRoleIdRoute,
   AccessRolesNewRoute: AccessRolesNewRoute,
+  AccessApprovalsIndexRoute: AccessApprovalsIndexRoute,
   AccessRolesIndexRoute: AccessRolesIndexRoute,
   AccessRolesRoleIdEditRoute: AccessRolesRoleIdEditRoute,
 }
