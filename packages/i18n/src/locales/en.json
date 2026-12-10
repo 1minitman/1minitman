@@ -40,6 +40,7 @@
   "error.provider_conflict": "That e-mail's account is already linked to a different account with this provider. Sign in with that one instead.",
   "error.method_already_linked": "You already have this sign-in method. To change your password, use Change password.",
   "error.provider_token_invalid": "We couldn't confirm that sign-in. Try again.",
+  "error.csrf_failed": "We couldn't send that request. Reload the page and try again.",
   "error.last_method": "Add another way to sign in before you remove this one.",
   "error.not_found": "We couldn't find that. It may have been removed.",
   "error.feature_disabled": "This isn't available right now.",

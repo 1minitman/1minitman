@@ -9,6 +9,7 @@ import type { AppEnv } from '../../../platform/http/context';
 import type { Router } from '../../../platform/http/router';
 import { clientIp } from '../../../platform/rate-limit';
 import type { PasswordReset } from '../application/password-reset';
+import { refuseWebMode } from './web-session';
 
 /** Without the reset service (no database or Redis), every route answers 503. */
 export interface ResetRoutesDeps {
@@ -50,6 +51,7 @@ export const mountResetRoutes = (router: Router, deps: ResetRoutesDeps): Router 
   });
 
   router.openapi(passwordResetCompleteRoute, async (c) => {
+    refuseWebMode(c);
     const body = c.req.valid('json');
     const pair = await need(deps).complete({
       resetToken: body.reset_token,

@@ -27,6 +27,7 @@ import {
   type SignInMethods,
   type SignInModule,
   type TokenRoutesDeps,
+  webSessionGuard,
 } from '../modules/member-identity';
 import {
   mountTemplateAdminRoutes,
@@ -202,6 +203,9 @@ export interface SurfaceDeps {
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
   member: (router, deps) => {
+    // The web app's CSRF and origin check comes before every member route (MOD-03-API-09).
+    const web = deps.memberIdentity?.web;
+    if (web) router.use('*', webSessionGuard(web));
     router.use('*', readOnlyGuard(deps.readOnlyGate ?? NEVER_READ_ONLY, READ_ONLY_EXEMPT_ROUTES));
     mountConfigRoute(router, deps.configBootstrap ?? unwiredConfigBootstrap);
     mountMemberOptionRoutes(router, {
@@ -215,6 +219,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
       ...(deps.memberIdentity?.signIn ? { signIn: deps.memberIdentity.signIn } : {}),
+      ...(web ? { web } : {}),
     });
     mountSignupRoutes(router, {
       rateLimits: deps.rateLimits,
