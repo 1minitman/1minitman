@@ -37,9 +37,21 @@ export const mountMemberSetupRoutes = (router: Router, deps: MemberSetupRoutesDe
     if (!deps.setup) throw new ProblemError('dependency_unavailable');
     return deps.setup;
   };
-  router.on('PUT', '/me/nickname', deps.guards.requireMember());
-  router.on('PUT', '/me/location', deps.guards.requireMember());
-  router.on('POST', '/consents', deps.guards.requireMember());
+  router.on(
+    'PUT',
+    '/me/nickname',
+    deps.guards.requireMember({ allow: ['onboarding', 'active', 'restricted'] }),
+  );
+  router.on(
+    'PUT',
+    '/me/location',
+    deps.guards.requireMember({ allow: ['onboarding', 'active', 'restricted'] }),
+  );
+  router.on(
+    'POST',
+    '/consents',
+    deps.guards.requireMember({ allow: ['onboarding', 'active', 'restricted'] }),
+  );
 
   router.openapi(nicknameRoute, async (c) => {
     const setup = need();
