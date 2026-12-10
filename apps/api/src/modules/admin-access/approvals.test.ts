@@ -445,6 +445,22 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
     expect(await count()).toBe(before);
   });
 
+  test('a request on a target that does not exist is not_found and files nothing', async () => {
+    const missing = crypto.randomUUID();
+    const result = await access.approvals.request(actor(requester), {
+      action: executor.action,
+      targetId: missing,
+      change: { description: text('missing target'), country: 'NG' },
+      reason: 'a synthetic change for the approval test',
+    });
+    expect(result).toEqual({ ok: false, code: 'not_found' });
+    const filed = await database.db
+      .select({ id: adminApprovals.id })
+      .from(adminApprovals)
+      .where(eq(adminApprovals.targetId, missing));
+    expect(filed).toEqual([]);
+  });
+
   test('the named approver must be someone who could decide it (GAP-MOD01-10 b)', async () => {
     const codeOf = async (approverId: string) => {
       const result = await ask('named', { approverId });
