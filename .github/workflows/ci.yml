@@ -103,6 +103,9 @@ jobs:
       # MOD-01 rule 50: the admin edge worker is not a workspace, so `pnpm test` never reaches it.
       - name: Admin edge worker tests
         run: node --test infra/workers/admin-edge/worker.test.mjs
+      # MOD-02-WEB-02b: the website maintenance worker, likewise outside the workspaces.
+      - name: Site maintenance worker tests
+        run: node --test infra/workers/site-maintenance/worker.test.mjs
       - run: pnpm build
       - name: No server-only settings in client bundles
         run: pnpm check:client-bundles
