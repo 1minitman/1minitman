@@ -7,10 +7,12 @@ import {
   type MemberOptionsSource,
 } from '../modules/catalogues';
 import {
+  mountOAuthRoutes,
   mountSignInRoutes,
   mountSignupRoutes,
   mountTokenRoutes,
   type EmailSignup,
+  type OAuthSignIn,
   type SignInModule,
   type TokenRoutesDeps,
 } from '../modules/member-identity';
@@ -161,6 +163,8 @@ export interface SurfaceDeps {
    * 503.
    */
   memberSignup?: EmailSignup;
+  /** MOD-03-API-06a: Google and Apple sign-in and S2. Absent, the four routes answer 503. */
+  memberOAuth?: OAuthSignIn;
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
@@ -180,6 +184,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountSignupRoutes(router, {
       rateLimits: deps.rateLimits,
       ...(deps.memberSignup ? { signup: deps.memberSignup } : {}),
+    });
+    mountOAuthRoutes(router, {
+      rateLimits: deps.rateLimits,
+      ...(deps.memberOAuth ? { oauth: deps.memberOAuth } : {}),
     });
     return mountCatalogueRoute(router, 'member', deps.translations ?? unwiredTranslations);
   },
