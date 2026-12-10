@@ -781,34 +781,6 @@
           "refresh_token_expires_at"
         ]
       },
-      "WebAccessToken": {
-        "type": "object",
-        "properties": {
-          "token_type": {
-            "type": "string",
-            "enum": [
-              "Bearer"
-            ]
-          },
-          "access_token": {
-            "type": "string"
-          },
-          "access_token_expires_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "refresh_token_expires_at": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "token_type",
-          "access_token",
-          "access_token_expires_at",
-          "refresh_token_expires_at"
-        ]
-      },
       "RefreshTokenRequest": {
         "type": "object",
         "properties": {
@@ -818,7 +790,9 @@
             "maxLength": 128
           }
         },
-        "additionalProperties": false
+        "required": [
+          "refresh_token"
+        ]
       },
       "PasswordResetStarted": {
         "type": "object",
@@ -1281,17 +1255,21 @@
         "additionalProperties": false
       },
       "PasswordLoginResponse": {
-        "anyOf": [
+        "oneOf": [
           {
             "$ref": "#/components/schemas/MemberSignedIn"
           },
           {
-            "$ref": "#/components/schemas/MemberWebSignedIn"
-          },
-          {
             "$ref": "#/components/schemas/DeviceConfirmationRequired"
           }
-        ]
+        ],
+        "discriminator": {
+          "propertyName": "status",
+          "mapping": {
+            "signed_in": "#/components/schemas/MemberSignedIn",
+            "device_confirmation_required": "#/components/schemas/DeviceConfirmationRequired"
+          }
+        }
       },
       "MemberSignedIn": {
         "type": "object",
@@ -1351,66 +1329,6 @@
           "access_token",
           "access_token_expires_at",
           "refresh_token",
-          "refresh_token_expires_at",
-          "account_status",
-          "onboarding_step",
-          "new_device"
-        ]
-      },
-      "MemberWebSignedIn": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "type": "string",
-            "enum": [
-              "signed_in"
-            ]
-          },
-          "token_type": {
-            "type": "string",
-            "enum": [
-              "Bearer"
-            ]
-          },
-          "access_token": {
-            "type": "string"
-          },
-          "access_token_expires_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "refresh_token_expires_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "account_status": {
-            "type": "string",
-            "enum": [
-              "onboarding",
-              "active",
-              "restricted",
-              "suspended",
-              "banned",
-              "deletion_pending"
-            ]
-          },
-          "onboarding_step": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 1,
-            "maximum": 10
-          },
-          "new_device": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "status",
-          "token_type",
-          "access_token",
-          "access_token_expires_at",
           "refresh_token_expires_at",
           "account_status",
           "onboarding_step",
@@ -1529,16 +1447,6 @@
         "required": [
           "pending_token",
           "channel"
-        ]
-      },
-      "MemberSignedInResponse": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/MemberSignedIn"
-          },
-          {
-            "$ref": "#/components/schemas/MemberWebSignedIn"
-          }
         ]
       },
       "DeviceVerifyRequest": {
@@ -1994,6 +1902,266 @@
           }
         ]
       },
+      "OnboardingStepResponse": {
+        "type": "object",
+        "properties": {
+          "onboarding_step": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10,
+            "description": "The screen to show next."
+          }
+        },
+        "required": [
+          "onboarding_step"
+        ]
+      },
+      "OnboardingStepRequest": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "step": {
+                "type": "string",
+                "enum": [
+                  "name"
+                ]
+              },
+              "first_name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40,
+                "description": "E3. Never shown to other members."
+              },
+              "last_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1,
+                "maxLength": 40
+              }
+            },
+            "required": [
+              "step",
+              "first_name"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "step": {
+                "type": "string",
+                "enum": [
+                  "password"
+                ]
+              },
+              "password": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024,
+                "description": "E5, e-mail path only. Minimum `auth.password_min_length`; breach-checked."
+              }
+            },
+            "required": [
+              "step",
+              "password"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "step": {
+                "type": "string",
+                "enum": [
+                  "birth_date"
+                ]
+              },
+              "birth_date": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "description": "C1, sent after the confirm sheet. Locked once saved. Under 18 on the day (UTC): the account is deleted, the device blocked for 30 days, and 403 `age_gate_blocked`.",
+                "example": "1998-04-21"
+              }
+            },
+            "required": [
+              "step",
+              "birth_date"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "step": {
+                "type": "string",
+                "enum": [
+                  "gender"
+                ]
+              },
+              "gender": {
+                "$ref": "#/components/schemas/Gender"
+              }
+            },
+            "required": [
+              "step",
+              "gender"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "step": {
+                "type": "string",
+                "enum": [
+                  "interested_in"
+                ]
+              },
+              "interested_in": {
+                "$ref": "#/components/schemas/Interest"
+              }
+            },
+            "required": [
+              "step",
+              "interested_in"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "step": {
+                "type": "string",
+                "enum": [
+                  "intention"
+                ]
+              },
+              "intention": {
+                "$ref": "#/components/schemas/Intention"
+              }
+            },
+            "required": [
+              "step",
+              "intention"
+            ]
+          }
+        ]
+      },
+      "Gender": {
+        "type": "string",
+        "enum": [
+          "man",
+          "woman"
+        ]
+      },
+      "Interest": {
+        "type": "string",
+        "enum": [
+          "men",
+          "women",
+          "both"
+        ]
+      },
+      "Intention": {
+        "type": "string",
+        "enum": [
+          "long_term",
+          "long_open_short",
+          "short_term",
+          "friends",
+          "figuring_out"
+        ],
+        "description": "C4. Creates the profile; the nickname defaults to the first name cut to 20 characters. When that cannot be a nickname, 422 on `nickname`: set one on E4, then send C4 again (GAP-MOD03-53)."
+      },
+      "OnboardingCompleteResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "active"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "PhoneCodeSent": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CodeSent"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "challenge_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "challenge_id"
+            ]
+          }
+        ]
+      },
+      "PhoneStartRequest": {
+        "type": "object",
+        "properties": {
+          "e164": {
+            "type": "string",
+            "pattern": "^\\+[1-9][0-9]{6,14}$"
+          },
+          "device_id": {
+            "type": "string",
+            "pattern": "^[\\x21-\\x7e]{8,128}$",
+            "description": "Install identifier, 8 to 128 printable ASCII characters."
+          },
+          "integrity_token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 8192
+          }
+        },
+        "required": [
+          "e164",
+          "device_id"
+        ]
+      },
+      "PhoneVerifyRequest": {
+        "type": "object",
+        "properties": {
+          "challenge_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16
+          },
+          "device_id": {
+            "type": "string",
+            "pattern": "^[\\x21-\\x7e]{8,128}$",
+            "description": "Install identifier, 8 to 128 printable ASCII characters."
+          },
+          "integrity_token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 8192
+          }
+        },
+        "required": [
+          "challenge_id",
+          "code",
+          "device_id"
+        ]
+      },
       "I18nCatalogue": {
         "type": "object",
         "properties": {
@@ -2338,27 +2506,9 @@
           "Member auth"
         ],
         "summary": "Exchange a refresh token for a new token pair",
-        "description": "Rotates the refresh token: the one sent stops working and the answer carries the next. A refresh token that was already used ends the whole session (`token_reuse`); a revoked, expired or ended session answers `session_expired` and the member signs in again. Send one refresh at a time. The web app sends `X-Client-Mode: web` and `X-CSRF: 1` with no refresh token: the API reads its cookie, sets the next one and answers the access token only; a refusal also clears the cookie.",
-        "security": [
-          {},
-          {
-            "memberRefreshCookie": []
-          }
-        ],
+        "description": "Rotates the refresh token: the one sent stops working and the answer carries the next. A refresh token that was already used ends the whole session (`token_reuse`); a revoked, expired or ended session answers `session_expired` and the member signs in again. Send one refresh at a time.",
+        "security": [],
         "x-rate-limit-policy": null,
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "web"
-              ]
-            },
-            "required": false,
-            "name": "x-client-mode",
-            "in": "header"
-          }
-        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -2371,18 +2521,11 @@
         },
         "responses": {
           "200": {
-            "description": "The new token pair; in cookie mode, the access token only.",
+            "description": "The new token pair.",
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/TokenPair"
-                    },
-                    {
-                      "$ref": "#/components/schemas/WebAccessToken"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/TokenPair"
                 }
               }
             }
@@ -2393,19 +2536,6 @@
               "unauthenticated",
               "session_expired",
               "token_reuse"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`csrf_failed`: Cross-site request refused",
-            "x-problem-codes": [
-              "csrf_failed"
             ],
             "content": {
               "application/problem+json": {
@@ -2675,7 +2805,7 @@
         "security": [],
         "x-rate-limit-policy": null,
         "summary": "Set the new password",
-        "description": "Sets the password, ends every session of the account and signs this device in (`auth_method = reset`). A refused password leaves the token usable. The web app's cookie mode (`X-Client-Mode: web`) is not available here yet: 404 `feature_disabled` before any work, the token left usable (GAP-MOD03-80).",
+        "description": "Sets the password, ends every session of the account and signs this device in (`auth_method = reset`). A refused password leaves the token usable.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2701,19 +2831,6 @@
             "description": "`unauthenticated`: Not signed in",
             "x-problem-codes": [
               "unauthenticated"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`feature_disabled`: Feature disabled",
-            "x-problem-codes": [
-              "feature_disabled"
             ],
             "content": {
               "application/problem+json": {
@@ -3472,7 +3589,7 @@
         ],
         "x-rate-limit-policy": null,
         "summary": "Sign out",
-        "description": "Ends this session at once, with its refresh token. Idempotent. In the web app's cookie mode it also clears the refresh cookie.",
+        "description": "Ends this session at once, with its refresh token. Idempotent.",
         "responses": {
           "204": {
             "description": "Signed out."
@@ -3482,19 +3599,6 @@
             "x-problem-codes": [
               "unauthenticated",
               "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`csrf_failed`: Cross-site request refused",
-            "x-problem-codes": [
-              "csrf_failed"
             ],
             "content": {
               "application/problem+json": {
@@ -3539,22 +3643,9 @@
           "Member auth"
         ],
         "summary": "Sign in with e-mail and password (L1)",
-        "description": "Never says whether the e-mail has an account: an unknown e-mail, a wrong password and a password that must be reset give the same 401 in comparable time (rule 4). Five wrong passwords pause the account for 15 minutes (423, rule 8). On a trusted device the answer is `signed_in`; on an unseen one, `device_confirmation_required` with a pending token for `device/start` and `device/verify` (rule 11). Send `X-Client-Platform`. The web app sends `X-Client-Mode: web` and `X-CSRF: 1`: the refresh token is then set in its cookie and left out of the answer (MOD-03-API-09).",
+        "description": "Never says whether the e-mail has an account: an unknown e-mail, a wrong password and a password that must be reset give the same 401 in comparable time (rule 4). Five wrong passwords pause the account for 15 minutes (423, rule 8). On a trusted device the answer is `signed_in`; on an unseen one, `device_confirmation_required` with a pending token for `device/start` and `device/verify` (rule 11). Send `X-Client-Platform`.",
         "security": [],
         "x-rate-limit-policy": "login.ip",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "web"
-              ]
-            },
-            "required": false,
-            "name": "x-client-mode",
-            "in": "header"
-          }
-        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -3590,9 +3681,8 @@
             }
           },
           "403": {
-            "description": "`csrf_failed`: Cross-site request refused; `integrity_failed`: Integrity check failed",
+            "description": "`integrity_failed`: Integrity check failed",
             "x-problem-codes": [
-              "csrf_failed",
               "integrity_failed"
             ],
             "content": {
@@ -3802,22 +3892,9 @@
           "Member auth"
         ],
         "summary": "Confirm the new device with its code (L3)",
-        "description": "The right code trusts the device, opens the session and sends the member the \"New sign-in\" alert (N18, rule 11). The pending token is then spent. In cookie mode (`X-Client-Mode: web`) the refresh token is set in the web app cookie and left out (MOD-03-API-09).",
+        "description": "The right code trusts the device, opens the session and sends the member the \"New sign-in\" alert (N18, rule 11). The pending token is then spent.",
         "security": [],
         "x-rate-limit-policy": null,
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "web"
-              ]
-            },
-            "required": false,
-            "name": "x-client-mode",
-            "in": "header"
-          }
-        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -3834,7 +3911,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MemberSignedInResponse"
+                  "$ref": "#/components/schemas/MemberSignedIn"
                 }
               }
             }
@@ -3843,19 +3920,6 @@
             "description": "`unauthenticated`: Not signed in",
             "x-problem-codes": [
               "unauthenticated"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`csrf_failed`: Cross-site request refused",
-            "x-problem-codes": [
-              "csrf_failed"
             ],
             "content": {
               "application/problem+json": {
@@ -4418,7 +4482,7 @@
           "Member auth"
         ],
         "summary": "Check a sign-up code",
-        "description": "E2. A right code is used once. For a new address it creates the account in onboarding and opens an onboarding session (GAP-MOD03-01); for an account whose set-up is unfinished it opens a session at the saved step (rule 18); for an account past onboarding it answers `account_exists` and creates nothing. Wrong codes count `otp.verify.email` (5 tries, then a 15-minute wait). The web app's cookie mode (`X-Client-Mode: web`) is not available here yet: 404 `feature_disabled` before any work (GAP-MOD03-80).",
+        "description": "E2. A right code is used once. For a new address it creates the account in onboarding and opens an onboarding session (GAP-MOD03-01); for an account whose set-up is unfinished it opens a session at the saved step (rule 18); for an account past onboarding it answers `account_exists` and creates nothing. Wrong codes count `otp.verify.email` (5 tries, then a 15-minute wait). A device under the age-gate block is refused before the code is used.",
         "security": [],
         "x-rate-limit-policy": "otp.verify.email",
         "parameters": [
@@ -4458,22 +4522,10 @@
             }
           },
           "403": {
-            "description": "`integrity_failed`: Integrity check failed",
+            "description": "`age_gate_blocked`: Age gate blocked; `integrity_failed`: Integrity check failed",
             "x-problem-codes": [
+              "age_gate_blocked",
               "integrity_failed"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`feature_disabled`: Feature disabled",
-            "x-problem-codes": [
-              "feature_disabled"
             ],
             "content": {
               "application/problem+json": {
@@ -4558,7 +4610,7 @@
           "Member auth"
         ],
         "summary": "Sign in or sign up with Google (G1)",
-        "description": "Verifies the Google id token (signature, issuer, audience, expiry and the single-use nonce). `sign_in`: the identity signs its member in (`signed_in`, or `device_confirmation_required` on an unseen device); a verified e-mail of an account it is not linked to answers `link_required` (S2); otherwise `not_linked` (S1·E). `sign_up`: a new account at step 3, or `account_exists` (OB4) when the identity already has one; an e-mail match is `link_required` too. Nothing is linked silently (rule 16). Send `X-Client-Platform`. The web app's cookie mode (`X-Client-Mode: web`) is not available here yet: 404 `feature_disabled` before any work (GAP-MOD03-80).",
+        "description": "Verifies the Google id token (signature, issuer, audience, expiry and the single-use nonce). `sign_in`: the identity signs its member in (`signed_in`, or `device_confirmation_required` on an unseen device); a verified e-mail of an account it is not linked to answers `link_required` (S2); otherwise `not_linked` (S1·E). `sign_up`: a new account at step 3, or `account_exists` (OB4) when the identity already has one; an e-mail match is `link_required` too. Nothing is linked silently (rule 16). Send `X-Client-Platform`.",
         "security": [],
         "x-rate-limit-policy": "login.ip",
         "requestBody": {
@@ -4601,19 +4653,6 @@
               "integrity_failed",
               "registration_closed",
               "age_gate_blocked"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`feature_disabled`: Feature disabled",
-            "x-problem-codes": [
-              "feature_disabled"
             ],
             "content": {
               "application/problem+json": {
@@ -4710,7 +4749,7 @@
           "Member auth"
         ],
         "summary": "Sign in or sign up with Apple (AP1)",
-        "description": "Verifies the Apple id token (signature, issuer, audience, expiry and the single-use nonce). `sign_in`: the identity signs its member in (`signed_in`, or `device_confirmation_required` on an unseen device); a verified e-mail of an account it is not linked to answers `link_required` (S2); otherwise `not_linked` (S1·E). `sign_up`: a new account at step 3, or `account_exists` (OB4) when the identity already has one; an e-mail match is `link_required` too. Nothing is linked silently (rule 16). Send `X-Client-Platform`. The web app's cookie mode (`X-Client-Mode: web`) is not available here yet: 404 `feature_disabled` before any work (GAP-MOD03-80).",
+        "description": "Verifies the Apple id token (signature, issuer, audience, expiry and the single-use nonce). `sign_in`: the identity signs its member in (`signed_in`, or `device_confirmation_required` on an unseen device); a verified e-mail of an account it is not linked to answers `link_required` (S2); otherwise `not_linked` (S1·E). `sign_up`: a new account at step 3, or `account_exists` (OB4) when the identity already has one; an e-mail match is `link_required` too. Nothing is linked silently (rule 16). Send `X-Client-Platform`.",
         "security": [],
         "x-rate-limit-policy": "login.ip",
         "requestBody": {
@@ -4753,19 +4792,6 @@
               "integrity_failed",
               "registration_closed",
               "age_gate_blocked"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`feature_disabled`: Feature disabled",
-            "x-problem-codes": [
-              "feature_disabled"
             ],
             "content": {
               "application/problem+json": {
@@ -4986,7 +5012,7 @@
           "Member auth"
         ],
         "summary": "Link the provider after proving the account (S2)",
-        "description": "The account password, or the code from `link/start`, proves the account; the identity is linked and the member signed in on this device (or asked to confirm it, rule 11). Wrong passwords count toward the account pause (423, rule 8). The link token is spent once. The web app's cookie mode (`X-Client-Mode: web`) is not available here yet: 404 `feature_disabled` before any work (GAP-MOD03-80).",
+        "description": "The account password, or the code from `link/start`, proves the account; the identity is linked and the member signed in on this device (or asked to confirm it, rule 11). Wrong passwords count toward the account pause (423, rule 8). The link token is spent once.",
         "security": [],
         "x-rate-limit-policy": "login.ip",
         "requestBody": {
@@ -5015,19 +5041,6 @@
             "x-problem-codes": [
               "unauthenticated",
               "invalid_credentials"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`feature_disabled`: Feature disabled",
-            "x-problem-codes": [
-              "feature_disabled"
             ],
             "content": {
               "application/problem+json": {
@@ -5094,6 +5107,439 @@
             "description": "`rate_limited`: Too many requests",
             "x-problem-codes": [
               "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/onboarding": {
+      "patch": {
+        "tags": [
+          "Member onboarding"
+        ],
+        "summary": "Save one onboarding step",
+        "description": "E3, E5, C1–C4. Saves at once and answers the next step. A step already done may be sent again; a later one is 409 `illegal_state`, as is a changed birth date. Steps 5–7 wait in the onboarding draft; C4 creates the profile (TRX-067, TRX-159).",
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingStepRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingStepResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`age_gate_blocked`: Age gate blocked",
+            "x-problem-codes": [
+              "age_gate_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/onboarding/complete": {
+      "post": {
+        "tags": [
+          "Member onboarding"
+        ],
+        "summary": "Finish sign-up",
+        "description": "C8. Needs all ten steps: the profile, the four C5 consents and the C6 location. The account becomes active with role BASIC and N11 is queued. Sending it again answers the same.",
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "responses": {
+          "200": {
+            "description": "Sign-up is complete.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingCompleteResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/phone/start": {
+      "post": {
+        "tags": [
+          "Member auth"
+        ],
+        "summary": "Send a sign-in code by SMS (P1)",
+        "description": "Answers 202 for every well-formed number, whether or not it signs an account in (GAP-MOD03-37): a code is sent by SMS only to a verified number with phone sign-in on. Keep `challenge_id` for `verify`. One code a minute and five an hour per number (rule 6), 20 starts an hour per address. Send `X-Client-Platform`. 503 until SMS codes can be sent.",
+        "security": [],
+        "x-rate-limit-policy": "otp.phone_start.ip",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneStartRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "A code was sent if the number signs in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneCodeSent"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`integrity_failed`: Integrity check failed",
+            "x-problem-codes": [
+              "integrity_failed"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`cooldown`: Cooldown",
+            "x-problem-codes": [
+              "cooldown"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/phone/verify": {
+      "post": {
+        "tags": [
+          "Member auth"
+        ],
+        "summary": "Sign in with the SMS code (P1)",
+        "description": "The right code signs the member in on this device: the code proves it, so no second step follows, and the new-device alert is still sent (GAP-MOD03-38). Three wrong codes lock the number for 30 minutes (rule 7). A number that signs nobody in only ever answers as a wrong or expired code. Send `X-Client-Platform`.",
+        "security": [],
+        "x-rate-limit-policy": null,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneVerifyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberSignedIn"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`integrity_failed`: Integrity check failed",
+            "x-problem-codes": [
+              "integrity_failed"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`code_expired`: Code expired",
+            "x-problem-codes": [
+              "code_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed; `code_wrong`: Code wrong",
+            "x-problem-codes": [
+              "validation",
+              "code_wrong"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
             ],
             "content": {
               "application/problem+json": {
