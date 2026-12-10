@@ -180,6 +180,27 @@ export { mountSignupRoutes, type SignupRoutesDeps } from './http/signup-routes';
 // GAP-MOD03-62, GAP-MOD03-63: the account status the member guard reads.
 export { postgresAccountStatus } from './infrastructure/account-status';
 
+// MOD-03-API-05: password reset (R1-R4). The code e-mail (GAP-MOD03-24) and the session ports
+// (the token service, MOD-03-API-08's sign-out) are wired by the composition root once they are
+// ready for it; until then start or complete answers 503.
+export {
+  createPasswordReset,
+  normaliseEmail,
+  RESETTABLE_STATUSES,
+  type PasswordReset,
+  type PasswordResetDeps,
+  type ResetStore,
+  type ResetTokens,
+  type SessionEnder,
+  type SessionStarter,
+} from './application/password-reset';
+export {
+  createRedisResetTokens,
+  createResetStore,
+  resetTokenKey,
+} from './infrastructure/reset-store';
+export { createCredentialConfig } from './infrastructure/credential-store';
+export { mountResetRoutes, type ResetRoutesDeps } from './http/reset-routes';
 // MOD-03-API-06a: Google and Apple sign-in, S2 linking and OB4 (rules 16, 18).
 export { createOAuthModule, oauthAudiencesFromEnv, type OAuthModuleDeps } from './oauth-module';
 export type { OAuthSignIn } from './application/oauth-sign-in';
