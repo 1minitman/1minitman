@@ -2,6 +2,7 @@ import { readdirSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
+import { stubConfig } from './config-stub';
 
 // Every built page, loaded in a real browser under the site's Content-Security-Policy: the
 // browser, not the build scan, has the last word on whether a page breaks the policy.
@@ -37,6 +38,7 @@ for (const route of routes) {
         console.error(`policy violation: ${event.violatedDirective} ${event.blockedURI}`);
       });
     });
+    await stubConfig(page);
     await page.goto(route);
     await page.evaluate(() => document.fonts.ready);
     await expect(page.locator('h1')).toBeVisible();
