@@ -108,6 +108,15 @@ test.describe('admins list', () => {
     await expect(table.getByRole('row')).toHaveCount(6);
   });
 
+  test('keeps filters typed plainly in the address', async ({ page }) => {
+    // The router reads these as a boolean and a number; the API still gets its own text.
+    const console = await open(page, '/access/admins?mfa_gap=true&inactive_days=60');
+    await expect.poll(() => adminQueries(console).length).toBeGreaterThan(0);
+    const [query] = adminQueries(console);
+    expect(query?.get('mfa_gap')).toBe('true');
+    expect(query?.get('inactive_days')).toBe('60');
+  });
+
   test('sorts, searches and filters through the API', async ({ page }) => {
     const console = await open(page, '/access/admins');
     await page.getByTestId('admins.sort').selectOption('display_name:asc');
