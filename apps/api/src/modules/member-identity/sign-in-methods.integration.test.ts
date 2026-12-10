@@ -433,6 +433,19 @@ describe.skipIf(!ready)('sign-in methods through the routes (MOD-03-API-06b)', (
     expect([last.status, last.body.reason]).toEqual([409, 'last_method']);
   });
 
+  test('removing a phone that was released is 404 and leaves its row as it is', async () => {
+    const one = await member({ password: true, phone: true, google: fresh('sub') });
+    await admin.db.execute(sql`
+      UPDATE phone_numbers SET released_at = now() WHERE user_id = ${one.id}::uuid`);
+    expect((await call('DELETE', '/phone', one.token)).status).toBe(404);
+    // The route refuses on the method list first; the store's own filter is held here directly.
+    const store = createSignInMethodsStore();
+    expect(await admin.db.transaction((tx) => store.disablePhone(tx, one.id))).toBe(false);
+    const [phone] = await admin.db.execute<{ enabled: boolean }>(sql`
+      SELECT sign_in_enabled AS enabled FROM phone_numbers WHERE user_id = ${one.id}::uuid`);
+    expect(phone!.enabled).toBe(true);
+  });
+
   test('a SIM swap cannot coexist with phone sign-in: the schema refuses it', async () => {
     // The store's `sim_swap_detected_at IS NULL` filter is defence in depth: a CHECK on
     // `phone_numbers` already keeps a swapped number from signing in.

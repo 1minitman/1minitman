@@ -10,6 +10,7 @@ import {
   mountOAuthRoutes,
   mountOnboardingRoutes,
   mountPhoneSignInRoutes,
+  mountSignInMethodsRoutes,
   mountSignInRoutes,
   mountSignupRoutes,
   mountResetRoutes,
@@ -19,6 +20,7 @@ import {
   type OAuthSignIn,
   type Onboarding,
   type PhoneSignIn,
+  type SignInMethods,
   type SignInModule,
   type TokenRoutesDeps,
 } from '../modules/member-identity';
@@ -175,6 +177,8 @@ export interface SurfaceDeps {
   memberOnboarding?: Onboarding;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
+  /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
+  memberSignInMethods?: SignInMethods;
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
@@ -207,6 +211,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountPhoneSignInRoutes(router, {
       rateLimits: deps.rateLimits,
       ...(deps.memberPhone ? { phone: deps.memberPhone } : {}),
+    });
+    mountSignInMethodsRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.memberSignInMethods ? { methods: deps.memberSignInMethods } : {}),
     });
     return mountCatalogueRoute(router, 'member', deps.translations ?? unwiredTranslations);
   },

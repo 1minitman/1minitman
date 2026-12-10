@@ -13,6 +13,7 @@ export * from './platform-admin';
 export * from './member-auth';
 export * from './member-oauth';
 export * from './member-phone-signin';
+export * from './member-sign-in-methods';
 export * from './member-signin';
 export * from './member-signup';
 export * from './member-onboarding';
