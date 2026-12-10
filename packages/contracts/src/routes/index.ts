@@ -3,6 +3,7 @@
 export * from './system';
 export * from './operation';
 export * from './admin';
+export * from './admin-search';
 export * from './catalogues';
 export * from './config';
 export * from './i18n';
