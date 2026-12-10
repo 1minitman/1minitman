@@ -5,7 +5,7 @@
 -- they still open offline. The number was a constant in the site (50); it becomes the public key
 -- `site.help_cache_limit`, read by `GET /public/v1/config` as `help_cache_limit` and edited in
 -- the console. The default keeps today's 50. The bounds are 1 to 500; the upper bound is a
--- PLACEHOLDER until the owner names one.
+-- PLACEHOLDER until the owner names one (GAP-MOD02-60).
 --
 -- Run notes
 --   * The migrator session must not carry app.env = 'production': the four-eyes trigger on
