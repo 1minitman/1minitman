@@ -1,7 +1,8 @@
-import type { FlagReader } from './platform-config';
+import type { FlagReader, RemoteConfigReader } from './platform-config';
 import type { SiteConfigSource } from '../domain/ports';
 import {
   formOpen,
+  helpCacheLimit,
   liveBanner,
   pickBanner,
   retryAfterSeconds,
@@ -15,13 +16,14 @@ import {
   type SiteMaintenance,
 } from '../domain/site-config';
 
-/** The body of `GET /public/v1/config` (TRX-021, TRX-024). */
+/** The body of `GET /public/v1/config` (TRX-021, TRX-024, TRX-170). */
 export interface PublicSiteConfig {
   banner: SiteBanner | null;
   maintenance: SiteMaintenance;
   app: SiteApp;
   locales: SiteLocale[];
   contacts: Record<string, string>;
+  help_cache_limit: number | null;
 }
 
 /** Whether a website form takes a submission now, and when to retry if not (rule 13). */
@@ -45,8 +47,9 @@ const KEYS = ['banner', 'maintenance', 'app', 'locales', 'contacts'] as const;
 export const createSiteConfig = (deps: {
   source: SiteConfigSource;
   flags: FlagReader;
+  remoteConfig: Pick<RemoteConfigReader, 'get'>;
 }): SiteConfig => {
-  const { source, flags } = deps;
+  const { source, flags, remoteConfig } = deps;
 
   const maintenanceAt = async (now: Date): Promise<SiteMaintenance> => {
     const [settings, windows] = await Promise.all([
@@ -58,11 +61,12 @@ export const createSiteConfig = (deps: {
 
   return {
     async read(now = new Date()) {
-      const [settings, windows, languages, offersOn] = await Promise.all([
+      const [settings, windows, languages, offersOn, helpCache] = await Promise.all([
         source.loadSiteSettings(KEYS),
         source.loadActiveWebMaintenance(now),
         source.loadLanguages(),
         flags.isOn(OFFERS_FLAG, { platform: 'web' }),
+        remoteConfig.get('site.help_cache_limit'),
       ]);
       const maintenance = siteMaintenance(settings.get('maintenance'), windows);
       return {
@@ -71,6 +75,7 @@ export const createSiteConfig = (deps: {
         app: siteApp(settings.get('app')),
         locales: siteLocales(settings.get('locales'), languages),
         contacts: siteContacts(settings.get('contacts')),
+        help_cache_limit: helpCacheLimit(helpCache),
       };
     },
     async formGate(form, now = new Date()) {
