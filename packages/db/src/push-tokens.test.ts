@@ -140,17 +140,25 @@ describe.skipIf(!ready)('push tokens on PostgreSQL', () => {
     expect([row?.user_id, row?.invalidated]).toEqual([b.userId, false]);
   });
 
-  test("a new token on a device stops the device's older ones (OS rotation)", async () => {
+  test("a new token on a device deletes the member's older ones there (OS rotation)", async () => {
     const a = await signedIn();
     const old = token();
     const fresh = token();
     await register(a, old);
+    // Another member's token on the same device is not the member's to delete.
+    const b = await signedIn();
+    const theirs = token();
+    await withWorkerTx(worker, (tx) =>
+      tx.execute(sql`INSERT INTO push_tokens (user_id, device_id, token, platform)
+        VALUES (${b.userId}, ${a.deviceId}, ${theirs}, 'ios')`),
+    );
     await register(a, fresh);
-    expect((await rowOf(old))?.is_active).toBe(false);
+    expect(await rowOf(old)).toBeUndefined();
     expect((await rowOf(fresh))?.is_active).toBe(true);
-    // Sending the old one again makes it the device's token once more.
+    expect(await rowOf(theirs)).toBeDefined();
+    // The old token sent again is the device's token once more, and the newer one goes.
     await register(a, old);
-    expect([(await rowOf(old))?.is_active, (await rowOf(fresh))?.is_active]).toEqual([true, false]);
+    expect([(await rowOf(old))?.is_active, await rowOf(fresh)]).toEqual([true, undefined]);
   });
 
   test('only active tokens under granted or provisional are sendable', async () => {
@@ -217,7 +225,11 @@ describe.skipIf(!ready)('push tokens on PostgreSQL', () => {
     const b = await signedIn();
     const first = token();
     await register(a, first);
-    await register(a, token());
+    // A second row on the device (rotation now keeps one; older rows can predate that).
+    await withWorkerTx(worker, (tx) =>
+      tx.execute(sql`INSERT INTO push_tokens (user_id, device_id, token, platform)
+        VALUES (${a.userId}, ${a.deviceId}, ${token()}, 'ios')`),
+    );
     await register(b, token());
     expect(
       await asMember(b.userId, (tx) => forgetDevicePushTokens(tx, b.userId, a.deviceId!)),

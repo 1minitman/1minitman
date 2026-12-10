@@ -28,8 +28,8 @@ export const registerPushTokenRoute = createRoute({
     "Records the token for the signed-in member on the session's device, with the phone's " +
     'notification permission; the app sends it again whenever that permission changes. One ' +
     'call for a new token and for a known one (GAP-MOD11-58): a token another account held ' +
-    'moves to this member, an invalidated one is active again, and older tokens of the same ' +
-    'device stop. A `denied` token is kept and never sent to. 422 for a token that is not an ' +
+    "moves to this member, an invalidated one is active again, and the member's older tokens " +
+    'of the same device are deleted. A `denied` token is kept and never sent to. 422 for a token that is not an ' +
     'Expo push token, or for `web` (no web push).',
   request: {
     body: {

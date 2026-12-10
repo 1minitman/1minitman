@@ -7,7 +7,7 @@ import { SenderError, type PushSender, type PushTicket, type PushTicketError } f
 
 export const EXPO_PROVIDER = 'expo';
 export const EXPO_PUSH_URL = 'https://exp.host';
-/** The most messages Expo takes in one send call. */
+/** The most messages Expo takes in one send call; `send` refuses more. */
 export const EXPO_BATCH_MAX = 100;
 
 export interface ExpoConfig {
@@ -46,36 +46,39 @@ export const createExpoPushSender = (config: ExpoConfig = {}): PushSender => {
   return {
     provider: EXPO_PROVIDER,
     send: async (messages, options = {}) => {
-      const tickets: PushTicket[] = [];
-      for (let start = 0; start < messages.length; start += EXPO_BATCH_MAX) {
-        const batch = messages.slice(start, start + EXPO_BATCH_MAX);
-        const answer = await postJson({
-          provider: EXPO_PROVIDER,
-          url: `${baseUrl}/--/api/v2/push/send`,
-          headers: {
-            accept: 'application/json',
-            ...(config.accessToken ? { authorization: `Bearer ${config.accessToken}` } : {}),
-          },
-          body: batch.map((message) => ({
-            to: message.to,
-            ...(message.title === undefined ? {} : { title: message.title }),
-            ...(message.body === undefined ? {} : { body: message.body }),
-            ...(message.data === undefined ? {} : { data: message.data }),
-            ...(message.priority === undefined ? {} : { priority: message.priority }),
-            ...(message.contentAvailable ? { _contentAvailable: true } : {}),
-          })),
-          timeoutMs: config.timeoutMs ?? DEFAULT_SEND_TIMEOUT_MS,
-          signal: options.signal,
-          fetch: config.fetch,
-        });
-        const data = isRecord(answer) ? answer.data : undefined;
-        if (!Array.isArray(data) || data.length !== batch.length) {
-          // Accepted, but not one ticket per message: nothing tells which were sent.
-          throw new SenderError(EXPO_PROVIDER, 'unavailable', { status: 200 });
-        }
-        tickets.push(...data.map(ticketOf));
+      // One call, one batch: a later batch failing would lose the tickets of pushes already
+      // sent, so batching is the caller's (WRK-02), which records each batch's answer.
+      if (messages.length > EXPO_BATCH_MAX) {
+        throw new Error(
+          `an Expo send takes at most ${EXPO_BATCH_MAX} messages, got ${messages.length}`,
+        );
       }
-      return tickets;
+      if (messages.length === 0) return [];
+      const answer = await postJson({
+        provider: EXPO_PROVIDER,
+        url: `${baseUrl}/--/api/v2/push/send`,
+        headers: {
+          accept: 'application/json',
+          ...(config.accessToken ? { authorization: `Bearer ${config.accessToken}` } : {}),
+        },
+        body: messages.map((message) => ({
+          to: message.to,
+          ...(message.title === undefined ? {} : { title: message.title }),
+          ...(message.body === undefined ? {} : { body: message.body }),
+          ...(message.data === undefined ? {} : { data: message.data }),
+          ...(message.priority === undefined ? {} : { priority: message.priority }),
+          ...(message.contentAvailable ? { _contentAvailable: true } : {}),
+        })),
+        timeoutMs: config.timeoutMs ?? DEFAULT_SEND_TIMEOUT_MS,
+        signal: options.signal,
+        fetch: config.fetch,
+      });
+      const data = isRecord(answer) ? answer.data : undefined;
+      if (!Array.isArray(data) || data.length !== messages.length) {
+        // Accepted, but not one ticket per message: nothing tells which were sent.
+        throw new SenderError(EXPO_PROVIDER, 'unavailable', { status: 200 });
+      }
+      return data.map(ticketOf);
     },
   };
 };
