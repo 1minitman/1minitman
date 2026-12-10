@@ -130,7 +130,8 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
       verified?: boolean;
       locale?: string;
       email?: boolean;
-      push?: boolean;
+      /** false: no token; 'denied': its only active token has OS permission denied. */
+      push?: boolean | 'denied';
       consent?: 'granted' | 'withdrawn';
       suppressed?: string;
     } = {},
@@ -153,8 +154,9 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
              (${id}, 'news', 'email', ${options.email ?? true})`;
     if (options.push !== false) {
       await owner`
-        INSERT INTO push_tokens (user_id, token, platform)
-        VALUES (${id}, ${`token-${id}`}, 'ios')`;
+        INSERT INTO push_tokens (user_id, token, platform, os_permission)
+        VALUES (${id}, ${`token-${id}`}, 'ios',
+                ${options.push === 'denied' ? 'denied' : 'granted'})`;
     }
     if (options.consent) {
       await owner`
@@ -186,6 +188,8 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
     channels: string[];
     category?: string;
     template?: boolean;
+    /** The approved send time; due since 2000 unless given. */
+    at?: string;
   }) => {
     const template = options.template === true;
     const [row] = await owner<{ id: string }[]>`
@@ -197,7 +201,8 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
               ${owner.json({ countries: [options.country] })},
               ${template ? TEMPLATE : null},
               ${template ? null : owner.json(content(options.channels) as never)},
-              'D7-Likes', '2000-01-01T00:00:00Z', 'scheduled', ${approvalId}, ${adminId})
+              'D7-Likes', ${options.at ?? '2000-01-01T00:00:00Z'}::timestamptz, 'scheduled',
+              ${approvalId}, ${adminId})
       RETURNING id`;
     broadcasts.push(row!.id);
     return row!.id;
@@ -301,6 +306,39 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
         ),
       ),
     ).toBeNull();
+  });
+
+  test('push: a member whose only active token has OS permission denied gets no push row', async () => {
+    const id = await broadcast({ country: 'AQ', channels: ['push', 'in_app'] });
+    const denied = await member('AQ', { push: 'denied' });
+    const granted = await member('AQ');
+    await fanOut(id);
+    const by = async (user: string) =>
+      (await rowsOf(id)).filter((row) => row.user_id === user).map((row) => row.channel);
+    expect(await by(denied)).toEqual(['in_app']);
+    expect(await by(granted)).toEqual(['in_app', 'push']);
+  });
+
+  test('the approved send time: a broadcast scheduled later writes nothing until it is due', async () => {
+    const id = await broadcast({
+      country: 'AQ',
+      channels: ['in_app'],
+      at: new Date(Date.now() + 3_600_000).toISOString(),
+    });
+    await member('AQ');
+    const others = (
+      await owner<{ id: string }[]>`
+        SELECT id FROM broadcast_campaigns WHERE id <> ${id}
+           AND status IN ('scheduled', 'sending')`
+    ).map((row) => row.id);
+    expect(await inTx((tx) => fanOutNext(tx, others))).toBeNull();
+    expect(await rowsOf(id)).toHaveLength(0);
+    expect((await campaign(id)).status).toBe('scheduled');
+    // Its time comes: now it is written.
+    await owner`UPDATE broadcast_campaigns SET scheduled_for = now() - interval '1 second'
+                 WHERE id = ${id}`;
+    expect(await inTx((tx) => fanOutNext(tx, others))).toMatchObject({ kind: 'batch', id });
+    expect(await rowsOf(id)).toHaveLength(1);
   });
 
   test('marketing (news): only members whose latest marketing consent is a grant', async () => {
