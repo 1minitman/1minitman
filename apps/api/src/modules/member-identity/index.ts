@@ -179,3 +179,8 @@ export { mountSignupRoutes, type SignupRoutesDeps } from './http/signup-routes';
 
 // GAP-MOD03-62, GAP-MOD03-63: the account status the member guard reads.
 export { postgresAccountStatus } from './infrastructure/account-status';
+
+// MOD-03-API-07: phone sign-in (P1; GAP-MOD03-34 to -40).
+export { createPhoneSignInModule, type PhoneSignInModuleDeps } from './phone-module';
+export type { PhoneSignIn } from './application/phone-sign-in';
+export { mountPhoneSignInRoutes, type PhoneSignInRoutesDeps } from './http/phone-sign-in-routes';

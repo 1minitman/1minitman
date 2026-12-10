@@ -40,6 +40,7 @@ import {
   createAccessTokens,
   createCredentialCore,
   createEmailSignupModule,
+  createPhoneSignInModule,
   createSessionTokens,
   createSignInModule,
   integrityVerifierFor,
@@ -147,18 +148,19 @@ if (!sessionTokens) {
 // Member sign-in (MOD-03-API-04) on the credential core (API-01) and the token service. The code
 // senders stay unwired until MOD-11 seeds the code templates (GAP-MOD03-24, -46): the code steps
 // answer 503, as the password reset does.
+const credentialCore = createCredentialCore({
+  database,
+  redis,
+  rateLimits,
+  breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
+  integrity: integrityVerifierFor(env.APP_ENV),
+  logger,
+});
 const memberSignIn = sessionTokens
   ? createSignInModule({
       database,
       redis,
-      core: createCredentialCore({
-        database,
-        redis,
-        rateLimits,
-        breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
-        integrity: integrityVerifierFor(env.APP_ENV),
-        logger,
-      }),
+      core: credentialCore,
       sessions: sessionTokens,
       logger,
     })
@@ -338,6 +340,12 @@ const memberSignup = createEmailSignupModule({
   logger,
 });
 
+// Phone sign-in (MOD-03-API-07) on the same core and sign-in step. The SMS sender waits for MOD-11's
+// template (GAP-MOD03-36): both routes answer 503 until it is wired.
+const memberPhone = memberSignIn
+  ? createPhoneSignInModule({ database, core: credentialCore, signIn: memberSignIn })
+  : null;
+
 const app = createApp({
   env,
   logger,
@@ -365,6 +373,7 @@ const app = createApp({
       ...(memberSignIn ? { signIn: memberSignIn } : {}),
     },
     memberSignup,
+    ...(memberPhone ? { memberPhone } : {}),
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),

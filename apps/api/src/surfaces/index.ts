@@ -7,10 +7,12 @@ import {
   type MemberOptionsSource,
 } from '../modules/catalogues';
 import {
+  mountPhoneSignInRoutes,
   mountSignInRoutes,
   mountSignupRoutes,
   mountTokenRoutes,
   type EmailSignup,
+  type PhoneSignIn,
   type SignInModule,
   type TokenRoutesDeps,
 } from '../modules/member-identity';
@@ -161,6 +163,8 @@ export interface SurfaceDeps {
    * 503.
    */
   memberSignup?: EmailSignup;
+  /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
+  memberPhone?: PhoneSignIn;
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
@@ -180,6 +184,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountSignupRoutes(router, {
       rateLimits: deps.rateLimits,
       ...(deps.memberSignup ? { signup: deps.memberSignup } : {}),
+    });
+    mountPhoneSignInRoutes(router, {
+      rateLimits: deps.rateLimits,
+      ...(deps.memberPhone ? { phone: deps.memberPhone } : {}),
     });
     return mountCatalogueRoute(router, 'member', deps.translations ?? unwiredTranslations);
   },

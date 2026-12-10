@@ -323,6 +323,7 @@ const harness = (
         resendAt: new Date(AT.getTime() + 60_000),
       });
     },
+    verifyChallenge: () => Promise.reject(new Error('not used by sign-up')),
     verify: (input) => {
       calls.push(`verify ${input.purpose} ${input.destination} ${input.code}`);
       if (input.code !== '123456') return Promise.reject(new ProblemError('code_wrong'));

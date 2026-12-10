@@ -1,0 +1,203 @@
+import { withMemberTx, type Database, type Tx } from '@1minitman/db';
+import { createHash } from 'node:crypto';
+import { ProblemError } from '../../../platform/errors';
+import { fingerprintHash, type IntegrityVerdict } from '../domain/device';
+import type { IntegrityVerifier } from './credential-ports';
+import type { CodePhoneSender, CodeSent } from './member-sign-in';
+import type { OtpService } from './otp-service';
+import type { SignInInput, SignInMember, SignInOutcome, SignInStore } from './sign-in';
+
+/*
+ * Phone sign-in, P1 (MOD-03-API-07; GAP-MOD03-34 to -40; TRX-163).
+ *
+ * `start` answers the same for every number (GAP-MOD03-37): a number that may sign in gets a
+ * code by SMS (GAP-MOD03-39); any other gets a decoy, a real `otp_challenges` row with no member
+ * and a code nobody is sent. The decoy goes through the same counters, cool-down, tries, lock and
+ * expiry as a real code, so `verify` on it can only answer as a wrong code does. The client holds
+ * the opaque `challenge_id` (GAP-MOD03-40). A right code proves the device (GAP-MOD03-38): the
+ * session opens through API-04's `signInMember`, which still sends the new-device alert.
+ *
+ * Without an SMS sender (MOD-11's template, GAP-MOD03-36) both steps answer 503 for every number,
+ * before any lookup.
+ */
+
+/** A member whose number may sign in: current, verified, `sign_in_enabled`, no SIM swap. */
+export interface PhoneAccount extends SignInMember {
+  locale: 'en' | 'pcm' | 'fr';
+}
+
+/** PostgreSQL in `infrastructure/phone-sign-in-store.ts`. */
+export interface PhoneSignInStore {
+  /** The member the number signs in, or null for any number that may not. */
+  accountByPhone(e164: string): Promise<PhoneAccount | null>;
+  /** The same check by member, inside the sign-in transaction. */
+  accountById(tx: Tx, memberId: string): Promise<PhoneAccount | null>;
+}
+
+export interface PhoneSignInDeps {
+  database: Database;
+  store: PhoneSignInStore;
+  otp: OtpService;
+  integrity: (input: Parameters<IntegrityVerifier['verify']>[0]) => Promise<IntegrityVerdict>;
+  /** API-04's `recordAttempt`, for an integrity refusal. */
+  attempts: Pick<SignInStore, 'recordAttempt'>;
+  /** API-04's shared step, bound to its store, pending sign-ins and token service. */
+  signInMember: (tx: Tx, input: SignInInput) => Promise<SignInOutcome>;
+  /** Unwired until MOD-11's SMS template (GAP-MOD03-36): both steps answer 503. */
+  sender?: CodePhoneSender;
+}
+
+export interface PhoneStartInput {
+  e164: string;
+  deviceId: string;
+  integrityToken: string | null;
+  platform: 'ios' | 'android' | 'web';
+  ip: string | null;
+}
+
+export interface PhoneVerifyInput {
+  challengeId: string;
+  code: string;
+  deviceId: string;
+  integrityToken: string | null;
+  platform: 'ios' | 'android' | 'web';
+  appVersion: string | null;
+  ip: string | null;
+}
+
+export type PhoneCodeSent = CodeSent & { challengeId: string };
+
+const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
+
+/**
+ * The interim integrity nonces (GAP-MOD03-51, TRX-140) of phone sign-in: SHA-256 of
+ * `{device_id}|{e164}` at start and `{device_id}|{challenge_id}` at verify, values the app holds
+ * before it asks for each token.
+ */
+export const phoneStartNonce = (deviceId: string, e164: string) => sha256(`${deviceId}|${e164}`);
+export const phoneVerifyNonce = (deviceId: string, challengeId: string) =>
+  sha256(`${deviceId}|${challengeId}`);
+
+const deviceHash = (deviceId: string) => {
+  const hash = fingerprintHash(deviceId);
+  if (!hash) {
+    throw new ProblemError('validation', {
+      errors: [{ path: 'device_id', code: 'invalid_format', message: 'Expected an install id' }],
+    });
+  }
+  return hash;
+};
+
+export const createPhoneSignIn = (deps: PhoneSignInDeps) => {
+  const senderOrUnavailable = () => {
+    if (!deps.sender) throw new ProblemError('dependency_unavailable');
+    return deps.sender;
+  };
+
+  /** Integrity first; a refusal writes one `login_attempts` row and nothing else. */
+  const integrityOf = async (
+    input: {
+      platform: PhoneStartInput['platform'];
+      integrityToken: string | null;
+      ip: string | null;
+    },
+    nonce: string,
+    attempt: { identifierHash: string; fingerprint: string },
+  ) => {
+    try {
+      return await deps.integrity({ platform: input.platform, token: input.integrityToken, nonce });
+    } catch (error) {
+      if (error instanceof ProblemError && error.code === 'integrity_failed') {
+        await deps.attempts.recordAttempt(null, {
+          memberId: null,
+          identifierHash: attempt.identifierHash,
+          method: 'phone_otp',
+          success: false,
+          failure: 'integrity_failed',
+          fingerprintHash: attempt.fingerprint,
+          ip: input.ip,
+        });
+      }
+      throw error;
+    }
+  };
+
+  /** `POST /v1/auth/phone/start` (P1). */
+  const start = async (input: PhoneStartInput): Promise<PhoneCodeSent> => {
+    const sender = senderOrUnavailable();
+    const fingerprint = deviceHash(input.deviceId);
+    await integrityOf(input, phoneStartNonce(input.deviceId, input.e164), {
+      identifierHash: sha256(input.e164),
+      fingerprint,
+    });
+    const account = await deps.store.accountByPhone(input.e164);
+    // The decoy is issued exactly as a real code: same counters, cool-down and row (GAP-MOD03-37).
+    const issued = await deps.otp.issue({
+      purpose: 'phone_sign_in',
+      channel: 'sms',
+      destination: input.e164,
+      userId: account?.id ?? null,
+      ip: input.ip,
+    });
+    if (account) {
+      await sender.send({
+        to: input.e164,
+        channel: 'sms',
+        code: issued.code,
+        purpose: 'phone_sign_in',
+        locale: account.locale,
+        expiresAt: issued.expiresAt,
+      });
+    }
+    return {
+      challengeId: issued.challengeId,
+      destinationHint: issued.hint,
+      resendAt: issued.resendAt,
+      expiresAt: issued.expiresAt,
+    };
+  };
+
+  /** `POST /v1/auth/phone/verify` (P1, then the session; GAP-MOD03-38). */
+  const verify = async (input: PhoneVerifyInput): Promise<SignInOutcome> => {
+    senderOrUnavailable();
+    const fingerprint = deviceHash(input.deviceId);
+    const integrity = await integrityOf(
+      input,
+      phoneVerifyNonce(input.deviceId, input.challengeId),
+      { identifierHash: sha256(input.challengeId), fingerprint },
+    );
+    const challenge = await deps.otp.verifyChallenge({
+      purpose: 'phone_sign_in',
+      channel: 'sms',
+      challengeId: input.challengeId,
+      code: input.code,
+    });
+    // A decoy's code is never sent; were one guessed, nobody signs in.
+    const memberId = challenge.userId;
+    if (!memberId) throw new ProblemError('code_expired');
+    const outcome = await withMemberTx(deps.database, memberId, async (tx) => {
+      // The number may have stopped signing in since the code was sent.
+      const member = await deps.store.accountById(tx, memberId);
+      if (!member) throw new ProblemError('code_expired');
+      return deps.signInMember(tx, {
+        member,
+        method: 'phone_otp',
+        identifierHash: challenge.destinationHash,
+        device: {
+          fingerprintHash: fingerprint,
+          platform: input.platform,
+          integrity,
+          appVersion: input.appVersion,
+          ip: input.ip,
+        },
+        deviceProven: { otpChallengeId: challenge.id },
+      });
+    });
+    await outcome.afterCommit();
+    return outcome;
+  };
+
+  return { start, verify };
+};
+
+export type PhoneSignIn = ReturnType<typeof createPhoneSignIn>;

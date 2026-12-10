@@ -97,6 +97,10 @@ const memoryStore = (clock: () => number) => {
     return found;
   };
   const store: CredentialStore = {
+    challengeById(id) {
+      const found = challenges.find((c) => c.id === id);
+      return Promise.resolve(found ? { ...found } : null);
+    },
     liveChallenge(hash, purpose) {
       const live = challenges
         .filter((c) => c.destinationHash === hash && c.purpose === purpose && !c.consumedAt)
@@ -595,6 +599,54 @@ describe('verifying a code (rule 7)', () => {
     const problem = await problemOf(g.otp.verify(emailVerify('000000')));
     expect(problem).toMatchObject({ code: 'code_wrong', details: { tries_left: 0 } });
     expect(g.memory.lockouts).toHaveLength(0);
+  });
+});
+
+describe('verifying a code by challenge id (API-07, GAP-MOD03-40)', () => {
+  const byId = (challengeId: string, code: string) => ({
+    purpose: smsIssue.purpose,
+    channel: smsIssue.channel,
+    challengeId,
+    code,
+  });
+
+  test('the right code consumes the named challenge; used, it is 410', async () => {
+    const h = await harness();
+    const issued = await h.otp.issue(smsIssue);
+    expect((await h.otp.verifyChallenge(byId(issued.challengeId, issued.code))).id).toBe(
+      issued.challengeId,
+    );
+    const again = await problemOf(h.otp.verifyChallenge(byId(issued.challengeId, issued.code)));
+    expect(again.code).toBe('code_expired');
+  });
+
+  test('an unknown id, or a challenge of another purpose, is 410 and counts nothing', async () => {
+    const h = await harness();
+    expect((await problemOf(h.otp.verifyChallenge(byId('challenge-9', '111111')))).code).toBe(
+      'code_expired',
+    );
+    const issued = await h.otp.issue(smsIssue);
+    const other = await problemOf(
+      h.otp.verifyChallenge({ ...byId(issued.challengeId, issued.code), purpose: 'new_device' }),
+    );
+    expect(other.code).toBe('code_expired');
+    expect(h.memory.challenges[0]!).toMatchObject({ attempts: 0, consumedAt: null });
+  });
+
+  test('wrong codes count against the destination and lock it, as by destination', async () => {
+    const h = await harness();
+    const issued = await h.otp.issue(smsIssue);
+    expect(
+      (await problemOf(h.otp.verifyChallenge(byId(issued.challengeId, '000000')))).details
+        .tries_left,
+    ).toBe(2);
+    await problemOf(h.otp.verifyChallenge(byId(issued.challengeId, '000001')));
+    const third = await problemOf(h.otp.verifyChallenge(byId(issued.challengeId, '000002')));
+    expect(third.code).toBe('locked');
+    // The lock is the number's: verifying by destination is refused too.
+    expect((await problemOf(h.otp.verify({ ...smsIssue, code: issued.code }))).code).toBe('locked');
+    const named = await problemOf(h.otp.verifyChallenge(byId(issued.challengeId, issued.code)));
+    expect(named.code).toBe('locked');
   });
 });
 
