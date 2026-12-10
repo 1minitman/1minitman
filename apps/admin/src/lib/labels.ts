@@ -44,6 +44,7 @@ export const filterBarLabels = () => ({
 
 export const dateRangeLabels = (): DateRangeFilterProps['labels'] => ({
   presets: {
+    '24h': t('admin.date_range.last_24_hours'),
     today: t('admin.date_range.today'),
     '7d': t('admin.date_range.last_7_days'),
     '30d': t('admin.date_range.last_30_days'),

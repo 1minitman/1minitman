@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -40,6 +40,22 @@ describe('ConfirmDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Ban member' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Ban Ifeoma (…5a07)?' });
     expect(dialog).toHaveAccessibleDescription(expect.stringContaining('signed out everywhere'));
+  });
+
+  it('shows the fields an action needs besides the reason, above it', async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness onConfirm={vi.fn()}>
+        <label>
+          New end date
+          <input type="date" />
+        </label>
+      </Harness>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Ban member' }));
+    expect(
+      within(screen.getByRole('alertdialog')).getByLabelText('New end date'),
+    ).toBeInTheDocument();
   });
 
   it('puts the first focus on Cancel when the action is destructive', async () => {

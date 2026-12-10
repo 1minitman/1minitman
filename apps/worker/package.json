@@ -16,6 +16,7 @@
     "@1minitman/contracts": "workspace:*",
     "@1minitman/db": "workspace:*",
     "@1minitman/i18n": "workspace:*",
+    "@1minitman/messaging": "workspace:*",
     "@1minitman/redaction": "workspace:*",
     "@1minitman/storage": "workspace:*",
     "@sentry/bun": "^11.16.0",
