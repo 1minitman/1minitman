@@ -264,6 +264,30 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       expect(maps.size).toBeGreaterThan(1);
     });
 
+    test('GET /v1/me/entitlements: is_restricted follows an open restriction in the view', async () => {
+      const restriction = (id: string, open: 'open' | 'lifted' | 'ended') =>
+        admin.db.execute(sql`
+          INSERT INTO account_restrictions (user_id, kind, source, reason_code, starts_at,
+                                            ends_at, lifted_at)
+          VALUES (${id}::uuid, 'restricted', 'moderator', 'synthetic_test',
+                  now() - interval '2 days',
+                  ${open === 'ended' ? sql`now() - interval '1 day'` : sql`NULL`},
+                  ${open === 'lifted' ? sql`now() - interval '1 day'` : sql`NULL`})`);
+      for (const [state, restricted] of [
+        ['open', true],
+        ['lifted', false],
+        ['ended', false],
+      ] as const) {
+        const id = await newMember();
+        await restriction(id, state);
+        const pair = await signIn(id);
+        const res = await call(pair, 'GET', '/me/entitlements');
+        expect(res.status).toBe(200);
+        expect((await json(res)).is_restricted).toBe(restricted);
+        await redis.del(entitlementCacheKey(id));
+      }
+    });
+
     test('a cache that never answers falls back to the database', async () => {
       const id = await newMember();
       const pair = await signIn(id);
