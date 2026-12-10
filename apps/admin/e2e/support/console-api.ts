@@ -46,6 +46,8 @@ export interface FakeState {
   clockAhead: number;
   /** Sent on the stream when a tab connects: `session.revoked` ends the tab's session. */
   streamEvents: string[];
+  /** The environment `GET /me` reports (the shell's badge reads it). */
+  environment: 'local' | 'dev' | 'demo' | 'staging' | 'production';
   /** Every request seen, in order. */
   calls: {
     method: string;
@@ -170,6 +172,7 @@ const me = (state: FakeState) => {
     },
     roles: state.roleKeys.map((key) => ({
       key,
+      name: key,
       scope: { kind: 'global', value: null },
       expires_at: null,
       is_break_glass: false,
@@ -182,7 +185,7 @@ const me = (state: FakeState) => {
       requires_reauth: true,
       scopes: [{ kind: 'global', value: null }],
     })),
-    environment: 'staging',
+    environment: state.environment,
     settings: {
       password_min_length: state.passwordMinLength,
       session_idle_minutes: state.idleMinutes,
@@ -570,6 +573,7 @@ export const fakeConsoleApi = async (
     adminSessions: [],
     clockAhead: 0,
     streamEvents: [],
+    environment: 'staging',
     roleKeys: ['super_admin'],
     calls: [],
     ...initial,
