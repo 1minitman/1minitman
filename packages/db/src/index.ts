@@ -73,3 +73,12 @@ export type {
   RemoteConfigValueType,
 } from './remote-config-keys';
 export { betaInviteCodeHash } from './beta-invites';
+export {
+  analyticsPartitionCoverage,
+  ANALYTICS_EVENTS_TABLE,
+  ANALYTICS_PARTITION_MONTHS,
+  coveredMonths,
+  hasAnalyticsConsent,
+  partitionName,
+} from './analytics';
+export type { PartitionCoverage, PartitionMonth } from './analytics';
