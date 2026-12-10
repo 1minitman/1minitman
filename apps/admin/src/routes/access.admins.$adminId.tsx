@@ -12,11 +12,10 @@ import {
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
-import { AdminActions } from '../access/admin-actions';
 import { ADMIN_SESSIONS_PAGE_SIZE, adminQuery, adminSessionsQuery } from '../access/admin-queries';
 import { AUDIT_PAGE_SIZE, auditListQuery } from '../access/audit-queries';
 import { useHolds } from '../access/rbac-queries';
-import { LoadFailed, Loading, SentNotices, accessCrumbs, useSent } from '../access/rbac-ui';
+import { LoadFailed, Loading, accessCrumbs } from '../access/rbac-ui';
 import { formatDayTime } from '../auth/format';
 import {
   deviceText,
@@ -53,8 +52,7 @@ import { PageHeader } from '../shell/page-header';
 // Admin spec A08 `/access/admins/:id` (MOD-01-ADM-06a), read only. Five tabs: the profile, the
 // live roles, the sessions (A03's list for this admin, `admins.manage`), the last 30 days of the
 // audit log (A07's list for this admin, `audit.read`) and the second factors and sign-in lock.
-// Recovery codes show as a count only; no secret is served. The header holds the A08 writes
-// (MOD-01-ADM-06b, `access/admin-actions.tsx`); none shows on your own account (rule 42).
+// Recovery codes show as a count only; no secret is served. Every change comes in 06b.
 
 export const Route = createFileRoute('/access/admins/$adminId')({
   validateSearch: adminTabSearch,
@@ -126,16 +124,13 @@ function AdminRecord({
   const navigate = Route.useNavigate();
   const tab = Route.useSearch().tab ?? 'profile';
   const badge = statusBadge(admin.status);
-  const { sent, add } = useSent();
   return (
     <>
       <PageHeader
         title={admin.display_name}
         description={admin.full_name}
         crumbs={[...crumbs, { label: admin.display_name }]}
-        actions={<AdminActions admin={admin} onSent={(request) => add([request])} />}
       />
-      <SentNotices sent={sent} />
       <div className="mb-4 flex flex-wrap items-center gap-2" data-testid="admin.badges">
         <StatusBadge tone={badge.tone} form={badge.form}>
           {badge.label}

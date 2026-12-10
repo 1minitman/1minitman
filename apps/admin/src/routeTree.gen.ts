@@ -28,7 +28,6 @@ import { Route as SignInIndexRouteImport } from './routes/sign-in.index'
 import { Route as SignInMfaRouteImport } from './routes/sign-in.mfa'
 import { Route as AccessAdminsIndexRouteImport } from './routes/access.admins.index'
 import { Route as AccessAdminsAdminIdRouteImport } from './routes/access.admins.$adminId'
-import { Route as AccessAdminsInviteRouteImport } from './routes/access.admins.invite'
 import { Route as AccessApprovalsIndexRouteImport } from './routes/access.approvals.index'
 import { Route as AccessApprovalsApprovalIdRouteImport } from './routes/access.approvals.$approvalId'
 import { Route as AccessAuditIndexRouteImport } from './routes/access.audit.index'
@@ -134,11 +133,6 @@ const AccessAdminsAdminIdRoute = AccessAdminsAdminIdRouteImport.update({
   path: '/access/admins/$adminId',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AccessAdminsInviteRoute = AccessAdminsInviteRouteImport.update({
-  id: '/access/admins/invite',
-  path: '/access/admins/invite',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const AccessApprovalsIndexRoute = AccessApprovalsIndexRouteImport.update({
   id: '/access/approvals/',
   path: '/access/approvals/',
@@ -205,7 +199,6 @@ export interface FileRoutesByFullPath {
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in/': typeof SignInIndexRoute
   '/access/admins/$adminId': typeof AccessAdminsAdminIdRoute
-  '/access/admins/invite': typeof AccessAdminsInviteRoute
   '/access/approvals/$approvalId': typeof AccessApprovalsApprovalIdRoute
   '/access/audit/chain': typeof AccessAuditChainRoute
   '/access/roles/$roleId': typeof AccessRolesRoleIdRoute
@@ -236,7 +229,6 @@ export interface FileRoutesByTo {
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in': typeof SignInIndexRoute
   '/access/admins/$adminId': typeof AccessAdminsAdminIdRoute
-  '/access/admins/invite': typeof AccessAdminsInviteRoute
   '/access/approvals/$approvalId': typeof AccessApprovalsApprovalIdRoute
   '/access/audit/chain': typeof AccessAuditChainRoute
   '/access/roles/$roleId': typeof AccessRolesRoleIdRoute
@@ -268,7 +260,6 @@ export interface FileRoutesById {
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in/': typeof SignInIndexRoute
   '/access/admins/$adminId': typeof AccessAdminsAdminIdRoute
-  '/access/admins/invite': typeof AccessAdminsInviteRoute
   '/access/approvals/$approvalId': typeof AccessApprovalsApprovalIdRoute
   '/access/audit/chain': typeof AccessAuditChainRoute
   '/access/roles/$roleId': typeof AccessRolesRoleIdRoute
@@ -301,7 +292,6 @@ export interface FileRouteTypes {
     | '/sign-in/mfa'
     | '/sign-in/'
     | '/access/admins/$adminId'
-    | '/access/admins/invite'
     | '/access/approvals/$approvalId'
     | '/access/audit/chain'
     | '/access/roles/$roleId'
@@ -332,7 +322,6 @@ export interface FileRouteTypes {
     | '/sign-in/mfa'
     | '/sign-in'
     | '/access/admins/$adminId'
-    | '/access/admins/invite'
     | '/access/approvals/$approvalId'
     | '/access/audit/chain'
     | '/access/roles/$roleId'
@@ -363,7 +352,6 @@ export interface FileRouteTypes {
     | '/sign-in/mfa'
     | '/sign-in/'
     | '/access/admins/$adminId'
-    | '/access/admins/invite'
     | '/access/approvals/$approvalId'
     | '/access/audit/chain'
     | '/access/roles/$roleId'
@@ -395,7 +383,6 @@ export interface RootRouteChildren {
   SignInMfaRoute: typeof SignInMfaRoute
   SignInIndexRoute: typeof SignInIndexRoute
   AccessAdminsAdminIdRoute: typeof AccessAdminsAdminIdRoute
-  AccessAdminsInviteRoute: typeof AccessAdminsInviteRoute
   AccessApprovalsApprovalIdRoute: typeof AccessApprovalsApprovalIdRoute
   AccessAuditChainRoute: typeof AccessAuditChainRoute
   AccessRolesRoleIdRoute: typeof AccessRolesRoleIdRoute
@@ -543,13 +530,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AccessAdminsAdminIdRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/access/admins/invite': {
-      id: '/access/admins/invite'
-      path: '/access/admins/invite'
-      fullPath: '/access/admins/invite'
-      preLoaderRoute: typeof AccessAdminsInviteRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/access/approvals/': {
       id: '/access/approvals/'
       path: '/access/approvals'
@@ -635,7 +615,6 @@ const rootRouteChildren: RootRouteChildren = {
   SignInMfaRoute: SignInMfaRoute,
   SignInIndexRoute: SignInIndexRoute,
   AccessAdminsAdminIdRoute: AccessAdminsAdminIdRoute,
-  AccessAdminsInviteRoute: AccessAdminsInviteRoute,
   AccessApprovalsApprovalIdRoute: AccessApprovalsApprovalIdRoute,
   AccessAuditChainRoute: AccessAuditChainRoute,
   AccessRolesRoleIdRoute: AccessRolesRoleIdRoute,

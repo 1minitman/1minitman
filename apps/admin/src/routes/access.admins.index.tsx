@@ -216,15 +216,6 @@ function Admins() {
         title={t('admin.admins.title')}
         description={t('admin.admins.description')}
         crumbs={accessCrumbs({ label: t('admin.admins.title') })}
-        actions={
-          holds('admins.manage') ? (
-            <Button asChild>
-              <Link to="/access/admins/invite" data-testid="admins.invite-action">
-                {t('admin.admins.invite_action')}
-              </Link>
-            </Button>
-          ) : null
-        }
       />
       <div className="mb-4 flex flex-wrap items-end gap-x-6 gap-y-3">
         <Field label={t('admin.admins.sort')}>

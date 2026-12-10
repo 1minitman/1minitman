@@ -56,13 +56,9 @@ export const adminsSearch = (raw: Record<string, unknown>): AdminsSearch => {
   if (status) out.status = status;
   if (typeof raw.role === 'string' && ROLE_KEY.test(raw.role)) out.role = raw.role;
   if (typeof raw.country === 'string' && COUNTRY.test(raw.country)) out.country = raw.country;
-  // The router reads `?mfa_gap=true&inactive_days=60` typed by hand as a boolean and a number,
-  // and its own links as quoted strings: both forms are taken, and kept as the API's text.
-  const asText = (value: unknown) =>
-    typeof value === 'boolean' || typeof value === 'number' ? String(value) : value;
-  const gap = pick(['true', 'false'] as const, asText(raw.mfa_gap));
+  const gap = pick(['true', 'false'] as const, raw.mfa_gap);
   if (gap) out.mfa_gap = gap;
-  const days = pick(INACTIVE_DAYS, asText(raw.inactive_days));
+  const days = pick(INACTIVE_DAYS, raw.inactive_days);
   if (days) out.inactive_days = days;
   if (typeof raw.q === 'string') {
     const q = raw.q.trim();
