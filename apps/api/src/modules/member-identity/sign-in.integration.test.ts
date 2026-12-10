@@ -23,6 +23,7 @@ import {
 import type { CodeEmailSender } from './application/credential-ports';
 import { accountSubject } from './application/lockout-service';
 import type { CodePhoneSender, MemberSignInDeps } from './application/member-sign-in';
+import type { SimSwapSignal } from './application/sim-swap';
 import { destinationHash } from './domain/otp';
 import {
   accessTokenIssuer,
@@ -106,6 +107,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     senders: MemberSignInDeps['senders'],
     failing: Partial<Pick<SessionTokens, 'deny' | 'openReauthWindow'>> = {},
     logger = moduleLogger,
+    { appEnv = 'local', simSwap }: { appEnv?: string; simSwap?: SimSwapSignal } = {},
   ) => {
     const sessions = { ...createSessionTokens({ database, redis, access, logger }), ...failing };
     const core = createCredentialCore({
@@ -116,7 +118,16 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
       integrity: localIntegrityVerifier,
       logger,
     });
-    const signIn = createSignInModule({ database, redis, core, sessions, logger, senders });
+    const signIn = createSignInModule({
+      database,
+      redis,
+      core,
+      sessions,
+      logger,
+      senders,
+      appEnv,
+      ...(simSwap ? { simSwap } : {}),
+    });
     const guards = createMemberGuards({
       tokens: access,
       denyList: createRedisSessionDenyList(redis),
@@ -369,6 +380,85 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     const trusted = await login(email, device);
     expect(trusted.status).toBe(200);
     expect(await trusted.json()).toMatchObject({ status: 'signed_in', new_device: false });
+  });
+
+  describe('new-device channels without a SIM-swap vendor (GAP-MOD03-77)', () => {
+    /** A member with a verified number; `emailVerified` false clears the e-mail's check. */
+    const phoneMember = async (emailVerified: boolean) => {
+      const member = await newMember();
+      await admin.db.execute(sql`
+        INSERT INTO phone_numbers (user_id, e164, country, number_type, verified_at,
+                                   verified_channel)
+        VALUES (${member.id}::uuid, ${PHONE}, 'GB', 'mobile', now(), 'sms')`);
+      if (!emailVerified) {
+        await admin.db.execute(sql`
+          UPDATE users SET email_verified_at = NULL WHERE id = ${member.id}::uuid`);
+      }
+      redisKeys
+        .add(otpCooldownKey(destinationHash('sms', PHONE)))
+        .add(`rl:otp.send:${sha(PHONE)}`)
+        .add(`lock:otp.verify.sms:${sha(PHONE)}`)
+        .add(`rl:otp.verify.sms:${sha(PHONE)}`);
+      return member;
+    };
+    /** The channels L1 offers, under the given environment; the number is released after. */
+    const offered = async (
+      member: { id: string; email: string },
+      options: { appEnv: string; simSwap?: SimSwapSignal },
+    ) => {
+      app = appWith({ email: emailSender, phone: phoneSender }, {}, moduleLogger, options);
+      try {
+        const pending = (await (
+          await login(member.email, `device-${run}-${member.id}`)
+        ).json()) as {
+          pending_token: string;
+          channels: string[];
+        };
+        trackPending(pending.pending_token);
+        const sms = await post('/auth/device/start', {
+          pending_token: pending.pending_token,
+          channel: 'sms',
+        });
+        return { channels: pending.channels, sms };
+      } finally {
+        app = appWith({ email: emailSender, phone: phoneSender });
+        await admin.db.execute(sql`
+          UPDATE phone_numbers SET released_at = now() WHERE user_id = ${member.id}::uuid`);
+        // One code a minute per number (rule 6): the next test sends to the same number.
+        await redis.del(otpCooldownKey(destinationHash('sms', PHONE)));
+      }
+    };
+
+    test('production with a verified e-mail: the code goes by e-mail alone', async () => {
+      const { channels, sms } = await offered(await phoneMember(true), { appEnv: 'production' });
+      expect(channels).toEqual(['email']);
+      expect(sms.status).not.toBe(202);
+      expect(((await sms.json()) as { reason: string }).reason).toBe('channel_unavailable');
+    });
+
+    test('production with the e-mail not verified: the phone channels stay', async () => {
+      const { channels } = await offered(await phoneMember(false), { appEnv: 'production' });
+      expect(channels).toEqual(['email', 'sms', 'whatsapp', 'voice']);
+    });
+
+    test('other environments, and production with a vendor, are unchanged', async () => {
+      const vendor: SimSwapSignal = {
+        vendor: 'test-vendor',
+        recentSwap: () => Promise.resolve(false),
+      };
+      for (const options of [
+        { appEnv: 'staging' },
+        { appEnv: 'local' },
+        { appEnv: 'production', simSwap: vendor },
+      ]) {
+        const { channels, sms } = await offered(await phoneMember(true), options);
+        expect([options.appEnv, channels, sms.status]).toEqual([
+          options.appEnv,
+          ['email', 'sms', 'whatsapp', 'voice'],
+          202,
+        ]);
+      }
+    });
   });
 
   test('a verified phone adds the phone channels, and the code goes to the number', async () => {
@@ -691,6 +781,37 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     expect((await post('/auth/reauth', { password: PASSWORD })).status).toBe(401);
   });
 
+  test('re-auth by password counts toward the lock, and a locked account cannot re-auth', async () => {
+    const { email } = await newMember();
+    const { access_token: token, sessionId } = await signInNewDevice(email, `device-${run}-lk`);
+    const auth = { authorization: `Bearer ${token}` };
+    const statuses: number[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      statuses.push((await post('/auth/reauth', { password: `wrong ${i}` }, auth)).status);
+    }
+    expect(statuses).toEqual([401, 401, 401, 401, 423]);
+    // The right password is refused while the lock runs, and no window opens.
+    expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(423);
+    expect(await redis.exists(reauthKey(sessionId))).toBe(false);
+  });
+
+  test('a device whose trust was revoked needs the code again', async () => {
+    const { id, email } = await newMember();
+    const device = `device-${run}-rv`;
+    await signInNewDevice(email, device);
+    const trusted = (await (await login(email, device)).json()) as Record<string, unknown>;
+    expect(trusted.access_token).toBeString();
+    await admin.db.execute(sql`
+      UPDATE devices SET revoked_at = now()
+       WHERE user_id = ${id}::uuid AND fingerprint_hash = ${Buffer.from(sha(device), 'hex')}`);
+    const again = await login(email, device);
+    expect(again.status).toBe(200);
+    const body = (await again.json()) as Record<string, unknown>;
+    expect(body.access_token).toBeUndefined();
+    expect(body.pending_token).toBeString();
+    trackPending(body.pending_token as string);
+  });
+
   test('PM6 not_me ends every session, retires the password and is answered once', async () => {
     const { id, email } = await newMember();
     const first = await signInNewDevice(email, `device-${run}-h`);
@@ -887,6 +1008,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     // Through the module's bound step, as API-06a and API-07 call it.
     const module = createSignInModule({
       database,
+      appEnv: 'local',
       redis,
       core: createCredentialCore({
         database,

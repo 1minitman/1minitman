@@ -3,7 +3,7 @@ import { createMiddleware } from 'hono/factory';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
 import type { AppEnv } from '../http/context';
-import { problemResponse } from '../http/problem';
+import { problemResponse, requestPathForOutput } from '../http/problem';
 
 /**
  * The header Cloudflare adds to every proxied request with `ORIGIN_SHARED_SECRET` as its value
@@ -63,7 +63,7 @@ export const originLock = ({ appEnv, secret }: OriginLockOptions) =>
       c.get('logger').warn('request refused: did not come through Cloudflare', {
         reason: refusal,
         method: c.req.method,
-        path: c.req.path,
+        path: requestPathForOutput(c),
       });
       return problemResponse(c, 'not_found');
     }

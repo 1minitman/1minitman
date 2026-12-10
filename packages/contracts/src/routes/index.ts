@@ -3,6 +3,7 @@
 export * from './system';
 export * from './operation';
 export * from './admin';
+export * from './admin-search';
 export * from './catalogues';
 export * from './config';
 export * from './i18n';
@@ -20,3 +21,4 @@ export * from './member-onboarding';
 export * from './member-recovery';
 export * from './member-me';
 export * from './member-setup';
+export * from './admin-console';

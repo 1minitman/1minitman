@@ -32,6 +32,7 @@ import {
   createPostgresConfigSource,
   FLAG_KILL_NOTIFICATION,
   registerConfigExecutors,
+  remoteUpdateExecutor,
   type ConfigCache,
 } from './index';
 
@@ -685,6 +686,76 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
         'config.remote.update.sanctions_manage',
         'config.remote.update.sanctions_manage.request',
       ]);
+    });
+
+    test('MOD-01 rule 46: admin.* values are checked beyond their range', async () => {
+      const ask = async (key: string, value: unknown) => {
+        const path = `/config/remote/${key}`;
+        return call(editor, 'PUT', path, { value, reason }, { 'if-match': await etagOf(path) });
+      };
+      const refused = async (key: string, value: unknown, message: string) => {
+        const res = await ask(key, value);
+        expect(res.status).toBe(422);
+        expect(JSON.stringify(await json(res))).toContain(message);
+      };
+      /** A request the rule lets through; cancelled at once, so nothing is left pending. */
+      const accepted = async (key: string, value: unknown) => {
+        const res = await ask(key, value);
+        expect(res.status).toBe(202);
+        const id = (await json(res)).approval_id as string;
+        expect(await access.approvals.cancel(actor(editor), id)).toMatchObject({ ok: true });
+      };
+      const roles = 'admin.trusted_device_required_roles';
+      await refused(roles, [], 'MOD-01 rule 46: a non-empty list of role keys');
+      await refused(roles, ['super_admin', 'no_such_role'], 'no such role: no_such_role');
+      await accepted(roles, ['super_admin', 'finance']);
+
+      const domains = 'admin.allowed_email_domains';
+      await refused(domains, [], 'MOD-01 rule 46: a non-empty list of domain names');
+      await refused(domains, ['1minit.com', 'not a domain'], 'not a domain name: not a domain');
+      await accepted(domains, ['1minit.com']);
+
+      // Seeded: idle 30, warning 5. The warning's own range (1 to 5) keeps it below 30, so the
+      // HTTP case is the timeout; the warning's side is in the domain test.
+      await refused(
+        'admin.session_idle_minutes',
+        5,
+        'must stay above the idle warning (5 minutes)',
+      );
+      await accepted('admin.session_idle_warning_minutes', 4);
+    });
+
+    test('MOD-01 rule 46: two idle writes in flight run one after the other', async () => {
+      // From warning 2 and timeout 30, "warning to 5" and "timeout to 5" each pass alone; together
+      // they would leave the warning equal to the timeout. The second waits for the first's lock
+      // and is checked against what it wrote.
+      const executor = remoteUpdateExecutor('config.remote');
+      const setIdle = (key: string, value: number) =>
+        withAdminTx(database, (tx) =>
+          tx.execute(sql`UPDATE remote_config SET value = ${JSON.stringify(value)}::jsonb
+                          WHERE key = ${key}`),
+        );
+      await setIdle('admin.session_idle_warning_minutes', 2);
+      try {
+        let second: Promise<unknown> | undefined;
+        await withAdminTx(database, async (tx) => {
+          const key = 'admin.session_idle_warning_minutes';
+          expect(await executor.check?.(tx, key, { value: 5 })).toBeNull();
+          second = withAdminTx(
+            database,
+            async (other) =>
+              (await executor.check?.(other, 'admin.session_idle_minutes', { value: 5 })) ?? null,
+          );
+          await Bun.sleep(200);
+          await tx.execute(sql`UPDATE remote_config SET value = '5'::jsonb WHERE key = ${key}`);
+        });
+        expect(JSON.stringify(await second)).toContain(
+          'MOD-01 rule 46: must stay above the idle warning (5 minutes)',
+        );
+      } finally {
+        await setIdle('admin.session_idle_warning_minutes', 5);
+        await setIdle('admin.session_idle_minutes', 30);
+      }
     });
 
     test('the list filters by group and pages by key', async () => {

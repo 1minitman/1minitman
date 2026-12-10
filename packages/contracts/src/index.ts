@@ -8,6 +8,8 @@ export * from './schemas/headers';
 export * from './schemas/text';
 export * from './schemas/realtime';
 export * from './schemas/admin';
+export * from './schemas/admin-search';
+export * from './schemas/admin-console';
 export * from './schemas/config';
 export * from './schemas/i18n';
 export * from './schemas/public-config';

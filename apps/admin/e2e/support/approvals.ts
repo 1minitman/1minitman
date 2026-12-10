@@ -152,16 +152,46 @@ const waiting = (item: ApprovalFixture) =>
   item.requested_by !== ADMIN_ID &&
   (item.approver_id === null || item.approver_id === ADMIN_ID);
 
+type Refusal = { reason: string; permission: string | null };
+
+/** What approve would refuse the signed-in admin, in the API's order (GAP-MOD01-44). */
+const refusalFor = (item: ApprovalFixture, held: readonly string[]): Refusal | null => {
+  if (item.requested_by === ADMIN_ID) return { reason: 'requester', permission: null };
+  for (const permission of ['approvals.decide', item.permission_key]) {
+    if (!held.includes(permission)) return { reason: 'permission', permission };
+  }
+  if (item.approver_id !== null && item.approver_id !== ADMIN_ID) {
+    return { reason: 'named_approver', permission: null };
+  }
+  if (item.status !== 'pending' && item.status !== 'failed') {
+    return { reason: 'not_pending', permission: null };
+  }
+  return null;
+};
+
+const SORTS: Record<string, (a: ApprovalFixture, b: ApprovalFixture) => number> = {
+  'requested_at:asc': (a, b) => a.requested_at.localeCompare(b.requested_at),
+  'requested_at:desc': (a, b) => b.requested_at.localeCompare(a.requested_at),
+  'expires_at:asc': (a, b) => a.expires_at.localeCompare(b.expires_at),
+  'expires_at:desc': (a, b) => b.expires_at.localeCompare(a.expires_at),
+};
+
 /**
- * `GET /approvals` by tab, status and permission, and `GET /approvals/:id` with the target now
- * (`current`, here the request's own `before` unless `changed` names a request) and audit rows.
+ * `GET /approvals` by tab, sort and filters, and `GET /approvals/:id` with the target now
+ * (`current`, here the request's own `before` unless `changed` names a request), audit rows and
+ * whether the signed-in admin may decide it (`refusals` overrides that per request).
  */
 export const answerApprovals = (
   console: FakeConsole,
   {
     items = approvals(),
     changed = {},
-  }: { items?: ApprovalFixture[]; changed?: Record<string, Record<string, unknown>> } = {},
+    refusals = {},
+  }: {
+    items?: ApprovalFixture[];
+    changed?: Record<string, Record<string, unknown>>;
+    refusals?: Record<string, Refusal>;
+  } = {},
 ) => {
   console.answer('GET /admin/v1/approvals', (_body, state, _path, query) => {
     const tab = query.get('tab') ?? 'mine';
@@ -175,17 +205,25 @@ export const answerApprovals = (
       (item) =>
         (tab === 'all' || (tab === 'mine' ? item.requested_by === ADMIN_ID : waiting(item))) &&
         (!query.get('status') || item.status === query.get('status')) &&
-        (!query.get('permission_key') || item.permission_key === query.get('permission_key')),
+        (!query.get('permission_key') || item.permission_key === query.get('permission_key')) &&
+        (!query.get('requester_id') || item.requested_by === query.get('requester_id')) &&
+        (!query.get('target_type') || item.target_type === query.get('target_type')) &&
+        (!query.get('from') || item.requested_at >= new Date(query.get('from')!).toISOString()) &&
+        (!query.get('to') || item.requested_at < new Date(query.get('to')!).toISOString()),
     );
-    return { status: 200, json: page(shown) };
+    const sort = SORTS[query.get('sort') ?? 'requested_at:desc'];
+    return { status: 200, json: page(sort ? [...shown].sort(sort) : shown) };
   });
-  console.answer('GET /admin/v1/approvals/{approval_id}', (_body, _state, path) => {
+  console.answer('GET /admin/v1/approvals/{approval_id}', (_body, state, path) => {
     const found = items.find((item) => path.endsWith(item.id));
     if (!found) return { status: 404, json: { reason: 'not_found', status: 404 } };
+    const refusal = refusals[found.id] ?? refusalFor(found, state.permissions);
     return {
       status: 200,
       json: {
         ...found,
+        can_decide: refusal === null,
+        refusal,
         current: changed[found.id] ?? found.payload.before,
         audit: [
           {

@@ -100,8 +100,8 @@ export const DecisionPanel = ({
   approval: ApprovalDetail;
   names: ReadonlyMap<string, string>;
 }) => {
-  const { me, holds } = useHolds();
-  const view = decisionView(approval, me?.admin.id, holds);
+  const { me } = useHolds();
+  const view = decisionView(approval, me?.admin.id);
   const decision = useApprovalDecision(approval.id);
   const [note, setNote] = useState('');
   const [rejecting, setRejecting] = useState(false);
@@ -157,12 +157,14 @@ export const DecisionPanel = ({
             {t('admin.approvals.cancel_request')}
           </Button>
         ) : null
-      ) : view.kind === 'other' || view.kind === 'missing' ? (
+      ) : view.kind === 'other' || view.kind === 'missing' || view.kind === 'refused' ? (
         <>
           <p id="approval-why" className="mb-3 text-body-sm" data-testid="approval.why">
             {view.kind === 'other'
               ? t('admin.approvals.decides_other', { admin: adminName(view.approverId, names) })
-              : t('admin.approvals.decides_missing', { permission: view.permission })}
+              : view.kind === 'missing'
+                ? t('admin.approvals.decides_missing', { permission: view.permission })
+                : t(view.why)}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button aria-disabled aria-describedby="approval-why" data-testid="approval.approve">

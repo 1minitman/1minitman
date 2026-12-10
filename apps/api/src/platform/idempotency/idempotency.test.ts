@@ -368,6 +368,22 @@ describe('idempotent()', () => {
     expect(h.calls.count).toBe(2);
   });
 
+  test('the memory store: a lapsed lease cannot store over a newer claim, nor release it', async () => {
+    let now = 0;
+    const store = createMemoryIdempotencyStore(() => now);
+    const response = { status: 201, headers: [] as [string, string][], body: '' };
+    expect(await store.begin('k', 'fp', 'first', 10)).toEqual({ claimed: true });
+    now += 10;
+    expect(await store.begin('k', 'fp', 'second', 10_000)).toEqual({ claimed: true });
+    expect(await store.complete('k', 'fp', 'first', response, 10_000)).toBe(false);
+    await store.release('k', 'first');
+    expect(await store.begin('k', 'fp', 'third', 10_000)).toEqual({
+      claimed: false,
+      record: { state: 'in_progress', fingerprint: 'fp', owner: 'second' },
+    });
+    expect(await store.complete('k', 'fp', 'second', response, 10_000)).toBe(true);
+  });
+
   test('if storing the response fails, the response still stands', async () => {
     const base = createMemoryIdempotencyStore();
     const h = harness({ ...base, complete: () => Promise.reject(new Error('lost')) });
