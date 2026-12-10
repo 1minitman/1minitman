@@ -1,7 +1,7 @@
 import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import {
@@ -52,7 +52,8 @@ if (ci && !ready) {
   throw new Error('Sign-in tests need DATABASE_URL, ADMIN_DATABASE_URL and REDIS_URL in CI');
 }
 
-const logger = createLogger('error');
+const moduleLogger = createLogger('error');
+const logger = moduleLogger;
 const run = crypto.randomUUID().replaceAll('-', '').slice(0, 12);
 const PASSWORD = 'a synthetic sign-in passphrase';
 /**
@@ -102,6 +103,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
   const appWith = (
     senders: MemberSignInDeps['senders'],
     failing: Partial<Pick<SessionTokens, 'deny' | 'openReauthWindow'>> = {},
+    logger = moduleLogger,
   ) => {
     const sessions = { ...createSessionTokens({ database, redis, access, logger }), ...failing };
     const core = createCredentialCore({
@@ -419,6 +421,84 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     const reauth = await post('/auth/reauth', { password: PASSWORD }, auth);
     expect(reauth.status).toBe(403);
     expect(((await reauth.json()) as { reason: string }).reason).toBe('suspended');
+  });
+
+  test('rule 27, API gate: a log scan at debug level finds no password, code or token', async () => {
+    // Every line the logger writes, at its most verbose, while passwords, codes and tokens pass
+    // through sign-in, the new-device code, re-auth (with its error path), refresh and reuse.
+    const lines: string[] = [];
+    const capture = (...args: unknown[]) => {
+      lines.push(args.map(String).join(' '));
+    };
+    const out = spyOn(console, 'log').mockImplementation(capture);
+    const err = spyOn(console, 'error').mockImplementation(capture);
+    const debug = createLogger('debug');
+    const secrets = new Set<string>([PASSWORD]);
+    const firstCode = sent.length;
+    try {
+      app = appWith({ email: emailSender, phone: phoneSender }, {}, debug);
+      const { email } = await newMember();
+      const wrong = 'a wrong synthetic passphrase';
+      secrets.add(wrong);
+      const refused = await post('/auth/password/login', {
+        email,
+        password: wrong,
+        device_id: `device-${run}-scan`,
+      });
+      expect(refused.status).toBe(401);
+      const body = (await signInNewDevice(email, `device-${run}-scan`)) as unknown as {
+        access_token: string;
+        refresh_token: string;
+      };
+      secrets.add(body.access_token).add(body.refresh_token);
+      const auth = { authorization: `Bearer ${body.access_token}` };
+      expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(204);
+      expect((await post('/auth/reauth', { password: wrong }, auth)).status).toBe(401);
+      // The error path logs too: the re-auth window cannot be written.
+      app = appWith(
+        { email: emailSender, phone: phoneSender },
+        { openReauthWindow: () => Promise.reject(new Error('redis down')) },
+        debug,
+      );
+      expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(503);
+      const sessions = createSessionTokens({ database, redis, access, logger: debug });
+      const rotated = await sessions.refresh(body.refresh_token);
+      if ('accessToken' in rotated) secrets.add(rotated.accessToken).add(rotated.refreshToken);
+      expect((await sessions.refresh(body.refresh_token)) as unknown).toEqual({
+        refused: 'token_reuse',
+      });
+    } finally {
+      out.mockRestore();
+      err.mockRestore();
+      app = appWith({ email: emailSender, phone: phoneSender });
+    }
+    const codes = sent.slice(firstCode).map((s) => s.code);
+    expect(codes.length).toBeGreaterThan(0);
+    expect(lines.length).toBeGreaterThan(5);
+    const leaks = [
+      ...[...secrets].filter((secret) => lines.some((line) => line.includes(secret))),
+      ...codes.filter((code) =>
+        lines.some((line) => new RegExp(`(?<!\\d)${code}(?!\\d)`).test(line)),
+      ),
+    ];
+    expect(leaks).toEqual([]);
+  });
+
+  test('rule 26: banned and deletion_pending members sign in and are told the status', async () => {
+    const banned = await newMember('banned');
+    expect(await signInNewDevice(banned.email, `device-${run}-ban`)).toMatchObject({
+      status: 'signed_in',
+      account_status: 'banned',
+    });
+    const leaving = await newMember();
+    await admin.db.execute(sql`
+      UPDATE users SET status = 'deletion_pending'::account_status_t,
+                       deletion_scheduled_for = now() + interval '14 days'
+       WHERE id = ${leaving.id}::uuid`);
+    expect(await signInNewDevice(leaving.email, `device-${run}-del`)).toMatchObject({
+      status: 'signed_in',
+      account_status: 'deletion_pending',
+    });
   });
 
   test('re-auth by password and by e-mail code opens the window; a wrong password is 401', async () => {
