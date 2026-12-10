@@ -7,6 +7,7 @@ import {
   type MemberOptionsSource,
 } from '../modules/catalogues';
 import {
+  mountMemberSetupRoutes,
   mountOAuthRoutes,
   mountOnboardingRoutes,
   mountPhoneSignInRoutes,
@@ -16,6 +17,7 @@ import {
   mountTokenRoutes,
   type EmailSignup,
   type ResetRoutesDeps,
+  type MemberSetup,
   type OAuthSignIn,
   type Onboarding,
   type PhoneSignIn,
@@ -173,6 +175,7 @@ export interface SurfaceDeps {
   memberOAuth?: OAuthSignIn;
   /** MOD-03-API-03b: `PATCH /v1/me/onboarding`, `POST /v1/me/onboarding/complete`. Absent, 503. */
   memberOnboarding?: Onboarding;
+  memberSetup?: MemberSetup;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
 }
@@ -203,6 +206,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountOnboardingRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberOnboarding ? { onboarding: deps.memberOnboarding } : {}),
+    });
+    mountMemberSetupRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberSetup ? { setup: deps.memberSetup } : {}),
     });
     mountPhoneSignInRoutes(router, {
       rateLimits: deps.rateLimits,
