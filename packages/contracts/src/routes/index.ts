@@ -11,6 +11,7 @@ export * from './public';
 export * from './config-admin';
 export * from './broadcasts';
 export * from './notification-templates';
+export * from './announcements';
 export * from './platform-admin';
 export * from './member-auth';
 export * from './member-oauth';

@@ -29,9 +29,11 @@ import {
   type TokenRoutesDeps,
 } from '../modules/member-identity';
 import {
+  mountAnnouncementAdminRoutes,
   mountBroadcastAdminRoutes,
   mountTemplateAdminRoutes,
   type Notifications,
+  type AnnouncementRepository,
   type BroadcastRepository,
   type TemplateRepository,
 } from '../modules/notifications';
@@ -165,6 +167,7 @@ export interface SurfaceDeps {
   /** MOD-11 admin templates; absent, the routes answer 503. */
   notificationTemplates?: { repository?: TemplateRepository };
   notificationBroadcasts?: { repository?: BroadcastRepository };
+  notificationAnnouncements?: { repository?: AnnouncementRepository };
   /** MOD-02-API-06: rate limits, markets, vendors, webhook health and jobs. Absent, 503. */
   platformAdmin?: { repository?: PlatformAdminRepository };
   /**
@@ -294,6 +297,14 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       ...(deps.notificationBroadcasts?.repository
         ? { repository: deps.notificationBroadcasts.repository }
+        : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    mountAnnouncementAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.notificationAnnouncements?.repository
+        ? { repository: deps.notificationAnnouncements.repository }
         : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });

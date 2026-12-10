@@ -21,6 +21,7 @@ export * from './schemas/catalogues';
 export * from './schemas/config-admin';
 export * from './schemas/broadcasts';
 export * from './schemas/notification-templates';
+export * from './schemas/announcements';
 export * from './schemas/platform-admin';
 export * from './schemas/member-oauth';
 export * from './schemas/member-phone-signin';

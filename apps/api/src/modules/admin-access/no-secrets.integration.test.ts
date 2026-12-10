@@ -30,6 +30,7 @@ import {
 } from '../../platform/rate-limit';
 import { createCatalogueRepository, registerCatalogueExecutors } from '../catalogues';
 import {
+  createAnnouncementRepository,
   createBroadcastRepository,
   createTemplateRepository,
   registerBroadcastExecutors,
@@ -128,6 +129,9 @@ const CONFIG_WRITE =
 const BROADCAST_WRITE =
   'a MOD-11 broadcast write (MOD-11-API-05a): its answer is the broadcast, which holds no admin, session, factor or recovery data; it answers here with its validation or not-found problem';
 
+const ANNOUNCEMENT_WRITE =
+  'a MOD-11 announcement write (MOD-11-API-05c): its answer is the announcement, which holds no admin, session, factor or recovery data; it answers here with its validation or not-found problem';
+
 /**
  * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
  * that exactly these, and no other write, never answered 2xx: a new operation, or a write that
@@ -167,6 +171,8 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /broadcasts/{id}/estimate': BROADCAST_WRITE,
   'POST /broadcasts/{id}/schedule': BROADCAST_WRITE,
   'POST /broadcasts/{id}/cancel': BROADCAST_WRITE,
+  'POST /announcements': ANNOUNCEMENT_WRITE,
+  'PATCH /announcements/{id}': ANNOUNCEMENT_WRITE,
   'PATCH /security/rate-limits/{key}': CONFIG_WRITE,
   'POST /config/markets/countries': CONFIG_WRITE,
   'PATCH /config/markets/countries/{iso2}': CONFIG_WRITE,
@@ -600,6 +606,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       },
       notificationTemplates: { repository: createTemplateRepository(database) },
       notificationBroadcasts: { repository: createBroadcastRepository(database) },
+      notificationAnnouncements: { repository: createAnnouncementRepository(database) },
       configAdmin: {
         repository: createConfigAdminRepository(database),
         dropFlagCache: () => Promise.resolve(),

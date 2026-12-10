@@ -21,9 +21,11 @@ import {
   registerCatalogueExecutors,
 } from './modules/catalogues';
 import {
+  createAnnouncementRepository,
   createNotifications,
   createBroadcastRepository,
   createTemplateRepository,
+  registerAnnouncementExecutors,
   registerBroadcastExecutors,
   registerTemplateExecutors,
 } from './modules/notifications';
@@ -295,6 +297,7 @@ registerPlatformExecutors(
 registerCatalogueExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
+registerAnnouncementExecutors(adminAccess.approvalRegistry);
 // Admin global search (MOD-00 stage B): modules register their result types here; each is read
 // only by the holders of its permission, checked by MOD-01's pipeline. None is registered yet
 // (members come with MOD-04).
@@ -498,6 +501,7 @@ const app = createApp({
     },
     notificationTemplates: { repository: createTemplateRepository(adminDatabase) },
     notificationBroadcasts: { repository: createBroadcastRepository(adminDatabase) },
+    notificationAnnouncements: { repository: createAnnouncementRepository(adminDatabase) },
     configAdmin: {
       repository: createConfigAdminRepository(adminDatabase),
       dropFlagCache: async () => {
