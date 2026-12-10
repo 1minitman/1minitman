@@ -1,0 +1,713 @@
+import { describe, expect, test } from 'bun:test';
+import { createMemberGuards, type MemberAuthPorts } from '../../platform/auth';
+import { ProblemError } from '../../platform/errors';
+import { requestContext } from '../../platform/http/middleware';
+import { errorHandler, notFoundHandler } from '../../platform/http/problem';
+import { createRouter, type Router } from '../../platform/http/router';
+import { createLogger } from '../../platform/logger';
+import type { AbuseRuleEvaluator } from './application/abuse-rules';
+import {
+  createMemberSetup,
+  type City,
+  type ConsentRecord,
+  type LegalDocument,
+  type MemberSetup,
+  type SetupAccount,
+  type SetupStore,
+} from './application/member-setup';
+import { actionAllowed, blockedNameCode, consentStep, marketVerdict } from './domain/member-setup';
+import { mountMemberSetupRoutes } from './http/member-setup-routes';
+
+// MOD-03-API-03c, unit level: the rules, the use cases over an in-memory store, and the routes
+// behind the real member guard. The database side is in member-setup.integration.test.ts.
+
+const NOW = new Date('2026-12-09T12:00:00.000Z');
+const DAY = 86_400_000;
+const MEMBER = '01936f8e-0000-7000-8000-0000000000d1';
+const SESSION = '01936f8e-0000-7000-8000-0000000000d2';
+const CALLER = { memberId: MEMBER };
+
+const problemOf = async (promise: Promise<unknown>): Promise<ProblemError> => {
+  try {
+    await promise;
+  } catch (error) {
+    if (error instanceof ProblemError) return error;
+    throw error;
+  }
+  throw new Error('expected a ProblemError');
+};
+
+const fieldOf = (problem: ProblemError) =>
+  (problem.details as { errors: { path: string; code: string }[] }).errors[0]!;
+
+const CITIES: City[] = [
+  { id: 1, name: 'Lagos', country: 'NG', timezone: 'Africa/Lagos', marketStatus: 'live' },
+  { id: 2, name: 'Abuja', country: 'NG', timezone: 'Africa/Lagos', marketStatus: 'beta' },
+  { id: 3, name: 'Accra', country: 'GH', timezone: 'Africa/Accra', marketStatus: 'waitlist' },
+  { id: 4, name: 'Ibadan', country: 'NG', timezone: 'Africa/Lagos', marketStatus: null },
+];
+
+const doc = (over: Partial<LegalDocument>): LegalDocument => ({
+  id: 'd-terms-en',
+  kind: 'terms',
+  locale: 'en',
+  version: '1.0',
+  title: 'Terms',
+  shortVersionMd: 'Short',
+  bodyMd: 'Body',
+  status: 'published',
+  publishedAt: new Date('2026-11-01T00:00:00Z'),
+  effectiveAt: null,
+  ...over,
+});
+
+const DOCS: LegalDocument[] = [
+  doc({}),
+  doc({ id: 'd-terms-old', version: '0.9' }),
+  doc({ id: 'd-privacy-en', kind: 'privacy', version: '2.1' }),
+  doc({ id: 'd-privacy-fr', kind: 'privacy', locale: 'fr', version: '2.0' }),
+  doc({ id: 'd-guidelines-en', kind: 'guidelines', version: '1.3' }),
+];
+const CURRENT: Record<string, string> = {
+  'terms/en': 'd-terms-en',
+  'privacy/en': 'd-privacy-en',
+  'privacy/fr': 'd-privacy-fr',
+  'guidelines/en': 'd-guidelines-en',
+};
+
+interface Options {
+  account?: Partial<SetupAccount> | null;
+  heldByOthers?: string[];
+  invites?: string[];
+  nearest?: number | null;
+  betaRequiresInvite?: boolean;
+  blockedWords?: string[];
+  docs?: LegalDocument[];
+  current?: Record<string, string>;
+  realClock?: boolean;
+}
+
+const harness = (options: Options = {}) => {
+  const account: SetupAccount | null =
+    options.account === null
+      ? null
+      : {
+          status: 'onboarding',
+          step: 10,
+          locale: 'en',
+          hasProfile: true,
+          nickname: 'Ada',
+          nicknameChangedAt: null,
+          ...options.account,
+        };
+  const state = {
+    account,
+    draftNickname: null as string | null,
+    history: [] as { nickname: string; holdDays: number }[],
+    location: null as null | {
+      source: string;
+      point: unknown;
+      preciseOk: boolean;
+      city: City | null;
+    },
+    redeemed: [] as string[],
+    consents: [] as ConsentRecord[],
+    steps: [] as number[],
+  };
+  const invites = new Set(options.invites ?? []);
+  const store: SetupStore = {
+    inTransaction: async (memberId, run) => {
+      expect(memberId).toBe(MEMBER);
+      return run({
+        account: () => Promise.resolve(state.account ? { ...state.account } : null),
+        heldByOther: (name) =>
+          Promise.resolve(
+            (options.heldByOthers ?? []).some((n) => n.toLowerCase() === name.toLowerCase()),
+          ),
+        saveDraftNickname: (name) => {
+          state.draftNickname = name;
+          return Promise.resolve();
+        },
+        changeNickname: (name, holdDays) => {
+          state.history.push({ nickname: state.account!.nickname!, holdDays });
+          state.account!.nickname = name;
+          state.account!.nicknameChangedAt = NOW;
+          return Promise.resolve();
+        },
+        cityById: (id) => Promise.resolve(CITIES.find((c) => c.id === id) ?? null),
+        nearestCity: () =>
+          Promise.resolve(
+            options.nearest === undefined || options.nearest === null
+              ? null
+              : CITIES.find((c) => c.id === options.nearest)!,
+          ),
+        saveLocation: (input) => {
+          state.location = input;
+          return Promise.resolve();
+        },
+        redeemInvite: (hash) => {
+          if (!invites.has(hash)) return Promise.resolve(false);
+          invites.delete(hash);
+          state.redeemed.push(hash);
+          return Promise.resolve(true);
+        },
+        insertConsent: (record) => {
+          state.consents.push(record);
+          return Promise.resolve(`c${state.consents.length}`);
+        },
+        signupConsentsGranted: () => {
+          const latest = new Map<string, string>();
+          for (const c of state.consents) latest.set(c.kind, c.action);
+          return Promise.resolve(
+            ['age_18', 'terms', 'privacy', 'guidelines'].every((k) => latest.get(k) === 'granted'),
+          );
+        },
+        setStep: (step) => {
+          state.steps.push(step);
+          state.account!.step = step;
+          return Promise.resolve();
+        },
+      });
+    },
+  };
+  const docs = options.docs ?? DOCS;
+  const current = options.current ?? CURRENT;
+  const evaluated: string[] = [];
+  const abuse: AbuseRuleEvaluator = {
+    evaluate: (check) => {
+      evaluated.push(`${check.surface}:${check.text}:${check.locale}`);
+      const hit = (options.blockedWords ?? []).find((w) => check.text.toLowerCase().includes(w));
+      if (!hit) return Promise.resolve({ matches: [], blocked: false });
+      const key = hit === 'admin' ? 'reserved_names' : 'custom.rule';
+      return Promise.resolve({
+        matches: [{ ruleId: 'r', key, action: 'block_inline' as const }],
+        blocked: true,
+      });
+    },
+  };
+  const setup = createMemberSetup({
+    store,
+    legal: {
+      current: (kind, locale) => {
+        const id = current[`${kind}/${locale}`];
+        return Promise.resolve(docs.find((d) => d.id === id) ?? null);
+      },
+      byId: (id) => Promise.resolve(docs.find((d) => d.id === id) ?? null),
+    },
+    config: {
+      nicknameCooldownDays: () => Promise.resolve(21),
+      nicknameHoldDays: () => Promise.resolve(90),
+      betaRequiresInvite: () => Promise.resolve(options.betaRequiresInvite ?? true),
+    },
+    abuse,
+    inviteCodeHash: (code) => `h:${code.trim().toUpperCase()}`,
+    ...(options.realClock ? {} : { now: () => NOW }),
+  });
+  return { setup, state, evaluated };
+};
+
+describe('rules', () => {
+  test('blocked names: reserved, then contact details, then any other rule', () => {
+    const m = (key: string, action: 'block_inline' | 'flag' = 'block_inline') => ({
+      ruleId: 'r',
+      key,
+      action,
+    });
+    expect(blockedNameCode([m('custom'), m('reserved_names')])).toBe('reserved');
+    expect(blockedNameCode([m('contact_details')])).toBe('contact_details');
+    expect(blockedNameCode([m('reserved_names', 'flag'), m('custom')])).toBe('not_allowed');
+  });
+
+  test('market verdicts (GAP-MOD03-57)', () => {
+    expect(marketVerdict('live', true, false)).toBe('save');
+    expect(marketVerdict('beta', false, false)).toBe('save');
+    expect(marketVerdict('beta', true, false)).toBe('invite_required');
+    expect(marketVerdict('beta', true, true)).toBe('redeem');
+    expect(marketVerdict('waitlist', true, true)).toBe('waitlist');
+    expect(marketVerdict(null, true, true)).toBe('waitlist');
+  });
+
+  test('only location may be withdrawn; C5 needs step 9 and C6 step 10', () => {
+    expect(actionAllowed('location', 'withdrawn')).toBe(true);
+    expect(actionAllowed('terms', 'withdrawn')).toBe(false);
+    expect(actionAllowed('age_18', 'granted')).toBe(true);
+    expect(consentStep('terms')).toBe(9);
+    expect(consentStep('location')).toBe(10);
+  });
+});
+
+describe('nickname', () => {
+  test('during sign-up the default changes freely, holding the old name', async () => {
+    const h = harness({ account: { nicknameChangedAt: new Date(NOW.getTime() - DAY) } });
+    await h.setup.setNickname(CALLER, '  Ada   Lovelace ');
+    expect(h.state.account!.nickname).toBe('Ada Lovelace');
+    expect(h.state.history).toEqual([{ nickname: 'Ada', holdDays: 90 }]);
+    expect(h.evaluated).toEqual(['nickname:Ada Lovelace:en']);
+  });
+
+  test('sending the current nickname again does nothing', async () => {
+    const h = harness();
+    await h.setup.setNickname(CALLER, 'Ada');
+    expect(h.state.history).toEqual([]);
+  });
+
+  test('before C4 it waits in the draft (GAP-MOD03-53)', async () => {
+    const h = harness({ account: { hasProfile: false, nickname: null, step: 8 } });
+    await h.setup.setNickname(CALLER, 'Ade');
+    expect(h.state.draftNickname).toBe('Ade');
+    expect(h.state.history).toEqual([]);
+  });
+
+  test('an active member without a profile is refused', async () => {
+    const h = harness({ account: { status: 'active', hasProfile: false, nickname: null } });
+    expect((await problemOf(h.setup.setNickname(CALLER, 'Ade'))).code).toBe('illegal_state');
+  });
+
+  test('an active member changes once per cooldown', async () => {
+    const recent = new Date(NOW.getTime() - 5 * DAY);
+    const h = harness({ account: { status: 'active', nicknameChangedAt: recent } });
+    const p = await problemOf(h.setup.setNickname(CALLER, 'Ade'));
+    expect(p.code).toBe('cooldown');
+    expect(p.details).toEqual({ until: new Date(recent.getTime() + 21 * DAY).toISOString() });
+
+    const old = harness({
+      account: { status: 'active', nicknameChangedAt: new Date(NOW.getTime() - 21 * DAY) },
+    });
+    await old.setup.setNickname(CALLER, 'Ade');
+    expect(old.state.account!.nickname).toBe('Ade');
+
+    const never = harness({ account: { status: 'active' } });
+    await never.setup.setNickname(CALLER, 'Ade');
+    expect(never.state.account!.nickname).toBe('Ade');
+  });
+
+  test('the cooldown runs on the real clock by default', async () => {
+    const h = harness({
+      realClock: true,
+      account: { status: 'active', nicknameChangedAt: new Date() },
+    });
+    expect((await problemOf(h.setup.setNickname(CALLER, 'Ade'))).code).toBe('cooldown');
+  });
+
+  test('a name another member holds is unavailable, case ignored', async () => {
+    const h = harness({ heldByOthers: ['Tunde'] });
+    expect((await problemOf(h.setup.setNickname(CALLER, 'tunde'))).code).toBe(
+      'nickname_unavailable',
+    );
+  });
+
+  test('length, contact details and abuse rules are 422 on nickname', async () => {
+    const h = harness({ blockedWords: ['admin', 'badword'] });
+    const code = async (raw: string) => fieldOf(await problemOf(h.setup.setNickname(CALLER, raw)));
+    expect(await code(' A ')).toEqual(
+      expect.objectContaining({ path: 'nickname', code: 'too_short' }),
+    );
+    expect((await code('A'.repeat(21))).code).toBe('too_long');
+    expect((await code('ada@mail.com')).code).toBe('contact_details');
+    expect((await code('TheAdmin')).code).toBe('reserved');
+    expect((await code('badword1')).code).toBe('not_allowed');
+  });
+
+  test('a missing or closed account is refused', async () => {
+    expect(
+      (await problemOf(harness({ account: null }).setup.setNickname(CALLER, 'Ade'))).code,
+    ).toBe('illegal_state');
+    expect(
+      (
+        await problemOf(
+          harness({ account: { status: 'suspended' } }).setup.setNickname(CALLER, 'Ade'),
+        )
+      ).code,
+    ).toBe('illegal_state');
+  });
+});
+
+describe('location', () => {
+  const gps = (inviteCode: string | null = null) =>
+    ({ source: 'gps', latitude: 6.5244, longitude: 3.3792, preciseOk: true, inviteCode }) as const;
+
+  test('a live city by GPS is saved with the point and its city', async () => {
+    const h = harness({ nearest: 1 });
+    expect(await h.setup.setLocation(CALLER, gps())).toEqual({ city: CITIES[0]! });
+    expect(h.state.location).toEqual({
+      source: 'gps',
+      point: { latitude: 6.5244, longitude: 3.3792 },
+      preciseOk: true,
+      city: CITIES[0]!,
+    });
+  });
+
+  test('a city chosen from the list is saved without a point', async () => {
+    const h = harness();
+    await h.setup.setLocation(CALLER, { source: 'city', cityId: 1, inviteCode: null });
+    expect(h.state.location).toEqual({
+      source: 'city',
+      point: null,
+      preciseOk: false,
+      city: CITIES[0]!,
+    });
+  });
+
+  test('an unknown city is 422 on city_id', async () => {
+    const p = await problemOf(
+      harness().setup.setLocation(CALLER, { source: 'city', cityId: 99, inviteCode: null }),
+    );
+    expect(fieldOf(p)).toEqual(expect.objectContaining({ path: 'city_id', code: 'not_allowed' }));
+  });
+
+  test('beta: no code is invite_required; a good code is redeemed once; a bad one is 422', async () => {
+    const h = harness({ nearest: 2, invites: ['h:LAG-1'] });
+    expect((await problemOf(h.setup.setLocation(CALLER, gps()))).code).toBe('invite_required');
+    const bad = await problemOf(h.setup.setLocation(CALLER, gps('nope')));
+    expect(fieldOf(bad)).toEqual(
+      expect.objectContaining({ path: 'invite_code', code: 'not_allowed' }),
+    );
+    expect(h.state.location).toBeNull();
+    await h.setup.setLocation(CALLER, gps(' lag-1 '));
+    expect(h.state.redeemed).toEqual(['h:LAG-1']);
+    expect(h.state.location?.city).toEqual(CITIES[1]!);
+    expect((await problemOf(h.setup.setLocation(CALLER, gps('lag-1')))).code).toBe('validation');
+  });
+
+  test('beta without the invite flag is saved', async () => {
+    const h = harness({ nearest: 2, betaRequiresInvite: false });
+    await h.setup.setLocation(CALLER, gps());
+    expect(h.state.location?.city).toEqual(CITIES[1]!);
+  });
+
+  test('waitlist, no market, and no city in 50 km are market_waitlist; nothing saved', async () => {
+    for (const nearest of [3, 4, null]) {
+      const h = harness({ nearest });
+      expect((await problemOf(h.setup.setLocation(CALLER, gps('x')))).code).toBe('market_waitlist');
+      expect(h.state.location).toBeNull();
+    }
+  });
+
+  test('an active member moves anywhere (TRX-160 (b))', async () => {
+    const h = harness({ nearest: null, account: { status: 'active' } });
+    expect(await h.setup.setLocation(CALLER, gps())).toEqual({ city: null });
+    expect(h.state.location?.city).toBeNull();
+  });
+
+  test('before step 10, or without a profile, it is illegal_state', async () => {
+    const early = harness({ nearest: 1, account: { step: 9 } });
+    expect((await problemOf(early.setup.setLocation(CALLER, gps()))).code).toBe('illegal_state');
+    const noProfile = harness({ nearest: 1, account: { hasProfile: false } });
+    expect((await problemOf(noProfile.setup.setLocation(CALLER, gps()))).code).toBe(
+      'illegal_state',
+    );
+  });
+});
+
+describe('consents', () => {
+  const consent = (over: Record<string, unknown> = {}) => ({
+    kind: 'terms',
+    action: 'granted' as const,
+    documentId: 'd-terms-en' as string | null,
+    version: null as string | null,
+    screenCode: 'C5',
+    textHash: null,
+    ip: '203.0.113.9',
+    userAgent: 'test',
+    ...over,
+  });
+
+  test('a document consent takes the document version', async () => {
+    const h = harness({ account: { step: 9 } });
+    expect(await h.setup.recordConsent(CALLER, consent())).toEqual({
+      id: 'c1',
+      kind: 'terms',
+      version: '1.0',
+    });
+    expect(h.state.consents[0]).toEqual(
+      expect.objectContaining({
+        kind: 'terms',
+        documentId: 'd-terms-en',
+        version: '1.0',
+        ip: '203.0.113.9',
+      }),
+    );
+    expect(h.state.steps).toEqual([]);
+  });
+
+  test('an old document, a stale version or a mismatched one is refused', async () => {
+    const h = harness();
+    expect(
+      (await problemOf(h.setup.recordConsent(CALLER, consent({ documentId: 'd-terms-old' })))).code,
+    ).toBe('version_not_current');
+    expect((await problemOf(h.setup.recordConsent(CALLER, consent({ version: '0.9' })))).code).toBe(
+      'version_not_current',
+    );
+    const wrongKind = await problemOf(
+      h.setup.recordConsent(CALLER, consent({ documentId: 'd-privacy-en' })),
+    );
+    expect(fieldOf(wrongKind)).toEqual(
+      expect.objectContaining({ path: 'document_id', code: 'not_allowed' }),
+    );
+    const unknown = await problemOf(h.setup.recordConsent(CALLER, consent({ documentId: 'nope' })));
+    expect(fieldOf(unknown).code).toBe('not_allowed');
+    const none = await problemOf(h.setup.recordConsent(CALLER, consent({ documentId: null })));
+    expect(fieldOf(none)).toEqual(
+      expect.objectContaining({ path: 'document_id', code: 'required' }),
+    );
+    expect(h.state.consents).toEqual([]);
+  });
+
+  test('age_18 takes the Terms version and location the Privacy one, in the member locale', async () => {
+    const h = harness({ account: { locale: 'fr' } });
+    const age = await h.setup.recordConsent(CALLER, consent({ kind: 'age_18', documentId: null }));
+    expect(age.version).toBe('1.0'); // no French Terms: English (GAP-MOD03-60)
+    const loc = await h.setup.recordConsent(
+      CALLER,
+      consent({ kind: 'location', documentId: null, screenCode: 'C6' }),
+    );
+    expect(loc.version).toBe('2.0');
+    expect(h.state.consents.map((c) => c.documentId)).toEqual([null, null]);
+    const named = await problemOf(h.setup.recordConsent(CALLER, consent({ kind: 'age_18' })));
+    expect(fieldOf(named)).toEqual(
+      expect.objectContaining({ path: 'document_id', code: 'not_allowed' }),
+    );
+  });
+
+  test('no source document for a version is 503', async () => {
+    const h = harness({ current: {} });
+    expect(
+      (
+        await problemOf(
+          h.setup.recordConsent(CALLER, consent({ kind: 'age_18', documentId: null })),
+        )
+      ).code,
+    ).toBe('dependency_unavailable');
+  });
+
+  test('other kinds and withdrawing a C5 consent are 422', async () => {
+    const h = harness();
+    const other = await problemOf(h.setup.recordConsent(CALLER, consent({ kind: 'marketing' })));
+    expect(fieldOf(other)).toEqual(expect.objectContaining({ path: 'kind', code: 'not_allowed' }));
+    const withdraw = await problemOf(
+      h.setup.recordConsent(CALLER, consent({ action: 'withdrawn' })),
+    );
+    expect(fieldOf(withdraw).path).toBe('action');
+    await h.setup.recordConsent(
+      CALLER,
+      consent({ kind: 'location', action: 'withdrawn', documentId: null }),
+    );
+    expect(h.state.consents.at(-1)?.action).toBe('withdrawn');
+  });
+
+  test('the fourth C5 consent at step 9 moves sign-up to step 10', async () => {
+    const h = harness({ account: { step: 9 } });
+    await h.setup.recordConsent(CALLER, consent({ kind: 'age_18', documentId: null }));
+    await h.setup.recordConsent(CALLER, consent());
+    await h.setup.recordConsent(CALLER, consent({ kind: 'privacy', documentId: 'd-privacy-en' }));
+    expect(h.state.steps).toEqual([]);
+    await h.setup.recordConsent(
+      CALLER,
+      consent({ kind: 'guidelines', documentId: 'd-guidelines-en' }),
+    );
+    expect(h.state.steps).toEqual([10]);
+    await h.setup.recordConsent(
+      CALLER,
+      consent({ kind: 'guidelines', documentId: 'd-guidelines-en' }),
+    );
+    expect(h.state.steps).toEqual([10]);
+  });
+
+  test('during sign-up C5 needs step 9 and location step 10', async () => {
+    const h = harness({ account: { step: 8 } });
+    expect((await problemOf(h.setup.recordConsent(CALLER, consent()))).code).toBe('illegal_state');
+    const at9 = harness({ account: { step: 9 } });
+    expect(
+      (
+        await problemOf(
+          at9.setup.recordConsent(CALLER, consent({ kind: 'location', documentId: null })),
+        )
+      ).code,
+    ).toBe('illegal_state');
+  });
+
+  test('an active member records consents at any step', async () => {
+    const h = harness({ account: { status: 'active', step: 1 } });
+    await h.setup.recordConsent(CALLER, consent({ kind: 'location', documentId: null }));
+    expect(h.state.consents).toHaveLength(1);
+  });
+});
+
+describe('legal read', () => {
+  test('serves the locale asked, else English, else 404', async () => {
+    const h = harness();
+    expect((await h.setup.readLegal('privacy', 'fr')).id).toBe('d-privacy-fr');
+    expect((await h.setup.readLegal('terms', 'pcm')).id).toBe('d-terms-en');
+    expect((await problemOf(h.setup.readLegal('cookies', 'fr'))).code).toBe('not_found');
+    expect((await problemOf(h.setup.readLegal('cookies', 'en'))).code).toBe('not_found');
+  });
+});
+
+describe('routes', () => {
+  const ports = (signedIn: boolean): MemberAuthPorts => ({
+    tokens: {
+      verify: (token) =>
+        Promise.resolve(
+          signedIn && token === 'good' ? { memberId: MEMBER, sessionId: SESSION } : null,
+        ),
+    },
+    denyList: { isDenied: () => Promise.resolve(false) },
+    recentAuth: { isRecent: () => Promise.resolve(false) },
+    accountStatus: { statusOf: () => Promise.resolve('onboarding') },
+  });
+
+  const appWith = (setup?: MemberSetup, signedIn = true) => {
+    const app = createRouter();
+    app.use('*', requestContext(createLogger('error')));
+    app.onError(errorHandler);
+    app.notFound(notFoundHandler);
+    const v1 = createRouter().basePath('/v1') as Router;
+    mountMemberSetupRoutes(v1, {
+      guards: createMemberGuards(ports(signedIn)),
+      ...(setup ? { setup } : {}),
+    });
+    app.route('/', v1);
+    return app;
+  };
+
+  const call = (
+    app: ReturnType<typeof appWith>,
+    method: string,
+    path: string,
+    body?: unknown,
+    headers: Record<string, string> = {},
+  ) =>
+    app.request(`/v1${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer good', ...headers },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+
+  test('PUT /me/nickname answers 204', async () => {
+    const h = harness();
+    const res = await call(appWith(h.setup), 'PUT', '/me/nickname', { nickname: 'Ade' });
+    expect(res.status).toBe(204);
+    expect(h.state.account!.nickname).toBe('Ade');
+  });
+
+  test('PUT /me/location by GPS and by city', async () => {
+    const h = harness({ nearest: 1 });
+    const app = appWith(h.setup);
+    const res = await call(app, 'PUT', '/me/location', {
+      source: 'gps',
+      latitude: 6.5,
+      longitude: 3.4,
+      precise_ok: false,
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      city: { id: 1, name: 'Lagos', country: 'NG' },
+      market_status: 'live',
+    });
+    const byCity = await call(app, 'PUT', '/me/location', {
+      source: 'city',
+      city_id: 2,
+      invite_code: 'x',
+    });
+    expect(byCity.status).toBe(422);
+    const active = harness({ account: { status: 'active' } });
+    const none = await call(appWith(active.setup), 'PUT', '/me/location', {
+      source: 'gps',
+      latitude: 0,
+      longitude: 0,
+      precise_ok: true,
+    });
+    expect(await none.json()).toEqual({ city: null, market_status: null });
+  });
+
+  test('POST /consents answers 201 and keeps a valid IP and the user agent', async () => {
+    const h = harness();
+    const app = appWith(h.setup);
+    const res = await call(
+      app,
+      'POST',
+      '/consents',
+      {
+        kind: 'terms',
+        action: 'granted',
+        document_id: '01936f8e-0000-7000-8000-00000000aaaa',
+        screen_code: 'C5',
+      },
+      { 'cf-connecting-ip': '198.51.100.4', 'user-agent': 'UA/1' },
+    );
+    expect(res.status).toBe(422); // not a known document
+    const ok = await call(
+      app,
+      'POST',
+      '/consents',
+      { kind: 'age_18', action: 'granted', screen_code: 'C5', text_hash: 'a'.repeat(64) },
+      { 'cf-connecting-ip': '198.51.100.4', 'user-agent': 'UA/1' },
+    );
+    expect(ok.status).toBe(201);
+    expect(await ok.json()).toEqual({ id: 'c1', kind: 'age_18', version: '1.0' });
+    expect(h.state.consents[0]).toEqual(
+      expect.objectContaining({
+        ip: '198.51.100.4',
+        userAgent: 'UA/1',
+        textHash: 'a'.repeat(64),
+        version: '1.0',
+      }),
+    );
+    await call(
+      app,
+      'POST',
+      '/consents',
+      { kind: 'age_18', action: 'granted', screen_code: 'C5', version: '1.0' },
+      {
+        'cf-connecting-ip': 'unknown',
+      },
+    );
+    expect(h.state.consents[1]).toEqual(expect.objectContaining({ ip: null }));
+  });
+
+  test('GET /legal/{kind} is public and falls back to English', async () => {
+    const app = appWith(harness().setup, false);
+    const res = await app.request('/v1/legal/terms?locale=pcm');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      id: 'd-terms-en',
+      kind: 'terms',
+      locale: 'en',
+      version: '1.0',
+      title: 'Terms',
+      short_version_md: 'Short',
+      body_md: 'Body',
+      status: 'published',
+      published_at: '2026-11-01T00:00:00.000Z',
+      effective_at: null,
+    });
+    expect((await app.request('/v1/legal/privacy')).status).toBe(200);
+    expect((await app.request('/v1/legal/cookies')).status).toBe(404);
+    expect((await app.request('/v1/legal/nonsense')).status).toBe(422);
+    const effective = harness({ docs: [doc({ effectiveAt: new Date('2026-11-15T00:00:00Z') })] });
+    const body = (await (await appWith(effective.setup).request('/v1/legal/terms')).json()) as {
+      effective_at: string;
+    };
+    expect(body.effective_at).toBe('2026-11-15T00:00:00.000Z');
+  });
+
+  test('member calls need a session; every call is 503 when unwired', async () => {
+    const signedOut = appWith(harness().setup, false);
+    expect((await call(signedOut, 'PUT', '/me/nickname', { nickname: 'Ade' })).status).toBe(401);
+    const unwired = appWith();
+    expect((await call(unwired, 'PUT', '/me/nickname', { nickname: 'Ade' })).status).toBe(503);
+    expect(
+      (await call(unwired, 'PUT', '/me/location', { source: 'city', city_id: 1 })).status,
+    ).toBe(503);
+    expect(
+      (
+        await call(unwired, 'POST', '/consents', {
+          kind: 'age_18',
+          action: 'granted',
+          screen_code: 'C5',
+        })
+      ).status,
+    ).toBe(503);
+    expect((await unwired.request('/v1/legal/terms')).status).toBe(503);
+  });
+});
