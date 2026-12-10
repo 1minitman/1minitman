@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
 import { sql } from 'drizzle-orm';
 import { generateKeyPairSync } from 'node:crypto';
@@ -79,7 +80,11 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
     });
 
     afterAll(async () => {
-      await admin.db.execute(sql`DELETE FROM users WHERE email LIKE ${`member.${run}.%`}`);
+      // Takes the shared-tables lock: the cascade must not deadlock with partition DDL (40P01).
+      await withSharedTablesLock(
+        () => admin.db.execute(sql`DELETE FROM users WHERE email LIKE ${`member.${run}.%`}`),
+        adminUrl,
+      );
       redis.close();
       await database.close();
       await admin.close();
@@ -160,6 +165,25 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       expect(refusals).toContain('token_reuse');
       expect(refusals.every((r) => r === 'token_reuse' || r === 'session_expired')).toBe(true);
       expect((await sessionRow(pair.sessionId)).reason).toBe('token_reuse');
+    });
+
+    test("API gate: parallel reuse revokes one family only; the member's other session lives", async () => {
+      const { memberId, pair } = await start();
+      const other = (await start(memberId)).pair;
+      const fresh = await service.refresh(pair.refreshToken);
+      expect(isPair(fresh)).toBe(true);
+      // Six replays of the used token at once: the family ends once, with one reason.
+      const results = await Promise.all(
+        Array.from({ length: 6 }, () => service.refresh(pair.refreshToken)),
+      );
+      expect(results.filter(isPair)).toHaveLength(0);
+      expect((await sessionRow(pair.sessionId)).reason).toBe('token_reuse');
+      expect((await sessionRow(other.sessionId)).revoked).toBe(false);
+      expect(isPair(await service.refresh(other.refreshToken))).toBe(true);
+      const [live] = await admin.db.execute<{ n: number }>(sql`
+        SELECT count(*)::int AS n FROM refresh_tokens
+        WHERE session_id = ${pair.sessionId}::uuid AND used_at IS NULL`);
+      expect(live!.n).toBe(0);
     });
 
     test('a reuse while Redis fails still answers token_reuse, revokes and logs', async () => {

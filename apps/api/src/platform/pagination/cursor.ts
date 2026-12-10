@@ -49,15 +49,18 @@ export interface CursorCodec {
 /**
  * A codec for one list and one sort. `list` names the list (for example `admin.users`) and must
  * differ between lists; `sort` is the sort value of the request; `kind` is that sort's key type;
- * `idKind` is the type of the id that breaks ties (a uuid when not given).
+ * `idKind` is the type of the id that breaks ties (a uuid when not given). `formerly` is the
+ * name the same ordering had before it was renamed (a bare field before `field:direction`): a
+ * cursor issued under it is still read, and every new cursor carries `sort`.
  */
 export const createCursorCodec = (args: {
   list: string;
   sort: string;
   kind: KeysetKind;
   idKind?: KeysetIdKind;
+  formerly?: string;
 }): CursorCodec => {
-  const { list, sort, kind, idKind = 'uuid' } = args;
+  const { list, sort, kind, idKind = 'uuid', formerly } = args;
   return {
     encode: (position) =>
       toBase64Url(
@@ -89,7 +92,7 @@ export const createCursorCodec = (args: {
         throw invalid('Cursor is not an opaque cursor issued by this API');
       }
       if (p.l !== list) throw invalid('Cursor was issued by another list');
-      if (p.s !== sort)
+      if (p.s !== sort && (formerly === undefined || p.s !== formerly))
         throw invalid('Cursor was issued for another sort; start from the first page');
       if ((p.t !== 'n' && p.t !== 'p') || !isKeysetKey(kind, p.k) || !isKeysetId(p.i, idKind)) {
         throw invalid('Cursor is not an opaque cursor issued by this API');
