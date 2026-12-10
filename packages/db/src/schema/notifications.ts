@@ -10,7 +10,7 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { bytea, TIMESTAMPTZ } from './types';
+import { bytea, citext, TIMESTAMPTZ } from './types';
 
 // Notifications [TR §4.2]. Constraints, indexes and foreign keys are owned by the SQL
 // migrations; models carry only what queries need: names, types, nullability, defaults.
@@ -103,4 +103,41 @@ export const notificationTemplates = pgTable('notification_templates', {
   isActive: boolean('is_active').notNull().default(true),
   updatedAt: timestamp('updated_at', TIMESTAMPTZ).notNull().defaultNow(),
   version: integer().notNull().default(1),
+});
+
+/** `email_suppressions.reason` CHECK [SQL]. */
+export const EMAIL_SUPPRESSION_REASONS = [
+  'hard_bounce',
+  'complaint',
+  'unsubscribe_marketing',
+  'manual',
+] as const;
+export type EmailSuppressionReason = (typeof EMAIL_SUPPRESSION_REASONS)[number];
+
+/**
+ * Addresses that get no mail (MOD-11 rule 13). `id` (migration 0029, GAP-MOD11-26) is only the
+ * keyset tie-break of the admin list: never returned except inside a cursor.
+ */
+export const emailSuppressions = pgTable('email_suppressions', {
+  email: citext().primaryKey(),
+  reason: text().$type<EmailSuppressionReason>().notNull(),
+  createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
+  id: uuid().notNull().default(sql`uuid_v7()`),
+});
+
+/**
+ * MOD-13's messages to trusted contacts and their replies; bodies are not stored [SQL]. Read
+ * here only, for the A26 log (GAP-MOD11-25).
+ */
+export const trustedContactMessages = pgTable('trusted_contact_messages', {
+  id: uuid().primaryKey().default(sql`uuid_v7()`),
+  trustedContactId: uuid('trusted_contact_id').notNull(),
+  meetupId: uuid('meetup_id'),
+  direction: text().notNull(),
+  kind: text().notNull(),
+  provider: text(),
+  providerMsgId: text('provider_msg_id'),
+  status: deliveryStatus().notNull().default('queued'),
+  createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
+  channel: notifChannel(),
 });

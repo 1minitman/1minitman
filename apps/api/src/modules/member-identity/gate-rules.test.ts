@@ -13,7 +13,8 @@ import { describe, expect, test } from 'bun:test';
  *
  * The gate's other items are proved by tests named "API gate: …": one account under parallel
  * sign-ups (rule 2), one family revoked under parallel refresh (rule 13) and the log scan
- * (rule 27). `GET /v1/me/entitlements` comes with #167.
+ * (rule 27). `GET /v1/me/entitlements` answers each role's seeded row, BASIC to SUPER: see
+ * ENTITLEMENTS below.
  */
 interface Row {
   proof: string[];
@@ -38,6 +39,11 @@ const ONB_IT = `${MI}/onboarding.integration.test.ts`;
 const OAUTH_IT = `${MI}/oauth.integration.test.ts`;
 const RESET_IT = `${MI}/reset.integration.test.ts`;
 const PHONE_IT = `${MI}/phone-sign-in.integration.test.ts`;
+const SETUP = `${MI}/member-setup.test.ts`;
+const SETUP_IT = `${MI}/member-setup.integration.test.ts`;
+const METHODS_IT = `${MI}/sign-in-methods.integration.test.ts`;
+const ACCOUNT_IT = `${MI}/account.integration.test.ts`;
+const WEB = `${MI}/http/web-session.test.ts`;
 
 const GATE_RULES: Record<number, Row> = {
   1: {
@@ -46,8 +52,8 @@ const GATE_RULES: Record<number, Row> = {
       `${ONB_IT} › E3 to C4: names, password, draft, then the profile under row-level security`,
       `${OAUTH_IT} › a provider-only account offers the code alone`,
       `${RESET_IT} › complete: a provider-only member gains a password`,
+      `${METHODS_IT} › a provider-only member adds a first password, once, by the sign-up rules`,
     ],
-    pending: '#199 (adding a password from D17)',
   },
   2: {
     proof: [
@@ -137,8 +143,9 @@ const GATE_RULES: Record<number, Row> = {
       `${SIGNIN_IT} › an unseen device needs the code; L3 trusts it, opens the session and queues N18`,
       `${SIGNIN_IT} › a verified phone adds the phone channels, and the code goes to the number`,
       `${SIGNIN_IT} › L3 refuses a code from another pending sign-in of the same member`,
+      // #169: the web app goes through the same L2 and L3 (rule 28).
+      `${SIGNIN_IT} › web mode: L1 to L3 set the refresh cookie, answer the access token only, and it refreshes`,
     ],
-    pending: '#169 (L2 and L3 on the web app)',
   },
   12: {
     proof: [
@@ -172,9 +179,13 @@ const GATE_RULES: Record<number, Row> = {
       `${PHONE_IT} › a number that stops signing in before verify signs nobody in`,
       `${PHONE_IT} › a number replaced after the code was sent signs nobody in`,
       `${PHONE_IT} › an unknown number gets the same answer and a decoy, never an SMS`,
+      `${PHONE_IT} › a recent swap at start: the same 202, no SMS, and the number stops signing in`,
+      `${PHONE_IT} › a swap found at verify: 410, no session, and the number stops signing in`,
+      `${PHONE_IT} › a signal that cannot answer fails closed: no SMS at start, 503 at verify`,
+      `${PHONE_IT} › production without a vendor: both routes 404 feature_disabled, nothing written`,
     ],
     deferred:
-      'turning off on a detected SIM swap: no signal vendor yet (GAP-MOD03-77, PLACEHOLDER)',
+      'a SIM-swap vendor: production keeps phone sign-in off until one answers (GAP-MOD03-77, PLACEHOLDER)',
   },
   16: {
     proof: [
@@ -186,7 +197,14 @@ const GATE_RULES: Record<number, Row> = {
     ],
     deferred: 'the "provider linked" e-mail waits for MOD-11 templates (GAP-MOD03-31)',
   },
-  17: { proof: [], pending: '#199 (sign-in methods)' },
+  17: {
+    proof: [
+      `${METHODS_IT} › the list needs a session but no re-auth; the only method is not removable`,
+      `${METHODS_IT} › removing: the password, then the phone keeps its number, never the last`,
+      `${METHODS_IT} › two removals at once leave one method (rule 17)`,
+      `${METHODS_IT} › a released phone is neither listed nor counted (GAP-MOD03-67)`,
+    ],
+  },
   18: {
     proof: [
       `${SIGNUP_IT} › an unfinished account resumes at its step on the same device row`,
@@ -219,16 +237,39 @@ const GATE_RULES: Record<number, Row> = {
       `${OAUTH_IT} › sign-up gates: registration closed, age gate, integrity`,
     ],
   },
-  21: { proof: [], pending: '#192 (C5 consents)' },
-  22: { proof: [], pending: '#192 (C6 location snapped to the grid)' },
-  23: { proof: [], pending: '#192 (beta invites)' },
+  21: {
+    proof: [
+      `${SETUP} › a document consent takes the document version`,
+      `${SETUP} › an old document, a stale version or a mismatched one is refused`,
+      `${SETUP} › the fourth C5 consent at step 9 moves sign-up to step 10`,
+      `${SETUP} › other kinds and withdrawing a C5 consent are 422`,
+      `${SETUP_IT} › C5 consents under row-level security move sign-up to step 10`,
+    ],
+  },
+  22: {
+    proof: [
+      `${SETUP} › a live city by GPS is saved with the point and its city`,
+      `${SETUP} › a city chosen from the list is saved without a point`,
+      `${SETUP_IT} › C6 by GPS: snapped to 0.01°, nearest live city; waitlist and nowhere are refused`,
+    ],
+  },
+  23: {
+    proof: [
+      `${SETUP} › beta: no code is invite_required; a good code is redeemed once; a bad one is 422`,
+      `${SETUP} › beta without the invite flag is saved`,
+      `${SETUP_IT} › a beta city redeems the invite once, in the same transaction`,
+    ],
+  },
   24: {
     proof: [
       `${ONB} › the default nickname is the first name cut to 20 characters (GAP-MOD03-53)`,
       `${ONB} › a reserved first name is refused before anything is saved`,
       `${ONB_IT} › a reserved first name is refused and its hit recorded`,
+      `${SETUP} › blocked names: reserved, then contact details, then any other rule`,
+      `${SETUP} › length, contact details and abuse rules are 422 on nickname`,
+      `${SETUP_IT} › E4 before C4: the nickname waits in the draft and C4 uses it (GAP-MOD03-53)`,
+      `${SETUP_IT} › a nickname change is held for the hold days; another member cannot take it`,
     ],
-    pending: '#192 (nickname rules)',
     deferred:
       'names never shown to other members: the profile read is built with MOD-04 (GAP-MOD03-78)',
   },
@@ -238,8 +279,10 @@ const GATE_RULES: Record<number, Row> = {
       `${GUARD} › outside the window: 403 reauth_required, asked for the signed-in member`,
       `${TOKENS} › the re-auth window lasts 5 minutes for its session only, and fails closed`,
       `${SIGNIN_IT} › re-auth by password and by e-mail code opens the window; a wrong password is 401`,
+      `${SIGNIN_IT} › M+, the current password as at re-auth, the E5 policy on new_password`,
+      `${SIGNIN_IT} › must_change: 409 password_reset_required, nothing counted, nothing changed`,
+      `${METHODS_IT} › writes need re-auth in the last five minutes (rule 25)`,
     ],
-    pending: '#167 (password change), #199 (sign-in methods)',
     deferred: 'export and deletion are built with their modules (MOD-16)',
   },
   26: {
@@ -256,8 +299,31 @@ const GATE_RULES: Record<number, Row> = {
       'apps/api/src/platform/logger.test.ts › no sensitive field or value reaches the line',
     ],
   },
-  28: { proof: [], pending: '#169 (cookie session mode)' },
+  28: {
+    proof: [
+      `${SIGNIN_IT} › web mode: L1 to L3 set the refresh cookie, answer the access token only, and it refreshes`,
+      `${WEB} › reads the cookie, sets the next one and answers the access token only`,
+      `${WEB} › bearer mode never sets the cookie, nor reads it`,
+      `${WEB} › every refusal clears the cookie`,
+      `${WEB} › a cookie-carrying write without X-CSRF, or from another origin, is refused`,
+      `${WEB} › clears the cookie in web mode or when it is held, and only then`,
+      `${MI}/infrastructure/refresh-cookie.test.ts › hosted: __Host-, HttpOnly, Secure, SameSite=Strict, Path=/, until the token expires`,
+      'apps/api/src/app.test.ts › a write carrying the refresh cookie from another origin is refused before the route',
+      'packages/contracts/src/client.test.ts › webSession sends the mode and CSRF headers with credentials; the app client does not',
+      // #221: every other token-issuing route answers the web app the same way (GAP-MOD03-80 closed).
+      `${SIGNUP} › email/verify in web mode sets the refresh cookie and answers no refresh token`,
+      `${OAUTH_IT} › web mode: sign-up, OB4 and link set the refresh cookie, answer no refresh token, and it refreshes`,
+      `${PHONE_IT} › web mode: verify sets the refresh cookie, answers no refresh token, and it refreshes`,
+      `${RESET_IT} › complete: web mode sets the refresh cookie and answers no refresh token`,
+    ],
+  },
 };
+
+/** `GET /v1/me/entitlements` per role (#167; coordinator, 10 Dec 2026). */
+const ENTITLEMENTS = [
+  `${ACCOUNT_IT} › GET /v1/me/entitlements: the seeded BASIC row, cached in ent:{id} for 10 minutes`,
+  `${ACCOUNT_IT} › GET /v1/me/entitlements: each role answers its own seeded row, BASIC to SUPER`,
+];
 
 const ROOT = new URL('../../../../../', import.meta.url);
 
@@ -289,16 +355,19 @@ describe("MOD-03's API gate: rules 1–28", () => {
   test('the rules still open are exactly those waiting on an open pull request', () => {
     const unproven = rulesWhere((row) => row.proof.length === 0);
     const pending = rulesWhere((row) => row.pending !== undefined);
-    expect(unproven).toEqual([17, 21, 22, 23, 28]);
-    expect(unproven.every((rule) => pending.includes(rule))).toBe(true);
-    expect(pending).toEqual([1, 11, 17, 21, 22, 23, 24, 25, 28]);
+    expect(unproven).toEqual([]);
+    expect(pending).toEqual([]);
     expect(rulesWhere((row) => row.deferred !== undefined)).toEqual([12, 15, 16, 24, 25]);
   });
 
   test('each proof is a plain, non-skipped test in the named file', async () => {
     const problems: string[] = [];
-    for (const [rule, row] of Object.entries(GATE_RULES)) {
-      for (const proof of row.proof) {
+    const rows: [string, string[]][] = [
+      ...Object.entries(GATE_RULES).map(([rule, row]): [string, string[]] => [rule, row.proof]),
+      ['entitlements', ENTITLEMENTS],
+    ];
+    for (const [rule, proofs] of rows) {
+      for (const proof of proofs) {
         const [path, title] = proof.split(' › ');
         if (!path || !title || !(await testTitles(path)).has(title)) {
           problems.push(`rule ${rule}: ${proof}`);

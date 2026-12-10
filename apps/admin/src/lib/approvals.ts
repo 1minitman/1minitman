@@ -140,6 +140,99 @@ export const targetLink = ({
   return null;
 };
 
+// ---- The list's sort and filters (GAP-MOD01-45, GAP-MOD01-46) ----
+
+/** The API's sorts; the console starts oldest first, as [ADM A06] and board A06a do. */
+export const APPROVAL_SORTS = [
+  'requested_at:asc',
+  'requested_at:desc',
+  'expires_at:asc',
+  'expires_at:desc',
+] as const;
+export type ApprovalSort = (typeof APPROVAL_SORTS)[number];
+export const DEFAULT_APPROVAL_SORT: ApprovalSort = 'requested_at:asc';
+
+/** The sort as the table shows it: the column (the API's field) and the direction. */
+export const sortColumn = (sort: ApprovalSort) => {
+  const [columnId = 'requested_at', direction] = sort.split(':');
+  return { columnId, direction: direction === 'desc' ? ('desc' as const) : ('asc' as const) };
+};
+
+/** A header click: the column's sort in that direction, if the API has it. */
+export const sortFrom = (columnId: string, direction: 'asc' | 'desc'): ApprovalSort | undefined =>
+  APPROVAL_SORTS.find((sort) => sort === `${columnId}:${direction}`);
+
+/** The table caption for a sort ("oldest first"). */
+export const sortCaption = (sort: ApprovalSort) => t(`admin.approvals.caption.${sort}`);
+
+/**
+ * The target types offered in the filter: those the catalogue names. A type without a label
+ * shows its own name in the list and cannot be chosen until it has one (GAP-MOD01-47).
+ */
+export const APPROVAL_TARGET_TYPES = ['admin_role', 'admin_user_role', 'admin_user'] as const;
+
+/** The day ranges offered; "any time" comes first. */
+export const APPROVAL_RANGES = ['today', '7d', '30d', '90d', 'this_month', 'custom'] as const;
+export type ApprovalRange = (typeof APPROVAL_RANGES)[number];
+
+/** `/access/approvals` search parameters. Each filter is optional and combines with the tab. */
+export interface ApprovalsSearch {
+  tab?: ApprovalTab;
+  sort?: ApprovalSort;
+  status?: ApprovalStatus;
+  permission_key?: string;
+  requester_id?: string;
+  target_type?: string;
+  range?: ApprovalRange;
+  /** Calendar dates (`YYYY-MM-DD`) for a custom range. */
+  from?: string;
+  to?: string;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const text = (value: unknown, max: number) =>
+  typeof value === 'string' && value.length > 0 && value.length <= max ? value : undefined;
+const oneOf = <T extends string>(list: readonly T[], value: unknown): T | undefined =>
+  list.find((item) => item === value);
+
+/** Reads the URL: anything outside the contract's bounds is dropped, never sent. */
+export const approvalsSearch = (search: Record<string, unknown>): ApprovalsSearch => {
+  const out: ApprovalsSearch = {};
+  const tab = oneOf(APPROVAL_TABS, search.tab);
+  if (tab) out.tab = tab;
+  const sort = oneOf(APPROVAL_SORTS, search.sort);
+  if (sort && sort !== DEFAULT_APPROVAL_SORT) out.sort = sort;
+  const status = oneOf(APPROVAL_STATUSES, search.status);
+  if (status) out.status = status;
+  const permission = text(search.permission_key, 100);
+  if (permission) out.permission_key = permission;
+  if (typeof search.requester_id === 'string' && UUID.test(search.requester_id)) {
+    out.requester_id = search.requester_id;
+  }
+  const target = text(search.target_type, 100);
+  if (target) out.target_type = target;
+  const range = oneOf(APPROVAL_RANGES, search.range);
+  if (range === 'custom') {
+    const from = typeof search.from === 'string' && DAY.test(search.from) ? search.from : '';
+    const to = typeof search.to === 'string' && DAY.test(search.to) ? search.to : '';
+    if (from && to && from <= to) Object.assign(out, { range, from, to });
+  } else if (range) {
+    out.range = range;
+  }
+  return out;
+};
+
+/** True when any filter other than the tab and the sort is set. */
+export const isFiltered = (search: ApprovalsSearch) =>
+  Boolean(
+    search.status ||
+    search.permission_key ||
+    search.requester_id ||
+    search.target_type ||
+    search.range,
+  );
+
 /** The empty-list sentence for a tab. */
 export const emptyText = (tab: ApprovalTab, filtered: boolean) =>
   filtered ? t('admin.approvals.empty_filtered') : t(`admin.approvals.empty_${tab}`);
@@ -200,7 +293,6 @@ export const approvalEvent = (raw: string): { id: string; status?: ApprovalStatu
 
 // ---- Deciding (MOD-01-ADM-04b) ----
 
-export const DECIDE_PERMISSION = 'approvals.decide';
 /** A decision note: optional to approve, required to reject; 5 to 2,000 characters when given. */
 export const NOTE = { min: 5, max: 2000 } as const;
 
@@ -218,25 +310,44 @@ export type DecisionView =
   | { kind: 'own'; canCancel: boolean }
   | { kind: 'other'; approverId: string }
   | { kind: 'missing'; permission: string }
+  | { kind: 'refused'; why: MessageKey }
   | { kind: 'closed' };
 
+/**
+ * What the signed-in admin may do with a request, from the API's `can_decide` and `refusal`
+ * (GAP-MOD01-44): the API runs approve's own checks, so scope, the named approver and an
+ * action that bars the reader are its answer, not a guess from `GET /me`.
+ */
 export const decisionView = (
-  approval: Pick<ApprovalDetail, 'status' | 'requested_by' | 'approver_id' | 'permission_key'>,
+  approval: Pick<
+    ApprovalDetail,
+    'status' | 'requested_by' | 'approver_id' | 'permission_key' | 'can_decide' | 'refusal'
+  >,
   meId: string | undefined,
-  holds: (key: string) => boolean,
 ): DecisionView => {
   const open = approval.status === 'pending' || approval.status === 'failed';
   if (!open || meId === undefined) return { kind: 'closed' };
   if (approval.requested_by === meId) {
     return { kind: 'own', canCancel: approval.status === 'pending' };
   }
-  if (approval.approver_id !== null && approval.approver_id !== meId) {
-    return { kind: 'other', approverId: approval.approver_id };
+  if (approval.can_decide) return { kind: approval.status === 'pending' ? 'decide' : 'retry' };
+  switch (approval.refusal?.reason) {
+    case 'named_approver':
+      return approval.approver_id
+        ? { kind: 'other', approverId: approval.approver_id }
+        : { kind: 'refused', why: 'admin.approvals.decides_not_eligible' };
+    case 'permission':
+      return {
+        kind: 'missing',
+        permission: approval.refusal.permission ?? approval.permission_key,
+      };
+    case 'scope':
+      return { kind: 'refused', why: 'admin.approvals.decides_scope' };
+    case 'not_pending':
+      return { kind: 'closed' };
+    default:
+      return { kind: 'refused', why: 'admin.approvals.decides_not_eligible' };
   }
-  for (const permission of [DECIDE_PERMISSION, approval.permission_key]) {
-    if (!holds(permission)) return { kind: 'missing', permission };
-  }
-  return { kind: approval.status === 'pending' ? 'decide' : 'retry' };
 };
 
 /** The note's error for a decision, if any: rejecting needs one; any note given is 5–2,000. */

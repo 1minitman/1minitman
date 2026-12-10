@@ -1,5 +1,5 @@
 import { z } from '@hono/zod-openapi';
-import { TokenPairSchema } from './member-auth';
+import { TokenPairSchema, WebAccessTokenSchema } from './member-auth';
 
 // Email sign-up, first part (MOD-03-API-03a: E1 and E2; MOD-03 plan §4.1, rules 2, 3, 6, 9 and
 // 10). The same device fields are sent at sign-in (MOD-03-API-04) and by the Google and Apple
@@ -79,7 +79,8 @@ export const EmailVerifyResponseSchema = z
     z.object({
       outcome: z.literal('onboarding'),
       onboarding_step: z.number().int().min(1).max(10),
-      tokens: TokenPairSchema,
+      // In cookie mode (`X-Client-Mode: web`) the refresh token is in the cookie, not here.
+      tokens: z.union([TokenPairSchema, WebAccessTokenSchema]),
     }),
     z.object({ outcome: z.literal('account_exists') }),
   ])

@@ -2,12 +2,15 @@ import { emailStartRoute, emailVerifyRoute } from '@1minitman/contracts/routes';
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
 import { clientIp, rateLimit, type RateLimits } from '../../../platform/rate-limit';
+import { answerTokens, webMode, type WebSessionOptions } from './web-session';
 import type { EmailSignup } from '../application/email-signup';
 
 /** What the sign-up routes need; without `signup` both answer 503. */
 export interface SignupRoutesDeps {
   rateLimits: RateLimits;
   signup?: EmailSignup;
+  /** The web app's cookie session: in web mode the onboarding session's refresh token is a cookie. */
+  web?: WebSessionOptions;
 }
 
 /** The `signup.ip` policy (rule 9): every `email/start` counts for the caller's address. */
@@ -34,6 +37,7 @@ export const mountSignupRoutes = (router: Router, deps: SignupRoutesDeps): Route
   });
 
   router.openapi(emailVerifyRoute, async (c) => {
+    const web = webMode(c, deps.web);
     if (!deps.signup) throw new ProblemError('dependency_unavailable');
     const body = c.req.valid('json');
     const result = await deps.signup.verify({
@@ -54,13 +58,7 @@ export const mountSignupRoutes = (router: Router, deps: SignupRoutesDeps): Route
       {
         outcome: 'onboarding' as const,
         onboarding_step: result.onboardingStep,
-        tokens: {
-          token_type: 'Bearer' as const,
-          access_token: result.tokens.accessToken,
-          access_token_expires_at: iso(result.tokens.accessTokenExpiresAt),
-          refresh_token: result.tokens.refreshToken,
-          refresh_token_expires_at: iso(result.tokens.refreshTokenExpiresAt),
-        },
+        tokens: answerTokens(c, web, result.tokens),
       },
       200,
     );

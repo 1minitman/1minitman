@@ -9,7 +9,7 @@ import { boundedText } from './text';
  * The admin template endpoints of MOD-11 (MOD-11-API-04a; plan §4, [ADM A25]; TRX-152). Staff
  * read the catalogue, add member templates and edit them. A change of `required_channels` needs a
  * second admin (GAP-MOD11-17); every other field is written at once. `throttle_rule` is read-only
- * until it is structured (GAP-MOD11-01); preview and test send are MOD-11-API-04b.
+ * until it is structured (GAP-MOD11-01). Preview and the e-mail test send are MOD-11-API-04b.
  */
 
 /** `notif_channel_t` [SQL]. */
@@ -101,3 +101,104 @@ export const AdminTemplatePatchSchema = z
   .extend({ reason: AdminReasonSchema, approver_id: z.uuid().optional() })
   .strict()
   .openapi('AdminTemplatePatch');
+
+// Preview and test send (MOD-11-API-04b; [ADM A25]; TRX-164). Both render with the renderer that
+// `notifications.deliver` uses (`@1minitman/messaging`), so a preview shows what delivery sends.
+
+/** A sample value for one argument of the copy, as a notification's plain params hold them. */
+const SampleValueSchema = z.union([boundedText({ min: 0, max: 500 }), z.number(), z.boolean()]);
+export const TemplateSampleParamsSchema = z
+  .record(
+    z
+      .string()
+      .regex(/^[a-z][a-z0-9_]*$/i, 'Expected an argument name')
+      .max(40),
+    SampleValueSchema,
+  )
+  .refine((params) => Object.keys(params).length <= 30, 'At most 30 values');
+
+/** Whose link base fills `{link}`: the website's, or the admin console's (GAP-MOD11-20). */
+export const TEMPLATE_RECIPIENT_KINDS = ['member', 'admin'] as const;
+
+const unique = <T>(list: readonly T[]) => new Set(list).size === list.length;
+
+export const AdminTemplatePreviewRequestSchema = z
+  .object({
+    params: TemplateSampleParamsSchema.default({}),
+    /** Default: every app locale. */
+    locales: z.array(AppLocaleSchema).min(1).refine(unique, 'Each locale once').optional(),
+    /** Default: every channel of the template. Push is the normal form (discreet is slice C). */
+    channels: channelList.optional(),
+    recipient_kind: z.enum(TEMPLATE_RECIPIENT_KINDS).default('member'),
+  })
+  .strict()
+  .openapi('AdminTemplatePreviewRequest');
+
+/** Why a part did not render; delivery would hold or fail the row for the same reason. */
+export const TemplatePartProblemSchema = z
+  .discriminatedUnion('code', [
+    /** No published string in the locale or in `en` (rule 14). */
+    z.object({ code: z.literal('copy_missing') }),
+    /** The copy names an argument the sample values do not give. */
+    z.object({ code: z.literal('missing_value'), name: z.string() }),
+    /** Valid ICU that delivery v1 cannot render yet: plural, select (GAP-MOD11-19). */
+    z.object({ code: z.literal('unrenderable') }),
+    /** The copy is not valid ICU. */
+    z.object({
+      code: z.literal('icu_syntax'),
+      message: z.string(),
+      line: z.number().int(),
+      column: z.number().int(),
+    }),
+    /** `{link}` needs a link base this API has not been given (GAP-MOD11-20). */
+    z.object({ code: z.literal('link_base_missing') }),
+  ])
+  .openapi('TemplatePartProblem');
+
+export const TemplatePreviewPartSchema = z
+  .object({
+    /** The rendered text, or null when `problem` says why not. */
+    text: z.string().nullable(),
+    /** The locale the copy came from: the asked one, or `en` as the fallback (rule 14). */
+    copy_locale: AppLocaleSchema.nullable(),
+    problem: TemplatePartProblemSchema.nullable(),
+  })
+  .openapi('TemplatePreviewPart');
+
+export const TemplatePreviewItemSchema = z
+  .object({
+    locale: AppLocaleSchema,
+    channel: NotificationChannelSchema,
+    /** The e-mail subject or the push / in-app / WhatsApp title; null for SMS (its body alone). */
+    title: TemplatePreviewPartSchema.nullable(),
+    body: TemplatePreviewPartSchema,
+    /** SMS only: segments of the rendered body (GSM-7 160 / 153, else UCS-2 70 / 67). */
+    sms_segments: z.number().int().nonnegative().nullable(),
+  })
+  .openapi('TemplatePreviewItem');
+
+export const AdminTemplatePreviewSchema = z
+  .object({ code: z.string(), items: z.array(TemplatePreviewItemSchema) })
+  .openapi('AdminTemplatePreview');
+
+/**
+ * An e-mail test send ([ADM A25]): always to the calling admin's own address, which no field or
+ * header can change; the subject starts with "[TEST] ". Push and SMS wait for GAP-MOD11-02.
+ */
+export const AdminTemplateTestSendRequestSchema = z
+  .object({
+    locale: AppLocaleSchema,
+    params: TemplateSampleParamsSchema.default({}),
+    recipient_kind: z.enum(TEMPLATE_RECIPIENT_KINDS).default('member'),
+    reason: AdminReasonSchema,
+  })
+  .strict()
+  .openapi('AdminTemplateTestSendRequest');
+
+export const AdminTemplateTestSendSchema = z
+  .object({
+    /** The caller's own address, masked. */
+    sent_to: z.string(),
+    subject: z.string(),
+  })
+  .openapi('AdminTemplateTestSend');

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   DEFAULT_RETRY_AFTER_SECONDS,
   formOpen,
+  helpCacheLimit,
   liveBanner,
   localisedText,
   pickBanner,
@@ -314,5 +315,16 @@ describe('siteApp and siteContacts', () => {
       help: 'help@1minitman.com',
     });
     expect(siteContacts('help@1minitman.com')).toEqual({});
+  });
+});
+
+describe('helpCacheLimit (TRX-170)', () => {
+  test('a whole number of at least 1 passes; anything else is null', () => {
+    expect(helpCacheLimit(50)).toBe(50);
+    expect(helpCacheLimit(1)).toBe(1);
+    expect(helpCacheLimit(500)).toBe(500);
+    for (const bad of [0, -1, 1.5, Number.NaN, Infinity, 2 ** 60, '50', null, undefined, {}]) {
+      expect(helpCacheLimit(bad)).toBeNull();
+    }
   });
 });
