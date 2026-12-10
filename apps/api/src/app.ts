@@ -87,6 +87,8 @@ export const createApp = (deps: AppDeps) => {
         'Authorization',
         'Idempotency-Key',
         'If-Match',
+        // The catalogue reads' conditional GET (MOD-02-API-08, TRX-129).
+        'If-None-Match',
         'X-Request-Id',
         // The client's identity (GAP-MOD00-39 (b)); the browser clients send both on every call.
         ...CLIENT_HEADERS,

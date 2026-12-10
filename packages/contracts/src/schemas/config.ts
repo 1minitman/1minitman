@@ -1,0 +1,87 @@
+import { z } from '@hono/zod-openapi';
+import { APP_LOCALES, AppLocaleSchema, IsoCountrySchema } from './primitives';
+
+// The config bootstrap (MOD-02-API-02): `GET /v1/config`, the first call every client makes
+// (TRX-035; MOD-02 plan §4.1 and rules 1, 2, 8–11; TRX-128 for flags; TRX-132).
+
+export const CONFIG_PLATFORMS = ['ios', 'android', 'web'] as const;
+
+/**
+ * The OB1 states. `os_unsupported` is the fourth, the owner's decision on GAP-MOD02-13 (a): the
+ * update is required, but the device's system is below the build's `min_os_version`, so it
+ * cannot be installed (TRX-132).
+ */
+export const UPDATE_STATES = ['none', 'recommended', 'required', 'os_unsupported'] as const;
+
+/** `maintenance_kind_t` [SQL]. */
+export const MAINTENANCE_KINDS = [
+  'required_update',
+  'recommended_update',
+  'maintenance',
+  'offline_banner',
+] as const;
+
+/** `MAJOR.MINOR.PATCH` in numbers, as TRX-128 compares app versions. */
+export const APP_VERSION_PATTERN =
+  /^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$/;
+
+/**
+ * The device's system version: on iOS `major[.minor[.patch]]`, on Android the API level as a
+ * whole number (the forms of `app_versions.min_os_version`, TRX-127).
+ */
+export const OS_VERSION_PATTERN = /^[0-9]{1,3}(\.[0-9]{1,3}){0,2}$/;
+
+export const ConfigQuerySchema = z.object({
+  platform: z.enum(CONFIG_PLATFORMS),
+  version: z.string().regex(APP_VERSION_PATTERN, 'Expected MAJOR.MINOR.PATCH'),
+  os_version: z.string().regex(OS_VERSION_PATTERN, 'Expected a system version').optional(),
+});
+
+export const ConfigUpdateSchema = z
+  .object({
+    state: z.enum(UPDATE_STATES),
+    min_supported: z.string().nullable(),
+    latest: z.string().nullable(),
+    store_url: z.string().nullable(),
+    download_mb: z.number().nonnegative().nullable(),
+    min_os_version: z.string().nullable(),
+    release_notes_key: z.string().nullable(),
+    runtime_version: z.string().nullable(),
+  })
+  .openapi('ConfigUpdate');
+
+export const ConfigMaintenanceSchema = z
+  .object({
+    active: z.literal(true),
+    kind: z.enum(MAINTENANCE_KINDS),
+    read_only: z.boolean(),
+    message_key: z.string(),
+    until: z.iso.datetime().nullable(),
+    status_page_url: z.string().nullable(),
+  })
+  .openapi('ConfigMaintenance');
+
+export const ConfigBootstrapSchema = z
+  .object({
+    update: ConfigUpdateSchema,
+    maintenance: ConfigMaintenanceSchema.nullable(),
+    config: z.record(z.string(), z.unknown()),
+    flags: z.record(z.string(), z.boolean()),
+    locales: z.array(z.object({ code: AppLocaleSchema, native_name: z.string() })),
+    countries: z.array(
+      z.object({
+        iso2: IsoCountrySchema,
+        name_key: z.string(),
+        dial_code: z.string(),
+        default_locale: AppLocaleSchema,
+      }),
+    ),
+    i18n: z.object(
+      Object.fromEntries(APP_LOCALES.map((locale) => [locale, z.number().int().nonnegative()])) as {
+        [L in (typeof APP_LOCALES)[number]]: z.ZodNumber;
+      },
+    ),
+    contacts: z.record(z.string(), z.string()),
+  })
+  .openapi('ConfigBootstrap');
+export type ConfigBootstrap = z.infer<typeof ConfigBootstrapSchema>;

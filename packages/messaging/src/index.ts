@@ -22,3 +22,10 @@ export {
 export type { ConsoleSinkWriter } from './sinks';
 export { createTermiiSmsSender, TERMII_PROVIDER } from './termii';
 export type { TermiiChannel, TermiiConfig } from './termii';
+export {
+  createTwilioSmsSender,
+  TWILIO_API_URL,
+  TWILIO_PERMANENT_CODES,
+  TWILIO_PROVIDER,
+} from './twilio';
+export type { TwilioConfig, TwilioSender } from './twilio';

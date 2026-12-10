@@ -1,4 +1,5 @@
 import { z } from '@hono/zod-openapi';
+import { MEMBER_ROLE_VALUES } from './catalogues';
 import { AppLocaleSchema } from './primitives';
 
 // The member's own account (MOD-03-API-08; plan §4.1; GAP-MOD03-22, TRX-144): `GET /v1/me`,
@@ -12,13 +13,6 @@ export const ACCOUNT_STATUSES = [
   'banned',
   'deletion_pending',
   'deleted',
-] as const;
-export const MEMBER_ROLE_VALUES = [
-  'BASIC',
-  'PENDING_REVIEW',
-  'ACTIVE',
-  'CLASSIC',
-  'SUPER',
 ] as const;
 export const PLAN_VALUES = ['free', 'premium', 'gold'] as const;
 
@@ -107,3 +101,18 @@ export const MemberSettingsUpdateSchema = z
   .refine((body) => Object.keys(body).length > 0, { message: 'change at least one field' })
   .openapi('MemberSettingsUpdate');
 export type MemberSettingsUpdate = z.infer<typeof MemberSettingsUpdateSchema>;
+
+/**
+ * `PUT /v1/me/password` (PM7, M+; GAP-MOD03-76). `current_password` is checked as at re-auth;
+ * `new_password` meets the rule and breach check of E5 and reset (422 `validation` on
+ * `new_password`: `too_short`, `too_long`, `breached`). `sign_out_others` has no default: PM7
+ * shows it on.
+ */
+export const MemberPasswordChangeSchema = z
+  .object({
+    current_password: z.string().min(1).max(1024),
+    new_password: z.string().min(1).max(1024),
+    sign_out_others: z.boolean(),
+  })
+  .strict()
+  .openapi('MemberPasswordChange');

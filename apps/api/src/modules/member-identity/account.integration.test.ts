@@ -24,6 +24,7 @@ import {
   redisEntitlementCache,
   SETTINGS_DEFAULTS,
 } from './infrastructure/account-repository';
+import { postgresAccountStatus } from './infrastructure/account-status';
 import { createSignOut } from './infrastructure/sign-out';
 import {
   accessTokenIssuer,
@@ -57,11 +58,12 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
     })!;
     const access = createAccessTokens(keys, accessTokenIssuer('local'));
 
-    const appWith = (deps: Omit<AccountRoutesDeps, 'guards'>) => {
+    const appWith = (deps: Omit<AccountRoutesDeps, 'guards'>, recent = false) => {
       const guards = createMemberGuards({
         tokens: access,
         denyList: createRedisSessionDenyList(redis),
-        recentAuth: { isRecent: () => Promise.resolve(false) },
+        recentAuth: { isRecent: () => Promise.resolve(recent) },
+        accountStatus: postgresAccountStatus(database),
       });
       const app = createRouter();
       app.use('*', requestContext(createLogger('error')));
@@ -164,6 +166,34 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       await admin.db.execute(sql`UPDATE users SET status = 'deleted' WHERE id = ${id}::uuid`);
       expect((await call(pair, 'GET', '/me')).status).toBe(401);
       expect((await app.request('/v1/me')).status).toBe(401);
+    });
+
+    test('GAP-MOD03-75: /me and signing out take every status but deleted; the rest the default', async () => {
+      const refusals = {
+        onboarding: [409, 'onboarding_incomplete'],
+        suspended: [403, 'suspended'],
+        banned: [403, 'suspended'],
+        deletion_pending: [409, 'deletion_state'],
+      } as const;
+      for (const [status, [code, reason]] of Object.entries(refusals)) {
+        const id = await newMember();
+        const pair = await signIn(id);
+        const other = await signIn(id);
+        await admin.db.execute(sql`
+          UPDATE users SET status = ${status}::account_status_t,
+                 deletion_scheduled_for = ${status === 'deletion_pending' ? sql`now() + interval '30 days'` : sql`NULL`}
+           WHERE id = ${id}::uuid`);
+        expect((await json(await call(pair, 'GET', '/me'))).status).toBe(status);
+        expect((await call(pair, 'GET', '/me/sessions')).status).toBe(200);
+        expect((await call(pair, 'DELETE', `/me/sessions/${other.sessionId}`)).status).toBe(204);
+        for (const path of ['/me/entitlements', '/me/settings']) {
+          const refused = await call(pair, 'GET', path);
+          expect([status, refused.status]).toEqual([status, code]);
+          expect((await json(refused)).reason).toBe(reason);
+        }
+        expect((await call(pair, 'POST', '/auth/logout-others')).status).toBe(204);
+        expect((await call(pair, 'POST', '/auth/logout')).status).toBe(204);
+      }
     });
 
     test('GET /v1/me/entitlements: the seeded BASIC row, cached in ent:{id} for 10 minutes', async () => {

@@ -18,6 +18,16 @@ export {
   RESEND_TIMESTAMP_TOLERANCE_SECONDS,
 } from './infrastructure/resend-webhook';
 export { createTermiiWebhookVendor } from './infrastructure/termii-webhook';
+// MOD-11-API-04a: the admin templates.
+export { mountTemplateAdminRoutes, type TemplateAdminDeps } from './http/template-admin-routes';
+export {
+  REQUIRED_CHANNELS_ACTION,
+  registerTemplateExecutors,
+} from './infrastructure/template-executors';
+export {
+  createTemplateRepository,
+  type TemplateRepository,
+} from './infrastructure/template-repository';
 
 /** What other modules receive (`SurfaceDeps.notifications`). */
 export interface Notifications {
