@@ -1,0 +1,1244 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
+import {
+  adminApprovals,
+  adminAuditLog,
+  adminLoginAttempts,
+  adminMfaFactors,
+  adminRecoveryCodes,
+  adminRolePermissions,
+  adminRoles,
+  adminSecurityAlerts,
+  adminSessions,
+  adminTrustedDevices,
+  adminUserRoles,
+  adminUsers,
+  vendorSettings,
+} from '@1minitman/db/schema';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { randomBytes } from 'node:crypto';
+import { buildOpenApiDocument, createApp } from '../../app';
+import { createAdminGuards } from '../../platform/auth';
+import { createFieldCipher, localMasterKeySource } from '../../platform/crypto';
+import { createMemoryIdempotencyStore } from '../../platform/idempotency';
+import { testAppDeps } from '../../platform/observability/test-support';
+import { hashPassword } from '../../platform/passwords';
+import {
+  createMemoryRateLimiter,
+  createPolicyStore,
+  staticPolicySource,
+} from '../../platform/rate-limit';
+import { createCatalogueRepository, registerCatalogueExecutors } from '../catalogues';
+import { createTemplateRepository, registerTemplateExecutors } from '../notifications';
+import {
+  createConfigAdminRepository,
+  createPlatformAdminRepository,
+  registerConfigExecutors,
+  registerPlatformExecutors,
+} from '../platform-config';
+import { createDirectorySnapshotStore, createTranslationsModule } from '../translations';
+import { newRecoveryCodes } from './domain/recovery-codes';
+import { base32Decode, base32Encode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
+import {
+  createAdminAccess,
+  createMemorySignInState,
+  createPasskeyVerifier,
+  newInviteToken,
+  TOTP_SECRET_COLUMN,
+} from './index';
+import { softwareAuthenticator } from './software-authenticator.test-support';
+
+// MOD-01 exit gate, item 8 (plan §10; MOD-01-QA-followup-no-secrets-in-responses, P-0219): no
+// `/admin/v1` response carries a password hash, a TOTP secret, a recovery code or its digest, a
+// session token or its hash, or an invite token or its hash. Two admins hold every kind of secret;
+// one signs in for real and calls every operation of the admin document, reads with real ids and
+// writes in a refused or harmless form, and the sign-in, step-up and invite steps are called both
+// right and wrong. Every status, header and body is searched for every secret in every encoding
+// the API could print it in. The only place a secret may travel is the session's own Set-Cookie
+// on the steps that issue it, and there it must be HttpOnly.
+
+const url = process.env.ADMIN_DATABASE_URL;
+const memberUrl = process.env.DATABASE_URL;
+const PASSWORD = 'a long synthetic passphrase for the scan';
+const ORIGIN = 'http://localhost:5173';
+const breach = { isBreached: () => Promise.resolve(false) };
+
+/** One HTTP answer as the scanner sees it. */
+export interface Answer {
+  route: string;
+  status: number;
+  headers: Headers;
+  body: string;
+  /** The steps that issue a session: their own Set-Cookie may carry the token. */
+  issuesCookie?: boolean;
+}
+
+/** Every text form a stored byte value could be printed in. */
+const byteForms = (bytes: Uint8Array): string[] => {
+  const buffer = Buffer.from(bytes);
+  const hex = buffer.toString('hex');
+  return [
+    hex,
+    hex.toUpperCase(),
+    `\\x${hex}`,
+    buffer.toString('base64'),
+    buffer.toString('base64url'),
+    Array.from(bytes).join(','),
+  ];
+};
+
+/**
+ * What the scanner finds in one answer: `route: label` per secret seen, and a Set-Cookie that is
+ * not HttpOnly on a step that issues one. Exported for the test that proves it finds a secret.
+ */
+export const leaksIn = (answer: Answer, needles: ReadonlyMap<string, string[]>): string[] => {
+  const found: string[] = [];
+  const headerText: string[] = [];
+  answer.headers.forEach((value, name) => {
+    if (name.toLowerCase() === 'set-cookie') return;
+    headerText.push(`${name}: ${value}`);
+  });
+  for (const cookie of answer.headers.getSetCookie()) {
+    const value = cookie.split(';')[0]?.split('=').slice(1).join('=') ?? '';
+    if (answer.issuesCookie) {
+      if (value && !/;\s*HttpOnly/i.test(cookie)) {
+        found.push(`${answer.route}: a Set-Cookie without HttpOnly`);
+      }
+    } else {
+      headerText.push(`set-cookie: ${cookie}`);
+    }
+  }
+  const text = `${headerText.join('\n')}\n${answer.body}`;
+  for (const [label, forms] of needles) {
+    if (forms.some((form) => form.length >= 8 && text.includes(form))) {
+      found.push(`${answer.route}: ${label}`);
+    }
+  }
+  return found;
+};
+
+const CONFIG_WRITE =
+  'a MOD-02 configuration write: its answer carries no admin, session, factor, approval or recovery data (P-0219 review ruling); it answers here with its validation or precondition problem';
+
+/**
+ * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
+ * that exactly these, and no other write, never answered 2xx: a new operation, or a write that
+ * stops succeeding, fails the gate until it is driven to success or named here.
+ */
+export const NO_SUCCESS: Record<string, string> = {
+  'POST /break-glass/close':
+    'needs an open break-glass grant on the single break-glass account of the shared database; opening one ends that account’s sessions and opens an incident',
+  'POST /exports/{id}/download-link':
+    'needs a finished export file, which the export worker builds in object storage; the scan runs no worker',
+  'POST /catalogues/prompts': CONFIG_WRITE,
+  'PATCH /catalogues/prompts/{id}': CONFIG_WRITE,
+  'POST /catalogues/vibes': CONFIG_WRITE,
+  'PATCH /catalogues/vibes/{id}': CONFIG_WRITE,
+  'POST /catalogues/effects': CONFIG_WRITE,
+  'PATCH /catalogues/effects/{id}': CONFIG_WRITE,
+  'POST /catalogues/options': CONFIG_WRITE,
+  'PATCH /catalogues/options/{id}': CONFIG_WRITE,
+  'POST /catalogues/industries': CONFIG_WRITE,
+  'PATCH /catalogues/industries/{id}': CONFIG_WRITE,
+  'POST /catalogues/languages': CONFIG_WRITE,
+  'PATCH /catalogues/languages/{id}': CONFIG_WRITE,
+  'POST /catalogues/report-reasons': CONFIG_WRITE,
+  'PATCH /catalogues/report-reasons/{id}': CONFIG_WRITE,
+  'POST /config/flags': CONFIG_WRITE,
+  'PATCH /config/flags/{key}': CONFIG_WRITE,
+  'PUT /config/flags/{key}/overrides/{user_id}': CONFIG_WRITE,
+  'DELETE /config/flags/{key}/overrides/{user_id}': CONFIG_WRITE,
+  'PUT /config/remote/{key}': CONFIG_WRITE,
+  'POST /config/app-versions': CONFIG_WRITE,
+  'POST /config/maintenance': CONFIG_WRITE,
+  'POST /config/maintenance/{id}/cancel': CONFIG_WRITE,
+  'POST /templates': CONFIG_WRITE,
+  'PATCH /templates/{code}': CONFIG_WRITE,
+  'PATCH /security/rate-limits/{key}': CONFIG_WRITE,
+  'POST /config/markets/countries': CONFIG_WRITE,
+  'PATCH /config/markets/countries/{iso2}': CONFIG_WRITE,
+  'POST /config/markets/cities': CONFIG_WRITE,
+  'PATCH /config/markets/cities/{id}': CONFIG_WRITE,
+  'PATCH /config/vendors/{vendor}': CONFIG_WRITE,
+  'POST /jobs/{name}/run': CONFIG_WRITE,
+  'POST /jobs/runs/{id}/retry': CONFIG_WRITE,
+  'PUT /i18n/{key}/{locale}': CONFIG_WRITE,
+  'POST /i18n/{key}/{locale}/review': CONFIG_WRITE,
+  'POST /i18n/publish': CONFIG_WRITE,
+};
+
+describe('the secret scanner (P-0219)', () => {
+  test('API gate: the scanner finds a secret in a body, a header and a plain Set-Cookie, and an HttpOnly issuing cookie passes', () => {
+    const secret = new Uint8Array(randomBytes(20));
+    const needles = new Map([['admin_mfa_factors.totp_secret_enc', byteForms(secret)]]);
+    const base64 = Buffer.from(secret).toString('base64');
+    const quiet = { route: 'GET /x', status: 200, headers: new Headers(), body: '{"ok":true}' };
+    expect(leaksIn(quiet, needles)).toEqual([]);
+    expect(leaksIn({ ...quiet, body: `{"factor":"${base64}"}` }, needles)).toEqual([
+      'GET /x: admin_mfa_factors.totp_secret_enc',
+    ]);
+    const header = new Headers({ 'x-debug': Buffer.from(secret).toString('hex') });
+    expect(leaksIn({ ...quiet, headers: header }, needles)).toHaveLength(1);
+    const cookie = new Headers();
+    cookie.append('set-cookie', `mm_admin=${base64}; Path=/; HttpOnly`);
+    expect(leaksIn({ ...quiet, headers: cookie }, needles)).toHaveLength(1);
+    expect(leaksIn({ ...quiet, headers: cookie, issuesCookie: true }, needles)).toEqual([]);
+    const open = new Headers();
+    open.append('set-cookie', `mm_admin=${base64}; Path=/`);
+    expect(leaksIn({ ...quiet, headers: open, issuesCookie: true }, needles)).toEqual([
+      'GET /x: a Set-Cookie without HttpOnly',
+    ]);
+  });
+});
+
+describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate item 8)', () => {
+  let database: Database;
+  let memberDatabase: Database | null = null;
+  let app: ReturnType<typeof createApp>;
+  let operations: { method: string; template: string }[] = [];
+  const run = crypto.randomUUID().slice(0, 8);
+  const letters = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'a');
+  const cipher = createFieldCipher(localMasterKeySource(new Uint8Array(randomBytes(32))));
+  const admins: string[] = [];
+  let roleId = '';
+  /** The throwaway roles the writes act on (none is held by the admin who asks). */
+  const roleIds: string[] = [];
+  const answers: Answer[] = [];
+  /**
+   * Secret label → every text form of it, and the first answer it applies to. A secret is
+   * searched for in every answer from `from` on: a secret the API shows once on purpose (a new
+   * authenticator secret, new recovery codes) is searched for in every answer after that one.
+   */
+  const needles = new Map<string, { forms: string[]; from: number }>();
+  const add = (label: string, forms: string[], from = 0) =>
+    needles.set(label, { forms: [...(needles.get(label)?.forms ?? []), ...forms], from });
+
+  interface Seeded {
+    label: string;
+    adminId: string;
+    email: string;
+    factorId: string;
+    secret: Uint8Array;
+    codes: string[];
+  }
+  let a: Seeded;
+  let b: Seeded;
+  let session = '';
+  let ip = 0;
+  /** A new documentation-range address per call (the sign-in limits count per address). */
+  const from = () => {
+    ip += 1;
+    return `198.51.${100 + Math.floor(ip / 250)}.${(ip % 250) + 1}`;
+  };
+
+  const record = async (route: string, res: Response, issuesCookie = false) => {
+    answers.push({
+      route,
+      status: res.status,
+      headers: res.headers,
+      body: await res.text(),
+      issuesCookie,
+    });
+    return res;
+  };
+
+  /** Sends, records, and gives the status and the parsed body. */
+  const call = async (
+    route: string,
+    method: string,
+    path: string,
+    cookie: string,
+    body?: unknown,
+    issuesCookie = false,
+  ) => {
+    const res = await record(route, await send(method, path, cookie, body), issuesCookie);
+    const text = answers.at(-1)!.body;
+    return {
+      res,
+      status: res.status,
+      json: (text ? JSON.parse(text) : {}) as Record<string, unknown>,
+    };
+  };
+
+  const send = (method: string, path: string, cookie: string, body?: unknown) =>
+    app.request(`/admin/v1${path}`, {
+      method,
+      headers: {
+        'cf-connecting-ip': from(),
+        ...(cookie ? { cookie } : {}),
+        ...(method === 'GET' ? {} : { 'idempotency-key': crypto.randomUUID() }),
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+
+  /** The value of the admin session cookie a response sets, or ''. */
+  const sessionTokenOf = (res: Response) =>
+    res.headers
+      .getSetCookie()
+      .map((c) => c.split(';')[0]!)
+      .find((c) => c.startsWith('mm_admin='))
+      ?.slice('mm_admin='.length) ?? '';
+
+  const cookiesOf = (res: Response) =>
+    res.headers
+      .getSetCookie()
+      .map((c) => c.split(';')[0]!)
+      .filter((c) => !c.endsWith('='))
+      .join('; ');
+
+  const code = (secret: Uint8Array, offset = 0) => totpCode(secret, totpStep(new Date()) + offset);
+  const wrongCode = (secret: Uint8Array) =>
+    String((Number(code(secret)) + 500_000) % 1_000_000).padStart(6, '0');
+
+  /** An active admin with a password, a confirmed TOTP factor and ten recovery codes. */
+  const seed = async (label: string): Promise<Seeded> => {
+    const email = `${label}.${run}@1minit.com`;
+    const secret = generateTotpSecret();
+    const factorId = crypto.randomUUID();
+    const passwordHash = await hashPassword(PASSWORD);
+    const adminId = await withAdminTx(database, async (tx) => {
+      const [user] = await tx
+        .insert(adminUsers)
+        .values({
+          email,
+          fullName: 'Synthetic Scanned Admin',
+          displayName: `${label} ${letters}`.slice(0, 40),
+          status: 'active',
+          passwordHash,
+          passwordSetAt: new Date(),
+        })
+        .returning({ id: adminUsers.id });
+      const id = user!.id;
+      await tx.insert(adminUserRoles).values({ adminId: id, roleId });
+      await tx.insert(adminMfaFactors).values({
+        id: factorId,
+        adminId: id,
+        kind: 'totp',
+        label: 'Phone',
+        totpSecretEnc: await cipher.encrypt(TOTP_SECRET_COLUMN, factorId, secret),
+        confirmedAt: new Date(),
+      });
+      return id;
+    });
+    admins.push(adminId);
+    const { codes, digests } = newRecoveryCodes();
+    await withAdminTx(database, (tx) =>
+      tx.execute(
+        sql`SELECT admin_issue_recovery_codes(${adminId}::uuid, ARRAY[${sql.join(
+          digests.map((d) => sql`${Buffer.from(d)}::bytea`),
+          sql`, `,
+        )}])`,
+      ),
+    );
+    add(`${label}: admin_users.password_hash`, [passwordHash]);
+    add(`${label}: the TOTP secret`, [base32Encode(secret), ...byteForms(secret)]);
+    codes.forEach((plain, i) => add(`${label}: recovery code ${i + 1}`, [plain]));
+    return { label, adminId, email, factorId, secret, codes };
+  };
+
+  /** Signs in for real: password, a wrong code, the right code. The session cookie. */
+  const signIn = async (who: Seeded) => {
+    const first = await record(
+      'POST /auth/password',
+      await send('POST', '/auth/password', '', { email: who.email, password: PASSWORD }),
+      true,
+    );
+    expect(first.status).toBe(200);
+    const pending = cookiesOf(first);
+    await record(
+      'POST /auth/mfa/totp (wrong code)',
+      await send('POST', '/auth/mfa/totp', pending, {
+        factor_id: who.factorId,
+        code: wrongCode(who.secret),
+      }),
+    );
+    const second = await record(
+      'POST /auth/mfa/totp',
+      await send('POST', '/auth/mfa/totp', pending, {
+        factor_id: who.factorId,
+        code: code(who.secret),
+      }),
+      true,
+    );
+    expect(second.status).toBe(204);
+    const cookie = cookiesOf(second);
+    add(`${who.label}: the session token`, [sessionTokenOf(second)]);
+    return cookie;
+  };
+
+  /** Every stored secret of the scanned admins, read back from the columns that hold them. */
+  const storedSecrets = async (ids: string[]) => {
+    const users = await database.db
+      .select({
+        id: adminUsers.id,
+        invite: adminUsers.inviteTokenHash,
+        password: adminUsers.passwordHash,
+      })
+      .from(adminUsers)
+      .where(inArray(adminUsers.id, ids));
+    for (const u of users) {
+      if (u.password) add(`${u.id}: admin_users.password_hash`, [u.password]);
+      if (u.invite) add(`${u.id}: admin_users.invite_token_hash`, byteForms(u.invite));
+    }
+    const factors = await database.db
+      .select({ id: adminMfaFactors.id, enc: adminMfaFactors.totpSecretEnc })
+      .from(adminMfaFactors)
+      .where(inArray(adminMfaFactors.adminId, ids));
+    for (const f of factors) {
+      if (f.enc) add(`${f.id}: admin_mfa_factors.totp_secret_enc`, byteForms(f.enc));
+    }
+    const recovery = await database.db
+      .select({ hash: adminRecoveryCodes.codeHash, adminId: adminRecoveryCodes.adminId })
+      .from(adminRecoveryCodes)
+      .where(inArray(adminRecoveryCodes.adminId, ids));
+    recovery.forEach((r, i) =>
+      add(`${r.adminId}: admin_recovery_codes.code_hash ${i + 1}`, byteForms(r.hash)),
+    );
+    const sessions = await database.db
+      .select({ id: adminSessions.id, hash: adminSessions.tokenHash })
+      .from(adminSessions)
+      .where(inArray(adminSessions.adminId, ids));
+    for (const s of sessions) add(`${s.id}: admin_sessions.token_hash`, byteForms(s.hash));
+    const attempts = await database.db
+      .select({ hash: adminLoginAttempts.emailHash })
+      .from(adminLoginAttempts)
+      .where(inArray(adminLoginAttempts.adminId, ids))
+      .limit(5);
+    for (const t of attempts) add('admin_login_attempts.email_hash', byteForms(t.hash));
+  };
+
+  /**
+   * A value for one path parameter: the scan's real row where it has one, else an unknown value
+   * in the parameter's own format, so the answer is a 404 and never a 422.
+   */
+  const paramValue = (
+    template: string,
+    name: string,
+    real: boolean,
+    ids: Record<string, string>,
+  ) => {
+    // The audit row's `id` is a number; every other `{id}` names a row of another kind.
+    const own = real && (name !== 'id' || template.startsWith('/audit/')) ? ids[name] : undefined;
+    if (own) return own;
+    if (name === 'created_at') return '2000-01-01T00:00:00.000Z';
+    if (name === 'id') {
+      if (template.startsWith('/audit/')) return '9223372036854775807';
+      if (template.startsWith('/catalogues/effects')) return 'scan_unknown_effect';
+      if (template.startsWith('/catalogues/')) return '32000';
+      if (template.startsWith('/config/markets/cities')) return '2000000000';
+      return crypto.randomUUID();
+    }
+    const formats: Record<string, string> = {
+      code: 'W99',
+      iso2: 'ZZ',
+      vendor: 'termii',
+      name: 'scan.unknown_job',
+      locale: 'en',
+      key: 'scan.unknown.key',
+      token: crypto.randomUUID(),
+    };
+    return formats[name] ?? crypto.randomUUID();
+  };
+
+  const fill = (template: string, real: boolean, ids: Record<string, string>) =>
+    template.replace(/\{([^}]+)\}/g, (_, name: string) =>
+      encodeURIComponent(paramValue(template, name, real, ids)),
+    );
+
+  /** Query parameters a read needs to answer at all. */
+  const queryFor = (path: string, adminId: string) => {
+    const now = new Date();
+    const day = new Date(now.getTime() - 86_400_000);
+    if (path === '/audit') {
+      return `?from=${day.toISOString()}&to=${now.toISOString()}&admin_id=${adminId}`;
+    }
+    // Search needs a term of 2 to 100 characters; with no provider registered it answers
+    // `{ groups: [] }`, which is still scanned.
+    if (path === '/search') return '?q=scan';
+    if (path === '/config/app-versions/preview') {
+      return '?platform=ios&min_supported=1.0.0&latest=1.0.0';
+    }
+    return '';
+  };
+
+  /** An admin row with no factor, for the writes that need a given status or lock. */
+  const plainAdmin = async (label: string, values: Partial<typeof adminUsers.$inferInsert>) => {
+    const invitedOnly = values.status === 'invited';
+    const passwordHash = invitedOnly ? null : await hashPassword(PASSWORD);
+    const [row] = await withAdminTx(database, (tx) =>
+      tx
+        .insert(adminUsers)
+        .values({
+          email: `${label}.${run}@1minit.com`,
+          fullName: 'Synthetic Scanned Admin',
+          displayName: `${label} ${letters}`.slice(0, 40),
+          status: 'active',
+          ...(passwordHash ? { passwordHash, passwordSetAt: new Date() } : {}),
+          ...values,
+        })
+        .returning({ id: adminUsers.id }),
+    );
+    admins.push(row!.id);
+    return row!.id;
+  };
+
+  /** A custom role with one permission; `archived` makes it a retired role. */
+  const throwawayRole = async (tag: string, archived = false) => {
+    const id = await withAdminTx(database, async (tx) => {
+      const [role] = await tx
+        .insert(adminRoles)
+        .values({
+          key: `scan_${tag}_${letters}`,
+          name: `Scan ${tag} ${letters}`,
+          description: 'A throwaway role for the no-secrets scan',
+          ...(archived ? { archivedAt: new Date() } : {}),
+        })
+        .returning({ id: adminRoles.id });
+      await tx
+        .insert(adminRolePermissions)
+        .values({ roleId: role!.id, permissionKey: 'users.read' });
+      return role!.id;
+    });
+    roleIds.push(id);
+    return id;
+  };
+
+  beforeAll(async () => {
+    database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 4 });
+    if (memberUrl) {
+      memberDatabase = createDatabase({
+        url: memberUrl,
+        surface: 'member',
+        appEnv: 'local',
+        max: 2,
+      });
+    }
+    const access = createAdminAccess({
+      appEnv: 'local',
+      database,
+      signIn: {
+        state: createMemorySignInState(),
+        cipher,
+        passkeys: createPasskeyVerifier(ORIGIN),
+        breach,
+        passwordFloorMs: 0,
+      },
+    });
+    // The approval executors the API registers at start (main.ts), so every request is accepted.
+    registerConfigExecutors(access.approvalRegistry);
+    registerPlatformExecutors(access.approvalRegistry);
+    registerCatalogueExecutors(access.approvalRegistry);
+    registerTemplateExecutors(access.approvalRegistry);
+    // Every permission, through a test role: no `super_admin` grant (its holders are counted).
+    roleId = await withAdminTx(database, async (tx) => {
+      const [role] = await tx
+        .insert(adminRoles)
+        .values({
+          key: `scan_${letters}`,
+          name: `Scan ${letters}`,
+          description: 'Every permission, for the no-secrets scan',
+        })
+        .returning({ id: adminRoles.id });
+      await tx.execute(
+        sql`INSERT INTO admin_role_permissions (role_id, permission_key)
+            SELECT ${role!.id}::uuid, key FROM admin_permissions`,
+      );
+      return role!.id;
+    });
+    a = await seed('scan-a');
+    b = await seed('scan-b');
+    const base = testAppDeps();
+    // The sign-in steps refuse without `admin.login`; generous here, the scan is not a limit test.
+    const policies = createPolicyStore(
+      staticPolicySource([
+        {
+          key: 'admin.login',
+          scope: 'account_ip',
+          maxRequests: 1_000,
+          windowSeconds: 900,
+          lockoutSeconds: 1800,
+          algorithm: 'sliding_window',
+          isActive: true,
+        },
+      ]),
+    );
+    await policies.reload();
+    const surfaces = {
+      ...base.surfaces,
+      rateLimits: { policies, limiter: createMemoryRateLimiter() },
+      idempotency: createMemoryIdempotencyStore(),
+      auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
+      adminAccess: {
+        readMe: access.readMe,
+        signIn: access.signIn!,
+        approvals: access.approvals,
+        rbac: access.rbac,
+        auditLog: access.auditLog,
+        exports: access.exports,
+        adminDirectory: access.adminDirectory,
+        adminDevices: access.adminDevices,
+        breakGlass: access.breakGlass,
+      },
+      notificationTemplates: { repository: createTemplateRepository(database) },
+      configAdmin: {
+        repository: createConfigAdminRepository(database),
+        dropFlagCache: () => Promise.resolve(),
+      },
+      platformAdmin: { repository: createPlatformAdminRepository(database) },
+      catalogues: { repository: createCatalogueRepository(database) },
+      ...(memberDatabase
+        ? {
+            translations: createTranslationsModule({
+              adminDatabase: database,
+              memberDatabase,
+              snapshots: createDirectorySnapshotStore(`/tmp/no-secrets-${run}`),
+            }),
+          }
+        : {}),
+    };
+    app = createApp({ ...base, surfaces });
+    const doc = buildOpenApiDocument({ ...base, surfaces }, 'admin') as {
+      paths?: Record<string, Record<string, unknown>>;
+    };
+    operations = Object.entries(doc.paths ?? {})
+      .filter(([path]) => path.startsWith('/admin/v1'))
+      .flatMap(([path, item]) =>
+        Object.keys(item)
+          .filter((m) => ['get', 'post', 'put', 'patch', 'delete'].includes(m))
+          .map((m) => ({ method: m.toUpperCase(), template: path.slice('/admin/v1'.length) })),
+      );
+
+    // `POST /break-glass/activate` needs the database's one `is_break_glass` account, sealed
+    // (suspended, with a factor), and no seed makes it. Take the one there or make it, as
+    // break-glass.test.ts does, so this test passes alone on a fresh database. A made one carries
+    // this run's address, so afterAll strips it like the other admins; the account stays sealed
+    // (`uq_one_break_glass` allows one, and break-glass.test.ts leaves it the same way). The
+    // activation request is A's, so the scan cancels it with A's other pending requests.
+    const [sealed] = await database.db
+      .select({ id: adminUsers.id })
+      .from(adminUsers)
+      .where(eq(adminUsers.isBreakGlass, true));
+    await withAdminTx(database, async (tx) => {
+      const account =
+        sealed?.id ??
+        (
+          await tx
+            .insert(adminUsers)
+            .values({
+              email: `break-glass.${run}@1minit.com`,
+              fullName: 'Synthetic Break Glass Account',
+              displayName: 'Break glass',
+              status: 'suspended',
+              passwordHash: 'synthetic-not-a-real-hash',
+              passwordSetAt: new Date(),
+              isBreakGlass: true,
+            })
+            .returning({ id: adminUsers.id })
+        )[0]!.id;
+      const [factor] = await tx
+        .select({ id: adminMfaFactors.id })
+        .from(adminMfaFactors)
+        .where(and(eq(adminMfaFactors.adminId, account), isNull(adminMfaFactors.revokedAt)))
+        .limit(1);
+      if (!factor) {
+        // A valid passkey row (the account holds no authenticator app, TRX-123 (8)).
+        await tx.insert(adminMfaFactors).values({
+          adminId: account,
+          kind: 'webauthn',
+          label: 'test key',
+          webauthnCredentialId: new Uint8Array(randomBytes(16)),
+          webauthnPublicKey: new Uint8Array(randomBytes(32)),
+          webauthnSignCount: 0,
+          confirmedAt: new Date(),
+        });
+      }
+    });
+  }, 60_000);
+
+  afterAll(async () => {
+    await withAdminTx(database, async (tx) => {
+      const made = await tx
+        .select({ id: adminUsers.id })
+        .from(adminUsers)
+        .where(sql`${adminUsers.email} LIKE ${`%.${run}@1minit.com`}`);
+      const ids = [...new Set([...admins, ...made.map((row) => row.id)])];
+      if (ids.length > 0) {
+        await tx.delete(adminUserRoles).where(inArray(adminUserRoles.adminId, ids));
+        await tx.delete(adminTrustedDevices).where(inArray(adminTrustedDevices.adminId, ids));
+        await tx.delete(adminSecurityAlerts).where(inArray(adminSecurityAlerts.adminId, ids));
+        await tx
+          .update(adminSessions)
+          .set({ revokedAt: new Date(), revokeReason: 'test_cleanup' })
+          .where(and(inArray(adminSessions.adminId, ids), isNull(adminSessions.revokedAt)));
+      }
+      const roles = [roleId, ...roleIds].filter(Boolean);
+      if (roles.length > 0) {
+        await tx.delete(adminUserRoles).where(inArray(adminUserRoles.roleId, roles));
+        await tx.delete(adminRolePermissions).where(inArray(adminRolePermissions.roleId, roles));
+        await tx.delete(adminRoles).where(inArray(adminRoles.id, roles));
+      }
+    });
+    await memberDatabase?.close();
+    await database.close();
+  });
+
+  test('API gate: no /admin/v1 response carries a password hash, TOTP secret, recovery code, session token or invite token (item 8)', async () => {
+    const REASON = 'a synthetic reason for the scan';
+    // B signs in too, so lists that show other admins show one with live secrets; B decides.
+    const bSession = await signIn(b);
+    session = await signIn(a);
+    const target = await seed('scan-target');
+
+    // An invited admin: the accept step, right and wrong, and its token in the needles.
+    const { token, tokenHash } = newInviteToken();
+    const [invited] = await withAdminTx(database, (tx) =>
+      tx
+        .insert(adminUsers)
+        .values({
+          email: `scan-invited.${run}@1minit.com`,
+          fullName: 'Synthetic Invited Admin',
+          displayName: `scan invited ${letters}`.slice(0, 40),
+          status: 'invited',
+          inviteTokenHash: tokenHash,
+          inviteExpiresAt: new Date(Date.now() + 72 * 3_600_000),
+        })
+        .returning({ id: adminUsers.id }),
+    );
+    admins.push(invited!.id);
+    add('the invite token', [token]);
+    add('admin_users.invite_token_hash (invited)', byteForms(tokenHash));
+    const accepted = await record(
+      'POST /invites/{token}/accept',
+      await send('POST', `/invites/${token}/accept`, '', {}),
+      true,
+    );
+    expect(accepted.status).toBe(204);
+    add("the invited admin's session token", [sessionTokenOf(accepted)]);
+    await record(
+      'POST /invites/{token}/accept (used token)',
+      await send('POST', `/invites/${token}/accept`, '', {}),
+    );
+
+    // Step-up: a wrong code, then a write after the step-up has expired, then a right code.
+    await record(
+      'POST /auth/step-up (wrong code)',
+      await send('POST', '/auth/step-up', session, {
+        factor_id: a.factorId,
+        code: wrongCode(a.secret),
+      }),
+    );
+    await withAdminTx(database, (tx) =>
+      tx
+        .update(adminSessions)
+        .set({ reauthAt: new Date(Date.now() - 86_400_000) })
+        .where(and(eq(adminSessions.adminId, a.adminId), isNull(adminSessions.revokedAt))),
+    );
+    const stale = await record(
+      'POST /admin-sessions/revoke-all (step-up expired)',
+      await send('POST', '/admin-sessions/revoke-all', session, {
+        admin_id: b.adminId,
+        reason: REASON,
+      }),
+    );
+    expect(stale.status).toBe(403);
+    const steppedUp = async (who: Seeded, cookie: string) => {
+      const res = await call(
+        'POST /auth/step-up',
+        'POST',
+        '/auth/step-up',
+        cookie,
+        { factor_id: who.factorId, code: code(who.secret, 1) },
+        true,
+      );
+      expect(res.status).toBe(200);
+    };
+    await steppedUp(a, session);
+    await steppedUp(b, bSession);
+
+    // A signs in twice more: with a recovery code, and with a passkey it registers first.
+    const passwordStep = async () => {
+      const res = await call(
+        'POST /auth/password',
+        'POST',
+        '/auth/password',
+        '',
+        { email: a.email, password: PASSWORD },
+        true,
+      );
+      expect(res.status).toBe(200);
+      return cookiesOf(res.res);
+    };
+    const byCode = await call(
+      'POST /auth/recovery-code',
+      'POST',
+      '/auth/recovery-code',
+      await passwordStep(),
+      { code: a.codes[0] },
+      true,
+    );
+    expect(byCode.status).toBe(204);
+    add('scan-a: the recovery-code session token', [sessionTokenOf(byCode.res)]);
+    const [byCodeSession] = await database.db
+      .select({ id: adminSessions.id })
+      .from(adminSessions)
+      .where(and(eq(adminSessions.adminId, a.adminId), isNull(adminSessions.revokedAt)))
+      .orderBy(desc(adminSessions.createdAt))
+      .limit(1);
+    await call(
+      'DELETE /me/sessions/{session_id}',
+      'DELETE',
+      `/me/sessions/${byCodeSession?.id ?? ''}`,
+      session,
+    );
+    const key = softwareAuthenticator(ORIGIN);
+    const registration = await call(
+      'POST /me/mfa/webauthn/register/options',
+      'POST',
+      '/me/mfa/webauthn/register/options',
+      session,
+      { label: 'Laptop' },
+    );
+    const registered = await call(
+      'POST /me/mfa/webauthn/register/verify',
+      'POST',
+      '/me/mfa/webauthn/register/verify',
+      session,
+      key.register(registration.json as { challenge: string }),
+    );
+    expect(registered.status).toBe(201);
+    const pendingPasskey = await passwordStep();
+    const request = await call(
+      'POST /auth/mfa/webauthn/options',
+      'POST',
+      '/auth/mfa/webauthn/options',
+      pendingPasskey,
+      {},
+    );
+    const byPasskey = await call(
+      'POST /auth/mfa/webauthn/verify',
+      'POST',
+      '/auth/mfa/webauthn/verify',
+      pendingPasskey,
+      key.assert(request.json as { challenge: string }),
+      true,
+    );
+    expect(byPasskey.status).toBe(204);
+    add('scan-a: the passkey session token', [sessionTokenOf(byPasskey.res)]);
+
+    // A second authenticator: its secret is shown once, by the start step, and never again.
+    const started = await call('POST /me/mfa/totp/start', 'POST', '/me/mfa/totp/start', session, {
+      label: 'Second phone',
+    });
+    const newSecret = base32Decode(String(started.json.secret));
+    add(
+      'scan-a: the second TOTP secret',
+      [String(started.json.secret), ...byteForms(newSecret)],
+      answers.length,
+    );
+    const newFactor = String(started.json.factor_id);
+    await call('POST /me/mfa/totp/confirm', 'POST', '/me/mfa/totp/confirm', session, {
+      factor_id: newFactor,
+      code: totpCode(newSecret, totpStep(new Date())),
+    });
+    await storedSecrets([a.adminId]);
+    await call('DELETE /me/mfa/{factor_id}', 'DELETE', `/me/mfa/${newFactor}`, session);
+
+    // New recovery codes: shown once, by the regenerate step, and never again.
+    const regenerated = await call(
+      'POST /me/recovery-codes/regenerate',
+      'POST',
+      '/me/recovery-codes/regenerate',
+      session,
+      {},
+    );
+    expect(regenerated.status).toBe(200);
+    const freshCodes = regenerated.json.codes as string[];
+    expect(freshCodes.length).toBeGreaterThan(0);
+    const shown = answers.length;
+    freshCodes.forEach((plain, i) =>
+      add(`scan-a: regenerated recovery code ${i + 1}`, [plain], shown),
+    );
+
+    // A's own sessions: keep this one alive, end the others; then a new password.
+    await call('POST /auth/keep-alive', 'POST', '/auth/keep-alive', session, {}, true);
+    await call(
+      'POST /me/sessions/revoke-others',
+      'POST',
+      '/me/sessions/revoke-others',
+      session,
+      {},
+    );
+    await call('POST /me/password', 'POST', '/me/password', session, {
+      password: `another long synthetic passphrase ${run}`,
+    });
+
+    // The invited admin's sessions: one ended, then all.
+    const [invitedSession] = await database.db
+      .select({ id: adminSessions.id })
+      .from(adminSessions)
+      .where(and(eq(adminSessions.adminId, invited!.id), isNull(adminSessions.revokedAt)));
+    await call(
+      'DELETE /admin-sessions/{session_id}',
+      'DELETE',
+      `/admin-sessions/${invitedSession?.id ?? ''}`,
+      session,
+      { reason: REASON },
+    );
+    await call('POST /admin-sessions/revoke-all', 'POST', '/admin-sessions/revoke-all', session, {
+      admin_id: invited!.id,
+      reason: REASON,
+    });
+
+    // Admin management, on throwaway admins in the status each write needs.
+    const suspended = await plainAdmin('scan-suspended', { status: 'suspended' });
+    const pendingInvite = await plainAdmin('scan-pending', {
+      status: 'invited',
+      inviteTokenHash: newInviteToken().tokenHash,
+      inviteExpiresAt: new Date(Date.now() + 72 * 3_600_000),
+    });
+    const locked = await plainAdmin('scan-locked', {
+      lockedUntil: new Date(Date.now() + 3_600_000),
+      lockedAt: new Date(),
+      failedLogins: 5,
+      lockReason: 'failed_logins',
+    });
+    const custom = await throwawayRole('custom');
+    const retired = await throwawayRole('retired', true);
+    const held = await throwawayRole('held');
+    const writes: [string, string, string, string, object][] = [
+      [
+        'PATCH /admins/{admin_id}',
+        'PATCH',
+        `/admins/${target.adminId}`,
+        session,
+        { display_name: 'Scan Renamed' },
+      ],
+      ['POST /admins/{admin_id}/suspend', 'POST', `/admins/${target.adminId}/suspend`, session, {}],
+      [
+        'POST /admins/{admin_id}/reset-mfa',
+        'POST',
+        `/admins/${target.adminId}/reset-mfa`,
+        session,
+        {},
+      ],
+      [
+        'POST /admins/{admin_id}/deactivate',
+        'POST',
+        `/admins/${target.adminId}/deactivate`,
+        session,
+        {},
+      ],
+      [
+        'POST /admins/{admin_id}/reactivate',
+        'POST',
+        `/admins/${suspended}/reactivate`,
+        session,
+        {},
+      ],
+      [
+        'POST /admins/{admin_id}/resend-invite',
+        'POST',
+        `/admins/${pendingInvite}/resend-invite`,
+        session,
+        {},
+      ],
+      ['POST /admins/{admin_id}/unlock', 'POST', `/admins/${locked}/unlock`, session, {}],
+      [
+        'POST /admins/invite',
+        'POST',
+        '/admins/invite',
+        session,
+        {
+          email: `scan-new.${run}@1minit.com`,
+          full_name: 'Synthetic Invited Admin',
+          display_name: `scan new ${letters}`.slice(0, 40),
+          roles: [{ role_id: custom, scope_kind: 'global' }],
+        },
+      ],
+      [
+        'POST /roles',
+        'POST',
+        '/roles',
+        session,
+        {
+          key: `scan_made_${letters}`,
+          name: `Scan made ${letters}`,
+          description: 'A role asked for by the no-secrets scan',
+          permissions: ['users.read'],
+        },
+      ],
+      [
+        'PATCH /roles/{role_id}',
+        'PATCH',
+        `/roles/${custom}`,
+        session,
+        { name: `Scan renamed ${letters}` },
+      ],
+      [
+        'PUT /roles/{role_id}/permissions',
+        'PUT',
+        `/roles/${custom}/permissions`,
+        session,
+        { permissions: ['users.read', 'users.ban'] },
+      ],
+      [
+        'POST /roles/{role_id}/clone',
+        'POST',
+        `/roles/${custom}/clone`,
+        session,
+        {
+          key: `scan_copy_${letters}`,
+          name: `Scan copy ${letters}`,
+          description: 'A copy asked for by the no-secrets scan',
+        },
+      ],
+      ['POST /roles/{role_id}/retire', 'POST', `/roles/${custom}/retire`, session, {}],
+      ['POST /roles/{role_id}/restore', 'POST', `/roles/${retired}/restore`, session, {}],
+      [
+        'POST /grants',
+        'POST',
+        '/grants',
+        session,
+        { admin_id: target.adminId, role_id: custom, scope_kind: 'global' },
+      ],
+      [
+        'POST /admin-devices',
+        'POST',
+        '/admin-devices',
+        session,
+        { mfa_factor_id: String(registered.json.id), label: 'Scan laptop', platform: 'macos' },
+      ],
+      ['POST /break-glass/activate', 'POST', '/break-glass/activate', session, {}],
+      [
+        'POST /audit/exports',
+        'POST',
+        '/audit/exports',
+        session,
+        {
+          from: new Date(Date.now() - 86_400_000).toISOString(),
+          to: new Date().toISOString(),
+          format: 'csv',
+        },
+      ],
+      [
+        'POST /config/vendors/{vendor}/rotate-secret',
+        'POST',
+        '/config/vendors/termii/rotate-secret',
+        session,
+        {},
+      ],
+    ];
+    const asked = new Map<string, string>();
+    for (const [route, method, path, cookie, body] of writes) {
+      const res = await call(route, method, path, cookie, { ...body, reason: REASON });
+      if (typeof res.json.approval_id === 'string') asked.set(route, res.json.approval_id);
+    }
+    const [vendor] = await database.db
+      .select({ ref: vendorSettings.secretRef })
+      .from(vendorSettings)
+      .where(eq(vendorSettings.vendor, 'termii'));
+    if (vendor?.ref) add('vendor_settings.secret_ref (termii)', [vendor.ref]);
+
+    // A grant to extend and revoke, a device to revoke and an alert to answer.
+    const [grant] = await withAdminTx(database, (tx) =>
+      tx
+        .insert(adminUserRoles)
+        .values({
+          adminId: target.adminId,
+          roleId: held,
+          expiresAt: new Date(Date.now() + 86_400_000),
+        })
+        .returning({ id: adminUserRoles.id }),
+    );
+    await call('POST /grants/{grant_id}/extend', 'POST', `/grants/${grant!.id}/extend`, session, {
+      expires_at: new Date(Date.now() + 2 * 86_400_000).toISOString(),
+      reason: REASON,
+    });
+    await call('POST /grants/{grant_id}/revoke', 'POST', `/grants/${grant!.id}/revoke`, session, {
+      reason: REASON,
+    });
+    const [device] = await withAdminTx(database, (tx) =>
+      tx
+        .insert(adminTrustedDevices)
+        .values({
+          adminId: target.adminId,
+          label: 'Scan device',
+          platform: 'macos',
+          mfaFactorId: target.factorId,
+          approvedBy: b.adminId,
+        })
+        .returning({ id: adminTrustedDevices.id }),
+    );
+    await call(
+      'POST /admin-devices/{device_id}/revoke',
+      'POST',
+      `/admin-devices/${device!.id}/revoke`,
+      session,
+      { reason: REASON },
+    );
+    const [alert] = await withAdminTx(database, (tx) =>
+      tx
+        .insert(adminSecurityAlerts)
+        .values({ rule: 'new_network', adminId: a.adminId, ip: '198.51.100.250' })
+        .returning({ id: adminSecurityAlerts.id }),
+    );
+    await call(
+      'POST /security-alerts/{alert_id}/respond',
+      'POST',
+      `/security-alerts/${alert!.id}/respond`,
+      session,
+      { answer: 'expected', reason: REASON },
+    );
+
+    // B decides: approves (and so executes) the rename, rejects the permission change. A cancels
+    // every request still pending, so none is left open on the shared database.
+    const executed = asked.get('PATCH /roles/{role_id}') ?? '';
+    const approved = await call(
+      'POST /approvals/{approval_id}/approve',
+      'POST',
+      `/approvals/${executed}/approve`,
+      bSession,
+      { note: 'approved by the scan' },
+    );
+    expect(approved.status).toBe(200);
+    expect(approved.json.executed_at).toBeTruthy();
+    await call(
+      'POST /approvals/{approval_id}/reject',
+      'POST',
+      `/approvals/${asked.get('PUT /roles/{role_id}/permissions') ?? ''}/reject`,
+      bSession,
+      { note: 'rejected by the scan' },
+    );
+    const open = await database.db
+      .select({ id: adminApprovals.id })
+      .from(adminApprovals)
+      .where(and(eq(adminApprovals.requestedBy, a.adminId), eq(adminApprovals.status, 'pending')));
+    for (const { id } of open) {
+      await call(
+        'POST /approvals/{approval_id}/cancel',
+        'POST',
+        `/approvals/${id}/cancel`,
+        session,
+        {},
+      );
+    }
+
+    await storedSecrets([
+      a.adminId,
+      b.adminId,
+      target.adminId,
+      invited!.id,
+      suspended,
+      pendingInvite,
+      locked,
+    ]);
+
+    const [audit] = await database.db
+      .select({ id: adminAuditLog.id, createdAt: adminAuditLog.createdAt })
+      .from(adminAuditLog)
+      .where(eq(adminAuditLog.adminId, a.adminId))
+      .orderBy(desc(adminAuditLog.id))
+      .limit(1);
+    const [bSessionRow] = await database.db
+      .select({ id: adminSessions.id })
+      .from(adminSessions)
+      .where(and(eq(adminSessions.adminId, b.adminId), isNull(adminSessions.revokedAt)));
+    const ids: Record<string, string> = {
+      admin_id: b.adminId,
+      role_id: custom,
+      grant_id: grant!.id,
+      factor_id: b.factorId,
+      session_id: bSessionRow?.id ?? '',
+      approval_id: executed,
+      device_id: device!.id,
+      alert_id: alert!.id,
+      created_at: audit?.createdAt.toISOString() ?? '',
+      id: String(audit?.id ?? ''),
+    };
+    const succeeded = () =>
+      new Set(answers.filter((x) => x.status >= 200 && x.status < 300).map((x) => x.route));
+
+    // Every operation: reads with real ids (and with unknown well-formed ones, for the 404
+    // bodies), the writes not yet driven to success with an empty body and unknown ids. The
+    // sign-out runs last; the stream is an open response with no body to wait for.
+    const skipped = ['GET /stream'];
+    /** The steps that may set the session cookie (issue, renew or clear it). */
+    const ISSUING = [
+      'POST /auth/password',
+      'POST /auth/mfa/totp',
+      'POST /auth/recovery-code',
+      'POST /auth/mfa/webauthn/verify',
+      'POST /invites/{token}/accept',
+      'POST /auth/step-up',
+      'POST /auth/keep-alive',
+      'POST /auth/sign-out',
+    ];
+    const last = 'POST /auth/sign-out';
+    const order = [...operations].sort(
+      (x, y) =>
+        Number(`${x.method} ${x.template}` === last) - Number(`${y.method} ${y.template}` === last),
+    );
+    for (const op of order) {
+      const name = `${op.method} ${op.template}`;
+      if (skipped.includes(name)) continue;
+      if (op.method === 'GET') {
+        const path = fill(op.template, true, ids);
+        await record(
+          name,
+          await send('GET', `${path}${queryFor(op.template, b.adminId)}`, session),
+        );
+        if (op.template.includes('{')) {
+          await record(
+            `${name} (unknown)`,
+            await send('GET', fill(op.template, false, ids), session),
+          );
+        }
+      } else if (!succeeded().has(name)) {
+        // A write the steps above drove to success is not sent again (a second regenerate would
+        // show codes the needles do not hold); the others answer here with their problem.
+        await record(
+          name,
+          await send(op.method, fill(op.template, false, ids), session, {}),
+          ISSUING.includes(name),
+        );
+      }
+    }
+
+    const scanned = new Set(answers.map((answer) => answer.route.replace(/ \(.*\)$/, '')));
+    const notScanned = operations
+      .map((op) => `${op.method} ${op.template}`)
+      .filter((name) => !scanned.has(name) && !skipped.includes(name));
+    expect(notScanned).toEqual([]);
+    expect(operations.length).toBeGreaterThan(100);
+    expect(needles.size).toBeGreaterThan(20);
+
+    // Every write reached a 2xx except exactly those named, with their reason, in NO_SUCCESS.
+    const ok = succeeded();
+    const neverOk = operations
+      .filter((op) => op.method !== 'GET')
+      .map((op) => `${op.method} ${op.template}`)
+      .filter((name) => !skipped.includes(name) && !ok.has(name))
+      .sort();
+    expect(neverOk).toEqual(Object.keys(NO_SUCCESS).sort());
+    // Every read got well-formed values, and nothing failed on the server.
+    expect(
+      answers.filter((x) => x.route.startsWith('GET ') && x.status === 422).map((x) => x.route),
+    ).toEqual([]);
+    expect(answers.filter((x) => x.status >= 500).map((x) => `${x.route}: ${x.status}`)).toEqual(
+      [],
+    );
+
+    const leaks = answers.flatMap((answer, index) =>
+      leaksIn(
+        answer,
+        new Map(
+          [...needles]
+            .filter(([, needle]) => needle.from <= index)
+            .map(([label, needle]) => [label, needle.forms]),
+        ),
+      ),
+    );
+    expect(leaks).toEqual([]);
+  }, 300_000);
+});
