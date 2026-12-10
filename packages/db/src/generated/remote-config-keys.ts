@@ -175,6 +175,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'admin',
   },
+  'analytics.batch_max_events': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'events',
+    min: 1,
+    max: null,
+    group: 'analytics',
+  },
   'app.recommended_update_snooze_days': {
     valueType: 'int',
     isPublic: true,
