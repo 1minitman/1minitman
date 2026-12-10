@@ -37,6 +37,9 @@ import { Route as AccessAuditChainRouteImport } from './routes/access.audit.chai
 import { Route as AccessRolesIndexRouteImport } from './routes/access.roles.index'
 import { Route as AccessRolesRoleIdRouteImport } from './routes/access.roles.$roleId'
 import { Route as AccessRolesNewRouteImport } from './routes/access.roles.new'
+import { Route as PlatformFlagsIndexRouteImport } from './routes/platform.flags.index'
+import { Route as PlatformFlagsKeyRouteImport } from './routes/platform.flags.$key'
+import { Route as PlatformFlagsNewRouteImport } from './routes/platform.flags.new'
 import { Route as AccessAuditCreatedAtIdRouteImport } from './routes/access.audit.$createdAt.$id'
 import { Route as AccessRolesRoleIdEditRouteImport } from './routes/access.roles.$roleId_.edit'
 
@@ -181,6 +184,21 @@ const AccessRolesNewRoute = AccessRolesNewRouteImport.update({
   path: '/access/roles/new',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PlatformFlagsIndexRoute = PlatformFlagsIndexRouteImport.update({
+  id: '/platform/flags/',
+  path: '/platform/flags/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformFlagsKeyRoute = PlatformFlagsKeyRouteImport.update({
+  id: '/platform/flags/$key',
+  path: '/platform/flags/$key',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformFlagsNewRoute = PlatformFlagsNewRouteImport.update({
+  id: '/platform/flags/new',
+  path: '/platform/flags/new',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AccessAuditCreatedAtIdRoute = AccessAuditCreatedAtIdRouteImport.update({
   id: '/access/audit/$createdAt/$id',
   path: '/access/audit/$createdAt/$id',
@@ -217,10 +235,13 @@ export interface FileRoutesByFullPath {
   '/access/audit/chain': typeof AccessAuditChainRoute
   '/access/roles/$roleId': typeof AccessRolesRoleIdRoute
   '/access/roles/new': typeof AccessRolesNewRoute
+  '/platform/flags/$key': typeof PlatformFlagsKeyRoute
+  '/platform/flags/new': typeof PlatformFlagsNewRoute
   '/access/admins/': typeof AccessAdminsIndexRoute
   '/access/approvals/': typeof AccessApprovalsIndexRoute
   '/access/audit/': typeof AccessAuditIndexRoute
   '/access/roles/': typeof AccessRolesIndexRoute
+  '/platform/flags/': typeof PlatformFlagsIndexRoute
   '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
   '/access/roles/$roleId/edit': typeof AccessRolesRoleIdEditRoute
 }
@@ -249,10 +270,13 @@ export interface FileRoutesByTo {
   '/access/audit/chain': typeof AccessAuditChainRoute
   '/access/roles/$roleId': typeof AccessRolesRoleIdRoute
   '/access/roles/new': typeof AccessRolesNewRoute
+  '/platform/flags/$key': typeof PlatformFlagsKeyRoute
+  '/platform/flags/new': typeof PlatformFlagsNewRoute
   '/access/admins': typeof AccessAdminsIndexRoute
   '/access/approvals': typeof AccessApprovalsIndexRoute
   '/access/audit': typeof AccessAuditIndexRoute
   '/access/roles': typeof AccessRolesIndexRoute
+  '/platform/flags': typeof PlatformFlagsIndexRoute
   '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
   '/access/roles/$roleId/edit': typeof AccessRolesRoleIdEditRoute
 }
@@ -282,10 +306,13 @@ export interface FileRoutesById {
   '/access/audit/chain': typeof AccessAuditChainRoute
   '/access/roles/$roleId': typeof AccessRolesRoleIdRoute
   '/access/roles/new': typeof AccessRolesNewRoute
+  '/platform/flags/$key': typeof PlatformFlagsKeyRoute
+  '/platform/flags/new': typeof PlatformFlagsNewRoute
   '/access/admins/': typeof AccessAdminsIndexRoute
   '/access/approvals/': typeof AccessApprovalsIndexRoute
   '/access/audit/': typeof AccessAuditIndexRoute
   '/access/roles/': typeof AccessRolesIndexRoute
+  '/platform/flags/': typeof PlatformFlagsIndexRoute
   '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
   '/access/roles/$roleId_/edit': typeof AccessRolesRoleIdEditRoute
 }
@@ -316,10 +343,13 @@ export interface FileRouteTypes {
     | '/access/audit/chain'
     | '/access/roles/$roleId'
     | '/access/roles/new'
+    | '/platform/flags/$key'
+    | '/platform/flags/new'
     | '/access/admins/'
     | '/access/approvals/'
     | '/access/audit/'
     | '/access/roles/'
+    | '/platform/flags/'
     | '/access/audit/$createdAt/$id'
     | '/access/roles/$roleId/edit'
   fileRoutesByTo: FileRoutesByTo
@@ -348,10 +378,13 @@ export interface FileRouteTypes {
     | '/access/audit/chain'
     | '/access/roles/$roleId'
     | '/access/roles/new'
+    | '/platform/flags/$key'
+    | '/platform/flags/new'
     | '/access/admins'
     | '/access/approvals'
     | '/access/audit'
     | '/access/roles'
+    | '/platform/flags'
     | '/access/audit/$createdAt/$id'
     | '/access/roles/$roleId/edit'
   id:
@@ -380,10 +413,13 @@ export interface FileRouteTypes {
     | '/access/audit/chain'
     | '/access/roles/$roleId'
     | '/access/roles/new'
+    | '/platform/flags/$key'
+    | '/platform/flags/new'
     | '/access/admins/'
     | '/access/approvals/'
     | '/access/audit/'
     | '/access/roles/'
+    | '/platform/flags/'
     | '/access/audit/$createdAt/$id'
     | '/access/roles/$roleId_/edit'
   fileRoutesById: FileRoutesById
@@ -413,10 +449,13 @@ export interface RootRouteChildren {
   AccessAuditChainRoute: typeof AccessAuditChainRoute
   AccessRolesRoleIdRoute: typeof AccessRolesRoleIdRoute
   AccessRolesNewRoute: typeof AccessRolesNewRoute
+  PlatformFlagsKeyRoute: typeof PlatformFlagsKeyRoute
+  PlatformFlagsNewRoute: typeof PlatformFlagsNewRoute
   AccessAdminsIndexRoute: typeof AccessAdminsIndexRoute
   AccessApprovalsIndexRoute: typeof AccessApprovalsIndexRoute
   AccessAuditIndexRoute: typeof AccessAuditIndexRoute
   AccessRolesIndexRoute: typeof AccessRolesIndexRoute
+  PlatformFlagsIndexRoute: typeof PlatformFlagsIndexRoute
   AccessAuditCreatedAtIdRoute: typeof AccessAuditCreatedAtIdRoute
   AccessRolesRoleIdEditRoute: typeof AccessRolesRoleIdEditRoute
 }
@@ -619,6 +658,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AccessRolesNewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/platform/flags/': {
+      id: '/platform/flags/'
+      path: '/platform/flags'
+      fullPath: '/platform/flags/'
+      preLoaderRoute: typeof PlatformFlagsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/flags/$key': {
+      id: '/platform/flags/$key'
+      path: '/platform/flags/$key'
+      fullPath: '/platform/flags/$key'
+      preLoaderRoute: typeof PlatformFlagsKeyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/flags/new': {
+      id: '/platform/flags/new'
+      path: '/platform/flags/new'
+      fullPath: '/platform/flags/new'
+      preLoaderRoute: typeof PlatformFlagsNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/access/audit/$createdAt/$id': {
       id: '/access/audit/$createdAt/$id'
       path: '/access/audit/$createdAt/$id'
@@ -661,10 +721,13 @@ const rootRouteChildren: RootRouteChildren = {
   AccessAuditChainRoute: AccessAuditChainRoute,
   AccessRolesRoleIdRoute: AccessRolesRoleIdRoute,
   AccessRolesNewRoute: AccessRolesNewRoute,
+  PlatformFlagsKeyRoute: PlatformFlagsKeyRoute,
+  PlatformFlagsNewRoute: PlatformFlagsNewRoute,
   AccessAdminsIndexRoute: AccessAdminsIndexRoute,
   AccessApprovalsIndexRoute: AccessApprovalsIndexRoute,
   AccessAuditIndexRoute: AccessAuditIndexRoute,
   AccessRolesIndexRoute: AccessRolesIndexRoute,
+  PlatformFlagsIndexRoute: PlatformFlagsIndexRoute,
   AccessAuditCreatedAtIdRoute: AccessAuditCreatedAtIdRoute,
   AccessRolesRoleIdEditRoute: AccessRolesRoleIdEditRoute,
 }

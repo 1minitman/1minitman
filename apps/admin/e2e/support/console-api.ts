@@ -63,6 +63,8 @@ export interface FakeState {
     query: string;
     body: unknown;
     idempotencyKey: string | null;
+    /** The `If-Match` the request carried (MOD-02-ADM-01a). */
+    ifMatch: string | null;
   }[];
 }
 
@@ -129,6 +131,8 @@ export const fakeSession = (change: Partial<FakeSession> = {}): FakeSession => (
 export interface Answer {
   status: number;
   json?: unknown;
+  /** Extra response headers, such as a row's `ETag`. */
+  headers?: Record<string, string>;
 }
 type Handler = (
   body: unknown,
@@ -586,6 +590,11 @@ const PATTERNS: [RegExp, string][] = [
   [/^\/admin\/v1\/roles\/[0-9a-f-]{36}\/permissions$/, '/admin/v1/roles/{role_id}/permissions'],
   [/^\/admin\/v1\/grants\/[0-9a-f-]{36}\/revoke$/, '/admin/v1/grants/{grant_id}/revoke'],
   [/^\/admin\/v1\/grants\/[0-9a-f-]{36}\/extend$/, '/admin/v1/grants/{grant_id}/extend'],
+  [
+    /^\/admin\/v1\/config\/flags\/[a-z0-9_.]+\/overrides$/,
+    '/admin/v1/config/flags/{key}/overrides',
+  ],
+  [/^\/admin\/v1\/config\/flags\/[a-z0-9_.]+$/, '/admin/v1/config/flags/{key}'],
   [/^\/admin\/v1\/approvals\/[0-9a-f-]{36}$/, '/admin/v1/approvals/{approval_id}'],
   [/^\/admin\/v1\/approvals\/[0-9a-f-]{36}\/approve$/, '/admin/v1/approvals/{approval_id}/approve'],
   [/^\/admin\/v1\/approvals\/[0-9a-f-]{36}\/reject$/, '/admin/v1/approvals/{approval_id}/reject'],
@@ -699,6 +708,7 @@ export const fakeConsoleApi = async (
       query: url.search.slice(1),
       body,
       idempotencyKey: (await request.headerValue('idempotency-key')) ?? null,
+      ifMatch: (await request.headerValue('if-match')) ?? null,
     });
     const handler = overrides[operation] ?? DEFAULTS[operation];
     const answer = handler
@@ -707,7 +717,10 @@ export const fakeConsoleApi = async (
     await route.fulfill({
       status: answer.status,
       // The API's clock: this process's, moved on with the page's by `forwardClock`.
-      headers: { date: new Date(Date.now() + state.clockAhead).toUTCString() },
+      headers: {
+        date: new Date(Date.now() + state.clockAhead).toUTCString(),
+        ...answer.headers,
+      },
       ...(answer.json === undefined
         ? {}
         : {
