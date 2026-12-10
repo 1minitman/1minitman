@@ -2030,77 +2030,18 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/me/sign-in-methods": {
+    "/v1/auth/phone/start": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * List my sign-in methods (D17)
-         * @description The password, Google, Apple and sign-in phone of this account, each with whether it can be removed: never the only one (rule 17). Needs a member session, no re-authentication.
-         */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description The methods. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["SignInMethods"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `suspended`: Account suspended */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `dependency_unavailable`: Dependency unavailable */
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
+        get?: never;
         put?: never;
         /**
-         * Add Google, Apple or a password (D17)
-         * @description Google or Apple: a fresh id token and its raw nonce, verified as at sign-in; an identity live on another account is 409 `provider_conflict`. Password: only when the account has none (change one with `PUT /v1/me/password`), with the sign-up password rules. A method the account already has is 409 `method_already_linked`. Needs re-authentication in the last five minutes (rule 25). Answers the full list.
+         * Send a sign-in code by SMS (P1)
+         * @description Answers 202 for every well-formed number, whether or not it signs an account in (GAP-MOD03-37): a code is sent by SMS only to a verified number with phone sign-in on. Keep `challenge_id` for `verify`. One code a minute and five an hour per number (rule 6), 20 starts an hour per address. Send `X-Client-Platform`. 503 until SMS codes can be sent.
          */
         post: {
             parameters: {
@@ -2111,29 +2052,20 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["AddSignInMethodRequest"];
+                    "application/json": components["schemas"]["PhoneStartRequest"];
                 };
             };
             responses: {
-                /** @description Added; the methods now. */
-                200: {
+                /** @description A code was sent if the number signs in. */
+                202: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["SignInMethods"];
+                        "application/json": components["schemas"]["PhoneCodeSent"];
                     };
                 };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired; `provider_token_invalid`: Provider token invalid */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `suspended`: Account suspended; `reauth_required`: Re-authentication required */
+                /** @description `integrity_failed`: Integrity check failed */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -2142,7 +2074,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `method_already_linked`: Method already linked; `provider_conflict`: Provider conflict */
+                /** @description `cooldown`: Cooldown */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2153,6 +2085,15 @@ export interface paths {
                 };
                 /** @description `validation`: Validation failed */
                 422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2178,15 +2119,6 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `provider_error`: Provider error */
-                502: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
                 /** @description `dependency_unavailable`: Dependency unavailable */
                 503: {
                     headers: {
@@ -2204,7 +2136,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/me/sign-in-methods/{method}": {
+    "/v1/auth/phone/verify": {
         parameters: {
             query?: never;
             header?: never;
@@ -2213,39 +2145,33 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post?: never;
         /**
-         * Remove a sign-in method (D17)
-         * @description Unlinks Google or Apple, deletes the password, or stops the phone signing in (the number stays on the account). The only method cannot be removed: 409 `last_method` (rule 17). Sessions stay signed in. Needs re-authentication in the last five minutes (rule 25).
+         * Sign in with the SMS code (P1)
+         * @description The right code signs the member in on this device: the code proves it, so no second step follows, and the new-device alert is still sent (GAP-MOD03-38). Three wrong codes lock the number for 30 minutes (rule 7). A number that signs nobody in only ever answers as a wrong or expired code. Send `X-Client-Platform`.
          */
-        delete: {
+        post: {
             parameters: {
                 query?: never;
                 header?: never;
-                path: {
-                    method: components["schemas"]["SignInMethodKind"];
-                };
+                path?: never;
                 cookie?: never;
             };
-            requestBody?: never;
-            responses: {
-                /** @description Removed. */
-                204: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PhoneVerifyRequest"];
                 };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
+            };
+            responses: {
+                /** @description Signed in. */
+                200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/problem+json": components["schemas"]["Problem"];
+                        "application/json": components["schemas"]["MemberSignedIn"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `reauth_required`: Re-authentication required */
+                /** @description `integrity_failed`: Integrity check failed */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -2254,8 +2180,8 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `not_found`: Not found */
-                404: {
+                /** @description `code_expired`: Code expired */
+                410: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2263,17 +2189,17 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `last_method`: Last sign-in method */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
+                /** @description `validation`: Validation failed; `code_wrong`: Code wrong */
                 422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2301,6 +2227,7 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2784,30 +2711,23 @@ export interface components {
             /** @enum {string} */
             status: "active";
         };
-        SignInMethods: {
-            methods: components["schemas"]["SignInMethod"][];
+        PhoneCodeSent: components["schemas"]["CodeSent"] & {
+            /** Format: uuid */
+            challenge_id: string;
         };
-        SignInMethod: {
-            method: components["schemas"]["SignInMethodKind"];
-            /** Format: date-time */
-            added_at: string;
-            /** Format: date-time */
-            last_used_at?: string;
-            email_hint?: string;
-            phone_hint?: string;
-            removable: boolean;
+        PhoneStartRequest: {
+            e164: string;
+            /** @description Install identifier, 8 to 128 printable ASCII characters. */
+            device_id: string;
+            integrity_token?: string | null;
         };
-        /** @enum {string} */
-        SignInMethodKind: "password" | "google" | "apple" | "phone";
-        AddSignInMethodRequest: {
-            /** @enum {string} */
-            method: "google" | "apple";
-            id_token: string;
-            nonce: string;
-        } | {
-            /** @enum {string} */
-            method: "password";
-            password: string;
+        PhoneVerifyRequest: {
+            /** Format: uuid */
+            challenge_id: string;
+            code: string;
+            /** @description Install identifier, 8 to 128 printable ASCII characters. */
+            device_id: string;
+            integrity_token?: string | null;
         };
         I18nCatalogue: {
             /** @enum {string} */

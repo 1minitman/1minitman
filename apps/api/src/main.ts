@@ -45,9 +45,9 @@ import {
   createPasswordReset,
   createRedisResetTokens,
   createResetStore,
+  createPhoneSignInModule,
   createSessionTokens,
   createOAuthModule,
-  createSignInMethodsModule,
   createSignInModule,
   oauthAudiencesFromEnv,
   integrityVerifierFor,
@@ -383,15 +383,10 @@ const memberOAuth =
         logger,
       })
     : null;
-// MOD-03-API-06b: D17's sign-in methods, beside the providers they link.
-const memberSignInMethods = memberOAuth
-  ? createSignInMethodsModule({
-      database,
-      redis,
-      core: credentialCore,
-      audiences: oauthAudiencesFromEnv(env),
-      logger,
-    })
+// Phone sign-in (MOD-03-API-07) on the same core and sign-in step. The SMS sender waits for MOD-11's
+// template (GAP-MOD03-36): both routes answer 503 until it is wired.
+const memberPhone = memberSignIn
+  ? createPhoneSignInModule({ database, core: credentialCore, signIn: memberSignIn, logger })
   : null;
 
 const app = createApp({
@@ -424,7 +419,7 @@ const app = createApp({
     memberSignup,
     ...(memberOAuth ? { memberOAuth } : {}),
     memberOnboarding,
-    ...(memberSignInMethods ? { memberSignInMethods } : {}),
+    ...(memberPhone ? { memberPhone } : {}),
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),

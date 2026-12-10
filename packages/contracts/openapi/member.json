@@ -1706,110 +1706,81 @@
           "status"
         ]
       },
-      "SignInMethods": {
-        "type": "object",
-        "properties": {
-          "methods": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SignInMethod"
-            }
-          }
-        },
-        "required": [
-          "methods"
-        ]
-      },
-      "SignInMethod": {
-        "type": "object",
-        "properties": {
-          "method": {
-            "$ref": "#/components/schemas/SignInMethodKind"
-          },
-          "added_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "last_used_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "email_hint": {
-            "type": "string"
-          },
-          "phone_hint": {
-            "type": "string"
-          },
-          "removable": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "method",
-          "added_at",
-          "removable"
-        ]
-      },
-      "SignInMethodKind": {
-        "type": "string",
-        "enum": [
-          "password",
-          "google",
-          "apple",
-          "phone"
-        ]
-      },
-      "AddSignInMethodRequest": {
-        "anyOf": [
+      "PhoneCodeSent": {
+        "allOf": [
           {
-            "type": "object",
-            "properties": {
-              "method": {
-                "type": "string",
-                "enum": [
-                  "google",
-                  "apple"
-                ]
-              },
-              "id_token": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 8192
-              },
-              "nonce": {
-                "type": "string",
-                "minLength": 16,
-                "maxLength": 128
-              }
-            },
-            "required": [
-              "method",
-              "id_token",
-              "nonce"
-            ],
-            "additionalProperties": false
+            "$ref": "#/components/schemas/CodeSent"
           },
           {
             "type": "object",
             "properties": {
-              "method": {
+              "challenge_id": {
                 "type": "string",
-                "enum": [
-                  "password"
-                ]
-              },
-              "password": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 1024
+                "format": "uuid"
               }
             },
             "required": [
-              "method",
-              "password"
-            ],
-            "additionalProperties": false
+              "challenge_id"
+            ]
           }
+        ]
+      },
+      "PhoneStartRequest": {
+        "type": "object",
+        "properties": {
+          "e164": {
+            "type": "string",
+            "pattern": "^\\+[1-9][0-9]{6,14}$"
+          },
+          "device_id": {
+            "type": "string",
+            "pattern": "^[\\x21-\\x7e]{8,128}$",
+            "description": "Install identifier, 8 to 128 printable ASCII characters."
+          },
+          "integrity_token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 8192
+          }
+        },
+        "required": [
+          "e164",
+          "device_id"
+        ]
+      },
+      "PhoneVerifyRequest": {
+        "type": "object",
+        "properties": {
+          "challenge_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16
+          },
+          "device_id": {
+            "type": "string",
+            "pattern": "^[\\x21-\\x7e]{8,128}$",
+            "description": "Install identifier, 8 to 128 printable ASCII characters."
+          },
+          "integrity_token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 8192
+          }
+        },
+        "required": [
+          "challenge_id",
+          "code",
+          "device_id"
         ]
       },
       "I18nCatalogue": {
@@ -4237,138 +4208,40 @@
         }
       }
     },
-    "/v1/me/sign-in-methods": {
-      "get": {
-        "tags": [
-          "Member account"
-        ],
-        "summary": "List my sign-in methods (D17)",
-        "description": "The password, Google, Apple and sign-in phone of this account, each with whether it can be removed: never the only one (rule 17). Needs a member session, no re-authentication.",
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "responses": {
-          "200": {
-            "description": "The methods.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SignInMethods"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`suspended`: Account suspended",
-            "x-problem-codes": [
-              "suspended"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
-            "x-problem-codes": [
-              "dependency_unavailable"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      },
+    "/v1/auth/phone/start": {
       "post": {
         "tags": [
-          "Member account"
+          "Member auth"
         ],
-        "summary": "Add Google, Apple or a password (D17)",
-        "description": "Google or Apple: a fresh id token and its raw nonce, verified as at sign-in; an identity live on another account is 409 `provider_conflict`. Password: only when the account has none (change one with `PUT /v1/me/password`), with the sign-up password rules. A method the account already has is 409 `method_already_linked`. Needs re-authentication in the last five minutes (rule 25). Answers the full list.",
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": "login.ip",
+        "summary": "Send a sign-in code by SMS (P1)",
+        "description": "Answers 202 for every well-formed number, whether or not it signs an account in (GAP-MOD03-37): a code is sent by SMS only to a verified number with phone sign-in on. Keep `challenge_id` for `verify`. One code a minute and five an hour per number (rule 6), 20 starts an hour per address. Send `X-Client-Platform`. 503 until SMS codes can be sent.",
+        "security": [],
+        "x-rate-limit-policy": "otp.phone_start.ip",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AddSignInMethodRequest"
+                "$ref": "#/components/schemas/PhoneStartRequest"
               }
             }
           }
         },
         "responses": {
-          "200": {
-            "description": "Added; the methods now.",
+          "202": {
+            "description": "A code was sent if the number signs in.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SignInMethods"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired; `provider_token_invalid`: Provider token invalid",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired",
-              "provider_token_invalid"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/PhoneCodeSent"
                 }
               }
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `reauth_required`: Re-authentication required",
+            "description": "`integrity_failed`: Integrity check failed",
             "x-problem-codes": [
-              "suspended",
-              "reauth_required"
+              "integrity_failed"
             ],
             "content": {
               "application/problem+json": {
@@ -4379,10 +4252,9 @@
             }
           },
           "409": {
-            "description": "`method_already_linked`: Method already linked; `provider_conflict`: Provider conflict",
+            "description": "`cooldown`: Cooldown",
             "x-problem-codes": [
-              "method_already_linked",
-              "provider_conflict"
+              "cooldown"
             ],
             "content": {
               "application/problem+json": {
@@ -4396,6 +4268,19 @@
             "description": "`validation`: Validation failed",
             "x-problem-codes": [
               "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
             ],
             "content": {
               "application/problem+json": {
@@ -4431,19 +4316,6 @@
               }
             }
           },
-          "502": {
-            "description": "`provider_error`: Provider error",
-            "x-problem-codes": [
-              "provider_error"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
           "503": {
             "description": "`dependency_unavailable`: Dependency unavailable",
             "x-problem-codes": [
@@ -4460,52 +4332,40 @@
         }
       }
     },
-    "/v1/me/sign-in-methods/{method}": {
-      "delete": {
+    "/v1/auth/phone/verify": {
+      "post": {
         "tags": [
-          "Member account"
+          "Member auth"
         ],
-        "summary": "Remove a sign-in method (D17)",
-        "description": "Unlinks Google or Apple, deletes the password, or stops the phone signing in (the number stays on the account). The only method cannot be removed: 409 `last_method` (rule 17). Sessions stay signed in. Needs re-authentication in the last five minutes (rule 25).",
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
+        "summary": "Sign in with the SMS code (P1)",
+        "description": "The right code signs the member in on this device: the code proves it, so no second step follows, and the new-device alert is still sent (GAP-MOD03-38). Three wrong codes lock the number for 30 minutes (rule 7). A number that signs nobody in only ever answers as a wrong or expired code. Send `X-Client-Platform`.",
+        "security": [],
         "x-rate-limit-policy": null,
-        "parameters": [
-          {
-            "schema": {
-              "$ref": "#/components/schemas/SignInMethodKind"
-            },
-            "required": true,
-            "name": "method",
-            "in": "path"
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneVerifyRequest"
+              }
+            }
           }
-        ],
+        },
         "responses": {
-          "204": {
-            "description": "Removed."
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
+          "200": {
+            "description": "Signed in.",
             "content": {
-              "application/problem+json": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/MemberSignedIn"
                 }
               }
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `reauth_required`: Re-authentication required",
+            "description": "`integrity_failed`: Integrity check failed",
             "x-problem-codes": [
-              "suspended",
-              "reauth_required"
+              "integrity_failed"
             ],
             "content": {
               "application/problem+json": {
@@ -4515,23 +4375,10 @@
               }
             }
           },
-          "404": {
-            "description": "`not_found`: Not found",
+          "410": {
+            "description": "`code_expired`: Code expired",
             "x-problem-codes": [
-              "not_found"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`last_method`: Last sign-in method",
-            "x-problem-codes": [
-              "last_method"
+              "code_expired"
             ],
             "content": {
               "application/problem+json": {
@@ -4542,9 +4389,23 @@
             }
           },
           "422": {
-            "description": "`validation`: Validation failed",
+            "description": "`validation`: Validation failed; `code_wrong`: Code wrong",
             "x-problem-codes": [
-              "validation"
+              "validation",
+              "code_wrong"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
             ],
             "content": {
               "application/problem+json": {
