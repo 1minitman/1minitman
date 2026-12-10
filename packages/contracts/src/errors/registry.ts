@@ -108,6 +108,7 @@ export const PROBLEM_CODES = {
   method_already_linked: def('auth', 409, 'never', 'Method already linked'),
   already_answered: def('auth', 409, 'refresh', 'Already answered'),
   onboarding_incomplete: def('auth', 409, 'refresh', 'Onboarding incomplete'),
+  password_reset_required: def('auth', 409, 'never', 'Password reset required'),
   version_not_current: def('auth', 422, 'refresh', 'Version not current'),
 
   // ---- 4.5 Domain codes by module

@@ -201,6 +201,22 @@ export {
 } from './infrastructure/reset-store';
 export { createCredentialConfig } from './infrastructure/credential-store';
 export { mountResetRoutes, type ResetRoutesDeps } from './http/reset-routes';
+// MOD-03-API-08: the member's own account, sign-out and the entitlement source.
+export { createSignOut, type SignOut, type SignOutScope } from './infrastructure/sign-out';
+export {
+  createPasswordChange,
+  type PasswordChange,
+  type PasswordChangeDeps,
+} from './infrastructure/password-change';
+export {
+  createAccountRepository,
+  ENTITLEMENT_CACHE_TIMEOUT_MS,
+  postgresEntitlementSource,
+  redisEntitlementCache,
+  SETTINGS_DEFAULTS,
+  type AccountRepository,
+} from './infrastructure/account-repository';
+export { mountAccountRoutes, type AccountRoutesDeps } from './http/account-routes';
 // MOD-03-API-06a: Google and Apple sign-in, S2 linking and OB4 (rules 16, 18).
 export {
   createOAuthModule,

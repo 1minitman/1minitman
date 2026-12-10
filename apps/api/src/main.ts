@@ -14,6 +14,7 @@ import {
 } from './modules/admin-access';
 import { createRangeBreachCheck } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
+import { createEntitlementResolver } from '@1minitman/entitlements';
 import {
   createCatalogueRepository,
   createMemberOptionsSource,
@@ -39,6 +40,7 @@ import {
   accessTokenKeysFromEnv,
   createAccessTokens,
   createCredentialConfig,
+  createAccountRepository,
   createCredentialCore,
   createEmailSignupModule,
   createMemberSetupModule,
@@ -51,9 +53,13 @@ import {
   createOAuthModule,
   createSignInMethodsModule,
   createSignInModule,
+  createPasswordChange,
+  createSignOut,
   oauthAudiencesFromEnv,
   integrityVerifierFor,
   postgresAccountStatus,
+  postgresEntitlementSource,
+  redisEntitlementCache,
 } from './modules/member-identity';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
@@ -154,7 +160,8 @@ if (!sessionTokens) {
     missing: ['JWT_PRIVATE_KEY', 'JWT_PUBLIC_KEY'],
   });
 }
-// The credential core (MOD-03-API-01), shared by sign-in and the password reset.
+// The credential core (MOD-03-API-01), shared by sign-in, the password reset and the password
+// change (MOD-03-API-08).
 const credentialCore = createCredentialCore({
   database,
   redis,
@@ -427,7 +434,35 @@ const app = createApp({
     readOnlyGate,
     memberIdentity: {
       reset: memberRecovery,
-      ...(sessionTokens ? { tokens: sessionTokens } : {}),
+      ...(sessionTokens
+        ? {
+            tokens: sessionTokens,
+            signOut: createSignOut({ database, tokens: sessionTokens, logger }),
+          }
+        : {}),
+      // PUT /v1/me/password (MOD-03-API-08, GAP-MOD03-76): re-auth's check, the E5 policy.
+      ...(sessionTokens && memberSignIn
+        ? {
+            passwordChange: createPasswordChange({
+              database,
+              checkCurrent: (memberId, password) => memberSignIn.checkPassword(memberId, password),
+              newPassword: credentialCore.newPassword,
+              tokens: sessionTokens,
+              logger,
+            }),
+          }
+        : {}),
+      // MOD-03-API-08: the member's own account and the read-only entitlements (ruling R2).
+      repository: createAccountRepository(database),
+      entitlements: createEntitlementResolver({
+        source: postgresEntitlementSource(database),
+        cache: redisEntitlementCache(redis),
+        onCacheError: (operation, error) =>
+          logger.warn('entitlement cache unavailable, read from the database', {
+            operation,
+            error: error instanceof Error ? error.message : String(error),
+          }),
+      }),
       ...(memberSignIn ? { signIn: memberSignIn } : {}),
     },
     memberSignup,

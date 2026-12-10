@@ -1,0 +1,140 @@
+import {
+  logoutOthersRoute,
+  logoutRoute,
+  meEntitlementsRoute,
+  mePasswordRoute,
+  meRoute,
+  meSessionDeleteRoute,
+  meSessionsDeleteOthersRoute,
+  meSessionsListRoute,
+  meSettingsGetRoute,
+  meSettingsPutRoute,
+} from '@1minitman/contracts/routes';
+import type { EntitlementResolver } from '@1minitman/entitlements';
+import type { Context } from 'hono';
+import {
+  currentMember,
+  type AccountStatus,
+  type MemberGuards,
+} from '../../../platform/auth/member';
+import { ProblemError } from '../../../platform/errors';
+import type { AppEnv } from '../../../platform/http/context';
+import type { Router } from '../../../platform/http/router';
+import type { PasswordChange } from '../infrastructure/password-change';
+import type { SignOut } from '../infrastructure/sign-out';
+import type { AccountRepository } from '../infrastructure/account-repository';
+
+/** What the account routes need; without them (no database or tokens) every route answers 503. */
+export interface AccountRoutesDeps {
+  guards: MemberGuards;
+  repository?: AccountRepository;
+  entitlements?: EntitlementResolver;
+  signOut?: SignOut;
+  passwordChange?: PasswordChange;
+}
+
+const need = <T>(dep: T | undefined): T => {
+  if (!dep) throw new ProblemError('dependency_unavailable');
+  return dep;
+};
+
+/** A member with no row (deleted meanwhile) is no longer signed in. */
+const found = <T>(value: T | null): T => {
+  if (value === null) throw new ProblemError('unauthenticated');
+  return value;
+};
+
+/** Every account status but `deleted` (GAP-MOD03-75). */
+export const ANY_LIVE_STATUS: readonly AccountStatus[] = [
+  'onboarding',
+  'active',
+  'restricted',
+  'suspended',
+  'banned',
+  'deletion_pending',
+];
+
+/** `GET /v1/me`, entitlements, settings, sessions, sign-out and password (MOD-03-API-08). */
+export const mountAccountRoutes = (router: Router, deps: AccountRoutesDeps): Router => {
+  // GAP-MOD03-75: `GET /v1/me` and the sign-out and session routes take every status but
+  // deleted (onboarding resumes, H6 and AS5 read `/me`, signing out always works); entitlements,
+  // settings and the password change take the default (active, restricted).
+  const member = deps.guards.requireMember();
+  const anyStatus = deps.guards.requireMember({ allow: ANY_LIVE_STATUS });
+  router.use('/me', anyStatus);
+  for (const path of ['/me/sessions', '/me/sessions/*', '/auth/logout', '/auth/logout-others']) {
+    router.use(path, anyStatus);
+  }
+  for (const path of ['/me/entitlements', '/me/settings', '/me/password']) {
+    router.use(path, member);
+  }
+  router.use('/me/password', deps.guards.requireRecentAuth());
+
+  router.openapi(meRoute, async (c) => {
+    const me = found(await need(deps.repository).me(currentMember(c).memberId));
+    return c.json(me as never, 200);
+  });
+
+  router.openapi(meEntitlementsRoute, async (c) => {
+    const resolved = found(await need(deps.entitlements).resolve(currentMember(c).memberId));
+    return c.json(
+      {
+        role: resolved.role,
+        plan: resolved.plan,
+        is_verified: resolved.isVerified,
+        is_restricted: resolved.isRestricted,
+        entitlements: resolved.entitlements,
+      },
+      200,
+    );
+  });
+
+  router.openapi(meSettingsGetRoute, async (c) => {
+    const settings = found(await need(deps.repository).settings(currentMember(c).memberId));
+    return c.json(settings as never, 200);
+  });
+
+  router.openapi(meSettingsPutRoute, async (c) => {
+    const change = c.req.valid('json');
+    const settings = found(
+      await need(deps.repository).updateSettings(currentMember(c).memberId, change),
+    );
+    return c.json(settings as never, 200);
+  });
+
+  router.openapi(meSessionsListRoute, async (c) => {
+    const principal = currentMember(c);
+    const items = await need(deps.repository).sessions(principal.memberId, principal.sessionId);
+    return c.json({ items } as never, 200);
+  });
+
+  router.openapi(meSessionDeleteRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const ended = await need(deps.signOut).end(currentMember(c), { kind: 'one', sessionId: id });
+    if (!ended) throw new ProblemError('not_found');
+    return c.body(null, 204);
+  });
+
+  const others = async (c: Context<AppEnv>) => {
+    await need(deps.signOut).end(currentMember(c), { kind: 'others' });
+    return c.body(null, 204);
+  };
+  router.openapi(meSessionsDeleteOthersRoute, others);
+  router.openapi(logoutOthersRoute, others);
+
+  router.openapi(mePasswordRoute, async (c) => {
+    const body = c.req.valid('json');
+    await need(deps.passwordChange).change(currentMember(c), {
+      currentPassword: body.current_password,
+      newPassword: body.new_password,
+      signOutOthers: body.sign_out_others,
+    });
+    return c.body(null, 204);
+  });
+
+  router.openapi(logoutRoute, async (c) => {
+    await need(deps.signOut).end(currentMember(c), { kind: 'this' });
+    return c.body(null, 204);
+  });
+  return router;
+};
