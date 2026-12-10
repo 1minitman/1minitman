@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   actorText,
+  auditAppended,
   auditQuery,
   auditSearch,
   auditTargetLink,
   auditTime,
   chainBadge,
   cleanFilters,
+  isSuperAdmin,
   prettyJson,
   rangeRefusal,
   runResult,
@@ -238,5 +240,34 @@ describe('auditSearch', () => {
     expect(
       searchFilters({ range: 'today', from: 'a', to: 'b', order: 'asc', action: 'member.' }),
     ).toEqual({ action: 'member.' });
+  });
+});
+
+describe('auditAppended', () => {
+  it('reads the id, action and time of a new row', () => {
+    expect(
+      auditAppended(
+        JSON.stringify({
+          type: 'audit.appended',
+          data: { id: '44821', action: 'role.update', created_at: '2026-11-19T20:14:02Z' },
+        }),
+      ),
+    ).toEqual({ id: '44821', action: 'role.update', created_at: '2026-11-19T20:14:02Z' });
+  });
+
+  it('is nothing for anything else', () => {
+    expect(auditAppended('not json')).toBe(undefined);
+    expect(auditAppended('null')).toBe(undefined);
+    expect(auditAppended(JSON.stringify({ data: { id: 7, action: 'x', created_at: 'y' } }))).toBe(
+      undefined,
+    );
+  });
+});
+
+describe('isSuperAdmin', () => {
+  it('holds only with the super_admin role', () => {
+    expect(isSuperAdmin({ roles: [{ key: 'reviewer' }, { key: 'super_admin' }] })).toBe(true);
+    expect(isSuperAdmin({ roles: [{ key: 'reviewer' }] })).toBe(false);
+    expect(isSuperAdmin(undefined)).toBe(false);
   });
 });
