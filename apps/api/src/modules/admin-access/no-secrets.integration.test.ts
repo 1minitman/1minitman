@@ -161,6 +161,7 @@ export const NO_SUCCESS: Record<string, string> = {
   'PATCH /config/markets/countries/{iso2}': CONFIG_WRITE,
   'POST /config/markets/cities': CONFIG_WRITE,
   'PATCH /config/markets/cities/{id}': CONFIG_WRITE,
+  'PATCH /config/markets/languages/{code}': CONFIG_WRITE,
   'PATCH /config/vendors/{vendor}': CONFIG_WRITE,
   'POST /jobs/{name}/run': CONFIG_WRITE,
   'POST /jobs/runs/{id}/retry': CONFIG_WRITE,
@@ -431,6 +432,9 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       if (template.startsWith('/config/markets/cities')) return '2000000000';
       return crypto.randomUUID();
     }
+    // A language code under `/config/markets/languages`; elsewhere `{code}` is a template's.
+    if (name === 'code' && template.startsWith('/config/markets/languages'))
+      return real ? 'en' : 'zzz';
     const formats: Record<string, string> = {
       code: 'W99',
       iso2: 'ZZ',
