@@ -1,5 +1,6 @@
-// Rendering of one e-mail for `notifications.deliver` v1 (MOD-11-WRK-01a, TRX-149). Pure: the
-// copy (`i18n_strings`), the values and the link base come in; text or a reason comes out.
+// Rendering of a notification's copy (MOD-11-WRK-01a, TRX-149), shared by `notifications.deliver`
+// and the admin preview and test send (MOD-11-API-04b), so a preview shows what delivery sends.
+// Pure: the copy (`i18n_strings`), the values and the link base come in; text or a reason comes out.
 //
 // v1 renders plain text only: no MJML layout exists yet (NT3, GAP-MOD11-05). An ICU string may use
 // simple arguments (`{code}`) and the doubled apostrophe (`''`); any other ICU syntax (plural,

@@ -3,6 +3,8 @@ import {
   adminTemplateGetRoute,
   adminTemplateListRoute,
   adminTemplatePatchRoute,
+  adminTemplatePreviewRoute,
+  adminTemplateTestSendRoute,
 } from '@1minitman/contracts/routes';
 import type { Context } from 'hono';
 import { currentAdmin, type AdminGuards } from '../../../platform/auth/admin';
@@ -14,11 +16,13 @@ import { idempotent, type IdempotencyStore } from '../../../platform/idempotency
 import { approvalAccepted, auditContextFrom, type ApprovalEngine } from '../../admin-access';
 import { BadCursorError, patchKind, templateProblem } from '../domain/templates';
 import { REQUIRED_CHANNELS_ACTION } from '../infrastructure/template-executors';
+import type { TemplatePreview } from '../infrastructure/template-preview';
 import type { Refusal, TemplateRepository } from '../infrastructure/template-repository';
 
 // `/admin/v1/templates` (MOD-11-API-04a; plan §4, [ADM A25]; TRX-152). Reads and direct edits
 // under `notifications.templates`, each write with a reason; a change of `required_channels` is
-// an approval request through MOD-01's engine (GAP-MOD11-17).
+// an approval request through MOD-01's engine (GAP-MOD11-17). Preview and the e-mail test send
+// (MOD-11-API-04b, TRX-164) use the delivery renderer; a test send goes to the caller only.
 
 const PERMISSION = 'notifications.templates';
 
@@ -28,11 +32,14 @@ export interface TemplateAdminDeps {
   /** Absent (documents, tests of other modules): every route refuses with 503. */
   repository?: TemplateRepository;
   approvals?: Pick<ApprovalEngine, 'request'>;
+  /** Absent: preview and test send refuse with 503. */
+  preview?: TemplatePreview;
 }
 
 const down = (): Promise<never> => Promise.reject(new ProblemError('dependency_unavailable'));
 const unwiredRepository: TemplateRepository = { list: down, get: down, create: down, update: down };
 const unwiredApprovals: Pick<ApprovalEngine, 'request'> = { request: down };
+const unwiredPreview: TemplatePreview = { preview: down, testSend: down };
 
 const refuse = (refusal: Omit<Refusal, 'ok'>): never => {
   throw new ProblemError(refusal.code, refusal.details as ProblemDetails | undefined);
@@ -44,11 +51,14 @@ export const mountTemplateAdminRoutes = (router: Router, deps: TemplateAdminDeps
   const { guards } = deps;
   const repository = deps.repository ?? unwiredRepository;
   const approvals = deps.approvals ?? unwiredApprovals;
+  const preview = deps.preview ?? unwiredPreview;
   const write = idempotent(deps.idempotency);
 
   router.on('GET', ['/templates', '/templates/:code'], guards.requireAdmin(PERMISSION));
   router.on('POST', '/templates', guards.requireAdmin(PERMISSION), write);
   router.on('PATCH', '/templates/:code', guards.requireAdmin(PERMISSION), requireIfMatch(), write);
+  router.on('POST', '/templates/:code/preview', guards.requireAdmin(PERMISSION));
+  router.on('POST', '/templates/:code/test-send', guards.requireAdmin(PERMISSION), write);
 
   router.openapi(adminTemplateListRoute, async (c) => {
     try {
@@ -141,6 +151,33 @@ export const mountTemplateAdminRoutes = (router: Router, deps: TemplateAdminDeps
     if (!result.ok) return refuse(result);
     setETag(c, String(result.value.version));
     return c.json(result.value as never, 200) as never;
+  });
+
+  router.openapi(adminTemplatePreviewRoute, async (c) => {
+    const { code } = c.req.valid('param');
+    const { params, locales, channels, recipient_kind } = c.req.valid('json');
+    const result = await preview.preview(code, {
+      params,
+      locales,
+      channels,
+      recipientKind: recipient_kind,
+    });
+    if (!result.ok) return refuse(result);
+    return c.json(result.value as never, 200);
+  });
+
+  router.openapi(adminTemplateTestSendRoute, async (c) => {
+    const { code } = c.req.valid('param');
+    const { reason, locale, params, recipient_kind } = c.req.valid('json');
+    const context = auditContextFrom(c, { permissionKey: PERMISSION, reason });
+    // The recipient is the signed-in admin: the session's id, never a value of the request.
+    const result = await preview.testSend(context, currentAdmin(c).adminId, code, {
+      locale,
+      params,
+      recipientKind: recipient_kind,
+    });
+    if (!result.ok) return refuse(result);
+    return c.json(result.value, 202);
   });
 
   return router;
