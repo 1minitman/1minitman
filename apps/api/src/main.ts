@@ -22,6 +22,7 @@ import {
 } from './modules/catalogues';
 import {
   createAnnouncementRepository,
+  createMemberAnnouncements,
   createNotifications,
   createBroadcastRepository,
   createDeliveryLogs,
@@ -514,6 +515,7 @@ const app = createApp({
     memberSetup,
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
+    memberAnnouncements: createMemberAnnouncements(database),
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
 import {
   adminAuditLog,
@@ -68,6 +68,11 @@ let passwordChecks = 0;
 let passwordCheckMs = 0;
 const hashesChecked: string[] = [];
 
+/** One argon2 hash of the test password for every fixture in this file: each hash costs
+ * ~130 ms, and no test here tells two records apart by their hash. */
+let passwordHashOnce: Promise<string> | undefined;
+const sharedPasswordHash = () => (passwordHashOnce ??= hashPassword(PASSWORD));
+
 describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12, 15)', () => {
   let database: Database;
   let app: ReturnType<typeof createApp>;
@@ -93,7 +98,7 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
   ) => {
     const email = `${label}.${run}@1minit.com`;
     const secret = generateTotpSecret();
-    const passwordHash = await hashPassword(PASSWORD);
+    const passwordHash = await sharedPasswordHash();
     const ids = await withAdminTx(database, async (tx) => {
       const [user] = await tx
         .insert(adminUsers)
@@ -178,9 +183,19 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         .orderBy(adminAuditLog.id)
     ).map((row) => row.action);
 
+  /**
+   * Rule 8's floor (600 ms on every password-step answer) is on only for the tests that set this:
+   * the rule-8 and rule-10 tests below. The others sign in through an access built with
+   * `passwordFloorMs: 0`, the same in every other way, so a sign-in does not wait the floor.
+   */
+  let keepFloor = false;
+  afterEach(() => {
+    keepFloor = false;
+  });
+
   beforeAll(async () => {
     database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 4 });
-    access = createAdminAccess({
+    const options = (passwordFloorMs?: number): Parameters<typeof createAdminAccess>[0] => ({
       appEnv: 'local',
       database,
       now: () => clock,
@@ -213,8 +228,12 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
           }
           return right;
         },
+        ...(passwordFloorMs === undefined ? {} : { passwordFloorMs }),
       },
     });
+    // The real wiring: no floor option, so the default floor (rule 8).
+    access = createAdminAccess(options());
+    const withoutFloor = createAdminAccess(options(0)).signIn!;
     const base = testAppDeps();
     const policies = createPolicyStore(
       staticPolicySource([
@@ -230,7 +249,11 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
       ]),
     );
     await policies.reload();
-    const signIn = access.signIn!;
+    const floored = access.signIn!;
+    const signIn: typeof floored = {
+      ...floored,
+      signIn: (limiter) => (keepFloor ? floored : withoutFloor).signIn(limiter),
+    };
     hub = createAdminStreamHub({
       relay: createMemoryRelay(base.logger),
       filter: access.streamFilter,
@@ -286,6 +309,7 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
   });
 
   test('an unknown e-mail is verified against the dummy hash, a known one against its own (rule 8)', async () => {
+    keepFloor = true;
     // Not a timing test: it holds the cause of the equal time. The password step must run the
     // real verifier for an account that does not exist, against the hash kept for that purpose.
     const admin = await makeAdmin('dummy-hash');
@@ -318,6 +342,7 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
   });
 
   test('wrong e-mail and wrong password: same answer, same time (rule 8)', async () => {
+    keepFloor = true;
     const admins = [await makeAdmin('timing-a'), await makeAdmin('timing-b')];
     const timed = async (email: string, password?: string) => {
       const checksBefore = passwordChecks;
@@ -461,6 +486,7 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     'ten failures lock the account for this address, even for the right password (rule 10)',
     { timeout: 30_000 },
     async () => {
+      keepFloor = true;
       const admin = await makeAdmin('lockout');
       const from = nextIp();
       const pending = cookiesOf(await signInPassword(admin.email, from));
