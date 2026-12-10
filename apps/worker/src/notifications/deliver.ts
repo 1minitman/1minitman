@@ -1,8 +1,16 @@
 import type { Tx } from '@1minitman/db';
-import { SenderError, type EmailSender, type SmsSender } from '@1minitman/messaging';
+import {
+  argumentsOf,
+  buildLink,
+  plainValues,
+  renderCopy,
+  SenderError,
+  type Copy,
+  type EmailSender,
+  type SmsSender,
+} from '@1minitman/messaging';
 import { FieldEncryptionUnavailableError, type FieldCipher } from '@1minitman/storage';
 import { sql } from 'drizzle-orm';
-import { argumentsOf, buildLink, plainValues, renderCopy, type Copy } from './render';
 
 // One row of `notifications.deliver` v1: e-mail (MOD-11-WRK-01a, TRX-149), SMS and in-app
 // (MOD-11-WRK-01b, TRX-151); templates only (a broadcast row has no template and waits for the

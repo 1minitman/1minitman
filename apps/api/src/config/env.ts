@@ -113,6 +113,15 @@ const EnvSchema = z
         message: 'must be an origin such as https://admin.example.com, with no path',
       }),
     /**
+     * The public site's URL, the base of `{link}` in a template preview or test send for a member
+     * (MOD-11-API-04b, GAP-MOD11-20), as the worker uses it for delivery. Optional everywhere:
+     * empty, such a part shows `link_base_missing`.
+     */
+    PUBLIC_SITE_URL: z
+      .string()
+      .default('')
+      .refine((v) => v === '' || URL.canParse(v), { message: 'must be a URL' }),
+    /**
      * Member access tokens (MOD-03-API-02, [TR §8.1]): the Ed25519 key pair as PEM, line breaks
      * written as `\n` (`.env.example` has the openssl steps). Set on the host only, never in the
      * repository. Empty on `local`: member sign-in is off and `/v1` routes answer 401 or 503.
@@ -183,6 +192,13 @@ const EnvSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['ADMIN_CONSOLE_ORIGIN'],
+        message: 'must be https outside local',
+      });
+    }
+    if (env.APP_ENV !== 'local' && env.PUBLIC_SITE_URL.startsWith('http:')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PUBLIC_SITE_URL'],
         message: 'must be https outside local',
       });
     }
