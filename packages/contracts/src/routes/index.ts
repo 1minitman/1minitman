@@ -14,4 +14,4 @@ export * from './member-auth';
 export * from './member-oauth';
 export * from './member-signin';
 export * from './member-signup';
-export * from './member-onboarding';
+export * from './member-recovery';
