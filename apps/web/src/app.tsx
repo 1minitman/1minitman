@@ -3,10 +3,6 @@ import { useEffect, useState } from 'react';
 import { ConfirmDevice } from './auth/confirm-device';
 import { EnterCode } from './auth/enter-code';
 import { Locked } from './auth/locked';
-import { NewPassword } from './auth/new-password';
-import { PasswordUpdated } from './auth/password-updated';
-import { ResetCode } from './auth/reset-code';
-import { ResetStart } from './auth/reset-start';
 import { SignIn } from './auth/sign-in';
 import type { Signed, Step } from './auth/steps';
 import { Home } from './home';
@@ -86,21 +82,5 @@ export const App = () => {
       return <EnterCode pending={step.pending} sent={step.sent} go={setStep} signed={signed} />;
     case 'home':
       return <Home accountStatus={step.accountStatus} />;
-    case 'resetStart':
-      return (
-        <ResetStart key={step.notice ?? ''} email={step.email} notice={step.notice} go={setStep} />
-      );
-    case 'resetCode':
-      return <ResetCode email={step.email} sent={step.sent} go={setStep} />;
-    case 'resetPassword':
-      return (
-        <NewPassword
-          token={step.token}
-          go={setStep}
-          signedIn={(accessToken) => session.signedIn(accessToken)}
-        />
-      );
-    case 'resetDone':
-      return <PasswordUpdated go={setStep} />;
   }
 };

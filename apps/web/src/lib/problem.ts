@@ -15,8 +15,6 @@ export interface ApiProblem {
   triesLeft?: number | undefined;
   retryAfterSeconds?: number | undefined;
   requestId?: string | undefined;
-  /** Field-level refusals of a `validation` problem: which field, and the code. */
-  fields?: { path: string; code: string }[] | undefined;
 }
 
 export class ApiError extends Error {
@@ -27,16 +25,6 @@ export class ApiError extends Error {
 }
 
 const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
-const fieldsOf = (value: unknown) =>
-  Array.isArray(value)
-    ? value.flatMap((item: unknown) => {
-        const { path, code } = (typeof item === 'object' && item !== null ? item : {}) as Record<
-          string,
-          unknown
-        >;
-        return typeof path === 'string' && typeof code === 'string' ? [{ path, code }] : [];
-      })
-    : undefined;
 const whole = (value: unknown) =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined;
 
@@ -50,7 +38,6 @@ export const toProblem = (status: number, body: unknown): ApiProblem => {
     triesLeft: whole(source.tries_left),
     retryAfterSeconds: whole(source.retry_after_seconds),
     requestId: text(source.request_id),
-    fields: fieldsOf(source.errors),
   };
 };
 

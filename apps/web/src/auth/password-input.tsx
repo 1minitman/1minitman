@@ -3,10 +3,7 @@ import { useState } from 'react';
 import { t } from '../lib/i18n';
 
 /** L1's password box with its Show / Hide switch. */
-export const PasswordInput = ({
-  toggleTestId = 'signIn.password.toggle',
-  ...props
-}: Omit<TextInputProps, 'type' | 'trailing'> & { toggleTestId?: string }) => {
+export const PasswordInput = (props: Omit<TextInputProps, 'type' | 'trailing'>) => {
   const [shown, setShown] = useState(false);
   return (
     <TextInput
@@ -19,7 +16,7 @@ export const PasswordInput = ({
           type="button"
           // The name says what a press does, so it always contains the visible word.
           aria-label={t(shown ? 'auth.signIn.hidePassword' : 'auth.signIn.showPassword')}
-          data-testid={toggleTestId}
+          data-testid="signIn.password.toggle"
           onClick={() => setShown((value) => !value)}
           className="shrink-0 rounded-sm px-1 text-body-sm font-bold underline underline-offset-2"
         >

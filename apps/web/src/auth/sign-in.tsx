@@ -20,9 +20,9 @@ export interface SignInProps {
 
 /**
  * L1 Sign in and L1·E Wrong password, from the mobile boards (GAP-MOD03-82). The web shows e-mail
- * and password only: no phone sign-in (Q3), and Google and Apple come with MOD-03-WEB-01c, so
- * L1·E's "Use that instead" waits for it. "Forgot password?" and L1·E's "Reset password" open the
- * reset (MOD-03-WEB-01b).
+ * and password only: no phone sign-in (Q3), and Google and Apple come with MOD-03-WEB-01c. The
+ * reset link comes with MOD-03-WEB-01b, so L1·E's "Reset password" and "Use that instead" wait
+ * for them.
  */
 export const SignIn = ({ notice, go, signed }: SignInProps) => {
   const online = useOnline();
@@ -30,8 +30,6 @@ export const SignIn = ({ notice, go, signed }: SignInProps) => {
   const [password, setPassword] = useState('');
   const [missing, setMissing] = useState<{ email?: true; password?: true }>({});
   const [message, setMessage] = useState<string | undefined>(notice);
-  const [wrongPassword, setWrongPassword] = useState(false);
-  const reset = () => go({ kind: 'resetStart', email: email.trim() || undefined });
 
   const signIn = useMutation({
     mutationFn: (body: { email: string; password: string }) =>
@@ -60,7 +58,6 @@ export const SignIn = ({ notice, go, signed }: SignInProps) => {
         go({ kind: 'locked', until: problem.until });
         return;
       }
-      setWrongPassword(problem.reason === 'invalid_credentials');
       setMessage(signInMessage(problem));
     },
   });
@@ -83,7 +80,6 @@ export const SignIn = ({ notice, go, signed }: SignInProps) => {
       return;
     }
     setMessage(undefined);
-    setWrongPassword(false);
     signIn.mutate({ email: address, password });
   };
 
@@ -98,18 +94,7 @@ export const SignIn = ({ notice, go, signed }: SignInProps) => {
     >
       {shown ? (
         <div data-testid="signIn.message">
-          <Notice tone={online ? 'error' : 'warning'} title={shown}>
-            {online && wrongPassword ? (
-              <Button
-                variant="secondary"
-                size="compact"
-                data-testid="signIn.resetPassword"
-                onClick={reset}
-              >
-                {t('auth.signIn.resetPassword')}
-              </Button>
-            ) : null}
-          </Notice>
+          <Notice tone={online ? 'error' : 'warning'} title={shown} />
         </div>
       ) : null}
       <form noValidate onSubmit={submit} className="flex flex-col gap-4">
@@ -161,15 +146,6 @@ export const SignIn = ({ notice, go, signed }: SignInProps) => {
             />
           )}
         </Field>
-        <Button
-          variant="ghost"
-          size="compact"
-          className="self-start"
-          data-testid="signIn.forgot"
-          onClick={reset}
-        >
-          {t('auth.signIn.forgot')}
-        </Button>
         <Button type="submit" loading={signIn.isPending} data-testid="signIn.submit">
           {t('auth.signIn.submit')}
         </Button>

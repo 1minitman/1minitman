@@ -9,14 +9,9 @@ import { maintenanceOf, recheckNeeded, RECHECK_MS, type Maintenance } from '../l
  * again on focus and every minute while maintenance shows, and whenever the API refuses a request
  * with 503 `maintenance`. `version` is required by the route and has no effect on the web (Q1).
  */
-type ConfigState = {
-  loaded: boolean;
-  maintenance: Maintenance;
-  /** The public config values (`config` in the answer), such as `auth.password_min_length`. */
-  settings: Readonly<Record<string, unknown>>;
-};
+type ConfigState = { loaded: boolean; maintenance: Maintenance };
 
-let state: ConfigState = { loaded: false, maintenance: { mode: 'none' }, settings: {} };
+let state: ConfigState = { loaded: false, maintenance: { mode: 'none' } };
 const listeners = new Set<() => void>();
 const set = (next: ConfigState) => {
   state = next;
@@ -54,7 +49,7 @@ export const readConfig = async (): Promise<boolean> => {
     fetchPublished,
     apply: setPublished,
   });
-  set({ loaded: true, maintenance: maintenanceOf(data.maintenance), settings: data.config });
+  set({ loaded: true, maintenance: maintenanceOf(data.maintenance) });
   return true;
 };
 
