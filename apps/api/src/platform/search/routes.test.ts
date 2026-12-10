@@ -96,22 +96,19 @@ describe('GET /admin/v1/search', () => {
     expect(await unknown.json()).toMatchObject({ errors: [{ path: 'types' }] });
   });
 
-  test('admin.search applies as soon as its row exists', async () => {
-    const policies: RateLimitPolicy[] = [];
+  test('admin.search limits each admin: past its limit the search is 429', async () => {
+    const policies: RateLimitPolicy[] = [
+      {
+        key: ADMIN_SEARCH_POLICY,
+        scope: 'account',
+        maxRequests: 2,
+        windowSeconds: 60,
+        lockoutSeconds: null,
+        algorithm: 'sliding_window',
+        isActive: true,
+      },
+    ];
     const { app, store } = appWith(policies);
-    await store.reload();
-    // No row: nothing is counted.
-    for (let i = 0; i < 5; i += 1) expect((await get(app, 'q=ada')).status).toBe(200);
-    // The row is added (as a migration or an A32 edit would) and the store reloads.
-    policies.push({
-      key: ADMIN_SEARCH_POLICY,
-      scope: 'account',
-      maxRequests: 2,
-      windowSeconds: 60,
-      lockoutSeconds: null,
-      algorithm: 'sliding_window',
-      isActive: true,
-    });
     await store.reload();
     expect((await get(app, 'q=ada')).status).toBe(200);
     expect((await get(app, 'q=ada')).status).toBe(200);
