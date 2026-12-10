@@ -51,6 +51,22 @@ describe('adminsSearch', () => {
     });
   });
 
+  it('takes a boolean and a number, as the router reads an address typed by hand', () => {
+    expect(adminsSearch({ mfa_gap: true, inactive_days: 60 })).toEqual({
+      mfa_gap: 'true',
+      inactive_days: '60',
+    });
+    expect(adminsSearch({ mfa_gap: false, inactive_days: 30 })).toEqual({
+      mfa_gap: 'false',
+      inactive_days: '30',
+    });
+    expect(adminsSearch({ mfa_gap: 'false', inactive_days: 90 })).toEqual({
+      mfa_gap: 'false',
+      inactive_days: '90',
+    });
+    expect(adminsSearch({ mfa_gap: 1, inactive_days: 45 })).toEqual({});
+  });
+
   it('drops what the API would refuse, and the default sort', () => {
     expect(
       adminsSearch({
