@@ -17,8 +17,8 @@ export const adminSearchRoute = createRoute({
   summary: 'Global search: grouped results, at most 5 per type',
   security: ADMIN_SESSION_SECURITY,
   [ADMIN_PERMISSION_EXTENSION]: null,
-  // No seeded policy yet (GAP-MOD00-81): the route applies `admin.search` once that row exists.
-  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  // 60 a minute per admin, seeded by migration 0028 (GAP-MOD00-81).
+  [RATE_LIMIT_POLICY_EXTENSION]: 'admin.search',
   request: { query: AdminSearchQuerySchema },
   responses: {
     ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'validation', 'rate_limited'),
