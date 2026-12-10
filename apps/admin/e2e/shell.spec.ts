@@ -201,14 +201,21 @@ test.describe('breadcrumbs, title and environment', () => {
     });
   }
 
-  test('with the API unreachable the shell still works and says so', async ({ page }) => {
+  test('with the health check unreachable the shell still works and says so', async ({ page }) => {
+    // A signed-in page takes the environment from GET /me, not from /health.
     await openShell(page, '/overview', { environment: 'down' });
+    await expect(page.getByTestId('shell.environment.badge')).toHaveAttribute(
+      'data-environment',
+      'staging',
+    );
+    await expect(page.getByTestId('overview.status.api')).toHaveText('Not reachable');
+    await expect(page).toHaveTitle('[STAGING] Overview · 1minitman admin');
+    // A page with no session has only /health, and says the environment is unknown.
+    await page.goto('/_design');
     await expect(page.getByTestId('shell.environment.badge')).toHaveAttribute(
       'data-environment',
       'unknown',
     );
-    await expect(page.getByTestId('overview.status.api')).toHaveText('Not reachable');
-    await expect(page).toHaveTitle('Overview · 1minitman admin');
   });
 
   test('an unknown path says so inside the shell', async ({ page }) => {
@@ -223,9 +230,9 @@ test.describe('command palette', () => {
     await openShell(page);
     await page.keyboard.press('Control+k');
     const palette = page.getByTestId('shell.palette');
-    const input = palette.getByRole('combobox', { name: 'Search pages' });
+    const input = palette.getByRole('combobox', { name: 'Search pages and actions' });
     await expect(input).toBeFocused();
-    await expect(palette.getByRole('option')).toHaveCount(30);
+    await expect(palette.getByRole('option')).toHaveCount(39);
     await input.fill('audit');
     await expect(palette.getByRole('option')).toHaveCount(1);
     await input.fill('re');
@@ -247,11 +254,11 @@ test.describe('command palette', () => {
     await opener.click();
     const palette = page.getByTestId('shell.palette');
     const status = palette.getByTestId('shell.palette.status');
-    await expect(status).toHaveText('Pages found: 30');
+    await expect(status).toHaveText('Results: 39');
     await palette.getByRole('combobox').fill('audit');
-    await expect(status).toHaveText('Pages found: 1');
+    await expect(status).toHaveText('Results: 1');
     await palette.getByRole('combobox').fill('zzzz');
-    await expect(status).toHaveText('No page matches "zzzz".');
+    await expect(status).toHaveText('Nothing matches "zzzz".');
     await page.keyboard.press('Escape');
     await expect(palette).toHaveCount(0);
     await expect(opener).toBeFocused();

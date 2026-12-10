@@ -5,7 +5,11 @@ import { Select, TextInput } from './input';
 
 /** The preset list of admin spec A01. */
 export const DATE_PRESETS = ['today', '7d', '30d', '90d', 'this_month', 'custom'] as const;
-export type DatePreset = (typeof DATE_PRESETS)[number];
+/**
+ * Every preset: A01's, and the rolling last 24 hours, which a page offers by listing it in
+ * `presets` (the audit log's default, admin spec A07).
+ */
+export type DatePreset = (typeof DATE_PRESETS)[number] | '24h';
 
 export type DateRangeValue =
   | { preset: Exclude<DatePreset, 'custom'> }
@@ -59,6 +63,7 @@ export const resolveDateRange = (value: DateRangeValue, now: Date, timeZone: str
     const [ty = 0, tm = 1, td = 1] = value.to.split('-').map(Number);
     return { from: zonedInstant(fy, fm, fd, timeZone), to: zonedInstant(ty, tm, td + 1, timeZone) };
   }
+  if (value.preset === '24h') return { from: new Date(now.getTime() - 86_400_000), to: now };
   if (value.preset === 'today') return { from: startOfToday, to: startOfTomorrow };
   if (value.preset === 'this_month') {
     return { from: zonedInstant(today.year, today.month, 1, timeZone), to: startOfTomorrow };
@@ -79,6 +84,8 @@ export interface DateRangeFilterProps {
   timeZone: string;
   /** Short name of that zone shown to the admin ("WAT"). */
   timeZoneLabel: string;
+  /** The presets offered, in order; A01's list when unset. */
+  presets?: readonly DatePreset[];
   /** The clock, injectable for tests. */
   now?: () => Date;
   labels: {
@@ -101,6 +108,7 @@ export const DateRangeFilter = ({
   onChange,
   timeZone,
   timeZoneLabel,
+  presets = DATE_PRESETS,
   now = () => new Date(),
   labels,
   className,
@@ -130,7 +138,7 @@ export const DateRangeFilter = ({
               onChange(preset === 'custom' ? { preset, from: '', to: '' } : { preset });
             }}
           >
-            {DATE_PRESETS.map((preset) => (
+            {presets.map((preset) => (
               <option key={preset} value={preset}>
                 {labels.presets[preset]}
               </option>

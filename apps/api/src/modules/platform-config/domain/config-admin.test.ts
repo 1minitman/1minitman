@@ -6,6 +6,7 @@ import {
   encodeCursor,
   flagPatchKind,
   isWindowInForce,
+  adminRuleProblem,
   remoteValueProblem,
   versionPreview,
 } from './config-admin';
@@ -127,5 +128,63 @@ describe('cursors', () => {
     expect(() => decodeCursor('flags', 1, 'not json')).toThrow(BadCursorError);
     const bad = Buffer.from(JSON.stringify({ l: 'flags', v: [null] })).toString('base64url');
     expect(() => decodeCursor('flags', 1, bad)).toThrow(BadCursorError);
+  });
+});
+
+describe('MOD-01 rule 46: admin.* writes are checked beyond their range', () => {
+  const facts = {
+    roleKeys: new Set(['super_admin', 'finance', 'support']),
+    idleMinutes: 30,
+    idleWarningMinutes: 5,
+  };
+
+  test('trusted-device roles: a non-empty list of existing role keys', () => {
+    const key = 'admin.trusted_device_required_roles';
+    expect(adminRuleProblem(key, ['super_admin', 'finance'], facts)).toBeNull();
+    for (const bad of [[], null, 'super_admin', [1]])
+      expect(adminRuleProblem(key, bad, facts)).toBe(
+        'MOD-01 rule 46: a non-empty list of role keys',
+      );
+    expect(adminRuleProblem(key, ['finance', 'ghost', 'nobody'], facts)).toBe(
+      'MOD-01 rule 46: no such role: ghost, nobody',
+    );
+  });
+
+  test('allowed e-mail domains: a non-empty list of domain names', () => {
+    const key = 'admin.allowed_email_domains';
+    expect(adminRuleProblem(key, ['1minit.com', 'mail.example.co.uk'], facts)).toBeNull();
+    for (const bad of [[], null, '1minit.com'])
+      expect(adminRuleProblem(key, bad, facts)).toBe(
+        'MOD-01 rule 46: a non-empty list of domain names',
+      );
+    expect(
+      adminRuleProblem(key, ['1minit.com', 'localhost', '-bad.com', 'a@b.com', 'x..com'], facts),
+    ).toBe('MOD-01 rule 46: not a domain name: localhost, -bad.com, a@b.com, x..com');
+  });
+
+  test('the idle warning stays below the idle timeout, whichever is written', () => {
+    expect(adminRuleProblem('admin.session_idle_warning_minutes', 29, facts)).toBeNull();
+    expect(adminRuleProblem('admin.session_idle_warning_minutes', 30, facts)).toBe(
+      'MOD-01 rule 46: must stay below the idle timeout (30 minutes)',
+    );
+    expect(adminRuleProblem('admin.session_idle_minutes', 6, facts)).toBeNull();
+    expect(adminRuleProblem('admin.session_idle_minutes', 5, facts)).toBe(
+      'MOD-01 rule 46: must stay above the idle warning (5 minutes)',
+    );
+    expect(adminRuleProblem('admin.session_idle_minutes', null, facts)).toBe(
+      'MOD-01 rule 46: the idle timeout cannot be cleared',
+    );
+    expect(adminRuleProblem('admin.session_idle_warning_minutes', null, facts)).toBe(
+      'MOD-01 rule 46: the idle warning cannot be cleared',
+    );
+    // An unset counterpart leaves the range check alone in charge.
+    const unset = { ...facts, idleMinutes: null, idleWarningMinutes: null };
+    expect(adminRuleProblem('admin.session_idle_warning_minutes', 40, unset)).toBeNull();
+    expect(adminRuleProblem('admin.session_idle_minutes', 1, unset)).toBeNull();
+  });
+
+  test('every other key is left to its range', () => {
+    expect(adminRuleProblem('admin.approval_expiry_hours', 1, facts)).toBeNull();
+    expect(adminRuleProblem('intro.voice_max_seconds', [], facts)).toBeNull();
   });
 });

@@ -28,6 +28,8 @@ describe('OpenAPI enumeration', () => {
       expect(operations.some((op) => op.surface === surface)).toBe(true);
     }
     expect(policies.size).toBeGreaterThanOrEqual(15);
+    // Seeds written with ON CONFLICT (0021, 0027) are read too.
+    expect(policies.has('otp.send.email') && policies.has('otp.phone_start.ip')).toBe(true);
   });
 
   for (const { surface, id, operation } of operations) {

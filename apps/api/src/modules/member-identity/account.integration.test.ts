@@ -1,0 +1,472 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
+import {
+  createEntitlementResolver,
+  ENTITLEMENT_CACHE_SECONDS,
+  entitlementCacheKey,
+} from '@1minitman/entitlements';
+import { RedisClient } from 'bun';
+import { sql } from 'drizzle-orm';
+import { generateKeyPairSync } from 'node:crypto';
+import {
+  createMemberGuards,
+  createRedisSessionDenyList,
+  sessionDenyKey,
+} from '../../platform/auth';
+import { requestContext } from '../../platform/http/middleware';
+import { errorHandler, notFoundHandler } from '../../platform/http/problem';
+import { createRouter, type Router } from '../../platform/http/router';
+import { createLogger } from '../../platform/logger';
+import { mountAccountRoutes, type AccountRoutesDeps } from './http/account-routes';
+import {
+  createAccountRepository,
+  postgresEntitlementSource,
+  redisEntitlementCache,
+  SETTINGS_DEFAULTS,
+} from './infrastructure/account-repository';
+import { postgresAccountStatus } from './infrastructure/account-status';
+import { createSignOut } from './infrastructure/sign-out';
+import {
+  accessTokenIssuer,
+  accessTokenKeysFromEnv,
+  createAccessTokens,
+} from './infrastructure/token-access';
+import {
+  createSessionTokens,
+  type SessionTokens,
+  type TokenPair,
+} from './infrastructure/token-sessions';
+
+// MOD-03-API-08 on PostgreSQL and Redis (GAP-MOD03-22, TRX-144): the account routes behind the
+// real member guard, with access tokens from the token service. Members made here are removed.
+const memberUrl = process.env.DATABASE_URL;
+const adminUrl = process.env.ADMIN_DATABASE_URL;
+const redisUrl = process.env.REDIS_URL;
+const run = crypto.randomUUID().slice(0, 8);
+
+describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
+  'the member account routes on PostgreSQL and Redis (MOD-03-API-08)',
+  () => {
+    let database: Database;
+    let admin: Database;
+    let redis: RedisClient;
+    let tokens: SessionTokens;
+    const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+    const keys = accessTokenKeysFromEnv({
+      JWT_PRIVATE_KEY: privateKey.export({ format: 'pem', type: 'pkcs8' }).toString(),
+      JWT_PUBLIC_KEY: publicKey.export({ format: 'pem', type: 'spki' }).toString(),
+    })!;
+    const access = createAccessTokens(keys, accessTokenIssuer('local'));
+
+    const appWith = (deps: Omit<AccountRoutesDeps, 'guards'>, recent = false) => {
+      const guards = createMemberGuards({
+        tokens: access,
+        denyList: createRedisSessionDenyList(redis),
+        recentAuth: { isRecent: () => Promise.resolve(recent) },
+        accountStatus: postgresAccountStatus(database),
+      });
+      const app = createRouter();
+      app.use('*', requestContext(createLogger('error')));
+      app.onError(errorHandler);
+      app.notFound(notFoundHandler);
+      const v1 = createRouter().basePath('/v1') as Router;
+      mountAccountRoutes(v1, { ...deps, guards });
+      app.route('/', v1);
+      return app;
+    };
+    let app: ReturnType<typeof appWith>;
+    const fullDeps = () => ({
+      repository: createAccountRepository(database),
+      entitlements: createEntitlementResolver({
+        source: postgresEntitlementSource(database),
+        cache: redisEntitlementCache(redis),
+      }),
+      signOut: createSignOut({ database, tokens }),
+    });
+
+    const call = (pair: TokenPair, method: string, path: string, body?: unknown, target = app) =>
+      target.request(`/v1${path}`, {
+        method,
+        headers: {
+          authorization: `Bearer ${pair.accessToken}`,
+          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    const json = async (res: Response) => (await res.json()) as Record<string, unknown>;
+
+    let n = 0;
+    const newMember = async (deletionPending = false) => {
+      n += 1;
+      const [row] = await admin.db.execute<{ id: string }>(sql`
+        INSERT INTO users (email, first_name, last_name, status, onboarding_step,
+                           deletion_scheduled_for)
+        VALUES (${`account.${run}.${n}@example.test`}, 'Synthetic', 'Member',
+                ${deletionPending ? 'deletion_pending' : 'active'}::account_status_t, 10,
+                ${deletionPending ? sql`now() + interval '30 days'` : sql`NULL`})
+        RETURNING id::text AS id`);
+      return row!.id;
+    };
+    const signIn = async (memberId: string, deviceId: string | null = null) =>
+      withMemberTx(database, memberId, (tx) =>
+        tokens.startSession(tx, {
+          memberId,
+          authMethod: 'password',
+          deviceId,
+          ip: '192.0.2.10',
+          city: 'Lagos',
+        }),
+      );
+    const sessionRow = async (id: string) => {
+      const [row] = await admin.db.execute<{ revoked: boolean; reason: string | null }>(sql`
+        SELECT revoked_at IS NOT NULL AS revoked, revoke_reason AS reason
+          FROM sessions WHERE id = ${id}::uuid`);
+      return row!;
+    };
+
+    beforeAll(() => {
+      database = createDatabase({ url: memberUrl!, surface: 'member', appEnv: 'local', max: 4 });
+      admin = createDatabase({ url: adminUrl!, surface: 'admin', appEnv: 'local', max: 2 });
+      redis = new RedisClient(redisUrl!);
+      tokens = createSessionTokens({ database, redis, access });
+      app = appWith(fullDeps());
+    });
+
+    afterAll(async () => {
+      await admin.db.execute(sql`DELETE FROM users WHERE email LIKE ${`account.${run}.%`}`);
+      redis.close();
+      await database.close();
+      await admin.close();
+    });
+
+    test('GET /v1/me: identity fields; deletion date only while deletion is pending', async () => {
+      const id = await newMember();
+      const pair = await signIn(id);
+      const me = await json(await call(pair, 'GET', '/me'));
+      expect(me).toEqual({
+        id,
+        email: `account.${run}.${n}@example.test`,
+        email_verified_at: null,
+        first_name: 'Synthetic',
+        last_name: 'Member',
+        status: 'active',
+        role: 'BASIC',
+        plan: 'free',
+        is_verified: false,
+        onboarding_step: 10,
+        onboarding_completed_at: null,
+        locale: 'en',
+        country: null,
+      });
+      const pendingId = await newMember(true);
+      const pending = await json(await call(await signIn(pendingId), 'GET', '/me'));
+      expect(pending.status).toBe('deletion_pending');
+      expect(typeof pending.deletion_scheduled_for).toBe('string');
+      // A member deleted meanwhile is no longer signed in.
+      await admin.db.execute(sql`UPDATE users SET status = 'deleted' WHERE id = ${id}::uuid`);
+      expect((await call(pair, 'GET', '/me')).status).toBe(401);
+      expect((await app.request('/v1/me')).status).toBe(401);
+    });
+
+    test('GAP-MOD03-75: /me and signing out take every status but deleted; the rest the default', async () => {
+      const refusals = {
+        onboarding: [409, 'onboarding_incomplete'],
+        suspended: [403, 'suspended'],
+        banned: [403, 'suspended'],
+        deletion_pending: [409, 'deletion_state'],
+      } as const;
+      for (const [status, [code, reason]] of Object.entries(refusals)) {
+        const id = await newMember();
+        const pair = await signIn(id);
+        const other = await signIn(id);
+        await admin.db.execute(sql`
+          UPDATE users SET status = ${status}::account_status_t,
+                 deletion_scheduled_for = ${status === 'deletion_pending' ? sql`now() + interval '30 days'` : sql`NULL`}
+           WHERE id = ${id}::uuid`);
+        expect((await json(await call(pair, 'GET', '/me'))).status).toBe(status);
+        expect((await call(pair, 'GET', '/me/sessions')).status).toBe(200);
+        expect((await call(pair, 'DELETE', `/me/sessions/${other.sessionId}`)).status).toBe(204);
+        for (const path of ['/me/entitlements', '/me/settings']) {
+          const refused = await call(pair, 'GET', path);
+          expect([status, refused.status]).toEqual([status, code]);
+          expect((await json(refused)).reason).toBe(reason);
+        }
+        expect((await call(pair, 'POST', '/auth/logout-others')).status).toBe(204);
+        expect((await call(pair, 'POST', '/auth/logout')).status).toBe(204);
+      }
+    });
+
+    test('GET /v1/me/entitlements: the seeded BASIC row, cached in ent:{id} for 10 minutes', async () => {
+      const id = await newMember();
+      const pair = await signIn(id);
+      const res = await call(pair, 'GET', '/me/entitlements');
+      expect(res.status).toBe(200);
+      const body = await json(res);
+      const seeded = await admin.db.execute<{ key: string; value: unknown }>(sql`
+        SELECT entitlement_key AS key, value FROM role_entitlements WHERE role = 'BASIC'`);
+      expect(body).toEqual({
+        role: 'BASIC',
+        plan: 'free',
+        is_verified: false,
+        is_restricted: false,
+        entitlements: Object.fromEntries(seeded.map((row) => [row.key, row.value])),
+      });
+      const ttl = await redis.ttl(entitlementCacheKey(id));
+      expect(ttl).toBeGreaterThan(ENTITLEMENT_CACHE_SECONDS - 10);
+      expect(ttl).toBeLessThanOrEqual(ENTITLEMENT_CACHE_SECONDS);
+      // The second read is the cache's: a changed cached record is what comes back.
+      const cached = JSON.parse((await redis.get(entitlementCacheKey(id)))!) as Record<
+        string,
+        unknown
+      >;
+      await redis.set(entitlementCacheKey(id), JSON.stringify({ ...cached, isRestricted: true }));
+      expect((await json(await call(pair, 'GET', '/me/entitlements'))).is_restricted).toBe(true);
+      await redis.del(entitlementCacheKey(id));
+    });
+
+    test('GET /v1/me/entitlements: each role answers its own seeded row, BASIC to SUPER', async () => {
+      // The view reads the role and plan cached on users (refresh_member_role writes them from
+      // verification, badge review and grants); each member here carries one role's cached pair.
+      const roles = [
+        ['BASIC', 'free', false],
+        ['PENDING_REVIEW', 'free', false],
+        ['ACTIVE', 'free', true],
+        ['CLASSIC', 'premium', true],
+        ['SUPER', 'gold', true],
+      ] as const;
+      const maps = new Set<string>();
+      for (const [role, plan, verified] of roles) {
+        const id = await newMember();
+        await admin.db.execute(sql`
+          UPDATE users SET role = ${role}::member_role_t, plan = ${plan}::plan_t,
+                           is_verified = ${verified},
+                           verified_at = ${verified ? sql`now()` : sql`NULL`}
+           WHERE id = ${id}::uuid`);
+        const pair = await signIn(id);
+        const res = await call(pair, 'GET', '/me/entitlements');
+        expect(res.status).toBe(200);
+        const seeded = await admin.db.execute<{ key: string; value: unknown }>(sql`
+          SELECT entitlement_key AS key, value FROM role_entitlements
+           WHERE role = ${role}::member_role_t`);
+        expect(seeded.length).toBeGreaterThan(0);
+        const entitlements = Object.fromEntries(seeded.map((row) => [row.key, row.value]));
+        expect(await json(res)).toEqual({
+          role,
+          plan,
+          is_verified: verified,
+          is_restricted: false,
+          entitlements,
+        });
+        maps.add(JSON.stringify(entitlements));
+        await redis.del(entitlementCacheKey(id));
+      }
+      // The five roles do not all share one map: the answer follows the role.
+      expect(maps.size).toBeGreaterThan(1);
+    });
+
+    test('a cache that never answers falls back to the database', async () => {
+      const id = await newMember();
+      const pair = await signIn(id);
+      const stuck = {
+        get: () => new Promise<string | null>(() => {}),
+        set: () => new Promise<'OK'>(() => {}),
+      };
+      const slow = appWith({
+        entitlements: createEntitlementResolver({
+          source: postgresEntitlementSource(database),
+          cache: redisEntitlementCache(stuck as never, 20),
+        }),
+      });
+      const res = await call(pair, 'GET', '/me/entitlements', undefined, slow);
+      expect(res.status).toBe(200);
+      expect((await json(res)).role).toBe('BASIC');
+    });
+
+    test('settings: the column defaults, a partial PUT, the language on users', async () => {
+      const id = await newMember();
+      const pair = await signIn(id);
+      const defaults = await admin.db.execute<{ name: string; value: string | null }>(sql`
+        SELECT column_name AS name, column_default AS value FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'user_settings'`);
+      const byName = Object.fromEntries(defaults.map((row) => [row.name, row.value]));
+      for (const [field, value] of Object.entries(SETTINGS_DEFAULTS)) {
+        const expected =
+          value === null ? null : typeof value === 'string' ? `'${value}'::theme_t` : String(value);
+        expect(byName[field] ?? null).toBe(expected);
+      }
+      expect(await json(await call(pair, 'GET', '/me/settings'))).toEqual({
+        ...SETTINGS_DEFAULTS,
+        locale: 'en',
+      });
+      const put = await call(pair, 'PUT', '/me/settings', {
+        theme: 'dark',
+        reduce_motion: true,
+        locale: 'fr',
+      });
+      expect(put.status).toBe(200);
+      expect(await json(put)).toEqual({
+        ...SETTINGS_DEFAULTS,
+        theme: 'dark',
+        reduce_motion: true,
+        locale: 'fr',
+      });
+      const again = await json(
+        await call(pair, 'PUT', '/me/settings', { reduce_motion: null, data_saver: true }),
+      );
+      expect(again).toMatchObject({
+        theme: 'dark',
+        reduce_motion: null,
+        data_saver: true,
+        locale: 'fr',
+      });
+      expect((await json(await call(pair, 'PUT', '/me/settings', { locale: 'pcm' }))).locale).toBe(
+        'pcm',
+      );
+      expect((await call(pair, 'PUT', '/me/settings', {})).status).toBe(422);
+      expect((await call(pair, 'PUT', '/me/settings', { theme: 'oled' })).status).toBe(422);
+      expect((await call(pair, 'PUT', '/me/settings', { quiet_hours_start: '22:00' })).status).toBe(
+        422,
+      );
+    });
+
+    test('sessions: live ones, most recent first, this one marked, no IP address', async () => {
+      const id = await newMember();
+      const [device] = await admin.db.execute<{ id: string }>(sql`
+        INSERT INTO devices (user_id, fingerprint_hash, platform, model)
+        VALUES (${id}::uuid, sha256(${run}::bytea), 'android', 'Pixel')
+        RETURNING id::text AS id`);
+      const older = await signIn(id);
+      const current = await signIn(id, device!.id);
+      const ended = await signIn(id);
+      await admin.db.execute(sql`
+        UPDATE sessions SET absolute_expires_at = now() - interval '1 minute',
+                            created_at = now() - interval '2 minutes'
+         WHERE id = ${ended.sessionId}::uuid`);
+      await admin.db.execute(sql`
+        UPDATE sessions SET last_used_at = now() - interval '1 hour'
+         WHERE id = ${older.sessionId}::uuid`);
+      const body = await json(await call(current, 'GET', '/me/sessions'));
+      const items = body.items as Record<string, unknown>[];
+      expect(items.map((item) => item.id)).toEqual([current.sessionId, older.sessionId]);
+      expect(items[0]).toMatchObject({
+        auth_method: 'password',
+        city: 'Lagos',
+        device: { platform: 'android', model: 'Pixel' },
+        current: true,
+      });
+      expect(items[1]).toMatchObject({ device: null, current: false });
+      expect(JSON.stringify(body)).not.toContain('192.0.2.10');
+    });
+
+    test('DELETE /v1/me/sessions/{id}: denied, then revoked; 404 for another or an ended one', async () => {
+      const id = await newMember();
+      const me = await signIn(id);
+      const other = await signIn(id);
+      const stranger = await signIn(await newMember());
+      expect((await call(me, 'DELETE', `/me/sessions/${other.sessionId}`)).status).toBe(204);
+      expect(await sessionRow(other.sessionId)).toEqual({ revoked: true, reason: 'sign_out' });
+      expect(await redis.exists(sessionDenyKey(other.sessionId))).toBe(true);
+      expect((await call(other, 'GET', '/me')).status).toBe(401);
+      expect((await call(me, 'DELETE', `/me/sessions/${other.sessionId}`)).status).toBe(404);
+      expect((await call(me, 'DELETE', `/me/sessions/${stranger.sessionId}`)).status).toBe(404);
+      expect(await sessionRow(stranger.sessionId)).toEqual({ revoked: false, reason: null });
+      expect((await call(me, 'DELETE', '/me/sessions/not-a-uuid')).status).toBe(422);
+    });
+
+    test('DELETE /v1/me/sessions/{id}: a session past its absolute expiry is 404 and left as it is', async () => {
+      const id = await newMember();
+      const me = await signIn(id);
+      const lapsed = await signIn(id);
+      // Never revoked, but past `absolute_expires_at`: it is not live, so there is nothing to end.
+      await admin.db.execute(sql`
+        UPDATE sessions SET absolute_expires_at = now() - interval '1 minute'
+         WHERE id = ${lapsed.sessionId}::uuid`);
+      expect((await call(me, 'DELETE', `/me/sessions/${lapsed.sessionId}`)).status).toBe(404);
+      expect(await sessionRow(lapsed.sessionId)).toEqual({ revoked: false, reason: null });
+      expect(await redis.exists(sessionDenyKey(lapsed.sessionId))).toBe(false);
+    });
+
+    for (const [method, path] of [
+      ['POST', '/auth/logout-others'],
+      ['DELETE', '/me/sessions'],
+    ] as const) {
+      test(`${method} ${path}: every other session ends, this one stays; idempotent`, async () => {
+        const id = await newMember();
+        const me = await signIn(id);
+        const a = await signIn(id);
+        const b = await signIn(id);
+        expect((await call(me, method, path)).status).toBe(204);
+        for (const pair of [a, b]) {
+          expect(await sessionRow(pair.sessionId)).toEqual({
+            revoked: true,
+            reason: 'sign_out_others',
+          });
+          expect(await redis.exists(sessionDenyKey(pair.sessionId))).toBe(true);
+        }
+        expect(await sessionRow(me.sessionId)).toEqual({ revoked: false, reason: null });
+        expect((await call(me, method, path)).status).toBe(204);
+        expect((await call(me, 'GET', '/me')).status).toBe(200);
+      });
+    }
+
+    test('POST /v1/auth/logout: this session ends with its refresh token; idempotent', async () => {
+      const memberId = await newMember();
+      const me = await signIn(memberId);
+      expect((await call(me, 'POST', '/auth/logout')).status).toBe(204);
+      expect(await sessionRow(me.sessionId)).toEqual({ revoked: true, reason: 'sign_out' });
+      expect(await tokens.refresh(me.refreshToken)).toEqual({ refused: 'session_expired' });
+      // The access token is refused at once; a second sign-out by the same token is a 401.
+      expect((await call(me, 'POST', '/auth/logout')).status).toBe(401);
+      const signOut = createSignOut({ database, tokens });
+      expect(await signOut.end({ memberId, sessionId: me.sessionId }, { kind: 'this' })).toBe(true);
+    });
+
+    test('deny first: a deny-list failure answers 503 and revokes nothing', async () => {
+      const id = await newMember();
+      const me = await signIn(id);
+      const other = await signIn(id);
+      const failing = appWith({
+        signOut: createSignOut({
+          database,
+          tokens: { ...tokens, deny: () => Promise.reject(new Error('redis down')) },
+        }),
+      });
+      expect((await call(me, 'POST', '/auth/logout-others', undefined, failing)).status).toBe(503);
+      expect((await call(me, 'POST', '/auth/logout', undefined, failing)).status).toBe(503);
+      expect(await sessionRow(other.sessionId)).toEqual({ revoked: false, reason: null });
+      expect(await sessionRow(me.sessionId)).toEqual({ revoked: false, reason: null });
+    });
+
+    test('then revoke: a failure after the deny leaves the session denied, not revoked', async () => {
+      const id = await newMember();
+      const me = await signIn(id);
+      const other = await signIn(id);
+      const failing = appWith({
+        signOut: createSignOut({
+          database,
+          tokens: { ...tokens, revoke: () => Promise.reject(new Error('commit lost')) },
+        }),
+      });
+      expect(
+        (await call(me, 'DELETE', `/me/sessions/${other.sessionId}`, undefined, failing)).status,
+      ).toBe(500);
+      expect(await sessionRow(other.sessionId)).toEqual({ revoked: false, reason: null });
+      expect(await redis.exists(sessionDenyKey(other.sessionId))).toBe(true);
+      expect((await call(other, 'GET', '/me')).status).toBe(401);
+    });
+
+    test('without wiring every account route answers 503', async () => {
+      const me = await signIn(await newMember());
+      const bare = appWith({});
+      for (const [method, path] of [
+        ['GET', '/me'],
+        ['GET', '/me/entitlements'],
+        ['GET', '/me/settings'],
+        ['GET', '/me/sessions'],
+        ['POST', '/auth/logout'],
+      ] as const) {
+        expect((await call(me, method, path, undefined, bare)).status).toBe(503);
+      }
+    });
+  },
+);

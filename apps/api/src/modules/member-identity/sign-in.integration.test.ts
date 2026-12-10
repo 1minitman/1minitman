@@ -1,7 +1,7 @@
 import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import {
@@ -23,14 +23,17 @@ import {
 import type { CodeEmailSender } from './application/credential-ports';
 import { accountSubject } from './application/lockout-service';
 import type { CodePhoneSender, MemberSignInDeps } from './application/member-sign-in';
+import type { SimSwapSignal } from './application/sim-swap';
 import { destinationHash } from './domain/otp';
 import {
   accessTokenIssuer,
   accessTokenKeysFromEnv,
   createAccessTokens,
   createCredentialCore,
+  createPasswordChange,
   createSessionTokens,
   createSignInModule,
+  mountAccountRoutes,
   mountSignInRoutes,
   pendingSignInKey,
   reauthKey,
@@ -52,7 +55,8 @@ if (ci && !ready) {
   throw new Error('Sign-in tests need DATABASE_URL, ADMIN_DATABASE_URL and REDIS_URL in CI');
 }
 
-const logger = createLogger('error');
+const moduleLogger = createLogger('error');
+const logger = moduleLogger;
 const run = crypto.randomUUID().replaceAll('-', '').slice(0, 12);
 const PASSWORD = 'a synthetic sign-in passphrase';
 /**
@@ -102,6 +106,8 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
   const appWith = (
     senders: MemberSignInDeps['senders'],
     failing: Partial<Pick<SessionTokens, 'deny' | 'openReauthWindow'>> = {},
+    logger = moduleLogger,
+    { appEnv = 'local', simSwap }: { appEnv?: string; simSwap?: SimSwapSignal } = {},
   ) => {
     const sessions = { ...createSessionTokens({ database, redis, access, logger }), ...failing };
     const core = createCredentialCore({
@@ -112,7 +118,16 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
       integrity: localIntegrityVerifier,
       logger,
     });
-    const signIn = createSignInModule({ database, redis, core, sessions, logger, senders });
+    const signIn = createSignInModule({
+      database,
+      redis,
+      core,
+      sessions,
+      logger,
+      senders,
+      appEnv,
+      ...(simSwap ? { simSwap } : {}),
+    });
     const guards = createMemberGuards({
       tokens: access,
       denyList: createRedisSessionDenyList(redis),
@@ -125,6 +140,15 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     app.notFound(notFoundHandler);
     const v1 = createRouter().basePath('/v1') as Router;
     mountSignInRoutes(v1, { guards, rateLimits, signIn });
+    // PUT /v1/me/password (MOD-03-API-08, GAP-MOD03-76) on the same module: re-auth's check.
+    const passwordChange = createPasswordChange({
+      database,
+      checkCurrent: (memberId, password) => signIn.checkPassword(memberId, password),
+      newPassword: core.newPassword,
+      tokens: sessions,
+      logger,
+    });
+    mountAccountRoutes(v1, { guards, passwordChange });
     app.route('/', v1);
     return app;
   };
@@ -358,6 +382,85 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     expect(await trusted.json()).toMatchObject({ status: 'signed_in', new_device: false });
   });
 
+  describe('new-device channels without a SIM-swap vendor (GAP-MOD03-77)', () => {
+    /** A member with a verified number; `emailVerified` false clears the e-mail's check. */
+    const phoneMember = async (emailVerified: boolean) => {
+      const member = await newMember();
+      await admin.db.execute(sql`
+        INSERT INTO phone_numbers (user_id, e164, country, number_type, verified_at,
+                                   verified_channel)
+        VALUES (${member.id}::uuid, ${PHONE}, 'GB', 'mobile', now(), 'sms')`);
+      if (!emailVerified) {
+        await admin.db.execute(sql`
+          UPDATE users SET email_verified_at = NULL WHERE id = ${member.id}::uuid`);
+      }
+      redisKeys
+        .add(otpCooldownKey(destinationHash('sms', PHONE)))
+        .add(`rl:otp.send:${sha(PHONE)}`)
+        .add(`lock:otp.verify.sms:${sha(PHONE)}`)
+        .add(`rl:otp.verify.sms:${sha(PHONE)}`);
+      return member;
+    };
+    /** The channels L1 offers, under the given environment; the number is released after. */
+    const offered = async (
+      member: { id: string; email: string },
+      options: { appEnv: string; simSwap?: SimSwapSignal },
+    ) => {
+      app = appWith({ email: emailSender, phone: phoneSender }, {}, moduleLogger, options);
+      try {
+        const pending = (await (
+          await login(member.email, `device-${run}-${member.id}`)
+        ).json()) as {
+          pending_token: string;
+          channels: string[];
+        };
+        trackPending(pending.pending_token);
+        const sms = await post('/auth/device/start', {
+          pending_token: pending.pending_token,
+          channel: 'sms',
+        });
+        return { channels: pending.channels, sms };
+      } finally {
+        app = appWith({ email: emailSender, phone: phoneSender });
+        await admin.db.execute(sql`
+          UPDATE phone_numbers SET released_at = now() WHERE user_id = ${member.id}::uuid`);
+        // One code a minute per number (rule 6): the next test sends to the same number.
+        await redis.del(otpCooldownKey(destinationHash('sms', PHONE)));
+      }
+    };
+
+    test('production with a verified e-mail: the code goes by e-mail alone', async () => {
+      const { channels, sms } = await offered(await phoneMember(true), { appEnv: 'production' });
+      expect(channels).toEqual(['email']);
+      expect(sms.status).not.toBe(202);
+      expect(((await sms.json()) as { reason: string }).reason).toBe('channel_unavailable');
+    });
+
+    test('production with the e-mail not verified: the phone channels stay', async () => {
+      const { channels } = await offered(await phoneMember(false), { appEnv: 'production' });
+      expect(channels).toEqual(['email', 'sms', 'whatsapp', 'voice']);
+    });
+
+    test('other environments, and production with a vendor, are unchanged', async () => {
+      const vendor: SimSwapSignal = {
+        vendor: 'test-vendor',
+        recentSwap: () => Promise.resolve(false),
+      };
+      for (const options of [
+        { appEnv: 'staging' },
+        { appEnv: 'local' },
+        { appEnv: 'production', simSwap: vendor },
+      ]) {
+        const { channels, sms } = await offered(await phoneMember(true), options);
+        expect([options.appEnv, channels, sms.status]).toEqual([
+          options.appEnv,
+          ['email', 'sms', 'whatsapp', 'voice'],
+          202,
+        ]);
+      }
+    });
+  });
+
   test('a verified phone adds the phone channels, and the code goes to the number', async () => {
     const { id, email } = await newMember();
     await admin.db.execute(sql`
@@ -419,6 +522,243 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     const reauth = await post('/auth/reauth', { password: PASSWORD }, auth);
     expect(reauth.status).toBe(403);
     expect(((await reauth.json()) as { reason: string }).reason).toBe('suspended');
+  });
+
+  test('rule 27, API gate: a log scan at debug level finds no password, code or token', async () => {
+    // Every line the logger writes, at its most verbose, while passwords, codes and tokens pass
+    // through sign-in, the new-device code, re-auth (with its error path), refresh and reuse.
+    const lines: string[] = [];
+    const capture = (...args: unknown[]) => {
+      lines.push(args.map(String).join(' '));
+    };
+    const out = spyOn(console, 'log').mockImplementation(capture);
+    const err = spyOn(console, 'error').mockImplementation(capture);
+    const debug = createLogger('debug');
+    const secrets = new Set<string>([PASSWORD]);
+    const firstCode = sent.length;
+    try {
+      app = appWith({ email: emailSender, phone: phoneSender }, {}, debug);
+      const { email } = await newMember();
+      const wrong = 'a wrong synthetic passphrase';
+      secrets.add(wrong);
+      const refused = await post('/auth/password/login', {
+        email,
+        password: wrong,
+        device_id: `device-${run}-scan`,
+      });
+      expect(refused.status).toBe(401);
+      const body = (await signInNewDevice(email, `device-${run}-scan`)) as unknown as {
+        access_token: string;
+        refresh_token: string;
+      };
+      secrets.add(body.access_token).add(body.refresh_token);
+      const auth = { authorization: `Bearer ${body.access_token}` };
+      expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(204);
+      expect((await post('/auth/reauth', { password: wrong }, auth)).status).toBe(401);
+      // The error path logs too: the re-auth window cannot be written.
+      app = appWith(
+        { email: emailSender, phone: phoneSender },
+        { openReauthWindow: () => Promise.reject(new Error('redis down')) },
+        debug,
+      );
+      expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(503);
+      const sessions = createSessionTokens({ database, redis, access, logger: debug });
+      const rotated = await sessions.refresh(body.refresh_token);
+      if ('accessToken' in rotated) secrets.add(rotated.accessToken).add(rotated.refreshToken);
+      expect((await sessions.refresh(body.refresh_token)) as unknown).toEqual({
+        refused: 'token_reuse',
+      });
+    } finally {
+      out.mockRestore();
+      err.mockRestore();
+      app = appWith({ email: emailSender, phone: phoneSender });
+    }
+    const codes = sent.slice(firstCode).map((s) => s.code);
+    expect(codes.length).toBeGreaterThan(0);
+    expect(lines.length).toBeGreaterThan(5);
+    const leaks = [
+      ...[...secrets].filter((secret) => lines.some((line) => line.includes(secret))),
+      ...codes.filter((code) =>
+        lines.some((line) => new RegExp(`(?<!\\d)${code}(?!\\d)`).test(line)),
+      ),
+    ];
+    expect(leaks).toEqual([]);
+  });
+
+  test('rule 26: banned and deletion_pending members sign in and are told the status', async () => {
+    const banned = await newMember('banned');
+    expect(await signInNewDevice(banned.email, `device-${run}-ban`)).toMatchObject({
+      status: 'signed_in',
+      account_status: 'banned',
+    });
+    const leaving = await newMember();
+    await admin.db.execute(sql`
+      UPDATE users SET status = 'deletion_pending'::account_status_t,
+                       deletion_scheduled_for = now() + interval '14 days'
+       WHERE id = ${leaving.id}::uuid`);
+    expect(await signInNewDevice(leaving.email, `device-${run}-del`)).toMatchObject({
+      status: 'signed_in',
+      account_status: 'deletion_pending',
+    });
+  });
+
+  test('PM6 refuses a session whose account is back in onboarding: 409 (GAP-MOD03-62)', async () => {
+    const { id, email } = await newMember();
+    const body = await signInNewDevice(email, `device-${run}-o`);
+    expect(body).toMatchObject({ status: 'signed_in' });
+    // The guard reads the status on every call, so the change takes effect at once.
+    await admin.db.execute(
+      sql`UPDATE users SET status = 'onboarding'::account_status_t WHERE id = ${id}::uuid`,
+    );
+    const pm6 = await post(
+      `/me/security/sign-ins/${crypto.randomUUID()}/answer`,
+      { answer: 'not_me' },
+      { authorization: `Bearer ${body.access_token}` },
+    );
+    expect(pm6.status).toBe(409);
+    expect(((await pm6.json()) as { reason: string }).reason).toBe('onboarding_incomplete');
+  });
+
+  describe('PUT /v1/me/password (MOD-03-API-08, GAP-MOD03-76)', () => {
+    const NEW_PASSWORD = 'a new synthetic passphrase';
+    const put = (token: string, body: unknown, target = app) =>
+      target.request('/v1/me/password', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+        body: JSON.stringify(body),
+      });
+    const change = (signOutOthers: boolean, current = PASSWORD, next = NEW_PASSWORD) => ({
+      current_password: current,
+      new_password: next,
+      sign_out_others: signOutOthers,
+    });
+    const credential = async (memberId: string) => {
+      const [row] = await admin.db.execute<{ hash: string; must_change: boolean }>(sql`
+        SELECT password_hash AS hash, must_change FROM password_credentials
+         WHERE user_id = ${memberId}::uuid`);
+      return row!;
+    };
+    const session = async (sessionId: string) => {
+      const [row] = await admin.db.execute<{ revoked: boolean; reason: string | null }>(sql`
+        SELECT revoked_at IS NOT NULL AS revoked, revoke_reason::text AS reason
+          FROM sessions WHERE id = ${sessionId}::uuid`);
+      return row!;
+    };
+    const n19 = async (memberId: string) =>
+      (
+        await admin.db.execute<{ id: string }>(sql`
+          SELECT id::text AS id FROM notifications
+           WHERE user_id = ${memberId}::uuid AND template_code = 'N19'`)
+      ).length;
+
+    test('M+, the current password as at re-auth, the E5 policy on new_password', async () => {
+      const { id, email } = await newMember();
+      const { access_token: token, sessionId } = await signInNewDevice(email, `device-${run}-p1`);
+      const auth = { authorization: `Bearer ${token}` };
+      // Outside the re-auth window: 403, nothing checked.
+      const outside = await put(token, change(true));
+      expect(outside.status).toBe(403);
+      expect(((await outside.json()) as { reason: string }).reason).toBe('reauth_required');
+
+      expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(204);
+      const before = await credential(id);
+      // A wrong current password is 401 and counts toward the pause, as at re-auth.
+      const counter = `rl:login.account:${accountSubject(email)}`;
+      expect(await redis.exists(counter)).toBe(false);
+      expect((await put(token, change(true, 'wrong'))).status).toBe(401);
+      expect(await redis.exists(counter)).toBe(true);
+      // The new password meets the E5 rule; the refusal names new_password.
+      const short = await put(token, change(true, PASSWORD, 'short'));
+      expect(short.status).toBe(422);
+      expect(
+        ((await short.json()) as { errors: { path: string; code: string }[] }).errors,
+      ).toMatchObject([{ path: 'new_password', code: 'too_short' }]);
+      // sign_out_others has no default.
+      expect(
+        (await put(token, { current_password: PASSWORD, new_password: NEW_PASSWORD })).status,
+      ).toBe(422);
+      expect((await credential(id)).hash).toBe(before.hash);
+      expect(await n19(id)).toBe(0);
+      expect((await session(sessionId)).revoked).toBe(false);
+    });
+
+    test('a change ends the other sessions as password_changed and queues N19', async () => {
+      const { id, email } = await newMember();
+      const other = await signInNewDevice(email, `device-${run}-p2`);
+      const me = await signInNewDevice(email, `device-${run}-p3`);
+      const auth = { authorization: `Bearer ${me.access_token}` };
+      expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(204);
+      expect((await put(me.access_token, change(true))).status).toBe(204);
+      expect(await session(other.sessionId)).toEqual({ revoked: true, reason: 'password_changed' });
+      expect(await redis.exists(sessionDenyKey(other.sessionId))).toBe(true);
+      expect((await session(me.sessionId)).revoked).toBe(false);
+      expect(await n19(id)).toBe(1);
+      // The new password signs in; the old one no longer does.
+      expect(
+        (
+          await post('/auth/password/login', {
+            email,
+            password: PASSWORD,
+            device_id: `device-${run}-p3`,
+          })
+        ).status,
+      ).toBe(401);
+      expect(
+        (
+          await post('/auth/password/login', {
+            email,
+            password: NEW_PASSWORD,
+            device_id: `device-${run}-p3`,
+          })
+        ).status,
+      ).toBe(200);
+    });
+
+    // GAP-MOD03-76 as amended (coordinator, 10 Dec 2026): a password that must be reset (PM6 "not
+    // me", GAP-MOD03-48) changes only through reset (R1). 409 comes before the password is read, so
+    // even the right one is refused and nothing counts toward L1.
+    test('must_change: 409 password_reset_required, nothing counted, nothing changed', async () => {
+      const { id, email } = await newMember();
+      const me = await signInNewDevice(email, `device-${run}-p6`);
+      const auth = { authorization: `Bearer ${me.access_token}` };
+      expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(204);
+      await admin.db.execute(sql`
+        UPDATE password_credentials SET must_change = true WHERE user_id = ${id}::uuid`);
+      const before = await credential(id);
+      const counter = `rl:login.account:${accountSubject(email)}`;
+      const counted = await redis.get(counter);
+      for (const current of [PASSWORD, 'not-the-password']) {
+        const res = await put(me.access_token, change(false, current));
+        expect(res.status).toBe(409);
+        expect(((await res.json()) as { reason: string }).reason).toBe('password_reset_required');
+      }
+      expect(await redis.get(counter)).toBe(counted);
+      expect(await credential(id)).toEqual(before);
+      expect(await n19(id)).toBe(0);
+    });
+
+    test('without sign_out_others the other sessions stay; a deny-list failure changes nothing', async () => {
+      const { id, email } = await newMember();
+      const other = await signInNewDevice(email, `device-${run}-p4`);
+      const me = await signInNewDevice(email, `device-${run}-p5`);
+      const auth = { authorization: `Bearer ${me.access_token}` };
+      expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(204);
+
+      const before = await credential(id);
+      const failing = appWith(
+        { email: emailSender, phone: phoneSender },
+        { deny: () => Promise.reject(new Error('redis down')) },
+      );
+      expect((await put(me.access_token, change(true), failing)).status).toBe(503);
+      expect((await credential(id)).hash).toBe(before.hash);
+      expect((await session(other.sessionId)).revoked).toBe(false);
+      expect(await n19(id)).toBe(0);
+
+      expect((await put(me.access_token, change(false))).status).toBe(204);
+      expect((await session(other.sessionId)).revoked).toBe(false);
+      expect((await credential(id)).hash).not.toBe(before.hash);
+      expect(await n19(id)).toBe(1);
+    });
   });
 
   test('re-auth by password and by e-mail code opens the window; a wrong password is 401', async () => {
@@ -637,6 +977,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     // Through the module's bound step, as API-06a and API-07 call it.
     const module = createSignInModule({
       database,
+      appEnv: 'local',
       redis,
       core: createCredentialCore({
         database,

@@ -56,6 +56,15 @@ export type {
   BreakGlassOpened,
   BreakGlassRefusal,
 } from './break-glass';
+export {
+  DEFAULT_FAILOVER_THRESHOLD,
+  FAILOVER_LOOKBACK,
+  OTP_SMS_KEYS,
+  otpFailoverState,
+  otpSmsVendor,
+  readOtpSmsSettings,
+} from './otp-sms';
+export type { FailoverState, OtpSmsSettings, QuerySql } from './otp-sms';
 export { PUBLIC_REMOTE_CONFIG_KEYS, REMOTE_CONFIG_KEYS } from './generated/remote-config-keys';
 export type { RemoteConfigKey, RemoteConfigValue } from './generated/remote-config-keys';
 export type {
@@ -63,3 +72,4 @@ export type {
   RemoteConfigValueOf,
   RemoteConfigValueType,
 } from './remote-config-keys';
+export { betaInviteCodeHash } from './beta-invites';

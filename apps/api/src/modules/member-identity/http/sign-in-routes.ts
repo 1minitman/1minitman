@@ -26,13 +26,13 @@ export interface SignInRoutesDeps {
 const PLATFORMS = ['ios', 'android', 'web'] as const;
 
 /** A real address only: the edge's `unknown` placeholder is not stored. */
-const ipOf = (c: Context<AppEnv>) => {
+export const ipOf = (c: Context<AppEnv>) => {
   const ip = clientIp(c);
   return ip && ip !== 'unknown' ? ip : null;
 };
 
 /** `X-Client-Platform` names the device's platform (`devices.platform` is required). */
-const platformOf = (c: Context<AppEnv>) => {
+export const platformOf = (c: Context<AppEnv>) => {
   const value = c.req.header(CLIENT_PLATFORM_HEADER);
   const platform = PLATFORMS.find((p) => p === value);
   if (!platform) {
@@ -49,7 +49,7 @@ const platformOf = (c: Context<AppEnv>) => {
   return platform;
 };
 
-const signedIn = (outcome: Extract<SignInOutcome, { kind: 'signed_in' }>) => ({
+export const signedIn = (outcome: Extract<SignInOutcome, { kind: 'signed_in' }>) => ({
   status: 'signed_in' as const,
   token_type: 'Bearer' as const,
   access_token: outcome.tokens.accessToken,
@@ -62,7 +62,7 @@ const signedIn = (outcome: Extract<SignInOutcome, { kind: 'signed_in' }>) => ({
   new_device: outcome.newDevice,
 });
 
-const codeSent = (sent: CodeSent) => ({
+export const codeSent = (sent: CodeSent) => ({
   destination_hint: sent.destinationHint,
   resend_at: sent.resendAt.toISOString(),
   expires_at: sent.expiresAt.toISOString(),
