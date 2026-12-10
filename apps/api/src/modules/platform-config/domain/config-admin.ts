@@ -37,6 +37,70 @@ export const remoteValueProblem = (
   return null;
 };
 
+/** The `admin.*` keys MOD-01 rule 46 checks beyond their range. */
+export const ADMIN_RULE46_KEYS = [
+  'admin.trusted_device_required_roles',
+  'admin.allowed_email_domains',
+  'admin.session_idle_minutes',
+  'admin.session_idle_warning_minutes',
+] as const;
+
+/** What rule 46 compares a value with: the role keys and the other idle setting, as stored. */
+export interface AdminRuleFacts {
+  roleKeys: ReadonlySet<string>;
+  idleMinutes: unknown;
+  idleWarningMinutes: unknown;
+}
+
+/** A host name of at least two labels: letters, digits and inner hyphens, 63 per label. */
+const DOMAIN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
+
+const nonEmptyStrings = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.length > 0 && value.every((item) => typeof item === 'string');
+
+/**
+ * MOD-01 rule 46 (MOD-02-API-05-followup-rule46): a write to an `admin.*` key is checked beyond
+ * its range. `admin.trusted_device_required_roles` is a non-empty list of existing role keys;
+ * `admin.allowed_email_domains` is a non-empty list of domain names; the idle warning stays below
+ * the idle timeout, whichever of the two is written. None of these keys may be cleared (`null`).
+ * Null for every other key.
+ */
+export const adminRuleProblem = (
+  key: string,
+  value: unknown,
+  facts: AdminRuleFacts,
+): string | null => {
+  const rule = 'MOD-01 rule 46';
+  switch (key) {
+    case 'admin.trusted_device_required_roles': {
+      if (!nonEmptyStrings(value)) return `${rule}: a non-empty list of role keys`;
+      const unknown = value.filter((role) => !facts.roleKeys.has(role));
+      return unknown.length > 0 ? `${rule}: no such role: ${unknown.join(', ')}` : null;
+    }
+    case 'admin.allowed_email_domains': {
+      if (!nonEmptyStrings(value)) return `${rule}: a non-empty list of domain names`;
+      const bad = value.filter((domain) => !DOMAIN.test(domain));
+      return bad.length > 0 ? `${rule}: not a domain name: ${bad.join(', ')}` : null;
+    }
+    case 'admin.session_idle_minutes':
+      if (value === null) return `${rule}: the idle timeout cannot be cleared`;
+      return typeof facts.idleWarningMinutes === 'number' &&
+        typeof value === 'number' &&
+        facts.idleWarningMinutes >= value
+        ? `${rule}: must stay above the idle warning (${facts.idleWarningMinutes} minutes)`
+        : null;
+    case 'admin.session_idle_warning_minutes':
+      if (value === null) return `${rule}: the idle warning cannot be cleared`;
+      return typeof facts.idleMinutes === 'number' &&
+        typeof value === 'number' &&
+        value >= facts.idleMinutes
+        ? `${rule}: must stay below the idle timeout (${facts.idleMinutes} minutes)`
+        : null;
+    default:
+      return null;
+  }
+};
+
 /** Compares two `x.y.z` versions: negative, zero or positive. */
 export const compareVersions = (a: string, b: string): number => {
   const left = parseVersion(a);
