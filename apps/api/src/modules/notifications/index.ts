@@ -31,6 +31,13 @@ export {
   createTemplateRepository,
   type TemplateRepository,
 } from './infrastructure/template-repository';
+// MOD-11-API-05a: the admin broadcasts.
+export { mountBroadcastAdminRoutes, type BroadcastAdminDeps } from './http/broadcast-admin-routes';
+export { registerBroadcastExecutors } from './infrastructure/broadcast-executors';
+export {
+  createBroadcastRepository,
+  type BroadcastRepository,
+} from './infrastructure/broadcast-repository';
 // MOD-11-API-04b: preview and the e-mail test send.
 export {
   createTemplatePreview,
