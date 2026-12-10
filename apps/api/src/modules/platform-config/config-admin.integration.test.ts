@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
-import { TEST_STORE_URL_PREFIX } from '@1minitman/db/test-support';
+import { TEST_STORE_URL_PREFIX, withSharedTablesLock } from '@1minitman/db/test-support';
 import {
   adminAuditLog,
   adminMfaFactors,
@@ -237,25 +237,33 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
   });
 
   afterAll(async () => {
-    await withAdminTx(database, async (tx) => {
-      await tx.execute(sql`DELETE FROM feature_flags WHERE key LIKE ${`test.%${run}%`}`);
-      await tx.execute(sql`DELETE FROM remote_config WHERE key LIKE ${`test.cfg_${run}%`}`);
-      if (versionIds.length > 0) {
-        await tx.execute(sql`DELETE FROM app_versions WHERE id IN ${versionIds}`);
-      }
-      await tx.execute(
-        sql`DELETE FROM maintenance_windows WHERE message_key = ${`test.maintenance_${letters}`}`,
-      );
-      await tx.execute(sql`DELETE FROM users WHERE id = ${memberId}::uuid`);
-      await tx.delete(adminNotifications).where(inArray(adminNotifications.adminId, admins));
-      await tx.delete(adminUserRoles).where(inArray(adminUserRoles.adminId, admins));
-      await tx.delete(adminRolePermissions).where(inArray(adminRolePermissions.roleId, roleIds));
-      await tx.delete(adminRoles).where(inArray(adminRoles.id, roleIds));
-      await tx
-        .update(adminSessions)
-        .set({ revokedAt: new Date(), revokeReason: 'test_cleanup' })
-        .where(and(inArray(adminSessions.adminId, admins), isNull(adminSessions.revokedAt)));
-    });
+    // A cascading delete of users takes the shared-tables lock, so it waits for the worker's
+    // partition DDL instead of deadlocking with it (40P01; test-env.ts).
+    await withSharedTablesLock(
+      () =>
+        withAdminTx(database, async (tx) => {
+          await tx.execute(sql`DELETE FROM feature_flags WHERE key LIKE ${`test.%${run}%`}`);
+          await tx.execute(sql`DELETE FROM remote_config WHERE key LIKE ${`test.cfg_${run}%`}`);
+          if (versionIds.length > 0) {
+            await tx.execute(sql`DELETE FROM app_versions WHERE id IN ${versionIds}`);
+          }
+          await tx.execute(
+            sql`DELETE FROM maintenance_windows WHERE message_key = ${`test.maintenance_${letters}`}`,
+          );
+          await tx.execute(sql`DELETE FROM users WHERE id = ${memberId}::uuid`);
+          await tx.delete(adminNotifications).where(inArray(adminNotifications.adminId, admins));
+          await tx.delete(adminUserRoles).where(inArray(adminUserRoles.adminId, admins));
+          await tx
+            .delete(adminRolePermissions)
+            .where(inArray(adminRolePermissions.roleId, roleIds));
+          await tx.delete(adminRoles).where(inArray(adminRoles.id, roleIds));
+          await tx
+            .update(adminSessions)
+            .set({ revokedAt: new Date(), revokeReason: 'test_cleanup' })
+            .where(and(inArray(adminSessions.adminId, admins), isNull(adminSessions.revokedAt)));
+        }),
+      url,
+    );
     await Promise.all([database.close(), production.close()]);
   });
 
