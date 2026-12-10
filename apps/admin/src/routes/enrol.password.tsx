@@ -22,7 +22,7 @@ function SetPassword() {
 
   const done = async () => {
     const fresh = await queryClient.fetchQuery({ ...meQuery, staleTime: 0 });
-    await navigate({ to: pendingSetupPath(fresh) ?? '/overview' });
+    await navigate({ to: pendingSetupPath(fresh) ?? '/' });
   };
 
   return (

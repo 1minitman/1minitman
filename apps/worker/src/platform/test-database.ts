@@ -1,6 +1,7 @@
 // Connection settings for the worker's database tests (1MM-STD-01 section 3.2). Away from CI a
 // file skips itself when a URL is missing; in CI a missing URL fails the file instead, so the
 // database tests can never be skipped silently (GAP-STD01-09).
+import { TEST_JOB_PREFIX } from '@1minitman/db/test-support';
 const ci = !['', 'false', '0'].includes(process.env.CI?.trim().toLowerCase() ?? '');
 
 export const workerUrl = process.env.WORKER_DATABASE_URL;
@@ -27,7 +28,7 @@ if (ci && !backupTestsReady) {
 }
 
 /** Prefix reserved for catalogue rows that tests insert and delete again. No seed uses it. */
-export const TEST_JOB_PREFIX = 'test_wrk_';
+export { TEST_JOB_PREFIX };
 
 /** A catalogue name no seed uses: lower-case letters only, as the `worker_jobs.name` CHECK wants. */
 export const testJobName = (action: string) => {

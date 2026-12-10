@@ -19,7 +19,7 @@ export const Route = createFileRoute('/enrol/mfa')({
   beforeLoad: async ({ context }) => {
     const me = await requireSession(context.queryClient);
     if (!me.enrolment.password_set) throw redirect({ to: PASSWORD_CHANGE_PATH });
-    if (!me.enrolment.must_add_factor) throw redirect({ to: '/overview' });
+    if (!me.enrolment.must_add_factor) throw redirect({ to: '/' });
   },
   component: AddSecondFactor,
 });

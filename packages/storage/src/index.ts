@@ -34,3 +34,18 @@ export {
   type KmsDataKey,
   type KmsDataKeyClient,
 } from './kms';
+export {
+  createFieldCipher,
+  DATA_KEY_TTL_MS,
+  FIELD_CIPHER_VERSION,
+  FIELD_ENCRYPTION_CONTEXT,
+  FieldEncryptionError,
+  FieldEncryptionUnavailableError,
+  fieldKeySourceFromEnv,
+  kmsFieldKeySource,
+  localMasterKeySource,
+  type FieldCipher,
+  type FieldEncryptionEnv,
+  type FieldKeyMode,
+  type FieldKeySource,
+} from './field-encryption';

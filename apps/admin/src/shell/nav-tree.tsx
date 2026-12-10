@@ -1,5 +1,5 @@
 import { cn } from '@1minitman/ui-web';
-import { Link } from '@tanstack/react-router';
+import { Link, useRouterState } from '@tanstack/react-router';
 import {
   ChartColumn,
   ChevronDown,
@@ -17,7 +17,8 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { t, type MessageKey } from '../lib/i18n';
-import { NAVIGATION, type NavGroup } from './navigation';
+import type { NavGroup } from './navigation';
+import { isCurrentItem } from './page-title';
 
 const ICONS: Partial<Record<MessageKey, LucideIcon>> = {
   'admin.nav.group_overview': LayoutGrid,
@@ -35,6 +36,8 @@ const ICONS: Partial<Record<MessageKey, LucideIcon>> = {
 };
 
 export interface NavTreeProps {
+  /** The groups to show: the whole navigation, or what this admin may open (`visibleNavigation`). */
+  groups: readonly NavGroup[];
   /** The group that holds the current page, if any. */
   currentGroup: NavGroup | undefined;
   /** Groups shown open, by label key. */
@@ -49,83 +52,85 @@ export interface NavTreeProps {
 
 /**
  * The grouped navigation (admin spec A04). Group headings are buttons with `aria-expanded`;
- * the current page is marked with `aria-current`. Stage A shows every item; filtering by
- * permission arrives with `GET /me` (MOD-00-ADM-03).
+ * the current page is marked with `aria-current`. The shell passes the groups this admin may
+ * open (MOD-00-ADM-03); a page with no session (the component gallery) gets them all.
  */
 export const NavTree = ({
+  groups,
   currentGroup,
   expanded,
   onToggleGroup,
   rail = false,
   touch = false,
   onNavigate,
-}: NavTreeProps) => (
-  <ul className="flex flex-col gap-0.5">
-    {NAVIGATION.map((group) => {
-      const Icon = ICONS[group.label] ?? LayoutGrid;
-      const open = !rail && expanded.has(group.label);
-      const name = t(group.label);
-      const listId = `nav-${group.label.replaceAll('.', '-')}`;
-      return (
-        <li key={group.label}>
-          <button
-            type="button"
-            // On the rail the button opens the navigation drawer; it expands nothing in place.
-            aria-expanded={rail ? undefined : open}
-            aria-haspopup={rail ? 'dialog' : undefined}
-            aria-controls={rail ? undefined : listId}
-            aria-label={rail ? name : undefined}
-            title={rail ? name : undefined}
-            data-testid={`shell.nav.group.${group.label.replace('admin.nav.group_', '')}`}
-            onClick={() => onToggleGroup(group)}
-            className={cn(
-              'flex w-full items-center gap-2.5 rounded-sm text-body-sm font-bold hover:bg-surface hover:text-fg',
-              touch ? 'min-h-11' : 'min-h-10',
-              rail ? 'justify-center' : 'px-2.5 text-left',
-              group === currentGroup ? 'text-fg' : 'text-fg-2',
-              rail && group === currentGroup && 'bg-sunken',
-            )}
-          >
-            <Icon aria-hidden focusable={false} className="size-4.5 shrink-0" />
-            {rail ? null : (
-              <>
-                <span className="min-w-0 flex-1 truncate">{name}</span>
-                <ChevronDown
-                  aria-hidden
-                  focusable={false}
-                  className={cn(
-                    'size-3.5 shrink-0 transition-transform duration-150',
-                    open && 'rotate-180',
-                  )}
-                />
-              </>
-            )}
-          </button>
-          {open ? (
-            <ul id={listId} className="flex flex-col gap-0.5 pb-1">
-              {group.items.map((item) => (
-                <li key={item.to}>
-                  <Link
-                    to={item.to}
-                    onClick={onNavigate}
+}: NavTreeProps) => {
+  const path = useRouterState({ select: (state) => state.location.pathname });
+  return (
+    <ul className="flex flex-col gap-0.5">
+      {groups.map((group) => {
+        const Icon = ICONS[group.label] ?? LayoutGrid;
+        const open = !rail && expanded.has(group.label);
+        const name = t(group.label);
+        const listId = `nav-${group.label.replaceAll('.', '-')}`;
+        return (
+          <li key={group.label}>
+            <button
+              type="button"
+              // On the rail the button opens the navigation drawer; it expands nothing in place.
+              aria-expanded={rail ? undefined : open}
+              aria-haspopup={rail ? 'dialog' : undefined}
+              aria-controls={rail ? undefined : listId}
+              aria-label={rail ? name : undefined}
+              title={rail ? name : undefined}
+              data-testid={`shell.nav.group.${group.label.replace('admin.nav.group_', '')}`}
+              onClick={() => onToggleGroup(group)}
+              className={cn(
+                'flex w-full items-center gap-2.5 rounded-sm text-body-sm font-bold hover:bg-surface hover:text-fg',
+                touch ? 'min-h-11' : 'min-h-10',
+                rail ? 'justify-center' : 'px-2.5 text-left',
+                group.label === currentGroup?.label ? 'text-fg' : 'text-fg-2',
+                rail && group.label === currentGroup?.label && 'bg-sunken',
+              )}
+            >
+              <Icon aria-hidden focusable={false} className="size-4.5 shrink-0" />
+              {rail ? null : (
+                <>
+                  <span className="min-w-0 flex-1 truncate">{name}</span>
+                  <ChevronDown
+                    aria-hidden
+                    focusable={false}
                     className={cn(
-                      'flex items-center rounded-sm py-1 pr-2.5 pl-9.5 text-body-sm font-semibold text-fg-2 hover:bg-surface hover:text-fg',
-                      touch ? 'min-h-11' : 'min-h-9',
+                      'size-3.5 shrink-0 transition-transform duration-150',
+                      open && 'rotate-180',
                     )}
-                    activeProps={{
-                      className: 'bg-sunken font-extrabold text-fg',
-                      'aria-current': 'page',
-                    }}
-                    activeOptions={{ exact: true }}
-                  >
-                    {t(item.label)}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </li>
-      );
-    })}
-  </ul>
-);
+                  />
+                </>
+              )}
+            </button>
+            {open ? (
+              <ul id={listId} className="flex flex-col gap-0.5 pb-1">
+                {group.items.map((item) => (
+                  <li key={item.to}>
+                    <Link
+                      to={item.to}
+                      onClick={onNavigate}
+                      className={cn(
+                        'flex items-center rounded-sm py-1 pr-2.5 pl-9.5 text-body-sm font-semibold text-fg-2 hover:bg-surface hover:text-fg',
+                        touch ? 'min-h-11' : 'min-h-9',
+                        isCurrentItem(item, path) && 'bg-sunken font-extrabold text-fg',
+                      )}
+                      aria-current={isCurrentItem(item, path) ? 'page' : undefined}
+                      activeOptions={{ exact: true }}
+                    >
+                      {t(item.label)}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
+};
