@@ -7,6 +7,7 @@
 //   maintenance  on when `site_settings.maintenance` is on or a maintenance window for `web` is
 //                active (DEC-012 (a)); forms pause except `exempt_forms` (rule 13, OD-32)
 //   locales      `site_settings.locales` composed with `languages` (TRX-024, DEC-011 (a))
+//   help cache   remote config `site.help_cache_limit` (TRX-170)
 
 /** A localised text as `site_settings` stores it: locale → text, `en` required [SQL]. */
 export type LocalisedText = Record<string, string>;
@@ -265,3 +266,11 @@ export const siteApp = (stored: unknown): SiteApp => {
     qr_target: text(app.qr_target),
   };
 };
+
+/**
+ * `site.help_cache_limit` (TRX-170): how many help articles the website keeps offline. A whole
+ * number of at least 1, else null (not set, or a stored value of the wrong shape): the website
+ * then keeps its own default.
+ */
+export const helpCacheLimit = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 ? value : null;
