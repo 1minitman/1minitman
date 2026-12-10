@@ -241,6 +241,13 @@ export { mountMemberSetupRoutes, type MemberSetupRoutesDeps } from './http/membe
 // MOD-03-API-07: phone sign-in (P1; GAP-MOD03-34 to -40).
 export { createPhoneSignInModule, type PhoneSignInModuleDeps } from './phone-module';
 export type { PhoneSignIn } from './application/phone-sign-in';
+export {
+  consoleSimSwapSignal,
+  phoneSignInBlocked,
+  simSwapSignalFor,
+  type SimSwapSignal,
+  type SimSwapSignalMode,
+} from './application/sim-swap';
 export { mountPhoneSignInRoutes, type PhoneSignInRoutesDeps } from './http/phone-sign-in-routes';
 // MOD-03-API-06b: a member's sign-in methods (D17; rule 17).
 export type { SignInMethods } from './application/sign-in-methods';

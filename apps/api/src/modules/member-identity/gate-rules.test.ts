@@ -172,9 +172,13 @@ const GATE_RULES: Record<number, Row> = {
       `${PHONE_IT} › a number that stops signing in before verify signs nobody in`,
       `${PHONE_IT} › a number replaced after the code was sent signs nobody in`,
       `${PHONE_IT} › an unknown number gets the same answer and a decoy, never an SMS`,
+      `${PHONE_IT} › a recent swap at start: the same 202, no SMS, and the number stops signing in`,
+      `${PHONE_IT} › a swap found at verify: 410, no session, and the number stops signing in`,
+      `${PHONE_IT} › a signal that cannot answer fails closed: no SMS at start, 503 at verify`,
+      `${PHONE_IT} › production without a vendor: both routes 503 for every number, nothing written`,
     ],
     deferred:
-      'turning off on a detected SIM swap: no signal vendor yet (GAP-MOD03-77, PLACEHOLDER)',
+      'a SIM-swap vendor: production keeps phone sign-in off until one answers (GAP-MOD03-77, PLACEHOLDER)',
   },
   16: {
     proof: [

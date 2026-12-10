@@ -16,6 +16,7 @@ import {
   type RateLimits,
 } from '../../platform/rate-limit';
 import type { CodePhoneSender } from './application/member-sign-in';
+import type { SimSwapSignal } from './application/sim-swap';
 import { destinationHash } from './domain/otp';
 import {
   accessTokenIssuer,
@@ -81,7 +82,11 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
     accessTokenIssuer('local'),
   );
 
-  const appWith = (withSender: boolean | CodePhoneSender, ip = IP) => {
+  const appWith = (
+    withSender: boolean | CodePhoneSender,
+    ip = IP,
+    { appEnv = 'local', simSwap }: { appEnv?: string; simSwap?: SimSwapSignal } = {},
+  ) => {
     const sessions = createSessionTokens({ database, redis, access, logger });
     const core = createCredentialCore({
       database,
@@ -96,8 +101,10 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
       database,
       core,
       signIn,
+      appEnv,
       logger,
       ...(withSender ? { sender: withSender === true ? phoneSender : withSender } : {}),
+      ...(simSwap ? { simSwap } : {}),
     });
     const app = createRouter();
     app.use('*', requestContext(logger));
@@ -463,5 +470,166 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
     } finally {
       current = appWith(true);
     }
+  });
+
+  describe('the SIM-swap signal and the production block (rule 15; GAP-MOD03-77)', () => {
+    /** Numbers the stub vendor reports as swapped; `down` makes every check throw. */
+    const swappedNumbers = new Set<string>();
+    /** Each test starts from its own address, so the per-IP policy never adds up across them. */
+    const freshIp = () => {
+      const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
+      redisKeys.add(`rl:otp.phone_start.ip:${ip}`).add(`lock:otp.phone_start.ip:${ip}`);
+      return ip;
+    };
+    let down = false;
+    const asked: string[] = [];
+    const vendor: SimSwapSignal = {
+      vendor: 'test-vendor',
+      recentSwap: (e164) => {
+        asked.push(e164);
+        return down
+          ? Promise.reject(new Error('vendor down'))
+          : Promise.resolve(swappedNumbers.has(e164));
+      },
+    };
+    const numberRow = async (memberId: string) => {
+      const [row] = await admin.db.execute<{ enabled: boolean; swapped: boolean }>(sql`
+        SELECT sign_in_enabled AS enabled, sim_swap_detected_at IS NOT NULL AS swapped
+          FROM phone_numbers WHERE user_id = ${memberId}::uuid AND released_at IS NULL`);
+      return row!;
+    };
+    /** The start-time check runs off the request path: wait for its write. */
+    const settled = async (memberId: string) => {
+      for (let i = 0; i < 50 && !(await numberRow(memberId)).swapped; i += 1) {
+        await Bun.sleep(20);
+      }
+      return numberRow(memberId);
+    };
+    const challengesFor = async (e164: string) =>
+      (
+        await admin.db.execute(sql`
+          SELECT 1 FROM otp_challenges
+           WHERE destination_hash = ${Buffer.from(destinationHash('sms', e164), 'hex')}`)
+      ).length;
+    const sessionsOf = async (memberId: string) =>
+      (await admin.db.execute(sql`SELECT 1 FROM sessions WHERE user_id = ${memberId}::uuid`))
+        .length;
+
+    test('a recent swap at start: the same 202, no SMS, and the number stops signing in', async () => {
+      const member = await phoneMember();
+      swappedNumbers.add(member.e164);
+      current = appWith(true, freshIp(), { simSwap: vendor });
+      try {
+        const before = sent.length;
+        const started = await start(member.e164);
+        expect(started.status).toBe(202);
+        expect(Object.keys(started.body).sort()).toEqual([
+          'challenge_id',
+          'destination_hint',
+          'expires_at',
+          'resend_at',
+        ]);
+        expect(await settled(member.id)).toEqual({ enabled: false, swapped: true });
+        expect(sent.length).toBe(before);
+        expect(asked).toContain(member.e164);
+      } finally {
+        current = appWith(true);
+      }
+    });
+
+    test('a swap found at verify: 410, no session, and the number stops signing in', async () => {
+      const member = await phoneMember();
+      current = appWith(true, freshIp(), { simSwap: vendor });
+      try {
+        const started = await start(member.e164);
+        // No swap yet: the code is sent once the check has answered.
+        for (let i = 0; i < 50 && sent.at(-1)?.to !== member.e164; i += 1) await Bun.sleep(20);
+        expect(sent.at(-1)?.to).toBe(member.e164);
+        swappedNumbers.add(member.e164);
+        const res = await verify(started.body.challenge_id, sent.at(-1)!.code);
+        expect([res.status, res.body.reason]).toEqual([410, 'code_expired']);
+        expect(await sessionsOf(member.id)).toBe(0);
+        expect(await numberRow(member.id)).toEqual({ enabled: false, swapped: true });
+      } finally {
+        current = appWith(true);
+      }
+    });
+
+    test('a signal that cannot answer fails closed: no SMS at start, 503 at verify', async () => {
+      current = appWith(true, freshIp(), { simSwap: vendor });
+      try {
+        const blind = await phoneMember();
+        down = true;
+        const before = sent.length;
+        expect((await start(blind.e164)).status).toBe(202);
+        await Bun.sleep(100);
+        expect(sent.length).toBe(before);
+        // Not knowing is not a swap: the number is left as it was.
+        expect(await numberRow(blind.id)).toEqual({ enabled: true, swapped: false });
+
+        // A code sent while the vendor answered, then verified while it cannot.
+        const member = await phoneMember();
+        down = false;
+        const started = await start(member.e164);
+        for (let i = 0; i < 50 && sent.at(-1)?.to !== member.e164; i += 1) await Bun.sleep(20);
+        down = true;
+        const res = await verify(started.body.challenge_id, sent.at(-1)!.code);
+        expect([res.status, res.body.reason]).toEqual([503, 'dependency_unavailable']);
+        expect(await sessionsOf(member.id)).toBe(0);
+        expect(await numberRow(member.id)).toEqual({ enabled: true, swapped: false });
+      } finally {
+        down = false;
+        current = appWith(true);
+      }
+    });
+
+    test('production without a vendor: both routes 503 for every number, nothing written', async () => {
+      const member = await phoneMember();
+      for (const simSwap of [undefined, { vendor: null, recentSwap: vendor.recentSwap }]) {
+        current = appWith(true, freshIp(), {
+          appEnv: 'production',
+          ...(simSwap ? { simSwap } : {}),
+        });
+        try {
+          const before = sent.length;
+          const askedBefore = asked.length;
+          for (const e164 of [member.e164, number()]) {
+            const res = await start(e164);
+            expect([res.status, res.body.reason]).toEqual([503, 'dependency_unavailable']);
+          }
+          expect((await verify(crypto.randomUUID(), '123456')).status).toBe(503);
+          expect(sent.length).toBe(before);
+          expect(asked.length).toBe(askedBefore);
+          expect(await challengesFor(member.e164)).toBe(0);
+        } finally {
+          current = appWith(true);
+        }
+      }
+    });
+
+    test('production with a vendor, and every other environment without one, sign in', async () => {
+      const cases: { appEnv: string; simSwap?: SimSwapSignal }[] = [
+        { appEnv: 'production', simSwap: vendor },
+        { appEnv: 'staging' },
+        { appEnv: 'demo' },
+        { appEnv: 'dev' },
+        { appEnv: 'local' },
+      ];
+      for (const { appEnv, simSwap } of cases) {
+        const member = await phoneMember();
+        current = appWith(true, freshIp(), { appEnv, ...(simSwap ? { simSwap } : {}) });
+        try {
+          const started = await start(member.e164);
+          expect(started.status).toBe(202);
+          for (let i = 0; i < 50 && sent.at(-1)?.to !== member.e164; i += 1) await Bun.sleep(20);
+          const res = await verify(started.body.challenge_id, sent.at(-1)!.code);
+          expect([appEnv, res.status]).toEqual([appEnv, 200]);
+          const { sessionId } = (await access.verify(res.body.access_token as string))!;
+          redisKeys.add(reauthKey(sessionId)).add(sessionDenyKey(sessionId));
+        } finally {
+          current = appWith(true);
+        }
+      }
+    });
   });
 });

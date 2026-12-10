@@ -7,6 +7,7 @@ import { destinationHash } from '../domain/otp';
 import type { IntegrityVerifier } from './credential-ports';
 import type { CodePhoneSender, CodeSent } from './member-sign-in';
 import type { OtpService } from './otp-service';
+import { phoneSignInBlocked, type SimSwapSignal } from './sim-swap';
 import type { SignInInput, SignInMember, SignInOutcome, SignInStore } from './sign-in';
 
 /*
@@ -20,7 +21,13 @@ import type { SignInInput, SignInMember, SignInOutcome, SignInStore } from './si
  * session opens through API-04's `signInMember`, which still sends the new-device alert.
  *
  * Without an SMS sender (MOD-11's template, GAP-MOD03-36) both steps answer 503 for every number,
- * before any lookup.
+ * before any lookup. So does production while no SIM-swap vendor answers (GAP-MOD03-77).
+ *
+ * The SIM-swap signal (rule 15; `sim-swap.ts`), when wired, is asked twice. At `start`, off the
+ * request path like the SMS itself, so the answer stays that of any number; a swap, or a signal
+ * that cannot answer, means no code is sent. At `verify`, before the session opens: a swap answers
+ * as a number that stopped signing in, and a signal that cannot answer is 503. A swap turns the
+ * number's sign-in off.
  */
 
 /** A member whose number may sign in: current, verified, `sign_in_enabled`, no SIM swap. */
@@ -36,6 +43,8 @@ export interface PhoneSignInStore {
   accountByPhone(e164: string): Promise<PhoneAccount | null>;
   /** The same check by member, inside the sign-in transaction. */
   accountById(tx: Tx, memberId: string): Promise<PhoneAccount | null>;
+  /** Rule 15: a detected swap turns the number's sign-in off (`sim_swap_detected_at`). */
+  markSimSwap(memberId: string, e164: string): Promise<void>;
 }
 
 export interface PhoneSignInDeps {
@@ -49,6 +58,10 @@ export interface PhoneSignInDeps {
   signInMember: (tx: Tx, input: SignInInput) => Promise<SignInOutcome>;
   /** Unwired until MOD-11's SMS template (GAP-MOD03-36): both steps answer 503. */
   sender?: CodePhoneSender;
+  /** `APP_ENV`: production signs nobody in by phone without a SIM-swap vendor (GAP-MOD03-77). */
+  appEnv: string;
+  /** `SIM_SWAP_SIGNAL`; unset (`off`) asks nothing. */
+  simSwap?: SimSwapSignal;
   logger: Logger;
 }
 
@@ -94,9 +107,29 @@ const deviceHash = (deviceId: string) => {
 };
 
 export const createPhoneSignIn = (deps: PhoneSignInDeps) => {
+  const blocked = phoneSignInBlocked(deps.appEnv, deps.simSwap);
   const senderOrUnavailable = () => {
-    if (!deps.sender) throw new ProblemError('dependency_unavailable');
+    if (blocked || !deps.sender) throw new ProblemError('dependency_unavailable');
     return deps.sender;
+  };
+
+  /** Rule 15 at `start`: true sends the code; a swap turns the number off. Never throws. */
+  const mayReceiveCode = async (account: PhoneAccount, challengeId: string) => {
+    if (!deps.simSwap) return true;
+    try {
+      if (!(await deps.simSwap.recentSwap(account.e164))) return true;
+      await deps.store.markSimSwap(account.id, account.e164);
+      deps.logger.warn('phone sign-in: SIM swap detected, the number no longer signs in', {
+        challengeId,
+      });
+    } catch (error) {
+      // Fails closed: without an answer no code leaves; the member asks again after the cool-down.
+      deps.logger.error('phone sign-in: SIM-swap signal failed, code not sent', {
+        challengeId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+    return false;
   };
 
   /** Integrity first; a refusal writes one `login_attempts` row and nothing else. */
@@ -148,21 +181,25 @@ export const createPhoneSignIn = (deps: PhoneSignInDeps) => {
     // failing sender may tell a real number from a decoy (GAP-MOD03-37). A lost SMS is resent
     // by the member after the cool-down.
     if (account) {
-      void sender
-        .send({
+      const send = () =>
+        sender.send({
           to: input.e164,
           channel: 'sms',
           code: issued.code,
           purpose: 'phone_sign_in',
           locale: account.locale,
           expiresAt: issued.expiresAt,
-        })
-        .catch((error: unknown) => {
-          deps.logger.error('phone sign-in code not sent', {
-            challengeId: issued.challengeId,
-            error: error instanceof Error ? error.message : String(error),
-          });
         });
+      // Without a signal the code leaves at once, exactly as before the signal existed.
+      const sending = deps.simSwap
+        ? mayReceiveCode(account, issued.challengeId).then((ok) => (ok ? send() : undefined))
+        : send();
+      void sending.catch((error: unknown) => {
+        deps.logger.error('phone sign-in code not sent', {
+          challengeId: issued.challengeId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
     }
     return {
       challengeId: issued.challengeId,
@@ -190,12 +227,26 @@ export const createPhoneSignIn = (deps: PhoneSignInDeps) => {
     // A decoy's code is never sent; were one guessed, nobody signs in.
     const memberId = challenge.userId;
     if (!memberId) throw new ProblemError('code_expired');
+    let swapped: string | null = null;
     const outcome = await withMemberTx(deps.database, memberId, async (tx) => {
       // The number may have stopped signing in, or been replaced, since the code was sent: only
       // the member's sign-in number now, the one the code went to, signs in.
       const member = await deps.store.accountById(tx, memberId);
       if (!member || destinationHash('sms', member.e164) !== challenge.destinationHash) {
         throw new ProblemError('code_expired');
+      }
+      if (deps.simSwap) {
+        const swap = await deps.simSwap.recentSwap(member.e164).catch((error: unknown) => {
+          deps.logger.error('phone sign-in: SIM-swap signal failed at verify', {
+            challengeId: challenge.id,
+            error: error instanceof Error ? error.message : String(error),
+          });
+          throw new ProblemError('dependency_unavailable');
+        });
+        if (swap) {
+          swapped = member.e164;
+          throw new ProblemError('code_expired');
+        }
       }
       return deps.signInMember(tx, {
         member,
@@ -210,6 +261,18 @@ export const createPhoneSignIn = (deps: PhoneSignInDeps) => {
         },
         deviceProven: { otpChallengeId: challenge.id },
       });
+    }).catch(async (error: unknown) => {
+      // After the rollback, so the session transaction leaves nothing behind.
+      if (swapped) {
+        await deps.store.markSimSwap(memberId, swapped);
+        deps.logger.warn(
+          'phone sign-in: SIM swap detected at verify, the number no longer signs in',
+          {
+            challengeId: challenge.id,
+          },
+        );
+      }
+      throw error;
     });
     await outcome.afterCommit();
     return outcome;
