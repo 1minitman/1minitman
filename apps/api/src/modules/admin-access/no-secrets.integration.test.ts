@@ -1,15 +1,19 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
 import {
+  adminApprovals,
   adminAuditLog,
   adminLoginAttempts,
   adminMfaFactors,
   adminRecoveryCodes,
   adminRolePermissions,
   adminRoles,
+  adminSecurityAlerts,
   adminSessions,
+  adminTrustedDevices,
   adminUserRoles,
   adminUsers,
+  vendorSettings,
 } from '@1minitman/db/schema';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { randomBytes } from 'node:crypto';
@@ -24,12 +28,17 @@ import {
   createPolicyStore,
   staticPolicySource,
 } from '../../platform/rate-limit';
-import { createCatalogueRepository } from '../catalogues';
-import { createTemplateRepository } from '../notifications';
-import { createConfigAdminRepository, createPlatformAdminRepository } from '../platform-config';
+import { createCatalogueRepository, registerCatalogueExecutors } from '../catalogues';
+import { createTemplateRepository, registerTemplateExecutors } from '../notifications';
+import {
+  createConfigAdminRepository,
+  createPlatformAdminRepository,
+  registerConfigExecutors,
+  registerPlatformExecutors,
+} from '../platform-config';
 import { createDirectorySnapshotStore, createTranslationsModule } from '../translations';
 import { newRecoveryCodes } from './domain/recovery-codes';
-import { base32Encode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
+import { base32Decode, base32Encode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
 import {
   createAdminAccess,
   createMemorySignInState,
@@ -37,6 +46,7 @@ import {
   newInviteToken,
   TOTP_SECRET_COLUMN,
 } from './index';
+import { softwareAuthenticator } from './software-authenticator.test-support';
 
 // MOD-01 exit gate, item 8 (plan §10; MOD-01-QA-followup-no-secrets-in-responses, P-0219): no
 // `/admin/v1` response carries a password hash, a TOTP secret, a recovery code or its digest, a
@@ -107,6 +117,56 @@ export const leaksIn = (answer: Answer, needles: ReadonlyMap<string, string[]>):
   return found;
 };
 
+const CONFIG_WRITE =
+  'a MOD-02 configuration write: its answer carries no admin, session, factor, approval or recovery data (P-0219 review ruling); it answers here with its validation or precondition problem';
+
+/**
+ * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
+ * that exactly these, and no other write, never answered 2xx: a new operation, or a write that
+ * stops succeeding, fails the gate until it is driven to success or named here.
+ */
+export const NO_SUCCESS: Record<string, string> = {
+  'POST /break-glass/close':
+    'needs an open break-glass grant on the single break-glass account of the shared database; opening one ends that account’s sessions and opens an incident',
+  'POST /exports/{id}/download-link':
+    'needs a finished export file, which the export worker builds in object storage; the scan runs no worker',
+  'POST /catalogues/prompts': CONFIG_WRITE,
+  'PATCH /catalogues/prompts/{id}': CONFIG_WRITE,
+  'POST /catalogues/vibes': CONFIG_WRITE,
+  'PATCH /catalogues/vibes/{id}': CONFIG_WRITE,
+  'POST /catalogues/effects': CONFIG_WRITE,
+  'PATCH /catalogues/effects/{id}': CONFIG_WRITE,
+  'POST /catalogues/options': CONFIG_WRITE,
+  'PATCH /catalogues/options/{id}': CONFIG_WRITE,
+  'POST /catalogues/industries': CONFIG_WRITE,
+  'PATCH /catalogues/industries/{id}': CONFIG_WRITE,
+  'POST /catalogues/languages': CONFIG_WRITE,
+  'PATCH /catalogues/languages/{id}': CONFIG_WRITE,
+  'POST /catalogues/report-reasons': CONFIG_WRITE,
+  'PATCH /catalogues/report-reasons/{id}': CONFIG_WRITE,
+  'POST /config/flags': CONFIG_WRITE,
+  'PATCH /config/flags/{key}': CONFIG_WRITE,
+  'PUT /config/flags/{key}/overrides/{user_id}': CONFIG_WRITE,
+  'DELETE /config/flags/{key}/overrides/{user_id}': CONFIG_WRITE,
+  'PUT /config/remote/{key}': CONFIG_WRITE,
+  'POST /config/app-versions': CONFIG_WRITE,
+  'POST /config/maintenance': CONFIG_WRITE,
+  'POST /config/maintenance/{id}/cancel': CONFIG_WRITE,
+  'POST /templates': CONFIG_WRITE,
+  'PATCH /templates/{code}': CONFIG_WRITE,
+  'PATCH /security/rate-limits/{key}': CONFIG_WRITE,
+  'POST /config/markets/countries': CONFIG_WRITE,
+  'PATCH /config/markets/countries/{iso2}': CONFIG_WRITE,
+  'POST /config/markets/cities': CONFIG_WRITE,
+  'PATCH /config/markets/cities/{id}': CONFIG_WRITE,
+  'PATCH /config/vendors/{vendor}': CONFIG_WRITE,
+  'POST /jobs/{name}/run': CONFIG_WRITE,
+  'POST /jobs/runs/{id}/retry': CONFIG_WRITE,
+  'PUT /i18n/{key}/{locale}': CONFIG_WRITE,
+  'POST /i18n/{key}/{locale}/review': CONFIG_WRITE,
+  'POST /i18n/publish': CONFIG_WRITE,
+};
+
 describe('the secret scanner (P-0219)', () => {
   test('API gate: the scanner finds a secret in a body, a header and a plain Set-Cookie, and an HttpOnly issuing cookie passes', () => {
     const secret = new Uint8Array(randomBytes(20));
@@ -141,11 +201,17 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
   const cipher = createFieldCipher(localMasterKeySource(new Uint8Array(randomBytes(32))));
   const admins: string[] = [];
   let roleId = '';
+  /** The throwaway roles the writes act on (none is held by the admin who asks). */
+  const roleIds: string[] = [];
   const answers: Answer[] = [];
-  /** Secret label → every text form of it. Filled as each secret comes into being. */
-  const needles = new Map<string, string[]>();
-  const add = (label: string, forms: string[]) =>
-    needles.set(label, [...(needles.get(label) ?? []), ...forms]);
+  /**
+   * Secret label → every text form of it, and the first answer it applies to. A secret is
+   * searched for in every answer from `from` on: a secret the API shows once on purpose (a new
+   * authenticator secret, new recovery codes) is searched for in every answer after that one.
+   */
+  const needles = new Map<string, { forms: string[]; from: number }>();
+  const add = (label: string, forms: string[], from = 0) =>
+    needles.set(label, { forms: [...(needles.get(label)?.forms ?? []), ...forms], from });
 
   interface Seeded {
     label: string;
@@ -153,12 +219,17 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     email: string;
     factorId: string;
     secret: Uint8Array;
+    codes: string[];
   }
   let a: Seeded;
   let b: Seeded;
   let session = '';
   let ip = 0;
-  const from = () => `198.51.100.${++ip}`;
+  /** A new documentation-range address per call (the sign-in limits count per address). */
+  const from = () => {
+    ip += 1;
+    return `198.51.${100 + Math.floor(ip / 250)}.${(ip % 250) + 1}`;
+  };
 
   const record = async (route: string, res: Response, issuesCookie = false) => {
     answers.push({
@@ -169,6 +240,24 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       issuesCookie,
     });
     return res;
+  };
+
+  /** Sends, records, and gives the status and the parsed body. */
+  const call = async (
+    route: string,
+    method: string,
+    path: string,
+    cookie: string,
+    body?: unknown,
+    issuesCookie = false,
+  ) => {
+    const res = await record(route, await send(method, path, cookie, body), issuesCookie);
+    const text = answers.at(-1)!.body;
+    return {
+      res,
+      status: res.status,
+      json: (text ? JSON.parse(text) : {}) as Record<string, unknown>,
+    };
   };
 
   const send = (method: string, path: string, cookie: string, body?: unknown) =>
@@ -245,7 +334,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     add(`${label}: admin_users.password_hash`, [passwordHash]);
     add(`${label}: the TOTP secret`, [base32Encode(secret), ...byteForms(secret)]);
     codes.forEach((plain, i) => add(`${label}: recovery code ${i + 1}`, [plain]));
-    return { label, adminId, email, factorId, secret };
+    return { label, adminId, email, factorId, secret, codes };
   };
 
   /** Signs in for real: password, a wrong code, the right code. The session cookie. */
@@ -281,10 +370,15 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
   /** Every stored secret of the scanned admins, read back from the columns that hold them. */
   const storedSecrets = async (ids: string[]) => {
     const users = await database.db
-      .select({ id: adminUsers.id, invite: adminUsers.inviteTokenHash })
+      .select({
+        id: adminUsers.id,
+        invite: adminUsers.inviteTokenHash,
+        password: adminUsers.passwordHash,
+      })
       .from(adminUsers)
       .where(inArray(adminUsers.id, ids));
     for (const u of users) {
+      if (u.password) add(`${u.id}: admin_users.password_hash`, [u.password]);
       if (u.invite) add(`${u.id}: admin_users.invite_token_hash`, byteForms(u.invite));
     }
     const factors = await database.db
@@ -314,19 +408,97 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     for (const t of attempts) add('admin_login_attempts.email_hash', byteForms(t.hash));
   };
 
-  /** A path with real ids where the scan has them, and an unknown uuid elsewhere. */
+  /**
+   * A value for one path parameter: the scan's real row where it has one, else an unknown value
+   * in the parameter's own format, so the answer is a 404 and never a 422.
+   */
+  const paramValue = (
+    template: string,
+    name: string,
+    real: boolean,
+    ids: Record<string, string>,
+  ) => {
+    // The audit row's `id` is a number; every other `{id}` names a row of another kind.
+    const own = real && (name !== 'id' || template.startsWith('/audit/')) ? ids[name] : undefined;
+    if (own) return own;
+    if (name === 'created_at') return '2000-01-01T00:00:00.000Z';
+    if (name === 'id') {
+      if (template.startsWith('/audit/')) return '9223372036854775807';
+      if (template.startsWith('/catalogues/effects')) return 'scan_unknown_effect';
+      if (template.startsWith('/catalogues/')) return '32000';
+      if (template.startsWith('/config/markets/cities')) return '2000000000';
+      return crypto.randomUUID();
+    }
+    const formats: Record<string, string> = {
+      code: 'W99',
+      iso2: 'ZZ',
+      vendor: 'termii',
+      name: 'scan.unknown_job',
+      locale: 'en',
+      key: 'scan.unknown.key',
+      token: crypto.randomUUID(),
+    };
+    return formats[name] ?? crypto.randomUUID();
+  };
+
   const fill = (template: string, real: boolean, ids: Record<string, string>) =>
     template.replace(/\{([^}]+)\}/g, (_, name: string) =>
-      real && ids[name] ? encodeURIComponent(ids[name]) : crypto.randomUUID(),
+      encodeURIComponent(paramValue(template, name, real, ids)),
     );
 
-  /** Query parameters a list needs to answer at all. */
+  /** Query parameters a read needs to answer at all. */
   const queryFor = (path: string, adminId: string) => {
     const now = new Date();
     const day = new Date(now.getTime() - 86_400_000);
-    return path === '/audit'
-      ? `?from=${day.toISOString()}&to=${now.toISOString()}&admin_id=${adminId}`
-      : '';
+    if (path === '/audit') {
+      return `?from=${day.toISOString()}&to=${now.toISOString()}&admin_id=${adminId}`;
+    }
+    if (path === '/config/app-versions/preview') {
+      return '?platform=ios&min_supported=1.0.0&latest=1.0.0';
+    }
+    return '';
+  };
+
+  /** An admin row with no factor, for the writes that need a given status or lock. */
+  const plainAdmin = async (label: string, values: Partial<typeof adminUsers.$inferInsert>) => {
+    const invitedOnly = values.status === 'invited';
+    const passwordHash = invitedOnly ? null : await hashPassword(PASSWORD);
+    const [row] = await withAdminTx(database, (tx) =>
+      tx
+        .insert(adminUsers)
+        .values({
+          email: `${label}.${run}@1minit.com`,
+          fullName: 'Synthetic Scanned Admin',
+          displayName: `${label} ${letters}`.slice(0, 40),
+          status: 'active',
+          ...(passwordHash ? { passwordHash, passwordSetAt: new Date() } : {}),
+          ...values,
+        })
+        .returning({ id: adminUsers.id }),
+    );
+    admins.push(row!.id);
+    return row!.id;
+  };
+
+  /** A custom role with one permission; `archived` makes it a retired role. */
+  const throwawayRole = async (tag: string, archived = false) => {
+    const id = await withAdminTx(database, async (tx) => {
+      const [role] = await tx
+        .insert(adminRoles)
+        .values({
+          key: `scan_${tag}_${letters}`,
+          name: `Scan ${tag} ${letters}`,
+          description: 'A throwaway role for the no-secrets scan',
+          ...(archived ? { archivedAt: new Date() } : {}),
+        })
+        .returning({ id: adminRoles.id });
+      await tx
+        .insert(adminRolePermissions)
+        .values({ roleId: role!.id, permissionKey: 'users.read' });
+      return role!.id;
+    });
+    roleIds.push(id);
+    return id;
   };
 
   beforeAll(async () => {
@@ -350,6 +522,11 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         passwordFloorMs: 0,
       },
     });
+    // The approval executors the API registers at start (main.ts), so every request is accepted.
+    registerConfigExecutors(access.approvalRegistry);
+    registerPlatformExecutors(access.approvalRegistry);
+    registerCatalogueExecutors(access.approvalRegistry);
+    registerTemplateExecutors(access.approvalRegistry);
     // Every permission, through a test role: no `super_admin` grant (its holders are counted).
     roleId = await withAdminTx(database, async (tx) => {
       const [role] = await tx
@@ -439,15 +616,18 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       const ids = [...new Set([...admins, ...made.map((row) => row.id)])];
       if (ids.length > 0) {
         await tx.delete(adminUserRoles).where(inArray(adminUserRoles.adminId, ids));
+        await tx.delete(adminTrustedDevices).where(inArray(adminTrustedDevices.adminId, ids));
+        await tx.delete(adminSecurityAlerts).where(inArray(adminSecurityAlerts.adminId, ids));
         await tx
           .update(adminSessions)
           .set({ revokedAt: new Date(), revokeReason: 'test_cleanup' })
           .where(and(inArray(adminSessions.adminId, ids), isNull(adminSessions.revokedAt)));
       }
-      if (roleId) {
-        await tx.delete(adminUserRoles).where(eq(adminUserRoles.roleId, roleId));
-        await tx.delete(adminRolePermissions).where(eq(adminRolePermissions.roleId, roleId));
-        await tx.delete(adminRoles).where(eq(adminRoles.id, roleId));
+      const roles = [roleId, ...roleIds].filter(Boolean);
+      if (roles.length > 0) {
+        await tx.delete(adminUserRoles).where(inArray(adminUserRoles.roleId, roles));
+        await tx.delete(adminRolePermissions).where(inArray(adminRolePermissions.roleId, roles));
+        await tx.delete(adminRoles).where(inArray(adminRoles.id, roles));
       }
     });
     await memberDatabase?.close();
@@ -455,9 +635,11 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
   });
 
   test('API gate: no /admin/v1 response carries a password hash, TOTP secret, recovery code, session token or invite token (item 8)', async () => {
-    // B signs in too, so lists that show other admins show one with live secrets.
-    await signIn(b);
+    const REASON = 'a synthetic reason for the scan';
+    // B signs in too, so lists that show other admins show one with live secrets; B decides.
+    const bSession = await signIn(b);
     session = await signIn(a);
+    const target = await seed('scan-target');
 
     // An invited admin: the accept step, right and wrong, and its token in the needles.
     const { token, tokenHash } = newInviteToken();
@@ -507,47 +689,429 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       'POST /admin-sessions/revoke-all (step-up expired)',
       await send('POST', '/admin-sessions/revoke-all', session, {
         admin_id: b.adminId,
-        reason: 'a synthetic reason for the scan',
+        reason: REASON,
       }),
     );
     expect(stale.status).toBe(403);
-    await record(
-      'POST /auth/step-up',
-      await send('POST', '/auth/step-up', session, {
-        factor_id: a.factorId,
-        code: code(a.secret, 1),
-      }),
+    const steppedUp = async (who: Seeded, cookie: string) => {
+      const res = await call(
+        'POST /auth/step-up',
+        'POST',
+        '/auth/step-up',
+        cookie,
+        { factor_id: who.factorId, code: code(who.secret, 1) },
+        true,
+      );
+      expect(res.status).toBe(200);
+    };
+    await steppedUp(a, session);
+    await steppedUp(b, bSession);
+
+    // A signs in twice more: with a recovery code, and with a passkey it registers first.
+    const passwordStep = async () => {
+      const res = await call(
+        'POST /auth/password',
+        'POST',
+        '/auth/password',
+        '',
+        { email: a.email, password: PASSWORD },
+        true,
+      );
+      expect(res.status).toBe(200);
+      return cookiesOf(res.res);
+    };
+    const byCode = await call(
+      'POST /auth/recovery-code',
+      'POST',
+      '/auth/recovery-code',
+      await passwordStep(),
+      { code: a.codes[0] },
       true,
     );
+    expect(byCode.status).toBe(204);
+    add('scan-a: the recovery-code session token', [sessionTokenOf(byCode.res)]);
+    const [byCodeSession] = await database.db
+      .select({ id: adminSessions.id })
+      .from(adminSessions)
+      .where(and(eq(adminSessions.adminId, a.adminId), isNull(adminSessions.revokedAt)))
+      .orderBy(desc(adminSessions.createdAt))
+      .limit(1);
+    await call(
+      'DELETE /me/sessions/{session_id}',
+      'DELETE',
+      `/me/sessions/${byCodeSession?.id ?? ''}`,
+      session,
+    );
+    const key = softwareAuthenticator(ORIGIN);
+    const registration = await call(
+      'POST /me/mfa/webauthn/register/options',
+      'POST',
+      '/me/mfa/webauthn/register/options',
+      session,
+      { label: 'Laptop' },
+    );
+    const registered = await call(
+      'POST /me/mfa/webauthn/register/verify',
+      'POST',
+      '/me/mfa/webauthn/register/verify',
+      session,
+      key.register(registration.json as { challenge: string }),
+    );
+    expect(registered.status).toBe(201);
+    const pendingPasskey = await passwordStep();
+    const request = await call(
+      'POST /auth/mfa/webauthn/options',
+      'POST',
+      '/auth/mfa/webauthn/options',
+      pendingPasskey,
+      {},
+    );
+    const byPasskey = await call(
+      'POST /auth/mfa/webauthn/verify',
+      'POST',
+      '/auth/mfa/webauthn/verify',
+      pendingPasskey,
+      key.assert(request.json as { challenge: string }),
+      true,
+    );
+    expect(byPasskey.status).toBe(204);
+    add('scan-a: the passkey session token', [sessionTokenOf(byPasskey.res)]);
 
-    await storedSecrets([a.adminId, b.adminId, invited!.id]);
+    // A second authenticator: its secret is shown once, by the start step, and never again.
+    const started = await call('POST /me/mfa/totp/start', 'POST', '/me/mfa/totp/start', session, {
+      label: 'Second phone',
+    });
+    const newSecret = base32Decode(String(started.json.secret));
+    add(
+      'scan-a: the second TOTP secret',
+      [String(started.json.secret), ...byteForms(newSecret)],
+      answers.length,
+    );
+    const newFactor = String(started.json.factor_id);
+    await call('POST /me/mfa/totp/confirm', 'POST', '/me/mfa/totp/confirm', session, {
+      factor_id: newFactor,
+      code: totpCode(newSecret, totpStep(new Date())),
+    });
+    await storedSecrets([a.adminId]);
+    await call('DELETE /me/mfa/{factor_id}', 'DELETE', `/me/mfa/${newFactor}`, session);
 
-    const [grant] = await database.db
-      .select({ id: adminUserRoles.id })
-      .from(adminUserRoles)
-      .where(eq(adminUserRoles.adminId, b.adminId));
+    // New recovery codes: shown once, by the regenerate step, and never again.
+    const regenerated = await call(
+      'POST /me/recovery-codes/regenerate',
+      'POST',
+      '/me/recovery-codes/regenerate',
+      session,
+      {},
+    );
+    expect(regenerated.status).toBe(200);
+    const freshCodes = regenerated.json.codes as string[];
+    expect(freshCodes.length).toBeGreaterThan(0);
+    const shown = answers.length;
+    freshCodes.forEach((plain, i) =>
+      add(`scan-a: regenerated recovery code ${i + 1}`, [plain], shown),
+    );
+
+    // A's own sessions: keep this one alive, end the others; then a new password.
+    await call('POST /auth/keep-alive', 'POST', '/auth/keep-alive', session, {}, true);
+    await call(
+      'POST /me/sessions/revoke-others',
+      'POST',
+      '/me/sessions/revoke-others',
+      session,
+      {},
+    );
+    await call('POST /me/password', 'POST', '/me/password', session, {
+      password: `another long synthetic passphrase ${run}`,
+    });
+
+    // The invited admin's sessions: one ended, then all.
+    const [invitedSession] = await database.db
+      .select({ id: adminSessions.id })
+      .from(adminSessions)
+      .where(and(eq(adminSessions.adminId, invited!.id), isNull(adminSessions.revokedAt)));
+    await call(
+      'DELETE /admin-sessions/{session_id}',
+      'DELETE',
+      `/admin-sessions/${invitedSession?.id ?? ''}`,
+      session,
+      { reason: REASON },
+    );
+    await call('POST /admin-sessions/revoke-all', 'POST', '/admin-sessions/revoke-all', session, {
+      admin_id: invited!.id,
+      reason: REASON,
+    });
+
+    // Admin management, on throwaway admins in the status each write needs.
+    const suspended = await plainAdmin('scan-suspended', { status: 'suspended' });
+    const pendingInvite = await plainAdmin('scan-pending', {
+      status: 'invited',
+      inviteTokenHash: newInviteToken().tokenHash,
+      inviteExpiresAt: new Date(Date.now() + 72 * 3_600_000),
+    });
+    const locked = await plainAdmin('scan-locked', {
+      lockedUntil: new Date(Date.now() + 3_600_000),
+      lockedAt: new Date(),
+      failedLogins: 5,
+      lockReason: 'failed_logins',
+    });
+    const custom = await throwawayRole('custom');
+    const retired = await throwawayRole('retired', true);
+    const held = await throwawayRole('held');
+    const writes: [string, string, string, string, object][] = [
+      [
+        'PATCH /admins/{admin_id}',
+        'PATCH',
+        `/admins/${target.adminId}`,
+        session,
+        { display_name: 'Scan Renamed' },
+      ],
+      ['POST /admins/{admin_id}/suspend', 'POST', `/admins/${target.adminId}/suspend`, session, {}],
+      [
+        'POST /admins/{admin_id}/reset-mfa',
+        'POST',
+        `/admins/${target.adminId}/reset-mfa`,
+        session,
+        {},
+      ],
+      [
+        'POST /admins/{admin_id}/deactivate',
+        'POST',
+        `/admins/${target.adminId}/deactivate`,
+        session,
+        {},
+      ],
+      [
+        'POST /admins/{admin_id}/reactivate',
+        'POST',
+        `/admins/${suspended}/reactivate`,
+        session,
+        {},
+      ],
+      [
+        'POST /admins/{admin_id}/resend-invite',
+        'POST',
+        `/admins/${pendingInvite}/resend-invite`,
+        session,
+        {},
+      ],
+      ['POST /admins/{admin_id}/unlock', 'POST', `/admins/${locked}/unlock`, session, {}],
+      [
+        'POST /admins/invite',
+        'POST',
+        '/admins/invite',
+        session,
+        {
+          email: `scan-new.${run}@1minit.com`,
+          full_name: 'Synthetic Invited Admin',
+          display_name: `scan new ${letters}`.slice(0, 40),
+          roles: [{ role_id: custom, scope_kind: 'global' }],
+        },
+      ],
+      [
+        'POST /roles',
+        'POST',
+        '/roles',
+        session,
+        {
+          key: `scan_made_${letters}`,
+          name: `Scan made ${letters}`,
+          description: 'A role asked for by the no-secrets scan',
+          permissions: ['users.read'],
+        },
+      ],
+      [
+        'PATCH /roles/{role_id}',
+        'PATCH',
+        `/roles/${custom}`,
+        session,
+        { name: `Scan renamed ${letters}` },
+      ],
+      [
+        'PUT /roles/{role_id}/permissions',
+        'PUT',
+        `/roles/${custom}/permissions`,
+        session,
+        { permissions: ['users.read', 'users.ban'] },
+      ],
+      [
+        'POST /roles/{role_id}/clone',
+        'POST',
+        `/roles/${custom}/clone`,
+        session,
+        {
+          key: `scan_copy_${letters}`,
+          name: `Scan copy ${letters}`,
+          description: 'A copy asked for by the no-secrets scan',
+        },
+      ],
+      ['POST /roles/{role_id}/retire', 'POST', `/roles/${custom}/retire`, session, {}],
+      ['POST /roles/{role_id}/restore', 'POST', `/roles/${retired}/restore`, session, {}],
+      [
+        'POST /grants',
+        'POST',
+        '/grants',
+        session,
+        { admin_id: target.adminId, role_id: custom, scope_kind: 'global' },
+      ],
+      [
+        'POST /admin-devices',
+        'POST',
+        '/admin-devices',
+        session,
+        { mfa_factor_id: String(registered.json.id), label: 'Scan laptop', platform: 'macos' },
+      ],
+      ['POST /break-glass/activate', 'POST', '/break-glass/activate', session, {}],
+      [
+        'POST /audit/exports',
+        'POST',
+        '/audit/exports',
+        session,
+        {
+          from: new Date(Date.now() - 86_400_000).toISOString(),
+          to: new Date().toISOString(),
+          format: 'csv',
+        },
+      ],
+      [
+        'POST /config/vendors/{vendor}/rotate-secret',
+        'POST',
+        '/config/vendors/termii/rotate-secret',
+        session,
+        {},
+      ],
+    ];
+    const asked = new Map<string, string>();
+    for (const [route, method, path, cookie, body] of writes) {
+      const res = await call(route, method, path, cookie, { ...body, reason: REASON });
+      if (typeof res.json.approval_id === 'string') asked.set(route, res.json.approval_id);
+    }
+    const [vendor] = await database.db
+      .select({ ref: vendorSettings.secretRef })
+      .from(vendorSettings)
+      .where(eq(vendorSettings.vendor, 'termii'));
+    if (vendor?.ref) add('vendor_settings.secret_ref (termii)', [vendor.ref]);
+
+    // A grant to extend and revoke, a device to revoke and an alert to answer.
+    const [grant] = await withAdminTx(database, (tx) =>
+      tx
+        .insert(adminUserRoles)
+        .values({
+          adminId: target.adminId,
+          roleId: held,
+          expiresAt: new Date(Date.now() + 86_400_000),
+        })
+        .returning({ id: adminUserRoles.id }),
+    );
+    await call('POST /grants/{grant_id}/extend', 'POST', `/grants/${grant!.id}/extend`, session, {
+      expires_at: new Date(Date.now() + 2 * 86_400_000).toISOString(),
+      reason: REASON,
+    });
+    await call('POST /grants/{grant_id}/revoke', 'POST', `/grants/${grant!.id}/revoke`, session, {
+      reason: REASON,
+    });
+    const [device] = await withAdminTx(database, (tx) =>
+      tx
+        .insert(adminTrustedDevices)
+        .values({
+          adminId: target.adminId,
+          label: 'Scan device',
+          platform: 'macos',
+          mfaFactorId: target.factorId,
+          approvedBy: b.adminId,
+        })
+        .returning({ id: adminTrustedDevices.id }),
+    );
+    await call(
+      'POST /admin-devices/{device_id}/revoke',
+      'POST',
+      `/admin-devices/${device!.id}/revoke`,
+      session,
+      { reason: REASON },
+    );
+    const [alert] = await withAdminTx(database, (tx) =>
+      tx
+        .insert(adminSecurityAlerts)
+        .values({ rule: 'new_network', adminId: a.adminId, ip: '198.51.100.250' })
+        .returning({ id: adminSecurityAlerts.id }),
+    );
+    await call(
+      'POST /security-alerts/{alert_id}/respond',
+      'POST',
+      `/security-alerts/${alert!.id}/respond`,
+      session,
+      { answer: 'expected', reason: REASON },
+    );
+
+    // B decides: approves (and so executes) the rename, rejects the permission change. A cancels
+    // every request still pending, so none is left open on the shared database.
+    const executed = asked.get('PATCH /roles/{role_id}') ?? '';
+    const approved = await call(
+      'POST /approvals/{approval_id}/approve',
+      'POST',
+      `/approvals/${executed}/approve`,
+      bSession,
+      { note: 'approved by the scan' },
+    );
+    expect(approved.status).toBe(200);
+    expect(approved.json.executed_at).toBeTruthy();
+    await call(
+      'POST /approvals/{approval_id}/reject',
+      'POST',
+      `/approvals/${asked.get('PUT /roles/{role_id}/permissions') ?? ''}/reject`,
+      bSession,
+      { note: 'rejected by the scan' },
+    );
+    const open = await database.db
+      .select({ id: adminApprovals.id })
+      .from(adminApprovals)
+      .where(and(eq(adminApprovals.requestedBy, a.adminId), eq(adminApprovals.status, 'pending')));
+    for (const { id } of open) {
+      await call(
+        'POST /approvals/{approval_id}/cancel',
+        'POST',
+        `/approvals/${id}/cancel`,
+        session,
+        {},
+      );
+    }
+
+    await storedSecrets([
+      a.adminId,
+      b.adminId,
+      target.adminId,
+      invited!.id,
+      suspended,
+      pendingInvite,
+      locked,
+    ]);
+
     const [audit] = await database.db
       .select({ id: adminAuditLog.id, createdAt: adminAuditLog.createdAt })
       .from(adminAuditLog)
       .where(eq(adminAuditLog.adminId, a.adminId))
       .orderBy(desc(adminAuditLog.id))
       .limit(1);
-    const [bSession] = await database.db
+    const [bSessionRow] = await database.db
       .select({ id: adminSessions.id })
       .from(adminSessions)
       .where(and(eq(adminSessions.adminId, b.adminId), isNull(adminSessions.revokedAt)));
     const ids: Record<string, string> = {
       admin_id: b.adminId,
-      role_id: roleId,
-      grant_id: grant?.id ?? '',
+      role_id: custom,
+      grant_id: grant!.id,
       factor_id: b.factorId,
-      session_id: bSession?.id ?? '',
+      session_id: bSessionRow?.id ?? '',
+      approval_id: executed,
+      device_id: device!.id,
+      alert_id: alert!.id,
       created_at: audit?.createdAt.toISOString() ?? '',
       id: String(audit?.id ?? ''),
     };
+    const succeeded = () =>
+      new Set(answers.filter((x) => x.status >= 200 && x.status < 300).map((x) => x.route));
 
-    // Every operation: reads with real ids (and with unknown ones, for the 404 bodies), writes
-    // with an empty body and unknown ids, so each answers without changing a real row. The
+    // Every operation: reads with real ids (and with unknown well-formed ones, for the 404
+    // bodies), the writes not yet driven to success with an empty body and unknown ids. The
     // sign-out runs last; the stream is an open response with no body to wait for.
     const skipped = ['GET /stream'];
     /** The steps that may set the session cookie (issue, renew or clear it). */
@@ -581,7 +1145,9 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             await send('GET', fill(op.template, false, ids), session),
           );
         }
-      } else {
+      } else if (!succeeded().has(name)) {
+        // A write the steps above drove to success is not sent again (a second regenerate would
+        // show codes the needles do not hold); the others answer here with their problem.
         await record(
           name,
           await send(op.method, fill(op.template, false, ids), session, {}),
@@ -597,6 +1163,33 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     expect(notScanned).toEqual([]);
     expect(operations.length).toBeGreaterThan(100);
     expect(needles.size).toBeGreaterThan(20);
-    expect(answers.flatMap((answer) => leaksIn(answer, needles))).toEqual([]);
-  }, 180_000);
+
+    // Every write reached a 2xx except exactly those named, with their reason, in NO_SUCCESS.
+    const ok = succeeded();
+    const neverOk = operations
+      .filter((op) => op.method !== 'GET')
+      .map((op) => `${op.method} ${op.template}`)
+      .filter((name) => !skipped.includes(name) && !ok.has(name))
+      .sort();
+    expect(neverOk).toEqual(Object.keys(NO_SUCCESS).sort());
+    // Every read got well-formed values, and nothing failed on the server.
+    expect(
+      answers.filter((x) => x.route.startsWith('GET ') && x.status === 422).map((x) => x.route),
+    ).toEqual([]);
+    expect(answers.filter((x) => x.status >= 500).map((x) => `${x.route}: ${x.status}`)).toEqual(
+      [],
+    );
+
+    const leaks = answers.flatMap((answer, index) =>
+      leaksIn(
+        answer,
+        new Map(
+          [...needles]
+            .filter(([, needle]) => needle.from <= index)
+            .map(([label, needle]) => [label, needle.forms]),
+        ),
+      ),
+    );
+    expect(leaks).toEqual([]);
+  }, 300_000);
 });
