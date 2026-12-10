@@ -390,6 +390,41 @@ describe.skipIf(!url)('console notifications and saved views on PostgreSQL', () 
     ]);
   });
 
+  test('saved views: a query or name holding personal data is masked in every audit row', async () => {
+    const email = `someone.${run}@example.com`;
+    const made = await call(ada, 'POST', '/saved-views', {
+      body: { module: MODULE, name: `Find ${email}`, query: `q=${encodeURIComponent(email)}` },
+    });
+    expect(made.status).toBe(201);
+    const id = made.json.id as string;
+    const changed = await call(ada, 'PATCH', `/saved-views/${id}`, {
+      body: { name: `Again ${email}`, query: `q=${email}&status=open` },
+      ifMatch: made.etag ?? '',
+    });
+    expect(changed.status).toBe(200);
+    expect(
+      (await call(ada, 'DELETE', `/saved-views/${id}`, { ifMatch: changed.etag ?? '' })).status,
+    ).toBe(204);
+    const rows = (await database.db.execute(sql`
+      SELECT action, before::text AS before, after::text AS after FROM admin_audit_log
+      WHERE target_type = 'admin_saved_view' AND target_id = ${id} ORDER BY id`)) as unknown as {
+      action: string;
+      before: string | null;
+      after: string | null;
+    }[];
+    expect(rows.map((row) => row.action)).toEqual([
+      'admin.saved_view.create',
+      'admin.saved_view.update',
+      'admin.saved_view.delete',
+    ]);
+    const written = JSON.stringify(rows);
+    expect(written).not.toContain(email);
+    expect(written).not.toContain(encodeURIComponent(email));
+    expect(written).not.toContain('someone');
+    // The plain fields are still there to read.
+    expect(written).toContain(MODULE);
+  });
+
   test('saved views: rejects a leading "?", an unknown module form and member lists', async () => {
     for (const body of [
       { module: MODULE, name: 'a', query: '?x=1' },

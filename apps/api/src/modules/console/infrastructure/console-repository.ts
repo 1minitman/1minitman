@@ -89,8 +89,12 @@ export interface SavedViewInput {
 }
 export type SavedViewPatch = Partial<Omit<SavedViewInput, 'module'>>;
 
-/** The audited fields of a view: none hold personal data (`member_ids` is not offered). */
-const AUDIT_PLAIN = ['module', 'name', 'query', 'columns', 'shared_role_id'] as const;
+/**
+ * The audited fields of a view written as they are. `query` and `name` are masked: a saved query
+ * is a list's query string and can hold a member's e-mail, phone or name, and a name is free
+ * text an admin may fill the same way (`member_ids` is not offered).
+ */
+const AUDIT_PLAIN = ['module', 'columns', 'shared_role_id'] as const;
 const auditShape = (
   view: Pick<SavedViewInput, 'module' | 'name' | 'query' | 'columns' | 'shared_role_id'>,
 ) => ({
