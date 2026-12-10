@@ -975,7 +975,7 @@ Cells too long for the table are kept here word for word, under the name of thei
 
 **What is missing or conflicting:** §4.1 gives `GET /admin/v1/search` the rate limit "default", but no source defines a default policy and no `rate_limit_policies` row covers the route (the seed holds only `admin.login` for the admin surface).
 
-**Proposed resolution:** Coordinator, 10 Dec 2026: seed `admin.search` (scope `account`, 60 a minute) in the next migration batch, or add it through A32 (MOD-17). The route applies `admin.search` as soon as its row exists, with no restart (`apps/api/src/platform/search/routes.ts`); until then nothing is counted, and the contract declares no policy because none is seeded (P-0224).
+**Proposed resolution:** Coordinator, 10 Dec 2026: seed `admin.search` (scope `account`, 60 a minute) in the next migration batch, or add it through A32 (MOD-17). The route applies `admin.search` as soon as its row exists, with no restart (`apps/api/src/platform/search/routes.ts`); until then nothing is counted, and the contract declares no policy because none is seeded (P-0224). Harmless today only because no provider is registered: **no module may register a search provider before `admin.search` is seeded**; the first provider's pull request seeds the row or waits for it (reviewer-agent, #225).
 
 #### GAP-MOD00-82
 
