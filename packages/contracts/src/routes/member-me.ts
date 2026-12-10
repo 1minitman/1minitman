@@ -2,6 +2,7 @@ import { createRoute } from '@hono/zod-openapi';
 import {
   MeEntitlementsSchema,
   MemberSessionListSchema,
+  MemberPasswordChangeSchema,
   MemberSessionParamSchema,
   MemberSettingsSchema,
   MemberSettingsUpdateSchema,
@@ -139,5 +140,27 @@ export const logoutOthersRoute = createRoute({
   responses: {
     ...problemResponses(...AUTH_PROBLEMS),
     204: { description: 'Every other session ended.' },
+  },
+});
+
+export const mePasswordRoute = createRoute({
+  ...common(ME),
+  method: 'put',
+  path: '/me/password',
+  summary: 'Change the password (PM7)',
+  description:
+    'M+: inside the re-auth window. A wrong current password counts toward the sign-in pause, as ' +
+    'at re-auth. With `sign_out_others`, every other session ends at once. N19 tells the member ' +
+    'by e-mail (GAP-MOD03-76).',
+  request: { body: { content: json(MemberPasswordChangeSchema), required: true } },
+  responses: {
+    ...problemResponses(
+      'validation',
+      ...AUTH_PROBLEMS,
+      'reauth_required',
+      'invalid_credentials',
+      'locked',
+    ),
+    204: { description: 'Password changed.' },
   },
 });
