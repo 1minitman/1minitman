@@ -26,22 +26,38 @@ const within = async <T>(work: Promise<T>, timeoutMs: number): Promise<T> => {
   }
 };
 
+/**
+ * Deletes each key that still holds this request's nonce, so a claim that failed part-way gives
+ * back only what it took: an id another request (or an earlier batch) holds stays held.
+ */
+export const RELEASE_MINE = `for _, key in ipairs(KEYS) do
+  if redis.call('GET', key) == ARGV[1] then redis.call('DEL', key) end
+end
+return 0`;
+
 export const createRedisSeenEvents = (
   redis: Pick<RedisClient, 'send'>,
   timeoutMs: number = SEEN_TIMEOUT_MS,
+  nonce: () => string = () => crypto.randomUUID(),
 ): SeenEvents => ({
   async claim(memberId, ids) {
+    const mine = nonce();
+    const keys = ids.map((id) => seenKey(memberId, id));
     try {
       const answers = await within(
         Promise.all(
-          ids.map((id) =>
-            redis.send('SET', [seenKey(memberId, id), '1', 'NX', 'EX', String(SEEN_TTL_SECONDS)]),
-          ),
+          keys.map((key) => redis.send('SET', [key, mine, 'NX', 'EX', String(SEEN_TTL_SECONDS)])),
         ),
         timeoutMs,
       );
       return new Set(ids.filter((_, i) => answers[i] === 'OK'));
     } catch {
+      // A timeout can follow some SETs that landed: give those back, or a retry of the same batch
+      // would drop them for 24 hours. Best effort; if Redis is gone, the keys expire on their own.
+      await within(
+        redis.send('EVAL', [RELEASE_MINE, String(keys.length), ...keys, mine]),
+        timeoutMs,
+      ).catch(() => {});
       throw new ProblemError('dependency_unavailable');
     }
   },
