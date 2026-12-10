@@ -44,6 +44,11 @@ import {
 const url = process.env.ADMIN_DATABASE_URL;
 const PASSWORD = 'a long synthetic passphrase';
 
+/** One argon2 hash of the test password for every fixture in this file: each hash costs
+ * ~130 ms, and no test here tells two records apart by their hash. */
+let passwordHashOnce: Promise<string> | undefined;
+const sharedPasswordHash = () => (passwordHashOnce ??= hashPassword(PASSWORD));
+
 describe.skipIf(!url)('admin sign-in alerts on PostgreSQL (MOD-01-API-09 (a), rules 22–23)', () => {
   let database: Database;
   let app: ReturnType<typeof createApp>;
@@ -70,7 +75,7 @@ describe.skipIf(!url)('admin sign-in alerts on PostgreSQL (MOD-01-API-09 (a), ru
   const makeAdmin = async (label: string) => {
     const email = `${label}.${run}@1minit.com`;
     const secret = generateTotpSecret();
-    const passwordHash = await hashPassword(PASSWORD);
+    const passwordHash = await sharedPasswordHash();
     const factorId = crypto.randomUUID();
     const adminId = await withAdminTx(database, async (tx) => {
       const [user] = await tx

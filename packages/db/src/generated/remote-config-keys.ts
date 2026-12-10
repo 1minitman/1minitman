@@ -175,6 +175,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'admin',
   },
+  'analytics.batch_max_events': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'events',
+    min: 1,
+    max: null,
+    group: 'analytics',
+  },
   'app.recommended_update_snooze_days': {
     valueType: 'int',
     isPublic: true,
@@ -975,6 +984,15 @@ export const REMOTE_CONFIG_KEYS = {
     min: null,
     max: null,
     group: null,
+  },
+  'site.help_cache_limit': {
+    valueType: 'int',
+    isPublic: true,
+    permissionKey: 'config.remote',
+    unit: 'articles',
+    min: 1,
+    max: 500,
+    group: 'site',
   },
   'spotlight.gold_priority': {
     valueType: 'bool',
