@@ -1,17 +1,27 @@
 import type { Tx } from '@1minitman/db';
 import {
+  argumentsOf,
+  buildLink,
   DEFAULT_SEND_TIMEOUT_MS,
+  plainValues,
+  renderCopy,
   SenderError,
+  type Copy,
   type EmailSender,
   type SmsSender,
 } from '@1minitman/messaging';
+import type { BroadcastContent } from '@1minitman/contracts';
 import { FieldEncryptionUnavailableError, type FieldCipher } from '@1minitman/storage';
 import { sql } from 'drizzle-orm';
-import { argumentsOf, buildLink, plainValues, renderCopy, type Copy } from './render';
+import { BROADCAST_CANCELLED } from './broadcasts';
 
 // One row of `notifications.deliver` v1: e-mail (MOD-11-WRK-01a, TRX-149), SMS and in-app
-// (MOD-11-WRK-01b, TRX-151); templates only (a broadcast row has no template and waits for the
-// broadcast slice); push waits for slice C. Every step runs in the
+// (MOD-11-WRK-01b, TRX-151); push waits for slice C. Broadcast rows (MOD-11-API-05b, TRX-167) are
+// delivered as their template's rows are, or, for content written for the broadcast, as that
+// content: an e-mail as written in the member's locale, else English (GAP-MOD11-54); an in-app row
+// waits, as the inbox holds templates only (GAP-MOD11-53). A row of a cancelled broadcast ends
+// `suppressed` (GAP-MOD11-50); the broadcast's row is held shared while its row is delivered, so a
+// cancel comes before the send or after it. Every step runs in the
 // transaction that holds the row (`FOR UPDATE SKIP LOCKED`), so two runs never take the same row.
 // An e-mail is sent inside it with the row's id as the idempotency key: a run that dies after the
 // send and before the commit leaves the row queued, and the next run's send of the same key is not
@@ -82,6 +92,8 @@ export type WaitReason =
   | 'field_key_missing'
   | 'sender_not_configured'
   | 'marketing_not_in_v1'
+  /** The inbox holds template rows only, so content written for a broadcast waits (GAP-MOD11-53). */
+  | 'in_app_content_not_in_v1'
   /** No template sends SMS to a member, and v1 reads no member's number (TRX-151). */
   | 'member_sms_not_in_v1';
 
@@ -94,6 +106,7 @@ export type Outcome =
 
 export interface Delivered {
   id: string;
+  /** The template, or `broadcast:{id}` for content written for a broadcast. */
   templateCode: string;
   channel: Channel;
   outcome: Outcome;
@@ -107,15 +120,17 @@ interface Row {
   id: string;
   channel: Channel;
   user_id: string | null;
-  template_code: string;
+  /** Null for content written for a broadcast (`ck_notifications_source`). */
+  template_code: string | null;
+  broadcast_id: string | null;
   locale: string;
   params: Record<string, unknown>;
   recipient_kind: string;
   recipient_enc: Uint8Array | null;
   recipient_ref_id: string | null;
   category_key: string;
-  title_key: string;
-  body_key: string;
+  title_key: string | null;
+  body_key: string | null;
   deep_link: string;
   required: string[];
   default_email: boolean;
@@ -123,6 +138,9 @@ interface Row {
   /** Set on a queued SMS row once its send was marked (TRX-158). */
   provider: string | null;
 }
+
+/** A broadcast row with the broadcast's content, once its status was checked. */
+type Content = BroadcastContent | null;
 
 const FALLBACK_LOCALE = 'en';
 const decoder = new TextDecoder();
@@ -134,13 +152,17 @@ const one = async <T>(tx: Tx, query: ReturnType<typeof sql>) =>
 const claim = (tx: Tx, skip: readonly string[]) =>
   one<Row>(
     tx,
-    sql`SELECT n.id, n.channel::text AS channel, n.user_id, n.template_code, n.locale::text AS locale, n.params,
+    sql`SELECT n.id, n.channel::text AS channel, n.user_id, n.template_code, n.broadcast_id,
+               n.locale::text AS locale, n.params,
                n.recipient_kind, n.recipient_enc, n.recipient_ref_id,
-               t.category_key, t.title_key, t.body_key, t.deep_link,
-               t.required_channels::text[] AS required, c.default_email, c.is_marketing, n.provider
+               c.key AS category_key, t.title_key, t.body_key,
+               coalesce(b.deep_link, t.deep_link, '') AS deep_link,
+               coalesce(t.required_channels::text[], '{}') AS required, c.default_email,
+               c.is_marketing, n.provider
           FROM notifications n
-          JOIN notification_templates t ON t.code = n.template_code
-          JOIN notification_categories c ON c.key = t.category_key
+          LEFT JOIN notification_templates t ON t.code = n.template_code
+          LEFT JOIN broadcast_campaigns b ON b.id = n.broadcast_id
+          JOIN notification_categories c ON c.key = coalesce(t.category_key, b.category_key)
          WHERE n.channel IN ('email', 'sms', 'in_app') AND n.status = 'queued' AND n.scheduled_for <= now()
            AND NOT (n.id = ANY(${`{${skip.join(',')}}`}::uuid[]))
          ORDER BY n.scheduled_for, n.id
@@ -272,7 +294,7 @@ const wanted = async (tx: Tx, row: Row) => {
 };
 
 /** The published title and body in the row's locale, each falling back to English (rule 14). */
-const copyOf = async (tx: Tx, row: Row) => {
+const copyOf = async (tx: Tx, row: Row & { title_key: string; body_key: string }) => {
   const strings = (await tx.execute(sql`
     SELECT key, locale::text AS locale, value, is_icu FROM i18n_strings
      WHERE key IN (${row.title_key}, ${row.body_key}) AND status = 'published'
@@ -291,12 +313,23 @@ const copyOf = async (tx: Tx, row: Row) => {
   return { title: pick(row.title_key), body: pick(row.body_key) };
 };
 
+/** Content written for a broadcast: plain text, the member's locale, else English (rule 14). */
+const contentOf = (row: Row, content: Content): Step<{ subject: string; text: string }> => {
+  const byLocale = content?.email as Record<string, { subject: string; body: string }> | undefined;
+  const message = byLocale?.[row.locale] ?? byLocale?.[FALLBACK_LOCALE];
+  return message
+    ? { ok: true, value: { subject: message.subject, text: message.body } }
+    : wait('copy_missing');
+};
+
 const render = async (
   tx: Tx,
   deps: DeliveryDeps,
   row: Row,
+  content: Content = null,
 ): Promise<Step<{ subject: string; text: string }>> => {
-  const copy = await copyOf(tx, row);
+  if (row.title_key === null || row.body_key === null) return contentOf(row, content);
+  const copy = await copyOf(tx, { ...row, title_key: row.title_key, body_key: row.body_key });
   // An SMS is its body alone; an e-mail needs both.
   const title = row.channel === 'sms' ? { value: '', isIcu: false } : copy.title;
   const body = copy.body;
@@ -371,7 +404,13 @@ const attempt = async (
   }
 };
 
-const deliverEmail = async (tx: Tx, deps: DeliveryDeps, row: Row, done: Done) => {
+const deliverEmail = async (
+  tx: Tx,
+  deps: DeliveryDeps,
+  row: Row,
+  done: Done,
+  content: Content = null,
+) => {
   const address = await addressOf(tx, deps, row);
   if (!address.ok) return settle(tx, row, done, address.outcome);
   const suppressed = await suppression(tx, row, address.value);
@@ -380,7 +419,7 @@ const deliverEmail = async (tx: Tx, deps: DeliveryDeps, row: Row, done: Done) =>
     await finish(tx, row, { status: 'suppressed', error: reason });
     return done({ kind: 'suppressed', reason });
   }
-  const message = await render(tx, deps, row);
+  const message = await render(tx, deps, row, content);
   if (!message.ok) return settle(tx, row, done, message.outcome);
   return attempt(tx, row, done, () =>
     deps.sender.send({
@@ -486,7 +525,11 @@ const deliverSms = async (
  * [SQL `inbox_items`]. No sealed param is copied into it. `group_key` (collapse) and
  * `actor_user_id` are left for MOD-11-WRK-02 and the enqueuing modules.
  */
-const deliverInApp = async (tx: Tx, row: Row & { user_id: string }, done: Done) => {
+const deliverInApp = async (
+  tx: Tx,
+  row: Row & { user_id: string; template_code: string },
+  done: Done,
+) => {
   const sealed = new Set(sealedNames(row.params));
   const params = Object.fromEntries(
     Object.entries(row.params).filter(([name]) => !sealed.has(name)),
@@ -512,20 +555,40 @@ export const deliverNext = async (
   if (!row) return null;
   const done: Done = (outcome, inboxOf) => ({
     id: row.id,
-    templateCode: row.template_code,
+    templateCode: row.template_code ?? `broadcast:${String(row.broadcast_id)}`,
     channel: row.channel,
     outcome,
     ...(inboxOf ? { inboxOf } : {}),
   });
 
+  let content: Content = null;
+  if (row.broadcast_id !== null) {
+    // Held shared until this transaction ends: a cancel waits for it, or came first.
+    const broadcast = await one<{ status: string; content: Content }>(
+      tx,
+      sql`SELECT status, content FROM broadcast_campaigns WHERE id = ${row.broadcast_id} FOR SHARE`,
+    );
+    if (!broadcast || broadcast.status === 'cancelled') {
+      await finish(tx, row, { status: 'suppressed', error: BROADCAST_CANCELLED });
+      return done({ kind: 'suppressed', reason: BROADCAST_CANCELLED });
+    }
+    content = broadcast.content;
+  }
   // Marketing needs a current consent and an unsubscribe link (rule 6); v1 sends no marketing.
   if (row.is_marketing) return done({ kind: 'waiting', reason: 'marketing_not_in_v1' });
   if (row.channel === 'sms') return deliverSms(tx, deps, row, done);
   // `ck_notifications_recipient`: only e-mail, SMS and WhatsApp rows go to non-members.
   if (row.channel === 'in_app' && row.user_id !== null) {
-    return deliverInApp(tx, { ...row, user_id: row.user_id }, done);
+    if (row.template_code === null) {
+      return done({ kind: 'waiting', reason: 'in_app_content_not_in_v1' });
+    }
+    return deliverInApp(
+      tx,
+      { ...row, user_id: row.user_id, template_code: row.template_code },
+      done,
+    );
   }
-  return deliverEmail(tx, deps, row, done);
+  return deliverEmail(tx, deps, row, done, content);
 };
 
 /**

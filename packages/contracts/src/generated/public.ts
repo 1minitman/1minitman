@@ -314,6 +314,8 @@ export interface components {
             contacts: {
                 [key: string]: string;
             };
+            /** @description How many help articles the website keeps for offline reading, oldest out first (remote config `site.help_cache_limit`, TRX-170). Null when the key is not set. */
+            help_cache_limit: number | null;
         };
         /** @description Locale code → text; `en` is always present. */
         LocalisedText: {

@@ -54,6 +54,23 @@ export const maskEmail = (value: string): string => {
 };
 
 /**
+ * A phone number as an admin list shows it (MOD-11-API-06, GAP-MOD11-25, coordinator, 10 Dec
+ * 2026): the country's dial code, `***` and the last two digits: `+234***78`. The dial code comes
+ * from the caller (the longest `countries.dial_code` the number starts with); without one that
+ * matches, only `+***` and the last two digits show. Fewer than three digits after the dial code,
+ * or a value that is not `+` and digits, shows nothing of itself: `***`.
+ */
+export const maskPhone = (value: string, dialCode?: string | null): string => {
+  const phone = value.trim();
+  if (!/^\+[0-9]{3,15}$/.test(phone)) return '***';
+  const last = phone.slice(-2);
+  if (dialCode && /^\+[0-9]{1,4}$/.test(dialCode) && phone.startsWith(dialCode)) {
+    return phone.length - dialCode.length >= 3 ? `${dialCode}***${last}` : '***';
+  }
+  return `+***${last}`;
+};
+
+/**
  * Step 6, first half: spaces, dashes, dots and brackets removed. Parsing a national number
  * with the member's country as the default needs the phone metadata and lands with the first
  * phone form; a value that is already E.164 passes `E164Schema` after this step.
