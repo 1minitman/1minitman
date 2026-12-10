@@ -103,6 +103,166 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Everything a client needs before sign-in
+         * @description The first call of the app and the billing web app, before consent. `update.state` compares `version` with the newest `app_versions` row in effect for the platform: below `min_supported` is `required`, below `latest` is `recommended` (rule 10). With `os_version` below the build's `min_os_version`, a required update is `os_unsupported` (it cannot be installed) and a recommended one is `none` (TRX-132); `web` is always `none`. `maintenance` is the active window for the platform, or null (rule 11). `config` holds the public remote-config keys that are set (rules 1, 2); `flags` every flag, evaluated by the API (TRX-128); `locales` the app languages switched on. `i18n` is the published catalogue version per locale (`GET /v1/i18n/{locale}`). Edge-cached for 60 s.
+         */
+        get: {
+            parameters: {
+                query: {
+                    platform: "ios" | "android" | "web";
+                    version: string;
+                    os_version?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The bootstrap. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ConfigBootstrap"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/options/{type}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One catalogue, for a picker
+         * @description Active rows only, in the catalogue's fixed order. `type` is `languages`, `industries`, `vibe-tags`, `cities`, `report-reasons`, `message-effects`, or `option-set.<set_key>` (then `set` describes the set). Labels are i18n keys. `q` matches untranslated fields only (names, aliases, slugs, keys); clients filter by translated label themselves. Message effects come with `min_role`: the client shows the ones above the member locked.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                    cursor?: string;
+                    q?: string;
+                };
+                header?: never;
+                path: {
+                    type: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of the catalogue. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberOptionsPage"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/refresh": {
         parameters: {
             query?: never;
@@ -182,201 +342,20 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/me": {
+    "/v1/auth/password/login": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * The signed-in member
-         * @description Identity, status, role, plan, onboarding step and language. `deletion_scheduled_for` is present only while the account is `deletion_pending` (rule 26).
-         */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description The member. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Me"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `dependency_unavailable`: Dependency unavailable */
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
+        get?: never;
         put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/me/entitlements": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
         /**
-         * The member's entitlements
-         * @description Every entitlement key with its value for the member's role, read-only (ruling R2): a flag, a limit, or `null` for unlimited. Cached for up to 10 minutes.
+         * Sign in with e-mail and password (L1)
+         * @description Never says whether the e-mail has an account: an unknown e-mail, a wrong password and a password that must be reset give the same 401 in comparable time (rule 4). Five wrong passwords pause the account for 15 minutes (423, rule 8). On a trusted device the answer is `signed_in`; on an unseen one, `device_confirmation_required` with a pending token for `device/start` and `device/verify` (rule 11). Send `X-Client-Platform`.
          */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description The resolved entitlements. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["MeEntitlements"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `dependency_unavailable`: Dependency unavailable */
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/me/settings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Settings
-         * @description D17 settings and the app language; defaults until the member changes one.
-         */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description The settings. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["MemberSettings"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `dependency_unavailable`: Dependency unavailable */
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        /**
-         * Change settings
-         * @description Any subset of the settings; the others stay as they are (GAP-MOD03-22). Answers the whole object.
-         */
-        put: {
+        post: {
             parameters: {
                 query?: never;
                 header?: never;
@@ -385,21 +364,30 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["MemberSettingsUpdate"];
+                    "application/json": components["schemas"]["PasswordLoginRequest"];
                 };
             };
             responses: {
-                /** @description The settings. */
+                /** @description Signed in, or the device must be confirmed first. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["MemberSettings"];
+                        "application/json": components["schemas"]["PasswordLoginResponse"];
                     };
                 };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                /** @description `invalid_credentials`: Invalid credentials */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `integrity_failed`: Integrity check failed */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -416,6 +404,24 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `internal`: Internal error */
                 500: {
                     headers: {
@@ -425,7 +431,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
+                /** @description `dependency_unavailable`: Dependency unavailable */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -436,128 +442,13 @@ export interface paths {
                 };
             };
         };
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/v1/me/sessions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Signed-in devices
-         * @description Live sessions, most recently used first; `current` marks this one (PM5).
-         */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description The sessions. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["MemberSessionList"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `dependency_unavailable`: Dependency unavailable */
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        /**
-         * Sign out every other device
-         * @description Ends every other session of the member at once; this one stays. Idempotent. The same as `POST /v1/auth/logout-others`.
-         */
-        delete: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Every other session ended. */
-                204: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `dependency_unavailable`: Dependency unavailable */
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/me/sessions/{id}": {
+    "/v1/auth/device/start": {
         parameters: {
             query?: never;
             header?: never;
@@ -566,12 +457,402 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post?: never;
         /**
-         * Sign out one device
-         * @description Ends that session at once. 404 when it is not a live session of this member.
+         * Send the new-device code (L2)
+         * @description Sends a code by one of the channels L1 listed. One code per destination a minute and five an hour (rule 6). A pending token that is unknown or expired answers 401: sign in again.
          */
-        delete: {
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DeviceStartRequest"];
+                };
+            };
+            responses: {
+                /** @description The code is on its way. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CodeSent"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `cooldown`: Cooldown */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed; `channel_unavailable`: Channel unavailable */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/device/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm the new device with its code (L3)
+         * @description The right code trusts the device, opens the session and sends the member the "New sign-in" alert (N18, rule 11). The pending token is then spent.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DeviceVerifyRequest"];
+                };
+            };
+            responses: {
+                /** @description Signed in on the confirmed device. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberSignedIn"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `code_expired`: Code expired */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed; `code_wrong`: Code wrong */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/reauth/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * E-mail a re-authentication code
+         * @description For members who re-authenticate with a code instead of a password (GAP-MOD03-44).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The code is on its way. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CodeSent"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `cooldown`: Cooldown */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/reauth": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Re-authenticate this session
+         * @description The password, or the code from `reauth/start`, opens a 5-minute window in which sensitive endpoints accept this session (rule 25). A wrong password counts toward the sign-in pause.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReauthRequest"];
+                };
+            };
+            responses: {
+                /** @description Re-authenticated for 5 minutes. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired; `invalid_credentials`: Invalid credentials */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `code_expired`: Code expired */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed; `code_wrong`: Code wrong */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/security/sign-ins/{id}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer "Was this you?" for a new sign-in (PM6)
+         * @description `not_me` signs out every session, this one too, and the password stops working until it is reset (rule 12, GAP-MOD03-48). Answered once.
+         */
+        post: {
             parameters: {
                 query?: never;
                 header?: never;
@@ -580,9 +861,13 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SignInAnswerRequest"];
+                };
+            };
             responses: {
-                /** @description Signed out. */
+                /** @description Answered. */
                 204: {
                     headers: {
                         [name: string]: unknown;
@@ -607,71 +892,17 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description `already_answered`: Already answered */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `validation`: Validation failed */
                 422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `dependency_unavailable`: Dependency unavailable */
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/auth/logout-others": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Sign out every other device
-         * @description Ends every other session of the member at once; this one stays. Idempotent. The same as `DELETE /v1/me/sessions`.
-         */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Every other session ended. */
-                204: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -705,7 +936,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/auth/logout": {
+    "/v1/auth/email/start": {
         parameters: {
             query?: never;
             header?: never;
@@ -715,27 +946,71 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Sign out
-         * @description Ends this session at once, with its refresh token. Idempotent.
+         * Send a sign-up code to an e-mail address
+         * @description E1, and Resend on E2. Sends a six-digit code and answers the same whether or not the address has an account (GAP-MOD03-47); `email/verify` tells the two apart. Every call counts `signup.ip`; the handler also counts `signup.device` (the device id) and `otp.send.email` (the address). Refused while the flag `registration.open` is off, for a device under the age-gate block, for a failed integrity verdict, and for a disposable address.
          */
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header: {
+                    "x-client-platform": "ios" | "android" | "web";
+                };
                 path?: never;
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["EmailStartRequest"];
+                };
+            };
             responses: {
-                /** @description Signed out. */
-                204: {
+                /** @description The code was sent. */
+                202: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["EmailStartResponse"];
+                    };
                 };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
+                /** @description `registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `integrity_failed`: Integrity check failed */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `cooldown`: Cooldown */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -763,6 +1038,183 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/email/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check a sign-up code
+         * @description E2. A right code is used once. For a new address it creates the account in onboarding and opens an onboarding session (GAP-MOD03-01); for an account whose set-up is unfinished it opens a session at the saved step (rule 18); for an account past onboarding it answers `account_exists` and creates nothing. Wrong codes count `otp.verify.email` (5 tries, then a 15-minute wait).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "x-client-platform": "ios" | "android" | "web";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["EmailVerifyRequest"];
+                };
+            };
+            responses: {
+                /** @description The code was right; see `outcome`. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EmailVerifyResponse"];
+                    };
+                };
+                /** @description `integrity_failed`: Integrity check failed */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `code_expired`: Code expired */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed; `code_wrong`: Code wrong */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/i18n/{locale}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The published strings of a locale
+         * @description For the app (no sign-in needed). The newest publish's snapshot, byte for byte (TRX-082): an edit in A25 changes nothing here until it is reviewed and published. `ETag` names the version; send it back as `If-None-Match` for a 304. Overlay the strings on the bundled catalogue; a key missing here falls back to the bundle, then to English (rule 20). 503 when the snapshot cannot be read or does not match its recorded SHA-256.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "if-none-match"?: string;
+                };
+                path: {
+                    locale: "en" | "pcm" | "fr";
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The catalogue. */
+                200: {
+                    headers: {
+                        ETag: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["I18nCatalogue"];
+                    };
+                };
+                /** @description Unchanged since the `If-None-Match` version. */
+                304: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -825,6 +1277,117 @@ export interface components {
                 };
             };
         };
+        ConfigBootstrap: {
+            update: components["schemas"]["ConfigUpdate"];
+            maintenance: components["schemas"]["ConfigMaintenance"];
+            config: {
+                [key: string]: unknown;
+            };
+            flags: {
+                [key: string]: boolean;
+            };
+            locales: {
+                /** @enum {string} */
+                code: "en" | "pcm" | "fr";
+                native_name: string;
+            }[];
+            countries: {
+                iso2: string;
+                name_key: string;
+                dial_code: string;
+                /** @enum {string} */
+                default_locale: "en" | "pcm" | "fr";
+            }[];
+            i18n: {
+                en: number;
+                pcm: number;
+                fr: number;
+            };
+            contacts: {
+                [key: string]: string;
+            };
+        };
+        ConfigUpdate: {
+            /** @enum {string} */
+            state: "none" | "recommended" | "required" | "os_unsupported";
+            min_supported: string | null;
+            latest: string | null;
+            store_url: string | null;
+            download_mb: number | null;
+            min_os_version: string | null;
+            release_notes_key: string | null;
+            runtime_version: string | null;
+        };
+        ConfigMaintenance: {
+            /** @enum {boolean} */
+            active: true;
+            /** @enum {string} */
+            kind: "required_update" | "recommended_update" | "maintenance" | "offline_banner";
+            read_only: boolean;
+            message_key: string;
+            /** Format: date-time */
+            until: string | null;
+            status_page_url: string | null;
+        } | null;
+        MemberOptionsPage: {
+            items: components["schemas"]["MemberOptionItem"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+            type: string;
+            set?: {
+                key: string;
+                label_key: string;
+                question_key: string | null;
+                multi_select: boolean;
+                max_select: number | null;
+                premium_only: boolean;
+                can_be_dealbreaker: boolean;
+                needs_consent: string | null;
+            };
+        };
+        MemberOptionItem: {
+            code: string;
+            name_key: string;
+            native_name: string;
+            aliases: string[];
+            is_app_locale: boolean;
+        } | {
+            id: number;
+            slug: string;
+            label_key: string;
+        } | {
+            id: number;
+            slug: string;
+            /** @enum {string} */
+            category: "interest" | "lifestyle" | "music" | "food" | "faith" | "sport" | "culture" | "going_out" | "travel" | "fitness" | "career" | "pets" | "home" | "other";
+            label_key: string;
+        } | {
+            id: number;
+            name: string;
+            country: string;
+            admin_area: string | null;
+            /** @enum {string|null} */
+            market_status: "live" | "beta" | "waitlist" | null;
+        } | {
+            key: string;
+            label_key: string;
+            sort: number;
+        } | {
+            key: string;
+            label_key: string;
+            animation_ref: string;
+            plays_once: boolean;
+            /** @enum {string} */
+            min_role: "BASIC" | "PENDING_REVIEW" | "ACTIVE" | "CLASSIC" | "SUPER";
+        } | {
+            id: number;
+            key: string;
+            label_key: string;
+            sort: number;
+            is_prefer_not_to_say: boolean;
+        };
         TokenPair: {
             /** @enum {string} */
             token_type: "Bearer";
@@ -838,88 +1401,108 @@ export interface components {
         RefreshTokenRequest: {
             refresh_token: string;
         };
-        Me: {
-            /** Format: uuid */
-            id: string;
+        PasswordLoginResponse: components["schemas"]["MemberSignedIn"] | components["schemas"]["DeviceConfirmationRequired"];
+        MemberSignedIn: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "signed_in";
+            /** @enum {string} */
+            token_type: "Bearer";
+            access_token: string;
+            /** Format: date-time */
+            access_token_expires_at: string;
+            refresh_token: string;
+            /** Format: date-time */
+            refresh_token_expires_at: string;
+            /** @enum {string} */
+            account_status: "onboarding" | "active" | "restricted" | "suspended" | "banned" | "deletion_pending";
+            onboarding_step: number | null;
+            new_device: boolean;
+        };
+        DeviceConfirmationRequired: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "device_confirmation_required";
+            pending_token: string;
+            /** Format: date-time */
+            pending_token_expires_at: string;
+            channels: ("email" | "sms" | "whatsapp" | "voice")[];
+        };
+        PasswordLoginRequest: {
             email: string;
+            password: string;
+            /** @description Install identifier, 8 to 128 printable ASCII characters. */
+            device_id: string;
+            integrity_token?: string | null;
+        };
+        CodeSent: {
+            destination_hint: string;
             /** Format: date-time */
-            email_verified_at: string | null;
-            first_name: string | null;
-            last_name: string | null;
+            resend_at: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        DeviceStartRequest: {
+            pending_token: string;
             /** @enum {string} */
-            status: "onboarding" | "active" | "restricted" | "suspended" | "banned" | "deletion_pending" | "deleted";
+            channel: "email" | "sms" | "whatsapp" | "voice";
+        };
+        DeviceVerifyRequest: {
+            pending_token: string;
+            code: string;
+        };
+        ReauthRequest: {
+            password: string;
+        } | {
+            code: string;
+        };
+        SignInAnswerRequest: {
             /** @enum {string} */
-            role: "BASIC" | "PENDING_REVIEW" | "ACTIVE" | "CLASSIC" | "SUPER";
+            answer: "was_me" | "not_me";
+        };
+        EmailStartResponse: {
+            /** Format: date-time */
+            resend_at: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        EmailStartRequest: {
+            email: string;
+            /** @description Install identifier, 8 to 128 printable ASCII characters. */
+            device_id: string;
+            integrity_token?: string | null;
             /** @enum {string} */
-            plan: "free" | "premium" | "gold";
-            is_verified: boolean;
+            locale: "en" | "pcm" | "fr";
+        };
+        EmailVerifyResponse: {
+            /** @enum {string} */
+            outcome: "onboarding";
             onboarding_step: number;
-            /** Format: date-time */
-            onboarding_completed_at: string | null;
+            tokens: components["schemas"]["TokenPair"];
+        } | {
+            /** @enum {string} */
+            outcome: "account_exists";
+        };
+        EmailVerifyRequest: {
+            email: string;
+            code: string;
+            /** @description Install identifier, 8 to 128 printable ASCII characters. */
+            device_id: string;
+            integrity_token?: string | null;
             /** @enum {string} */
             locale: "en" | "pcm" | "fr";
-            country: string | null;
-            /** Format: date-time */
-            deletion_scheduled_for?: string;
         };
-        MeEntitlements: {
+        I18nCatalogue: {
             /** @enum {string} */
-            role: "BASIC" | "PENDING_REVIEW" | "ACTIVE" | "CLASSIC" | "SUPER";
-            /** @enum {string} */
-            plan: "free" | "premium" | "gold";
-            is_verified: boolean;
-            is_restricted: boolean;
-            entitlements: {
-                [key: string]: boolean | number | null;
+            locale: "en" | "pcm" | "fr";
+            version: number;
+            strings: {
+                [key: string]: string;
             };
-        };
-        MemberSettings: {
-            /** @enum {string} */
-            theme: "system" | "light" | "dark";
-            data_saver: boolean;
-            haptics_enabled: boolean;
-            sounds_enabled: boolean;
-            reduce_motion: boolean | null;
-            show_active_status: boolean;
-            discreet_mode: boolean;
-            show_plan_ring: boolean;
-            send_read_receipts: boolean;
-            /** @enum {string} */
-            locale: "en" | "pcm" | "fr";
-        };
-        MemberSettingsUpdate: {
-            /** @enum {string} */
-            theme?: "system" | "light" | "dark";
-            data_saver?: boolean;
-            haptics_enabled?: boolean;
-            sounds_enabled?: boolean;
-            reduce_motion?: boolean | null;
-            show_active_status?: boolean;
-            discreet_mode?: boolean;
-            show_plan_ring?: boolean;
-            send_read_receipts?: boolean;
-            /** @enum {string} */
-            locale?: "en" | "pcm" | "fr";
-        };
-        MemberSessionList: {
-            items: components["schemas"]["MemberSession"][];
-        };
-        MemberSession: {
-            /** Format: uuid */
-            id: string;
-            /** @enum {string} */
-            auth_method: "password" | "google" | "apple" | "phone_otp" | "reset";
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            last_used_at: string;
-            city: string | null;
-            device: {
-                /** @enum {string} */
-                platform: "ios" | "android" | "web";
-                model: string | null;
-            } | null;
-            current: boolean;
         };
     };
     responses: never;
