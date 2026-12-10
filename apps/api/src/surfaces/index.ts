@@ -33,12 +33,14 @@ import {
   mountBroadcastAdminRoutes,
   mountLogAdminRoutes,
   mountAnnouncementAdminRoutes,
+  mountAnnouncementMemberRoutes,
   mountTemplateAdminRoutes,
   type DeliveryLogs,
   type Notifications,
   type BroadcastRepository,
   type TemplatePreview,
   type AnnouncementRepository,
+  type MemberAnnouncements,
   type TemplateRepository,
 } from '../modules/notifications';
 import {
@@ -210,6 +212,8 @@ export interface SurfaceDeps {
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
   memberSignInMethods?: SignInMethods;
+  /** MOD-11-API-05c-b: the member's announcements. Absent, both routes answer 503. */
+  memberAnnouncements?: MemberAnnouncements;
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
@@ -259,6 +263,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
       ...(deps.memberSignInMethods ? { methods: deps.memberSignInMethods } : {}),
+    });
+    mountAnnouncementMemberRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberAnnouncements ? { announcements: deps.memberAnnouncements } : {}),
     });
     return mountCatalogueRoute(router, 'member', deps.translations ?? unwiredTranslations);
   },
