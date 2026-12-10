@@ -16,6 +16,7 @@ import type { CodeEmailSender } from './application/credential-ports';
 import { createPasswordReset, type PasswordResetDeps } from './application/password-reset';
 import { destinationHash } from './domain/otp';
 import { mountResetRoutes } from './http/reset-routes';
+import type { WebSessionOptions } from './http/web-session';
 import { createCredentialCore } from './index';
 import { localIntegrityVerifier, otpCooldownKey } from './infrastructure/credential-adapters';
 import { createCredentialConfig } from './infrastructure/credential-store';
@@ -84,7 +85,11 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
       integrity: localIntegrityVerifier,
       logger: createLogger('error'),
     });
-  const appWith = (overrides: Partial<PasswordResetDeps> = {}, wired = true) => {
+  const appWith = (
+    overrides: Partial<PasswordResetDeps> = {},
+    wired = true,
+    web?: WebSessionOptions,
+  ) => {
     const core = coreOf();
     const config = createCredentialConfig(database);
     const reset = createPasswordReset({
@@ -102,16 +107,20 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
     app.onError(errorHandler);
     app.notFound(notFoundHandler);
     const v1 = createRouter().basePath('/v1') as Router;
-    mountResetRoutes(v1, wired ? { reset } : {});
+    mountResetRoutes(v1, { ...(wired ? { reset } : {}), ...(web ? { web } : {}) });
     app.route('/', v1);
     return app;
   };
   let app: ReturnType<typeof appWith>;
 
-  const post = (path: string, body: unknown, target = app) =>
+  const post = (path: string, body: unknown, target = app, extra: Record<string, string> = {}) =>
     target.request(`/v1/auth/password/reset/${path}`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'cf-connecting-ip': '198.51.100.7' },
+      headers: {
+        'content-type': 'application/json',
+        'cf-connecting-ip': '198.51.100.7',
+        ...extra,
+      },
       body: JSON.stringify(body),
     });
   const json = async (res: Response) => (await res.json()) as Record<string, unknown>;
@@ -309,6 +318,46 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
     expect(
       (await post('complete', { reset_token: 'short', new_password: NEW_PASSWORD })).status,
     ).toBe(401);
+  });
+
+  // P-0211 (rule 28, TRX-145; closes GAP-MOD03-80): in the web app's cookie mode the new
+  // session's refresh token is set in the HttpOnly cookie and left out of the answer.
+  test('complete: web mode sets the refresh cookie and answers no refresh token', async () => {
+    const web: WebSessionOptions = {
+      appEnv: 'staging',
+      allowedOrigins: ['https://pay.example.test'],
+    };
+    const { email, id } = await member();
+    const token = await tokenFor(email);
+    const res = await post(
+      'complete',
+      { reset_token: token, new_password: NEW_PASSWORD },
+      appWith({}, true, web),
+      { 'x-client-mode': 'web' },
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(res.headers.get('set-cookie')).toStartWith(`__Host-mm_refresh=${'r'.repeat(43)};`);
+    expect(res.headers.get('set-cookie')).toContain('HttpOnly');
+    const body = await json(res);
+    expect(body).toMatchObject({ token_type: 'Bearer' });
+    expect(body).not.toHaveProperty('refresh_token');
+    expect(started.filter((m) => m === id)).toHaveLength(1);
+    expect(await resetsFor(email)).toEqual([{ user_id: id, completed: true, others: true }]);
+  });
+
+  test('complete: web mode without the cookie options is 503 and the token still works', async () => {
+    const { email, id } = await member();
+    const token = await tokenFor(email);
+    const res = await post('complete', { reset_token: token, new_password: NEW_PASSWORD }, app, {
+      'x-client-mode': 'web',
+    });
+    expect(res.status).toBe(503);
+    expect(endings.filter((e) => e.memberId === id)).toEqual([]);
+    expect(await resetsFor(email)).toEqual([{ user_id: id, completed: false, others: true }]);
+    expect(
+      (await post('complete', { reset_token: token, new_password: NEW_PASSWORD })).status,
+    ).toBe(200);
   });
 
   test('complete: a member suspended or banned since start is refused and nothing changes', async () => {

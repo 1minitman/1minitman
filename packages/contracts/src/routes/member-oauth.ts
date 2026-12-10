@@ -6,6 +6,7 @@ import {
   OAuthSignInRequestSchema,
   OAuthSignInResponseSchema,
 } from '../schemas/member-oauth';
+import { ClientModeHeadersSchema } from '../schemas/member-auth';
 import { CodeSentSchema } from '../schemas/member-signin';
 import { NO_AUTH, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
 
@@ -30,10 +31,11 @@ const providerRoute = (provider: 'google' | 'apple', label: string, screen: stri
       'it is not linked to answers `link_required` (S2); otherwise `not_linked` (S1·E). ' +
       '`sign_up`: a new account at step 3, or `account_exists` (OB4) when the identity already ' +
       'has one; an e-mail match is `link_required` too. Nothing is linked silently (rule 16). ' +
-      'Send `X-Client-Platform`.',
+      'Send `X-Client-Platform`. The web app sends `X-Client-Mode: web` and `X-CSRF: 1`: the ' +
+      'refresh token is set in the HttpOnly cookie and left out of the answer (TRX-145).',
     security: NO_AUTH,
     [RATE_LIMIT_POLICY_EXTENSION]: 'login.ip',
-    request: { body: json(OAuthSignInRequestSchema) },
+    request: { headers: ClientModeHeadersSchema, body: json(OAuthSignInRequestSchema) },
     responses: {
       ...problemResponses(
         'validation',
@@ -43,6 +45,7 @@ const providerRoute = (provider: 'google' | 'apple', label: string, screen: stri
         'age_gate_blocked',
         'provider_conflict',
         'rate_limited',
+        'csrf_failed',
         'provider_error',
         'dependency_unavailable',
       ),
@@ -92,10 +95,12 @@ export const oauthLinkRoute = createRoute({
   description:
     'The account password, or the code from `link/start`, proves the account; the identity is ' +
     'linked and the member signed in on this device (or asked to confirm it, rule 11). Wrong ' +
-    'passwords count toward the account pause (423, rule 8). The link token is spent once.',
+    'passwords count toward the account pause (423, rule 8). The link token is spent once. ' +
+    'The web app sends `X-Client-Mode: web` and `X-CSRF: 1`: the refresh token is set in the ' +
+    'HttpOnly cookie and left out of the answer (TRX-145).',
   security: NO_AUTH,
   [RATE_LIMIT_POLICY_EXTENSION]: 'login.ip',
-  request: { body: json(OAuthLinkRequestSchema) },
+  request: { headers: ClientModeHeadersSchema, body: json(OAuthLinkRequestSchema) },
   responses: {
     ...problemResponses(
       'validation',
@@ -106,6 +111,7 @@ export const oauthLinkRoute = createRoute({
       'locked',
       'provider_conflict',
       'rate_limited',
+      'csrf_failed',
       'dependency_unavailable',
     ),
     200: {

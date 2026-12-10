@@ -28,6 +28,16 @@ export const MEMBER_TOKEN_SCHEME = 'memberToken';
 export const MEMBER_TOKEN_SECURITY: Record<string, string[]>[] = [{ [MEMBER_TOKEN_SCHEME]: [] }];
 
 /**
+ * The web app's refresh cookie (`__Host-mm_refresh`, MOD-03-API-09, TRX-145). `POST /v1/auth/refresh`
+ * takes either it or the refresh token in the body, so it is declared next to `NO_AUTH`'s `{}`.
+ */
+export const MEMBER_REFRESH_COOKIE_SCHEME = 'memberRefreshCookie';
+export const MEMBER_REFRESH_SECURITY: Record<string, string[]>[] = [
+  {},
+  { [MEMBER_REFRESH_COOKIE_SCHEME]: [] },
+];
+
+/**
  * The error responses of an operation, grouped by status. `internal` (500) is always included:
  * any route can fail unexpectedly.
  */
