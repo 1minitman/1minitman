@@ -76,7 +76,8 @@ export interface CodePhoneSender {
     to: string;
     channel: Exclude<CodeChannel, 'email'>;
     code: string;
-    purpose: 'new_device';
+    /** `phone_sign_in`: P1's code (API-07). */
+    purpose: 'new_device' | 'phone_sign_in';
     locale: 'en' | 'pcm' | 'fr';
     expiresAt: Date;
   }): Promise<void>;

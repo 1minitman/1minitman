@@ -169,9 +169,15 @@ test.describe('live updates', () => {
     answerApprovals(console);
     const event = (type: string, data: object) =>
       `event: ${type}\ndata: ${JSON.stringify({ type, data, at: new Date().toISOString() })}\n\n`;
-    // The event comes once the list was read, so the second read is its own.
+    // The stream answers only once the list is on screen. A read still in flight would take the
+    // event's re-read in (TanStack Query joins a fetch that has no data yet), so the event waits
+    // for the first answer, not for the first request.
+    let listShown = () => {};
+    const shown = new Promise<void>((resolve) => {
+      listShown = resolve;
+    });
     await page.route('**/admin/v1/stream', async (route) => {
-      await expect.poll(() => listQueries(console).length).toBeGreaterThan(0);
+      await shown;
       await route.fulfill({
         status: 200,
         contentType: 'text/event-stream',
@@ -182,14 +188,18 @@ test.describe('live updates', () => {
       });
     });
     await page.goto('/access/approvals?tab=mine');
+    await expect(page.getByTestId('approvals.table')).toBeVisible();
+    const mineReads = () =>
+      listQueries(console).filter((query) => query.get('tab') === 'mine').length;
+    expect(mineReads()).toBe(1);
+    listShown();
+
     const toast = page.getByRole('region', { name: 'Notifications' });
     await expect(toast).toContainText('A request you sent or decided is now done.');
+    // The list was read again when the event came.
+    await expect.poll(mineReads).toBe(2);
     await toast.getByRole('link', { name: 'View' }).click();
     await expect(page).toHaveURL(new RegExp(`/access/approvals/${APPROVAL.myGrant}$`));
-    // The list was read again when the event came.
-    await expect
-      .poll(() => listQueries(console).filter((query) => query.get('tab') === 'mine').length)
-      .toBeGreaterThan(1);
   });
 });
 
