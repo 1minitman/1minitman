@@ -3,39 +3,24 @@ import {
   APPROVAL,
   MISSING_APPROVAL,
   answerApprovals,
-  answerDecisions,
-  approvals,
   type ApprovalFixture,
 } from './support/approvals';
 import { WIDTHS, violations } from './support/axe';
-import {
-  GOOD_CODE,
-  OTHER_ADMIN_ID,
-  fakeConsoleApi,
-  problem,
-  type FakeState,
-} from './support/console-api';
+import { fakeConsoleApi, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
 import { PENDING_ID, ROLE, answerRbac, requests } from './support/rbac';
 import { mockSystem } from './support/shell';
 
-// Admin spec A06: the approvals list and a request's page (MOD-01-ADM-04a), and deciding a
-// request (MOD-01-ADM-04b).
+// Admin spec A06, the reads (MOD-01-ADM-04a): the approvals list and a request's page.
 // `/admin/v1` is answered by `support/console-api.ts` with the made-up requests of
 // `support/approvals.ts`.
 const ALL = ['roles.read', 'admins.read', 'approvals.read'];
-/** An admin who may decide the role requests. */
-const DECIDER = [...ALL, 'approvals.decide', 'roles.manage'];
 
 const open = async (
   page: Page,
   path: string,
   initial: Partial<Omit<FakeState, 'calls'>> = {},
-  options: {
-    theme?: 'light' | 'dark';
-    changed?: Record<string, Record<string, unknown>>;
-    items?: ApprovalFixture[];
-  } = {},
+  options: { theme?: 'light' | 'dark'; changed?: Record<string, Record<string, unknown>> } = {},
 ) => {
   await page.addInitScript((value) => {
     if (value) localStorage.setItem('mm-theme', value);
@@ -43,9 +28,7 @@ const open = async (
   await mockSystem(page);
   const console = await fakeConsoleApi(page, { permissions: ALL, ...initial });
   answerRbac(console);
-  const items = options.items ?? approvals();
-  answerApprovals(console, { items, ...(options.changed ? { changed: options.changed } : {}) });
-  answerDecisions(console, items);
+  answerApprovals(console, options.changed ? { changed: options.changed } : {});
   await page.goto(path);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await fontsReady(page);
@@ -294,173 +277,12 @@ test.describe('a request', () => {
   });
 });
 
-test.describe('deciding', () => {
-  const page$ = (id: string) => `/access/approvals/${id}`;
-  const decisions = (console: Awaited<ReturnType<typeof open>>, verb: string) =>
-    console.sent(`POST /admin/v1/approvals/{approval_id}/${verb}`);
-
-  test('approves with a note after "Confirm it\'s you", once, and shows it done', async ({
-    page,
-  }) => {
-    const console = await open(page, page$(APPROVAL.rename), {
-      permissions: DECIDER,
-      recentlyVerified: false,
-    });
-    const panel = page.getByTestId('approval.decision');
-    await expect(panel).toContainText('Optional to approve, required to reject');
-    await panel.getByTestId('approval.note-input').fill('Checked with the Accra team.');
-    await panel.getByTestId('approval.approve').click();
-    const dialog = page.getByRole('alertdialog', { name: 'Approve: Edit a role?' });
-    await expect(dialog).toContainText('Requested by Tobi Admin.');
-    await expect(dialog).toContainText('Your note: Checked with the Accra team.');
-    await dialog.getByRole('button', { name: 'Approve' }).click();
-    await expect(page.getByTestId('step-up')).toContainText('Needed to approve this request.');
-    await page.getByTestId('step-up.code').fill(GOOD_CODE);
-    await page.getByTestId('step-up.confirm').click();
-
-    await expect(page.getByRole('region', { name: 'Notifications' })).toContainText(
-      'Approved and done.',
-    );
-    await expect(page.getByTestId('approval.status')).toHaveText('Approved and done');
-    await expect(page.getByTestId('approval.decision')).toHaveCount(0);
-    expect(decisions(console, 'approve')).toEqual([
-      { note: 'Checked with the Accra team.' },
-      { note: 'Checked with the Accra team.' },
-    ]);
-    // The try before "Confirm it's you" and the one after carry one key: the API runs it once.
-    const keys = console.keys('POST /admin/v1/approvals/{approval_id}/approve');
-    expect(keys[1]).toBe(keys[0]);
-  });
-
-  test('rejecting needs a note of at least 5 characters', async ({ page }) => {
-    const console = await open(page, page$(APPROVAL.newRole), { permissions: DECIDER });
-    const panel = page.getByTestId('approval.decision');
-    await panel.getByTestId('approval.reject').click();
-    await expect(panel).toContainText('Required to reject · the requester sees it');
-    await expect(panel).toContainText('Bola Admin sees your note. Nothing changes.');
-    await panel.getByTestId('approval.reject-send').click();
-    await expect(panel).toContainText("Say why you're rejecting it (at least 5 characters).");
-    await panel.getByTestId('approval.note-input').fill('No');
-    await panel.getByTestId('approval.reject-send').click();
-    await expect(panel).toContainText('Note: write at least 5 characters.');
-    expect(decisions(console, 'reject')).toEqual([]);
-
-    await panel.getByTestId('approval.note-input').fill('Use the reviewer role instead.');
-    await panel.getByTestId('approval.reject-send').click();
-    await expect(page.getByRole('region', { name: 'Notifications' })).toContainText(
-      'Rejected. The requester sees your note.',
-    );
-    await expect(page.getByTestId('approval.status')).toHaveText('Rejected');
-    await expect(page.getByTestId('approval.note')).toContainText('Use the reviewer role instead.');
-    expect(decisions(console, 'reject')).toEqual([{ note: 'Use the reviewer role instead.' }]);
-  });
-
-  test('an approval note shorter than 5 characters is stopped before sending', async ({ page }) => {
-    const console = await open(page, page$(APPROVAL.newRole), { permissions: DECIDER });
-    await page.getByTestId('approval.note-input').fill('ok');
-    await page.getByTestId('approval.approve').click();
-    await expect(page.getByTestId('approval.decision')).toContainText(
-      'Note: write at least 5 characters.',
-    );
-    await expect(page.getByRole('alertdialog')).toHaveCount(0);
-    expect(decisions(console, 'approve')).toEqual([]);
-  });
-
-  test('the requester can only cancel, without "Confirm it\'s you"', async ({ page }) => {
-    const console = await open(page, page$(APPROVAL.myGrant), {
-      permissions: DECIDER,
-      recentlyVerified: false,
-    });
-    const panel = page.getByTestId('approval.decision');
-    await expect(panel.getByTestId('approval.approve')).toHaveCount(0);
-    await panel.getByTestId('approval.cancel').click();
-    const dialog = page.getByRole('alertdialog', { name: 'Cancel this request?' });
-    await dialog.getByRole('button', { name: 'Cancel request' }).click();
-    await expect(page.getByRole('region', { name: 'Notifications' })).toContainText(
-      'Request cancelled.',
-    );
-    await expect(page.getByTestId('approval.status')).toHaveText('Cancelled');
-    expect(decisions(console, 'cancel')).toHaveLength(1);
-    expect(console.sent('POST /admin/v1/auth/step-up')).toEqual([]);
-  });
-
-  test('says why an admin cannot decide, with the buttons off', async ({ page }) => {
-    await open(page, page$(APPROVAL.rename));
-    const panel = page.getByTestId('approval.decision');
-    await expect(page.getByTestId('approval.why')).toHaveText(
-      "You can't approve this: you don't hold approvals.decide.",
-    );
-    await expect(panel.getByTestId('approval.approve')).toHaveAttribute('aria-disabled', 'true');
-    await expect(panel.getByTestId('approval.reject')).toHaveAttribute('aria-disabled', 'true');
-
-    const named = approvals().map((item) =>
-      item.id === APPROVAL.newRole ? { ...item, approver_id: OTHER_ADMIN_ID } : item,
-    );
-    await open(page, page$(APPROVAL.newRole), { permissions: DECIDER }, { items: named });
-    await expect(page.getByTestId('approval.why')).toHaveText('Bola Admin decides this request.');
-  });
-
-  test('a refusal from the API is shown, and the request is read again', async ({ page }) => {
-    const console = await open(page, page$(APPROVAL.rename), { permissions: DECIDER });
-    console.answer('POST /admin/v1/approvals/{approval_id}/approve', () =>
-      problem(409, 'approval_target_changed'),
-    );
-    await page.getByTestId('approval.approve').click();
-    await page
-      .getByRole('alertdialog', { name: 'Approve: Edit a role?' })
-      .getByRole('button', { name: 'Approve' })
-      .click();
-    await expect(page.getByTestId('approval.refusal')).toContainText(
-      'This has changed since the request was made. Ask for a new approval.',
-    );
-    const reads = console.state.calls.filter(
-      (call) => call.method === 'GET' && call.path === `/admin/v1/approvals/${APPROVAL.rename}`,
-    );
-    expect(reads.length).toBeGreaterThan(1);
-  });
-
-  test('a failed request is retried by approving it again', async ({ page }) => {
-    const items = approvals().map((item) =>
-      item.id === APPROVAL.failed ? { ...item, permission_key: 'roles.manage' } : item,
-    );
-    const console = await open(page, page$(APPROVAL.failed), { permissions: DECIDER }, { items });
-    const panel = page.getByTestId('approval.decision');
-    await expect(panel).toContainText('Retrying is safe: the change is never made twice.');
-    await expect(panel.getByTestId('approval.note-input')).toHaveCount(0);
-    await panel.getByTestId('approval.retry').click();
-    await page
-      .getByRole('alertdialog', { name: 'Retry: Rotate a vendor secret?' })
-      .getByRole('button', { name: 'Retry' })
-      .click();
-    await expect(page.getByTestId('approval.status')).toHaveText('Approved and done');
-    expect(decisions(console, 'approve')).toEqual([{}]);
-  });
-
-  test('approving works on a phone', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    const console = await open(page, page$(APPROVAL.newRole), { permissions: DECIDER });
-    await page.getByTestId('approval.approve').click();
-    await page
-      .getByRole('alertdialog', { name: 'Approve: Create a role?' })
-      .getByRole('button', { name: 'Approve' })
-      .click();
-    await expect(page.getByTestId('approval.status')).toHaveText('Approved and done');
-    expect(decisions(console, 'approve')).toEqual([{}]);
-  });
-});
-
 test.describe('accessibility', () => {
-  const pages: [string, string[]][] = [
-    ['/access/approvals', ALL],
-    [`/access/approvals/${APPROVAL.rename}`, ALL],
-    [`/access/approvals/${APPROVAL.newRole}`, DECIDER],
-  ];
-  for (const [path, permissions] of pages) {
+  const pages = ['/access/approvals', `/access/approvals/${APPROVAL.rename}`];
+  for (const path of pages) {
     for (const theme of ['light', 'dark'] as const) {
-      test(`${path} (${permissions.length} permissions) has no violations in the ${theme} theme`, async ({
-        page,
-      }) => {
-        await open(page, path, { permissions }, { theme });
+      test(`${path} has no violations in the ${theme} theme`, async ({ page }) => {
+        await open(page, path, {}, { theme });
         expect(await violations(page)).toEqual([]);
         for (const width of WIDTHS) {
           await page.setViewportSize({ width, height: 900 });
