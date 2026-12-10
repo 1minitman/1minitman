@@ -231,7 +231,7 @@ const finishFactor = (state: FakeState, factor: FakeFactor) => {
 const over = (state: FakeState) =>
   state.ended ? problem(401, 'session_expired', { cause: state.ended }) : undefined;
 /** A permission route: the key, then the fresh check (the pipeline's order). */
-const permitted = (state: FakeState, key: string) => {
+export const permitted = (state: FakeState, key: string) => {
   const gone = over(state);
   if (gone) return gone;
   if (!signedIn(state)) return problem(401, 'unauthenticated');
@@ -498,6 +498,14 @@ const PATTERNS: [RegExp, string][] = [
   [/^\/admin\/v1\/me\/mfa\/[0-9a-f-]{36}$/, '/admin/v1/me/mfa/{factor_id}'],
   [/^\/admin\/v1\/me\/sessions\/[0-9a-f-]{36}$/, '/admin/v1/me/sessions/{session_id}'],
   [/^\/admin\/v1\/admin-sessions\/[0-9a-f-]{36}$/, '/admin/v1/admin-sessions/{session_id}'],
+  [/^\/admin\/v1\/roles\/[0-9a-f-]{36}$/, '/admin/v1/roles/{role_id}'],
+  [/^\/admin\/v1\/roles\/[0-9a-f-]{36}\/clone$/, '/admin/v1/roles/{role_id}/clone'],
+  [/^\/admin\/v1\/roles\/[0-9a-f-]{36}\/retire$/, '/admin/v1/roles/{role_id}/retire'],
+  [/^\/admin\/v1\/roles\/[0-9a-f-]{36}\/restore$/, '/admin/v1/roles/{role_id}/restore'],
+  [/^\/admin\/v1\/roles\/[0-9a-f-]{36}\/permissions$/, '/admin/v1/roles/{role_id}/permissions'],
+  [/^\/admin\/v1\/grants\/[0-9a-f-]{36}\/revoke$/, '/admin/v1/grants/{grant_id}/revoke'],
+  [/^\/admin\/v1\/grants\/[0-9a-f-]{36}\/extend$/, '/admin/v1/grants/{grant_id}/extend'],
+  [/^\/admin\/v1\/approvals\/[0-9a-f-]{36}$/, '/admin/v1/approvals/{approval_id}'],
 ];
 
 export interface FakeConsole {

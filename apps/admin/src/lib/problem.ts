@@ -18,6 +18,9 @@ export interface ApiProblem {
   triesLeft?: number;
   retryAfterSeconds?: number;
   requestId?: string;
+  /** A refused limit and how much of it is used (a role's holder limit, A05 rule 5). */
+  limit?: number;
+  used?: number;
   /** The failed fields of a `validation` problem. */
   errors: { path: string; code: FieldCode | undefined }[];
 }
@@ -55,6 +58,8 @@ export const toProblem = (status: number, body: unknown): ApiProblem => {
     triesLeft: whole(source.tries_left),
     retryAfterSeconds: whole(source.retry_after_seconds),
     requestId: text(source.request_id),
+    limit: whole(source.limit),
+    used: whole(source.used),
     errors,
   };
 };
