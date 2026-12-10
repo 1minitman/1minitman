@@ -16028,13 +16028,14 @@ export interface paths {
         };
         /**
          * Search the translation catalogue
-         * @description Rows by key, then locale. `key_prefix` filters by the surface that uses a string (rule 21); `missing` lists the English rows with no row yet in that locale. Pages of 25, 50 or 100.
+         * @description Rows by key, then locale. `key_prefix` filters by the surface that uses a string (rule 21); `key` is one key exactly (never a longer key that starts the same); sending both is 422. `missing` lists the English rows with no row yet in that locale. Pages of 25, 50 or 100.
          */
         get: {
             parameters: {
                 query?: {
                     limit?: number;
                     cursor?: string;
+                    key?: string;
                     key_prefix?: string;
                     locale?: "en" | "pcm" | "fr";
                     status?: "draft" | "machine" | "reviewed" | "published";
