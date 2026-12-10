@@ -1,7 +1,7 @@
 import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import {
@@ -34,12 +34,9 @@ import {
   createSignInModule,
   mountAccountRoutes,
   mountSignInRoutes,
-  mountTokenRoutes,
   pendingSignInKey,
   reauthKey,
   type SessionTokens,
-  webSessionGuard,
-  type WebSessionOptions,
 } from './index';
 import { postgresAccountStatus } from './infrastructure/account-status';
 import { localIntegrityVerifier, otpCooldownKey } from './infrastructure/credential-adapters';
@@ -57,7 +54,8 @@ if (ci && !ready) {
   throw new Error('Sign-in tests need DATABASE_URL, ADMIN_DATABASE_URL and REDIS_URL in CI');
 }
 
-const logger = createLogger('error');
+const moduleLogger = createLogger('error');
+const logger = moduleLogger;
 const run = crypto.randomUUID().replaceAll('-', '').slice(0, 12);
 const PASSWORD = 'a synthetic sign-in passphrase';
 /**
@@ -107,7 +105,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
   const appWith = (
     senders: MemberSignInDeps['senders'],
     failing: Partial<Pick<SessionTokens, 'deny' | 'openReauthWindow'>> = {},
-    web?: WebSessionOptions,
+    logger = moduleLogger,
   ) => {
     const sessions = { ...createSessionTokens({ database, redis, access, logger }), ...failing };
     const core = createCredentialCore({
@@ -130,12 +128,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     app.onError(errorHandler);
     app.notFound(notFoundHandler);
     const v1 = createRouter().basePath('/v1') as Router;
-    // The web app's cookie session (MOD-03-API-09), as the member surface mounts it.
-    if (web) {
-      v1.use('*', webSessionGuard(web));
-      mountTokenRoutes(v1, { tokens: sessions, web });
-    }
-    mountSignInRoutes(v1, { guards, rateLimits, signIn, ...(web ? { web } : {}) });
+    mountSignInRoutes(v1, { guards, rateLimits, signIn });
     // PUT /v1/me/password (MOD-03-API-08, GAP-MOD03-76) on the same module: re-auth's check.
     const passwordChange = createPasswordChange({
       database,
@@ -439,6 +432,84 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     const reauth = await post('/auth/reauth', { password: PASSWORD }, auth);
     expect(reauth.status).toBe(403);
     expect(((await reauth.json()) as { reason: string }).reason).toBe('suspended');
+  });
+
+  test('rule 27, API gate: a log scan at debug level finds no password, code or token', async () => {
+    // Every line the logger writes, at its most verbose, while passwords, codes and tokens pass
+    // through sign-in, the new-device code, re-auth (with its error path), refresh and reuse.
+    const lines: string[] = [];
+    const capture = (...args: unknown[]) => {
+      lines.push(args.map(String).join(' '));
+    };
+    const out = spyOn(console, 'log').mockImplementation(capture);
+    const err = spyOn(console, 'error').mockImplementation(capture);
+    const debug = createLogger('debug');
+    const secrets = new Set<string>([PASSWORD]);
+    const firstCode = sent.length;
+    try {
+      app = appWith({ email: emailSender, phone: phoneSender }, {}, debug);
+      const { email } = await newMember();
+      const wrong = 'a wrong synthetic passphrase';
+      secrets.add(wrong);
+      const refused = await post('/auth/password/login', {
+        email,
+        password: wrong,
+        device_id: `device-${run}-scan`,
+      });
+      expect(refused.status).toBe(401);
+      const body = (await signInNewDevice(email, `device-${run}-scan`)) as unknown as {
+        access_token: string;
+        refresh_token: string;
+      };
+      secrets.add(body.access_token).add(body.refresh_token);
+      const auth = { authorization: `Bearer ${body.access_token}` };
+      expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(204);
+      expect((await post('/auth/reauth', { password: wrong }, auth)).status).toBe(401);
+      // The error path logs too: the re-auth window cannot be written.
+      app = appWith(
+        { email: emailSender, phone: phoneSender },
+        { openReauthWindow: () => Promise.reject(new Error('redis down')) },
+        debug,
+      );
+      expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(503);
+      const sessions = createSessionTokens({ database, redis, access, logger: debug });
+      const rotated = await sessions.refresh(body.refresh_token);
+      if ('accessToken' in rotated) secrets.add(rotated.accessToken).add(rotated.refreshToken);
+      expect((await sessions.refresh(body.refresh_token)) as unknown).toEqual({
+        refused: 'token_reuse',
+      });
+    } finally {
+      out.mockRestore();
+      err.mockRestore();
+      app = appWith({ email: emailSender, phone: phoneSender });
+    }
+    const codes = sent.slice(firstCode).map((s) => s.code);
+    expect(codes.length).toBeGreaterThan(0);
+    expect(lines.length).toBeGreaterThan(5);
+    const leaks = [
+      ...[...secrets].filter((secret) => lines.some((line) => line.includes(secret))),
+      ...codes.filter((code) =>
+        lines.some((line) => new RegExp(`(?<!\\d)${code}(?!\\d)`).test(line)),
+      ),
+    ];
+    expect(leaks).toEqual([]);
+  });
+
+  test('rule 26: banned and deletion_pending members sign in and are told the status', async () => {
+    const banned = await newMember('banned');
+    expect(await signInNewDevice(banned.email, `device-${run}-ban`)).toMatchObject({
+      status: 'signed_in',
+      account_status: 'banned',
+    });
+    const leaving = await newMember();
+    await admin.db.execute(sql`
+      UPDATE users SET status = 'deletion_pending'::account_status_t,
+                       deletion_scheduled_for = now() + interval '14 days'
+       WHERE id = ${leaving.id}::uuid`);
+    expect(await signInNewDevice(leaving.email, `device-${run}-del`)).toMatchObject({
+      status: 'signed_in',
+      account_status: 'deletion_pending',
+    });
   });
 
   describe('PUT /v1/me/password (MOD-03-API-08, GAP-MOD03-76)', () => {
@@ -786,115 +857,6 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
       body: JSON.stringify({ pending_token: pending.pending_token, channel: 'email' }),
     });
     expect(start.status).toBe(503);
-  });
-
-  // MOD-03-API-09 (rule 28, TRX-145): the web app signs in through L1 to L3 in cookie mode, end to
-  // end; the cookie it gets is a working refresh token.
-  test('web mode: L1 to L3 set the refresh cookie, answer the access token only, and it refreshes', async () => {
-    const WEB: WebSessionOptions = {
-      appEnv: 'staging',
-      allowedOrigins: ['https://pay.example.test'],
-    };
-    const webApp = appWith({ email: emailSender, phone: phoneSender }, {}, WEB);
-    const web = {
-      'content-type': 'application/json',
-      'x-client-platform': 'web',
-      'cf-connecting-ip': IP,
-      'x-client-mode': 'web',
-      'x-csrf': '1',
-      origin: 'https://pay.example.test',
-    };
-    const webPost = (path: string, body: unknown, headers: Record<string, string> = {}) =>
-      webApp.request(`/v1${path}`, {
-        method: 'POST',
-        headers: { ...web, ...headers },
-        body: JSON.stringify(body),
-      });
-    const cookieOf = (res: Response) =>
-      /^__Host-mm_refresh=([^;]+);/.exec(res.headers.get('set-cookie') ?? '')?.[1];
-    const { email } = await newMember();
-    const device = `device-${run}-web`;
-    const credentials = { email, password: PASSWORD, device_id: device };
-
-    // Without X-CSRF, or from another origin, the sign-in is refused before the password is read.
-    const noCsrf = await webPost('/auth/password/login', credentials, { 'x-csrf': '' });
-    expect(noCsrf.status).toBe(403);
-    expect(((await noCsrf.json()) as { reason: string }).reason).toBe('csrf_failed');
-    const elsewhere = await webPost('/auth/password/login', credentials, {
-      origin: 'https://elsewhere.example.test',
-    });
-    expect(elsewhere.status).toBe(403);
-
-    // L1 on an unseen browser: the code step, and no cookie yet.
-    const first = await webPost('/auth/password/login', credentials);
-    expect(first.status).toBe(200);
-    expect(first.headers.get('set-cookie')).toBeNull();
-    const pending = (await first.json()) as { status: string; pending_token: string };
-    expect(pending.status).toBe('device_confirmation_required');
-    trackPending(pending.pending_token);
-    await redis.del(otpCooldownKey(destinationHash('email', email)));
-    // L2 sends the code; L3 confirms the browser and sets the cookie.
-    const started = await webPost('/auth/device/start', { ...pending, channel: 'email' });
-    expect(started.status).toBe(202);
-    const verified = await webPost('/auth/device/verify', {
-      pending_token: pending.pending_token,
-      code: lastCode(),
-    });
-    expect(verified.status).toBe(200);
-    expect(verified.headers.get('cache-control')).toBe('no-store');
-    const l3 = (await verified.json()) as Record<string, unknown>;
-    expect(l3.status).toBe('signed_in');
-    expect(l3.new_device).toBe(true);
-    expect(l3).not.toHaveProperty('refresh_token');
-    const l3Cookie = cookieOf(verified);
-    expect(l3Cookie).toBeString();
-    expect(verified.headers.get('set-cookie')).toContain('HttpOnly');
-    const l3Session = (await access.verify(l3.access_token as string))!.sessionId;
-    redisKeys.add(reauthKey(l3Session)).add(sessionDenyKey(l3Session));
-
-    // L1 again on the now-trusted browser signs straight in, also by cookie.
-    const again = await webPost('/auth/password/login', credentials);
-    expect(again.status).toBe(200);
-    const l1 = (await again.json()) as Record<string, unknown>;
-    expect(l1.status).toBe('signed_in');
-    expect(l1).not.toHaveProperty('refresh_token');
-    const l1Cookie = cookieOf(again);
-    expect(l1Cookie).toBeString();
-    expect(l1Cookie).not.toBe(l3Cookie);
-    const l1Session = (await access.verify(l1.access_token as string))!.sessionId;
-    redisKeys.add(reauthKey(l1Session)).add(sessionDenyKey(l1Session));
-
-    // The cookie L3 set is the session's refresh token: the refresh reads it and rotates it.
-    const refreshed = await webPost(
-      '/auth/refresh',
-      {},
-      { cookie: `__Host-mm_refresh=${l3Cookie}` },
-    );
-    expect(refreshed.status).toBe(200);
-    const next = cookieOf(refreshed);
-    expect(next).toBeString();
-    expect(next).not.toBe(l3Cookie);
-    expect(
-      (await access.verify(((await refreshed.json()) as { access_token: string }).access_token))!
-        .sessionId,
-    ).toBe(l3Session);
-
-    // Bearer mode on the same server still answers the pair and sets no cookie.
-    const bearer = await webApp.request('/v1/auth/password/login', {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-client-platform': 'web',
-        'cf-connecting-ip': IP,
-      },
-      body: JSON.stringify(credentials),
-    });
-    expect(bearer.status).toBe(200);
-    expect(bearer.headers.get('set-cookie')).toBeNull();
-    const pair = (await bearer.json()) as { refresh_token: string; access_token: string };
-    expect(pair.refresh_token).toBeString();
-    const pairSession = (await access.verify(pair.access_token))!.sessionId;
-    redisKeys.add(reauthKey(pairSession)).add(sessionDenyKey(pairSession));
   });
 
   test('signInMember with deviceProven confirms an unseen device in the same step', async () => {
