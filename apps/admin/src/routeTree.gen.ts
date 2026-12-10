@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as SplatRouteImport } from './routes/$'
 import { Route as DesignRouteImport } from './routes/[_]design'
+import { Route as NotificationsRouteImport } from './routes/notifications'
 import { Route as OverviewRouteImport } from './routes/overview'
 import { Route as SignedOutRouteImport } from './routes/signed-out'
 import { Route as AccessGrantsRouteImport } from './routes/access.grants'
@@ -52,6 +53,11 @@ const SplatRoute = SplatRouteImport.update({
 const DesignRoute = DesignRouteImport.update({
   id: '/_design',
   path: '/_design',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NotificationsRoute = NotificationsRouteImport.update({
+  id: '/notifications',
+  path: '/notifications',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OverviewRoute = OverviewRouteImport.update({
@@ -190,6 +196,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
   '/_design': typeof DesignRoute
+  '/notifications': typeof NotificationsRoute
   '/overview': typeof OverviewRoute
   '/signed-out': typeof SignedOutRoute
   '/access/grants': typeof AccessGrantsRoute
@@ -221,6 +228,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
   '/_design': typeof DesignRoute
+  '/notifications': typeof NotificationsRoute
   '/overview': typeof OverviewRoute
   '/signed-out': typeof SignedOutRoute
   '/access/grants': typeof AccessGrantsRoute
@@ -253,6 +261,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
   '/_design': typeof DesignRoute
+  '/notifications': typeof NotificationsRoute
   '/overview': typeof OverviewRoute
   '/signed-out': typeof SignedOutRoute
   '/access/grants': typeof AccessGrantsRoute
@@ -286,6 +295,7 @@ export interface FileRouteTypes {
     | '/'
     | '/$'
     | '/_design'
+    | '/notifications'
     | '/overview'
     | '/signed-out'
     | '/access/grants'
@@ -317,6 +327,7 @@ export interface FileRouteTypes {
     | '/'
     | '/$'
     | '/_design'
+    | '/notifications'
     | '/overview'
     | '/signed-out'
     | '/access/grants'
@@ -348,6 +359,7 @@ export interface FileRouteTypes {
     | '/'
     | '/$'
     | '/_design'
+    | '/notifications'
     | '/overview'
     | '/signed-out'
     | '/access/grants'
@@ -380,6 +392,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   SplatRoute: typeof SplatRoute
   DesignRoute: typeof DesignRoute
+  NotificationsRoute: typeof NotificationsRoute
   OverviewRoute: typeof OverviewRoute
   SignedOutRoute: typeof SignedOutRoute
   AccessGrantsRoute: typeof AccessGrantsRoute
@@ -429,6 +442,13 @@ declare module '@tanstack/react-router' {
       path: '/_design'
       fullPath: '/_design'
       preLoaderRoute: typeof DesignRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/notifications': {
+      id: '/notifications'
+      path: '/notifications'
+      fullPath: '/notifications'
+      preLoaderRoute: typeof NotificationsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/overview': {
@@ -620,6 +640,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   SplatRoute: SplatRoute,
   DesignRoute: DesignRoute,
+  NotificationsRoute: NotificationsRoute,
   OverviewRoute: OverviewRoute,
   SignedOutRoute: SignedOutRoute,
   AccessGrantsRoute: AccessGrantsRoute,

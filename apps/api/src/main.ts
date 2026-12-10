@@ -96,6 +96,7 @@ import {
   subscribeToPolicyChanges,
 } from './platform/rate-limit';
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
+import { createConsoleRepository } from './modules/console';
 import {
   createWebhookIntake,
   pendingRowWebhookQueue,
@@ -511,6 +512,7 @@ const app = createApp({
       breakGlass: adminAccess.breakGlass,
     },
     notificationTemplates: { repository: createTemplateRepository(adminDatabase) },
+    console: { repository: createConsoleRepository(adminDatabase) },
     configAdmin: {
       repository: createConfigAdminRepository(adminDatabase),
       dropFlagCache: async () => {

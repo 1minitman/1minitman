@@ -1,0 +1,246 @@
+import { expect, test, type Page } from '@playwright/test';
+import { violations } from './support/axe';
+import { fakeConsoleApi, type FakeNotice } from './support/console-api';
+import { ALL_VIEW_PERMISSIONS, openShell } from './support/shell';
+
+// MOD-00-ADM-03b: the bell and `/notifications` (board A-A04d; GAP-MOD00-89, GAP-MOD00-90), the
+// global search (A-A04b; GAP-MOD00-82, GAP-MOD00-83) and the approvals chip (A-A04a;
+// GAP-MOD00-84). The admin is answered by `support/console-api.ts`.
+
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+const notice = (n: number, extra: Partial<FakeNotice> = {}): FakeNotice => ({
+  id: `0193b0a4-1c2d-7e3f-8a9b-${String(n).padStart(12, '0')}`,
+  type: 'approval.requested',
+  priority: 2,
+  title: `Notice ${n}`,
+  body: null,
+  link: '/access/approvals',
+  created_at: minutesAgo(n),
+  read_at: null,
+  ...extra,
+});
+
+const bell = (page: Page) => page.getByTestId('shell.bell');
+const panel = (page: Page) => page.getByRole('dialog', { name: 'Notifications' });
+
+test.describe('notifications', () => {
+  test('the bell counts unread notices; the panel shows All or Unread, urgent ones marked', async ({
+    page,
+  }) => {
+    await openShell(page, '/overview', {
+      console: {
+        notices: [
+          notice(18, {
+            title: 'Safety escalation SE-312',
+            body: 'A member has not checked in after a date.',
+            priority: 1,
+          }),
+          notice(40),
+          notice(300, { read_at: minutesAgo(200) }),
+        ],
+      },
+    });
+    await expect(bell(page)).toHaveAccessibleName('Notifications, 2 unread');
+    await expect(page.getByTestId('shell.bell.count')).toHaveText('2');
+
+    await bell(page).click();
+    await expect(bell(page)).toHaveAttribute('aria-expanded', 'true');
+    const rows = panel(page).getByTestId('notice');
+    await expect(rows).toHaveCount(3);
+    await expect(rows.first()).toContainText('Safety escalation SE-312');
+    await expect(rows.first()).toContainText('18 min ago');
+    await expect(rows.first()).toContainText('Urgent');
+    await expect(rows.nth(1)).not.toContainText('Urgent');
+    expect(await violations(page)).toEqual([]);
+
+    await panel(page).getByRole('button', { name: 'Unread', exact: true }).click();
+    await expect(rows).toHaveCount(2);
+
+    // Esc closes it and gives focus back to the bell.
+    await page.keyboard.press('Escape');
+    await expect(panel(page)).toBeHidden();
+    await expect(bell(page)).toBeFocused();
+  });
+
+  test('opening a notice marks it read and follows its link; "Mark all read" clears the count', async ({
+    page,
+  }) => {
+    const fake = await fakeConsoleApi(page, {
+      permissions: ALL_VIEW_PERMISSIONS,
+      notices: [notice(5, { link: '/access/audit' }), notice(9), notice(12)],
+    });
+    await openShell(page, '/overview', { session: false });
+    await bell(page).click();
+    await panel(page).getByTestId('notice').first().click();
+    await expect(page).toHaveURL(/\/access\/audit/);
+    await expect(panel(page)).toBeHidden();
+    expect(fake.keys('POST /admin/v1/notifications/{notification_id}/read')).toHaveLength(1);
+    await expect(bell(page)).toHaveAccessibleName('Notifications, 2 unread');
+
+    await bell(page).click();
+    await panel(page).getByRole('button', { name: 'Mark all read' }).click();
+    await expect(bell(page)).toHaveAccessibleName('Notifications');
+    await expect(page.getByTestId('shell.bell.count')).toBeHidden();
+    await expect(panel(page).getByRole('button', { name: 'Mark all read' })).toBeDisabled();
+    expect(fake.keys('POST /admin/v1/notifications/read-all')).toEqual([expect.any(String)]);
+  });
+
+  test('a priority 1 notice is a banner: Dismiss hides it, Open follows it', async ({ page }) => {
+    await openShell(page, '/overview', {
+      console: {
+        notices: [notice(3, { title: 'Audit chain broken', priority: 1, link: '/access/audit' })],
+      },
+    });
+    const banner = page.getByTestId('shell.urgent');
+    await expect(banner).toHaveRole('alert');
+    await expect(banner).toContainText('Audit chain broken');
+    await banner.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(banner).toBeHidden();
+    // Dismissed, not read: the bell still counts it.
+    await expect(bell(page)).toHaveAccessibleName('Notifications, 1 unread');
+
+    await page.reload();
+    await page.getByTestId('shell.urgent.open').click();
+    await expect(page).toHaveURL(/\/access\/audit/);
+    await expect(page.getByTestId('shell.urgent')).toBeHidden();
+  });
+
+  test('"See all" opens /notifications: All or Unread, a page at a time', async ({ page }) => {
+    const many = Array.from({ length: 30 }, (_, i) =>
+      notice(i + 1, { read_at: i % 2 ? null : minutesAgo(0) }),
+    );
+    await openShell(page, '/overview', { console: { notices: many } });
+    await bell(page).click();
+    await panel(page).getByRole('link', { name: 'See all' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Notifications' })).toBeVisible();
+    const list = page.getByTestId('notifications.list').getByTestId('notice');
+    await expect(list).toHaveCount(25);
+    await page.getByTestId('notifications.more').click();
+    await expect(list).toHaveCount(30);
+    await expect(page.getByTestId('notifications.more')).toBeHidden();
+    expect(await violations(page)).toEqual([]);
+
+    await page
+      .getByTestId('notifications.show')
+      .getByRole('button', { name: 'Unread', exact: true })
+      .click();
+    await expect(page).toHaveURL(/unread=true/);
+    await expect(list).toHaveCount(15);
+
+    await page.getByTestId('notifications.read-all').click();
+    await expect(page.getByText('Nothing unread')).toBeVisible();
+  });
+
+  test('with nothing sent, the panel and the page say so', async ({ page }) => {
+    await openShell(page, '/notifications');
+    await expect(page.getByText('No notifications yet')).toBeVisible();
+    await expect(bell(page)).toHaveAccessibleName('Notifications');
+    await bell(page).click();
+    await expect(page.getByTestId('shell.bell.empty')).toHaveText('No notifications yet');
+  });
+});
+
+test.describe('global search', () => {
+  const GROUPS = [
+    {
+      type: 'member',
+      items: [
+        { id: 'm1', title: 'Adaeze (…3f2a)', subtitle: '29 · Lagos · Gold', link: '/access/audit' },
+        { id: 'm2', title: 'Adanna (…91c0)', link: '/access/sessions' },
+      ],
+    },
+    { type: 'group', items: [{ id: 'g1', title: 'Adashi Lagos', link: '/access/roles' }] },
+  ];
+
+  test('"/" reaches the field; results come grouped; arrows move and Enter opens', async ({
+    page,
+  }) => {
+    await openShell(page, '/overview', { console: { searchGroups: GROUPS } });
+    await page.locator('body').press('/');
+    const field = page.getByRole('combobox', { name: 'Search members, cases, payments or IPs' });
+    await expect(field).toBeFocused();
+
+    await field.fill('a');
+    await expect(page.getByText('Type at least 2 characters.')).toBeVisible();
+
+    await field.fill('ada');
+    const box = page.getByRole('listbox', { name: 'Search results' });
+    await expect(box.getByRole('group')).toHaveCount(2);
+    const options = box.getByRole('option');
+    await expect(options).toHaveCount(3);
+    await expect(options.first()).toHaveAttribute('aria-selected', 'true');
+    expect(await violations(page)).toEqual([]);
+
+    await field.press('ArrowDown');
+    await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true');
+    await field.press('ArrowUp');
+    await field.press('ArrowUp');
+    await expect(options.nth(2)).toHaveAttribute('aria-selected', 'true');
+    await field.press('Enter');
+    await expect(page).toHaveURL(/\/access\/roles/);
+    await expect(box).toBeHidden();
+  });
+
+  test('no match says so; Esc closes the results', async ({ page }) => {
+    await openShell(page, '/overview', { console: { searchGroups: GROUPS } });
+    const field = page.getByTestId('shell.search');
+    await field.fill('qwzx');
+    await expect(page.getByTestId('shell.search.empty')).toContainText('No matches for "qwzx"');
+    await field.press('Escape');
+    await expect(page.getByTestId('shell.search.results')).toBeHidden();
+  });
+});
+
+test.describe('approvals chip (GAP-MOD00-84)', () => {
+  /** A super admin: every view permission, and `approvals.read`. */
+  const APPROVERS = [...ALL_VIEW_PERMISSIONS, 'approvals.read', 'approvals.decide'];
+  const page100 = (count: number, more: boolean) => ({
+    status: 200,
+    json: {
+      items: Array.from({ length: count }, (_, i) => ({ id: `a${i}` })),
+      next_cursor: more ? 'next' : null,
+      prev_cursor: null,
+      has_more: more,
+    },
+  });
+
+  test('says how many wait for the admin, and links to them', async ({ page }) => {
+    const fake = await fakeConsoleApi(page, { permissions: APPROVERS });
+    fake.answer('GET /admin/v1/approvals', () => page100(6, false));
+    await openShell(page, '/overview', { session: false });
+    const chip = page.getByTestId('shell.approvals-chip');
+    await expect(chip).toHaveText('6 waiting for you');
+    await expect(chip).toHaveAttribute('title', 'Approvals waiting for you');
+    const asked = fake.state.calls.find((call) => call.path === '/admin/v1/approvals');
+    expect(new URLSearchParams(asked?.query)).toEqual(
+      new URLSearchParams({ tab: 'waiting', limit: '100' }),
+    );
+    await chip.click();
+    await expect(page).toHaveURL(/\/access\/approvals\?tab=waiting/);
+  });
+
+  test('says 100+ past one page, and is hidden at zero or without approvals.read', async ({
+    page,
+  }) => {
+    const fake = await fakeConsoleApi(page, { permissions: APPROVERS });
+    fake.answer('GET /admin/v1/approvals', () => page100(100, true));
+    await openShell(page, '/overview', { session: false });
+    await expect(page.getByTestId('shell.approvals-chip')).toHaveText('100+ waiting for you');
+
+    fake.answer('GET /admin/v1/approvals', () => page100(0, false));
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.getByTestId('shell.approvals-chip')).toBeHidden();
+  });
+
+  test('is not asked for without approvals.read', async ({ page }) => {
+    const fake = await fakeConsoleApi(page, {
+      permissions: ['audit.read'],
+      roleKeys: ['auditor'],
+    });
+    await openShell(page, '/access/audit', { session: false });
+    await expect(page.getByTestId('shell.approvals-chip')).toBeHidden();
+    expect(fake.state.calls.filter((call) => call.path === '/admin/v1/approvals')).toEqual([]);
+  });
+});
