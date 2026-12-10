@@ -7,7 +7,8 @@ import { checkVendors, VENDOR_FAILOVER_TYPE, type Fetch } from './vendor-health'
 // `vendor.health` on PostgreSQL (MOD-02-WRK-01, GAP-MOD02-32, GAP-MOD02-33). Each test runs in a
 // REPEATABLE READ transaction that is rolled back: it gives two vendors a probe_url and removes
 // every other one, removes the probes of those two (other suites' probe rows are not touched) and
-// adds a synthetic super admin. Nothing leaves the transaction, and nothing is fetched: the
+// adds a synthetic super admin. Other suites (another package's, in parallel) can hold live super
+// admins too, so a notice is counted against the bells it wrote, never against a fixed number. Nothing leaves the transaction, and nothing is fetched: the
 // fetcher answers by host.
 const ROLLBACK = new Error('rollback');
 
@@ -54,6 +55,12 @@ describe.skipIf(!databaseTestsReady)('vendor.health on PostgreSQL', () => {
     tx<{ type: string; priority: number; title: string; link: string; dedupe_key: string }[]>`
       SELECT type, priority, title, link, dedupe_key FROM admin_notifications
        WHERE admin_id = ${adminId} ORDER BY created_at, id`;
+  /** Every bell written for one notice, whoever holds it. */
+  const bellsFor = async (tx: QuerySql, dedupeKey: string) => {
+    const [row] = await tx<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM admin_notifications WHERE dedupe_key = ${dedupeKey}`;
+    return row!.n;
+  };
   const run = (tx: QuerySql, signal?: AbortSignal) =>
     checkVendors(tx, { fetcher, logger: recordingLogger(), ...(signal ? { signal } : {}) });
 
@@ -79,11 +86,15 @@ describe.skipIf(!databaseTestsReady)('vendor.health on PostgreSQL', () => {
       status['termii.probe.test'] = 503;
       expect((await run(tx)).changed).toBeNull();
       expect((await run(tx)).changed).toBeNull();
-      expect(await run(tx)).toMatchObject({ changed: 'on', notified: 1 });
+      const on = await run(tx);
+      expect(on.changed).toBe('on');
       // Still failing: no new change and no second bell.
       expect((await run(tx)).changed).toBeNull();
       const [first] = await tx<{ id: string }[]>`
         SELECT min(id)::text AS id FROM vendor_health_checks WHERE vendor = 'termii'`;
+      // One bell per super admin: the count returned is the bells written, the test's admin among them.
+      expect(on.notified).toBeGreaterThanOrEqual(1);
+      expect(on.notified).toBe(await bellsFor(tx, `vendor.failover:on:${first!.id}`));
       expect((await bell(tx, adminId)).map((row) => ({ ...row }))).toEqual([
         {
           type: VENDOR_FAILOVER_TYPE,
@@ -97,7 +108,10 @@ describe.skipIf(!databaseTestsReady)('vendor.health on PostgreSQL', () => {
       status['termii.probe.test'] = 200;
       expect((await run(tx)).changed).toBeNull();
       expect((await run(tx)).changed).toBeNull();
-      expect(await run(tx)).toMatchObject({ changed: 'off', notified: 1 });
+      const off = await run(tx);
+      expect(off.changed).toBe('off');
+      expect(off.notified).toBe(on.notified);
+      expect(off.notified).toBe(await bellsFor(tx, `vendor.failover:off:${first!.id}`));
       const rows = await bell(tx, adminId);
       expect(rows.map((row) => [row.title, row.dedupe_key])).toEqual([
         ['termii → twilio', `vendor.failover:on:${first!.id}`],
