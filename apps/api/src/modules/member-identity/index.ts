@@ -88,6 +88,12 @@ export {
   type TokenPair,
 } from './infrastructure/token-sessions';
 export { mountTokenRoutes, type TokenRoutesDeps } from './http/token-routes';
+export {
+  answerTokens,
+  refuseTokens,
+  webSessionGuard,
+  type WebSessionOptions,
+} from './http/web-session';
 
 // MOD-03-API-04: member sign-in. `signInMember` is the shared "sign in on this device" step that
 // the Google, Apple (API-06a) and phone (API-07) sign-ins call too.

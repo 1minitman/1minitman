@@ -1,6 +1,6 @@
 import { createTestNotifications } from './modules/notifications';
 import { describe, expect, test } from 'bun:test';
-import { HEADER, isProblemCode, SURFACE_NAMES } from '@1minitman/contracts';
+import { HEADER, isProblemCode, SURFACE_NAMES, WEB_SESSION_HEADERS } from '@1minitman/contracts';
 import { clientIdentityHeaders } from '@1minitman/contracts/client';
 import { buildOpenApiDocument, createApp, type AppDeps } from './app';
 import { createCheckReadiness } from './modules/system';
@@ -154,6 +154,7 @@ describe('cors', () => {
       'Content-Type',
       'Authorization',
       ...Object.keys(clientIdentityHeaders({ platform: 'web', version: '1.0.0' })),
+      ...Object.keys(WEB_SESSION_HEADERS),
       HEADER.idempotencyKey,
       HEADER.ifMatch,
       HEADER.requestId,
@@ -176,6 +177,52 @@ describe('cors', () => {
       .split(',')
       .map((name) => name.trim().toLowerCase());
     expect([...new Set(sent)].filter((name) => !allowed.includes(name))).toEqual([]);
+  });
+});
+
+describe('web cookie session on the member surface (MOD-03-API-09)', () => {
+  const withWeb = () => {
+    const base = deps();
+    return createApp({
+      ...base,
+      surfaces: {
+        ...base.surfaces,
+        memberIdentity: {
+          web: { appEnv: 'local', allowedOrigins: base.env.CORS_ALLOWED_ORIGINS },
+        },
+      },
+    });
+  };
+
+  test('a write carrying the refresh cookie from another origin is refused before the route', async () => {
+    const res = await withWeb().request('/v1/auth/refresh', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: 'mm_refresh=t',
+        Origin: 'https://evil.example.test',
+        'X-CSRF': '1',
+      },
+      body: '{}',
+    });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ reason: 'csrf_failed' });
+  });
+
+  test('the same write from the web app reaches the route', async () => {
+    const res = await withWeb().request('/v1/auth/refresh', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: 'mm_refresh=t',
+        Origin: 'http://localhost:5173',
+        'X-CSRF': '1',
+        'X-Client-Mode': 'web',
+      },
+      body: '{}',
+    });
+    // No signing key in this app: the route itself answers.
+    expect(res.status).toBe(503);
   });
 });
 

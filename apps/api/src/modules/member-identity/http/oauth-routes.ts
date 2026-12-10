@@ -13,6 +13,7 @@ import { rateLimit, type RateLimits } from '../../../platform/rate-limit';
 import type { OAuthOutcome, OAuthSignIn } from '../application/oauth-sign-in';
 import type { SignInOutcome } from '../application/sign-in';
 import { codeSent, ipOf, platformOf, signedIn } from './sign-in-routes';
+import { refuseWebMode } from './web-session';
 
 /** Without the service (no signing key, database or Redis), every route answers 503. */
 export interface OAuthRoutesDeps {
@@ -66,6 +67,7 @@ export const mountOAuthRoutes = (router: Router, deps: OAuthRoutesDeps): Router 
     provider: 'google' | 'apple',
     input: OAuthSignInRequest,
   ) => {
+    refuseWebMode(c);
     const outcome = await need().signIn({
       provider,
       idToken: input.id_token,
@@ -103,6 +105,7 @@ export const mountOAuthRoutes = (router: Router, deps: OAuthRoutesDeps): Router 
 
   router.on('POST', '/auth/oauth/link', rateLimit(deps.rateLimits, 'login.ip'));
   router.openapi(oauthLinkRoute, async (c) => {
+    refuseWebMode(c);
     const input = c.req.valid('json');
     const outcome = await need().link({
       linkToken: input.link_token,

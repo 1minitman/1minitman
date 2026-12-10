@@ -152,13 +152,19 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
   };
   let app: ReturnType<typeof appWith>;
 
-  const post = (path: string, body: unknown, platform = 'ios') =>
+  const post = (
+    path: string,
+    body: unknown,
+    platform = 'ios',
+    extra: Record<string, string> = {},
+  ) =>
     app.request(`/v1${path}`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
         'x-client-platform': platform,
         'cf-connecting-ip': IP,
+        ...extra,
       },
       body: JSON.stringify(body),
     });
@@ -336,6 +342,63 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
     expect([...(await attempts(who.sub))]).toEqual([
       { member: true, success: true, failure: null, method: 'google' },
     ]);
+  });
+
+  // GAP-MOD03-80 (PLACEHOLDER until P-0211): Google and Apple sign-in and link do not answer in
+  // the web app's cookie mode yet, so web mode is refused before any work: no account, identity or
+  // session, the nonce and the link token unspent, and no refresh token for page script.
+  test('web mode is refused with 404 feature_disabled before any work (GAP-MOD03-80)', async () => {
+    // An address of its own, so these calls stay out of the file's `login.ip` budget.
+    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
+    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+    const own = { 'cf-connecting-ip': ip };
+    const WEB = { ...own, 'x-client-mode': 'web' };
+    const refused = async (res: Response) => {
+      expect(res.status).toBe(404);
+      const text = await res.text();
+      expect((JSON.parse(text) as { reason: string }).reason).toBe('feature_disabled');
+      expect(text).not.toContain('refresh_token');
+      expect(res.headers.get('set-cookie')).toBeNull();
+    };
+    for (const provider of ['google', 'apple'] as const) {
+      const who = person();
+      const body = {
+        ...token(provider, { sub: who.sub, email: who.email, email_verified: true }),
+        intent: 'sign_up',
+        device_id: device(),
+        locale: 'en',
+      };
+      await refused(await post(`/auth/oauth/${provider}`, body, 'web', WEB));
+      const users = await admin.db.execute(sql`SELECT 1 FROM users WHERE email = ${who.email}`);
+      expect(users.length).toBe(0);
+      expect([...(await attempts(who.sub))]).toEqual([]);
+      // The nonce was not spent: the same token signs up in bearer mode.
+      const bearer = await post(`/auth/oauth/${provider}`, body, 'web', own);
+      expect(bearer.status).toBe(200);
+      expect(((await bearer.json()) as { status: string }).status).toBe('signed_in');
+    }
+
+    // S2 link: refused with the right password, nothing linked, the link token still good.
+    const member = await signedUpMember();
+    const who = person(member.email);
+    const res = await oauth('google', { sub: who.sub, email: member.email, email_verified: true });
+    const linkToken = res.body.link_token as string;
+    await refused(
+      await post('/auth/oauth/link', { link_token: linkToken, password: PASSWORD }, 'web', WEB),
+    );
+    expect([...(await identities(member.id))]).toEqual([]);
+    const sessions = await admin.db.execute(sql`
+      SELECT 1 FROM sessions WHERE user_id = ${member.id}::uuid`);
+    expect(sessions.length).toBe(0);
+    const linked = await post(
+      '/auth/oauth/link',
+      { link_token: linkToken, password: PASSWORD },
+      'ios',
+      own,
+    );
+    expect(linked.status).toBe(200);
+    const pending = ((await linked.json()) as { pending_token?: string }).pending_token;
+    if (pending) redisKeys.add(pendingSignInKey(pending));
   });
 
   test('a nonce is spent once: the same token again is refused', async () => {
