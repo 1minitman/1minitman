@@ -84,6 +84,9 @@ const open = async (
   await page.goto(path);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await fontsReady(page);
+  // Every answer read before a test moves the clock: one read after the move would set the
+  // page's API clock (from its Date header) behind by the move.
+  await console.settled();
   return console;
 };
 const stepUp = (page: Page) => page.getByTestId('step-up');
