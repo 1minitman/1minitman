@@ -153,7 +153,7 @@ export const NAVIGATION: NavGroup[] = [
         to: '/engagement/catalogues/prompts',
         pages: ['/engagement/catalogues'],
         module: 'A24',
-        milestone: 'M7',
+        milestone: 'M6',
         permission: 'catalogues.manage',
       },
       {
@@ -174,6 +174,13 @@ export const NAVIGATION: NavGroup[] = [
         module: 'A25',
         milestone: 'M6',
         permission: 'notifications.templates',
+      },
+      {
+        label: 'admin.nav.comms_translations',
+        to: '/comms/translations',
+        module: 'A25',
+        milestone: 'M6',
+        permission: 'i18n.manage',
       },
       {
         label: 'admin.nav.comms_broadcasts',
