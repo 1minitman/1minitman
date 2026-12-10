@@ -28,9 +28,12 @@ import { Route as SignInIndexRouteImport } from './routes/sign-in.index'
 import { Route as SignInMfaRouteImport } from './routes/sign-in.mfa'
 import { Route as AccessApprovalsIndexRouteImport } from './routes/access.approvals.index'
 import { Route as AccessApprovalsApprovalIdRouteImport } from './routes/access.approvals.$approvalId'
+import { Route as AccessAuditIndexRouteImport } from './routes/access.audit.index'
+import { Route as AccessAuditChainRouteImport } from './routes/access.audit.chain'
 import { Route as AccessRolesIndexRouteImport } from './routes/access.roles.index'
 import { Route as AccessRolesRoleIdRouteImport } from './routes/access.roles.$roleId'
 import { Route as AccessRolesNewRouteImport } from './routes/access.roles.new'
+import { Route as AccessAuditCreatedAtIdRouteImport } from './routes/access.audit.$createdAt.$id'
 import { Route as AccessRolesRoleIdEditRouteImport } from './routes/access.roles.$roleId_.edit'
 
 const IndexRoute = IndexRouteImport.update({
@@ -129,6 +132,16 @@ const AccessApprovalsApprovalIdRoute =
     path: '/access/approvals/$approvalId',
     getParentRoute: () => rootRouteImport,
   } as any)
+const AccessAuditIndexRoute = AccessAuditIndexRouteImport.update({
+  id: '/access/audit/',
+  path: '/access/audit/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccessAuditChainRoute = AccessAuditChainRouteImport.update({
+  id: '/access/audit/chain',
+  path: '/access/audit/chain',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AccessRolesIndexRoute = AccessRolesIndexRouteImport.update({
   id: '/access/roles/',
   path: '/access/roles/',
@@ -142,6 +155,11 @@ const AccessRolesRoleIdRoute = AccessRolesRoleIdRouteImport.update({
 const AccessRolesNewRoute = AccessRolesNewRouteImport.update({
   id: '/access/roles/new',
   path: '/access/roles/new',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccessAuditCreatedAtIdRoute = AccessAuditCreatedAtIdRouteImport.update({
+  id: '/access/audit/$createdAt/$id',
+  path: '/access/audit/$createdAt/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AccessRolesRoleIdEditRoute = AccessRolesRoleIdEditRouteImport.update({
@@ -169,10 +187,13 @@ export interface FileRoutesByFullPath {
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in/': typeof SignInIndexRoute
   '/access/approvals/$approvalId': typeof AccessApprovalsApprovalIdRoute
+  '/access/audit/chain': typeof AccessAuditChainRoute
   '/access/roles/$roleId': typeof AccessRolesRoleIdRoute
   '/access/roles/new': typeof AccessRolesNewRoute
   '/access/approvals/': typeof AccessApprovalsIndexRoute
+  '/access/audit/': typeof AccessAuditIndexRoute
   '/access/roles/': typeof AccessRolesIndexRoute
+  '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
   '/access/roles/$roleId/edit': typeof AccessRolesRoleIdEditRoute
 }
 export interface FileRoutesByTo {
@@ -194,10 +215,13 @@ export interface FileRoutesByTo {
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in': typeof SignInIndexRoute
   '/access/approvals/$approvalId': typeof AccessApprovalsApprovalIdRoute
+  '/access/audit/chain': typeof AccessAuditChainRoute
   '/access/roles/$roleId': typeof AccessRolesRoleIdRoute
   '/access/roles/new': typeof AccessRolesNewRoute
   '/access/approvals': typeof AccessApprovalsIndexRoute
+  '/access/audit': typeof AccessAuditIndexRoute
   '/access/roles': typeof AccessRolesIndexRoute
+  '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
   '/access/roles/$roleId/edit': typeof AccessRolesRoleIdEditRoute
 }
 export interface FileRoutesById {
@@ -220,10 +244,13 @@ export interface FileRoutesById {
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in/': typeof SignInIndexRoute
   '/access/approvals/$approvalId': typeof AccessApprovalsApprovalIdRoute
+  '/access/audit/chain': typeof AccessAuditChainRoute
   '/access/roles/$roleId': typeof AccessRolesRoleIdRoute
   '/access/roles/new': typeof AccessRolesNewRoute
   '/access/approvals/': typeof AccessApprovalsIndexRoute
+  '/access/audit/': typeof AccessAuditIndexRoute
   '/access/roles/': typeof AccessRolesIndexRoute
+  '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
   '/access/roles/$roleId_/edit': typeof AccessRolesRoleIdEditRoute
 }
 export interface FileRouteTypes {
@@ -247,10 +274,13 @@ export interface FileRouteTypes {
     | '/sign-in/mfa'
     | '/sign-in/'
     | '/access/approvals/$approvalId'
+    | '/access/audit/chain'
     | '/access/roles/$roleId'
     | '/access/roles/new'
     | '/access/approvals/'
+    | '/access/audit/'
     | '/access/roles/'
+    | '/access/audit/$createdAt/$id'
     | '/access/roles/$roleId/edit'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -272,10 +302,13 @@ export interface FileRouteTypes {
     | '/sign-in/mfa'
     | '/sign-in'
     | '/access/approvals/$approvalId'
+    | '/access/audit/chain'
     | '/access/roles/$roleId'
     | '/access/roles/new'
     | '/access/approvals'
+    | '/access/audit'
     | '/access/roles'
+    | '/access/audit/$createdAt/$id'
     | '/access/roles/$roleId/edit'
   id:
     | '__root__'
@@ -297,10 +330,13 @@ export interface FileRouteTypes {
     | '/sign-in/mfa'
     | '/sign-in/'
     | '/access/approvals/$approvalId'
+    | '/access/audit/chain'
     | '/access/roles/$roleId'
     | '/access/roles/new'
     | '/access/approvals/'
+    | '/access/audit/'
     | '/access/roles/'
+    | '/access/audit/$createdAt/$id'
     | '/access/roles/$roleId_/edit'
   fileRoutesById: FileRoutesById
 }
@@ -323,10 +359,13 @@ export interface RootRouteChildren {
   SignInMfaRoute: typeof SignInMfaRoute
   SignInIndexRoute: typeof SignInIndexRoute
   AccessApprovalsApprovalIdRoute: typeof AccessApprovalsApprovalIdRoute
+  AccessAuditChainRoute: typeof AccessAuditChainRoute
   AccessRolesRoleIdRoute: typeof AccessRolesRoleIdRoute
   AccessRolesNewRoute: typeof AccessRolesNewRoute
   AccessApprovalsIndexRoute: typeof AccessApprovalsIndexRoute
+  AccessAuditIndexRoute: typeof AccessAuditIndexRoute
   AccessRolesIndexRoute: typeof AccessRolesIndexRoute
+  AccessAuditCreatedAtIdRoute: typeof AccessAuditCreatedAtIdRoute
   AccessRolesRoleIdEditRoute: typeof AccessRolesRoleIdEditRoute
 }
 
@@ -465,6 +504,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AccessApprovalsApprovalIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/access/audit/': {
+      id: '/access/audit/'
+      path: '/access/audit'
+      fullPath: '/access/audit/'
+      preLoaderRoute: typeof AccessAuditIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/access/audit/chain': {
+      id: '/access/audit/chain'
+      path: '/access/audit/chain'
+      fullPath: '/access/audit/chain'
+      preLoaderRoute: typeof AccessAuditChainRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/access/roles/': {
       id: '/access/roles/'
       path: '/access/roles'
@@ -484,6 +537,13 @@ declare module '@tanstack/react-router' {
       path: '/access/roles/new'
       fullPath: '/access/roles/new'
       preLoaderRoute: typeof AccessRolesNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/access/audit/$createdAt/$id': {
+      id: '/access/audit/$createdAt/$id'
+      path: '/access/audit/$createdAt/$id'
+      fullPath: '/access/audit/$createdAt/$id'
+      preLoaderRoute: typeof AccessAuditCreatedAtIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/access/roles/$roleId_/edit': {
@@ -515,10 +575,13 @@ const rootRouteChildren: RootRouteChildren = {
   SignInMfaRoute: SignInMfaRoute,
   SignInIndexRoute: SignInIndexRoute,
   AccessApprovalsApprovalIdRoute: AccessApprovalsApprovalIdRoute,
+  AccessAuditChainRoute: AccessAuditChainRoute,
   AccessRolesRoleIdRoute: AccessRolesRoleIdRoute,
   AccessRolesNewRoute: AccessRolesNewRoute,
   AccessApprovalsIndexRoute: AccessApprovalsIndexRoute,
+  AccessAuditIndexRoute: AccessAuditIndexRoute,
   AccessRolesIndexRoute: AccessRolesIndexRoute,
+  AccessAuditCreatedAtIdRoute: AccessAuditCreatedAtIdRoute,
   AccessRolesRoleIdEditRoute: AccessRolesRoleIdEditRoute,
 }
 export const routeTree = rootRouteImport
