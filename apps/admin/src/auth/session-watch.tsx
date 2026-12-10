@@ -4,6 +4,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { Clock, Lock } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { listenForApprovals } from '../access/approval-events';
+import { listenForAudit } from '../access/audit-events';
 import { api } from '../lib/api';
 import { apiNow } from '../lib/api-clock';
 import { t } from '../lib/i18n';
@@ -18,7 +19,8 @@ import { lockSession, useSessionLocked } from '../lib/session-lock';
 // - "Still there?" before the idle expiry, then the page is locked where it is;
 // - the admin stream tells this tab at once when its session was ended; while the stream is
 //   down the session is read every 30 seconds instead.
-// The same stream carries the approval events (A06, MOD-01-ADM-04a).
+// The same stream carries the approval events (A06, MOD-01-ADM-04a) and the audit log's new
+// rows for "Follow live" (A07, MOD-01-ADM-05b).
 
 const ACTIVITY = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
 const TICK_MS = 5_000;
@@ -151,6 +153,7 @@ export const SessionWatch = () => {
       void navigate({ to: '/signed-out', search: { reason: 'signed-out-elsewhere' } });
     });
     listenForApprovals(source, queryClient, toast);
+    listenForAudit(source);
     return () => {
       source.close();
       setStreaming(false);
