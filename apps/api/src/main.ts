@@ -19,7 +19,11 @@ import {
   createMemberOptionsSource,
   registerCatalogueExecutors,
 } from './modules/catalogues';
-import { createNotifications } from './modules/notifications';
+import {
+  createNotifications,
+  createTemplateRepository,
+  registerTemplateExecutors,
+} from './modules/notifications';
 import {
   createConfigAdminRepository,
   createConfigBootstrapModule,
@@ -34,10 +38,14 @@ import {
   accessTokenIssuer,
   accessTokenKeysFromEnv,
   createAccessTokens,
+  createCredentialCore,
   createEmailSignupModule,
-  createOnboardingModule,
   createSessionTokens,
+  createOAuthModule,
+  createSignInModule,
+  oauthAudiencesFromEnv,
   integrityVerifierFor,
+  postgresAccountStatus,
 } from './modules/member-identity';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
@@ -138,9 +146,30 @@ if (!sessionTokens) {
     missing: ['JWT_PRIVATE_KEY', 'JWT_PUBLIC_KEY'],
   });
 }
+// Member sign-in (MOD-03-API-04) on the credential core (API-01) and the token service. The code
+// senders stay unwired until MOD-11 seeds the code templates (GAP-MOD03-24, -46): the code steps
+// answer 503, as the password reset does.
+const credentialCore = createCredentialCore({
+  database,
+  redis,
+  rateLimits,
+  breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
+  integrity: integrityVerifierFor(env.APP_ENV),
+  logger,
+});
+const memberSignIn = sessionTokens
+  ? createSignInModule({
+      database,
+      redis,
+      core: credentialCore,
+      sessions: sessionTokens,
+      logger,
+    })
+  : null;
 const memberAuthPorts = {
   ...denyAllMemberAuthPorts(),
   denyList: createRedisSessionDenyList(redis),
+  accountStatus: postgresAccountStatus(database),
   ...(accessTokens && sessionTokens
     ? { tokens: accessTokens, recentAuth: sessionTokens.recentAuth }
     : {}),
@@ -234,6 +263,7 @@ registerPlatformExecutors(
 );
 // MOD-02-API-07: the catalogue changes that need a second admin.
 registerCatalogueExecutors(adminAccess.approvalRegistry);
+registerTemplateExecutors(adminAccess.approvalRegistry);
 // The admin event stream (MOD-00-API-07): MOD-01 decides who receives each event.
 const adminStream = createAdminStreamHub({
   relay,
@@ -310,14 +340,23 @@ const memberSignup = createEmailSignupModule({
   ...(sessionTokens ? { sessions: sessionTokens } : {}),
   logger,
 });
-// Onboarding (MOD-03-API-03b): the steps after the e-mail code, the age gate and completion.
-const memberOnboarding = createOnboardingModule({
-  database,
-  redis,
-  breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
-  outbox: notifications.outbox,
-  logger,
-});
+
+// Google and Apple sign-in (MOD-03-API-06a) on the same core and sign-in step. The S2 code e-mail
+// waits for MOD-11's template (GAP-MOD03-31): `oauth/link/start` answers 503 until it is wired.
+const memberOAuth =
+  sessionTokens && memberSignIn
+    ? createOAuthModule({
+        database,
+        redis,
+        rateLimits,
+        flags: platformConfig.flags,
+        core: credentialCore,
+        signIn: memberSignIn,
+        sessions: sessionTokens,
+        audiences: oauthAudiencesFromEnv(env),
+        logger,
+      })
+    : null;
 
 const app = createApp({
   env,
@@ -341,9 +380,12 @@ const app = createApp({
     siteConfig: platformConfig.siteConfig,
     configBootstrap,
     readOnlyGate,
-    memberIdentity: sessionTokens ? { tokens: sessionTokens } : {},
+    memberIdentity: {
+      ...(sessionTokens ? { tokens: sessionTokens } : {}),
+      ...(memberSignIn ? { signIn: memberSignIn } : {}),
+    },
     memberSignup,
-    memberOnboarding,
+    ...(memberOAuth ? { memberOAuth } : {}),
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),
@@ -355,6 +397,7 @@ const app = createApp({
       adminDevices: adminAccess.adminDevices,
       breakGlass: adminAccess.breakGlass,
     },
+    notificationTemplates: { repository: createTemplateRepository(adminDatabase) },
     configAdmin: {
       repository: createConfigAdminRepository(adminDatabase),
       dropFlagCache: async () => {

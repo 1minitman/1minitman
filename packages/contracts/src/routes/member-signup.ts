@@ -59,7 +59,7 @@ export const emailVerifyRoute = createRoute({
     'opens an onboarding session (GAP-MOD03-01); for an account whose set-up is unfinished it ' +
     'opens a session at the saved step (rule 18); for an account past onboarding it answers ' +
     '`account_exists` and creates nothing. Wrong codes count `otp.verify.email` (5 tries, then a ' +
-    '15-minute wait). A device under the age-gate block is refused before the code is used.',
+    '15-minute wait).',
   security: NO_AUTH,
   [RATE_LIMIT_POLICY_EXTENSION]: 'otp.verify.email',
   request: {
@@ -72,7 +72,6 @@ export const emailVerifyRoute = createRoute({
   responses: {
     ...problemResponses(
       'validation',
-      'age_gate_blocked',
       'integrity_failed',
       'code_wrong',
       'code_expired',
