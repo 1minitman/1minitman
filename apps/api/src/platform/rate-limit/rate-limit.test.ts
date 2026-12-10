@@ -297,6 +297,19 @@ describe('resolveSubject', () => {
     expect(await contextFor('phone')).toBeUndefined();
   });
 
+  test('the address the edge verified wins over a client-sent cf-connecting-ip', async () => {
+    let seen: string | undefined;
+    const app = createRouter();
+    app.use('*', requestContext(createLogger('error')));
+    app.get('/', (c) => {
+      c.set('clientIp', '1.1.1.1');
+      seen = resolveSubject({ scope: 'ip' }, c);
+      return c.text('ok');
+    });
+    await app.request('/', from('9.9.9.9'));
+    expect(seen).toBe('1.1.1.1');
+  });
+
   test('case and white-space variants of a supplied identity map to one subject', async () => {
     for (const scope of ['email', 'account', 'account_ip'] as const) {
       const subjects = new Set(
