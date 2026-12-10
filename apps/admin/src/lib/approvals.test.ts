@@ -6,6 +6,9 @@ import {
   approvalChanges,
   approvalEvent,
   approvalTabs,
+  approveBody,
+  decisionView,
+  noteError,
   changedSince,
   emptyText,
   fieldLabel,
@@ -241,5 +244,79 @@ describe('approvalEvent', () => {
     expect(approvalEvent('not json')).toBeNull();
     expect(approvalEvent(JSON.stringify({ data: {} }))).toBeNull();
     expect(approvalEvent(JSON.stringify({}))).toBeNull();
+  });
+});
+
+describe('decisionView', () => {
+  const request = {
+    status: 'pending' as const,
+    requested_by: OTHER,
+    approver_id: null,
+    permission_key: 'roles.manage',
+  };
+  const all = () => true;
+
+  it('lets an admin with both permissions decide a pending request, and retry a failed one', () => {
+    expect(decisionView(request, ME, all)).toEqual({ kind: 'decide' });
+    expect(decisionView({ ...request, approver_id: ME }, ME, all)).toEqual({ kind: 'decide' });
+    expect(decisionView({ ...request, status: 'failed' }, ME, all)).toEqual({ kind: 'retry' });
+  });
+
+  it('gives the requester only Cancel, and only while it waits', () => {
+    expect(decisionView({ ...request, requested_by: ME }, ME, all)).toEqual({
+      kind: 'own',
+      canCancel: true,
+    });
+    expect(decisionView({ ...request, requested_by: ME, status: 'failed' }, ME, all)).toEqual({
+      kind: 'own',
+      canCancel: false,
+    });
+  });
+
+  it('names the approver when someone else is named', () => {
+    expect(decisionView({ ...request, approver_id: OTHER }, ME, all)).toEqual({
+      kind: 'other',
+      approverId: OTHER,
+    });
+  });
+
+  it('names the first permission the admin lacks', () => {
+    expect(decisionView(request, ME, (key) => key !== 'approvals.decide')).toEqual({
+      kind: 'missing',
+      permission: 'approvals.decide',
+    });
+    expect(decisionView(request, ME, (key) => key === 'approvals.decide')).toEqual({
+      kind: 'missing',
+      permission: 'roles.manage',
+    });
+  });
+
+  it('has nothing to decide on a closed request, or before the admin is known', () => {
+    for (const status of ['approved', 'rejected', 'expired', 'executed', 'cancelled'] as const) {
+      expect(decisionView({ ...request, status }, ME, all)).toEqual({ kind: 'closed' });
+    }
+    expect(decisionView(request, undefined, all)).toEqual({ kind: 'closed' });
+  });
+});
+
+describe('noteError', () => {
+  it('needs a note to reject, not to approve', () => {
+    expect(noteError('reject', '   ')).toBe('admin.approvals.note_required');
+    expect(noteError('approve', '')).toBeUndefined();
+  });
+
+  it('keeps any note given between 5 and 2,000 characters', () => {
+    expect(noteError('approve', 'ok')).toBe('admin.approvals.note_too_short');
+    expect(noteError('reject', ' abcd ')).toBe('admin.approvals.note_too_short');
+    expect(noteError('reject', 'abcde')).toBeUndefined();
+    expect(noteError('approve', 'x'.repeat(2000))).toBeUndefined();
+    expect(noteError('reject', 'x'.repeat(2001))).toBe('admin.approvals.note_too_long');
+  });
+});
+
+describe('approveBody', () => {
+  it('sends the note trimmed, or no note', () => {
+    expect(approveBody('  checked  ')).toEqual({ note: 'checked' });
+    expect(approveBody('   ')).toEqual({});
   });
 });
