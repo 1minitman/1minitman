@@ -211,13 +211,26 @@ test('a page sets the help-article limit from the config; a bad value is ignored
     await done;
   };
   await post({ type: 'help-limit', limit: 10 });
-  for (const value of [0, 501, 2.5, '7', null]) await post({ type: 'help-limit', limit: value });
+  for (const value of [0, -3, 2.5, '7', null, 2 ** 60])
+    await post({ type: 'help-limit', limit: value });
   await post({ type: 'other', limit: 3 });
   await post(undefined);
   for (const path of Object.keys(network)) await send(path);
   const kept = [...stores.get('help').keys()];
   assert.equal(kept.length, 10);
   assert.equal(kept[0], '/help/topic/article-2');
+});
+
+test("a limit above the key's placeholder maximum is taken (GAP-MOD02-60)", async () => {
+  const network = {};
+  for (let i = 0; i < 3; i += 1) network[`/help/topic/article-${i}`] = page();
+  const { send, stores, listeners } = worker({ network });
+  let done = Promise.resolve();
+  listeners.message({ data: { type: 'help-limit', limit: 501 }, waitUntil: (p) => (done = p) });
+  await done;
+  assert.equal(await stores.get('settings').get('/__settings/help-limit').text(), '501');
+  for (const path of Object.keys(network)) await send(path);
+  assert.equal(stores.get('help').size, 3);
 });
 
 test('the limit a page set survives a new version', async () => {

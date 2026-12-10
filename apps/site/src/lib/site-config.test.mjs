@@ -298,13 +298,16 @@ test('dismissals last the visit, once per id; storage that fails loses them quie
   dismiss(undefined, 'b1');
 });
 
-test('the help-article limit: the config value inside 1–500, else 50', () => {
+test('the help-article limit: the config value when a whole number ≥ 1, else 50; no upper bound of its own', () => {
   assert.equal(DEFAULT_HELP_LIMIT, 50);
   assert.equal(helpLimit(null), 50);
   assert.equal(helpLimit(readConfig(config({ help_cache_limit: 120 }))), 120);
   assert.equal(helpLimit(readConfig(config({ help_cache_limit: 1 }))), 1);
   assert.equal(helpLimit(readConfig(config({ help_cache_limit: 500 }))), 500);
-  for (const bad of [0, 501, 2.5, null]) {
+  // An owner raise of the key's placeholder maximum (GAP-MOD02-60) reaches the worker.
+  assert.equal(helpLimit(readConfig(config({ help_cache_limit: 501 }))), 501);
+  assert.equal(helpLimit(readConfig(config({ help_cache_limit: 2000 }))), 2000);
+  for (const bad of [0, -3, 2.5, 2 ** 60, null]) {
     assert.equal(helpLimit(readConfig(config({ help_cache_limit: bad }))), 50, String(bad));
   }
 });
