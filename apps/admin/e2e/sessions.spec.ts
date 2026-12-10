@@ -664,6 +664,11 @@ test.describe('idle warning and lock', () => {
   }) => {
     const console = await start(page);
     await page.goto('/account/preferences');
+    // The page keeps the API's clock from each answer's Date header. An answer stamped before
+    // the clock moves but read after it would set that clock 28 minutes behind, and the warning
+    // would never come: move the clock only once the page is up and every answer is read.
+    await expect(page.getByTestId('preferences.theme')).toBeVisible();
+    await console.settled();
     await forwardClock(page, 28 * MINUTE + 10_000);
     await expect(page.getByTestId('idle.warning')).toBeVisible();
     // Nothing is pressed: the API locks the session.
