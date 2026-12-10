@@ -13,7 +13,7 @@ import {
   type FakeState,
 } from './support/console-api';
 import { fontsReady } from './support/fonts';
-import { mockSystem } from './support/shell';
+import { ALL_VIEW_PERMISSIONS, mockSystem } from './support/shell';
 
 // Admin spec A02 (MOD-01-ADM-01): sign-in, the second step, invite and setup, "Your security"
 // and the signed-out page. `/admin/v1` is answered by `support/console-api.ts`.
@@ -28,7 +28,7 @@ const open = async (
     if (value) localStorage.setItem('mm-theme', value);
   }, theme);
   await mockSystem(page);
-  const console = await fakeConsoleApi(page, initial);
+  const console = await fakeConsoleApi(page, { permissions: ALL_VIEW_PERMISSIONS, ...initial });
   await page.goto(path);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await fontsReady(page);
@@ -65,7 +65,7 @@ test.describe('session guard', () => {
     page,
   }) => {
     await mockSystem(page);
-    const console = await fakeConsoleApi(page);
+    const console = await fakeConsoleApi(page, { permissions: ALL_VIEW_PERMISSIONS });
     console.answer('GET /admin/v1/me', () => problem(401, 'session_expired', { cause: 'expired' }));
     await page.goto('/overview');
     await expect(page).toHaveURL(/\/signed-out\?reason=session-ended$/);
@@ -87,7 +87,7 @@ test.describe('session guard', () => {
     page,
   }) => {
     await mockSystem(page);
-    const console = await fakeConsoleApi(page);
+    const console = await fakeConsoleApi(page, { permissions: ALL_VIEW_PERMISSIONS });
     console.answer('GET /admin/v1/me', () => problem(503, 'dependency_unavailable'));
     await page.goto('/overview');
     await expect(page.getByText("This page didn't load")).toBeVisible();
@@ -440,7 +440,8 @@ test.describe('invite and setup', () => {
     expect(attestation).toMatchObject({ type: 'public-key', response: {} });
 
     // Sign out from "Your security", then back in with the passkey just made.
-    await page.getByTestId('shell.security.open').click();
+    await page.getByTestId('shell.user.open').click();
+    await page.getByTestId('shell.user.security').click();
     await page.getByTestId('security.sign-out').click();
     await expect(page).toHaveURL(/\/signed-out\?reason=signed-out$/);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText("You're signed out");
@@ -676,7 +677,6 @@ test.describe('your security', () => {
   test('on a phone the Preferences page links to it', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 800 });
     await open(page, '/account/preferences');
-    await expect(page.getByTestId('shell.security.open')).toBeHidden();
     await page.getByTestId('preferences.security').click();
     await expect(page).toHaveURL(/\/account\/security$/);
     expect(
@@ -684,8 +684,10 @@ test.describe('your security', () => {
     ).toBe(true);
   });
 
-  test('the top bar links to it, and it is reachable by keyboard', async ({ page }) => {
+  test('the user menu links to it, and it is reachable by keyboard', async ({ page }) => {
     await open(page, '/overview');
+    await page.getByTestId('shell.user.open').focus();
+    await page.keyboard.press('Enter');
     const link = page.getByRole('link', { name: 'Your security' });
     await link.focus();
     await page.keyboard.press('Enter');

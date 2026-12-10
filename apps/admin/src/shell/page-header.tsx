@@ -1,9 +1,8 @@
-import { useQuery } from '@tanstack/react-query';
 import { useLocation } from '@tanstack/react-router';
 import { useEffect, type ReactNode } from 'react';
-import { healthQuery } from '../lib/api';
 import { Breadcrumbs } from './breadcrumbs';
 import { breadcrumbsFor, documentTitle, type Crumb } from './page-title';
+import { useEnvironment } from './use-environment';
 
 export interface PageHeaderProps {
   /** The page's `<h1>`, also the browser tab title. */
@@ -22,7 +21,7 @@ export interface PageHeaderProps {
  */
 export const PageHeader = ({ title, description, actions, crumbs }: PageHeaderProps) => {
   const path = useLocation({ select: (location) => location.pathname });
-  const environment = useQuery(healthQuery).data?.environment;
+  const environment = useEnvironment();
 
   useEffect(() => {
     document.title = documentTitle(title, environment);

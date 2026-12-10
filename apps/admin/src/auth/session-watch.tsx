@@ -12,6 +12,7 @@ import { KEEP_ALIVE_EVERY_MS, idlePhase, minutesLeft, type SessionTimes } from '
 import { call } from '../lib/problem';
 import { forgetSession, isSigningOut, meQuery, sessionBegan, signOut } from '../lib/session';
 import { lockSession, useSessionLocked } from '../lib/session-lock';
+import { setStreamConnected } from '../lib/stream-state';
 
 // Admin spec A03, rules 18 and 20, for every signed-in page:
 // - real activity is reported to the API at most once a minute (keep-alive), which is the only
@@ -140,6 +141,9 @@ export const SessionWatch = () => {
 
   // The stream: one per tab. `session.revoked` reaches only the tab whose session ended.
   const [streaming, setStreaming] = useState(false);
+  // The top bar's "Live" status (A04) reads the same state.
+  useEffect(() => setStreamConnected(streaming), [streaming]);
+  useEffect(() => () => setStreamConnected(false), []);
   useEffect(() => {
     if (sessionId === undefined || locked || typeof EventSource === 'undefined') return;
     const source = new EventSource(STREAM_PATH, { withCredentials: true });
