@@ -208,3 +208,28 @@ export const auditSearch = (raw: Record<string, unknown>): AuditSearch => {
 /** The filters of a URL, without the range and order. */
 export const searchFilters = ({ range: _r, from: _f, to: _t, order: _o, ...rest }: AuditSearch) =>
   rest;
+
+/** The `audit.appended` event's data (TRX-121): a new row's id, action and time; nothing else. */
+export interface AuditAppended {
+  id: string;
+  action: string;
+  created_at: string;
+}
+
+/** The event's data, or undefined when it is not one. */
+export const auditAppended = (raw: string): AuditAppended | undefined => {
+  try {
+    const body = JSON.parse(raw) as { data?: Record<string, unknown> } | null;
+    const { id, action, created_at: createdAt } = body?.data ?? {};
+    return typeof id === 'string' && typeof action === 'string' && typeof createdAt === 'string'
+      ? { id, action, created_at: createdAt }
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/** "Follow live" is for super admins only (GAP-MOD01-50): the `super_admin` role, from `GET /me`. */
+export const SUPER_ADMIN_ROLE = 'super_admin';
+export const isSuperAdmin = (me: { roles: readonly { key: string }[] } | undefined) =>
+  me?.roles.some((role) => role.key === SUPER_ADMIN_ROLE) ?? false;
