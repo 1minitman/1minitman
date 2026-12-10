@@ -27,6 +27,8 @@ import { Route as EnrolRecoveryCodesRouteImport } from './routes/enrol.recovery-
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as PlatformAppVersionsRouteImport } from './routes/platform.app-versions'
 import { Route as PlatformMaintenanceRouteImport } from './routes/platform.maintenance'
+import { Route as PlatformMarketsRouteImport } from './routes/platform.markets'
+import { Route as PlatformRateLimitsRouteImport } from './routes/platform.rate-limits'
 import { Route as PlatformRemoteConfigRouteImport } from './routes/platform.remote-config'
 import { Route as SignInIndexRouteImport } from './routes/sign-in.index'
 import { Route as SignInMfaRouteImport } from './routes/sign-in.mfa'
@@ -134,6 +136,16 @@ const PlatformAppVersionsRoute = PlatformAppVersionsRouteImport.update({
 const PlatformMaintenanceRoute = PlatformMaintenanceRouteImport.update({
   id: '/platform/maintenance',
   path: '/platform/maintenance',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformMarketsRoute = PlatformMarketsRouteImport.update({
+  id: '/platform/markets',
+  path: '/platform/markets',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformRateLimitsRoute = PlatformRateLimitsRouteImport.update({
+  id: '/platform/rate-limits',
+  path: '/platform/rate-limits',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PlatformRemoteConfigRoute = PlatformRemoteConfigRouteImport.update({
@@ -247,6 +259,8 @@ export interface FileRoutesByFullPath {
   '/invite/$token': typeof InviteTokenRoute
   '/platform/app-versions': typeof PlatformAppVersionsRoute
   '/platform/maintenance': typeof PlatformMaintenanceRoute
+  '/platform/markets': typeof PlatformMarketsRoute
+  '/platform/rate-limits': typeof PlatformRateLimitsRoute
   '/platform/remote-config': typeof PlatformRemoteConfigRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in/': typeof SignInIndexRoute
@@ -285,6 +299,8 @@ export interface FileRoutesByTo {
   '/invite/$token': typeof InviteTokenRoute
   '/platform/app-versions': typeof PlatformAppVersionsRoute
   '/platform/maintenance': typeof PlatformMaintenanceRoute
+  '/platform/markets': typeof PlatformMarketsRoute
+  '/platform/rate-limits': typeof PlatformRateLimitsRoute
   '/platform/remote-config': typeof PlatformRemoteConfigRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in': typeof SignInIndexRoute
@@ -324,6 +340,8 @@ export interface FileRoutesById {
   '/invite/$token': typeof InviteTokenRoute
   '/platform/app-versions': typeof PlatformAppVersionsRoute
   '/platform/maintenance': typeof PlatformMaintenanceRoute
+  '/platform/markets': typeof PlatformMarketsRoute
+  '/platform/rate-limits': typeof PlatformRateLimitsRoute
   '/platform/remote-config': typeof PlatformRemoteConfigRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in/': typeof SignInIndexRoute
@@ -364,6 +382,8 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/platform/app-versions'
     | '/platform/maintenance'
+    | '/platform/markets'
+    | '/platform/rate-limits'
     | '/platform/remote-config'
     | '/sign-in/mfa'
     | '/sign-in/'
@@ -402,6 +422,8 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/platform/app-versions'
     | '/platform/maintenance'
+    | '/platform/markets'
+    | '/platform/rate-limits'
     | '/platform/remote-config'
     | '/sign-in/mfa'
     | '/sign-in'
@@ -440,6 +462,8 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/platform/app-versions'
     | '/platform/maintenance'
+    | '/platform/markets'
+    | '/platform/rate-limits'
     | '/platform/remote-config'
     | '/sign-in/mfa'
     | '/sign-in/'
@@ -479,6 +503,8 @@ export interface RootRouteChildren {
   InviteTokenRoute: typeof InviteTokenRoute
   PlatformAppVersionsRoute: typeof PlatformAppVersionsRoute
   PlatformMaintenanceRoute: typeof PlatformMaintenanceRoute
+  PlatformMarketsRoute: typeof PlatformMarketsRoute
+  PlatformRateLimitsRoute: typeof PlatformRateLimitsRoute
   PlatformRemoteConfigRoute: typeof PlatformRemoteConfigRoute
   SignInMfaRoute: typeof SignInMfaRoute
   SignInIndexRoute: typeof SignInIndexRoute
@@ -625,6 +651,20 @@ declare module '@tanstack/react-router' {
       path: '/platform/maintenance'
       fullPath: '/platform/maintenance'
       preLoaderRoute: typeof PlatformMaintenanceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/markets': {
+      id: '/platform/markets'
+      path: '/platform/markets'
+      fullPath: '/platform/markets'
+      preLoaderRoute: typeof PlatformMarketsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/rate-limits': {
+      id: '/platform/rate-limits'
+      path: '/platform/rate-limits'
+      fullPath: '/platform/rate-limits'
+      preLoaderRoute: typeof PlatformRateLimitsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/platform/remote-config': {
@@ -775,6 +815,8 @@ const rootRouteChildren: RootRouteChildren = {
   InviteTokenRoute: InviteTokenRoute,
   PlatformAppVersionsRoute: PlatformAppVersionsRoute,
   PlatformMaintenanceRoute: PlatformMaintenanceRoute,
+  PlatformMarketsRoute: PlatformMarketsRoute,
+  PlatformRateLimitsRoute: PlatformRateLimitsRoute,
   PlatformRemoteConfigRoute: PlatformRemoteConfigRoute,
   SignInMfaRoute: SignInMfaRoute,
   SignInIndexRoute: SignInIndexRoute,
