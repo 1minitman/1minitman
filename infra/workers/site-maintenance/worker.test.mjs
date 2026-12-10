@@ -43,9 +43,7 @@ async function run(path, { config, method = 'GET', workerEnv = env, page = W39 }
       if (page === 'headers') {
         return new Response(W39, {
           headers: {
-            'content-security-policy': "default-src 'self'",
-            'x-content-type-options': 'nosniff',
-            'strict-transport-security': 'max-age=63072000',
+            ...SITE_SECURITY,
             'cache-control': 'public, max-age=600',
             'set-cookie': 'a=b',
           },
@@ -115,12 +113,23 @@ test('maintenance on: a listed path answers 503 with Retry-After and the W39 pag
   assert.equal(access.response.headers.get('content-type'), 'text/plain; charset=utf-8');
 });
 
+/** The seven security headers the site sends (`_headers`); each must reach the 503. */
+const SITE_SECURITY = {
+  'content-security-policy': "default-src 'self'",
+  'strict-transport-security': 'max-age=63072000',
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'permissions-policy': 'camera=()',
+  'cross-origin-opener-policy': 'same-origin',
+};
+
 test('the 503 carries the security headers the site sends with its W39 page', async () => {
   const { response } = await run('/contact', { config: state(), page: 'headers' });
   assert.equal(response.status, 503);
-  assert.equal(response.headers.get('content-security-policy'), "default-src 'self'");
-  assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
-  assert.equal(response.headers.get('strict-transport-security'), 'max-age=63072000');
+  for (const [name, value] of Object.entries(SITE_SECURITY)) {
+    assert.equal(response.headers.get(name), value, name);
+  }
   // Its own caching and status headers win over the page's.
   assert.equal(response.headers.get('cache-control'), 'no-store');
   assert.equal(response.headers.get('set-cookie'), null);
