@@ -30948,7 +30948,7 @@
         "x-admin-permission": "i18n.manage",
         "x-rate-limit-policy": null,
         "summary": "Search the translation catalogue",
-        "description": "Rows by key, then locale. `key_prefix` filters by the surface that uses a string (rule 21); `missing` lists the English rows with no row yet in that locale. Pages of 25, 50 or 100.",
+        "description": "Rows by key, then locale. `key_prefix` filters by the surface that uses a string (rule 21); `key` is one key exactly (never a longer key that starts the same); sending both is 422. `missing` lists the English rows with no row yet in that locale. Pages of 25, 50 or 100.",
         "parameters": [
           {
             "schema": {
@@ -30966,6 +30966,15 @@
             },
             "required": false,
             "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9_.-]{2,160}$"
+            },
+            "required": false,
+            "name": "key",
             "in": "query"
           },
           {
