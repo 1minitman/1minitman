@@ -244,13 +244,6 @@ export const NAVIGATION: NavGroup[] = [
         milestone: 'M7',
         permission: 'config.maintenance',
       },
-      {
-        label: 'admin.nav.platform_markets',
-        to: '/platform/markets',
-        module: 'A31',
-        milestone: 'M7',
-        permission: 'config.markets',
-      },
     ],
   },
   {
@@ -262,13 +255,6 @@ export const NAVIGATION: NavGroup[] = [
         module: 'A32',
         milestone: 'M7',
         permission: 'network.read',
-      },
-      {
-        label: 'admin.nav.platform_rate_limits',
-        to: '/platform/rate-limits',
-        module: 'A31',
-        milestone: 'M7',
-        permission: 'security.rate_limits',
       },
     ],
   },
