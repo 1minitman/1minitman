@@ -201,6 +201,35 @@ test('at most 50 help articles are kept; the oldest go first', async () => {
   assert.equal(kept[0], '/help/topic/article-5');
 });
 
+test('a page sets the help-article limit from the config; a bad value is ignored', async () => {
+  const network = {};
+  for (let i = 0; i < 12; i += 1) network[`/help/topic/article-${i}`] = page();
+  const { send, stores, listeners } = worker({ network });
+  const post = async (data) => {
+    let done = Promise.resolve();
+    listeners.message({ data, waitUntil: (promise) => (done = promise) });
+    await done;
+  };
+  await post({ type: 'help-limit', limit: 10 });
+  for (const value of [0, 501, 2.5, '7', null]) await post({ type: 'help-limit', limit: value });
+  await post({ type: 'other', limit: 3 });
+  await post(undefined);
+  for (const path of Object.keys(network)) await send(path);
+  const kept = [...stores.get('help').keys()];
+  assert.equal(kept.length, 10);
+  assert.equal(kept[0], '/help/topic/article-2');
+});
+
+test('the limit a page set survives a new version', async () => {
+  const { listeners, stores } = worker({
+    stored: { settings: { '/__settings/help-limit': new Response('20') }, 'shell-v0': {} },
+  });
+  let done;
+  listeners.activate({ waitUntil: (promise) => (done = promise) });
+  await done;
+  assert.deepEqual([...stores.keys()], ['settings']);
+});
+
 test('the removal worker deletes everything stored and unregisters itself', async () => {
   const stores = new Map([
     ['shell-v1', 1],

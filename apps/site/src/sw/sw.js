@@ -17,11 +17,16 @@ const PRECACHE = JSON.parse('__PRECACHE__');
 const SHELL = `shell-${VERSION}`;
 const ASSETS = `assets-${VERSION}`;
 const HELP = 'help';
+/** Kept across versions: the settings the pages hand the worker. */
+const SETTINGS = 'settings';
+const HELP_LIMIT_KEY = '/__settings/help-limit';
 /**
- * Help articles kept per device; the oldest go first. A coordinator default, to come from a public
- * config key once GET /public/v1/config exists (GAP-MOD00-56 (h), MOD-02-WEB-02).
+ * Help articles kept per device; the oldest go first. The pages read `help_cache_limit` from
+ * GET /public/v1/config (remote config `site.help_cache_limit`, TRX-170) and post it here
+ * (MOD-02-WEB-02); until one has, the coordinator default (GAP-MOD00-56 (h)).
  */
-const HELP_LIMIT = 50;
+const DEFAULT_HELP_LIMIT = 50;
+const HELP_LIMIT_RANGE = { min: 1, max: 500 };
 const LOCALES = ['pcm', 'fr'];
 const KILL_PATH = '/sw-kill';
 
@@ -81,7 +86,7 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   // Everything an earlier version stored goes, except the help articles the visitor has read.
-  const keep = [SHELL, ASSETS, HELP];
+  const keep = [SHELL, ASSETS, HELP, SETTINGS];
   event.waitUntil(
     caches
       .keys()
@@ -100,14 +105,39 @@ async function savedPage(pathname) {
   return (await caches.match(pathname)) ?? (await caches.match(other));
 }
 
+/** A whole number inside the bounds of `site.help_cache_limit`, or null. */
+function validLimit(value) {
+  return Number.isInteger(value) && value >= HELP_LIMIT_RANGE.min && value <= HELP_LIMIT_RANGE.max
+    ? value
+    : null;
+}
+
+async function helpLimit() {
+  // Read without opening, so no empty settings cache is made before a page has sent a limit.
+  const saved = await caches.match(HELP_LIMIT_KEY, { cacheName: SETTINGS });
+  const value = saved ? validLimit(Number(await saved.text())) : null;
+  return value ?? DEFAULT_HELP_LIMIT;
+}
+
 async function keepHelpArticle(pathname, response) {
   const cache = await caches.open(HELP);
   await cache.put(pathname, response);
   const keys = await cache.keys();
+  const limit = await helpLimit();
   await Promise.all(
-    keys.slice(0, Math.max(0, keys.length - HELP_LIMIT)).map((key) => cache.delete(key)),
+    keys.slice(0, Math.max(0, keys.length - limit)).map((key) => cache.delete(key)),
   );
 }
+
+// A page sends the help-article limit it read from the config; anything else is ignored. Only
+// pages of this site can message the worker. A lower limit applies at the next article kept.
+self.addEventListener('message', (event) => {
+  const limit = event.data?.type === 'help-limit' ? validLimit(event.data.limit) : null;
+  if (limit === null) return;
+  event.waitUntil(
+    caches.open(SETTINGS).then((cache) => cache.put(HELP_LIMIT_KEY, new Response(String(limit)))),
+  );
+});
 
 async function navigate(request) {
   const url = new URL(request.url);
