@@ -30,6 +30,12 @@ describe('toProblem', () => {
     });
   });
 
+  it('reads the limit and how much of it is used (a role at its holder limit)', () => {
+    const problem = toProblem(409, { reason: 'illegal_state', limit: 2, used: 2 });
+    expect([problem.limit, problem.used]).toEqual([2, 2]);
+    expect(toProblem(409, { reason: 'illegal_state', limit: 'x' }).limit).toBeUndefined();
+  });
+
   it('keeps field errors and drops codes it does not know', () => {
     const problem = toProblem(422, {
       reason: 'validation',

@@ -66,6 +66,11 @@ const EnvSchema = z
     R2_BUCKET_EXPORTS: z.string().min(1).default('exports'),
     R2_BUCKET_BACKUPS: z.string().min(1).default('backups'),
     /**
+     * Translation publish snapshots (MOD-02-API-08, TRX-129): a directory until the owner creates
+     * an R2 bucket for them. Relative paths are from the API's working directory.
+     */
+    I18N_SNAPSHOT_DIR: z.string().min(1).default('.data/i18n-snapshots'),
+    /**
      * Messaging vendors (MOD-11-API-01, slice A). All optional: without the Resend or Termii
      * settings the sender prints on `local` and refuses every send elsewhere, and a webhook whose
      * signing secret is empty has no route. `infra/README.md` ("Messaging vendors") has the steps.
@@ -87,6 +92,16 @@ const EnvSchema = z
     /** The account's secret key: Termii signs its delivery receipts with it. */
     TERMII_SECRET_KEY: z.string().default(''),
     /**
+     * Twilio Programmable Messaging (GAP-MOD11-18, TRX-156): the SMS sender when Termii's settings
+     * are not set. The Messaging Service is preferred and is the only sender production accepts
+     * (the API refuses to start without it there); a plain number is for Twilio's default or
+     * trial sender elsewhere. Formats are checked when the sender is built.
+     */
+    TWILIO_ACCOUNT_SID: z.string().default(''),
+    TWILIO_AUTH_TOKEN: z.string().default(''),
+    TWILIO_MESSAGING_SERVICE_SID: z.string().default(''),
+    TWILIO_FROM_NUMBER: z.string().default(''),
+    /**
      * The admin console's origin (`https://<admin host>`), whose host is the passkey relying-party
      * id (WebAuthn, MOD-01 rule 13; GAP-MOD01-01 fixed the host). Empty: the passkey endpoints
      * answer 503 and TOTP stays available.
@@ -97,6 +112,14 @@ const EnvSchema = z
       .refine((v) => v === '' || /^https?:\/\/[^/]+$/.test(v), {
         message: 'must be an origin such as https://admin.example.com, with no path',
       }),
+    /**
+     * Member access tokens (MOD-03-API-02, [TR §8.1]): the Ed25519 key pair as PEM, line breaks
+     * written as `\n` (`.env.example` has the openssl steps). Set on the host only, never in the
+     * repository. Empty on `local`: member sign-in is off and `/v1` routes answer 401 or 503.
+     * Required outside local.
+     */
+    JWT_PRIVATE_KEY: z.string().default(''),
+    JWT_PUBLIC_KEY: z.string().default(''),
     /**
      * Field encryption of `_enc` columns (TRX-057 as amended, 1MM-ADR-0083). Before production:
      * the local master key, 32 random bytes in base64 (`openssl rand -base64 32`), one per
@@ -157,6 +180,17 @@ const EnvSchema = z
         path: ['PWNED_RANGE_URL'],
         message: `only local may change it; outside local it is ${PWNED_RANGE_URL}`,
       });
+    }
+    if (env.APP_ENV !== 'local') {
+      for (const key of ['JWT_PRIVATE_KEY', 'JWT_PUBLIC_KEY'] as const) {
+        if (!env[key].trim()) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'required outside local: the Ed25519 key pair of member access tokens',
+          });
+        }
+      }
     }
     if (env.APP_ENV === 'production' && env.FIELD_ENCRYPTION_KEY) {
       ctx.addIssue({

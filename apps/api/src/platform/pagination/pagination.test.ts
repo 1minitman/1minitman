@@ -53,6 +53,29 @@ describe('cursor codec', () => {
     expect(() => codec.decode(codec.encode(position))).toThrow(ProblemError);
   });
 
+  test('a renamed sort reads cursors issued under its former name and issues the new one', () => {
+    const renamed = createCursorCodec({
+      list: 'admin.users',
+      sort: 'created_at:desc',
+      kind: 'timestamp',
+      formerly: 'created_at',
+    });
+    const position = { key: '1764151200123456', id: ID, toward: 'next' as const };
+    // A cursor of the bare name, as the list issued it before the rename.
+    expect(renamed.decode(codec.encode(position))).toEqual(position);
+    const issued = renamed.encode(position);
+    const payload = JSON.parse(Buffer.from(issued, 'base64url').toString('utf8')) as { s: string };
+    expect(payload.s).toBe('created_at:desc');
+    // The former name is accepted only where it is declared.
+    expect(() => codec.decode(issued)).toThrow(ProblemError);
+    const other = createCursorCodec({
+      list: 'admin.users',
+      sort: 'created_at:asc',
+      kind: 'timestamp',
+    });
+    expect(() => other.decode(codec.encode(position))).toThrow(ProblemError);
+  });
+
   const forge = (payload: unknown) => Buffer.from(JSON.stringify(payload)).toString('base64url');
   const valid = { v: 1, l: 'admin.users', s: 'created_at', t: 'n', k: '1764151200123456', i: ID };
 

@@ -11,6 +11,8 @@ export interface ConfirmDialogProps {
   title: string;
   /** States the consequence and whether it can be undone. */
   description: ReactNode;
+  /** Fields the action needs besides the reason (a new end date), shown above it. */
+  children?: ReactNode;
   /** Extra lines under the fields ("A second admin approves before the ban happens."). */
   note?: ReactNode;
   /** Destructive actions use the error-coloured button and put the first focus on Cancel. */
@@ -65,6 +67,7 @@ export const ConfirmDialog = ({
   title,
   description,
   note,
+  children,
   destructive = false,
   reason,
   typedConfirmation,
@@ -146,6 +149,7 @@ export const ConfirmDialog = ({
         </>
       }
     >
+      {children}
       {reason ? (
         <Field
           label={reason.label}

@@ -109,19 +109,20 @@ token with `POST /admin/v1/invites/{token}/accept`.
 
 ## 3. Everyday commands
 
-| Command                                     | What it does                                                                           |
-| ------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `pnpm dev`                                  | Run everything locally.                                                                |
-| `pnpm check`                                | Format check, lint, type-check and tests. Run before a pull request.                   |
-| `pnpm contracts:generate`                   | Rebuild the typed API client after changing a route.                                   |
-| `pnpm db:migrate`                           | Apply new database migrations.                                                         |
-| `pnpm db:status`                            | List migrations and whether each is applied.                                           |
-| `pnpm db:pull`                              | Write reference Drizzle models from the live database to `packages/db/.introspected/`. |
-| `pnpm db:config-keys`                       | Rewrite the typed remote-config key registry from the migrated database.               |
-| `pnpm services:reset`                       | Wipe the local database and Redis and start clean.                                     |
-| `pnpm build`                                | Production builds of everything.                                                       |
-| `pnpm format`                               | Format the code.                                                                       |
-| `pnpm --filter @1minitman/mobile eas <...>` | Run EAS (Expo build service) with the robot token loaded.                              |
+| Command                                     | What it does                                                                                                                                                   |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`                                  | Run everything locally.                                                                                                                                        |
+| `pnpm check`                                | Format check, lint, type-check and tests. Run before a pull request.                                                                                           |
+| `pnpm contracts:generate`                   | Rebuild the typed API client after changing a route.                                                                                                           |
+| `pnpm db:migrate`                           | Apply new database migrations.                                                                                                                                 |
+| `pnpm db:status`                            | List migrations and whether each is applied.                                                                                                                   |
+| `pnpm db:pull`                              | Write reference Drizzle models from the live database to `packages/db/.introspected/`.                                                                         |
+| `pnpm db:config-keys`                       | Rewrite the typed remote-config key registry from the migrated database.                                                                                       |
+| `pnpm db:seed:legal-drafts`                 | Add the placeholder Terms, Privacy and Guidelines (draft 0.9) on a local database. `pnpm dev` and CI run it; it refuses production and any hosted environment. |
+| `pnpm services:reset`                       | Wipe the local database and Redis and start clean.                                                                                                             |
+| `pnpm build`                                | Production builds of everything.                                                                                                                               |
+| `pnpm format`                               | Format the code.                                                                                                                                               |
+| `pnpm --filter @1minitman/mobile eas <...>` | Run EAS (Expo build service) with the robot token loaded.                                                                                                      |
 
 **Audit rows are permanent.** The admin audit tests (`apps/api`, MOD-01) write rows to
 `admin_audit_log` and a synthetic admin each run, and the log refuses UPDATE and DELETE by design.

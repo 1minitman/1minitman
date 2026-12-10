@@ -1,0 +1,184 @@
+import { createRoute, z } from '@hono/zod-openapi';
+import {
+  CodeSentSchema,
+  DeviceStartRequestSchema,
+  DeviceVerifyRequestSchema,
+  PasswordLoginRequestSchema,
+  PasswordLoginResponseSchema,
+  ReauthRequestSchema,
+  SignedInSchema,
+  SignInAnswerRequestSchema,
+} from '../schemas/member-signin';
+import {
+  MEMBER_TOKEN_SECURITY,
+  NO_AUTH,
+  problemResponses,
+  RATE_LIMIT_POLICY_EXTENSION,
+} from './operation';
+
+// Member sign-in (MOD-03-API-04). L1 is public; L2 and L3 carry the pending sign-in token of L1
+// in the body, so they declare no bearer scheme (GAP-MOD03-41). Re-auth and PM6 need the member.
+
+const json = <T extends z.ZodType>(schema: T) => ({
+  content: { 'application/json': { schema } },
+  required: true,
+});
+
+export const passwordLoginRoute = createRoute({
+  method: 'post',
+  path: '/auth/password/login',
+  tags: ['Member auth'],
+  summary: 'Sign in with e-mail and password (L1)',
+  description:
+    'Never says whether the e-mail has an account: an unknown e-mail, a wrong password and a ' +
+    'password that must be reset give the same 401 in comparable time (rule 4). Five wrong ' +
+    'passwords pause the account for 15 minutes (423, rule 8). On a trusted device the answer ' +
+    'is `signed_in`; on an unseen one, `device_confirmation_required` with a pending token for ' +
+    '`device/start` and `device/verify` (rule 11). Send `X-Client-Platform`.',
+  security: NO_AUTH,
+  [RATE_LIMIT_POLICY_EXTENSION]: 'login.ip',
+  request: { body: json(PasswordLoginRequestSchema) },
+  responses: {
+    ...problemResponses(
+      'validation',
+      'invalid_credentials',
+      'locked',
+      'integrity_failed',
+      'rate_limited',
+      'dependency_unavailable',
+    ),
+    200: {
+      description: 'Signed in, or the device must be confirmed first.',
+      content: { 'application/json': { schema: PasswordLoginResponseSchema } },
+    },
+  },
+});
+
+export const deviceStartRoute = createRoute({
+  method: 'post',
+  path: '/auth/device/start',
+  tags: ['Member auth'],
+  summary: 'Send the new-device code (L2)',
+  description:
+    'Sends a code by one of the channels L1 listed. One code per destination a minute and five ' +
+    'an hour (rule 6). A pending token that is unknown or expired answers 401: sign in again.',
+  security: NO_AUTH,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { body: json(DeviceStartRequestSchema) },
+  responses: {
+    ...problemResponses(
+      'validation',
+      'unauthenticated',
+      'channel_unavailable',
+      'cooldown',
+      'locked',
+      'rate_limited',
+      'dependency_unavailable',
+    ),
+    202: {
+      description: 'The code is on its way.',
+      content: { 'application/json': { schema: CodeSentSchema } },
+    },
+  },
+});
+
+export const deviceVerifyRoute = createRoute({
+  method: 'post',
+  path: '/auth/device/verify',
+  tags: ['Member auth'],
+  summary: 'Confirm the new device with its code (L3)',
+  description:
+    'The right code trusts the device, opens the session and sends the member the "New sign-in" ' +
+    'alert (N18, rule 11). The pending token is then spent.',
+  security: NO_AUTH,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { body: json(DeviceVerifyRequestSchema) },
+  responses: {
+    ...problemResponses(
+      'validation',
+      'unauthenticated',
+      'code_wrong',
+      'code_expired',
+      'locked',
+      'dependency_unavailable',
+    ),
+    200: {
+      description: 'Signed in on the confirmed device.',
+      content: { 'application/json': { schema: SignedInSchema } },
+    },
+  },
+});
+
+export const reauthStartRoute = createRoute({
+  method: 'post',
+  path: '/auth/reauth/start',
+  tags: ['Member auth'],
+  summary: 'E-mail a re-authentication code',
+  description: 'For members who re-authenticate with a code instead of a password (GAP-MOD03-44).',
+  security: MEMBER_TOKEN_SECURITY,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  responses: {
+    ...problemResponses(
+      'unauthenticated',
+      'session_expired',
+      'cooldown',
+      'locked',
+      'rate_limited',
+      'dependency_unavailable',
+    ),
+    202: {
+      description: 'The code is on its way.',
+      content: { 'application/json': { schema: CodeSentSchema } },
+    },
+  },
+});
+
+export const reauthRoute = createRoute({
+  method: 'post',
+  path: '/auth/reauth',
+  tags: ['Member auth'],
+  summary: 'Re-authenticate this session',
+  description:
+    'The password, or the code from `reauth/start`, opens a 5-minute window in which sensitive ' +
+    'endpoints accept this session (rule 25). A wrong password counts toward the sign-in pause.',
+  security: MEMBER_TOKEN_SECURITY,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { body: json(ReauthRequestSchema) },
+  responses: {
+    ...problemResponses(
+      'validation',
+      'unauthenticated',
+      'session_expired',
+      'invalid_credentials',
+      'code_wrong',
+      'code_expired',
+      'locked',
+      'dependency_unavailable',
+    ),
+    204: { description: 'Re-authenticated for 5 minutes.' },
+  },
+});
+
+export const signInAnswerRoute = createRoute({
+  method: 'post',
+  path: '/me/security/sign-ins/{id}/answer',
+  tags: ['Member auth'],
+  summary: 'Answer "Was this you?" for a new sign-in (PM6)',
+  description:
+    '`not_me` signs out every session, this one too, and the password stops working until it is ' +
+    'reset (rule 12, GAP-MOD03-48). Answered once.',
+  security: MEMBER_TOKEN_SECURITY,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { params: z.object({ id: z.uuid() }), body: json(SignInAnswerRequestSchema) },
+  responses: {
+    ...problemResponses(
+      'validation',
+      'unauthenticated',
+      'session_expired',
+      'not_found',
+      'already_answered',
+      'dependency_unavailable',
+    ),
+    204: { description: 'Answered.' },
+  },
+});
