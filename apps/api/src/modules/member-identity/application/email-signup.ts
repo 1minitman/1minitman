@@ -181,8 +181,6 @@ export const createEmailSignup = (deps: EmailSignupDeps) => {
     if (!accounts) throw new ProblemError('dependency_unavailable');
     const deviceHash = deviceHashOf(input.deviceId);
     const verdict = await integrityOf({ ...input, email });
-    // Rule 20 at verify too: a device blocked after an under-18 answer opens no account.
-    if (await deps.ageGate.isBlocked(deviceHash)) throw new ProblemError('age_gate_blocked');
 
     await deps.otp.verify({
       purpose: 'signup_email',
