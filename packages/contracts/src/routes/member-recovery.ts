@@ -1,9 +1,5 @@
-import { createRoute, z } from '@hono/zod-openapi';
-import {
-  ClientModeHeadersSchema,
-  TokenPairSchema,
-  WebAccessTokenSchema,
-} from '../schemas/member-auth';
+import { createRoute } from '@hono/zod-openapi';
+import { TokenPairSchema } from '../schemas/member-auth';
 import {
   PasswordResetCompleteSchema,
   PasswordResetStartedSchema,
@@ -78,15 +74,17 @@ export const passwordResetCompleteRoute = createRoute({
   summary: 'Set the new password',
   description:
     'Sets the password, ends every session of the account and signs this device in ' +
-    '(`auth_method = reset`). A refused password leaves the token usable. The web app sends ' +
-    '`X-Client-Mode: web` and `X-CSRF: 1`: the refresh token is set in the HttpOnly cookie ' +
-    'and left out of the answer (TRX-145).',
-  request: { headers: ClientModeHeadersSchema, ...body(PasswordResetCompleteSchema) },
+    "(`auth_method = reset`). A refused password leaves the token usable. The web app's cookie " +
+    'mode (`X-Client-Mode: web`) is not available here yet: 404 `feature_disabled` before any ' +
+    'work, the token left usable (GAP-MOD03-80).',
+  request: body(PasswordResetCompleteSchema),
   responses: {
-    ...problemResponses('validation', 'unauthenticated', 'csrf_failed', 'dependency_unavailable'),
-    200: {
-      description: 'Signed in: the token pair; in cookie mode, the access token only.',
-      content: json(z.union([TokenPairSchema, WebAccessTokenSchema])),
-    },
+    ...problemResponses(
+      'validation',
+      'feature_disabled',
+      'unauthenticated',
+      'dependency_unavailable',
+    ),
+    200: { description: 'Signed in.', content: json(TokenPairSchema) },
   },
 });
