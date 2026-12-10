@@ -4,7 +4,7 @@ import { requestContext } from '../../../platform/http/middleware';
 import { errorHandler } from '../../../platform/http/problem';
 import { createRouter, type Router } from '../../../platform/http/router';
 import { createLogger } from '../../../platform/logger';
-import type { FlagReader } from '../application/platform-config';
+import type { FlagReader, RemoteConfigReader } from '../application/platform-config';
 import { createSiteConfig, OFFERS_FLAG } from '../application/site-config';
 import type { SiteConfigSource } from '../domain/ports';
 import type { LanguageRow, WebMaintenanceWindow } from '../domain/site-config';
@@ -50,8 +50,13 @@ const fake = (
   settings: Record<string, unknown> = SEED,
   windows: WebMaintenanceWindow[] = [],
   offersOn = false,
+  remote: Record<string, unknown> = { 'site.help_cache_limit': 50 },
 ) => {
-  const asked: { keys: string[][]; flags: string[] } = { keys: [], flags: [] };
+  const asked: { keys: string[][]; flags: string[]; remote: string[] } = {
+    keys: [],
+    flags: [],
+    remote: [],
+  };
   const source: SiteConfigSource = {
     async loadSiteSettings(keys) {
       asked.keys.push([...keys]);
@@ -73,7 +78,14 @@ const fake = (
       return key === OFFERS_FLAG && offersOn;
     },
   };
-  return { siteConfig: createSiteConfig({ source, flags }), asked };
+  // The remote config as the reader gives it: the stored value, or null when the key is not set.
+  const remoteConfig = {
+    get: (async (key: string) => {
+      asked.remote.push(key);
+      return remote[key] ?? null;
+    }) as Pick<RemoteConfigReader, 'get'>['get'],
+  };
+  return { siteConfig: createSiteConfig({ source, flags, remoteConfig }), asked };
 };
 
 const NOW = new Date('2026-12-09T12:00:00Z');
@@ -106,10 +118,30 @@ describe('the service', () => {
         { code: 'fr', native_name: 'Français', enabled: true },
       ],
       contacts: { help: 'help@1minitman.com', press: 'press@1minitman.com' },
+      help_cache_limit: 50,
     });
-    // One read of the five keys; the offer flag is asked for the website.
+    // One read of the five keys; the offer flag is asked for the website; the help cache size
+    // comes from remote config (TRX-170).
     expect(asked.keys).toEqual([['banner', 'maintenance', 'app', 'locales', 'contacts']]);
     expect(asked.flags).toEqual([`${OFFERS_FLAG}:web`]);
+    expect(asked.remote).toEqual(['site.help_cache_limit']);
+  });
+
+  test('TRX-170: the help cache size is the stored value; not set, or not a whole number of at least 1, is null', async () => {
+    const limit = async (value: unknown) =>
+      (await fake(SEED, [], false, { 'site.help_cache_limit': value }).siteConfig.read(NOW))
+        .help_cache_limit;
+    expect(await limit(120)).toBe(120);
+    expect(await limit(1)).toBe(1);
+    expect(await limit(null)).toBeNull();
+    for (const bad of [0, -5, 2.5, '50', true]) expect(await limit(bad)).toBeNull();
+    expect((await fake(SEED, [], false, {}).siteConfig.read(NOW)).help_cache_limit).toBeNull();
+  });
+
+  test('a form check does not read the help cache size', async () => {
+    const { siteConfig, asked } = fake();
+    await siteConfig.formGate('contact', NOW);
+    expect(asked.remote).toEqual([]);
   });
 
   test('an offer banner shows only while the flag is on; maintenance hides it', async () => {
@@ -183,6 +215,44 @@ describe('GET /config', () => {
     expect(parsed.success).toBe(true);
     const body = parsed.data!;
     expect(body.locales.map((locale) => locale.code)).toEqual(['en', 'pcm', 'fr']);
+    expect(body.help_cache_limit).toBe(50);
+  });
+
+  test('TRX-170: an unset help cache size is null in the body, which the contract allows', async () => {
+    const res = await app(fake(SEED, [], false, {}).siteConfig).request('/config');
+    const parsed = PublicSiteConfigSchema.safeParse(await res.json());
+    expect(parsed.success).toBe(true);
+    expect(parsed.data!.help_cache_limit).toBeNull();
+  });
+
+  test('TRX-170: the contract refuses a help cache size below 1 or not whole', () => {
+    const body = (help_cache_limit: unknown) => ({
+      banner: null,
+      maintenance: {
+        enabled: false,
+        message: null,
+        until: null,
+        status_url: null,
+        exempt_forms: [],
+      },
+      app: {
+        ios: { status: 'live', url: null, app_store_id: null, provider_token: null },
+        android: { status: 'live', url: null, package_name: null },
+        countries_available: [],
+        min_os: { ios: null, android: null },
+        cta_label: null,
+        badge_assets: {},
+        qr_target: null,
+      },
+      locales: [],
+      contacts: {},
+      help_cache_limit,
+    });
+    expect(PublicSiteConfigSchema.safeParse(body(50)).success).toBe(true);
+    expect(PublicSiteConfigSchema.safeParse(body(null)).success).toBe(true);
+    for (const bad of [0, -1, 2.5, '50', undefined]) {
+      expect(PublicSiteConfigSchema.safeParse(body(bad)).success).toBe(false);
+    }
   });
 
   test('a banner and maintenance in the body also match the contract', async () => {

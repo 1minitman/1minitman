@@ -1,0 +1,153 @@
+---
+// W04 language switcher (MOD-02-WEB-01b), board W-01: a disclosure showing the current language's
+// native name with a globe, opening a list of links (`<a hreflang lang>`, never a <select>).
+// Built as <details>, so it opens and its links work without JavaScript; the script hides the
+// languages the config disables, keeps the anchor, stores the choice and closes on Escape.
+import { translate, type Locale } from '@1minitman/i18n';
+import { BUILT_NATIVE_NAMES, switcherItems, type SiteLocaleCode } from '../lib/language';
+
+interface Props {
+  locale: Locale;
+  /** Path without the locale prefix. */
+  path: string;
+  /** The locales this page is built in. */
+  available: readonly SiteLocaleCode[];
+  place: 'header' | 'footer';
+}
+const { locale, path, available, place } = Astro.props;
+const items = switcherItems(locale, path, available);
+const label = translate(locale, 'site.language.label');
+const current = BUILT_NATIVE_NAMES[locale];
+---
+
+<details
+  class="language relative"
+  data-language-switcher
+  data-current={locale}
+  data-label={label}
+  data-testid={`${place}.language`}
+>
+  <summary
+    data-testid={`${place}.language.button`}
+    aria-label={label.replace('{language}', current)}
+    class="flex h-11 cursor-pointer list-none items-center gap-1.5 rounded-sm border border-border-strong px-3 text-body-sm font-bold"
+  >
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line>
+      <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+    </svg>
+    <span data-language-current lang={locale}>{current}</span>
+  </summary>
+  <ul
+    data-testid={`${place}.language.menu`}
+    class:list={[
+      'absolute right-0 z-30 m-0 w-50 list-none rounded-md border border-border bg-raised p-1.5 shadow-md',
+      place === 'header' ? 'top-13' : 'bottom-13',
+    ]}
+  >
+    {
+      items.map((item) => (
+        <li data-language-item={item.code}>
+          <a
+            href={item.href}
+            hreflang={item.translated ? item.code : 'en'}
+            lang={item.code}
+            data-locale-link={item.code}
+            aria-current={item.current ? 'true' : undefined}
+            class:list={[
+              'flex h-11 items-center justify-between gap-2 rounded-sm px-3 text-body',
+              item.current ? 'bg-surface font-bold' : 'font-semibold hover:bg-surface',
+            ]}
+          >
+            <span>
+              <span data-language-name>{BUILT_NATIVE_NAMES[item.code]}</span>
+              {!item.translated && (
+                <span class="text-fg-2" lang={locale}>
+                  {' '}
+                  {translate(locale, 'site.language.untranslated')}
+                </span>
+              )}
+            </span>
+            {item.current && (
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <polyline points="20 6 9 17 4 12" />
+              </svg>
+            )}
+          </a>
+        </li>
+      ))
+    }
+  </ul>
+</details>
+
+<script>
+  import { isBuiltLocale, isOffered, localeCookie, nativeName, withAnchor } from '../lib/language';
+  import { siteConfig } from '../lib/site-config-client';
+
+  const switchers = [...document.querySelectorAll<HTMLDetailsElement>('[data-language-switcher]')];
+
+  for (const switcher of switchers) {
+    // A choice is kept for the next visit, and the section the visitor is reading carries over.
+    for (const link of switcher.querySelectorAll<HTMLAnchorElement>('[data-locale-link]')) {
+      link.addEventListener('click', () => {
+        const code = link.dataset.localeLink;
+        if (isBuiltLocale(code)) document.cookie = localeCookie(code, location.protocol === 'https:');
+        link.href = withAnchor(link.getAttribute('href') ?? '/', location.hash);
+      });
+    }
+    switcher.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && switcher.open) {
+        switcher.open = false;
+        switcher.querySelector('summary')?.focus();
+      }
+    });
+  }
+  // One list open at a time, and a click elsewhere closes it.
+  document.addEventListener('click', (event) => {
+    for (const switcher of switchers) {
+      if (switcher.open && !switcher.contains(event.target as Node)) switcher.open = false;
+    }
+  });
+
+  siteConfig().then((config) => {
+    if (!config) return;
+    for (const switcher of switchers) {
+      const current = switcher.dataset.current ?? 'en';
+      for (const item of switcher.querySelectorAll<HTMLElement>('[data-language-item]')) {
+        const code = item.dataset.languageItem;
+        if (!isBuiltLocale(code)) continue;
+        item.hidden = !isOffered(code, current, config.locales);
+        const name = item.querySelector('[data-language-name]');
+        if (name) name.textContent = nativeName(code, config.locales);
+      }
+      if (isBuiltLocale(current)) {
+        const name = nativeName(current, config.locales);
+        const shown = switcher.querySelector('[data-language-current]');
+        if (shown) shown.textContent = name;
+        switcher
+          .querySelector('summary')
+          ?.setAttribute('aria-label', (switcher.dataset.label ?? '').replace('{language}', name));
+      }
+    }
+  });
+</script>

@@ -146,8 +146,9 @@ export interface AdminAccessDeps {
     verifyPassword?: (password: string, hash: string) => Promise<boolean>;
     /**
      * Tests only: the floor every password-step answer waits for (rule 8), 600 ms when left out.
-     * Suites that do not test rule 8 pass 0, so each wrong password does not cost a real sleep;
-     * the rule-8 tests in `sign-in.test.ts` keep the default.
+     * Suites that do not test rule 8 pass 0, so each wrong password does not cost a real sleep.
+     * The default is kept by `sign-in.test.ts` for its rule-8 tests (the dummy hash, same answer
+     * and same time) and its rule-10 lockout test; its other tests pass 0 (P-0249).
      */
     passwordFloorMs?: number;
   };
