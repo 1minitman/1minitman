@@ -1064,12 +1064,14 @@ export interface paths {
         put?: never;
         /**
          * Sign in with e-mail and password (L1)
-         * @description Never says whether the e-mail has an account: an unknown e-mail, a wrong password and a password that must be reset give the same 401 in comparable time (rule 4). Five wrong passwords pause the account for 15 minutes (423, rule 8). On a trusted device the answer is `signed_in`; on an unseen one, `device_confirmation_required` with a pending token for `device/start` and `device/verify` (rule 11). Send `X-Client-Platform`.
+         * @description Never says whether the e-mail has an account: an unknown e-mail, a wrong password and a password that must be reset give the same 401 in comparable time (rule 4). Five wrong passwords pause the account for 15 minutes (423, rule 8). On a trusted device the answer is `signed_in`; on an unseen one, `device_confirmation_required` with a pending token for `device/start` and `device/verify` (rule 11). Send `X-Client-Platform`. The web app sends `X-Client-Mode: web` and `X-CSRF: 1`: the refresh token is then set in its cookie and left out of the answer (MOD-03-API-09).
          */
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "x-client-mode"?: "web";
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -1097,7 +1099,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `integrity_failed`: Integrity check failed */
+                /** @description `csrf_failed`: Cross-site request refused; `integrity_failed`: Integrity check failed */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1276,12 +1278,14 @@ export interface paths {
         put?: never;
         /**
          * Confirm the new device with its code (L3)
-         * @description The right code trusts the device, opens the session and sends the member the "New sign-in" alert (N18, rule 11). The pending token is then spent.
+         * @description The right code trusts the device, opens the session and sends the member the "New sign-in" alert (N18, rule 11). The pending token is then spent. In cookie mode (`X-Client-Mode: web`) the refresh token is set in the web app cookie and left out (MOD-03-API-09).
          */
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "x-client-mode"?: "web";
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -1297,11 +1301,20 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["MemberSignedIn"];
+                        "application/json": components["schemas"]["MemberSignedInResponse"];
                     };
                 };
                 /** @description `unauthenticated`: Not signed in */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `csrf_failed`: Cross-site request refused */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2660,7 +2673,7 @@ export interface components {
             new_password: string;
             sign_out_others: boolean;
         };
-        PasswordLoginResponse: components["schemas"]["MemberSignedIn"] | components["schemas"]["DeviceConfirmationRequired"];
+        PasswordLoginResponse: components["schemas"]["MemberSignedIn"] | components["schemas"]["MemberWebSignedIn"] | components["schemas"]["DeviceConfirmationRequired"];
         MemberSignedIn: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -2673,6 +2686,21 @@ export interface components {
             /** Format: date-time */
             access_token_expires_at: string;
             refresh_token: string;
+            /** Format: date-time */
+            refresh_token_expires_at: string;
+            /** @enum {string} */
+            account_status: "onboarding" | "active" | "restricted" | "suspended" | "banned" | "deletion_pending";
+            onboarding_step: number | null;
+            new_device: boolean;
+        };
+        MemberWebSignedIn: {
+            /** @enum {string} */
+            status: "signed_in";
+            /** @enum {string} */
+            token_type: "Bearer";
+            access_token: string;
+            /** Format: date-time */
+            access_token_expires_at: string;
             /** Format: date-time */
             refresh_token_expires_at: string;
             /** @enum {string} */
@@ -2710,6 +2738,7 @@ export interface components {
             /** @enum {string} */
             channel: "email" | "sms" | "whatsapp" | "voice";
         };
+        MemberSignedInResponse: components["schemas"]["MemberSignedIn"] | components["schemas"]["MemberWebSignedIn"];
         DeviceVerifyRequest: {
             pending_token: string;
             code: string;
