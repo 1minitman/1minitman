@@ -7,7 +7,7 @@ import { checkVendors, VENDOR_FAILOVER_TYPE, type Fetch } from './vendor-health'
 // `vendor.health` on PostgreSQL (MOD-02-WRK-01, GAP-MOD02-32, GAP-MOD02-33). Each test runs in a
 // REPEATABLE READ transaction that is rolled back: it gives two vendors a probe_url and removes
 // every other one, removes the probes of those two (other suites' probe rows are not touched) and
-// adds a synthetic super admin. Nothing leaves the transaction, and nothing is fetched: the
+// adds a synthetic super admin, the only one while the transaction lasts. Nothing leaves the transaction, and nothing is fetched: the
 // fetcher answers by host.
 const ROLLBACK = new Error('rollback');
 
@@ -43,6 +43,13 @@ describe.skipIf(!databaseTestsReady)('vendor.health on PostgreSQL', () => {
         await tx`
           INSERT INTO admin_user_roles (admin_id, role_id, scope_kind)
           SELECT ${adminId}, id, 'global' FROM admin_roles WHERE key = 'super_admin'`;
+        // The synthetic admin is the only super admin: other suites and seeds can leave live grants
+        // on the shared database, and each would be one more recipient. Revoked here, inside the
+        // rolled-back transaction, so the recipient count is exact whatever ran before.
+        await tx`
+          UPDATE admin_user_roles SET revoked_at = now()
+           WHERE revoked_at IS NULL AND admin_id <> ${adminId}
+             AND role_id IN (SELECT id FROM admin_roles WHERE key = 'super_admin')`;
         await run(tx, adminId);
         throw ROLLBACK;
       })
