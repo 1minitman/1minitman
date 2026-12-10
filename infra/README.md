@@ -33,14 +33,14 @@ the detail.
 
 **3. Tokens needed before Terraform** (password manager; where each is set)
 
-| Token                                                                                                                                                                                                  | Set as                                       | Where                          |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- | ------------------------------ |
-| Cloudflare, Terraform's: Zone Read, DNS Edit, Zone Settings Edit, Zone WAF Edit, Transform Rules Edit, Workers R2 Storage Edit, Cloudflare Pages Edit, Access: Apps and Policies Edit (all zones used) | `CLOUDFLARE_API_TOKEN`                       | Owner's shell only             |
-| Cloudflare, CI's: Account, Cloudflare Pages, Edit and nothing else                                                                                                                                     | `CLOUDFLARE_PAGES_API_TOKEN`                 | GitHub `staging` and `preview` |
-| R2 state bucket token, Object Read & Write on that bucket only ("Terraform state")                                                                                                                     | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Owner's shell only             |
-| Neon API key                                                                                                                                                                                           | `NEON_API_KEY`                               | Owner's shell only             |
-| Upstash management API key                                                                                                                                                                             | `UPSTASH_EMAIL`, `UPSTASH_API_KEY`           | Owner's shell only             |
-| Railway account or workspace token                                                                                                                                                                     | `RAILWAY_TOKEN`                              | Owner's shell only             |
+| Token                                                                                                                                                                                                                                             | Set as                                       | Where                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ------------------------------ |
+| Cloudflare, Terraform's: Zone Read, DNS Edit, Zone Settings Edit, Zone WAF Edit, Transform Rules Edit, Workers R2 Storage Edit, Cloudflare Pages Edit, Access: Apps and Policies Edit, Workers Scripts Edit, Workers Routes Edit (all zones used) | `CLOUDFLARE_API_TOKEN`                       | Owner's shell only             |
+| Cloudflare, CI's: Account, Cloudflare Pages, Edit and nothing else                                                                                                                                                                                | `CLOUDFLARE_PAGES_API_TOKEN`                 | GitHub `staging` and `preview` |
+| R2 state bucket token, Object Read & Write on that bucket only ("Terraform state")                                                                                                                                                                | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Owner's shell only             |
+| Neon API key                                                                                                                                                                                                                                      | `NEON_API_KEY`                               | Owner's shell only             |
+| Upstash management API key                                                                                                                                                                                                                        | `UPSTASH_EMAIL`, `UPSTASH_API_KEY`           | Owner's shell only             |
+| Railway account or workspace token                                                                                                                                                                                                                | `RAILWAY_TOKEN`                              | Owner's shell only             |
 
 **4. GitHub environments, before any secret goes in** (Settings, Environments)
 
@@ -301,6 +301,37 @@ then set it everywhere it lives in one sitting: Railway (and redeploy), `terrafo
 `envs/edge` and in `envs/staging`. Until all of them agree the origin lock or the admin edge
 gate refuses the requests that carry the old value, so expect a short gap; run the admin edge
 checks above afterwards.
+
+### Website maintenance edge (MOD-02-WEB-02b): turning it on (owner)
+
+The Worker `infra/workers/site-maintenance/worker.js` gives the website's form pages a real
+503 with `Retry-After` and the W39 page while `GET /public/v1/config` says maintenance is on
+([WEB W39], GAP-MOD00-56 (c)). Every other page, and every page while maintenance is off, is
+served by Pages as before; the banner and the paused submit buttons (MOD-02-WEB-02) already tell
+the visitor, and the API refuses the form itself. If the config cannot be read the Worker passes
+the page through (fails open). The safety report form is never paused (OD-32).
+
+It is off by default, and the website has no form page yet, so there is nothing to turn on
+before one exists. When one does:
+
+1. Token: Terraform's Cloudflare token (table above) needs **Workers Scripts Edit** (account)
+   and **Workers Routes Edit** (the site's zone). The admin edge uses the same two.
+2. In `envs/staging/terraform.tfvars`: `site_maintenance_edge = true` and the form pages, each
+   mapped to the form name the config's `maintenance.exempt_forms` would use, e.g.
+   `site_maintenance_paths = { "/contact*" = "contact" }`. A trailing `*` covers the paths below.
+   Never list the safety report.
+3. `terraform plan` in `envs/staging` must show **only additions**: one
+   `cloudflare_workers_script.site_maintenance` and one `cloudflare_workers_route.site_maintenance`
+   per path; nothing changed in place and nothing destroyed. If the plan shows any other change,
+   stop and report it: do not apply (an apply that removed a hand-made Access policy broke the
+   header check on 10 Dec 2026).
+4. `terraform apply`, then check with maintenance on (console, A28, or a maintenance window for
+   `web`): `curl -sI https://<site host>/contact` shows `HTTP/2 503` and a `retry-after` header;
+   `curl -sI https://<site host>/` shows `200`. With maintenance off, the form page shows `200`.
+   On staging, Access answers first, so run the checks from a signed-in browser's network panel.
+
+To turn it off: `site_maintenance_edge = false` and apply; the plan removes only the script and
+its routes.
 
 ### One-time bootstrap (owner)
 
