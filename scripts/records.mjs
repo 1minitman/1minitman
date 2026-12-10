@@ -201,6 +201,8 @@ const writeBoard = (check) => {
 };
 
 const split = (ref) => {
+  // A ref is never an option: refuse a leading '-' rather than hand it to git.
+  if (ref.startsWith('-')) throw new Error(`not a git ref: ${ref}`);
   const text = execFileSync('git', ['show', `${ref}:${LOG}`], { cwd: root, encoding: 'utf8' });
   const written = [];
   for (const entry of entriesIn(text)) {
