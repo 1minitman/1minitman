@@ -297,6 +297,63 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
     expect(sent.length).toBe(before);
   });
 
+  // R15 (gate check, 10 Dec 2026): an unverified number never signs in, and a changed number does
+  // not carry phone sign-in over. SIM swap is GAP-MOD03-77.
+  /** Runs `body` on an app with an address of its own, outside the file's 20-an-hour budget. */
+  const ownAddress = async (body: () => Promise<void>) => {
+    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
+    redisKeys.add(`rl:otp.phone_start.ip:${ip}`).add(`lock:otp.phone_start.ip:${ip}`);
+    current = appWith(true, ip);
+    try {
+      await body();
+    } finally {
+      current = appWith(true);
+    }
+  };
+
+  test('an unverified number is a decoy, and cannot be switched on for sign-in', () =>
+    ownAddress(async () => {
+      const member = await phoneMember({ enabled: false });
+      await admin.db.execute(sql`
+      UPDATE phone_numbers SET verified_at = NULL, verified_channel = NULL
+      WHERE user_id = ${member.id}::uuid`);
+      const before = sent.length;
+      const started = await start(member.e164);
+      expect(started.status).toBe(202);
+      expect(sent.length).toBe(before);
+      // The schema refuses sign-in on a number that was never verified.
+      await expect(
+        (async () =>
+          admin.db.execute(sql`
+        UPDATE phone_numbers SET sign_in_enabled = true WHERE user_id = ${member.id}::uuid`))(),
+      ).rejects.toThrow();
+    }));
+
+  test('a changed number does not sign in until it is switched on; the old one no longer does', () =>
+    ownAddress(async () => {
+      const member = await phoneMember();
+      // The change as the schema records it: the old row released (its flag left on, so the lookup
+      // itself must skip it), the new one verified with sign-in off by default.
+      const next = number();
+      await admin.db.execute(sql`
+      UPDATE phone_numbers SET released_at = now()
+      WHERE user_id = ${member.id}::uuid AND released_at IS NULL`);
+      await admin.db.execute(sql`
+      INSERT INTO phone_numbers (user_id, e164, country, verified_at, verified_channel)
+      VALUES (${member.id}::uuid, ${next}, 'NG', now(), 'sms')`);
+      const before = sent.length;
+      expect((await start(member.e164)).status).toBe(202);
+      expect((await start(next)).status).toBe(202);
+      expect(sent.length).toBe(before);
+      // Switched on for the new number, it signs in by SMS.
+      await admin.db.execute(sql`
+      UPDATE phone_numbers SET sign_in_enabled = true
+      WHERE user_id = ${member.id}::uuid AND released_at IS NULL`);
+      await redis.del(otpCooldownKey(destinationHash('sms', next)));
+      expect((await start(next)).status).toBe(202);
+      expect(sent.length).toBe(before + 1);
+    }));
+
   test('one code a minute per number, for any number (rule 6)', async () => {
     const member = await phoneMember();
     expect((await start(member.e164)).status).toBe(202);

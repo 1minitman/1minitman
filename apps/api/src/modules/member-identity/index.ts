@@ -210,3 +210,7 @@ export { mountOAuthRoutes, type OAuthRoutesDeps } from './http/oauth-routes';
 export { createOnboardingModule, type OnboardingModuleDeps } from './signup-module';
 export type { Onboarding } from './application/onboarding';
 export { mountOnboardingRoutes, type OnboardingRoutesDeps } from './http/onboarding-routes';
+// MOD-03-API-07: phone sign-in (P1; GAP-MOD03-34 to -40).
+export { createPhoneSignInModule, type PhoneSignInModuleDeps } from './phone-module';
+export type { PhoneSignIn } from './application/phone-sign-in';
+export { mountPhoneSignInRoutes, type PhoneSignInRoutesDeps } from './http/phone-sign-in-routes';
