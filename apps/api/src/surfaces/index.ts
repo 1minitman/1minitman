@@ -8,6 +8,7 @@ import {
 } from '../modules/catalogues';
 import {
   mountOAuthRoutes,
+  mountOnboardingRoutes,
   mountSignInRoutes,
   mountSignupRoutes,
   mountResetRoutes,
@@ -15,6 +16,7 @@ import {
   type EmailSignup,
   type ResetRoutesDeps,
   type OAuthSignIn,
+  type Onboarding,
   type SignInModule,
   type TokenRoutesDeps,
 } from '../modules/member-identity';
@@ -167,6 +169,8 @@ export interface SurfaceDeps {
   memberSignup?: EmailSignup;
   /** MOD-03-API-06a: Google and Apple sign-in and S2. Absent, the four routes answer 503. */
   memberOAuth?: OAuthSignIn;
+  /** MOD-03-API-03b: `PATCH /v1/me/onboarding`, `POST /v1/me/onboarding/complete`. Absent, 503. */
+  memberOnboarding?: Onboarding;
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
@@ -191,6 +195,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountOAuthRoutes(router, {
       rateLimits: deps.rateLimits,
       ...(deps.memberOAuth ? { oauth: deps.memberOAuth } : {}),
+    });
+    mountOnboardingRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberOnboarding ? { onboarding: deps.memberOnboarding } : {}),
     });
     return mountCatalogueRoute(router, 'member', deps.translations ?? unwiredTranslations);
   },
