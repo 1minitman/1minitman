@@ -80,6 +80,40 @@ test('a union nested in a field is followed the same way', () => {
   ]);
 });
 
+test('a released union keeps every branch: adding a branch or nothing passes', () => {
+  const released = doc({ anyOf: [tokenPair, webToken] });
+  const third = { type: 'object', properties: { status: { type: 'string' } } };
+  assert.deepEqual(contractBreaks('member', released, doc({ anyOf: [tokenPair, webToken] })), []);
+  assert.deepEqual(
+    contractBreaks('member', released, doc({ oneOf: [webToken, third, tokenPair] })),
+    [],
+  );
+});
+
+test("a released union fails when a branch's field is dropped or the union collapses", () => {
+  const released = doc({ anyOf: [tokenPair, webToken] });
+  const noRefresh = { ...tokenPair, properties: { ...webToken.properties } };
+  const noAccess = {
+    type: 'object',
+    properties: { token_type: { type: 'string' }, refresh_token: { type: 'string' } },
+  };
+  // No new branch keeps the whole of tokenPair: each reports what it drops.
+  assert.deepEqual(
+    contractBreaks('member', released, doc({ anyOf: [noAccess, webToken] })),
+    removed('access_token', 'refresh_token'),
+  );
+  assert.deepEqual(
+    contractBreaks('member', released, doc({ anyOf: [noRefresh] })),
+    removed('refresh_token'),
+  );
+  // Collapsed to one of its branches: the other branch's fields are gone.
+  assert.deepEqual(contractBreaks('member', released, doc(webToken)), removed('refresh_token'));
+  assert.deepEqual(
+    contractBreaks('member', released, doc({ type: 'object' })),
+    removed('token_type', 'access_token', 'refresh_token'),
+  );
+});
+
 test('removed routes, removed responses and newly required request fields still fail', () => {
   assert.deepEqual(contractBreaks('member', before, { paths: {} }), [
     'member: POST /v1/auth/refresh was removed',

@@ -50,11 +50,20 @@ const branchesOf = (doc, schema) => {
  * The fields of the old schema the new one no longer has. A new union (`anyOf`, `oneOf`) that
  * holds the old schema as a branch, unchanged or with additions only, keeps its fields: a client
  * that never asks for the other branches gets what it got before (#169's web mode). Any other
- * union is checked against every branch, so a field one branch drops is reported.
+ * union is checked against every branch, so a field one branch drops is reported. When the old
+ * schema is itself a union, each of its branches must be kept by the new schema in the same way
+ * (by some branch, if the new one is a union), so a union already released cannot shrink.
  */
 export const removedFields = (oldDoc, oldSchema, newDoc, newSchema, path = '') => {
   const before = resolve(oldDoc, oldSchema);
   const after = resolve(newDoc, newSchema);
+  const oldBranches = branchesOf(oldDoc, before);
+  if (oldBranches) {
+    const each = oldBranches.flatMap((branch) =>
+      removedFields(oldDoc, branch, newDoc, after, path),
+    );
+    return [...new Set(each)];
+  }
   const branches = branchesOf(newDoc, after);
   if (branches) {
     const each = branches.map((branch) => removedFields(oldDoc, before, newDoc, branch, path));
