@@ -55,7 +55,11 @@ if (ci && !ready) {
 const logger = createLogger('error');
 const run = crypto.randomUUID().replaceAll('-', '').slice(0, 12);
 const PASSWORD = 'a synthetic sign-in passphrase';
-const PHONE = '+2348030000000';
+/**
+ * A number per run in Ofcom's drama range (+44 7700 900000 to 900999, never assigned), so its
+ * OTP cooldown in the shared Redis and the one-account index belong to this run alone.
+ */
+const PHONE = `+447700900${String(Math.floor(Math.random() * 1000)).padStart(3, '0')}`;
 /** A test address per run (RFC 2544 benchmark range), so `login.ip` counts this run alone. */
 const IP = `198.18.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
 
@@ -358,7 +362,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     const { id, email } = await newMember();
     await admin.db.execute(sql`
       INSERT INTO phone_numbers (user_id, e164, country, number_type, verified_at, verified_channel)
-      VALUES (${id}::uuid, ${PHONE}, 'NG', 'mobile', now(), 'sms')`);
+      VALUES (${id}::uuid, ${PHONE}, 'GB', 'mobile', now(), 'sms')`);
     redisKeys
       .add(otpCooldownKey(destinationHash('sms', PHONE)))
       .add(`rl:otp.send:${sha(PHONE)}`)

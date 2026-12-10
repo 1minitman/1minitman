@@ -1,10 +1,11 @@
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { call } from '../lib/problem';
+import { collectPages } from '../lib/rbac';
 import { meQuery } from '../lib/session';
 
 // The A05 reads (MOD-01-ADM-03). Roles, the catalogue and the matrix are small and come whole;
-// grants are paged. Admin names come from `GET /admins` (`admins.read`), place names from the
+// grants are paged. Admin names (every page of them) come from `GET /admins` (`admins.read`), place names from the
 // cities list (`config.markets`), and requests waiting on a role from `GET /approvals`; each
 // is fetched only when the signed-in admin holds what it needs (GAP-MOD01-40).
 
@@ -70,10 +71,12 @@ export const useAdminNames = () => {
   const query = useQuery({
     queryKey: ['rbac', 'admin-names'],
     queryFn: () =>
-      call(
-        api.GET('/admin/v1/admins', {
-          params: { query: { limit: 100, sort: 'display_name:asc' } },
-        }),
+      collectPages((cursor) =>
+        call(
+          api.GET('/admin/v1/admins', {
+            params: { query: { limit: 100, sort: 'display_name:asc', cursor } },
+          }),
+        ),
       ),
     enabled: allowed,
     retry: false,
@@ -81,8 +84,8 @@ export const useAdminNames = () => {
   });
   const names = new Map<string, string>();
   if (me) names.set(me.admin.id, me.admin.display_name);
-  for (const admin of query.data?.items ?? []) names.set(admin.id, admin.display_name);
-  return { names, admins: query.data?.items ?? [], allowed };
+  for (const admin of query.data ?? []) names.set(admin.id, admin.display_name);
+  return { names, admins: query.data ?? [], allowed };
 };
 
 /**
@@ -94,12 +97,20 @@ export const useCityNames = (needed: boolean) => {
   const cities = useQuery({
     queryKey: ['rbac', 'cities'],
     queryFn: () =>
-      call(api.GET('/admin/v1/config/markets/cities', { params: { query: { limit: 100 } } })),
+      collectPages((cursor) =>
+        call(
+          api.GET('/admin/v1/config/markets/cities', { params: { query: { limit: 100, cursor } } }),
+        ),
+      ),
     enabled: needed && holds('config.markets'),
     retry: false,
     staleTime: 300_000,
   });
-  return new Map((cities.data?.items ?? []).map((item) => [String(item.id), item.name] as const));
+  return {
+    names: new Map((cities.data ?? []).map((item) => [String(item.id), item.name] as const)),
+    cities: cities.data ?? [],
+    allowed: holds('config.markets'),
+  };
 };
 
 /**
@@ -112,13 +123,15 @@ export const useRoleRequests = () => {
   const query = useQuery({
     queryKey: ['rbac', 'requests', tab],
     queryFn: () =>
-      call(
-        api.GET('/admin/v1/approvals', {
-          params: { query: { tab, permission_key: 'roles.manage', limit: 100 } },
-        }),
+      collectPages((cursor) =>
+        call(
+          api.GET('/admin/v1/approvals', {
+            params: { query: { tab, permission_key: 'roles.manage', limit: 100, cursor } },
+          }),
+        ),
       ),
     enabled: me !== undefined,
     retry: false,
   });
-  return query.data?.items ?? [];
+  return { requests: query.data ?? [], onlyMine: tab === 'mine' };
 };

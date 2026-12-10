@@ -1,4 +1,5 @@
 import {
+  Button,
   DataTable,
   EmptyState,
   Notice,
@@ -17,7 +18,20 @@ import {
   useCityNames,
   useRoleRequests,
 } from '../access/rbac-queries';
-import { LoadFailed, Loading, PermissionFlags, RoleRequestBanners } from '../access/rbac-ui';
+import {
+  LifecycleDialog,
+  RoleActionButtons,
+  useCanManage,
+  useLifecycleDialog,
+} from '../access/role-actions';
+import {
+  LoadFailed,
+  Loading,
+  PermissionFlags,
+  RoleRequestBanners,
+  SentNotices,
+  useSent,
+} from '../access/rbac-ui';
 import { formatDay } from '../auth/format';
 import { t } from '../lib/i18n';
 import { dataTableLabels } from '../lib/labels';
@@ -34,8 +48,8 @@ import { useMediaQuery } from '../shell/use-media-query';
 
 // Admin spec A05 `/access/roles/:id` (MOD-01-ADM-03a), boards A05b and, below 600 px, A05g.
 // The role's permissions grouped by domain with their flags, and its holders: live grants, then
-// ended ones. The History tab is not shown: no read gives a role's history (GAP-MOD01-41). Edit,
-// clone, retire, restore and "Grant to an admin" come with MOD-01-ADM-03b.
+// ended ones. The History tab is not shown: no read gives a role's history (GAP-MOD01-41). With
+// `roles.manage` (MOD-01-ADM-03b): copy, edit, retire or restore, and "Grant to an admin".
 export const Route = createFileRoute('/access/roles/$roleId')({ component: RoleDetail });
 
 type Tab = 'permissions' | 'holders';
@@ -46,8 +60,11 @@ function RoleDetail() {
   const phone = useMediaQuery('(max-width: 599px)');
   const role = useQuery(roleQuery(roleId));
   const catalogue = useQuery(permissionsQuery);
-  const requests = useRoleRequests();
+  const { requests, onlyMine } = useRoleRequests();
   const { names } = useAdminNames();
+  const canManage = useCanManage();
+  const lifecycle = useLifecycleDialog();
+  const { sent, add } = useSent();
 
   if (role.isPending || catalogue.isPending) return <Loading />;
   if (role.isError || catalogue.isError) {
@@ -141,12 +158,20 @@ function RoleDetail() {
             </span>
           </span>
         }
+        actions={
+          canManage ? (
+            <RoleActionButtons role={role.data} onLifecycle={lifecycle.open} testIdPrefix="role" />
+          ) : undefined
+        }
       />
+      <SentNotices sent={sent} />
+      <LifecycleDialog target={lifecycle.target} onClose={lifecycle.close} onSent={add} />
       <RoleRequestBanners
         requests={requests}
         roleId={roleId}
         roleName={role.data.name}
         names={names}
+        onlyMine={onlyMine}
       />
       {role.data.is_system ? (
         <Notice className="mb-4" title={t('admin.role.system_note')} />
@@ -185,7 +210,13 @@ function RoleDetail() {
             </div>
           )
         }
-        holders={<Holders roleId={roleId} names={names} />}
+        holders={
+          <Holders
+            roleId={roleId}
+            names={names}
+            canGrant={canManage && role.data.archived_at === null}
+          />
+        }
       />
     </>
   );
@@ -247,7 +278,15 @@ function RoleTabs({ permissions, holders }: { permissions: ReactNode; holders: R
 }
 
 /** Who holds the role now, then the grants that ended (expired or removed). */
-function Holders({ roleId, names }: { roleId: string; names: ReadonlyMap<string, string> }) {
+function Holders({
+  roleId,
+  names,
+  canGrant,
+}: {
+  roleId: string;
+  names: ReadonlyMap<string, string>;
+  canGrant: boolean;
+}) {
   const live = useQuery(grantsQuery({ role_id: roleId, status: 'live' }));
   const expired = useQuery(grantsQuery({ role_id: roleId, status: 'expired' }));
   const revoked = useQuery(grantsQuery({ role_id: roleId, status: 'revoked' }));
@@ -255,7 +294,7 @@ function Holders({ roleId, names }: { roleId: string; names: ReadonlyMap<string,
   const scoped = all.some((query) =>
     query.data?.items.some((grant) => grant.scope_kind === 'city'),
   );
-  const cities = useCityNames(scoped);
+  const { names: cities } = useCityNames(scoped);
 
   const failed = all.find((query) => query.isError);
   if (all.some((query) => query.isPending)) return <Loading />;
@@ -316,6 +355,15 @@ function Holders({ roleId, names }: { roleId: string; names: ReadonlyMap<string,
 
   return (
     <div className="flex flex-col gap-6" data-testid="role.holders">
+      {canGrant ? (
+        <div className="flex justify-end">
+          <Button asChild variant="secondary">
+            <Link to="/access/grants" search={{ grant: roleId }} data-testid="role.grant">
+              {t('admin.role.grant')}
+            </Link>
+          </Button>
+        </div>
+      ) : null}
       {holding.length === 0 ? (
         <EmptyState title={t('admin.role.holders_none')} />
       ) : (
