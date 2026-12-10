@@ -33,9 +33,12 @@ import { createCatalogueRepository, registerCatalogueExecutors } from '../catalo
 import { createRecordingSenders } from '@1minitman/messaging';
 import { createConsoleRepository } from '../console';
 import {
+  createAnnouncementRepository,
+  createBroadcastRepository,
   createDeliveryLogs,
   createTemplatePreview,
   createTemplateRepository,
+  registerBroadcastExecutors,
   registerTemplateExecutors,
 } from '../notifications';
 import {
@@ -180,6 +183,11 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /i18n/publish': CONFIG_WRITE,
 };
 
+/** One argon2 hash of the test password for every fixture in this file: each hash costs
+ * ~130 ms, and no test here tells two records apart by their hash. */
+let passwordHashOnce: Promise<string> | undefined;
+const sharedPasswordHash = () => (passwordHashOnce ??= hashPassword(PASSWORD));
+
 describe('the secret scanner (P-0219)', () => {
   test('API gate: the scanner finds a secret in a body, a header and a plain Set-Cookie, and an HttpOnly issuing cookie passes', () => {
     const secret = new Uint8Array(randomBytes(20));
@@ -265,8 +273,9 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     cookie: string,
     body?: unknown,
     issuesCookie = false,
+    extra: Record<string, string> = {},
   ) => {
-    const res = await record(route, await send(method, path, cookie, body), issuesCookie);
+    const res = await record(route, await send(method, path, cookie, body, extra), issuesCookie);
     const text = answers.at(-1)!.body;
     return {
       res,
@@ -275,10 +284,17 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     };
   };
 
-  const send = (method: string, path: string, cookie: string, body?: unknown) =>
+  const send = (
+    method: string,
+    path: string,
+    cookie: string,
+    body?: unknown,
+    extra: Record<string, string> = {},
+  ) =>
     app.request(`/admin/v1${path}`, {
       method,
       headers: {
+        ...extra,
         'cf-connecting-ip': from(),
         ...(cookie ? { cookie } : {}),
         ...(method === 'GET' ? {} : { 'idempotency-key': crypto.randomUUID() }),
@@ -311,7 +327,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     const email = `${label}.${run}@1minit.com`;
     const secret = generateTotpSecret();
     const factorId = crypto.randomUUID();
-    const passwordHash = await hashPassword(PASSWORD);
+    const passwordHash = await sharedPasswordHash();
     const adminId = await withAdminTx(database, async (tx) => {
       const [user] = await tx
         .insert(adminUsers)
@@ -484,7 +500,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
   /** An admin row with no factor, for the writes that need a given status or lock. */
   const plainAdmin = async (label: string, values: Partial<typeof adminUsers.$inferInsert>) => {
     const invitedOnly = values.status === 'invited';
-    const passwordHash = invitedOnly ? null : await hashPassword(PASSWORD);
+    const passwordHash = invitedOnly ? null : await sharedPasswordHash();
     const [row] = await withAdminTx(database, (tx) =>
       tx
         .insert(adminUsers)
@@ -549,6 +565,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     registerPlatformExecutors(access.approvalRegistry);
     registerCatalogueExecutors(access.approvalRegistry);
     registerTemplateExecutors(access.approvalRegistry);
+    registerBroadcastExecutors(access.approvalRegistry);
     // Every permission, through a test role: no `super_admin` grant (its holders are counted).
     roleId = await withAdminTx(database, async (tx) => {
       const [role] = await tx
@@ -615,6 +632,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         }),
       },
       notificationLogs: createDeliveryLogs({ database }),
+      notificationBroadcasts: { repository: createBroadcastRepository(database) },
+      notificationAnnouncements: { repository: createAnnouncementRepository(database) },
       configAdmin: {
         repository: createConfigAdminRepository(database),
         dropFlagCache: () => Promise.resolve(),
@@ -1180,6 +1199,75 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     );
     expect(unsuppressed.status).toBe(200);
     expect(answers.at(-1)!.body).not.toContain(suppressed);
+
+    // MOD-11 broadcasts (MOD-11-API-05a): a draft is written, edited, estimated, sent for
+    // approval and cancelled by its requester, which also withdraws the request. Its audience is a
+    // user-assigned country code, so the estimate reaches no real member.
+    const draft = await call('POST /broadcasts', 'POST', '/broadcasts', session, {
+      name: 'Scan broadcast',
+      category_key: 'news',
+      channels: ['push'],
+      audience: { countries: ['XZ'] },
+      content: { push: { en: { title: 'Scan', body: 'A broadcast written by the scan' } } },
+      reason: REASON,
+    });
+    expect(draft.status).toBe(201);
+    const broadcast = draft.json.id as string;
+    const tag = draft.res.headers.get('etag') ?? '';
+    for (const [route, method, path, body, status] of [
+      [
+        'PATCH /broadcasts/{id}',
+        'PATCH',
+        '',
+        { name: 'Scan broadcast edited', reason: REASON },
+        200,
+      ],
+      ['POST /broadcasts/{id}/estimate', 'POST', '/estimate', undefined, 200],
+      ['POST /broadcasts/{id}/schedule', 'POST', '/schedule', { reason: REASON }, 202],
+      ['POST /broadcasts/{id}/cancel', 'POST', '/cancel', { reason: REASON }, 200],
+    ] as const) {
+      // PATCH names the version it read (If-Match with the ETag of the draft's last answer).
+      const ifMatch: Record<string, string> = method === 'PATCH' ? { 'if-match': tag } : {};
+      const answer = await call(
+        route,
+        method,
+        `/broadcasts/${broadcast}${path}`,
+        session,
+        body,
+        false,
+        ifMatch,
+      );
+      expect({ route, status: answer.status }).toEqual({ route, status });
+    }
+    await withAdminTx(database, (tx) =>
+      tx.execute(sql`DELETE FROM broadcast_campaigns WHERE id = ${broadcast}::uuid`),
+    );
+
+    // MOD-11 announcements (MOD-11-API-05c-a): a draft is written for a user-assigned country code
+    // (no real member) and edited with the ETag of its answer; both answers are scanned.
+    const drafted = await call('POST /announcements', 'POST', '/announcements', session, {
+      title_key: 'scan.announcement.title',
+      body_key: 'scan.announcement.body',
+      placement: ['inbox'],
+      audience: { countries: ['XZ'] },
+      starts_at: '2026-12-01T08:00:00Z',
+      reason: REASON,
+    });
+    expect(drafted.status).toBe(201);
+    const announcement = drafted.json.id as string;
+    const edited = await call(
+      'PATCH /announcements/{id}',
+      'PATCH',
+      `/announcements/${announcement}`,
+      session,
+      { priority: 1, reason: REASON },
+      false,
+      { 'if-match': drafted.res.headers.get('etag') ?? '' },
+    );
+    expect(edited.status).toBe(200);
+    await withAdminTx(database, (tx) =>
+      tx.execute(sql`DELETE FROM in_app_announcements WHERE id = ${announcement}::uuid`),
+    );
 
     // B decides: approves (and so executes) the rename, rejects the permission change. A cancels
     // every request still pending, so none is left open on the shared database.

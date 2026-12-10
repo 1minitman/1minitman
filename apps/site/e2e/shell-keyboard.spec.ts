@@ -64,8 +64,15 @@ test.describe('focus order', () => {
         const page = await context.newPage();
         await page.goto(path);
         // Only links that lead somewhere are built (lib/navigation.ts), so these are all the
-        // stops there are until the pages behind the header and footer links exist.
-        expect(await tabStops(page)).toEqual(['#main', 'header.brand.home', 'header.theme']);
+        // stops there are until the pages behind the header and footer links exist. The header's
+        // language switcher shows from 1024 px; the footer's always (W04). A closed list adds none.
+        expect(await tabStops(page)).toEqual([
+          '#main',
+          'header.brand.home',
+          ...(width >= 1024 ? ['header.language.button'] : []),
+          'header.theme',
+          'footer.language.button',
+        ]);
         await expect(page.getByTestId('header.brand.home')).toHaveAttribute('href', path);
         await context.close();
       });
@@ -76,16 +83,22 @@ test.describe('focus order', () => {
     await page.goto('/');
     await tabStops(page);
     const back: string[] = [];
-    for (let presses = 0; presses < 3; presses += 1) {
+    for (let presses = 0; presses < 5; presses += 1) {
       await page.keyboard.press('Shift+Tab');
       back.push(await focused(page));
     }
-    expect(back).toEqual(['header.theme', 'header.brand.home', '#main']);
+    expect(back).toEqual([
+      'footer.language.button',
+      'header.theme',
+      'header.language.button',
+      'header.brand.home',
+      '#main',
+    ]);
   });
 
   test('every stop shows the focus ring when reached by keyboard', async ({ page }) => {
     await page.goto('/');
-    for (let presses = 0; presses < 3; presses += 1) {
+    for (let presses = 0; presses < 5; presses += 1) {
       await page.keyboard.press('Tab');
       const ring = await page.evaluate(() => {
         const style = getComputedStyle(document.activeElement!);

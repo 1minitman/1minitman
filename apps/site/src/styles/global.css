@@ -72,5 +72,11 @@
       animation-duration: 0.01ms !important;
       transition-duration: 150ms !important;
     }
+    /* The closed part of a <details> (W04's language list) is not rendered, so a transition
+       there never runs and never ends; nothing in it can be seen changing anyway. */
+    details:not([open]) > :not(summary),
+    details:not([open]) > :not(summary) * {
+      transition-duration: 0s !important;
+    }
   }
 }

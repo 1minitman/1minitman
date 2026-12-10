@@ -13,6 +13,7 @@ describe('parseEnv', () => {
         sentryDsn: undefined,
         appEnv: 'local',
         release: undefined,
+        siteUrl: undefined,
       });
     }
   });
@@ -24,12 +25,14 @@ describe('parseEnv', () => {
         VITE_SENTRY_DSN: 'https://key@sentry.example/1',
         VITE_APP_ENV: 'production',
         VITE_RELEASE: 'abc123',
+        PUBLIC_SITE_URL: 'https://site.example',
       }),
     ).toEqual({
       apiUrl: 'https://api.example',
       sentryDsn: 'https://key@sentry.example/1',
       appEnv: 'production',
       release: 'abc123',
+      siteUrl: 'https://site.example',
     });
   });
 
