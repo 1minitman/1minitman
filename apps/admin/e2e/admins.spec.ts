@@ -159,10 +159,19 @@ test.describe('admins list', () => {
     await expect(page.getByTestId('admins.only-you')).toHaveText('No admins besides you.');
   });
 
-  test('without admins.read, shows the refusal with its reference', async ({ page }) => {
-    await open(page, '/access/admins', { permissions: ['roles.read'] });
-    await expect(page.getByText("We couldn't load the admins.")).toBeVisible();
-    await expect(page.getByText('req_admins_1')).toBeVisible();
+  test('without admins.read, the shell says the page is not theirs and asks the API nothing', async ({
+    page,
+  }) => {
+    const console = await open(page, '/access/admins', { permissions: ['roles.read'] });
+    await expect(page.getByTestId('shell.access.denied')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText("You can't open this page");
+    await expect(
+      page.getByText("Admins needs a permission you don't have. Ask a super admin if you need it."),
+    ).toBeVisible();
+    expect(console.sent('GET /admin/v1/admins')).toHaveLength(0);
+    // Back to the first page they may open: Roles, under "Admin & Access".
+    await page.getByTestId('shell.access.home').click();
+    await expect(page).toHaveURL(/\/access\/roles$/);
   });
 
   test('shows as cards on a phone, with no way to change anyone', async ({ page }) => {
