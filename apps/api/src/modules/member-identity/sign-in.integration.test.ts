@@ -29,8 +29,10 @@ import {
   accessTokenKeysFromEnv,
   createAccessTokens,
   createCredentialCore,
+  createPasswordChange,
   createSessionTokens,
   createSignInModule,
+  mountAccountRoutes,
   mountSignInRoutes,
   pendingSignInKey,
   reauthKey,
@@ -125,6 +127,15 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     app.notFound(notFoundHandler);
     const v1 = createRouter().basePath('/v1') as Router;
     mountSignInRoutes(v1, { guards, rateLimits, signIn });
+    // PUT /v1/me/password (MOD-03-API-08, GAP-MOD03-76) on the same module: re-auth's check.
+    const passwordChange = createPasswordChange({
+      database,
+      checkCurrent: (memberId, password) => signIn.checkPassword(memberId, password),
+      newPassword: core.newPassword,
+      tokens: sessions,
+      logger,
+    });
+    mountAccountRoutes(v1, { guards, passwordChange });
     app.route('/', v1);
     return app;
   };
@@ -419,6 +430,134 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     const reauth = await post('/auth/reauth', { password: PASSWORD }, auth);
     expect(reauth.status).toBe(403);
     expect(((await reauth.json()) as { reason: string }).reason).toBe('suspended');
+  });
+
+  describe('PUT /v1/me/password (MOD-03-API-08, GAP-MOD03-76)', () => {
+    const NEW_PASSWORD = 'a new synthetic passphrase';
+    const put = (token: string, body: unknown, target = app) =>
+      target.request('/v1/me/password', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+        body: JSON.stringify(body),
+      });
+    const change = (signOutOthers: boolean, current = PASSWORD, next = NEW_PASSWORD) => ({
+      current_password: current,
+      new_password: next,
+      sign_out_others: signOutOthers,
+    });
+    const credential = async (memberId: string) => {
+      const [row] = await admin.db.execute<{ hash: string; must_change: boolean }>(sql`
+        SELECT password_hash AS hash, must_change FROM password_credentials
+         WHERE user_id = ${memberId}::uuid`);
+      return row!;
+    };
+    const session = async (sessionId: string) => {
+      const [row] = await admin.db.execute<{ revoked: boolean; reason: string | null }>(sql`
+        SELECT revoked_at IS NOT NULL AS revoked, revoke_reason::text AS reason
+          FROM sessions WHERE id = ${sessionId}::uuid`);
+      return row!;
+    };
+    const n19 = async (memberId: string) =>
+      (
+        await admin.db.execute<{ id: string }>(sql`
+          SELECT id::text AS id FROM notifications
+           WHERE user_id = ${memberId}::uuid AND template_code = 'N19'`)
+      ).length;
+
+    test('M+, the current password as at re-auth, the E5 policy on new_password', async () => {
+      const { id, email } = await newMember();
+      const { access_token: token, sessionId } = await signInNewDevice(email, `device-${run}-p1`);
+      const auth = { authorization: `Bearer ${token}` };
+      // Outside the re-auth window: 403, nothing checked.
+      const outside = await put(token, change(true));
+      expect(outside.status).toBe(403);
+      expect(((await outside.json()) as { reason: string }).reason).toBe('reauth_required');
+
+      expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(204);
+      const before = await credential(id);
+      // A wrong current password is 401 and counts toward the pause, as at re-auth.
+      const counter = `rl:login.account:${accountSubject(email)}`;
+      expect(await redis.exists(counter)).toBe(false);
+      expect((await put(token, change(true, 'wrong'))).status).toBe(401);
+      expect(await redis.exists(counter)).toBe(true);
+      // The new password meets the E5 rule; the refusal names new_password.
+      const short = await put(token, change(true, PASSWORD, 'short'));
+      expect(short.status).toBe(422);
+      expect(
+        ((await short.json()) as { errors: { path: string; code: string }[] }).errors,
+      ).toMatchObject([{ path: 'new_password', code: 'too_short' }]);
+      // sign_out_others has no default.
+      expect(
+        (await put(token, { current_password: PASSWORD, new_password: NEW_PASSWORD })).status,
+      ).toBe(422);
+      expect((await credential(id)).hash).toBe(before.hash);
+      expect(await n19(id)).toBe(0);
+      expect((await session(sessionId)).revoked).toBe(false);
+    });
+
+    test('a change ends the other sessions as password_changed and queues N19; must_change refuses', async () => {
+      const { id, email } = await newMember();
+      const other = await signInNewDevice(email, `device-${run}-p2`);
+      const me = await signInNewDevice(email, `device-${run}-p3`);
+      const auth = { authorization: `Bearer ${me.access_token}` };
+      expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(204);
+      // A password that must change (PM6 "not me", GAP-MOD03-48) no longer proves anything here,
+      // as at re-auth: the member resets it instead.
+      await admin.db.execute(sql`
+        UPDATE password_credentials SET must_change = true WHERE user_id = ${id}::uuid`);
+      expect((await put(me.access_token, change(true))).status).toBe(401);
+      await admin.db.execute(sql`
+        UPDATE password_credentials SET must_change = false WHERE user_id = ${id}::uuid`);
+
+      expect((await put(me.access_token, change(true))).status).toBe(204);
+      expect(await session(other.sessionId)).toEqual({ revoked: true, reason: 'password_changed' });
+      expect(await redis.exists(sessionDenyKey(other.sessionId))).toBe(true);
+      expect((await session(me.sessionId)).revoked).toBe(false);
+      expect((await credential(id)).must_change).toBe(false);
+      expect(await n19(id)).toBe(1);
+      // The new password signs in; the old one no longer does.
+      expect(
+        (
+          await post('/auth/password/login', {
+            email,
+            password: PASSWORD,
+            device_id: `device-${run}-p3`,
+          })
+        ).status,
+      ).toBe(401);
+      expect(
+        (
+          await post('/auth/password/login', {
+            email,
+            password: NEW_PASSWORD,
+            device_id: `device-${run}-p3`,
+          })
+        ).status,
+      ).toBe(200);
+    });
+
+    test('without sign_out_others the other sessions stay; a deny-list failure changes nothing', async () => {
+      const { id, email } = await newMember();
+      const other = await signInNewDevice(email, `device-${run}-p4`);
+      const me = await signInNewDevice(email, `device-${run}-p5`);
+      const auth = { authorization: `Bearer ${me.access_token}` };
+      expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(204);
+
+      const before = await credential(id);
+      const failing = appWith(
+        { email: emailSender, phone: phoneSender },
+        { deny: () => Promise.reject(new Error('redis down')) },
+      );
+      expect((await put(me.access_token, change(true), failing)).status).toBe(503);
+      expect((await credential(id)).hash).toBe(before.hash);
+      expect((await session(other.sessionId)).revoked).toBe(false);
+      expect(await n19(id)).toBe(0);
+
+      expect((await put(me.access_token, change(false))).status).toBe(204);
+      expect((await session(other.sessionId)).revoked).toBe(false);
+      expect((await credential(id)).hash).not.toBe(before.hash);
+      expect(await n19(id)).toBe(1);
+    });
   });
 
   test('re-auth by password and by e-mail code opens the window; a wrong password is 401', async () => {
