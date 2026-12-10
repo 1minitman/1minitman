@@ -22,6 +22,7 @@ import {
 } from './modules/catalogues';
 import {
   createNotifications,
+  createDeliveryLogs,
   createTemplatePreview,
   createTemplateRepository,
   registerTemplateExecutors,
@@ -534,6 +535,7 @@ const app = createApp({
         },
       }),
     },
+    notificationLogs: createDeliveryLogs({ database: adminDatabase }),
     console: { repository: createConsoleRepository(adminDatabase) },
     configAdmin: {
       repository: createConfigAdminRepository(adminDatabase),

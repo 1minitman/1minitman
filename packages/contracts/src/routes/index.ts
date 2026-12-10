@@ -10,6 +10,7 @@ export * from './i18n';
 export * from './public';
 export * from './config-admin';
 export * from './notification-templates';
+export * from './notification-logs';
 export * from './platform-admin';
 export * from './member-auth';
 export * from './member-oauth';
