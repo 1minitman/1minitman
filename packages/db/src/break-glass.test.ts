@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { eq, ne, sql } from 'drizzle-orm';
+import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import { BREAK_GLASS_ROLE, superAdminRecipients } from './break-glass';
 import { createDatabase, type Database } from './client';
 import { adminRoles, adminUserRoles, adminUsers } from './schema';
@@ -52,8 +52,14 @@ const breakGlassAccount = async (tx: Tx, run: string): Promise<string> => {
     id = made?.id ?? (await take());
   }
   if (!id) throw new Error('no break-glass account to take or make');
-  // Left out for being the break-glass account, not for its status.
+  // Left out for being the break-glass account, not for its status. A live grant it already
+  // holds (an activated account) is revoked here, so the test's own grant is its only one
+  // (uq_admin_user_role_live).
   await tx.update(adminUsers).set({ status: 'active' }).where(eq(adminUsers.id, id));
+  await tx
+    .update(adminUserRoles)
+    .set({ revokedAt: sql`now()` })
+    .where(and(eq(adminUserRoles.adminId, id), isNull(adminUserRoles.revokedAt)));
   return id;
 };
 
@@ -164,6 +170,37 @@ describe.skipIf(!ready)('superAdminRecipients, typed', () => {
     expect(own(typed)).toEqual(own(reference));
     expect(own(typed)).toEqual([told.first, told.later]);
     for (const id of Object.values(left)) expect(typed).not.toContain(id);
+  });
+
+  test('an activated break-glass account (a live break-glass grant) is still left out', async () => {
+    const { typed, reference, account, told } = await rolledBack(async (tx) => {
+      // The account as `POST /break-glass/activate` leaves it: a live, global, break-glass grant
+      // of the role, as another suite may have committed it.
+      const account = await breakGlassAccount(tx, crypto.randomUUID().slice(0, 8));
+      const [superRole] = await tx
+        .select({ id: adminRoles.id })
+        .from(adminRoles)
+        .where(eq(adminRoles.key, BREAK_GLASS_ROLE));
+      await tx.insert(adminUserRoles).values({
+        adminId: account,
+        roleId: superRole!.id,
+        isBreakGlass: true,
+        grantedAt: new Date(Date.now() - 3_600_000),
+        expiresAt: new Date(Date.now() + 3_600_000),
+      });
+      const ids = await seed(tx);
+      return {
+        typed: await superAdminRecipients(tx),
+        reference: await referenceRecipients(tx),
+        account,
+        ...ids,
+      };
+    });
+    expect(typed).not.toContain(account);
+    const mine = new Set<string>([account, ...Object.values(told)]);
+    const own = (ids: string[]) => ids.filter((id) => mine.has(id));
+    expect(own(typed)).toEqual(own(reference));
+    expect(own(typed)).toEqual([told.first, told.later]);
   });
 
   test('in the same order as the raw SQL: by id as text, each admin once', async () => {
