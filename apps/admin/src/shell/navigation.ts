@@ -237,13 +237,6 @@ export const NAVIGATION: NavGroup[] = [
         milestone: 'M7',
         permission: 'config.app_versions',
       },
-      {
-        label: 'admin.nav.platform_maintenance',
-        to: '/platform/maintenance',
-        module: 'A31',
-        milestone: 'M7',
-        permission: 'config.maintenance',
-      },
     ],
   },
   {

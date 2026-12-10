@@ -1,4 +1,4 @@
-import type { Page, Route } from '@playwright/test';
+import { expect, type Page, type Request, type Route } from '@playwright/test';
 
 /**
  * The console API, answered at the network boundary for browser tests. It keeps just enough
@@ -596,10 +596,6 @@ const PATTERNS: [RegExp, string][] = [
   ],
   [/^\/admin\/v1\/config\/flags\/[a-z0-9_.]+$/, '/admin/v1/config/flags/{key}'],
   [/^\/admin\/v1\/config\/remote\/[a-z0-9_.]+$/, '/admin/v1/config/remote/{key}'],
-  [
-    /^\/admin\/v1\/config\/maintenance\/[0-9a-f-]{36}\/cancel$/,
-    '/admin/v1/config/maintenance/{id}/cancel',
-  ],
   [/^\/admin\/v1\/approvals\/[0-9a-f-]{36}$/, '/admin/v1/approvals/{approval_id}'],
   [/^\/admin\/v1\/approvals\/[0-9a-f-]{36}\/approve$/, '/admin/v1/approvals/{approval_id}/approve'],
   [/^\/admin\/v1\/approvals\/[0-9a-f-]{36}\/reject$/, '/admin/v1/approvals/{approval_id}/reject'],
@@ -614,6 +610,12 @@ export interface FakeConsole {
   sent: (operation: string) => unknown[];
   /** The `Idempotency-Key` of each request to one operation. */
   keys: (operation: string) => (string | null)[];
+  /**
+   * Resolves once every `/admin/v1` request the page has sent is answered and read. Change
+   * `state` after it, not before: a read already in flight was answered from the old state,
+   * and the app may still act on that answer (a 401 sends it to sign-in).
+   */
+  settled: () => Promise<void>;
 }
 
 const states = new WeakMap<Page, FakeState>();
@@ -666,6 +668,15 @@ export const fakeConsoleApi = async (
     const template = PATTERNS.find(([pattern]) => pattern.test(path))?.[1] ?? path;
     return `${method} ${template}`;
   };
+
+  // Requests the page has sent and not yet received in full (the browser's view, not the route's).
+  const open = new Set<Request>();
+  const api = (request: Request) => new URL(request.url()).pathname.startsWith('/admin/v1/');
+  page.on('request', (request) => {
+    if (api(request)) open.add(request);
+  });
+  page.on('requestfinished', (request) => open.delete(request));
+  page.on('requestfailed', (request) => open.delete(request));
 
   await page.route('**/admin/v1/**', async (route: Route) => {
     const request = route.request();
@@ -733,6 +744,7 @@ export const fakeConsoleApi = async (
       state.calls
         .filter((call) => operationOf(call.method, call.path) === operation)
         .map((call) => call.body),
+    settled: () => expect.poll(() => open.size, { message: 'API requests still open' }).toBe(0),
   };
 };
 
