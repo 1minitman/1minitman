@@ -258,7 +258,8 @@ function Request({
           </section>
         </div>
         <div className="min-w-0">
-          <DecisionPanel approval={approval} names={names} />
+          {/* Keyed by request: its idempotency keys never carry over to another one. */}
+          <DecisionPanel key={approval.id} approval={approval} names={names} />
           <section aria-labelledby="approval-facts" data-testid="approval.facts">
             <h2 id="approval-facts" className="mb-2 text-heading-sm font-bold">
               {t('admin.approvals.facts_title')}

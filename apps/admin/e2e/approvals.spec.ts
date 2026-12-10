@@ -355,6 +355,28 @@ test.describe('deciding', () => {
     expect(decisions(console, 'reject')).toEqual([{ note: 'Use the reviewer role instead.' }]);
   });
 
+  test('rejects only after "Confirm it\'s you", once', async ({ page }) => {
+    const console = await open(page, page$(APPROVAL.newRole), {
+      permissions: DECIDER,
+      recentlyVerified: false,
+    });
+    const panel = page.getByTestId('approval.decision');
+    await panel.getByTestId('approval.reject').click();
+    await panel.getByTestId('approval.note-input').fill('Use the reviewer role instead.');
+    await panel.getByTestId('approval.reject-send').click();
+    await expect(page.getByTestId('step-up')).toContainText('Needed to reject this request.');
+    await expect(page.getByTestId('approval.status')).toHaveText('Waiting for a decision');
+    await page.getByTestId('step-up.code').fill(GOOD_CODE);
+    await page.getByTestId('step-up.confirm').click();
+
+    await expect(page.getByTestId('approval.status')).toHaveText('Rejected');
+    expect(console.sent('POST /admin/v1/auth/step-up')).toHaveLength(1);
+    // The refused try and the one after "Confirm it's you" carry one key.
+    const keys = console.keys('POST /admin/v1/approvals/{approval_id}/reject');
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
   test('an approval note shorter than 5 characters is stopped before sending', async ({ page }) => {
     const console = await open(page, page$(APPROVAL.newRole), { permissions: DECIDER });
     await page.getByTestId('approval.note-input').fill('ok');
