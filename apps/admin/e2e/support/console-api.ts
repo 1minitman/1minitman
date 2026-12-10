@@ -596,6 +596,10 @@ const PATTERNS: [RegExp, string][] = [
   ],
   [/^\/admin\/v1\/config\/flags\/[a-z0-9_.]+$/, '/admin/v1/config/flags/{key}'],
   [/^\/admin\/v1\/config\/remote\/[a-z0-9_.]+$/, '/admin/v1/config/remote/{key}'],
+  [
+    /^\/admin\/v1\/config\/maintenance\/[0-9a-f-]{36}\/cancel$/,
+    '/admin/v1/config/maintenance/{id}/cancel',
+  ],
   [/^\/admin\/v1\/approvals\/[0-9a-f-]{36}$/, '/admin/v1/approvals/{approval_id}'],
   [/^\/admin\/v1\/approvals\/[0-9a-f-]{36}\/approve$/, '/admin/v1/approvals/{approval_id}/approve'],
   [/^\/admin\/v1\/approvals\/[0-9a-f-]{36}\/reject$/, '/admin/v1/approvals/{approval_id}/reject'],
