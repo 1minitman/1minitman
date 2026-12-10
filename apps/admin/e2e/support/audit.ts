@@ -1,4 +1,4 @@
-import { ADMIN_ID, OTHER_ADMIN_ID, type FakeConsole } from './console-api';
+import { ADMIN_ID, OTHER_ADMIN_ID, permitted, problem, type FakeConsole } from './console-api';
 import { APPROVAL } from './approvals';
 import { ROLE } from './rbac';
 
@@ -134,7 +134,10 @@ export const answerAudit = (
     maxDays = 31,
     chain = 'verified',
     run = chainRun('ok'),
+    rows: all = auditRows(),
   }: {
+    /** The rows the log holds; a test may add one to it, as a new write would. */
+    rows?: AuditRowFixture[];
     maxDays?: number;
     chain?: 'verified' | 'broken' | 'unchecked';
     run?: ReturnType<typeof chainRun> | null;
@@ -155,15 +158,17 @@ export const answerAudit = (
       };
     }
     const exact = ['admin_id', 'actor_kind', 'target_type', 'target_id', 'permission_key'];
-    const rows = auditRows().filter(
-      (row) =>
-        exact.every((key) => !query.get(key) || row[key as keyof Row] === query.get(key)) &&
-        (!query.get('action') || row.action.startsWith(query.get('action') ?? '')) &&
-        (!query.get('approval_id') || row.approval_id === query.get('approval_id')) &&
-        (!query.get('q') || row.request_id === query.get('q')) &&
-        (!query.get('has_reason') ||
-          (row.reason !== null) === (query.get('has_reason') === 'true')),
-    );
+    const rows = [...all]
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .filter(
+        (row) =>
+          exact.every((key) => !query.get(key) || row[key as keyof Row] === query.get(key)) &&
+          (!query.get('action') || row.action.startsWith(query.get('action') ?? '')) &&
+          (!query.get('approval_id') || row.approval_id === query.get('approval_id')) &&
+          (!query.get('q') || row.request_id === query.get('q')) &&
+          (!query.get('has_reason') ||
+            (row.reason !== null) === (query.get('has_reason') === 'true')),
+      );
     if (query.get('sort') === 'created_at:asc') rows.reverse();
     return {
       status: 200,
@@ -171,7 +176,7 @@ export const answerAudit = (
     };
   });
   console.answer('GET /admin/v1/audit/{created_at}/{id}', (_body, _state, path) => {
-    const found = auditRows().find((row) => path.endsWith(`/${row.id}`));
+    const found = all.find((row) => path.endsWith(`/${row.id}`));
     if (!found) return { status: 404, json: { reason: 'not_found', status: 404 } };
     return { status: 200, json: detail(found, chain) };
   });
@@ -183,3 +188,99 @@ export const auditQueries = (console: FakeConsole) =>
   console.state.calls
     .filter((call) => call.path === '/admin/v1/audit')
     .map((call) => new URLSearchParams(call.query));
+
+export const EXPORT_ID = '00000000-0000-4000-8000-0000000e7a01';
+export const DOWNLOAD_PATH = '/downloads/audit_2026-11-02_2026-11-18.csv';
+
+export type ExportFixture = Record<string, unknown> & { id: string; status: string };
+
+export const exportItem = (over: Partial<ExportFixture> = {}): ExportFixture => ({
+  id: EXPORT_ID,
+  module: 'A07',
+  kind: 'audit_log',
+  format: 'csv',
+  status: 'ready',
+  filters: {},
+  created_at: '2026-11-19T19:40:00.000Z',
+  expires_at: '2026-11-20T19:41:00.000Z',
+  row_count: '30118',
+  bytes: '5200000',
+  error: null,
+  download_count: 0,
+  downloaded_at: null,
+  ...over,
+});
+
+/**
+ * The export paths: the request (needs `audit.export` and a recent check), my exports, and the
+ * download link. `items` is the admin's own exports; a new request is added to it as `queued`,
+ * and `after` says what it becomes the next time the list is read once `build.done` is true.
+ */
+export const answerExports = (
+  console: FakeConsole,
+  {
+    items = [],
+    after = 'ready',
+    build = { done: true },
+  }: {
+    items?: ExportFixture[];
+    after?: string;
+    /** While `done` is false a queued export stays queued, so a test sees it building. */
+    build?: { done: boolean };
+  } = {},
+) => {
+  console.answer('POST /admin/v1/audit/exports', (body, state) => {
+    const refused = permitted(state, 'audit.export');
+    if (refused) return refused;
+    const request = body as { format: string; filters: object };
+    const made = exportItem({
+      id: '00000000-0000-4000-8000-0000000e7a02',
+      status: 'queued',
+      format: request.format,
+      filters: request.filters,
+      created_at: new Date().toISOString(),
+      expires_at: null,
+      row_count: null,
+      bytes: null,
+    });
+    items.unshift(made);
+    return { status: 202, json: made };
+  });
+  console.answer('GET /admin/v1/exports', () => {
+    const json = {
+      items: items.map((item) => ({ ...item })),
+      next_cursor: null,
+      prev_cursor: null,
+      has_more: false,
+    };
+    for (const item of items) {
+      if (item.status === 'queued' && build.done) {
+        Object.assign(
+          item,
+          after === 'ready'
+            ? {
+                status: 'ready',
+                row_count: '30118',
+                bytes: '5200000',
+                expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+              }
+            : { status: after, error: 'stopped' },
+        );
+      }
+    }
+    return { status: 200, json };
+  });
+  console.answer('POST /admin/v1/exports/{id}/download-link', (_body, state, path) => {
+    const refused = permitted(state, 'audit.export');
+    if (refused) return refused;
+    const item = items.find((entry) => path.includes(entry.id));
+    if (!item) return problem(404, 'not_found');
+    if (item.status === 'expired') return problem(410, 'expired');
+    if (item.status !== 'ready') return problem(409, 'illegal_state');
+    item.download_count = Number(item.download_count) + 1;
+    return {
+      status: 200,
+      json: { url: DOWNLOAD_PATH, expires_at: item.expires_at },
+    };
+  });
+};
