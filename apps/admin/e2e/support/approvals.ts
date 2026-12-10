@@ -1,4 +1,4 @@
-import { ADMIN_ID, OTHER_ADMIN_ID, permitted, problem, type FakeConsole } from './console-api';
+import { ADMIN_ID, OTHER_ADMIN_ID, type FakeConsole } from './console-api';
 import { ROLE, THIRD_ADMIN_ID } from './rbac';
 
 // Made-up approval requests for the A06 pages (MOD-01-ADM-04a). Ids end in a short readable
@@ -207,55 +207,5 @@ export const answerApprovals = (
         ],
       },
     };
-  });
-};
-
-const NOTE = { min: 5, max: 2000 };
-const noteOf = (body: unknown) =>
-  typeof (body as { note?: unknown } | null)?.note === 'string'
-    ? (body as { note: string }).note.trim()
-    : undefined;
-
-/**
- * The decisions (MOD-01-ADM-04b), as the API makes them: approve and reject need
- * `approvals.decide` and a fresh check, never by the requester; cancel only by the requester
- * while pending. Each changes the request in `items`, so the page reads the new state.
- */
-export const answerDecisions = (console: FakeConsole, items: ApprovalFixture[]) => {
-  const find = (path: string) => items.find((item) => path.includes(item.id));
-  const decide = (verb: 'approve' | 'reject') =>
-    console.answer(`POST /admin/v1/approvals/{approval_id}/${verb}`, (body, state, path) => {
-      const refused = permitted(state, 'approvals.decide');
-      if (refused) return refused;
-      const item = find(path);
-      if (!item) return problem(404, 'not_found');
-      if (item.requested_by === ADMIN_ID) return problem(403, 'approval_self');
-      const open = verb === 'approve' ? ['pending', 'failed'] : ['pending'];
-      if (!open.includes(item.status)) return problem(409, 'not_pending');
-      const note = noteOf(body);
-      if (
-        (verb === 'reject' && note === undefined) ||
-        (note !== undefined && (note.length < NOTE.min || note.length > NOTE.max))
-      ) {
-        return problem(422, 'validation', { errors: [{ path: 'note', code: 'too_short' }] });
-      }
-      const at = new Date().toISOString();
-      Object.assign(item, {
-        status: verb === 'approve' ? 'executed' : 'rejected',
-        decided_by: ADMIN_ID,
-        decided_at: at,
-        decision_note: note ?? null,
-        ...(verb === 'approve' ? { executed_at: at, execution_error: null } : {}),
-      });
-      return { status: 200, json: item };
-    });
-  decide('approve');
-  decide('reject');
-  console.answer('POST /admin/v1/approvals/{approval_id}/cancel', (_body, _state, path) => {
-    const item = find(path);
-    if (!item || item.requested_by !== ADMIN_ID) return problem(404, 'not_found');
-    if (item.status !== 'pending') return problem(409, 'not_pending');
-    Object.assign(item, { status: 'cancelled' });
-    return { status: 200, json: item };
   });
 };

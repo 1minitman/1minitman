@@ -31,8 +31,8 @@ describe('locales', () => {
 
 // MOD-02-I18N-01 (GAP-MOD02-03): English for the keys seeded rows reference, taken from the design
 // boards. They go into i18n_strings through the import command, so each must be ICU-safe: no
-// placeholder except the variables named below for that key, and the typographic apostrophe,
-// never the straight one, which ICU reads as a quote (1MM-STD-17).
+// placeholder (none of them has a variable yet) and the typographic apostrophe, never the
+// straight one, which ICU reads as a quote (1MM-STD-17).
 const SEEDED_PREFIXES = [
   'vibe.',
   'ind.',
@@ -52,13 +52,6 @@ const SEEDED_PREFIXES = [
   'plan.',
   'product.',
 ];
-/**
- * The only seeded keys with variables, and exactly which (simple `{name}` arguments). N39's body
- * carries the code and its life in minutes (MOD-11-DB-01a, TRX-146).
- */
-const VARIABLES: Record<string, string[]> = { 'n39.body': ['code', 'minutes'] };
-const placeholders = (value: string) => [...value.matchAll(/\{([a-z_]+)\}/g)].map((m) => m[1]);
-
 const seeded = Object.entries(en).filter(
   ([key]) =>
     SEEDED_PREFIXES.some((prefix) => key.startsWith(prefix)) ||
@@ -78,17 +71,10 @@ describe('seeded keys (MOD-02-I18N-01)', () => {
     expect(pick['plan.free']).toBe('Free');
   });
 
-  test('ICU-safe: only the named variables, no straight apostrophe', () => {
+  test('ICU-safe: no placeholder, no straight apostrophe', () => {
     expect(seeded.length).toBeGreaterThanOrEqual(298);
     for (const [key, value] of seeded) {
-      const named = VARIABLES[key] ?? [];
-      expect({ key, variables: placeholders(value).sort() }).toEqual({
-        key,
-        variables: [...named].sort(),
-      });
-      // Nothing else in braces: no plural, select or stray brace.
-      const rest = value.replace(/\{[a-z_]+\}/g, '');
-      expect({ key, brace: /[{}]/.test(rest) }).toEqual({ key, brace: false });
+      expect({ key, brace: /[{}]/.test(value) }).toEqual({ key, brace: false });
       expect({ key, straight: value.includes("'") }).toEqual({ key, straight: false });
     }
   });
