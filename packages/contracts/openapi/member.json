@@ -90,6 +90,7 @@
                     "reserved",
                     "breached",
                     "disposable_email",
+                    "provider_email_unverified",
                     "voip_blocked",
                     "not_allowed",
                     "self"
@@ -793,6 +794,348 @@
           "refresh_token"
         ]
       },
+      "PasswordResetStarted": {
+        "type": "object",
+        "properties": {
+          "resend_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "resend_at",
+          "expires_at"
+        ]
+      },
+      "PasswordResetStart": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ]
+      },
+      "PasswordResetToken": {
+        "type": "object",
+        "properties": {
+          "reset_token": {
+            "type": "string"
+          },
+          "reset_token_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "reset_token",
+          "reset_token_expires_at"
+        ]
+      },
+      "PasswordResetVerify": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 12
+          }
+        },
+        "required": [
+          "email",
+          "code"
+        ]
+      },
+      "PasswordResetComplete": {
+        "type": "object",
+        "properties": {
+          "reset_token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "new_password": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          }
+        },
+        "required": [
+          "reset_token",
+          "new_password"
+        ],
+        "additionalProperties": false
+      },
+      "PasswordLoginResponse": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/MemberSignedIn"
+          },
+          {
+            "$ref": "#/components/schemas/DeviceConfirmationRequired"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "status",
+          "mapping": {
+            "signed_in": "#/components/schemas/MemberSignedIn",
+            "device_confirmation_required": "#/components/schemas/DeviceConfirmationRequired"
+          }
+        }
+      },
+      "MemberSignedIn": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "signed_in"
+            ]
+          },
+          "token_type": {
+            "type": "string",
+            "enum": [
+              "Bearer"
+            ]
+          },
+          "access_token": {
+            "type": "string"
+          },
+          "access_token_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "refresh_token": {
+            "type": "string"
+          },
+          "refresh_token_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "account_status": {
+            "type": "string",
+            "enum": [
+              "onboarding",
+              "active",
+              "restricted",
+              "suspended",
+              "banned",
+              "deletion_pending"
+            ]
+          },
+          "onboarding_step": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 10
+          },
+          "new_device": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "status",
+          "token_type",
+          "access_token",
+          "access_token_expires_at",
+          "refresh_token",
+          "refresh_token_expires_at",
+          "account_status",
+          "onboarding_step",
+          "new_device"
+        ]
+      },
+      "DeviceConfirmationRequired": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "device_confirmation_required"
+            ]
+          },
+          "pending_token": {
+            "type": "string"
+          },
+          "pending_token_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "email",
+                "sms",
+                "whatsapp",
+                "voice"
+              ]
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "status",
+          "pending_token",
+          "pending_token_expires_at",
+          "channels"
+        ]
+      },
+      "PasswordLoginRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 254
+          },
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "device_id": {
+            "type": "string",
+            "pattern": "^[\\x21-\\x7e]{8,128}$",
+            "description": "Install identifier, 8 to 128 printable ASCII characters."
+          },
+          "integrity_token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 8192
+          }
+        },
+        "required": [
+          "email",
+          "password",
+          "device_id"
+        ]
+      },
+      "CodeSent": {
+        "type": "object",
+        "properties": {
+          "destination_hint": {
+            "type": "string"
+          },
+          "resend_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "destination_hint",
+          "resend_at",
+          "expires_at"
+        ]
+      },
+      "DeviceStartRequest": {
+        "type": "object",
+        "properties": {
+          "pending_token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "email",
+              "sms",
+              "whatsapp",
+              "voice"
+            ]
+          }
+        },
+        "required": [
+          "pending_token",
+          "channel"
+        ]
+      },
+      "DeviceVerifyRequest": {
+        "type": "object",
+        "properties": {
+          "pending_token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16
+          }
+        },
+        "required": [
+          "pending_token",
+          "code"
+        ]
+      },
+      "ReauthRequest": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "password": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              }
+            },
+            "required": [
+              "password"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
+              }
+            },
+            "required": [
+              "code"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "SignInAnswerRequest": {
+        "type": "object",
+        "properties": {
+          "answer": {
+            "type": "string",
+            "enum": [
+              "was_me",
+              "not_me"
+            ]
+          }
+        },
+        "required": [
+          "answer"
+        ]
+      },
       "EmailStartResponse": {
         "type": "object",
         "properties": {
@@ -928,6 +1271,256 @@
           "code",
           "device_id",
           "locale"
+        ]
+      },
+      "OAuthSignInResponse": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/MemberSignedIn"
+          },
+          {
+            "$ref": "#/components/schemas/DeviceConfirmationRequired"
+          },
+          {
+            "$ref": "#/components/schemas/OAuthLinkRequired"
+          },
+          {
+            "$ref": "#/components/schemas/OAuthNotLinked"
+          },
+          {
+            "$ref": "#/components/schemas/OAuthAccountExists"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "status",
+          "mapping": {
+            "signed_in": "#/components/schemas/MemberSignedIn",
+            "device_confirmation_required": "#/components/schemas/DeviceConfirmationRequired",
+            "link_required": "#/components/schemas/OAuthLinkRequired",
+            "not_linked": "#/components/schemas/OAuthNotLinked",
+            "account_exists": "#/components/schemas/OAuthAccountExists"
+          }
+        }
+      },
+      "OAuthLinkRequired": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "link_required"
+            ]
+          },
+          "link_token": {
+            "type": "string"
+          },
+          "link_token_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "email_hint": {
+            "type": "string"
+          },
+          "proofs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "password",
+                "code"
+              ]
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "status",
+          "link_token",
+          "link_token_expires_at",
+          "email_hint",
+          "proofs"
+        ]
+      },
+      "OAuthNotLinked": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "not_linked"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "OAuthAccountExists": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "account_exists"
+            ]
+          },
+          "session": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MemberSignedIn"
+              },
+              {
+                "$ref": "#/components/schemas/DeviceConfirmationRequired"
+              }
+            ],
+            "discriminator": {
+              "propertyName": "status",
+              "mapping": {
+                "signed_in": "#/components/schemas/MemberSignedIn",
+                "device_confirmation_required": "#/components/schemas/DeviceConfirmationRequired"
+              }
+            }
+          }
+        },
+        "required": [
+          "status",
+          "session"
+        ]
+      },
+      "OAuthSignInRequest": {
+        "type": "object",
+        "properties": {
+          "id_token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "nonce": {
+            "type": "string",
+            "minLength": 16,
+            "maxLength": 128
+          },
+          "intent": {
+            "type": "string",
+            "enum": [
+              "sign_in",
+              "sign_up"
+            ]
+          },
+          "device_id": {
+            "type": "string",
+            "pattern": "^[\\x21-\\x7e]{8,128}$",
+            "description": "Install identifier, 8 to 128 printable ASCII characters."
+          },
+          "integrity_token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "pcm",
+              "fr"
+            ]
+          },
+          "name": {
+            "type": "object",
+            "properties": {
+              "first": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "last": {
+                "type": "string",
+                "maxLength": 100
+              }
+            }
+          }
+        },
+        "required": [
+          "id_token",
+          "nonce",
+          "intent",
+          "device_id"
+        ]
+      },
+      "OAuthLinkStartRequest": {
+        "type": "object",
+        "properties": {
+          "link_token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "link_token"
+        ]
+      },
+      "OAuthLinkResponse": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/MemberSignedIn"
+          },
+          {
+            "$ref": "#/components/schemas/DeviceConfirmationRequired"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "status",
+          "mapping": {
+            "signed_in": "#/components/schemas/MemberSignedIn",
+            "device_confirmation_required": "#/components/schemas/DeviceConfirmationRequired"
+          }
+        }
+      },
+      "OAuthLinkRequest": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "link_token": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "password": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              }
+            },
+            "required": [
+              "link_token",
+              "password"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "link_token": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "code": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
+              }
+            },
+            "required": [
+              "link_token",
+              "code"
+            ],
+            "additionalProperties": false
+          }
         ]
       },
       "OnboardingStepResponse": {
@@ -1113,300 +1706,81 @@
           "status"
         ]
       },
-      "NicknameRequest": {
-        "type": "object",
-        "properties": {
-          "nickname": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 40,
-            "description": "2–20 characters after trimming; no contact details; not reserved or held by another member. Before C4 it waits in the onboarding draft (GAP-MOD03-53).",
-            "example": "Ada"
-          }
-        },
-        "required": [
-          "nickname"
-        ]
-      },
-      "LocationResponse": {
-        "type": "object",
-        "properties": {
-          "city": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "id": {
-                "type": "integer"
-              },
-              "name": {
-                "type": "string"
-              },
-              "country": {
-                "type": "string",
-                "minLength": 2,
-                "maxLength": 2
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "country"
-            ]
-          },
-          "market_status": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "live",
-              "beta",
-              "waitlist",
-              null
-            ]
-          }
-        },
-        "required": [
-          "city",
-          "market_status"
-        ]
-      },
-      "LocationRequest": {
-        "oneOf": [
+      "PhoneCodeSent": {
+        "allOf": [
           {
-            "type": "object",
-            "properties": {
-              "source": {
-                "type": "string",
-                "enum": [
-                  "gps"
-                ]
-              },
-              "latitude": {
-                "type": "number",
-                "minimum": -90,
-                "maximum": 90
-              },
-              "longitude": {
-                "type": "number",
-                "minimum": -180,
-                "maximum": 180
-              },
-              "precise_ok": {
-                "type": "boolean",
-                "description": "The member allowed precise location."
-              },
-              "invite_code": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "minLength": 1,
-                "maxLength": 64,
-                "description": "Sign-up in a beta city while `markets.beta_requires_invite` is on (GAP-MOD03-57). Redeemed once; an unknown, used or expired code is 422 on `invite_code`."
-              }
-            },
-            "required": [
-              "source",
-              "latitude",
-              "longitude",
-              "precise_ok"
-            ]
+            "$ref": "#/components/schemas/CodeSent"
           },
           {
             "type": "object",
             "properties": {
-              "source": {
+              "challenge_id": {
                 "type": "string",
-                "enum": [
-                  "city"
-                ]
-              },
-              "city_id": {
-                "type": "integer",
-                "exclusiveMinimum": 0
-              },
-              "invite_code": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "minLength": 1,
-                "maxLength": 64,
-                "description": "Sign-up in a beta city while `markets.beta_requires_invite` is on (GAP-MOD03-57). Redeemed once; an unknown, used or expired code is 422 on `invite_code`."
+                "format": "uuid"
               }
             },
             "required": [
-              "source",
-              "city_id"
+              "challenge_id"
             ]
           }
-        ],
-        "description": "C6 and OB3. The point is snapped to 0.01° (about 1 km) before it is stored (GAP-MOD03-55); a GPS point takes the nearest city within 50 km (GAP-MOD03-56)."
+        ]
       },
-      "ConsentResponse": {
+      "PhoneStartRequest": {
         "type": "object",
         "properties": {
-          "id": {
+          "e164": {
             "type": "string",
-            "format": "uuid"
+            "pattern": "^\\+[1-9][0-9]{6,14}$"
           },
-          "kind": {
-            "$ref": "#/components/schemas/MemberConsentKind"
+          "device_id": {
+            "type": "string",
+            "pattern": "^[\\x21-\\x7e]{8,128}$",
+            "description": "Install identifier, 8 to 128 printable ASCII characters."
           },
-          "version": {
-            "type": "string"
+          "integrity_token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 8192
           }
         },
         "required": [
-          "id",
-          "kind",
-          "version"
+          "e164",
+          "device_id"
         ]
       },
-      "MemberConsentKind": {
-        "type": "string",
-        "enum": [
-          "age_18",
-          "terms",
-          "privacy",
-          "guidelines",
-          "location"
-        ]
-      },
-      "ConsentRequest": {
+      "PhoneVerifyRequest": {
         "type": "object",
         "properties": {
-          "kind": {
+          "challenge_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 40,
-            "description": "`age_18`, `terms`, `privacy`, `guidelines` (C5) or `location` (C6). Other kinds are recorded by their own modules: 422 `not_allowed`."
+            "maxLength": 16
           },
-          "action": {
+          "device_id": {
             "type": "string",
-            "enum": [
-              "granted",
-              "withdrawn"
-            ],
-            "description": "Only `location` may be withdrawn here."
+            "pattern": "^[\\x21-\\x7e]{8,128}$",
+            "description": "Install identifier, 8 to 128 printable ASCII characters."
           },
-          "document_id": {
+          "integrity_token": {
             "type": [
               "string",
               "null"
             ],
-            "format": "uuid",
-            "description": "The document shown, for `terms`, `privacy` and `guidelines`. `age_18` and `location` name none and take the current Terms and Privacy versions (GAP-MOD03-59, -61)."
-          },
-          "version": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 20,
-            "description": "The version shown; when it is no longer current, 422 `version_not_current`."
-          },
-          "screen_code": {
-            "type": "string",
-            "pattern": "^[A-Z]{1,3}[0-9]{1,2}[a-z]?$",
-            "example": "C5"
-          },
-          "text_hash": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "pattern": "^[0-9a-f]{64}$",
-            "description": "Hex SHA-256 of the text the member saw."
+            "minLength": 1,
+            "maxLength": 8192
           }
         },
         "required": [
-          "kind",
-          "action",
-          "screen_code"
-        ]
-      },
-      "LegalDocument": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/LegalKind"
-          },
-          "locale": {
-            "type": "string",
-            "enum": [
-              "en",
-              "pcm",
-              "fr"
-            ],
-            "description": "The locale actually served."
-          },
-          "version": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "short_version_md": {
-            "type": "string"
-          },
-          "body_md": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "published",
-              "draft"
-            ],
-            "description": "Always `published` in production; elsewhere the latest draft stands in."
-          },
-          "published_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "effective_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "kind",
-          "locale",
-          "version",
-          "title",
-          "short_version_md",
-          "body_md",
-          "status",
-          "published_at",
-          "effective_at"
-        ]
-      },
-      "LegalKind": {
-        "type": "string",
-        "enum": [
-          "terms",
-          "privacy",
-          "guidelines",
-          "biometric_notice",
-          "cookies",
-          "accessibility",
-          "offer_terms",
-          "refund_policy"
+          "challenge_id",
+          "code",
+          "device_id"
         ]
       },
       "I18nCatalogue": {
@@ -1834,6 +2208,999 @@
         }
       }
     },
+    "/v1/auth/password/reset/start": {
+      "post": {
+        "tags": [
+          "Member recovery"
+        ],
+        "security": [],
+        "x-rate-limit-policy": null,
+        "summary": "Send a reset code",
+        "description": "Emails a 6-digit code when the address has an account that may reset. The answer and its timing are the same for every address (rule 4). 503 while the code email is not set up (GAP-MOD03-24), for every address alike.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordResetStart"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "A code is on its way if the address has an account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordResetStarted"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`cooldown`: Cooldown",
+            "x-problem-codes": [
+              "cooldown"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/password/reset/verify": {
+      "post": {
+        "tags": [
+          "Member recovery"
+        ],
+        "security": [],
+        "x-rate-limit-policy": null,
+        "summary": "Check a reset code",
+        "description": "Spends the code and answers a single-use reset token.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordResetVerify"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The reset token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordResetToken"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`code_expired`: Code expired",
+            "x-problem-codes": [
+              "code_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed; `code_wrong`: Code wrong",
+            "x-problem-codes": [
+              "validation",
+              "code_wrong"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/password/reset/complete": {
+      "post": {
+        "tags": [
+          "Member recovery"
+        ],
+        "security": [],
+        "x-rate-limit-policy": null,
+        "summary": "Set the new password",
+        "description": "Sets the password, ends every session of the account and signs this device in (`auth_method = reset`). A refused password leaves the token usable.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordResetComplete"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPair"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in",
+            "x-problem-codes": [
+              "unauthenticated"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/password/login": {
+      "post": {
+        "tags": [
+          "Member auth"
+        ],
+        "summary": "Sign in with e-mail and password (L1)",
+        "description": "Never says whether the e-mail has an account: an unknown e-mail, a wrong password and a password that must be reset give the same 401 in comparable time (rule 4). Five wrong passwords pause the account for 15 minutes (423, rule 8). On a trusted device the answer is `signed_in`; on an unseen one, `device_confirmation_required` with a pending token for `device/start` and `device/verify` (rule 11). Send `X-Client-Platform`.",
+        "security": [],
+        "x-rate-limit-policy": "login.ip",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordLoginRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in, or the device must be confirmed first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordLoginResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`invalid_credentials`: Invalid credentials",
+            "x-problem-codes": [
+              "invalid_credentials"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`integrity_failed`: Integrity check failed",
+            "x-problem-codes": [
+              "integrity_failed"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/device/start": {
+      "post": {
+        "tags": [
+          "Member auth"
+        ],
+        "summary": "Send the new-device code (L2)",
+        "description": "Sends a code by one of the channels L1 listed. One code per destination a minute and five an hour (rule 6). A pending token that is unknown or expired answers 401: sign in again.",
+        "security": [],
+        "x-rate-limit-policy": null,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceStartRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The code is on its way.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeSent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in",
+            "x-problem-codes": [
+              "unauthenticated"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`cooldown`: Cooldown",
+            "x-problem-codes": [
+              "cooldown"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed; `channel_unavailable`: Channel unavailable",
+            "x-problem-codes": [
+              "validation",
+              "channel_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/device/verify": {
+      "post": {
+        "tags": [
+          "Member auth"
+        ],
+        "summary": "Confirm the new device with its code (L3)",
+        "description": "The right code trusts the device, opens the session and sends the member the \"New sign-in\" alert (N18, rule 11). The pending token is then spent.",
+        "security": [],
+        "x-rate-limit-policy": null,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceVerifyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in on the confirmed device.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberSignedIn"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in",
+            "x-problem-codes": [
+              "unauthenticated"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`code_expired`: Code expired",
+            "x-problem-codes": [
+              "code_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed; `code_wrong`: Code wrong",
+            "x-problem-codes": [
+              "validation",
+              "code_wrong"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/reauth/start": {
+      "post": {
+        "tags": [
+          "Member auth"
+        ],
+        "summary": "E-mail a re-authentication code",
+        "description": "For members who re-authenticate with a code instead of a password (GAP-MOD03-44).",
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "responses": {
+          "202": {
+            "description": "The code is on its way.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeSent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`cooldown`: Cooldown",
+            "x-problem-codes": [
+              "cooldown"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/reauth": {
+      "post": {
+        "tags": [
+          "Member auth"
+        ],
+        "summary": "Re-authenticate this session",
+        "description": "The password, or the code from `reauth/start`, opens a 5-minute window in which sensitive endpoints accept this session (rule 25). A wrong password counts toward the sign-in pause.",
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReauthRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Re-authenticated for 5 minutes."
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired; `invalid_credentials`: Invalid credentials",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired",
+              "invalid_credentials"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`code_expired`: Code expired",
+            "x-problem-codes": [
+              "code_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed; `code_wrong`: Code wrong",
+            "x-problem-codes": [
+              "validation",
+              "code_wrong"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/security/sign-ins/{id}/answer": {
+      "post": {
+        "tags": [
+          "Member auth"
+        ],
+        "summary": "Answer \"Was this you?\" for a new sign-in (PM6)",
+        "description": "`not_me` signs out every session, this one too, and the password stops working until it is reset (rule 12, GAP-MOD03-48). Answered once.",
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInAnswerRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Answered."
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`already_answered`: Already answered",
+            "x-problem-codes": [
+              "already_answered"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/auth/email/start": {
       "post": {
         "tags": [
@@ -2103,6 +3470,547 @@
         }
       }
     },
+    "/v1/auth/oauth/google": {
+      "post": {
+        "tags": [
+          "Member auth"
+        ],
+        "summary": "Sign in or sign up with Google (G1)",
+        "description": "Verifies the Google id token (signature, issuer, audience, expiry and the single-use nonce). `sign_in`: the identity signs its member in (`signed_in`, or `device_confirmation_required` on an unseen device); a verified e-mail of an account it is not linked to answers `link_required` (S2); otherwise `not_linked` (S1·E). `sign_up`: a new account at step 3, or `account_exists` (OB4) when the identity already has one; an e-mail match is `link_required` too. Nothing is linked silently (rule 16). Send `X-Client-Platform`.",
+        "security": [],
+        "x-rate-limit-policy": "login.ip",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthSignInRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in, a device to confirm, a link to prove, not linked, or OB4.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthSignInResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`provider_token_invalid`: Provider token invalid",
+            "x-problem-codes": [
+              "provider_token_invalid"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`integrity_failed`: Integrity check failed; `registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked",
+            "x-problem-codes": [
+              "integrity_failed",
+              "registration_closed",
+              "age_gate_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`provider_conflict`: Provider conflict",
+            "x-problem-codes": [
+              "provider_conflict"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`provider_error`: Provider error",
+            "x-problem-codes": [
+              "provider_error"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/oauth/apple": {
+      "post": {
+        "tags": [
+          "Member auth"
+        ],
+        "summary": "Sign in or sign up with Apple (AP1)",
+        "description": "Verifies the Apple id token (signature, issuer, audience, expiry and the single-use nonce). `sign_in`: the identity signs its member in (`signed_in`, or `device_confirmation_required` on an unseen device); a verified e-mail of an account it is not linked to answers `link_required` (S2); otherwise `not_linked` (S1·E). `sign_up`: a new account at step 3, or `account_exists` (OB4) when the identity already has one; an e-mail match is `link_required` too. Nothing is linked silently (rule 16). Send `X-Client-Platform`.",
+        "security": [],
+        "x-rate-limit-policy": "login.ip",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthSignInRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in, a device to confirm, a link to prove, not linked, or OB4.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthSignInResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`provider_token_invalid`: Provider token invalid",
+            "x-problem-codes": [
+              "provider_token_invalid"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`integrity_failed`: Integrity check failed; `registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked",
+            "x-problem-codes": [
+              "integrity_failed",
+              "registration_closed",
+              "age_gate_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`provider_conflict`: Provider conflict",
+            "x-problem-codes": [
+              "provider_conflict"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`provider_error`: Provider error",
+            "x-problem-codes": [
+              "provider_error"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/oauth/link/start": {
+      "post": {
+        "tags": [
+          "Member auth"
+        ],
+        "summary": "E-mail the S2 link code (GAP-MOD03-64)",
+        "description": "Sends a code to the account behind the link token, for \"Email me a code instead\". One code per address a minute and five an hour (rule 6). The link token is not spent. An unknown or expired link token answers 401: start again with the provider.",
+        "security": [],
+        "x-rate-limit-policy": null,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthLinkStartRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The code is on its way.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeSent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in",
+            "x-problem-codes": [
+              "unauthenticated"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`cooldown`: Cooldown",
+            "x-problem-codes": [
+              "cooldown"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/oauth/link": {
+      "post": {
+        "tags": [
+          "Member auth"
+        ],
+        "summary": "Link the provider after proving the account (S2)",
+        "description": "The account password, or the code from `link/start`, proves the account; the identity is linked and the member signed in on this device (or asked to confirm it, rule 11). Wrong passwords count toward the account pause (423, rule 8). The link token is spent once.",
+        "security": [],
+        "x-rate-limit-policy": "login.ip",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthLinkRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Linked and signed in, or the device must be confirmed first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthLinkResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `invalid_credentials`: Invalid credentials",
+            "x-problem-codes": [
+              "unauthenticated",
+              "invalid_credentials"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`provider_conflict`: Provider conflict",
+            "x-problem-codes": [
+              "provider_conflict"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`code_expired`: Code expired",
+            "x-problem-codes": [
+              "code_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed; `code_wrong`: Code wrong",
+            "x-problem-codes": [
+              "validation",
+              "code_wrong"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/me/onboarding": {
       "patch": {
         "tags": [
@@ -2300,157 +4208,40 @@
         }
       }
     },
-    "/v1/me/nickname": {
-      "put": {
+    "/v1/auth/phone/start": {
+      "post": {
         "tags": [
-          "Member setup"
+          "Member auth"
         ],
-        "summary": "Set the nickname",
-        "description": "E4, G2, AP2. Free during sign-up; afterwards once per `nickname.change_cooldown_days` (409 `cooldown` with `until`). Old nicknames are held for `nickname.hold_days`; a name another member holds is 409 `nickname_unavailable`.",
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
+        "summary": "Send a sign-in code by SMS (P1)",
+        "description": "Answers 202 for every well-formed number, whether or not it signs an account in (GAP-MOD03-37): a code is sent by SMS only to a verified number with phone sign-in on. Keep `challenge_id` for `verify`. One code a minute and five an hour per number (rule 6), 20 starts an hour per address. Send `X-Client-Platform`. 503 until SMS codes can be sent.",
+        "security": [],
+        "x-rate-limit-policy": "otp.phone_start.ip",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NicknameRequest"
+                "$ref": "#/components/schemas/PhoneStartRequest"
               }
             }
           }
         },
         "responses": {
-          "204": {
-            "description": "Saved."
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`cooldown`: Cooldown; `nickname_unavailable`: Nickname unavailable; `illegal_state`: Illegal state",
-            "x-problem-codes": [
-              "cooldown",
-              "nickname_unavailable",
-              "illegal_state"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`validation`: Validation failed",
-            "x-problem-codes": [
-              "validation"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
-            "x-problem-codes": [
-              "dependency_unavailable"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/me/location": {
-      "put": {
-        "tags": [
-          "Member setup"
-        ],
-        "summary": "Set the location",
-        "description": "C6 and OB3. During sign-up the city decides (GAP-MOD03-57): live saves; beta needs an invite (403 `invite_required`); waitlist, a city in no market, or no city within 50 km is 403 `market_waitlist` and nothing is saved. An active member’s move is always saved.",
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LocationRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Saved.",
+          "202": {
+            "description": "A code was sent if the number signs in.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/LocationResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/PhoneCodeSent"
                 }
               }
             }
           },
           "403": {
-            "description": "`invite_required`: Invite required; `market_waitlist`: Market waitlist",
+            "description": "`integrity_failed`: Integrity check failed",
             "x-problem-codes": [
-              "invite_required",
-              "market_waitlist"
+              "integrity_failed"
             ],
             "content": {
               "application/problem+json": {
@@ -2461,9 +4252,9 @@
             }
           },
           "409": {
-            "description": "`illegal_state`: Illegal state",
+            "description": "`cooldown`: Cooldown",
             "x-problem-codes": [
-              "illegal_state"
+              "cooldown"
             ],
             "content": {
               "application/problem+json": {
@@ -2477,6 +4268,32 @@
             "description": "`validation`: Validation failed",
             "x-problem-codes": [
               "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
             ],
             "content": {
               "application/problem+json": {
@@ -2515,45 +4332,40 @@
         }
       }
     },
-    "/v1/consents": {
+    "/v1/auth/phone/verify": {
       "post": {
         "tags": [
-          "Member setup"
+          "Member auth"
         ],
-        "summary": "Record a consent",
-        "description": "C5 and C6. Append-only. During sign-up the C5 kinds need step 9 and `location` step 10; the fourth C5 consent granted moves the account to step 10.",
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
+        "summary": "Sign in with the SMS code (P1)",
+        "description": "The right code signs the member in on this device: the code proves it, so no second step follows, and the new-device alert is still sent (GAP-MOD03-38). Three wrong codes lock the number for 30 minutes (rule 7). A number that signs nobody in only ever answers as a wrong or expired code. Send `X-Client-Platform`.",
+        "security": [],
         "x-rate-limit-policy": null,
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ConsentRequest"
+                "$ref": "#/components/schemas/PhoneVerifyRequest"
               }
             }
           }
         },
         "responses": {
-          "201": {
-            "description": "Recorded.",
+          "200": {
+            "description": "Signed in.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConsentResponse"
+                  "$ref": "#/components/schemas/MemberSignedIn"
                 }
               }
             }
           },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+          "403": {
+            "description": "`integrity_failed`: Integrity check failed",
             "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
+              "integrity_failed"
             ],
             "content": {
               "application/problem+json": {
@@ -2563,10 +4375,10 @@
               }
             }
           },
-          "409": {
-            "description": "`illegal_state`: Illegal state",
+          "410": {
+            "description": "`code_expired`: Code expired",
             "x-problem-codes": [
-              "illegal_state"
+              "code_expired"
             ],
             "content": {
               "application/problem+json": {
@@ -2577,10 +4389,10 @@
             }
           },
           "422": {
-            "description": "`validation`: Validation failed; `version_not_current`: Version not current",
+            "description": "`validation`: Validation failed; `code_wrong`: Code wrong",
             "x-problem-codes": [
               "validation",
-              "version_not_current"
+              "code_wrong"
             ],
             "content": {
               "application/problem+json": {
@@ -2590,97 +4402,10 @@
               }
             }
           },
-          "500": {
-            "description": "`internal`: Internal error",
+          "423": {
+            "description": "`locked`: Locked",
             "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
-            "x-problem-codes": [
-              "dependency_unavailable"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/legal/{kind}": {
-      "get": {
-        "tags": [
-          "Member setup"
-        ],
-        "summary": "Read a legal document",
-        "description": "C5 and A5. The current version in the locale asked, else English (GAP-MOD03-60). Outside production the latest draft stands in while nothing is published.",
-        "security": [],
-        "x-rate-limit-policy": null,
-        "parameters": [
-          {
-            "schema": {
-              "$ref": "#/components/schemas/LegalKind"
-            },
-            "required": true,
-            "name": "kind",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "en",
-                "pcm",
-                "fr"
-              ],
-              "description": "Defaults to `en`; a locale without the document falls back to `en` (GAP-MOD03-60)."
-            },
-            "required": false,
-            "description": "Defaults to `en`; a locale without the document falls back to `en` (GAP-MOD03-60).",
-            "name": "locale",
-            "in": "query"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The document.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegalDocument"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`not_found`: Not found",
-            "x-problem-codes": [
-              "not_found"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`validation`: Validation failed",
-            "x-problem-codes": [
-              "validation"
+              "locked"
             ],
             "content": {
               "application/problem+json": {
