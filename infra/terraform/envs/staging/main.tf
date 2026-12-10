@@ -253,7 +253,17 @@ resource "cloudflare_workers_script" "admin_edge" {
   bindings = [
     { type = "plain_text", name = "API_ORIGIN", text = "https://${var.api_hostname}" },
     { type = "secret_text", name = "ADMIN_EDGE_SECRET", text = var.admin_edge_secret },
+    # The zone's Transform Rule (modules/cloudflare_edge) does not add X-Origin-Secret to this
+    # Worker's same-zone subrequest, so the Worker sends it (MOD-01-OPS-followup-admin-edge-origin-secret).
+    { type = "secret_text", name = "ORIGIN_SHARED_SECRET", text = var.origin_shared_secret },
   ]
+
+  lifecycle {
+    precondition {
+      condition     = var.origin_shared_secret != null
+      error_message = "The admin edge needs origin_shared_secret (TF_VAR_origin_shared_secret, the value Railway's ORIGIN_SHARED_SECRET holds): without it the API's origin lock refuses every admin request."
+    }
+  }
 }
 
 resource "cloudflare_workers_route" "admin_edge" {
