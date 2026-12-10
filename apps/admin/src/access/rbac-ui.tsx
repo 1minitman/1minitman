@@ -9,8 +9,10 @@ import {
   Skeleton,
   StatusBadge,
 } from '@1minitman/ui-web';
+import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
-import { t, type MessageKey } from '../lib/i18n';
+import { actionLabel } from '../lib/approvals';
+import { t } from '../lib/i18n';
 import { errorStateLabels } from '../lib/labels';
 import { problemMessage, problemOf } from '../lib/problem';
 import type { Crumb } from '../shell/page-title';
@@ -53,17 +55,16 @@ export const PermissionFlags = ({ permission }: { permission?: Permission }) =>
     </span>
   ) : null;
 
-const actionName = (action: string) => t(`admin.approvals.action.${action}` as MessageKey);
-
-/**
- * Links to a request on the approvals page (A06). That page comes with `MOD-01-ADM-04`, so the
- * link is a plain address until its route exists (GAP-MOD01-40, point 9).
- */
+/** Links to a request on the approvals page (A06, `MOD-01-ADM-04a`). */
 export const ViewRequest = ({ id }: { id: string }) => (
   <Button asChild variant="ghost" size="compact">
-    <a href={`/access/approvals/${id}`} data-testid="rbac.view-request">
+    <Link
+      to="/access/approvals/$approvalId"
+      params={{ approvalId: id }}
+      data-testid="rbac.view-request"
+    >
       {t('admin.approval.view_request')}
-    </a>
+    </Link>
   </Button>
 );
 
@@ -84,7 +85,7 @@ export const requestSentence = (
     });
   }
   return t('admin.rbac.pending_other', {
-    action: actionName(request.action),
+    action: actionLabel(request.action),
     role: roleName,
     admin,
   });
@@ -152,10 +153,10 @@ export const RoleRequestBanners = ({
           title={
             rejected.decision_note
               ? t('admin.rbac.rejected', {
-                  action: actionName(rejected.action),
+                  action: actionLabel(rejected.action),
                   note: rejected.decision_note,
                 })
-              : t('admin.rbac.rejected_plain', { action: actionName(rejected.action) })
+              : t('admin.rbac.rejected_plain', { action: actionLabel(rejected.action) })
           }
           action={<ViewRequest id={rejected.id} />}
         />
