@@ -310,13 +310,12 @@ const GATE_RULES: Record<number, Row> = {
       `${MI}/infrastructure/refresh-cookie.test.ts › hosted: __Host-, HttpOnly, Secure, SameSite=Strict, Path=/, until the token expires`,
       'apps/api/src/app.test.ts › a write carrying the refresh cookie from another origin is refused before the route',
       'packages/contracts/src/client.test.ts › webSession sends the mode and CSRF headers with credentials; the app client does not',
-      // Until #221, the routes not yet in cookie mode refuse web mode, so no refresh token reaches page script.
-      `${OAUTH_IT} › web mode is refused with 404 feature_disabled before any work (GAP-MOD03-80)`,
-      `${RESET_IT} › complete: web mode is refused with 404 feature_disabled; nothing ends or changes`,
-      `${SIGNUP} › email/verify refuses web mode with 404 feature_disabled; nothing checked or opened`,
+      // #221: every other token-issuing route answers the web app the same way (GAP-MOD03-80 closed).
+      `${SIGNUP} › email/verify in web mode sets the refresh cookie and answers no refresh token`,
+      `${OAUTH_IT} › web mode: sign-up, OB4 and link set the refresh cookie, answer no refresh token, and it refreshes`,
+      `${PHONE_IT} › web mode: verify sets the refresh cookie, answers no refresh token, and it refreshes`,
+      `${RESET_IT} › complete: web mode sets the refresh cookie and answers no refresh token`,
     ],
-    deferred:
-      'cookie mode on sign-up verify, Google and Apple, and reset complete comes with #221 (GAP-MOD03-80, PLACEHOLDER)',
   },
 };
 
@@ -358,7 +357,7 @@ describe("MOD-03's API gate: rules 1–28", () => {
     const pending = rulesWhere((row) => row.pending !== undefined);
     expect(unproven).toEqual([]);
     expect(pending).toEqual([]);
-    expect(rulesWhere((row) => row.deferred !== undefined)).toEqual([12, 15, 16, 24, 25, 28]);
+    expect(rulesWhere((row) => row.deferred !== undefined)).toEqual([12, 15, 16, 24, 25]);
   });
 
   test('each proof is a plain, non-skipped test in the named file', async () => {
