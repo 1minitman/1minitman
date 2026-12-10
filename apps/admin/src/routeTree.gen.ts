@@ -25,6 +25,8 @@ import { Route as EnrolMfaRouteImport } from './routes/enrol.mfa'
 import { Route as EnrolPasswordRouteImport } from './routes/enrol.password'
 import { Route as EnrolRecoveryCodesRouteImport } from './routes/enrol.recovery-codes'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
+import { Route as PlatformAppVersionsRouteImport } from './routes/platform.app-versions'
+import { Route as PlatformRemoteConfigRouteImport } from './routes/platform.remote-config'
 import { Route as SignInIndexRouteImport } from './routes/sign-in.index'
 import { Route as SignInMfaRouteImport } from './routes/sign-in.mfa'
 import { Route as AccessAdminsIndexRouteImport } from './routes/access.admins.index'
@@ -121,6 +123,16 @@ const EnrolRecoveryCodesRoute = EnrolRecoveryCodesRouteImport.update({
 const InviteTokenRoute = InviteTokenRouteImport.update({
   id: '/invite/$token',
   path: '/invite/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformAppVersionsRoute = PlatformAppVersionsRouteImport.update({
+  id: '/platform/app-versions',
+  path: '/platform/app-versions',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformRemoteConfigRoute = PlatformRemoteConfigRouteImport.update({
+  id: '/platform/remote-config',
+  path: '/platform/remote-config',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SignInIndexRoute = SignInIndexRouteImport.update({
@@ -227,6 +239,8 @@ export interface FileRoutesByFullPath {
   '/enrol/password': typeof EnrolPasswordRoute
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/platform/app-versions': typeof PlatformAppVersionsRoute
+  '/platform/remote-config': typeof PlatformRemoteConfigRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in/': typeof SignInIndexRoute
   '/access/admins/$adminId': typeof AccessAdminsAdminIdRoute
@@ -262,6 +276,8 @@ export interface FileRoutesByTo {
   '/enrol/password': typeof EnrolPasswordRoute
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/platform/app-versions': typeof PlatformAppVersionsRoute
+  '/platform/remote-config': typeof PlatformRemoteConfigRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in': typeof SignInIndexRoute
   '/access/admins/$adminId': typeof AccessAdminsAdminIdRoute
@@ -298,6 +314,8 @@ export interface FileRoutesById {
   '/enrol/password': typeof EnrolPasswordRoute
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/platform/app-versions': typeof PlatformAppVersionsRoute
+  '/platform/remote-config': typeof PlatformRemoteConfigRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in/': typeof SignInIndexRoute
   '/access/admins/$adminId': typeof AccessAdminsAdminIdRoute
@@ -335,6 +353,8 @@ export interface FileRouteTypes {
     | '/enrol/password'
     | '/enrol/recovery-codes'
     | '/invite/$token'
+    | '/platform/app-versions'
+    | '/platform/remote-config'
     | '/sign-in/mfa'
     | '/sign-in/'
     | '/access/admins/$adminId'
@@ -370,6 +390,8 @@ export interface FileRouteTypes {
     | '/enrol/password'
     | '/enrol/recovery-codes'
     | '/invite/$token'
+    | '/platform/app-versions'
+    | '/platform/remote-config'
     | '/sign-in/mfa'
     | '/sign-in'
     | '/access/admins/$adminId'
@@ -405,6 +427,8 @@ export interface FileRouteTypes {
     | '/enrol/password'
     | '/enrol/recovery-codes'
     | '/invite/$token'
+    | '/platform/app-versions'
+    | '/platform/remote-config'
     | '/sign-in/mfa'
     | '/sign-in/'
     | '/access/admins/$adminId'
@@ -441,6 +465,8 @@ export interface RootRouteChildren {
   EnrolPasswordRoute: typeof EnrolPasswordRoute
   EnrolRecoveryCodesRoute: typeof EnrolRecoveryCodesRoute
   InviteTokenRoute: typeof InviteTokenRoute
+  PlatformAppVersionsRoute: typeof PlatformAppVersionsRoute
+  PlatformRemoteConfigRoute: typeof PlatformRemoteConfigRoute
   SignInMfaRoute: typeof SignInMfaRoute
   SignInIndexRoute: typeof SignInIndexRoute
   AccessAdminsAdminIdRoute: typeof AccessAdminsAdminIdRoute
@@ -572,6 +598,20 @@ declare module '@tanstack/react-router' {
       path: '/invite/$token'
       fullPath: '/invite/$token'
       preLoaderRoute: typeof InviteTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/app-versions': {
+      id: '/platform/app-versions'
+      path: '/platform/app-versions'
+      fullPath: '/platform/app-versions'
+      preLoaderRoute: typeof PlatformAppVersionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/remote-config': {
+      id: '/platform/remote-config'
+      path: '/platform/remote-config'
+      fullPath: '/platform/remote-config'
+      preLoaderRoute: typeof PlatformRemoteConfigRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sign-in/': {
@@ -713,6 +753,8 @@ const rootRouteChildren: RootRouteChildren = {
   EnrolPasswordRoute: EnrolPasswordRoute,
   EnrolRecoveryCodesRoute: EnrolRecoveryCodesRoute,
   InviteTokenRoute: InviteTokenRoute,
+  PlatformAppVersionsRoute: PlatformAppVersionsRoute,
+  PlatformRemoteConfigRoute: PlatformRemoteConfigRoute,
   SignInMfaRoute: SignInMfaRoute,
   SignInIndexRoute: SignInIndexRoute,
   AccessAdminsAdminIdRoute: AccessAdminsAdminIdRoute,

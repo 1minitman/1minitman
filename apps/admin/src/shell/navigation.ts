@@ -223,6 +223,20 @@ export const NAVIGATION: NavGroup[] = [
         milestone: 'M7',
         permission: 'config.flags',
       },
+      {
+        label: 'admin.nav.platform_remote_config',
+        to: '/platform/remote-config',
+        module: 'A31',
+        milestone: 'M7',
+        permission: 'config.remote',
+      },
+      {
+        label: 'admin.nav.platform_app_versions',
+        to: '/platform/app-versions',
+        module: 'A31',
+        milestone: 'M7',
+        permission: 'config.app_versions',
+      },
     ],
   },
   {
