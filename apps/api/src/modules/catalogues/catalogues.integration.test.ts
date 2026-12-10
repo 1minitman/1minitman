@@ -628,6 +628,72 @@ describe.skipIf(!adminUrl || !memberUrl)('the catalogue API on PostgreSQL', () =
     });
   });
 
+  describe('languages under markets (GAP-MOD02-30)', () => {
+    const base = '/config/markets/languages';
+    let markets: Who;
+    beforeAll(async () => {
+      markets = await makeAdmin('markets', await role('markets', ['config.markets']));
+    });
+    const etagOf = async (code: string) =>
+      (await call(markets, 'GET', `${base}/${code}`)).headers.get('etag') ?? '';
+    const ask = async (code: string, body: Record<string, unknown>, etag?: string) =>
+      call(markets, 'PATCH', `${base}/${code}`, body, {
+        'if-match': etag ?? (await etagOf(code)),
+      });
+
+    test('the same rows as the catalogue, under config.markets only', async () => {
+      const list = await json(await call(markets, 'GET', base));
+      const items = list.items as { code: string; etag: string }[];
+      const catalogue = (await json(await call(editor, 'GET', '/catalogues/languages'))).items as {
+        code: string;
+        etag: string;
+      }[];
+      expect(items).toEqual(catalogue);
+      expect(items.map((item) => item.code)).toContain('en');
+      const one = await call(markets, 'GET', `${base}/pcm`);
+      expect(one.status).toBe(200);
+      expect(one.headers.get('etag')).toBe(
+        (await call(editor, 'GET', '/catalogues/languages/pcm')).headers.get('etag'),
+      );
+      expect((await call(markets, 'GET', `${base}/zz`)).status).toBe(404);
+      expect((await call(markets, 'GET', `${base}/EN`)).status).toBe(422);
+      expect((await call(editor, 'GET', base)).status).toBe(403);
+      expect((await call(markets, 'GET', '/catalogues/languages')).status).toBe(403);
+      expect((await call(bare, 'GET', `${base}/en`)).status).toBe(403);
+    });
+
+    test('only is_app_locale, with If-Match, through the catalogue approval', async () => {
+      const path = `${base}/pcm`;
+      expect((await call(markets, 'PATCH', path, { is_app_locale: false, reason })).status).toBe(
+        428,
+      );
+      expect((await ask('pcm', { is_app_locale: false, reason }, '"stale"')).status).toBe(412);
+      expect((await ask('pcm', { is_app_locale: false, aliases: [], reason })).status).toBe(422);
+      expect((await ask('pcm', { reason })).status).toBe(422);
+      expect((await ask('en', { is_app_locale: false, reason })).status).toBe(409);
+      expect((await ask(languageCode, { is_app_locale: true, reason })).status).toBe(422);
+      expect((await ask('zz', { is_app_locale: true, reason }, '"x"')).status).toBe(404);
+      const res = await ask('pcm', { is_app_locale: false, reason });
+      expect(res.status).toBe(202);
+      await approve((await json(res)).approval_id as string);
+      expect((await json(await call(markets, 'GET', path))).is_app_locale).toBe(false);
+      expect(await lastAudit('pcm')).toMatchObject({
+        action: 'language.app_locale.update',
+        permissionKey: 'config.markets',
+      });
+      const back = await ask('pcm', { is_app_locale: true, reason });
+      expect(back.status).toBe(202);
+      await approve((await json(back)).approval_id as string);
+      expect((await json(await call(markets, 'GET', path))).is_app_locale).toBe(true);
+      // There is no create here: a new language is added in the catalogue (TRX-027).
+      expect((await call(markets, 'POST', base, { code: 'xx', reason })).status).toBe(404);
+    });
+
+    test('without wiring, the markets face answers 503', async () => {
+      expect((await call(markets, 'GET', base, undefined, {}, unwiredApp)).status).toBe(503);
+    });
+  });
+
   describe('GET /v1/options/{type} (decisions 2–5)', () => {
     const get = (path: string, token = 'member-token', target = app) =>
       target.request(`/v1/options/${path}`, { headers: { authorization: `Bearer ${token}` } });

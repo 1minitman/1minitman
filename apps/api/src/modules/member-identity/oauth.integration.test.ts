@@ -114,6 +114,7 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
     });
     const signIn = createSignInModule({
       database,
+      appEnv: 'local',
       redis,
       core,
       sessions,

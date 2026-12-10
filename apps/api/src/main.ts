@@ -57,6 +57,8 @@ import {
   createSignOut,
   oauthAudiencesFromEnv,
   integrityVerifierFor,
+  phoneSignInBlocked,
+  simSwapSignalFor,
   postgresAccountStatus,
   postgresEntitlementSource,
   redisEntitlementCache,
@@ -94,6 +96,7 @@ import {
   subscribeToPolicyChanges,
 } from './platform/rate-limit';
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
+import { createConsoleRepository } from './modules/console';
 import {
   createWebhookIntake,
   pendingRowWebhookQueue,
@@ -184,7 +187,9 @@ const memberRecovery = createPasswordReset({
 });
 // Member sign-in (MOD-03-API-04) on the credential core (API-01) and the token service. The code
 // senders stay unwired until MOD-11 seeds the code templates (GAP-MOD03-24, -46): the code steps
-// answer 503, as the password reset does. It shares the credential core above.
+// answer 503, as the password reset does. It shares the credential core above. The SIM-swap signal
+// (rule 15; GAP-MOD03-77) keeps production's new-device codes off the phone when no vendor answers.
+const simSwapSignal = simSwapSignalFor(env.SIM_SWAP_SIGNAL, logger);
 const memberSignIn = sessionTokens
   ? createSignInModule({
       database,
@@ -192,6 +197,8 @@ const memberSignIn = sessionTokens
       core: credentialCore,
       sessions: sessionTokens,
       logger,
+      appEnv: env.APP_ENV,
+      ...(simSwapSignal ? { simSwap: simSwapSignal } : {}),
     })
   : null;
 const memberAuthPorts = {
@@ -405,9 +412,20 @@ const memberOAuth =
       })
     : null;
 // Phone sign-in (MOD-03-API-07) on the same core and sign-in step. The SMS sender waits for MOD-11's
-// template (GAP-MOD03-36): both routes answer 503 until it is wired.
+// template (GAP-MOD03-36): both routes answer 503 until it is wired. Production answers 404
+// `feature_disabled` until a SIM-swap vendor answers (rule 15; GAP-MOD03-77).
+if (phoneSignInBlocked(env.APP_ENV, simSwapSignal)) {
+  logger.warn('phone sign-in is off in production: no SIM-swap vendor (GAP-MOD03-77)');
+}
 const memberPhone = memberSignIn
-  ? createPhoneSignInModule({ database, core: credentialCore, signIn: memberSignIn, logger })
+  ? createPhoneSignInModule({
+      database,
+      core: credentialCore,
+      signIn: memberSignIn,
+      appEnv: env.APP_ENV,
+      ...(simSwapSignal ? { simSwap: simSwapSignal } : {}),
+      logger,
+    })
   : null;
 // MOD-03-API-06b: D17's sign-in methods, beside the providers they link.
 const memberSignInMethods = memberOAuth
@@ -494,6 +512,7 @@ const app = createApp({
       breakGlass: adminAccess.breakGlass,
     },
     notificationTemplates: { repository: createTemplateRepository(adminDatabase) },
+    console: { repository: createConsoleRepository(adminDatabase) },
     configAdmin: {
       repository: createConfigAdminRepository(adminDatabase),
       dropFlagCache: async () => {
