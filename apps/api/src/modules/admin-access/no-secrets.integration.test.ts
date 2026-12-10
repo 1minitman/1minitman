@@ -605,6 +605,52 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           .filter((m) => ['get', 'post', 'put', 'patch', 'delete'].includes(m))
           .map((m) => ({ method: m.toUpperCase(), template: path.slice('/admin/v1'.length) })),
       );
+
+    // `POST /break-glass/activate` needs the database's one `is_break_glass` account, sealed
+    // (suspended, with a factor), and no seed makes it. Take the one there or make it, as
+    // break-glass.test.ts does, so this test passes alone on a fresh database. A made one carries
+    // this run's address, so afterAll strips it like the other admins; the account stays sealed
+    // (`uq_one_break_glass` allows one, and break-glass.test.ts leaves it the same way). The
+    // activation request is A's, so the scan cancels it with A's other pending requests.
+    const [sealed] = await database.db
+      .select({ id: adminUsers.id })
+      .from(adminUsers)
+      .where(eq(adminUsers.isBreakGlass, true));
+    await withAdminTx(database, async (tx) => {
+      const account =
+        sealed?.id ??
+        (
+          await tx
+            .insert(adminUsers)
+            .values({
+              email: `break-glass.${run}@1minit.com`,
+              fullName: 'Synthetic Break Glass Account',
+              displayName: 'Break glass',
+              status: 'suspended',
+              passwordHash: 'synthetic-not-a-real-hash',
+              passwordSetAt: new Date(),
+              isBreakGlass: true,
+            })
+            .returning({ id: adminUsers.id })
+        )[0]!.id;
+      const [factor] = await tx
+        .select({ id: adminMfaFactors.id })
+        .from(adminMfaFactors)
+        .where(and(eq(adminMfaFactors.adminId, account), isNull(adminMfaFactors.revokedAt)))
+        .limit(1);
+      if (!factor) {
+        // A valid passkey row (the account holds no authenticator app, TRX-123 (8)).
+        await tx.insert(adminMfaFactors).values({
+          adminId: account,
+          kind: 'webauthn',
+          label: 'test key',
+          webauthnCredentialId: new Uint8Array(randomBytes(16)),
+          webauthnPublicKey: new Uint8Array(randomBytes(32)),
+          webauthnSignCount: 0,
+          confirmedAt: new Date(),
+        });
+      }
+    });
   }, 60_000);
 
   afterAll(async () => {
