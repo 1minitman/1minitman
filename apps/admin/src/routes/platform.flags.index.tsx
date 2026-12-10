@@ -55,17 +55,28 @@ function Flags() {
   const query = useQuery(flagsQuery);
   const flags = useMemo(() => sortFlags(query.data ?? []), [query.data]);
 
-  if (query.isPending) return <Loading />;
-  if (query.isError) {
-    return (
-      <LoadFailed
-        title={t('admin.flags.load_failed')}
-        error={query.error}
-        onRetry={() => void query.refetch()}
-      />
-    );
+  if (query.isSuccess) {
+    return phone ? <PhoneFlags flags={flags} /> : <FlagTable flags={flags} canEdit={wide} />;
   }
-  return phone ? <PhoneFlags flags={flags} /> : <FlagTable flags={flags} canEdit={wide} />;
+  // The page names itself while its list is on the way or failed, so the heading takes focus.
+  return (
+    <>
+      <PageHeader
+        title={t('admin.flags.title')}
+        description={t('admin.flags.description')}
+        crumbs={platformCrumbs({ label: t('admin.flags.title') })}
+      />
+      {query.isError ? (
+        <LoadFailed
+          title={t('admin.flags.load_failed')}
+          error={query.error}
+          onRetry={() => void query.refetch()}
+        />
+      ) : (
+        <Loading />
+      )}
+    </>
+  );
 }
 
 /** Board A31k: on a phone, each flag and its state, nothing to change. */

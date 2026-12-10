@@ -54,7 +54,10 @@ test.describe('navigation', () => {
     expect(new Set(items.map((item) => item.href)).size).toBe(30);
     // A page that is built names itself as its board does (A03b: the item "Sessions &
     // security" opens the page "Sessions"); a page still to come carries the item's name.
-    const headings: Record<string, string> = { '/access/sessions': 'Sessions' };
+    const headings: Record<string, string> = {
+      '/access/sessions': 'Sessions',
+      '/platform/flags': 'Flags',
+    };
 
     for (const item of items) {
       await openEveryGroup(page);
