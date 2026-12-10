@@ -58,6 +58,15 @@ export {
   createAnnouncementRepository,
   type AnnouncementRepository,
 } from './infrastructure/announcement-repository';
+// MOD-11-API-05c-b: the member read and dismiss.
+export {
+  mountAnnouncementMemberRoutes,
+  type AnnouncementMemberDeps,
+} from './http/announcement-member-routes';
+export {
+  createMemberAnnouncements,
+  type MemberAnnouncements,
+} from './infrastructure/member-announcements';
 
 /** What other modules receive (`SurfaceDeps.notifications`). */
 export interface Notifications {
