@@ -1,35 +1,76 @@
-import { StatusBadge } from '@1minitman/ui-web';
-import { useQuery } from '@tanstack/react-query';
-import { BrandMark } from './components/brand-mark';
-import { healthQuery } from './lib/api';
+import { Spinner } from '@1minitman/ui-web';
+import { useEffect, useState } from 'react';
+import { ConfirmDevice } from './auth/confirm-device';
+import { EnterCode } from './auth/enter-code';
+import { Locked } from './auth/locked';
+import { SignIn } from './auth/sign-in';
+import type { Signed, Step } from './auth/steps';
+import { Home } from './home';
+import { api, session } from './lib/api';
+import { t } from './lib/i18n';
+import { problemMessage } from './lib/problem';
 
-// Scope (OD-15): billing only. Sign-in, the Black Badge pay step, Premium / Gold checkout
-// and plan management are added here as the billing API lands. No member features, ever.
+/** A session that ended without the member asking says why (error.token_reuse and the rest). */
+const endedNotice = (reason: string) =>
+  ['token_reuse', 'session_expired'].includes(reason)
+    ? problemMessage({ status: 401, reason })
+    : undefined;
+
+/**
+ * The billing web app (OD-15): sign-in, then the billing pages. Boot asks the API for a session
+ * with the refresh cookie; with one, `GET /v1/me` gives the account's status (MOD-03-WEB-01a).
+ */
 export const App = () => {
-  const health = useQuery(healthQuery);
-  return (
-    <main className="mx-auto flex min-h-dvh max-w-xl flex-col justify-center gap-6 p-6">
-      <div className="flex items-center gap-3">
-        <BrandMark className="h-10 w-auto" />
-        <span className="text-[20px] font-extrabold tracking-[-0.04em]">1minitman</span>
-      </div>
-      <h1 className="text-[32px] leading-[38px] font-extrabold tracking-[-0.03em]">
-        Plan and billing
-      </h1>
-      <p className="text-fg-2">
-        Web billing is not open yet. Manage your plan in the 1minitman app for now.
-      </p>
-      {/* A status message (WCAG 4.1.3): the line changes without a page load and takes no focus,
-          so the region is here from the first render and its new text is announced. */}
-      <div role="status" data-testid="web.status.api">
-        {health.isPending ? (
-          <StatusBadge>Checking the service</StatusBadge>
-        ) : health.isError ? (
-          <StatusBadge tone="error">Service not reachable</StatusBadge>
-        ) : (
-          <StatusBadge tone="success">Service running · {health.data.environment}</StatusBadge>
-        )}
-      </div>
-    </main>
-  );
+  const [step, setStep] = useState<Step>({ kind: 'booting' });
+
+  useEffect(() => {
+    let live = true;
+    const boot = async () => {
+      const outcome = await session.refresh();
+      if (!outcome.ok) {
+        if (live) setStep({ kind: 'signIn', notice: endedNotice(outcome.reason) });
+        return;
+      }
+      const me = await api.GET('/v1/me').catch(() => undefined);
+      if (!live) return;
+      setStep(
+        me?.data
+          ? { kind: 'home', accountStatus: me.data.status }
+          : { kind: 'signIn', notice: problemMessage({ status: 0, reason: 'no_connection' }) },
+      );
+    };
+    void boot();
+    const stop = session.onSignedOut((reason) =>
+      setStep({ kind: 'signIn', notice: endedNotice(reason) }),
+    );
+    return () => {
+      live = false;
+      stop();
+    };
+  }, []);
+
+  const signed = ({ accessToken, accountStatus }: Signed) => {
+    session.signedIn(accessToken);
+    setStep({ kind: 'home', accountStatus });
+  };
+
+  switch (step.kind) {
+    case 'booting':
+      return (
+        <main className="flex min-h-dvh items-center justify-center" aria-busy="true">
+          <Spinner />
+          <span className="sr-only">{t('app.loading')}</span>
+        </main>
+      );
+    case 'signIn':
+      return <SignIn key={step.notice ?? ''} notice={step.notice} go={setStep} signed={signed} />;
+    case 'locked':
+      return <Locked until={step.until} go={setStep} />;
+    case 'confirmDevice':
+      return <ConfirmDevice pending={step.pending} notice={step.notice} go={setStep} />;
+    case 'enterCode':
+      return <EnterCode pending={step.pending} sent={step.sent} go={setStep} signed={signed} />;
+    case 'home':
+      return <Home accountStatus={step.accountStatus} />;
+  }
 };
