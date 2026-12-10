@@ -28,6 +28,8 @@ import { Route as SignInIndexRouteImport } from './routes/sign-in.index'
 import { Route as SignInMfaRouteImport } from './routes/sign-in.mfa'
 import { Route as AccessRolesIndexRouteImport } from './routes/access.roles.index'
 import { Route as AccessRolesRoleIdRouteImport } from './routes/access.roles.$roleId'
+import { Route as AccessRolesNewRouteImport } from './routes/access.roles.new'
+import { Route as AccessRolesRoleIdEditRouteImport } from './routes/access.roles.$roleId_.edit'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -124,6 +126,16 @@ const AccessRolesRoleIdRoute = AccessRolesRoleIdRouteImport.update({
   path: '/access/roles/$roleId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AccessRolesNewRoute = AccessRolesNewRouteImport.update({
+  id: '/access/roles/new',
+  path: '/access/roles/new',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccessRolesRoleIdEditRoute = AccessRolesRoleIdEditRouteImport.update({
+  id: '/access/roles/$roleId_/edit',
+  path: '/access/roles/$roleId/edit',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -144,7 +156,9 @@ export interface FileRoutesByFullPath {
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in/': typeof SignInIndexRoute
   '/access/roles/$roleId': typeof AccessRolesRoleIdRoute
+  '/access/roles/new': typeof AccessRolesNewRoute
   '/access/roles/': typeof AccessRolesIndexRoute
+  '/access/roles/$roleId/edit': typeof AccessRolesRoleIdEditRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -165,7 +179,9 @@ export interface FileRoutesByTo {
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in': typeof SignInIndexRoute
   '/access/roles/$roleId': typeof AccessRolesRoleIdRoute
+  '/access/roles/new': typeof AccessRolesNewRoute
   '/access/roles': typeof AccessRolesIndexRoute
+  '/access/roles/$roleId/edit': typeof AccessRolesRoleIdEditRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -187,7 +203,9 @@ export interface FileRoutesById {
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in/': typeof SignInIndexRoute
   '/access/roles/$roleId': typeof AccessRolesRoleIdRoute
+  '/access/roles/new': typeof AccessRolesNewRoute
   '/access/roles/': typeof AccessRolesIndexRoute
+  '/access/roles/$roleId_/edit': typeof AccessRolesRoleIdEditRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -210,7 +228,9 @@ export interface FileRouteTypes {
     | '/sign-in/mfa'
     | '/sign-in/'
     | '/access/roles/$roleId'
+    | '/access/roles/new'
     | '/access/roles/'
+    | '/access/roles/$roleId/edit'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -231,7 +251,9 @@ export interface FileRouteTypes {
     | '/sign-in/mfa'
     | '/sign-in'
     | '/access/roles/$roleId'
+    | '/access/roles/new'
     | '/access/roles'
+    | '/access/roles/$roleId/edit'
   id:
     | '__root__'
     | '/'
@@ -252,7 +274,9 @@ export interface FileRouteTypes {
     | '/sign-in/mfa'
     | '/sign-in/'
     | '/access/roles/$roleId'
+    | '/access/roles/new'
     | '/access/roles/'
+    | '/access/roles/$roleId_/edit'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -274,7 +298,9 @@ export interface RootRouteChildren {
   SignInMfaRoute: typeof SignInMfaRoute
   SignInIndexRoute: typeof SignInIndexRoute
   AccessRolesRoleIdRoute: typeof AccessRolesRoleIdRoute
+  AccessRolesNewRoute: typeof AccessRolesNewRoute
   AccessRolesIndexRoute: typeof AccessRolesIndexRoute
+  AccessRolesRoleIdEditRoute: typeof AccessRolesRoleIdEditRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -412,6 +438,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AccessRolesRoleIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/access/roles/new': {
+      id: '/access/roles/new'
+      path: '/access/roles/new'
+      fullPath: '/access/roles/new'
+      preLoaderRoute: typeof AccessRolesNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/access/roles/$roleId_/edit': {
+      id: '/access/roles/$roleId_/edit'
+      path: '/access/roles/$roleId/edit'
+      fullPath: '/access/roles/$roleId/edit'
+      preLoaderRoute: typeof AccessRolesRoleIdEditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -434,7 +474,9 @@ const rootRouteChildren: RootRouteChildren = {
   SignInMfaRoute: SignInMfaRoute,
   SignInIndexRoute: SignInIndexRoute,
   AccessRolesRoleIdRoute: AccessRolesRoleIdRoute,
+  AccessRolesNewRoute: AccessRolesNewRoute,
   AccessRolesIndexRoute: AccessRolesIndexRoute,
+  AccessRolesRoleIdEditRoute: AccessRolesRoleIdEditRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -1,4 +1,4 @@
-import { ADMIN_ID, OTHER_ADMIN_ID, type FakeConsole } from './console-api';
+import { ADMIN_ID, OTHER_ADMIN_ID, permitted, type FakeConsole } from './console-api';
 
 // Made-up A05 data for the fake API (MOD-01-ADM-03): a few roles, permissions, grants and
 // requests in the shapes `/admin/v1` serves. Names are invented for the tests.
@@ -332,4 +332,43 @@ export const answerRbac = (console: FakeConsole) => {
     json: page([{ id: 17, country: 'NG', name: 'Lagos', ascii_name: 'Lagos' }]),
   }));
   console.answer('GET /admin/v1/approvals', () => ({ status: 200, json: page(requests()) }));
+};
+
+/** The ids the fake gives the requests it accepts, in order: …0a01, …0a02 and so on. */
+export const requestId = (n: number) =>
+  `00000000-0000-4000-8000-${(0xa00 + n).toString(16).padStart(12, '0')}`;
+
+export const WRITES = [
+  'POST /admin/v1/roles',
+  'POST /admin/v1/roles/{role_id}/clone',
+  'PATCH /admin/v1/roles/{role_id}',
+  'PUT /admin/v1/roles/{role_id}/permissions',
+  'POST /admin/v1/roles/{role_id}/retire',
+  'POST /admin/v1/roles/{role_id}/restore',
+  'POST /admin/v1/grants',
+  'POST /admin/v1/grants/{grant_id}/revoke',
+  'POST /admin/v1/grants/{grant_id}/extend',
+] as const;
+
+/**
+ * Answers every A05 write as the API does when it becomes a request: 202 with the request's
+ * id, after `roles.manage` and a fresh check. Nothing changes in the fake data.
+ */
+export const answerRbacWrites = (console: FakeConsole) => {
+  let accepted = 0;
+  for (const operation of WRITES) {
+    console.answer(operation, (_body, state) => {
+      const refused = permitted(state, 'roles.manage');
+      if (refused) return refused;
+      accepted += 1;
+      return {
+        status: 202,
+        json: {
+          approval_id: requestId(accepted),
+          status: 'pending',
+          expires_at: new Date(Date.now() + 72 * 3_600_000).toISOString(),
+        },
+      };
+    });
+  }
 };

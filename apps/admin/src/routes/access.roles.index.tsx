@@ -14,11 +14,19 @@ import { Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useAdminNames, useRoleRequests, rolesQuery } from '../access/rbac-queries';
 import {
+  LifecycleDialog,
+  RoleActionButtons,
+  useCanManage,
+  useLifecycleDialog,
+} from '../access/role-actions';
+import {
   LoadFailed,
   Loading,
   RoleStatusBadge,
   RoleTypeBadge,
   PendingNotice,
+  SentNotices,
+  useSent,
 } from '../access/rbac-ui';
 import { formatDay } from '../auth/format';
 import { t } from '../lib/i18n';
@@ -35,19 +43,22 @@ import { PageHeader } from '../shell/page-header';
 
 // Admin spec A05 `/access/roles` (MOD-01-ADM-03a), board A05a. Every role, system first, with
 // its permission and holder counts; search by name or key, filter by type and status in the page
-// (the list is small and comes whole). Requests waiting on a role show above the table. Writes
-// (new role, clone, retire, restore) come with MOD-01-ADM-03b.
+// (the list is small and comes whole). Requests waiting on a role show above the table. With
+// `roles.manage` (MOD-01-ADM-03b): "New role", and per row copy, edit, retire or restore.
 export const Route = createFileRoute('/access/roles/')({ component: Roles });
 
 const TYPES: readonly RoleType[] = ['all', 'system', 'custom'];
 
 function Roles() {
   const query = useQuery(rolesQuery);
-  const requests = useRoleRequests();
+  const { requests, onlyMine } = useRoleRequests();
   const { names } = useAdminNames();
   const [search, setSearch] = useState('');
   const [type, setType] = useState<RoleType>('all');
   const [status, setStatus] = useState<RoleStatus>('any');
+  const canManage = useCanManage();
+  const lifecycle = useLifecycleDialog();
+  const { sent, add } = useSent();
 
   const roles = useMemo(() => sortRoles(query.data?.items ?? []), [query.data]);
   const rows = useMemo(
@@ -119,6 +130,13 @@ function Roles() {
         description={t('admin.roles.description')}
         actions={
           <span className="flex flex-wrap gap-2">
+            {canManage ? (
+              <Button asChild>
+                <Link to="/access/roles/new" data-testid="roles.new">
+                  {t('admin.roles.new')}
+                </Link>
+              </Button>
+            ) : null}
             <Button asChild variant="secondary">
               <Link to="/access/permissions" data-testid="roles.permissions">
                 {t('admin.roles.permissions_link')}
@@ -138,6 +156,8 @@ function Roles() {
         }
       />
 
+      <SentNotices sent={sent} />
+      <LifecycleDialog target={lifecycle.target} onClose={lifecycle.close} onSent={add} />
       {waiting.length > 0 ? (
         <div className="mb-4 flex flex-col gap-2">
           {waiting.map((request) => (
@@ -146,6 +166,7 @@ function Roles() {
               request={request}
               roleName={roleById.get(request.target_id ?? '')?.name ?? ''}
               names={names}
+              onlyMine={onlyMine}
             />
           ))}
         </div>
@@ -214,6 +235,17 @@ function Roles() {
           rows={rows}
           getRowId={(role) => role.id}
           getRowLabel={(role) => role.name}
+          rowActions={
+            canManage
+              ? (role) => (
+                  <RoleActionButtons
+                    role={role}
+                    onLifecycle={lifecycle.open}
+                    testIdPrefix="roles"
+                  />
+                )
+              : undefined
+          }
           labels={dataTableLabels<Role>(rows.length)}
           data-testid="roles.table"
         />

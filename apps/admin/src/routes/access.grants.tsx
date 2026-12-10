@@ -1,4 +1,5 @@
 import {
+  Button,
   DataTable,
   EmptyState,
   Select,
@@ -17,20 +18,38 @@ import {
   useHolds,
   type GrantStatus,
 } from '../access/rbac-queries';
-import { LoadFailed, Loading, accessCrumbs } from '../access/rbac-ui';
+import { GrantDialog, GrantDrawer, useGrantDialog } from '../access/grant-actions';
+import { useCanManage } from '../access/role-actions';
+import { LoadFailed, Loading, SentNotices, accessCrumbs, useSent } from '../access/rbac-ui';
 import { formatDay } from '../auth/format';
 import { t } from '../lib/i18n';
 import { dataTableLabels } from '../lib/labels';
-import { adminName, scopeText, type Grant } from '../lib/rbac';
+import { adminName, grantActions, scopeText, type Grant } from '../lib/rbac';
 import { PageHeader } from '../shell/page-header';
 
 // Admin spec A05 `/access/grants` (MOD-01-ADM-03a), board A05f. Every grant, newest first, by
 // admin and status (the filters the API serves). The admin's own grants say so instead of
-// offering actions (rule 28). Granting, revoking and extending come with MOD-01-ADM-03b.
-export const Route = createFileRoute('/access/grants')({ component: Grants });
+// offering actions (rule 28). With `roles.manage` (MOD-01-ADM-03b): "Grant a role" (with
+// `admins.read`, to choose the admin), and Revoke or Extend on someone else's grant.
+// `?grant=<role id>` opens the drawer with that role chosen ("Grant to an admin" on a role).
+interface GrantsSearch {
+  grant?: string;
+}
+
+export const Route = createFileRoute('/access/grants')({
+  validateSearch: (search: Record<string, unknown>): GrantsSearch =>
+    typeof search.grant === 'string' ? { grant: search.grant } : {},
+  component: Grants,
+});
 
 function Grants() {
   const { me } = useHolds();
+  const { grant: grantRole } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const canManage = useCanManage();
+  const [drawer, setDrawer] = useState(grantRole !== undefined);
+  const dialog = useGrantDialog();
+  const { sent, add } = useSent();
   const { names, admins, allowed: namesAllowed } = useAdminNames();
   const roles = useQuery(rolesQuery);
   const [status, setStatus] = useState<GrantStatus | 'any'>('any');
@@ -45,7 +64,7 @@ function Grants() {
     placeholderData: keepPreviousData,
   });
   const rows = query.data?.items ?? [];
-  const cities = useCityNames(rows.some((grant) => grant.scope_kind === 'city'));
+  const { names: cities } = useCityNames(rows.some((grant) => grant.scope_kind === 'city'));
   const roleName = new Map((roles.data?.items ?? []).map((role) => [role.id, role.name]));
 
   const columns: DataTableColumn<Grant>[] = [
@@ -110,7 +129,24 @@ function Grants() {
         title={t('admin.grants.title')}
         description={t('admin.grants.description')}
         crumbs={accessCrumbs({ label: t('admin.grants.title') })}
+        actions={
+          canManage && namesAllowed ? (
+            <Button onClick={() => setDrawer(true)} data-testid="grants.new">
+              {t('admin.grant.title')}
+            </Button>
+          ) : undefined
+        }
       />
+      <SentNotices sent={sent} />
+      <GrantDrawer
+        open={drawer}
+        roleId={grantRole}
+        onClose={() => {
+          setDrawer(false);
+          if (grantRole !== undefined) void navigate({ search: {}, replace: true });
+        }}
+      />
+      <GrantDialog target={dialog.target} onClose={dialog.close} onSent={add} />
       <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-2">
         {namesAllowed ? (
           <label className="inline-flex items-center gap-2 text-body-sm font-bold">
@@ -170,13 +206,39 @@ function Grants() {
           getRowLabel={(grant) =>
             `${adminName(grant.admin_id, names)} · ${roleName.get(grant.role_id) ?? grant.role_key}`
           }
-          rowActions={(grant) =>
-            grant.admin_id === me?.admin.id ? (
-              <span className="text-body-sm text-fg-2" data-testid="grants.own">
-                {t('admin.grants.own')}
+          rowActions={(grant) => {
+            if (grant.admin_id === me?.admin.id) {
+              return (
+                <span className="text-body-sm text-fg-2" data-testid="grants.own">
+                  {t('admin.grants.own')}
+                </span>
+              );
+            }
+            if (!canManage) return null;
+            const who = adminName(grant.admin_id, names);
+            const role = roleName.get(grant.role_id) ?? grant.role_key;
+            return (
+              <span className="flex gap-1">
+                {grantActions(grant, me?.admin.id).map((action) => (
+                  <Button
+                    key={action}
+                    variant="ghost"
+                    size="compact"
+                    aria-label={t(
+                      action === 'extend'
+                        ? 'admin.grants.extend_label'
+                        : 'admin.grants.revoke_label',
+                      { role, admin: who },
+                    )}
+                    onClick={() => dialog.open({ grant, action, who, role })}
+                    data-testid={`grants.${action}`}
+                  >
+                    {t(action === 'extend' ? 'admin.grants.extend' : 'admin.grants.revoke')}
+                  </Button>
+                ))}
               </span>
-            ) : null
-          }
+            );
+          }}
           labels={dataTableLabels<Grant>(GRANTS_PAGE_SIZE)}
           data-testid="grants.table"
           {...(page && (page.next_cursor || page.prev_cursor)
