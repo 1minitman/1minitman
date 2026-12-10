@@ -159,3 +159,15 @@ variable "admin_edge_secret" {
     error_message = "admin_edge_secret needs at least 32 characters."
   }
 }
+
+variable "origin_shared_secret" {
+  description = "ORIGIN_SHARED_SECRET for the admin edge Worker, which sends it as X-Origin-Secret: the zone's Transform Rule does not reach the Worker's same-zone subrequest. The same value as Railway's ORIGIN_SHARED_SECRET and TF_VAR_origin_secrets in envs/edge. At least 32 characters. Needed whenever the admin edge is on. Owner input."
+  type        = string
+  default     = null
+  sensitive   = true
+
+  validation {
+    condition     = var.origin_shared_secret == null || length(coalesce(var.origin_shared_secret, "")) >= 32
+    error_message = "origin_shared_secret needs at least 32 characters."
+  }
+}
