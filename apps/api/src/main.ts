@@ -45,6 +45,7 @@ import {
   createPasswordReset,
   createRedisResetTokens,
   createResetStore,
+  createPhoneSignInModule,
   createSessionTokens,
   createOAuthModule,
   createSignInModule,
@@ -382,6 +383,11 @@ const memberOAuth =
         logger,
       })
     : null;
+// Phone sign-in (MOD-03-API-07) on the same core and sign-in step. The SMS sender waits for MOD-11's
+// template (GAP-MOD03-36): both routes answer 503 until it is wired.
+const memberPhone = memberSignIn
+  ? createPhoneSignInModule({ database, core: credentialCore, signIn: memberSignIn, logger })
+  : null;
 
 const app = createApp({
   env,
@@ -413,6 +419,7 @@ const app = createApp({
     memberSignup,
     ...(memberOAuth ? { memberOAuth } : {}),
     memberOnboarding,
+    ...(memberPhone ? { memberPhone } : {}),
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),
