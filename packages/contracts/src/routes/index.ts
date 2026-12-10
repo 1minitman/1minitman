@@ -3,6 +3,7 @@
 export * from './system';
 export * from './operation';
 export * from './admin';
+export * from './admin-search';
 export * from './catalogues';
 export * from './config';
 export * from './i18n';
@@ -13,6 +14,7 @@ export * from './platform-admin';
 export * from './member-auth';
 export * from './member-oauth';
 export * from './member-phone-signin';
+export * from './member-sign-in-methods';
 export * from './member-signin';
 export * from './member-signup';
 export * from './member-onboarding';

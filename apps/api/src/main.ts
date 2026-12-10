@@ -51,6 +51,7 @@ import {
   createPhoneSignInModule,
   createSessionTokens,
   createOAuthModule,
+  createSignInMethodsModule,
   createSignInModule,
   createPasswordChange,
   createSignOut,
@@ -92,6 +93,7 @@ import {
   publishPolicyChange,
   subscribeToPolicyChanges,
 } from './platform/rate-limit';
+import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import {
   createWebhookIntake,
   pendingRowWebhookQueue,
@@ -290,6 +292,15 @@ registerPlatformExecutors(
 // MOD-02-API-07: the catalogue changes that need a second admin.
 registerCatalogueExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
+// Admin global search (MOD-00 stage B): modules register their result types here; each is read
+// only by the holders of its permission, checked by MOD-01's pipeline. None is registered yet
+// (members come with MOD-04).
+const adminSearchRegistry = createAdminSearchRegistry();
+const adminSearch = createAdminSearch({
+  registry: adminSearchRegistry,
+  ports: adminAccess.ports,
+  logger,
+});
 // The admin event stream (MOD-00-API-07): MOD-01 decides who receives each event.
 const adminStream = createAdminStreamHub({
   relay,
@@ -398,6 +409,16 @@ const memberOAuth =
 const memberPhone = memberSignIn
   ? createPhoneSignInModule({ database, core: credentialCore, signIn: memberSignIn, logger })
   : null;
+// MOD-03-API-06b: D17's sign-in methods, beside the providers they link.
+const memberSignInMethods = memberOAuth
+  ? createSignInMethodsModule({
+      database,
+      redis,
+      core: credentialCore,
+      audiences: oauthAudiencesFromEnv(env),
+      logger,
+    })
+  : null;
 
 const app = createApp({
   env,
@@ -416,6 +437,7 @@ const app = createApp({
     },
     idempotency: createRedisIdempotencyStore(redis),
     realtime: { gateway, adminStream },
+    adminSearch,
     webhooks,
     notifications,
     siteConfig: platformConfig.siteConfig,
@@ -459,6 +481,7 @@ const app = createApp({
     memberOnboarding,
     memberSetup,
     ...(memberPhone ? { memberPhone } : {}),
+    ...(memberSignInMethods ? { memberSignInMethods } : {}),
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),

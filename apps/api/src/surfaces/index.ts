@@ -12,6 +12,7 @@ import {
   mountOAuthRoutes,
   mountOnboardingRoutes,
   mountPhoneSignInRoutes,
+  mountSignInMethodsRoutes,
   mountSignInRoutes,
   mountSignupRoutes,
   mountResetRoutes,
@@ -23,6 +24,7 @@ import {
   type OAuthSignIn,
   type Onboarding,
   type PhoneSignIn,
+  type SignInMethods,
   type SignInModule,
   type TokenRoutesDeps,
 } from '../modules/member-identity';
@@ -58,6 +60,7 @@ import { createRouter, type Router } from '../platform/http/router';
 import type { IdempotencyStore } from '../platform/idempotency';
 import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
+import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
 import { mountWebhookRoutes, type WebhookIntake } from '../platform/webhooks';
 
 /**
@@ -143,6 +146,11 @@ export interface SurfaceDeps {
     breakGlass?: AdminAccessRoutesDeps['breakGlass'];
   };
   /**
+   * MOD-00 stage B: global search over the providers modules register (`GET /admin/v1/search`).
+   * Left out, the route answers no groups.
+   */
+  adminSearch?: AdminSearch;
+  /**
    * MOD-02-API-08: the A25 catalogue API (`/admin/v1/i18n`) and the published catalogue
    * (`GET /v1/i18n/{locale}`, `GET /public/v1/i18n/{locale}`). Left out, each answers 503.
    */
@@ -182,6 +190,8 @@ export interface SurfaceDeps {
   memberSetup?: MemberSetup;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
+  /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
+  memberSignInMethods?: SignInMethods;
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
@@ -220,6 +230,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       rateLimits: deps.rateLimits,
       ...(deps.memberPhone ? { phone: deps.memberPhone } : {}),
     });
+    mountSignInMethodsRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.memberSignInMethods ? { methods: deps.memberSignInMethods } : {}),
+    });
     return mountCatalogueRoute(router, 'member', deps.translations ?? unwiredTranslations);
   },
   public: (router, deps) => {
@@ -243,6 +258,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
         : {}),
       ...(deps.adminAccess.adminDevices ? { adminDevices: deps.adminAccess.adminDevices } : {}),
       ...(deps.adminAccess.breakGlass ? { breakGlass: deps.adminAccess.breakGlass } : {}),
+    });
+    mountAdminSearchRoute(router, {
+      guards: deps.auth.admin,
+      rateLimits: deps.rateLimits,
+      search: deps.adminSearch ?? emptyAdminSearch,
     });
     mountCatalogueAdminRoutes(router, {
       guards: deps.auth.admin,
