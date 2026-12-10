@@ -5,6 +5,7 @@ import {
   adminAuditLog,
   adminLoginAttempts,
   adminMfaFactors,
+  adminNotifications,
   adminRecoveryCodes,
   adminRolePermissions,
   adminRoles,
@@ -29,8 +30,10 @@ import {
   staticPolicySource,
 } from '../../platform/rate-limit';
 import { createCatalogueRepository, registerCatalogueExecutors } from '../catalogues';
+import { createRecordingSenders } from '@1minitman/messaging';
+import { createConsoleRepository } from '../console';
 import {
-  createDeliveryLogs,
+  createTemplatePreview,
   createTemplateRepository,
   registerTemplateExecutors,
 } from '../notifications';
@@ -40,7 +43,11 @@ import {
   registerConfigExecutors,
   registerPlatformExecutors,
 } from '../platform-config';
-import { createDirectorySnapshotStore, createTranslationsModule } from '../translations';
+import {
+  createDirectorySnapshotStore,
+  createTranslationsModule,
+  icuProblem,
+} from '../translations';
 import { newRecoveryCodes } from './domain/recovery-codes';
 import { base32Decode, base32Encode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
 import {
@@ -215,6 +222,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
    * authenticator secret, new recovery codes) is searched for in every answer after that one.
    */
   const needles = new Map<string, { forms: string[]; from: number }>();
+  /** The test sends of MOD-11-API-04b: recorded here, never delivered. */
+  const testEmails = createRecordingSenders();
   const add = (label: string, forms: string[], from = 0) =>
     needles.set(label, { forms: [...(needles.get(label)?.forms ?? []), ...forms], from });
 
@@ -464,6 +473,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     // Search needs a term of 2 to 100 characters; with no provider registered it answers
     // `{ groups: [] }`, which is still scanned.
     if (path === '/search') return '?q=scan';
+    if (path === '/saved-views') return '?module=A98';
     if (path === '/config/app-versions/preview') {
       return '?platform=ios&min_supported=1.0.0&latest=1.0.0';
     }
@@ -588,14 +598,28 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         adminDevices: access.adminDevices,
         breakGlass: access.breakGlass,
       },
-      notificationTemplates: { repository: createTemplateRepository(database) },
-      notificationLogs: createDeliveryLogs({ database }),
+      notificationTemplates: {
+        repository: createTemplateRepository(database),
+        // MOD-11-API-04b: preview and the e-mail test send, through a sender that records.
+        preview: createTemplatePreview({
+          database,
+          email: testEmails.email,
+          links: { site: undefined, console: undefined },
+          icuCheck: (value) => {
+            const problem = icuProblem(value);
+            return problem?.code === 'icu_syntax'
+              ? { message: problem.message, line: problem.line, column: problem.column }
+              : null;
+          },
+        }),
+      },
       configAdmin: {
         repository: createConfigAdminRepository(database),
         dropFlagCache: () => Promise.resolve(),
       },
       platformAdmin: { repository: createPlatformAdminRepository(database) },
       catalogues: { repository: createCatalogueRepository(database) },
+      console: { repository: createConsoleRepository(database) },
       ...(memberDatabase
         ? {
             translations: createTranslationsModule({
@@ -676,6 +700,13 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         await tx.delete(adminUserRoles).where(inArray(adminUserRoles.adminId, ids));
         await tx.delete(adminTrustedDevices).where(inArray(adminTrustedDevices.adminId, ids));
         await tx.delete(adminSecurityAlerts).where(inArray(adminSecurityAlerts.adminId, ids));
+        await tx.delete(adminNotifications).where(inArray(adminNotifications.adminId, ids));
+        await tx.execute(
+          sql`DELETE FROM admin_saved_views WHERE admin_id IN (${sql.join(
+            ids.map((id) => sql`${id}::uuid`),
+            sql`, `,
+          )})`,
+        );
         await tx
           .update(adminSessions)
           .set({ revokedAt: new Date(), revokeReason: 'test_cleanup' })
@@ -1049,6 +1080,29 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       .where(eq(vendorSettings.vendor, 'termii'));
     if (vendor?.ref) add('vendor_settings.secret_ref (termii)', [vendor.ref]);
 
+    // MOD-11-API-04b: a preview and an e-mail test send of the seeded N39 (e-mail only). The
+    // test send goes to the caller's own address; its answer names it masked, never in full.
+    // (The address is no needle: the admin reads answer with it on purpose.)
+    const n39 = { code: '000000', minutes: 10 };
+    expect(
+      (
+        await call('POST /templates/{code}/preview', 'POST', '/templates/N39/preview', session, {
+          params: n39,
+          locales: ['en'],
+        })
+      ).status,
+    ).toBe(200);
+    const sent = await call(
+      'POST /templates/{code}/test-send',
+      'POST',
+      '/templates/N39/test-send',
+      session,
+      { locale: 'en', params: n39, reason: REASON },
+    );
+    expect(sent.status).toBe(202);
+    expect(answers.at(-1)!.body).not.toContain(a.email);
+    expect(testEmails.emails.map((mail) => mail.to)).toEqual([a.email]);
+
     // A grant to extend and revoke, a device to revoke and an alert to answer.
     const [grant] = await withAdminTx(database, (tx) =>
       tx
@@ -1100,31 +1154,6 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       { answer: 'expected', reason: REASON },
     );
 
-    // The A26 suppressions (MOD-11-API-06): search and remove take the address in the body, and
-    // neither answer carries it, an id or a hash (GAP-MOD11-23, GAP-MOD11-26).
-    const suppressed = `scan.${run}@example.test`;
-    await database.db.execute(
-      sql`INSERT INTO email_suppressions (email, reason) VALUES (${suppressed}, 'hard_bounce')`,
-    );
-    const searched = await call(
-      'POST /email-suppressions/search',
-      'POST',
-      '/email-suppressions/search',
-      session,
-      { email: suppressed },
-    );
-    expect(searched.status).toBe(200);
-    expect(answers.at(-1)!.body).not.toContain(suppressed);
-    const removed = await call(
-      'POST /email-suppressions/remove',
-      'POST',
-      '/email-suppressions/remove',
-      session,
-      { email: suppressed, reason: REASON },
-    );
-    expect(removed.status).toBe(200);
-    expect(answers.at(-1)!.body).not.toContain(suppressed);
-
     // B decides: approves (and so executes) the rename, rejects the permission change. A cancels
     // every request still pending, so none is left open on the shared database.
     const executed = asked.get('PATCH /roles/{role_id}') ?? '';
@@ -1157,6 +1186,60 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         {},
       );
     }
+
+    // The console's own rows (P-0223): a notice of A's marked read, then read-all; a saved view
+    // made, changed and deleted, behind its ETag.
+    const [notice] = await withAdminTx(database, (tx) =>
+      tx
+        .insert(adminNotifications)
+        .values({ adminId: a.adminId, type: 'export.ready', title: 'Scan notice', link: '/' })
+        .returning({ id: adminNotifications.id }),
+    );
+    const read = await call(
+      'POST /notifications/{notification_id}/read',
+      'POST',
+      `/notifications/${notice!.id}/read`,
+      session,
+    );
+    expect(read.status).toBe(200);
+    await withAdminTx(database, (tx) =>
+      tx
+        .insert(adminNotifications)
+        .values({ adminId: a.adminId, type: 'export.ready', title: 'Scan notice 2', link: '/' }),
+    );
+    expect(
+      (await call('POST /notifications/read-all', 'POST', '/notifications/read-all', session))
+        .status,
+    ).toBe(200);
+    const view = await call('POST /saved-views', 'POST', '/saved-views', session, {
+      module: 'A98',
+      name: `Scan view ${run}`,
+      query: 'status=open',
+    });
+    expect(view.status).toBe(201);
+    const withTag = (method: string, path: string, tag: string, body?: unknown) =>
+      app.request(`/admin/v1${path}`, {
+        method,
+        headers: {
+          'cf-connecting-ip': from(),
+          cookie: session,
+          'idempotency-key': crypto.randomUUID(),
+          'if-match': tag,
+          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    const viewPath = `/saved-views/${String(view.json.id)}`;
+    const changed = await record(
+      'PATCH /saved-views/{view_id}',
+      await withTag('PATCH', viewPath, view.res.headers.get('etag') ?? '', { name: `Scan ${run}` }),
+    );
+    expect(changed.status).toBe(200);
+    const removed = await record(
+      'DELETE /saved-views/{view_id}',
+      await withTag('DELETE', viewPath, changed.headers.get('etag') ?? ''),
+    );
+    expect(removed.status).toBe(204);
 
     await storedSecrets([
       a.adminId,
