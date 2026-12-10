@@ -22,7 +22,9 @@ import {
 } from './modules/catalogues';
 import {
   createNotifications,
+  createBroadcastRepository,
   createTemplateRepository,
+  registerBroadcastExecutors,
   registerTemplateExecutors,
 } from './modules/notifications';
 import {
@@ -292,6 +294,7 @@ registerPlatformExecutors(
 // MOD-02-API-07: the catalogue changes that need a second admin.
 registerCatalogueExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
+registerBroadcastExecutors(adminAccess.approvalRegistry);
 // Admin global search (MOD-00 stage B): modules register their result types here; each is read
 // only by the holders of its permission, checked by MOD-01's pipeline. None is registered yet
 // (members come with MOD-04).
@@ -494,6 +497,7 @@ const app = createApp({
       breakGlass: adminAccess.breakGlass,
     },
     notificationTemplates: { repository: createTemplateRepository(adminDatabase) },
+    notificationBroadcasts: { repository: createBroadcastRepository(adminDatabase) },
     configAdmin: {
       repository: createConfigAdminRepository(adminDatabase),
       dropFlagCache: async () => {

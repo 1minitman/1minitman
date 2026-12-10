@@ -433,6 +433,30 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     executes: 'template.required_channels.update',
     proof: "MOD-11's gate",
   },
+
+  // MOD-11 broadcasts (MOD-11-API-05a): drafts and estimates are direct writes; scheduling is an
+  // approval request (rule 15); a cancel also withdraws the requester's own open request.
+  'POST /admin/v1/broadcasts': {
+    module: 'MOD-11',
+    writes: [['broadcast.create']],
+    proof: "MOD-11's gate",
+  },
+  'PATCH /admin/v1/broadcasts/{id}': {
+    module: 'MOD-11',
+    writes: [['broadcast.update']],
+    proof: "MOD-11's gate",
+  },
+  'POST /admin/v1/broadcasts/{id}/estimate': {
+    module: 'MOD-11',
+    writes: [['broadcast.update']],
+    proof: "MOD-11's gate",
+  },
+  'POST /admin/v1/broadcasts/{id}/schedule': gated('broadcast.schedule', "MOD-11's gate", 'MOD-11'),
+  'POST /admin/v1/broadcasts/{id}/cancel': {
+    module: 'MOD-11',
+    writes: [['broadcast.cancel'], ['approval.cancel', 'broadcast.cancel']],
+    proof: "MOD-11's gate",
+  },
 };
 
 /** Every write under `/admin/v1` in the built admin document, as `METHOD /path{template}`. */
@@ -450,7 +474,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    expect(writes.length).toBe(85);
+    expect(writes.length).toBe(90);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

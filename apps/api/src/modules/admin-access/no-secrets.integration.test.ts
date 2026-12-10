@@ -29,7 +29,12 @@ import {
   staticPolicySource,
 } from '../../platform/rate-limit';
 import { createCatalogueRepository, registerCatalogueExecutors } from '../catalogues';
-import { createTemplateRepository, registerTemplateExecutors } from '../notifications';
+import {
+  createBroadcastRepository,
+  createTemplateRepository,
+  registerBroadcastExecutors,
+  registerTemplateExecutors,
+} from '../notifications';
 import {
   createConfigAdminRepository,
   createPlatformAdminRepository,
@@ -120,6 +125,9 @@ export const leaksIn = (answer: Answer, needles: ReadonlyMap<string, string[]>):
 const CONFIG_WRITE =
   'a MOD-02 configuration write: its answer carries no admin, session, factor, approval or recovery data (P-0219 review ruling); it answers here with its validation or precondition problem';
 
+const BROADCAST_WRITE =
+  'a MOD-11 broadcast write (MOD-11-API-05a): its answer is the broadcast, which holds no admin, session, factor or recovery data; it answers here with its validation or not-found problem';
+
 /**
  * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
  * that exactly these, and no other write, never answered 2xx: a new operation, or a write that
@@ -154,6 +162,11 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /config/maintenance/{id}/cancel': CONFIG_WRITE,
   'POST /templates': CONFIG_WRITE,
   'PATCH /templates/{code}': CONFIG_WRITE,
+  'POST /broadcasts': BROADCAST_WRITE,
+  'PATCH /broadcasts/{id}': BROADCAST_WRITE,
+  'POST /broadcasts/{id}/estimate': BROADCAST_WRITE,
+  'POST /broadcasts/{id}/schedule': BROADCAST_WRITE,
+  'POST /broadcasts/{id}/cancel': BROADCAST_WRITE,
   'PATCH /security/rate-limits/{key}': CONFIG_WRITE,
   'POST /config/markets/countries': CONFIG_WRITE,
   'PATCH /config/markets/countries/{iso2}': CONFIG_WRITE,
@@ -534,6 +547,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     registerPlatformExecutors(access.approvalRegistry);
     registerCatalogueExecutors(access.approvalRegistry);
     registerTemplateExecutors(access.approvalRegistry);
+    registerBroadcastExecutors(access.approvalRegistry);
     // Every permission, through a test role: no `super_admin` grant (its holders are counted).
     roleId = await withAdminTx(database, async (tx) => {
       const [role] = await tx
@@ -585,6 +599,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         breakGlass: access.breakGlass,
       },
       notificationTemplates: { repository: createTemplateRepository(database) },
+      notificationBroadcasts: { repository: createBroadcastRepository(database) },
       configAdmin: {
         repository: createConfigAdminRepository(database),
         dropFlagCache: () => Promise.resolve(),
