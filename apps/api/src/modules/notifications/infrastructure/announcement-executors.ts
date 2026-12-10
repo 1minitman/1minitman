@@ -46,9 +46,12 @@ export const publishExecutor: ApprovalExecutor<PublishChange> = {
       : null;
   },
   async execute(tx, { targetId, approvalId }) {
-    await tx.execute(sql`
+    const done = (await tx.execute(sql`
       UPDATE in_app_announcements SET status = 'published', approval_id = ${approvalId}
-       WHERE id = ${targetId}`);
+       WHERE id = ${targetId} AND status = 'draft'
+      RETURNING id`)) as unknown as unknown[];
+    // `check` ran on the locked row in this transaction, so the row is there and a draft.
+    if (done.length !== 1) throw new Error(`announcement ${String(targetId)} is not a draft`);
     return {
       before: { status: 'draft', approval_id: null },
       after: { status: 'published', approval_id: approvalId },

@@ -20,6 +20,7 @@ import {
   createAnnouncementRepository,
   registerAnnouncementExecutors,
 } from './index';
+import { publishExecutor } from './infrastructure/announcement-executors';
 
 // MOD-11-API-05c on PostgreSQL: the admin announcement endpoints ([ADM A26]; rule 18;
 // GAP-MOD11-41 to -48) and the publish executor on the MOD-01 engine. The announcements this
@@ -382,6 +383,50 @@ describe.skipIf(!url)('the admin announcement API on PostgreSQL', () => {
       `${ANNOUNCEMENT_PUBLISH_ACTION}.request`,
       ANNOUNCEMENT_PUBLISH_ACTION,
     ]);
+  });
+
+  test('the executor refuses a request filed past the route: a stale ETag, a narrowed audience', async () => {
+    const ask = (id: string, etag: string) =>
+      access.approvals.request(
+        {
+          caller: { ip: '203.0.113.9', userAgent: 'announce-test' },
+          adminId: editor.adminId,
+          sessionId: editor.sessionId,
+        },
+        {
+          action: ANNOUNCEMENT_PUBLISH_ACTION,
+          targetId: id,
+          change: { status: 'published', etag },
+          reason,
+        },
+      );
+    const everyone = await create({ audience: {} });
+    expect(await ask(everyone, '1')).toMatchObject({ ok: false, code: 'precondition_failed' });
+    const narrowed = await create();
+    const tag = (await etag(narrowed)).replaceAll('"', '');
+    expect(await ask(narrowed, tag)).toMatchObject({
+      ok: false,
+      code: 'illegal_state',
+      details: { cause: 'not_everyone' },
+    });
+    // Nothing was filed for either.
+    for (const id of [everyone, narrowed]) {
+      expect(await actions(id)).toEqual(['announcement.create']);
+    }
+  });
+
+  test('the executor publishes only a draft', async () => {
+    const id = await create();
+    expect((await patch(id, { status: 'published' })).status).toBe(200);
+    expect(
+      withAdminTx(database, (tx) =>
+        publishExecutor.execute(tx, {
+          targetId: id,
+          approvalId: crypto.randomUUID(),
+          change: { status: 'published', etag: '1' },
+        } as never),
+      ),
+    ).rejects.toThrow('is not a draft');
   });
 
   test('an edit while the request waits makes the approval stale, not a publish', async () => {
