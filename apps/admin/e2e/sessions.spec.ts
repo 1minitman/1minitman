@@ -84,6 +84,9 @@ const open = async (
   await page.goto(path);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await fontsReady(page);
+  // Every answer read before a test moves the clock: one read after the move would set the
+  // page's API clock (from its Date header) behind by the move.
+  await console.settled();
   return console;
 };
 const stepUp = (page: Page) => page.getByTestId('step-up');
@@ -664,6 +667,11 @@ test.describe('idle warning and lock', () => {
   }) => {
     const console = await start(page);
     await page.goto('/account/preferences');
+    // The page keeps the API's clock from each answer's Date header. An answer stamped before
+    // the clock moves but read after it would set that clock 28 minutes behind, and the warning
+    // would never come: move the clock only once the page is up and every answer is read.
+    await expect(page.getByTestId('preferences.theme')).toBeVisible();
+    await console.settled();
     await forwardClock(page, 28 * MINUTE + 10_000);
     await expect(page.getByTestId('idle.warning')).toBeVisible();
     // Nothing is pressed: the API locks the session.

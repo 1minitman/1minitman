@@ -18,6 +18,9 @@ export {
   RESEND_TIMESTAMP_TOLERANCE_SECONDS,
 } from './infrastructure/resend-webhook';
 export { createTermiiWebhookVendor } from './infrastructure/termii-webhook';
+// MOD-11-API-06: the A26 logs and e-mail suppressions.
+export { mountLogAdminRoutes, type LogAdminDeps } from './http/log-admin-routes';
+export { createDeliveryLogs, logWindow, type DeliveryLogs } from './infrastructure/delivery-logs';
 // MOD-11-API-04a: the admin templates.
 export { mountTemplateAdminRoutes, type TemplateAdminDeps } from './http/template-admin-routes';
 export {
@@ -28,6 +31,13 @@ export {
   createTemplateRepository,
   type TemplateRepository,
 } from './infrastructure/template-repository';
+// MOD-11-API-05a: the admin broadcasts.
+export { mountBroadcastAdminRoutes, type BroadcastAdminDeps } from './http/broadcast-admin-routes';
+export { registerBroadcastExecutors } from './infrastructure/broadcast-executors';
+export {
+  createBroadcastRepository,
+  type BroadcastRepository,
+} from './infrastructure/broadcast-repository';
 // MOD-11-API-04b: preview and the e-mail test send.
 export {
   createTemplatePreview,
@@ -35,6 +45,28 @@ export {
   type LinkBases,
   type TemplatePreview,
 } from './infrastructure/template-preview';
+// MOD-11-API-05c: the admin announcements.
+export {
+  mountAnnouncementAdminRoutes,
+  type AnnouncementAdminDeps,
+} from './http/announcement-admin-routes';
+export {
+  PUBLISH_ACTION as ANNOUNCEMENT_PUBLISH_ACTION,
+  registerAnnouncementExecutors,
+} from './infrastructure/announcement-executors';
+export {
+  createAnnouncementRepository,
+  type AnnouncementRepository,
+} from './infrastructure/announcement-repository';
+// MOD-11-API-05c-b: the member read and dismiss.
+export {
+  mountAnnouncementMemberRoutes,
+  type AnnouncementMemberDeps,
+} from './http/announcement-member-routes';
+export {
+  createMemberAnnouncements,
+  type MemberAnnouncements,
+} from './infrastructure/member-announcements';
 
 /** What other modules receive (`SurfaceDeps.notifications`). */
 export interface Notifications {
