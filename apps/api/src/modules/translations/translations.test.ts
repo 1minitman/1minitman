@@ -357,6 +357,56 @@ describe.skipIf(!adminUrl || !memberUrl)('translations on PostgreSQL (MOD-02-API
     expect((await list('', outsider.cookie)).status).toBe(403);
   });
 
+  test('list by exact key: that key only, never a longer key that starts the same; not with key_prefix', async () => {
+    await withAdminTx(database, (tx) =>
+      tx.insert(i18nStrings).values([
+        {
+          key: k('exact.body'),
+          locale: 'en' as const,
+          value: 'Body',
+          status: 'published' as const,
+        },
+        {
+          key: k('exact.body'),
+          locale: 'pcm' as const,
+          value: 'Body na',
+          status: 'draft' as const,
+        },
+        {
+          key: k('exact.body.x'),
+          locale: 'en' as const,
+          value: 'Spill',
+          status: 'published' as const,
+        },
+        {
+          key: k('exact.bodyx'),
+          locale: 'en' as const,
+          value: 'Spill',
+          status: 'published' as const,
+        },
+      ]),
+    );
+    type Page = { items: Item[]; has_more: boolean };
+    const get = (query: string) => call('GET', `/admin/v1/i18n?${query}`, editor.cookie);
+
+    const exact = await json<Page>(await get(`key=${k('exact.body')}&limit=25`));
+    expect(exact.items.map((item) => `${item.key}:${item.locale}`)).toEqual([
+      `${k('exact.body')}:en`,
+      `${k('exact.body')}:pcm`,
+    ]);
+    expect(exact.has_more).toBe(false);
+    const oneLocale = await json<Page>(await get(`key=${k('exact.body')}&locale=pcm&limit=25`));
+    expect(oneLocale.items.map((item) => item.value)).toEqual(['Body na']);
+    expect((await json<Page>(await get(`key=${k('exact.none')}&limit=25`))).items).toEqual([]);
+
+    const prefix = await json<Page>(await get(`key_prefix=${k('exact.body')}&limit=25`));
+    expect(prefix.items).toHaveLength(4);
+
+    const both = await get(`key=${k('exact.body')}&key_prefix=${k('exact')}&limit=25`);
+    expect(both.status).toBe(422);
+    expect((await get('key=x&limit=25')).status).toBe(422);
+  });
+
   test('publish: the reviewed set becomes the next version; the catalogue serves it with a tag', async () => {
     const before = await translations.catalogue('fr');
     const res = await publish(editor.cookie, 'fr');

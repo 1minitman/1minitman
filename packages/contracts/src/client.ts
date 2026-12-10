@@ -2,6 +2,7 @@ import createClient, { type ClientOptions, type Middleware } from 'openapi-fetch
 import type { paths as AdminPaths } from './generated/admin';
 import type { paths as MemberPaths } from './generated/member';
 import type { paths as PublicPaths } from './generated/public';
+import { WEB_SESSION_HEADERS } from './schemas/headers';
 
 /** The platforms the API accepts in `X-Client-Platform` (GAP-MOD00-39 (b)). */
 export const CLIENT_PLATFORMS = ['ios', 'android', 'web', 'unknown'] as const;
@@ -50,8 +51,30 @@ const withIdentity = <T extends { use: (middleware: Middleware) => void }>(
  * (for example http://localhost:4000); paths already carry their /v1 prefix.
  * Types come from the OpenAPI documents: run `pnpm contracts:generate` after changing a route.
  */
-export const createMemberClient = ({ client, ...options }: ApiClientOptions) =>
-  withIdentity(createClient<MemberPaths>(options), client);
+export const createMemberClient = ({
+  client,
+  webSession,
+  ...options
+}: ApiClientOptions & {
+  /** The billing web app: the refresh token stays in its HttpOnly cookie (MOD-03-API-09). */
+  webSession?: boolean;
+}) => {
+  const api = withIdentity(
+    createClient<MemberPaths>(webSession ? { credentials: 'include', ...options } : options),
+    client,
+  );
+  if (webSession) {
+    api.use({
+      onRequest: ({ request }) => {
+        for (const [name, value] of Object.entries(WEB_SESSION_HEADERS)) {
+          request.headers.set(name, value);
+        }
+        return request;
+      },
+    });
+  }
+  return api;
+};
 export const createPublicClient = ({ client, ...options }: ApiClientOptions) =>
   withIdentity(createClient<PublicPaths>(options), client);
 /** The admin console signs in with an HttpOnly cookie, so requests always send credentials. */

@@ -256,7 +256,9 @@ Seal); a sealed value can never be read back, not by the dashboard, the API or T
 Not set on Railway: `DATABASE_MIGRATION_URL` (the Neon owner's direct URL: a GitHub `staging`
 secret for `MOD-00-OPS-03`, and the owner's shell for the bootstrap), `PG_DUMP_PATH` (the worker
 image puts `pg_dump` 16 on `PATH`), `SENTRY_TRACES_SAMPLE_RATE` (default 0.1; set 1 for a while to
-prove a trace), `BACKUP_PRIVATE_KEY` (never on a host; the worker refuses to start with it), every
+prove a trace), `SIM_SWAP_SIGNAL` (default `off`; `console` logs each check on staging, and
+production refuses it: phone sign-in stays off there until a SIM-swap vendor, GAP-MOD03-77),
+`BACKUP_PRIVATE_KEY` (never on a host; the worker refuses to start with it), every
 `AWS_*` name (no AWS before production, 1MM-ADR-0083), and the settings of features not built yet.
 All database URLs use the direct host (Recommendation, GAP-MOD00-42 (f)): staging traffic is
 small, and the pooler can wait until connections run short.

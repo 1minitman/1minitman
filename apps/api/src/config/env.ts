@@ -102,6 +102,12 @@ const EnvSchema = z
     TWILIO_MESSAGING_SERVICE_SID: z.string().default(''),
     TWILIO_FROM_NUMBER: z.string().default(''),
     /**
+     * The SIM-swap signal of phone sign-in (rule 15; GAP-MOD03-77). No vendor is chosen: `off`
+     * asks nothing; `console` logs each check and finds no swap, for local and staging. Production
+     * refuses `console`, and signs nobody in by phone until a vendor adapter exists.
+     */
+    SIM_SWAP_SIGNAL: z.enum(['off', 'console']).default('off'),
+    /**
      * The admin console's origin (`https://<admin host>`), whose host is the passkey relying-party
      * id (WebAuthn, MOD-01 rule 13; GAP-MOD01-01 fixed the host). Empty: the passkey endpoints
      * answer 503 and TOTP stays available.
@@ -112,6 +118,15 @@ const EnvSchema = z
       .refine((v) => v === '' || /^https?:\/\/[^/]+$/.test(v), {
         message: 'must be an origin such as https://admin.example.com, with no path',
       }),
+    /**
+     * The public site's URL, the base of `{link}` in a template preview or test send for a member
+     * (MOD-11-API-04b, GAP-MOD11-20), as the worker uses it for delivery. Optional everywhere:
+     * empty, such a part shows `link_base_missing`.
+     */
+    PUBLIC_SITE_URL: z
+      .string()
+      .default('')
+      .refine((v) => v === '' || URL.canParse(v), { message: 'must be a URL' }),
     /**
      * Member access tokens (MOD-03-API-02, [TR §8.1]): the Ed25519 key pair as PEM, line breaks
      * written as `\n` (`.env.example` has the openssl steps). Set on the host only, never in the
@@ -186,6 +201,13 @@ const EnvSchema = z
         message: 'must be https outside local',
       });
     }
+    if (env.APP_ENV !== 'local' && env.PUBLIC_SITE_URL.startsWith('http:')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PUBLIC_SITE_URL'],
+        message: 'must be https outside local',
+      });
+    }
     if (env.APP_ENV !== 'local' && env.PWNED_RANGE_URL !== PWNED_RANGE_URL) {
       ctx.addIssue({
         code: 'custom',
@@ -209,6 +231,14 @@ const EnvSchema = z
         code: 'custom',
         path: ['FIELD_ENCRYPTION_KEY'],
         message: 'refused in production: field data keys are wrapped by KMS (AWS_KMS_KEY_ID)',
+      });
+    }
+    if (env.APP_ENV === 'production' && env.SIM_SWAP_SIGNAL !== 'off') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SIM_SWAP_SIGNAL'],
+        message:
+          'refused in production: only a SIM-swap vendor turns phone sign-in on (GAP-MOD03-77)',
       });
     }
     if (env.APP_ENV !== 'local' && env.ORIGIN_SHARED_SECRET.length < ORIGIN_SECRET_MIN_LENGTH) {

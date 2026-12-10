@@ -185,6 +185,14 @@ describe('Twilio SmsSender', () => {
     }
   });
 
+  test('an accepted answer with an empty SID is unavailable', async () => {
+    const { fetcher } = mockFetch(() => Response.json({ sid: '' }, { status: 201 }));
+    expect(await failure(sender(fetcher).send(MESSAGE))).toMatchObject({
+      failure: 'unavailable',
+      retryable: true,
+    });
+  });
+
   test('a configuration that could never send is refused at creation, naming the setting only', () => {
     const { fetcher } = mockFetch(accepted);
     const cases: [Partial<TwilioConfig>, RegExp][] = [

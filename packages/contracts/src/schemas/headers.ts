@@ -11,7 +11,20 @@ export const HEADER = {
   ifMatch: 'If-Match',
   requestId: 'X-Request-Id',
   etag: 'ETag',
+  /** `web` asks for the web app's cookie session (MOD-03-API-09, TRX-145). */
+  clientMode: 'X-Client-Mode',
+  /** `1` on every state-changing call of the web app's cookie session (TRX-020, TRX-145). */
+  csrf: 'X-CSRF',
 } as const;
+
+/**
+ * The web app's cookie session (MOD-03-API-09, TRX-020, TRX-145): the mode switch and the CSRF
+ * header, sent on every request of a member client made with `webSession: true`.
+ */
+export const WEB_SESSION_HEADERS: Readonly<Record<string, string>> = {
+  [HEADER.clientMode]: 'web',
+  [HEADER.csrf]: '1',
+};
 
 /** `Idempotency-Key`: a UUID made by the client when the action starts (1MM-STD-14, 1MM-STD-16). */
 export const IdempotencyKeySchema = z.uuid();

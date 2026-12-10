@@ -6,9 +6,10 @@ import {
   PasswordLoginRequestSchema,
   PasswordLoginResponseSchema,
   ReauthRequestSchema,
-  SignedInSchema,
+  SignedInResponseSchema,
   SignInAnswerRequestSchema,
 } from '../schemas/member-signin';
+import { ClientModeHeadersSchema } from '../schemas/member-auth';
 import {
   MEMBER_TOKEN_SECURITY,
   NO_AUTH,
@@ -34,13 +35,16 @@ export const passwordLoginRoute = createRoute({
     'password that must be reset give the same 401 in comparable time (rule 4). Five wrong ' +
     'passwords pause the account for 15 minutes (423, rule 8). On a trusted device the answer ' +
     'is `signed_in`; on an unseen one, `device_confirmation_required` with a pending token for ' +
-    '`device/start` and `device/verify` (rule 11). Send `X-Client-Platform`.',
+    '`device/start` and `device/verify` (rule 11). Send `X-Client-Platform`. The web app sends ' +
+    '`X-Client-Mode: web` and `X-CSRF: 1`: the refresh token is then set in its cookie and left ' +
+    'out of the answer (MOD-03-API-09).',
   security: NO_AUTH,
   [RATE_LIMIT_POLICY_EXTENSION]: 'login.ip',
-  request: { body: json(PasswordLoginRequestSchema) },
+  request: { headers: ClientModeHeadersSchema, body: json(PasswordLoginRequestSchema) },
   responses: {
     ...problemResponses(
       'validation',
+      'csrf_failed',
       'invalid_credentials',
       'locked',
       'integrity_failed',
@@ -89,13 +93,15 @@ export const deviceVerifyRoute = createRoute({
   summary: 'Confirm the new device with its code (L3)',
   description:
     'The right code trusts the device, opens the session and sends the member the "New sign-in" ' +
-    'alert (N18, rule 11). The pending token is then spent.',
+    'alert (N18, rule 11). The pending token is then spent. In cookie mode (`X-Client-Mode: ' +
+    'web`) the refresh token is set in the web app cookie and left out (MOD-03-API-09).',
   security: NO_AUTH,
   [RATE_LIMIT_POLICY_EXTENSION]: null,
-  request: { body: json(DeviceVerifyRequestSchema) },
+  request: { headers: ClientModeHeadersSchema, body: json(DeviceVerifyRequestSchema) },
   responses: {
     ...problemResponses(
       'validation',
+      'csrf_failed',
       'unauthenticated',
       'code_wrong',
       'code_expired',
@@ -104,7 +110,7 @@ export const deviceVerifyRoute = createRoute({
     ),
     200: {
       description: 'Signed in on the confirmed device.',
-      content: { 'application/json': { schema: SignedInSchema } },
+      content: { 'application/json': { schema: SignedInResponseSchema } },
     },
   },
 });
