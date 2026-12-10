@@ -18,6 +18,9 @@ export {
   RESEND_TIMESTAMP_TOLERANCE_SECONDS,
 } from './infrastructure/resend-webhook';
 export { createTermiiWebhookVendor } from './infrastructure/termii-webhook';
+// MOD-11-API-06: the A26 logs and e-mail suppressions.
+export { mountLogAdminRoutes, type LogAdminDeps } from './http/log-admin-routes';
+export { createDeliveryLogs, logWindow, type DeliveryLogs } from './infrastructure/delivery-logs';
 // MOD-11-API-04a: the admin templates.
 export { mountTemplateAdminRoutes, type TemplateAdminDeps } from './http/template-admin-routes';
 export {
@@ -28,13 +31,13 @@ export {
   createTemplateRepository,
   type TemplateRepository,
 } from './infrastructure/template-repository';
-// MOD-11-API-05a: the admin broadcasts.
-export { mountBroadcastAdminRoutes, type BroadcastAdminDeps } from './http/broadcast-admin-routes';
-export { registerBroadcastExecutors } from './infrastructure/broadcast-executors';
+// MOD-11-API-04b: preview and the e-mail test send.
 export {
-  createBroadcastRepository,
-  type BroadcastRepository,
-} from './infrastructure/broadcast-repository';
+  createTemplatePreview,
+  PREVIEW_LOCALES,
+  type LinkBases,
+  type TemplatePreview,
+} from './infrastructure/template-preview';
 
 /** What other modules receive (`SurfaceDeps.notifications`). */
 export interface Notifications {
