@@ -81,7 +81,7 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
     accessTokenIssuer('local'),
   );
 
-  const appWith = (withSender: boolean, ip = IP) => {
+  const appWith = (withSender: boolean | CodePhoneSender, ip = IP) => {
     const sessions = createSessionTokens({ database, redis, access, logger });
     const core = createCredentialCore({
       database,
@@ -96,7 +96,8 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
       database,
       core,
       signIn,
-      ...(withSender ? { sender: phoneSender } : {}),
+      logger,
+      ...(withSender ? { sender: withSender === true ? phoneSender : withSender } : {}),
     });
     const app = createRouter();
     app.use('*', requestContext(logger));
@@ -240,9 +241,12 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
     expect([...rows]).toEqual([
       { success: true, method: 'phone_otp', hash: destinationHash('sms', member.e164) },
     ]);
-    // The code is spent.
+    // The code is spent: a replay is 410 and opens no second session.
     const again = await verify(started.body.challenge_id, sent.at(-1)!.code);
     expect(again.status).toBe(410);
+    const sessions = await admin.db.execute(sql`
+      SELECT 1 FROM sessions WHERE user_id = ${member.id}::uuid`);
+    expect(sessions.length).toBe(1);
   });
 
   test('an unknown number gets the same answer and a decoy, never an SMS', async () => {
@@ -309,6 +313,42 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
     const started = await start(member.e164);
     await admin.db.execute(sql`
       UPDATE phone_numbers SET sign_in_enabled = false WHERE user_id = ${member.id}::uuid`);
+    const res = await verify(started.body.challenge_id, sent.at(-1)!.code);
+    expect([res.status, res.body.reason]).toEqual([410, 'code_expired']);
+    const sessions = await admin.db.execute(sql`
+      SELECT 1 FROM sessions WHERE user_id = ${member.id}::uuid`);
+    expect(sessions.length).toBe(0);
+  });
+
+  test('a failing or stalled sender still answers 202 at once, as for any number', async () => {
+    const senders: CodePhoneSender[] = [
+      { send: () => Promise.reject(new Error('vendor down')) },
+      // Never settles: a start that waited on the SMS would never answer.
+      { send: () => new Promise<void>(() => undefined) },
+    ];
+    try {
+      for (const sender of senders) {
+        const member = await phoneMember();
+        current = appWith(sender);
+        const started = await start(member.e164);
+        expect(started.status).toBe(202);
+        expect(Object.keys(started.body).sort()).toEqual([
+          'challenge_id',
+          'destination_hint',
+          'expires_at',
+          'resend_at',
+        ]);
+      }
+    } finally {
+      current = appWith(true);
+    }
+  });
+
+  test('a number replaced after the code was sent signs nobody in', async () => {
+    const member = await phoneMember();
+    const started = await start(member.e164);
+    await admin.db.execute(sql`
+      UPDATE phone_numbers SET e164 = ${number()} WHERE user_id = ${member.id}::uuid`);
     const res = await verify(started.body.challenge_id, sent.at(-1)!.code);
     expect([res.status, res.body.reason]).toEqual([410, 'code_expired']);
     const sessions = await admin.db.execute(sql`

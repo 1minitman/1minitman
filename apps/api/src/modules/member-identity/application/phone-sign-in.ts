@@ -1,7 +1,9 @@
 import { withMemberTx, type Database, type Tx } from '@1minitman/db';
 import { createHash } from 'node:crypto';
 import { ProblemError } from '../../../platform/errors';
+import type { Logger } from '../../../platform/logger';
 import { fingerprintHash, type IntegrityVerdict } from '../domain/device';
+import { destinationHash } from '../domain/otp';
 import type { IntegrityVerifier } from './credential-ports';
 import type { CodePhoneSender, CodeSent } from './member-sign-in';
 import type { OtpService } from './otp-service';
@@ -23,6 +25,8 @@ import type { SignInInput, SignInMember, SignInOutcome, SignInStore } from './si
 
 /** A member whose number may sign in: current, verified, `sign_in_enabled`, no SIM swap. */
 export interface PhoneAccount extends SignInMember {
+  /** The number that signs the member in now. */
+  e164: string;
   locale: 'en' | 'pcm' | 'fr';
 }
 
@@ -45,6 +49,7 @@ export interface PhoneSignInDeps {
   signInMember: (tx: Tx, input: SignInInput) => Promise<SignInOutcome>;
   /** Unwired until MOD-11's SMS template (GAP-MOD03-36): both steps answer 503. */
   sender?: CodePhoneSender;
+  logger: Logger;
 }
 
 export interface PhoneStartInput {
@@ -139,15 +144,25 @@ export const createPhoneSignIn = (deps: PhoneSignInDeps) => {
       userId: account?.id ?? null,
       ip: input.ip,
     });
+    // The SMS leaves the request path for every number: neither the time to answer nor a
+    // failing sender may tell a real number from a decoy (GAP-MOD03-37). A lost SMS is resent
+    // by the member after the cool-down.
     if (account) {
-      await sender.send({
-        to: input.e164,
-        channel: 'sms',
-        code: issued.code,
-        purpose: 'phone_sign_in',
-        locale: account.locale,
-        expiresAt: issued.expiresAt,
-      });
+      void sender
+        .send({
+          to: input.e164,
+          channel: 'sms',
+          code: issued.code,
+          purpose: 'phone_sign_in',
+          locale: account.locale,
+          expiresAt: issued.expiresAt,
+        })
+        .catch((error: unknown) => {
+          deps.logger.error('phone sign-in code not sent', {
+            challengeId: issued.challengeId,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        });
     }
     return {
       challengeId: issued.challengeId,
@@ -176,9 +191,12 @@ export const createPhoneSignIn = (deps: PhoneSignInDeps) => {
     const memberId = challenge.userId;
     if (!memberId) throw new ProblemError('code_expired');
     const outcome = await withMemberTx(deps.database, memberId, async (tx) => {
-      // The number may have stopped signing in since the code was sent.
+      // The number may have stopped signing in, or been replaced, since the code was sent: only
+      // the member's sign-in number now, the one the code went to, signs in.
       const member = await deps.store.accountById(tx, memberId);
-      if (!member) throw new ProblemError('code_expired');
+      if (!member || destinationHash('sms', member.e164) !== challenge.destinationHash) {
+        throw new ProblemError('code_expired');
+      }
       return deps.signInMember(tx, {
         member,
         method: 'phone_otp',

@@ -1,6 +1,7 @@
 import type { Database } from '@1minitman/db';
 import { describe, expect, test } from 'bun:test';
 import { ProblemError } from '../../../platform/errors';
+import { createLogger } from '../../../platform/logger';
 import type { OtpChallenge } from './credential-ports';
 import type { OtpService } from './otp-service';
 import { createPhoneSignIn, phoneStartNonce, phoneVerifyNonce } from './phone-sign-in';
@@ -40,6 +41,7 @@ const serviceWith = (calls: string[]) =>
       return Promise.reject(new Error('must not be reached'));
     },
     sender: { send: () => Promise.resolve() },
+    logger: createLogger('error'),
   });
 
 const verifyInput = {

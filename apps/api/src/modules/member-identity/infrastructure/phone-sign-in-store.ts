@@ -7,13 +7,19 @@ import type { AccountStatus } from '../application/sign-in';
 // the member's current number, verified, `sign_in_enabled` and without a SIM swap, and the account
 // is not deleted (GAP-MOD03-37, -67).
 
-type Row = { id: string; status: string; onboarding_step: number | null; locale: string };
+type Row = {
+  id: string;
+  status: string;
+  onboarding_step: number | null;
+  locale: string;
+  e164: string;
+};
 
 const SIGNS_IN = sql`p.released_at IS NULL AND p.verified_at IS NOT NULL AND p.sign_in_enabled
                      AND p.sim_swap_detected_at IS NULL AND u.deleted_at IS NULL`;
 
 const SELECT = sql`SELECT u.id::text AS id, u.status::text AS status, u.onboarding_step,
-                          u.locale::text AS locale
+                          u.locale::text AS locale, p.e164
                      FROM phone_numbers p JOIN users u ON u.id = p.user_id`;
 
 const toAccount = (row: Row | undefined): PhoneAccount | null =>
@@ -23,6 +29,7 @@ const toAccount = (row: Row | undefined): PhoneAccount | null =>
         status: row.status as AccountStatus,
         onboardingStep: row.onboarding_step,
         locale: row.locale as PhoneAccount['locale'],
+        e164: row.e164,
       }
     : null;
 

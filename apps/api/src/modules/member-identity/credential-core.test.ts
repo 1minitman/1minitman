@@ -648,6 +648,42 @@ describe('verifying a code by challenge id (API-07, GAP-MOD03-40)', () => {
     const named = await problemOf(h.otp.verifyChallenge(byId(issued.challengeId, issued.code)));
     expect(named.code).toBe('locked');
   });
+
+  test('a used challenge is 410 for any code, and a wrong one is not counted', async () => {
+    const h = await harness();
+    const issued = await h.otp.issue(smsIssue);
+    await h.otp.verifyChallenge(byId(issued.challengeId, issued.code));
+    const replay = await problemOf(h.otp.verifyChallenge(byId(issued.challengeId, '000000')));
+    expect(replay.code).toBe('code_expired');
+    expect(h.memory.challenges[0]!.attempts).toBe(0);
+  });
+
+  test("the destination's lock holds for every challenge to it, the right code included", async () => {
+    const h = await harness();
+    const issued = await h.otp.issue(smsIssue);
+    // A second live challenge to the same number, its own row never locked.
+    await h.memory.store.createChallenge({
+      purpose: smsIssue.purpose,
+      channel: 'sms',
+      userId: null,
+      destinationHash: destinationHash('sms', PHONE),
+      destinationHint: 'x',
+      newEmail: null,
+      codeHash: 'fake$111111',
+      ttlMinutes: 10,
+      maxAttempts: 3,
+      deviceId: null,
+      ip: null,
+    });
+    const other = h.memory.challenges.find((c) => c.id !== issued.challengeId)!;
+    for (const wrong of ['000000', '000001', '000002']) {
+      await problemOf(h.otp.verifyChallenge(byId(issued.challengeId, wrong)));
+    }
+    expect(other.lockedUntil).toBeNull();
+    const right = await problemOf(h.otp.verifyChallenge(byId(other.id, '111111')));
+    expect(right.code).toBe('locked');
+    expect(other.consumedAt).toBeNull();
+  });
 });
 
 describe('the challenge row caps tries too', () => {
