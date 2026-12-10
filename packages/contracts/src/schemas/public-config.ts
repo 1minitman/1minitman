@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
-// `GET /public/v1/config` (MOD-02-API-03; TRX-021, TRX-024): the website's banner, maintenance
-// state, app availability, languages and public mailboxes. Edge-cached for 60 s.
+// `GET /public/v1/config` (MOD-02-API-03; TRX-021, TRX-024, TRX-170): the website's banner,
+// maintenance state, app availability, languages, public mailboxes and help cache size.
+// Edge-cached for 60 s.
 
 /** Locale → text as `site_settings` stores it; `en` is always present [SQL]. */
 export const LocalisedTextSchema = z
@@ -76,6 +77,15 @@ export const PublicSiteConfigSchema = z
     app: SiteAppSchema,
     locales: z.array(SiteLocaleSchema),
     contacts: z.record(z.string(), z.string()),
+    help_cache_limit: z
+      .int()
+      .positive()
+      .nullable()
+      .meta({
+        description:
+          'How many help articles the website keeps for offline reading, oldest out first ' +
+          '(remote config `site.help_cache_limit`, TRX-170). Null when the key is not set.',
+      }),
   })
   .meta({ id: 'PublicSiteConfig' });
 export type PublicSiteConfigBody = z.infer<typeof PublicSiteConfigSchema>;

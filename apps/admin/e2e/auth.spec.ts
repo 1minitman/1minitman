@@ -7,12 +7,18 @@ import {
   addPasskeyDevice,
   cancelPasskeyPrompts,
   fakeConsoleApi,
+  forwardClock,
   passkeyFactor,
   problem,
   totpFactor,
   type FakeState,
 } from './support/console-api';
 import { fontsReady } from './support/fonts';
+
+/** A sign-in pause of one minute on the API's clock, from the moment the API answers. */
+const PAUSE_MS = 60_000;
+const lockEnds = (state: FakeState) =>
+  new Date(Date.now() + state.clockAhead + PAUSE_MS).toISOString();
 import { ALL_VIEW_PERMISSIONS, mockSystem } from './support/shell';
 
 // Admin spec A02 (MOD-01-ADM-01): sign-in, the second step, invite and setup, "Your security"
@@ -144,12 +150,21 @@ test.describe('sign-in', () => {
   });
 
   test('the form comes back when the pause ends', async ({ page }) => {
+    // The page's clock, not the wall clock: the pause lasts until the clock is moved past it.
+    await page.clock.install();
     const console = await open(page, '/sign-in', { session: 'none' });
-    const until = new Date(Date.now() + 1500).toISOString();
-    console.answer('POST /admin/v1/auth/password', () => problem(423, 'locked', { until }));
+    console.answer('POST /admin/v1/auth/password', (_body, state) =>
+      problem(423, 'locked', { until: lockEnds(state) }),
+    );
     await fillSignIn(page);
+    // The pause landed (not only the request still out), then holds half-way through.
+    await expect(page.getByText(/Fields are paused until \d\d:\d\d\./)).toBeVisible();
     await expect(page.getByTestId('sign-in.submit')).toBeDisabled();
-    await expect(page.getByTestId('sign-in.submit')).toBeEnabled({ timeout: 5000 });
+    // Half-way through, the pause still holds (not only while the request was out).
+    await forwardClock(page, PAUSE_MS / 2);
+    await expect(page.getByTestId('sign-in.submit')).toBeDisabled();
+    await forwardClock(page, PAUSE_MS / 2 + 1_000);
+    await expect(page.getByTestId('sign-in.submit')).toBeEnabled();
   });
 
   for (const [name, answer, title] of [
@@ -328,13 +343,20 @@ test.describe('second step', () => {
   });
 
   test('a pause on the second step lifts by itself', async ({ page }) => {
+    await page.clock.install();
     const console = await toSecondStep(page, { factors: [totpFactor()] });
-    const until = new Date(Date.now() + 1500).toISOString();
-    console.answer('POST /admin/v1/auth/mfa/totp', () => problem(423, 'locked', { until }));
+    console.answer('POST /admin/v1/auth/mfa/totp', (_body, state) =>
+      problem(423, 'locked', { until: lockEnds(state) }),
+    );
     await page.getByTestId('mfa.code').fill(GOOD_CODE);
     await page.getByTestId('mfa.confirm').click();
+    await expect(page.getByText(/Too many tries\. Try again at \d\d:\d\d\./)).toBeVisible();
     await expect(page.getByTestId('mfa.confirm')).toBeDisabled();
-    await expect(page.getByTestId('mfa.confirm')).toBeEnabled({ timeout: 5000 });
+    // Half-way through, the pause still holds (not only while the request was out).
+    await forwardClock(page, PAUSE_MS / 2);
+    await expect(page.getByTestId('mfa.confirm')).toBeDisabled();
+    await forwardClock(page, PAUSE_MS / 2 + 1_000);
+    await expect(page.getByTestId('mfa.confirm')).toBeEnabled();
   });
 
   test('recovery codes made for one session are not shown to the next one in the tab', async ({
@@ -361,7 +383,10 @@ test.describe('second step', () => {
     await page.getByTestId('security.sign-out').click();
     await expect(page).toHaveURL(/\/signed-out/);
 
-    // The next session in this tab asks for the codes page.
+    // The next session in this tab asks for the codes page. Sign-out reads the session once
+    // more, and that read answers 401: let it land before the next session starts, or the app
+    // may take the late 401 for the new session's and go to sign-in.
+    await console.settled();
     console.state.session = 'signed_in';
     await go('/enrol/recovery-codes');
     await expect(page).toHaveURL(/\/account\/security$/);
