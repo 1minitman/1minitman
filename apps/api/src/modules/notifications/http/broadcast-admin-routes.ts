@@ -9,6 +9,7 @@ import {
 } from '@1minitman/contracts/routes';
 import type { Context } from 'hono';
 import { currentAdmin, type AdminGuards } from '../../../platform/auth/admin';
+import { expectedVersion, requireIfMatch, setETag } from '../../../platform/concurrency';
 import { ProblemError, type ProblemDetails } from '../../../platform/errors';
 import type { AppEnv } from '../../../platform/http/context';
 import type { Router } from '../../../platform/http/router';
@@ -58,6 +59,17 @@ const refuse = (refusal: Omit<Refusal, 'ok'>): never => {
 const fieldRefusal = (path: string, message: string) =>
   refuse({ code: 'validation', details: { errors: [{ path, code: 'invalid_format', message }] } });
 
+/** The broadcast as the answer, its version as the `ETag` (If-Match on PATCH). */
+const reply = <S extends 200 | 201>(
+  c: Context<AppEnv>,
+  row: Record<string, unknown>,
+  status: S,
+) => {
+  const { version_token: token, ...broadcast } = row;
+  if (typeof token === 'string') setETag(c, token);
+  return c.json(broadcast as never, status);
+};
+
 const actorOf = (c: Context<AppEnv>, permissionKey: string) => {
   const admin = currentAdmin(c);
   const context = auditContextFrom(c, { permissionKey });
@@ -86,7 +98,7 @@ export const mountBroadcastAdminRoutes = (router: Router, deps: BroadcastAdminDe
     guards.requireAdmin(DRAFTS),
     write,
   );
-  router.on('PATCH', '/broadcasts/:id', guards.requireAdmin(DRAFTS), write);
+  router.on('PATCH', '/broadcasts/:id', guards.requireAdmin(DRAFTS), requireIfMatch(), write);
   router.on(
     'POST',
     ['/broadcasts/:id/schedule', '/broadcasts/:id/cancel'],
@@ -106,7 +118,7 @@ export const mountBroadcastAdminRoutes = (router: Router, deps: BroadcastAdminDe
   router.openapi(adminBroadcastGetRoute, async (c) => {
     const found = await repository.get(c.req.valid('param').id);
     if (!found) return refuse({ code: 'not_found' });
-    return c.json(found as never, 200);
+    return reply(c, found, 200);
   });
 
   router.openapi(adminBroadcastCreateRoute, async (c) => {
@@ -114,22 +126,23 @@ export const mountBroadcastAdminRoutes = (router: Router, deps: BroadcastAdminDe
     const context = auditContextFrom(c, { permissionKey: DRAFTS, reason });
     const result = await repository.create(context, currentAdmin(c).adminId, values);
     if (!result.ok) return refuse(result);
-    return c.json(result.value as never, 201);
+    return reply(c, result.value, 201);
   });
 
   router.openapi(adminBroadcastPatchRoute, async (c) => {
     const { reason, ...changes } = c.req.valid('json');
     const context = auditContextFrom(c, { permissionKey: DRAFTS, reason });
-    const result = await repository.update(context, c.req.valid('param').id, changes);
+    const version = expectedVersion(c);
+    const result = await repository.update(context, c.req.valid('param').id, version, changes);
     if (!result.ok) return refuse(result);
-    return c.json(result.value as never, 200);
+    return reply(c, result.value, 200);
   });
 
   router.openapi(adminBroadcastEstimateRoute, async (c) => {
     const context = auditContextFrom(c, { permissionKey: DRAFTS });
     const result = await repository.estimate(context, c.req.valid('param').id);
     if (!result.ok) return refuse(result);
-    return c.json(result.value as never, 200);
+    return reply(c, result.value, 200);
   });
 
   router.openapi(adminBroadcastScheduleRoute, async (c) => {
@@ -187,7 +200,7 @@ export const mountBroadcastAdminRoutes = (router: Router, deps: BroadcastAdminDe
     if (approval && approval.requestedBy === currentAdmin(c).adminId) {
       await approvals.cancel(actorOf(c, SENDS), approval.id);
     }
-    return c.json(broadcast as never, 200);
+    return reply(c, broadcast, 200);
   });
 
   return router;

@@ -11,7 +11,7 @@ import {
   AdminBroadcastScheduleSchema,
   AdminBroadcastSchema,
 } from '../schemas/broadcasts';
-import { IdempotencyHeadersSchema } from '../schemas/headers';
+import { IdempotencyHeadersSchema, IfMatchHeadersSchema } from '../schemas/headers';
 import {
   ADMIN_PERMISSION_EXTENSION,
   ADMIN_SESSION_PROBLEMS,
@@ -96,14 +96,19 @@ export const adminBroadcastPatchRoute = createRoute({
   method: 'patch',
   path: '/broadcasts/{id}',
   summary: 'Change a broadcast draft',
-  description: `Only a draft changes (409 \`illegal_state\` otherwise); the change clears the estimate. ${SOURCE_RULES}`,
+  description: `Only a draft changes (409 \`illegal_state\` otherwise), at the version read (\`If-Match\` with its \`ETag\`; 412 when another edit came first); the change clears the estimate. ${SOURCE_RULES}`,
   request: {
     params: AdminBroadcastIdParamsSchema,
-    ...withKey,
+    headers: IdempotencyHeadersSchema.extend(IfMatchHeadersSchema.shape),
     body: json(AdminBroadcastPatchSchema),
   },
   responses: {
-    ...problemResponses(...WRITE_PROBLEMS, 'illegal_state'),
+    ...problemResponses(
+      ...WRITE_PROBLEMS,
+      'illegal_state',
+      'precondition_required',
+      'precondition_failed',
+    ),
     200: { description: 'The changed draft.', content: body(AdminBroadcastSchema) },
   },
 });

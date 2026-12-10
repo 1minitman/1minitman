@@ -275,6 +275,21 @@ describe.skipIf(!url || !ownerUrl)('the admin broadcast API on PostgreSQL', () =
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   const json = async (res: Response) => (await res.json()) as Record<string, unknown>;
+  const etagOf = async (id: string, who: Who = editor) =>
+    (await call(who, 'GET', `/broadcasts/${id}`)).headers.get('etag') ?? '';
+  /** A PATCH at the version just read, or at `tag`. */
+  const patch = async (id: string, body: unknown, who: Who = editor, tag?: string) =>
+    app.request(`/admin/v1/broadcasts/${id}`, {
+      method: 'PATCH',
+      headers: {
+        cookie: who.cookie,
+        'cf-connecting-ip': '203.0.113.9',
+        'idempotency-key': crypto.randomUUID(),
+        'content-type': 'application/json',
+        'if-match': tag ?? (await etagOf(id, who)),
+      },
+      body: JSON.stringify(body),
+    });
   const reason = 'a synthetic broadcast change for the test';
   const fieldOf = async (res: Response) =>
     ((await json(res)).errors as { path: string }[] | undefined)?.[0]?.path;
@@ -454,27 +469,20 @@ describe.skipIf(!url || !ownerUrl)('the admin broadcast API on PostgreSQL', () =
   test('patch: a draft only; it clears the estimate and is audited', async () => {
     const id = await draft('patched');
     await estimated(id);
-    const res = await call(editor, 'PATCH', `/broadcasts/${id}`, {
+    const res = await patch(id, {
       reason,
       name: `renamed ${letters}`,
     });
     expect(res.status).toBe(200);
     expect(await json(res)).toMatchObject({ name: `renamed ${letters}`, estimate: null });
     expect((await audits(id)).at(-1)).toBe('broadcast.update');
-    expect(
-      await fieldOf(
-        await call(editor, 'PATCH', `/broadcasts/${id}`, { reason, category_key: 'security' }),
-      ),
-    ).toBe('category_key');
-    expect(
-      await fieldOf(
-        await call(editor, 'PATCH', `/broadcasts/${id}`, { reason, channels: ['push'] }),
-      ),
-    ).toBe('content');
-    expect(
-      (await call(editor, 'PATCH', `/broadcasts/${crypto.randomUUID()}`, { reason, name: 'xx' }))
-        .status,
-    ).toBe(404);
+    expect(await fieldOf(await patch(id, { reason, category_key: 'security' }))).toBe(
+      'category_key',
+    );
+    expect(await fieldOf(await patch(id, { reason, channels: ['push'] }))).toBe('content');
+    expect((await patch(crypto.randomUUID(), { reason, name: 'xx' }, editor, '"1"')).status).toBe(
+      404,
+    );
   });
 
   test('rule 15: schedule needs a fresh estimate and a second admin; the approval shows the estimate', async () => {
@@ -506,9 +514,7 @@ describe.skipIf(!url || !ownerUrl)('the admin broadcast API on PostgreSQL', () =
     )) as unknown as { payload: { after?: { estimate?: { members?: number } } } }[];
     expect(JSON.stringify(payload?.payload)).toContain('"members":4');
     // Waiting: no edit, no second request, and the requester cannot approve it.
-    expect(
-      (await call(editor, 'PATCH', `/broadcasts/${id}`, { reason, name: 'changed' })).status,
-    ).toBe(409);
+    expect((await patch(id, { reason, name: 'changed' })).status).toBe(409);
     expect((await ask(id)).status).toBe(409);
     expect(await access.approvals.approve(actor(editor), approvalId, null)).toMatchObject({
       ok: false,
@@ -537,7 +543,7 @@ describe.skipIf(!url || !ownerUrl)('the admin broadcast API on PostgreSQL', () =
     });
     await estimated(id);
     expect(await fieldOf(await ask(id))).toBe('scheduled_for');
-    await call(editor, 'PATCH', `/broadcasts/${id}`, {
+    await patch(id, {
       reason,
       scheduled_for: new Date(Date.now() + 86_400_000).toISOString(),
     });
@@ -565,7 +571,7 @@ describe.skipIf(!url || !ownerUrl)('the admin broadcast API on PostgreSQL', () =
       status: 'draft',
       approval_id: null,
     });
-    const res = await call(editor, 'PATCH', `/broadcasts/${id}`, {
+    const res = await patch(id, {
       reason,
       name: `again ${letters}`,
     });
@@ -612,5 +618,90 @@ describe.skipIf(!url || !ownerUrl)('the admin broadcast API on PostgreSQL', () =
     expect(
       (await call(editor, 'POST', `/broadcasts/${crypto.randomUUID()}/cancel`, { reason })).status,
     ).toBe(404);
+  });
+  test("If-Match: two admins editing one draft cannot lose each other's change (412)", async () => {
+    const id = await draft('two-editors');
+    const read = await call(editor, 'GET', `/broadcasts/${id}`);
+    const tag = read.headers.get('etag') ?? '';
+    expect(tag).toMatch(/^"\d+"$/);
+    expect((await call(other, 'GET', `/broadcasts/${id}`)).headers.get('etag')).toBe(tag);
+    // Both read the same version; the first edit wins and changes it.
+    const first = await patch(id, { reason, name: `first ${letters}` }, editor, tag);
+    expect(first.status).toBe(200);
+    const next = first.headers.get('etag') ?? '';
+    expect(next).not.toBe(tag);
+    const second = await patch(id, { reason, name: `second ${letters}` }, other, tag);
+    expect(second.status).toBe(412);
+    expect(await json(await call(editor, 'GET', `/broadcasts/${id}`))).toMatchObject({
+      name: `first ${letters}`,
+    });
+    // With the version it reads now, the second admin's edit goes through.
+    expect((await patch(id, { reason, name: `second ${letters}` }, other, next)).status).toBe(200);
+    // No If-Match is 428; a malformed one is 422.
+    const bare = await call(editor, 'PATCH', `/broadcasts/${id}`, { reason, name: 'none' });
+    expect(bare.status).toBe(428);
+    expect((await patch(id, { reason, name: 'bad tag' }, editor, 'nope')).status).toBe(422);
+    // Every answer carries the version: create, estimate and cancel too.
+    expect((await estimated(id)).id).toBe(id);
+    const cancelled = await call(editor, 'POST', `/broadcasts/${id}/cancel`, { reason });
+    expect(cancelled.headers.get('etag')).toMatch(/^"\d+"$/);
+    expect(Object.keys(await json(cancelled))).not.toContain('version_token');
+  });
+
+  test('a second request while one is live is refused by the executor; after a lapse it is accepted', async () => {
+    const id = await draft('second-request');
+    await estimated(id);
+    const firstId = (await json(await ask(id))).approval_id as string;
+    const change = (
+      (await database.db.execute(
+        sql`SELECT payload FROM admin_approvals WHERE id = ${firstId}::uuid`,
+      )) as unknown as { payload: { after: Record<string, unknown> } }[]
+    )[0]!.payload.after;
+    // Straight to the engine, past the route's own draft check: `afterRequest` refuses it.
+    // The throw undoes the request; the route answers it as 409.
+    const again = await access.approvals
+      .request(actor(other), {
+        action: 'broadcast.schedule',
+        targetId: id,
+        change,
+        reason,
+      })
+      .catch((error: { code?: string }) => ({ ok: false as const, code: error.code }));
+    expect(again).toEqual({ ok: false, code: 'illegal_state' });
+    expect(await stored(id)).toMatchObject({ status: 'pending_approval', approval_id: firstId });
+    // The first request lapses: a new one is accepted and the broadcast waits on it.
+    await withAdminTx(database, (tx) =>
+      tx.execute(sql`
+        UPDATE admin_approvals SET expires_at = now() - interval '1 minute',
+                                   requested_at = now() - interval '2 minutes'
+         WHERE id = ${firstId}::uuid`),
+    );
+    await estimated(id);
+    const renewed = await ask(id);
+    expect(renewed.status).toBe(202);
+    const secondId = (await json(renewed)).approval_id as string;
+    expect(secondId).not.toBe(firstId);
+    expect(await stored(id)).toMatchObject({ status: 'pending_approval', approval_id: secondId });
+  });
+
+  test('approving a request the broadcast no longer waits on schedules nothing', async () => {
+    const id = await draft('stale-approval');
+    await estimated(id);
+    const staleId = (await json(await ask(id))).approval_id as string;
+    // Another broadcast's open request, which this one is made to wait on instead.
+    const otherId = await draft('stale-approval-other');
+    await estimated(otherId);
+    const liveId = (await json(await ask(otherId))).approval_id as string;
+    await withAdminTx(database, (tx) =>
+      tx.execute(
+        sql`UPDATE broadcast_campaigns SET approval_id = ${liveId}::uuid WHERE id = ${id}::uuid`,
+      ),
+    );
+    const decided = await access.approvals
+      .approve(actor(decider), staleId, null)
+      .catch((error: unknown) => ({ ok: false as const, error }));
+    expect(decided).toMatchObject({ ok: false });
+    expect(await stored(id)).toMatchObject({ status: 'pending_approval', approval_id: liveId });
+    expect(await audits(id)).not.toContain('broadcast.schedule');
   });
 });

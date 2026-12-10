@@ -256,8 +256,9 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     cookie: string,
     body?: unknown,
     issuesCookie = false,
+    extra: Record<string, string> = {},
   ) => {
-    const res = await record(route, await send(method, path, cookie, body), issuesCookie);
+    const res = await record(route, await send(method, path, cookie, body, extra), issuesCookie);
     const text = answers.at(-1)!.body;
     return {
       res,
@@ -266,10 +267,17 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     };
   };
 
-  const send = (method: string, path: string, cookie: string, body?: unknown) =>
+  const send = (
+    method: string,
+    path: string,
+    cookie: string,
+    body?: unknown,
+    extra: Record<string, string> = {},
+  ) =>
     app.request(`/admin/v1${path}`, {
       method,
       headers: {
+        ...extra,
         'cf-connecting-ip': from(),
         ...(cookie ? { cookie } : {}),
         ...(method === 'GET' ? {} : { 'idempotency-key': crypto.randomUUID() }),
@@ -1115,6 +1123,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     });
     expect(draft.status).toBe(201);
     const broadcast = draft.json.id as string;
+    const tag = draft.res.headers.get('etag') ?? '';
     for (const [route, method, path, body, status] of [
       [
         'PATCH /broadcasts/{id}',
@@ -1127,7 +1136,17 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       ['POST /broadcasts/{id}/schedule', 'POST', '/schedule', { reason: REASON }, 202],
       ['POST /broadcasts/{id}/cancel', 'POST', '/cancel', { reason: REASON }, 200],
     ] as const) {
-      const answer = await call(route, method, `/broadcasts/${broadcast}${path}`, session, body);
+      // PATCH names the version it read (If-Match with the ETag of the draft's last answer).
+      const ifMatch: Record<string, string> = method === 'PATCH' ? { 'if-match': tag } : {};
+      const answer = await call(
+        route,
+        method,
+        `/broadcasts/${broadcast}${path}`,
+        session,
+        body,
+        false,
+        ifMatch,
+      );
       expect({ route, status: answer.status }).toEqual({ route, status });
     }
     await withAdminTx(database, (tx) =>
