@@ -2,7 +2,7 @@ import type { FieldCode } from '@1minitman/contracts';
 import { ProblemError } from '../../../platform/errors';
 import type { Logger } from '../../../platform/logger';
 import type { AbuseRuleEvaluator } from './abuse-rules';
-import type { AbuseRuleMatch } from '../domain/abuse-rules';
+import { blockedNameCode } from '../domain/member-setup';
 import {
   defaultNickname,
   FINAL_ONBOARDING_STEP,
@@ -124,11 +124,6 @@ const fieldProblem = (path: string, code: FieldCode, message: string) =>
 const notInOnboarding = () =>
   new ProblemError('illegal_state', { detail: 'The account is not in onboarding.' });
 
-const blockedCode = (matches: AbuseRuleMatch[]) =>
-  matches.some((m) => m.action === 'block_inline' && m.key === 'reserved_names')
-    ? 'reserved'
-    : 'not_allowed';
-
 /** C1–C3's answers from the draft, which C4 needs all of. */
 const draftAnswers = (draft: OnboardingDraft) => {
   const { birth_date, birth_date_locked_at, gender, interested_in } = draft;
@@ -155,7 +150,11 @@ export const createOnboarding = (deps: OnboardingDeps) => {
       userId: caller.memberId,
     });
     if (verdict.blocked) {
-      throw fieldProblem('first_name', blockedCode(verdict.matches), 'This name is not allowed');
+      throw fieldProblem(
+        'first_name',
+        blockedNameCode(verdict.matches),
+        'This name is not allowed',
+      );
     }
   };
 
@@ -171,7 +170,7 @@ export const createOnboarding = (deps: OnboardingDeps) => {
       userId: caller.memberId,
     });
     if (verdict.blocked) {
-      throw fieldProblem('nickname', blockedCode(verdict.matches), 'Choose a nickname first');
+      throw fieldProblem('nickname', blockedNameCode(verdict.matches), 'Choose a nickname first');
     }
     return nickname;
   };
