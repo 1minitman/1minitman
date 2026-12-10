@@ -24,7 +24,7 @@ States: Not started → API in progress → API gate passed → Admin → Web �
 | ------------------------------------------------------------------------------------------------------------------------ | --------------- | ----------- | ---------- | --------- |
 | [MOD-00 Foundations and platform runtime](execution/1MM-EXE-MOD-00-FOUNDATIONS.md)                                       | Mobile          | 10 Dec 2026 | P-0247     | 60        |
 | [MOD-01 Admin access and governance](execution/1MM-EXE-MOD-01-ADMIN-ACCESS-AND-GOVERNANCE.md)                            | API in progress | 10 Dec 2026 | P-0254     | 26        |
-| [MOD-02 Platform configuration, catalogues and localisation](execution/1MM-EXE-MOD-02-PLATFORM-CONFIG-AND-CATALOGUES.md) | API gate passed | 10 Dec 2026 | P-0257     | 8         |
+| [MOD-02 Platform configuration, catalogues and localisation](execution/1MM-EXE-MOD-02-PLATFORM-CONFIG-AND-CATALOGUES.md) | API gate passed | 10 Dec 2026 | P-0257     | 7         |
 | [MOD-03 Member identity and authentication](execution/1MM-EXE-MOD-03-MEMBER-IDENTITY-AND-AUTH.md)                        | API gate passed | 10 Dec 2026 | P-0256     | 14        |
 | [MOD-04 Profile, media and prompts](execution/1MM-EXE-MOD-04-PROFILE-MEDIA-AND-PROMPTS.md)                               | Not started     | 24 Nov 2026 | P-0005     | 8         |
 | [MOD-05 Member administration](execution/1MM-EXE-MOD-05-MEMBER-ADMINISTRATION.md)                                        | Not started     | 24 Nov 2026 | P-0005     | 5         |
