@@ -16,6 +16,8 @@ export const APP_ENV = 'staging';
 export const RELEASE = 'e2e0000000000000000000000000000000000000';
 export const APP_URL = 'http://localhost:4174';
 export const APP_WITH_SENTRY_URL = 'http://localhost:4175';
+/** The website's address, so sign-in shows "Create an account" (Q2). */
+export const SITE_URL = 'https://site.e2e.invalid';
 
 const server = (port: number, outDir: string, sentry: Record<string, string>) => ({
   command: `vite build --outDir ${outDir} --emptyOutDir && vite preview --outDir ${outDir} --port ${port} --strictPort`,
@@ -25,6 +27,7 @@ const server = (port: number, outDir: string, sentry: Record<string, string>) =>
     VITE_SENTRY_DSN: '',
     VITE_APP_ENV: '',
     VITE_RELEASE: '',
+    PUBLIC_SITE_URL: SITE_URL,
     ...sentry,
   },
   reuseExistingServer: false,

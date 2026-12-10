@@ -22,9 +22,14 @@ locals {
     }
   }
 
+  # Each list is in the order Cloudflare's API returns the rules (abort-multipart first, then the
+  # rest by id). The provider compares the list in order, so any other order leaves a permanent
+  # in-place diff in every plan although the rules are the same. tests/r2_lifecycle_order in
+  # envs/staging holds the order.
   lifecycle_rules = {
     # exports: 7-day life (MOD-00 §3.1).
     exports = [
+      local.abort_multipart,
       {
         id         = "expire-7d"
         enabled    = true
@@ -33,11 +38,11 @@ locals {
           condition = { type = "Age", max_age = 7 * local.day }
         }
       },
-      local.abort_multipart,
     ]
     # backups: daily/ 30 days, monthly/ 12 months (365 days); key layout from
     # apps/worker/src/jobs/backups-dump.ts, GAP-MOD00-40 (c).
     backups = [
+      local.abort_multipart,
       {
         id         = "expire-daily-30d"
         enabled    = true
@@ -54,7 +59,6 @@ locals {
           condition = { type = "Age", max_age = 365 * local.day }
         }
       },
-      local.abort_multipart,
     ]
   }
 }
