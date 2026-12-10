@@ -1,17 +1,15 @@
 import type { Tx } from '@1minitman/db';
-import { SenderError, type EmailSender, type SmsSender } from '@1minitman/messaging';
+import { SenderError, type EmailSender } from '@1minitman/messaging';
 import { FieldEncryptionUnavailableError, type FieldCipher } from '@1minitman/storage';
 import { sql } from 'drizzle-orm';
 import { argumentsOf, buildLink, plainValues, renderCopy, type Copy } from './render';
 
-// One row of `notifications.deliver` v1: e-mail (MOD-11-WRK-01a, TRX-149), SMS and in-app
-// (MOD-11-WRK-01b, TRX-151); templates only (a broadcast row has no template and waits for the
-// broadcast slice); push waits for slice C. Every step runs in the
+// One e-mail of `notifications.deliver` v1 (MOD-11-WRK-01a, TRX-149): e-mail only, templates only
+// (a broadcast row has no template and waits for the broadcast slice). Every step runs in the
 // transaction that holds the row (`FOR UPDATE SKIP LOCKED`), so two runs never take the same row.
 // The vendor call is made inside it with the row's id as the idempotency key: a run that dies
 // after the send and before the commit leaves the row queued, and the next run's send of the
-// same key is not delivered twice (MOD-11 rule 2). Termii takes no such key: an SMS whose run dies
-// between the send and the commit can be sent again by the next run (TRX-151).
+// same key is not delivered twice (MOD-11 rule 2).
 //
 // Nothing about the message reaches a log or the `error` column: no address, body, code or token
 // (rule 23). `error` holds a reason word, or the vendor's failure kind and HTTP status.
@@ -21,18 +19,8 @@ export const RECIPIENT_COLUMN = 'notifications.recipient_enc';
 /** The column a sealed param is bound to: `notifications.params.<name>_enc` (GAP-MOD11-13). */
 export const paramColumn = (name: string) => `notifications.params.${name}`;
 
-/** Tells a member's open clients that their inbox changed, after the commit (GAP-MOD11-16). */
-export interface InboxSignal {
-  /** Clears `badge:{user_id}`, then publishes `inbox.changed` on `ch:user:{user_id}`. */
-  changed(userId: string): Promise<void>;
-  close(): void;
-}
-
 export interface DeliveryDeps {
   sender: EmailSender;
-  sms: SmsSender;
-  /** Null without REDIS_URL: the inbox row is still written; the badge rebuilds on read. */
-  inbox?: InboxSignal | null;
   /** Null when this environment has no field key: rows that need one wait (TRX-149 (c)). */
   cipher: FieldCipher | null;
   /** `ADMIN_CONSOLE_ORIGIN`: the base of staff links (GAP-MOD11-14). */
@@ -48,9 +36,7 @@ export type WaitReason =
   | 'link_base_missing'
   | 'field_key_missing'
   | 'sender_not_configured'
-  | 'marketing_not_in_v1'
-  /** No template sends SMS to a member, and v1 reads no member's number (TRX-151). */
-  | 'member_sms_not_in_v1';
+  | 'marketing_not_in_v1';
 
 export type Outcome =
   | { kind: 'sent' }
@@ -62,17 +48,11 @@ export type Outcome =
 export interface Delivered {
   id: string;
   templateCode: string;
-  channel: Channel;
   outcome: Outcome;
-  /** The member whose inbox gained a row: signal them once the transaction has committed. */
-  inboxOf?: string;
 }
-
-export type Channel = 'email' | 'sms' | 'in_app';
 
 interface Row {
   id: string;
-  channel: Channel;
   user_id: string | null;
   template_code: string;
   locale: string;
@@ -95,18 +75,18 @@ const decoder = new TextDecoder();
 const one = async <T>(tx: Tx, query: ReturnType<typeof sql>) =>
   ((await tx.execute(query)) as unknown as T[])[0];
 
-/** The oldest due e-mail, SMS or in-app row not in `skip`, locked; undefined when there is none. */
+/** The oldest due e-mail row not in `skip`, locked; undefined when there is none. */
 const claim = (tx: Tx, skip: readonly string[]) =>
   one<Row>(
     tx,
-    sql`SELECT n.id, n.channel::text AS channel, n.user_id, n.template_code, n.locale::text AS locale, n.params,
+    sql`SELECT n.id, n.user_id, n.template_code, n.locale::text AS locale, n.params,
                n.recipient_kind, n.recipient_enc, n.recipient_ref_id,
                t.category_key, t.title_key, t.body_key, t.deep_link,
                t.required_channels::text[] AS required, c.default_email, c.is_marketing
           FROM notifications n
           JOIN notification_templates t ON t.code = n.template_code
           JOIN notification_categories c ON c.key = t.category_key
-         WHERE n.channel IN ('email', 'sms', 'in_app') AND n.status = 'queued' AND n.scheduled_for <= now()
+         WHERE n.channel = 'email' AND n.status = 'queued' AND n.scheduled_for <= now()
            AND NOT (n.id = ANY(${`{${skip.join(',')}}`}::uuid[]))
          ORDER BY n.scheduled_for, n.id
          LIMIT 1
@@ -124,8 +104,7 @@ const finish = async (
   set: {
     status: 'sent' | 'suppressed' | 'failed';
     error: string | null;
-    /** In-app rows are sent with no provider: the inbox row is the delivery. */
-    sent?: { provider: string | null; id: string | null };
+    sent?: { provider: string; id: string };
   },
 ) => {
   const sealed = sealedNames(row.params);
@@ -188,24 +167,6 @@ const addressOf = async (tx: Tx, deps: DeliveryDeps, row: Row): Promise<Step<str
   return opened.ok ? { ok: true, value: opened.value.trim().toLowerCase() } : opened;
 };
 
-const E164 = /^\+[1-9]\d{6,14}$/;
-
-/** The number of an SMS: only the one sealed in a non-member row (W01, W02) in v1. */
-const numberOf = async (deps: DeliveryDeps, row: Row): Promise<Step<string>> => {
-  if (row.user_id !== null) return wait('member_sms_not_in_v1');
-  if (!row.recipient_enc) return fail('recipient_unreadable');
-  const opened = await open(
-    deps,
-    RECIPIENT_COLUMN,
-    row.recipient_ref_id,
-    row.recipient_enc,
-    'recipient_unreadable',
-  );
-  if (!opened.ok) return opened;
-  const number = opened.value.trim();
-  return E164.test(number) ? { ok: true, value: number } : fail('recipient_invalid');
-};
-
 /** Rule 13: a hard bounce, complaint or manual entry stops every e-mail; an unsubscribe only marketing. */
 const suppression = async (tx: Tx, row: Row, address: string) => {
   const found = await one<{ reason: string }>(
@@ -216,12 +177,7 @@ const suppression = async (tx: Tx, row: Row, address: string) => {
   return found.reason === 'unsubscribe_marketing' && !row.is_marketing ? null : found.reason;
 };
 
-/**
- * Rules 4 and 5 for e-mail: a required channel is always sent; otherwise the member's switch or
- * the category default. SMS goes to non-members only, who have no switches. In-app rows are not
- * switched: a category has no in-app default, and the inbox holds a row for every push (rule 3,
- * TRX-151).
- */
+/** Rules 4 and 5: a required channel is always sent; otherwise the member's switch or the default. */
 const wanted = async (tx: Tx, row: Row) => {
   if (row.required.includes('email') || row.user_id === null) return true;
   const preference = await one<{ enabled: boolean }>(
@@ -257,10 +213,7 @@ const render = async (
   deps: DeliveryDeps,
   row: Row,
 ): Promise<Step<{ subject: string; text: string }>> => {
-  const copy = await copyOf(tx, row);
-  // An SMS is its body alone; an e-mail needs both.
-  const title = row.channel === 'sms' ? { value: '', isIcu: false } : copy.title;
-  const body = copy.body;
+  const { title, body } = await copyOf(tx, row);
   if (!title || !body) return wait('copy_missing');
   const values = plainValues(row.params);
   for (const name of sealedNames(row.params)) {
@@ -298,23 +251,51 @@ const render = async (
   };
 };
 
-type Done = (outcome: Outcome, inboxOf?: string) => Delivered;
-
-/** Writes a failed end state for a failed step; a waiting step leaves the row as it is. */
-const settle = async (tx: Tx, row: Row, done: Done, outcome: Outcome) => {
-  if (outcome.kind === 'failed') await finish(tx, row, { status: 'failed', error: outcome.error });
-  return done(outcome);
-};
-
-/** One attempt with the vendor; `not_configured` leaves the row queued (decision (c)). */
-const attempt = async (
+/**
+ * Takes the oldest due e-mail row not in `skip` and carries it as far as it goes: sent, suppressed,
+ * failed, or left queued with a reason. Null when no row is due.
+ */
+export const deliverNext = async (
   tx: Tx,
-  row: Row,
-  done: Done,
-  send: () => Promise<{ provider: string; providerMessageId: string }>,
-) => {
+  deps: DeliveryDeps,
+  skip: readonly string[] = [],
+): Promise<Delivered | null> => {
+  const row = await claim(tx, skip);
+  if (!row) return null;
+  const done = (outcome: Outcome): Delivered => ({
+    id: row.id,
+    templateCode: row.template_code,
+    outcome,
+  });
+
+  // Marketing needs a current consent and an unsubscribe link (rule 6); v1 sends no marketing.
+  if (row.is_marketing) return done({ kind: 'waiting', reason: 'marketing_not_in_v1' });
+
+  const address = await addressOf(tx, deps, row);
+  if (!address.ok) {
+    if (address.outcome.kind === 'failed')
+      await finish(tx, row, { status: 'failed', error: address.outcome.error });
+    return done(address.outcome);
+  }
+  const suppressed = await suppression(tx, row, address.value);
+  if (suppressed !== null || !(await wanted(tx, row))) {
+    const reason = suppressed === null ? 'preference_off' : `suppressed:${suppressed}`;
+    await finish(tx, row, { status: 'suppressed', error: reason });
+    return done({ kind: 'suppressed', reason });
+  }
+  const message = await render(tx, deps, row);
+  if (!message.ok) {
+    if (message.outcome.kind === 'failed')
+      await finish(tx, row, { status: 'failed', error: message.outcome.error });
+    return done(message.outcome);
+  }
   try {
-    const sent = await send();
+    const sent = await deps.sender.send({
+      to: address.value,
+      subject: message.value.subject,
+      text: message.value.text,
+      idempotencyKey: `notification:${row.id}`,
+    });
     await finish(tx, row, {
       status: 'sent',
       error: null,
@@ -330,82 +311,4 @@ const attempt = async (
     await finish(tx, row, { status: 'failed', error: reason });
     return done({ kind: 'failed', error: reason });
   }
-};
-
-const deliverEmail = async (tx: Tx, deps: DeliveryDeps, row: Row, done: Done) => {
-  const address = await addressOf(tx, deps, row);
-  if (!address.ok) return settle(tx, row, done, address.outcome);
-  const suppressed = await suppression(tx, row, address.value);
-  if (suppressed !== null || !(await wanted(tx, row))) {
-    const reason = suppressed === null ? 'preference_off' : `suppressed:${suppressed}`;
-    await finish(tx, row, { status: 'suppressed', error: reason });
-    return done({ kind: 'suppressed', reason });
-  }
-  const message = await render(tx, deps, row);
-  if (!message.ok) return settle(tx, row, done, message.outcome);
-  return attempt(tx, row, done, () =>
-    deps.sender.send({
-      to: address.value,
-      subject: message.value.subject,
-      text: message.value.text,
-      idempotencyKey: `notification:${row.id}`,
-    }),
-  );
-};
-
-/** SMS (W01, W02): no suppression list exists for numbers; the body is the whole message. */
-const deliverSms = async (tx: Tx, deps: DeliveryDeps, row: Row, done: Done) => {
-  const number = await numberOf(deps, row);
-  if (!number.ok) return settle(tx, row, done, number.outcome);
-  const message = await render(tx, deps, row);
-  if (!message.ok) return settle(tx, row, done, message.outcome);
-  return attempt(tx, row, done, () =>
-    deps.sms.send({ to: number.value, body: message.value.text }),
-  );
-};
-
-/**
- * In-app: the D16 row, which the client renders from the template's keys and the params
- * [SQL `inbox_items`]. No sealed param is copied into it. `group_key` (collapse) and
- * `actor_user_id` are left for MOD-11-WRK-02 and the enqueuing modules.
- */
-const deliverInApp = async (tx: Tx, row: Row & { user_id: string }, done: Done) => {
-  const sealed = new Set(sealedNames(row.params));
-  const params = Object.fromEntries(
-    Object.entries(row.params).filter(([name]) => !sealed.has(name)),
-  );
-  await tx.execute(sql`
-    INSERT INTO inbox_items (user_id, template_code, params, deep_link)
-    VALUES (${row.user_id}, ${row.template_code}, ${JSON.stringify(params)}::jsonb, ${row.deep_link})`);
-  await finish(tx, row, { status: 'sent', error: null, sent: { provider: null, id: null } });
-  return done({ kind: 'sent' }, row.user_id);
-};
-
-/**
- * Takes the oldest due e-mail, SMS or in-app row not in `skip` and carries it as far as it goes:
- * sent, suppressed, failed, or left queued with a reason. Null when no row is due.
- */
-export const deliverNext = async (
-  tx: Tx,
-  deps: DeliveryDeps,
-  skip: readonly string[] = [],
-): Promise<Delivered | null> => {
-  const row = await claim(tx, skip);
-  if (!row) return null;
-  const done: Done = (outcome, inboxOf) => ({
-    id: row.id,
-    templateCode: row.template_code,
-    channel: row.channel,
-    outcome,
-    ...(inboxOf ? { inboxOf } : {}),
-  });
-
-  // Marketing needs a current consent and an unsubscribe link (rule 6); v1 sends no marketing.
-  if (row.is_marketing) return done({ kind: 'waiting', reason: 'marketing_not_in_v1' });
-  if (row.channel === 'sms') return deliverSms(tx, deps, row, done);
-  // `ck_notifications_recipient`: only e-mail, SMS and WhatsApp rows go to non-members.
-  if (row.channel === 'in_app' && row.user_id !== null) {
-    return deliverInApp(tx, { ...row, user_id: row.user_id }, done);
-  }
-  return deliverEmail(tx, deps, row, done);
 };

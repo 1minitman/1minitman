@@ -96,12 +96,9 @@ module "railway" {
       BACKUP_ENCRYPTION = "keypair"
     },
     var.backup_public_key == null ? {} : { BACKUP_PUBLIC_KEY = var.backup_public_key },
-    # notifications.deliver (MOD-11-WRK-01a, GAP-MOD11-14; MOD-11-WRK-01b, TRX-151): the senders
-    # and the link bases, all plain. RESEND_API_KEY, TERMII_API_KEY, FIELD_ENCRYPTION_KEY and
-    # REDIS_URL are sealed by hand, with the api's values.
+    # notifications.deliver (MOD-11-WRK-01a, GAP-MOD11-14): the sender and the link bases of the
+    # e-mails, all plain. RESEND_API_KEY and FIELD_ENCRYPTION_KEY are sealed by hand, as on the api.
     var.email_from == null ? {} : { EMAIL_FROM = var.email_from },
-    var.termii_sender_id == null ? {} : { TERMII_SENDER_ID = var.termii_sender_id },
-    var.termii_base_url == null ? {} : { TERMII_BASE_URL = var.termii_base_url },
     {
       ADMIN_CONSOLE_ORIGIN = module.pages.origins["admin"][0]
       PUBLIC_SITE_URL      = module.pages.origins["site"][0]

@@ -162,7 +162,6 @@ test('the worker refuses to start in production with the key pair or a private k
     EMAIL_FROM: '1minitman <no-reply@example.test>',
     ADMIN_CONSOLE_ORIGIN: 'https://admin.example.test',
     PUBLIC_SITE_URL: 'https://www.example.test',
-    REDIS_URL: 'rediss://default:synthetic@redis.example.test:6379',
   };
   expect(
     loadEnv({ ...base, ...mail, APP_ENV: 'production', BACKUP_ENCRYPTION: 'kms' })

@@ -1,12 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { createDatabase, withWorkerTx, type Database } from '@1minitman/db';
-import {
-  createRecordingSenders,
-  SenderError,
-  unconfiguredSmsSender,
-  type EmailSender,
-} from '@1minitman/messaging';
+import { createRecordingSenders, SenderError, type EmailSender } from '@1minitman/messaging';
 import { createFieldCipher, localMasterKeySource } from '@1minitman/storage';
 import postgres from 'postgres';
 import {
@@ -14,18 +9,17 @@ import {
   paramColumn,
   RECIPIENT_COLUMN,
   type DeliveryDeps,
-  type InboxSignal,
 } from '../notifications/deliver';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import { createNotificationsDeliver } from './notifications-deliver';
 
-// notifications.deliver v1 as app_worker: e-mail (MOD-11-WRK-01a, TRX-149), SMS and in-app
-// (MOD-11-WRK-01b, TRX-151). The test makes its own templates (N91–N98) and strings, so it needs no real copy, and dates its rows in 2000 so
+// notifications.deliver v1 as app_worker (MOD-11-WRK-01a, TRX-149): e-mail only. The test makes
+// its own templates (N91–N96) and strings, so it needs no real copy, and dates its rows in 2000 so
 // they are the oldest due rows whatever else the database holds. Every address is synthetic.
 const ready = databaseTestsReady && Boolean(migrationUrl);
 
-const CODES = ['N91', 'N92', 'N93', 'N94', 'N95', 'N96', 'N97', 'N98'] as const;
+const CODES = ['N91', 'N92', 'N93', 'N94', 'N95', 'N96'] as const;
 const CONSOLE = 'https://admin.example.test';
 const SITE = 'https://www.example.test';
 
@@ -49,12 +43,11 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     category: string,
     deepLink: string,
     required: string[] = ['email'],
-    channels: string[] = ['email'],
   ) => owner`
     INSERT INTO notification_templates
       (code, category_key, channels, required_channels, trigger_desc, title_key, body_key,
        deep_link, throttle_rule)
-    VALUES (${code}, ${category}, ${owner.array(channels)}::notif_channel_t[], ${owner.array(required)}::notif_channel_t[],
+    VALUES (${code}, ${category}, '{email}', ${owner.array(required)}::notif_channel_t[],
             'synthetic test template', ${`test.wrk01a.${code}.title`},
             ${`test.wrk01a.${code}.body`}, ${deepLink}, 'none')`;
 
@@ -78,13 +71,6 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     await copy('N95', 'en', 'Days', '{count, plural, one {# day} other {# days}}');
     await template('N96', 'security', 'none');
     await copy('N96', 'en', 'Missing', 'Hi {nobody}');
-    // SMS: a body and no title, as an SMS has none.
-    await template('N97', 'account', '/waitlist/confirm', [], ['email', 'sms']);
-    await owner`
-      INSERT INTO i18n_strings (key, locale, value, is_icu, status)
-      VALUES ('test.wrk01a.N97.body', 'en', 'Code {code}: {link}', true, 'published')`;
-    // In-app: rendered by the client, so no copy at all.
-    await template('N98', 'likes', 'D16', [], ['push', 'in_app']);
     const [member] = await owner<{ id: string }[]>`
       INSERT INTO users (email) VALUES (${`member.${run}@example.test`}) RETURNING id`;
     memberId = member!.id;
@@ -96,7 +82,6 @@ describe.skipIf(!ready)('notifications.deliver', () => {
   });
 
   afterAll(async () => {
-    await owner`DELETE FROM inbox_items WHERE user_id = ${memberId}`;
     await clearTest();
     await owner`DELETE FROM users WHERE id = ${memberId}`;
     await Promise.all([owner.end(), worker.close()]);
@@ -146,31 +131,6 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     return row!.id;
   };
 
-  /** A non-member SMS row with a sealed number, dated 2000. */
-  const smsRow = async (number: string, params: Record<string, unknown> = { code: '123456' }) => {
-    const refId = crypto.randomUUID();
-    const [row] = await owner<{ id: string }[]>`
-      INSERT INTO notifications
-        (template_code, channel, locale, params, scheduled_for, recipient_kind, recipient_enc,
-         recipient_hash, recipient_ref_id)
-      VALUES ('N97', 'sms', 'en', ${owner.json(params as never)}, '2000-01-01T00:00:00Z',
-              'waitlist', ${await sealed(RECIPIENT_COLUMN, refId, number)},
-              ${createHash('sha256').update(number).digest()}, ${refId})
-      RETURNING id`;
-    made.push(row!.id);
-    return row!.id;
-  };
-
-  /** A member row on any channel, dated 2000. */
-  const memberRow = async (code: string, channel: string, params: Record<string, unknown> = {}) => {
-    const [row] = await owner<{ id: string }[]>`
-      INSERT INTO notifications (user_id, template_code, channel, locale, params, scheduled_for)
-      VALUES (${memberId}, ${code}, ${channel}, 'en', ${owner.json(params as never)},
-              '2000-01-01T00:00:00Z') RETURNING id`;
-    made.push(row!.id);
-    return row!.id;
-  };
-
   const state = async (id: string) => {
     const [row] = await owner<
       {
@@ -191,10 +151,8 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     const recording = createRecordingSenders();
     return {
       emails: recording.emails,
-      texts: recording.texts,
       deps: {
         sender: recording.email,
-        sms: recording.sms,
         cipher,
         consoleOrigin: CONSOLE,
         siteUrl: SITE,
@@ -214,12 +172,7 @@ describe.skipIf(!ready)('notifications.deliver', () => {
   test('a staff e-mail: the sealed address and token opened, the link built, the secret cleared', async () => {
     const id = await other('N91', { params: { name: 'Ada' }, token: 'tok en/1' });
     const { emails, deps: d } = deps();
-    expect(await deliver(d)).toEqual({
-      id,
-      templateCode: 'N91',
-      channel: 'email',
-      outcome: { kind: 'sent' },
-    });
+    expect(await deliver(d)).toEqual({ id, templateCode: 'N91', outcome: { kind: 'sent' } });
     expect(emails).toEqual([
       {
         to: `staff.${run}@example.test`,
@@ -257,7 +210,6 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     expect(await withWorkerTx(worker, (tx) => deliverNext(tx, d, [noCopy]))).toEqual({
       id: noBase,
       templateCode: 'N91',
-      channel: 'email',
       outcome: { kind: 'waiting', reason: 'link_base_missing' },
     });
     expect(emails).toEqual([]);
@@ -402,100 +354,15 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     });
   });
 
-  test('an SMS: the sealed number opened, the body alone rendered with its link', async () => {
-    const id = await smsRow('+2348000000001');
-    const { texts, deps: d } = deps();
-    expect(await deliver(d)).toEqual({
-      id,
-      templateCode: 'N97',
-      channel: 'sms',
-      outcome: { kind: 'sent' },
-    });
-    expect(texts).toEqual([
-      { to: '+2348000000001', body: `Code 123456: ${SITE}/waitlist/confirm` },
-    ]);
-    expect(await state(id)).toMatchObject({ status: 'sent', attempts: 1, provider: 'recording' });
-  });
-
-  test('SMS: a member row waits, a bad number fails, no Termii waits', async () => {
-    const member = await memberRow('N97', 'sms', { code: '1' });
-    expect((await deliver(deps().deps))?.outcome).toEqual({
-      kind: 'waiting',
-      reason: 'member_sms_not_in_v1',
-    });
-    expect((await state(member)).status).toBe('queued');
-    made.splice(made.indexOf(member), 1);
-    await owner`DELETE FROM notifications WHERE id = ${member}`;
-
-    const bad = await smsRow('0800 000 0000');
-    expect((await deliver(deps().deps))?.outcome).toEqual({
-      kind: 'failed',
-      error: 'recipient_invalid',
-    });
-    expect((await state(bad)).status).toBe('failed');
-
-    const waiting = await smsRow('+2348000000002');
-    const unconfigured = unconfiguredSmsSender('termii', ['TERMII_API_KEY']);
-    expect((await deliver(deps({ sms: unconfigured }).deps))?.outcome).toEqual({
-      kind: 'waiting',
-      reason: 'sender_not_configured',
-    });
-    expect(await state(waiting)).toMatchObject({ status: 'queued', attempts: 0 });
-  });
-
-  test('in-app: the inbox row written without secrets, whatever the e-mail switch', async () => {
-    await owner`
-      INSERT INTO notification_preferences (user_id, category_key, channel, enabled)
-      VALUES (${memberId}, 'likes', 'email', false)`;
-    const id = await memberRow('N98', 'in_app', { count: 2, secret_enc: 'c2VhbGVk' });
-    expect(await deliver(deps().deps)).toEqual({
-      id,
-      templateCode: 'N98',
-      channel: 'in_app',
-      outcome: { kind: 'sent' },
-      inboxOf: memberId,
-    });
-    const items = await owner<{ template_code: string; params: unknown; deep_link: string }[]>`
-      SELECT template_code, params, deep_link FROM inbox_items WHERE user_id = ${memberId}`;
-    expect([...items]).toEqual([{ template_code: 'N98', params: { count: 2 }, deep_link: 'D16' }]);
-    expect(await state(id)).toMatchObject({
-      status: 'sent',
-      attempts: 1,
-      provider: null,
-      sent: true,
-      params: { count: 2 },
-    });
-    await owner`DELETE FROM notification_preferences WHERE user_id = ${memberId}`;
-  });
-
   test('the job drains due rows, polls, and logs counts and waiting templates once', async () => {
     const sent = await other('N91', { params: { name: 'K' }, token: 't' });
-    const inApp = await memberRow('N98', 'in_app');
-    const signalled: string[] = [];
-    let closed = 0;
-    const signal: InboxSignal = {
-      changed: async (userId) => {
-        signalled.push(userId);
-        throw new Error('redis down');
-      },
-      close: () => {
-        closed += 1;
-      },
-    };
     await other('N92', { kind: 'contact' });
     const failed = await other('N91', { refId: null });
     const recording = createRecordingSenders();
     const logger = recordingLogger();
     let clock = 0;
     const job = createNotificationsDeliver({
-      settings: () => ({
-        sender: recording.email,
-        sms: recording.sms,
-        inbox: signal,
-        cipher,
-        consoleOrigin: CONSOLE,
-        siteUrl: SITE,
-      }),
+      settings: () => ({ sender: recording.email, cipher, consoleOrigin: CONSOLE, siteUrl: SITE }),
       // Enough turns to drain whatever else is queued, then poll (sleep) until the run ends.
       runMs: 2_000,
       pollMs: 1,
@@ -505,17 +372,11 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     expect(recording.emails.map((e) => e.idempotencyKey)).toContain(`notification:${sent}`);
     expect((await state(sent)).status).toBe('sent');
     const text = JSON.stringify(logger.lines);
-    expect(text).toContain('notifications left queued');
+    expect(text).toContain('notification e-mails left queued');
     expect(text).toContain('N92');
     expect(text).toContain(failed);
-    expect(text).toContain('notifications delivered');
+    expect(text).toContain('notification e-mails delivered');
     expect(text).not.toContain('@example.test');
-    // The inbox signal ran after the commit; its failure is logged with the row's id only.
-    expect(signalled).toContain(memberId);
-    expect(text).toContain('inbox signal failed');
-    expect(text).toContain(inApp);
-    expect(text).toContain('waiting_by_reason');
-    expect(closed).toBe(1);
     // A stopped worker ends the run at once.
     const stopped = new AbortController();
     stopped.abort();
