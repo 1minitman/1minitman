@@ -1,0 +1,86 @@
+import type { Database } from '@1minitman/db';
+import type { RedisClient } from 'bun';
+import type { Logger } from '../../platform/logger';
+import { dummyPasswordHash, verifyPassword } from '../../platform/passwords';
+import type { RateLimits } from '../../platform/rate-limit/middleware';
+import type { CodeEmailSender } from './application/credential-ports';
+import { createOAuthSignIn, type OAuthSignIn } from './application/oauth-sign-in';
+import { createPolicyCounter } from './infrastructure/credential-adapters';
+import { createRedisLinkTokens } from './infrastructure/link-tokens';
+import { createOAuthStore } from './infrastructure/oauth-store';
+import { createRedisNonceLedger } from './infrastructure/provider-nonces';
+import {
+  createJwksCache,
+  createProviderTokenVerifier,
+  timedFetch,
+  type Fetch,
+  type OAuthProvider,
+} from './infrastructure/provider-tokens';
+import { createSignInStore } from './infrastructure/sign-in-store';
+import { postgresAgeGate } from './infrastructure/signup-store';
+import type { SessionTokens } from './infrastructure/token-sessions';
+import type { CredentialCore, SignInModule } from './index';
+import { REGISTRATION_OPEN_FLAG, type SignupFlags } from './signup-module';
+
+/** The audience settings (GAP-MOD03-28), as `loadEnv` gives them. */
+export interface OAuthAudienceEnv {
+  GOOGLE_OAUTH_WEB_CLIENT_ID: string;
+  GOOGLE_OAUTH_IOS_CLIENT_ID: string;
+  GOOGLE_OAUTH_ANDROID_CLIENT_ID: string;
+  APPLE_SERVICES_ID: string;
+  APPLE_APP_BUNDLE_ID: string;
+}
+
+/** Each provider's accepted audiences; an unset value is left out, so none accepts nothing. */
+export const oauthAudiencesFromEnv = (
+  env: OAuthAudienceEnv,
+): Record<OAuthProvider, readonly string[]> => {
+  const set = (...values: string[]) => values.map((v) => v.trim()).filter((v) => v !== '');
+  return {
+    google: set(
+      env.GOOGLE_OAUTH_WEB_CLIENT_ID,
+      env.GOOGLE_OAUTH_IOS_CLIENT_ID,
+      env.GOOGLE_OAUTH_ANDROID_CLIENT_ID,
+    ),
+    apple: set(env.APPLE_SERVICES_ID, env.APPLE_APP_BUNDLE_ID),
+  };
+};
+
+export interface OAuthModuleDeps {
+  database: Database;
+  redis: RedisClient;
+  rateLimits: RateLimits;
+  flags: SignupFlags;
+  core: CredentialCore;
+  signIn: SignInModule;
+  sessions: SessionTokens;
+  audiences: Record<OAuthProvider, readonly string[]>;
+  /** The JWKS fetch; tests serve their own keys. */
+  fetch?: Fetch;
+  /** Unwired until MOD-11's code template (GAP-MOD03-31). */
+  sender?: CodeEmailSender;
+  logger: Logger;
+}
+
+/** Composes Google and Apple sign-in (MOD-03-API-06a) on API-01's core and API-04's step. */
+export const createOAuthModule = (deps: OAuthModuleDeps): OAuthSignIn =>
+  createOAuthSignIn({
+    database: deps.database,
+    store: createOAuthStore(deps.database),
+    attempts: createSignInStore(deps.database),
+    signInMember: deps.signIn.signInMember,
+    sessions: deps.sessions,
+    verifier: createProviderTokenVerifier(createJwksCache(deps.fetch ?? timedFetch)),
+    nonces: createRedisNonceLedger(deps.redis),
+    audiences: deps.audiences,
+    links: createRedisLinkTokens({ redis: deps.redis }),
+    otp: deps.core.otp,
+    lockout: deps.core.lockout,
+    passwords: { verify: verifyPassword, dummyHash: dummyPasswordHash },
+    integrity: deps.core.integrity,
+    gate: { isOpen: (platform) => deps.flags.isOn(REGISTRATION_OPEN_FLAG, { platform }) },
+    ageGate: postgresAgeGate(deps.database),
+    counter: createPolicyCounter(deps.rateLimits, deps.logger),
+    ...(deps.sender ? { sender: deps.sender } : {}),
+    logger: deps.logger,
+  });

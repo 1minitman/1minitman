@@ -35,10 +35,51 @@ export interface RecentAuthCheck {
   isRecent(principal: MemberPrincipal): Promise<boolean>;
 }
 
+/** `account_status_t` [SQL]. */
+export type AccountStatus =
+  'onboarding' | 'active' | 'restricted' | 'suspended' | 'banned' | 'deletion_pending' | 'deleted';
+
+/**
+ * `users.status` of the signed-in member, read on every guarded request with no cache, so a
+ * suspension bites on the next call (GAP-MOD03-63). `null` when there is no such account.
+ * Rejects when the database cannot answer; the guard then fails closed with 503.
+ */
+export interface AccountStatusReader {
+  statusOf(memberId: string): Promise<AccountStatus | null>;
+}
+
 export interface MemberAuthPorts {
   tokens: AccessTokenVerifier;
   denyList: SessionDenyList;
   recentAuth: RecentAuthCheck;
+  accountStatus: AccountStatusReader;
+}
+
+/** What every member route accepts unless it widens the list (GAP-MOD03-62). */
+export const DEFAULT_MEMBER_STATUSES: readonly AccountStatus[] = ['active', 'restricted'];
+
+/**
+ * The answer for a status a route does not accept (GAP-MOD03-62, rule 26): `onboarding` resumes
+ * sign-up, `suspended` and `banned` go to H6, `deletion_pending` to AS5, and a deleted or missing
+ * account ends the session.
+ */
+export const statusRefusal = (status: AccountStatus | null) => {
+  switch (status) {
+    case 'onboarding':
+      return 'onboarding_incomplete' as const;
+    case 'suspended':
+    case 'banned':
+      return 'suspended' as const;
+    case 'deletion_pending':
+      return 'deletion_state' as const;
+    default:
+      return 'session_expired' as const;
+  }
+};
+
+export interface RequireMemberOptions {
+  /** The account statuses this route accepts; default `DEFAULT_MEMBER_STATUSES`. */
+  allow?: readonly AccountStatus[];
 }
 
 /** Deny by default: no token verifies and no session counts as recently re-authenticated. */
@@ -46,6 +87,7 @@ export const denyAllMemberAuthPorts = (): MemberAuthPorts => ({
   tokens: { verify: () => Promise.resolve(null) },
   denyList: { isDenied: () => Promise.resolve(true) },
   recentAuth: { isRecent: () => Promise.resolve(false) },
+  accountStatus: { statusOf: () => Promise.resolve(null) },
 });
 
 const BEARER = /^Bearer ([A-Za-z0-9\-._~+/]+=*)$/i;
@@ -59,9 +101,11 @@ export interface MemberGuards {
    * Accepts only a valid member access token whose session is not on the denylist, and puts the
    * principal in context (`currentMember(c)`). 401 `unauthenticated` with no or a bad token,
    * 401 `session_expired` for a revoked session, 503 `dependency_unavailable` when the denylist
-   * cannot be read (fail closed, GAP-MOD00-17).
+   * cannot be read (fail closed, GAP-MOD00-17). Then the account status must be one the route
+   * accepts (`allow`, default active and restricted); otherwise `statusRefusal(status)`, and 503
+   * when the status cannot be read (GAP-MOD03-62, GAP-MOD03-63).
    */
-  requireMember: () => ReturnType<typeof createMiddleware<AppEnv>>;
+  requireMember: (options?: RequireMemberOptions) => ReturnType<typeof createMiddleware<AppEnv>>;
   /**
    * For `M+` routes, after `requireMember()`: 403 `reauth_required` outside the window, 503
    * `dependency_unavailable` when the window cannot be read (fail closed, as for the denylist).
@@ -70,8 +114,9 @@ export interface MemberGuards {
 }
 
 export const createMemberGuards = (ports: MemberAuthPorts): MemberGuards => ({
-  requireMember: () =>
-    createMiddleware<AppEnv>(async (c, next) => {
+  requireMember: (options = {}) => {
+    const allow = new Set(options.allow ?? DEFAULT_MEMBER_STATUSES);
+    return createMiddleware<AppEnv>(async (c, next) => {
       const token = bearerToken(c.req.header('authorization'));
       if (!token) return problemResponse(c, 'unauthenticated');
       const principal = await ports.tokens.verify(token);
@@ -88,9 +133,21 @@ export const createMemberGuards = (ports: MemberAuthPorts): MemberGuards => ({
       }
       if (denied) return problemResponse(c, 'session_expired');
 
+      let status: AccountStatus | null;
+      try {
+        status = await ports.accountStatus.statusOf(principal.memberId);
+      } catch (error) {
+        c.get('logger').error('account status unavailable, refusing request', {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return problemResponse(c, 'dependency_unavailable');
+      }
+      if (!status || !allow.has(status)) return problemResponse(c, statusRefusal(status));
+
       c.set('member', principal);
       return next();
-    }),
+    });
+  },
 
   requireRecentAuth: () =>
     createMiddleware<AppEnv>(async (c, next) => {

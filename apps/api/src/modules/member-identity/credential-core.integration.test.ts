@@ -1,0 +1,330 @@
+import { createDatabase, type Database } from '@1minitman/db';
+import { accountLockouts, otpChallenges } from '@1minitman/db/schema';
+import { RedisClient } from 'bun';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { eq, inArray, sql } from 'drizzle-orm';
+import { createLogger } from '../../platform/logger';
+import {
+  createPolicyStore,
+  createRedisRateLimiter,
+  postgresPolicySource,
+  type RateLimits,
+} from '../../platform/rate-limit';
+import { ProblemError } from '../../platform/errors';
+import { accountSubject } from './application/lockout-service';
+import { destinationHash } from './domain/otp';
+import { createCredentialCore } from './index';
+import {
+  createRedisResendCooldown,
+  localIntegrityVerifier,
+  otpCooldownKey,
+} from './infrastructure/credential-adapters';
+import { createCredentialConfig, createCredentialStore } from './infrastructure/credential-store';
+
+// Integration: needs the local PostgreSQL and Redis (`pnpm services:up`, `pnpm db:migrate`).
+// Every row and key uses a destination made unique per run and is deleted afterwards; the seeded
+// remote_config and rate_limit_policies rows are only read.
+const databaseUrl = process.env.DATABASE_URL;
+const adminUrl = process.env.ADMIN_DATABASE_URL;
+const redisUrl = process.env.REDIS_URL;
+const ready = Boolean(databaseUrl && adminUrl && redisUrl);
+// In CI a missing service must fail the run, never skip it (GAP-STD01-09).
+const ci = !['', 'false', '0'].includes(process.env.CI?.trim().toLowerCase() ?? '');
+if (ci && !ready) {
+  throw new Error(
+    'Credential-core tests need DATABASE_URL, ADMIN_DATABASE_URL and REDIS_URL in CI',
+  );
+}
+
+const logger = createLogger('error');
+const database = ready
+  ? createDatabase({ url: databaseUrl!, surface: 'member', appEnv: 'local', max: 2 })
+  : null;
+// Clean-up only: the admin login bypasses row-level security.
+const admin = ready
+  ? createDatabase({ url: adminUrl!, surface: 'admin', appEnv: 'local', max: 2 })
+  : null;
+const redis = ready ? new RedisClient(redisUrl!) : null;
+const run = crypto.randomUUID().replaceAll('-', '').slice(0, 12);
+
+/** Hashes whose rows and keys are removed after the run. */
+const destinations = new Set<string>();
+const redisKeys = new Set<string>();
+const track = (hash: string) => {
+  destinations.add(hash);
+  redisKeys.add(otpCooldownKey(hash));
+  return hash;
+};
+const bytes = (hex: string) => Buffer.from(hex, 'hex');
+
+afterAll(async () => {
+  if (ready) {
+    const hashes = [...destinations].map(bytes);
+    if (hashes.length > 0) {
+      await admin!.db.delete(otpChallenges).where(inArray(otpChallenges.destinationHash, hashes));
+      await admin!.db.delete(accountLockouts).where(inArray(accountLockouts.subjectHash, hashes));
+    }
+    for (const key of redisKeys) await redis!.del(key);
+  }
+  redis?.close();
+  await Promise.all([database?.close(), admin?.close()]);
+});
+
+const newChallenge = (
+  hash: string,
+  overrides: { maxAttempts?: number; ttlMinutes?: number } = {},
+) => ({
+  purpose: 'phone_verify' as const,
+  channel: 'sms' as const,
+  userId: null,
+  destinationHash: hash,
+  destinationHint: '•••• 0000',
+  newEmail: null,
+  codeHash: '$argon2id$synthetic',
+  ttlMinutes: overrides.ttlMinutes ?? 10,
+  maxAttempts: overrides.maxAttempts ?? 3,
+  deviceId: null,
+  ip: '192.0.2.10',
+});
+
+describe.skipIf(!ready)('credential store on PostgreSQL (MOD-03-API-01)', () => {
+  const store = ready ? createCredentialStore(database!) : null!;
+
+  test('a created challenge is found by its hex hash and purpose, and not by another purpose', async () => {
+    const hash = track(destinationHash('sms', `+2340000${run.slice(0, 6)}1`));
+    const created = await store.createChallenge(newChallenge(hash));
+    expect(created).toMatchObject({
+      purpose: 'phone_verify',
+      channel: 'sms',
+      userId: null,
+      destinationHash: hash,
+      attempts: 0,
+      maxAttempts: 3,
+      sends: 1,
+      lockedUntil: null,
+      consumedAt: null,
+    });
+    expect(created.expiresAt.getTime() - created.createdAt.getTime()).toBe(600_000);
+    expect((await store.liveChallenge(hash, 'phone_verify'))?.id).toBe(created.id);
+    expect(await store.liveChallenge(hash, 'phone_sign_in')).toBeNull();
+    // A ttl above ten minutes is held to the table's ten.
+    const capped = await store.createChallenge({
+      ...newChallenge(hash, { ttlMinutes: 30 }),
+      purpose: 'reauth',
+    });
+    expect(capped.expiresAt.getTime() - capped.createdAt.getTime()).toBe(600_000);
+    // The newest unconsumed one wins.
+    const newer = await store.createChallenge(newChallenge(hash, { ttlMinutes: 5 }));
+    expect(newer.expiresAt.getTime() - newer.createdAt.getTime()).toBe(300_000);
+    expect((await store.liveChallenge(hash, 'phone_verify'))?.id).toBe(newer.id);
+  });
+
+  test('a resend adds a send and never moves expiry past created_at + 10 minutes', async () => {
+    const hash = track(destinationHash('sms', `+2340000${run.slice(0, 6)}2`));
+    const created = await store.createChallenge(newChallenge(hash, { ttlMinutes: 3 }));
+    // Five minutes old: a fresh ten-minute code would outlive the challenge.
+    await admin!.db
+      .update(otpChallenges)
+      .set({
+        createdAt: sql`${otpChallenges.createdAt} - interval '5 minutes'`,
+        expiresAt: sql`${otpChallenges.expiresAt} - interval '5 minutes'`,
+        lastSentAt: sql`${otpChallenges.lastSentAt} - interval '5 minutes'`,
+      })
+      .where(eq(otpChallenges.id, created.id));
+    const resent = await store.resend(created.id, '$argon2id$second', 10);
+    expect(resent).toMatchObject({ sends: 2, codeHash: '$argon2id$second' });
+    expect(resent.lastSentAt.getTime()).toBeGreaterThan(resent.createdAt.getTime());
+    expect(resent.expiresAt.getTime()).toBe(resent.createdAt.getTime() + 600_000);
+    const short = await store.resend(created.id, '$argon2id$third', 1);
+    expect(short.sends).toBe(3);
+    expect(short.expiresAt.getTime()).toBeLessThan(short.createdAt.getTime() + 600_000);
+    expect(short.expiresAt.getTime()).toBeGreaterThan(short.lastSentAt.getTime());
+  });
+
+  test('wrong codes stop at max_attempts; a lock and a consume are written once', async () => {
+    const hash = track(destinationHash('sms', `+2340000${run.slice(0, 6)}3`));
+    const created = await store.createChallenge(newChallenge(hash, { maxAttempts: 2 }));
+    expect(await store.recordWrongCode(created.id)).toBe(1);
+    expect(await store.recordWrongCode(created.id)).toBe(2);
+    expect(await store.recordWrongCode(created.id)).toBe(2);
+    expect(await store.recordWrongCode(crypto.randomUUID())).toBe(0);
+
+    const until = new Date(Date.now() + 1_800_000);
+    await store.lockChallenge(created.id, until);
+    expect((await store.liveChallenge(hash, 'phone_verify'))?.lockedUntil?.getTime()).toBe(
+      until.getTime(),
+    );
+
+    expect(await store.consume(created.id)).toBe(true);
+    expect(await store.consume(created.id)).toBe(false);
+    expect(await store.liveChallenge(hash, 'phone_verify')).toBeNull();
+  });
+
+  test('two verifies racing: only one consume wins', async () => {
+    const hash = track(destinationHash('sms', `+2340000${run.slice(0, 6)}4`));
+    const created = await store.createChallenge(newChallenge(hash));
+    const results = await Promise.all([store.consume(created.id), store.consume(created.id)]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+  });
+
+  test('a lockout is written to account_lockouts with the subject as bytes', async () => {
+    const hash = track(accountSubject(`lockout-${run}@example.test`));
+    const lockedUntil = new Date(Date.now() + 900_000);
+    await store.recordLockout({
+      subjectKind: 'account',
+      subjectHash: hash,
+      userId: null,
+      reason: 'wrong_password',
+      lockedUntil,
+    });
+    const rows = await admin!.db
+      .select()
+      .from(accountLockouts)
+      .where(eq(accountLockouts.subjectHash, bytes(hash)));
+    expect(rows).toHaveLength(1);
+    expect(Buffer.from(rows[0]!.subjectHash).toString('hex')).toBe(hash);
+    expect(rows[0]).toMatchObject({
+      subjectKind: 'account',
+      reason: 'wrong_password',
+      userId: null,
+      clearedAt: null,
+    });
+    expect(rows[0]!.lockedUntil.getTime()).toBe(lockedUntil.getTime());
+  });
+});
+
+describe.skipIf(!ready)('credential config from remote_config', () => {
+  test('reads the seeded values', async () => {
+    const config = createCredentialConfig(database!);
+    expect(await config.passwordMinLength()).toBe(8);
+    expect(await config.otpTtlMinutes()).toBe(10);
+    expect(await config.otpResendSeconds()).toBe(60);
+  });
+
+  test('a missing value is 503, inside a rolled-back transaction', async () => {
+    const rollback = new Error('rollback');
+    let problem: unknown;
+    await admin!.db
+      .transaction(async (tx) => {
+        await tx.execute(sql`DELETE FROM remote_config WHERE key = 'otp.resend_seconds'`);
+        const config = createCredentialConfig({ ...admin!, db: tx } as unknown as Database);
+        problem = await config.otpResendSeconds().catch((error: unknown) => error);
+        throw rollback;
+      })
+      .catch((error: unknown) => {
+        if (error !== rollback) throw error;
+      });
+    expect(problem).toBeInstanceOf(ProblemError);
+    expect((problem as ProblemError).code).toBe('dependency_unavailable');
+    expect(await createCredentialConfig(database!).otpResendSeconds()).toBe(60);
+  });
+});
+
+describe.skipIf(!ready)('resend cool-down in Redis', () => {
+  test('starts once, then reports the seconds left on otp:cooldown:<hash>', async () => {
+    const hash = track(destinationHash('email', `cooldown-${run}@example.test`));
+    const cooldown = createRedisResendCooldown(redis!);
+    expect(await cooldown.start(hash, 60)).toEqual({ started: true });
+    const second = await cooldown.start(hash, 60);
+    expect(second.started).toBe(false);
+    if (!second.started) {
+      expect(second.remainingSeconds).toBeGreaterThan(55);
+      expect(second.remainingSeconds).toBeLessThanOrEqual(60);
+    }
+    expect(await redis!.get(`otp:cooldown:${hash}`)).toBe('1');
+    const ttl = await redis!.ttl(`otp:cooldown:${hash}`);
+    expect(ttl).toBeGreaterThan(55);
+    expect(ttl).toBeLessThanOrEqual(60);
+  });
+});
+
+describe.skipIf(!ready)('createCredentialCore end to end', () => {
+  let rateLimits: RateLimits;
+  beforeAll(async () => {
+    const policies = createPolicyStore(postgresPolicySource(database!));
+    await policies.reload();
+    rateLimits = { policies, limiter: createRedisRateLimiter(redis!) };
+  });
+  const core = () =>
+    createCredentialCore({
+      database: database!,
+      redis: redis!,
+      rateLimits,
+      breach: { isBreached: (p) => Promise.resolve(p === 'a breached synthetic passphrase') },
+      integrity: localIntegrityVerifier,
+      logger,
+    });
+
+  test('a code issued by e-mail verifies with the plain code and the row is consumed', async () => {
+    const email = `e2e-${run}@Example.test`;
+    const hash = track(destinationHash('email', email));
+    redisKeys.add(`rl:otp.verify.email:${hash}`);
+    redisKeys.add(`lock:otp.verify.email:${hash}`);
+    const credential = core();
+    const issued = await credential.otp.issue({
+      purpose: 'signup_email',
+      channel: 'email',
+      destination: email,
+    });
+    expect(issued.code).toMatch(/^[0-9]{6}$/);
+    expect(issued.hint).toBe('e•••@example.test');
+    const [row] = await admin!.db
+      .select()
+      .from(otpChallenges)
+      .where(eq(otpChallenges.id, issued.challengeId));
+    expect(row!.codeHash.startsWith('$argon2id$')).toBe(true);
+    expect(row!.codeHash).not.toContain(issued.code);
+    expect(row!.maxAttempts).toBe(5);
+
+    const wrong = issued.code === '000000' ? '000001' : '000000';
+    await expect(
+      credential.otp.verify({
+        purpose: 'signup_email',
+        channel: 'email',
+        destination: email,
+        code: wrong,
+      }),
+    ).rejects.toMatchObject({ code: 'code_wrong', details: { tries_left: 4 } });
+
+    const challenge = await credential.otp.verify({
+      purpose: 'signup_email',
+      channel: 'email',
+      destination: ` ${email.toUpperCase()} `,
+      code: issued.code,
+    });
+    expect(challenge.id).toBe(issued.challengeId);
+    const [after] = await admin!.db
+      .select()
+      .from(otpChallenges)
+      .where(eq(otpChallenges.id, issued.challengeId));
+    expect(after!.consumedAt).not.toBeNull();
+    expect(after!.attempts).toBe(1);
+
+    // The cool-down is running in Redis.
+    await expect(
+      credential.otp.issue({ purpose: 'signup_email', channel: 'email', destination: email }),
+    ).rejects.toMatchObject({ code: 'cooldown' });
+  });
+
+  test('a new password is checked against the seeded minimum and hashed', async () => {
+    const credential = core();
+    await expect(credential.newPassword('short')).rejects.toMatchObject({ code: 'validation' });
+    await expect(credential.newPassword('a breached synthetic passphrase')).rejects.toMatchObject({
+      details: { errors: [{ path: 'password', code: 'breached' }] },
+    });
+    expect(
+      (await credential.newPassword('a good synthetic passphrase')).startsWith('$argon2id$'),
+    ).toBe(true);
+  });
+
+  test('a wrong password is counted in Redis on login.account', async () => {
+    const email = `lockout-e2e-${run}@example.test`;
+    const subject = track(accountSubject(email));
+    redisKeys.add(`rl:login.account:${subject}`);
+    redisKeys.add(`lock:login.account:${subject}`);
+    const credential = core();
+    await credential.lockout.assertNotLocked(email);
+    expect(await credential.lockout.recordWrongPassword(email, null)).toBeNull();
+    expect(await redis!.exists(`rl:login.account:${subject}`)).toBe(true);
+  });
+});
