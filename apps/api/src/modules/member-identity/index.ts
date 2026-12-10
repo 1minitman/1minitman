@@ -8,6 +8,7 @@ import { checkIntegrity } from './application/integrity';
 import { createLockoutService } from './application/lockout-service';
 import { createOtpService } from './application/otp-service';
 import { checkNewPassword } from './application/passwords';
+import { phoneSignInBlocked, type SimSwapSignal } from './application/sim-swap';
 import {
   argon2CodeHasher,
   createPolicyCounter,
@@ -140,8 +141,13 @@ export const createSignInModule = (deps: {
   sessions: SessionTokensType;
   logger: Logger;
   senders?: MemberSignInDeps['senders'];
+  /** `APP_ENV` and `SIM_SWAP_SIGNAL`: production without a vendor keeps codes off the phone. */
+  appEnv: string;
+  simSwap?: SimSwapSignal;
 }): SignInModule => {
-  const repository = createSignInStore(deps.database);
+  const repository = createSignInStore(deps.database, {
+    phoneCodesBlocked: phoneSignInBlocked(deps.appEnv, deps.simSwap),
+  });
   const pending = createRedisPendingSignIns({
     redis: deps.redis,
     ttlMinutes: () => createCredentialConfig(deps.database).otpTtlMinutes(),
@@ -241,6 +247,13 @@ export { mountMemberSetupRoutes, type MemberSetupRoutesDeps } from './http/membe
 // MOD-03-API-07: phone sign-in (P1; GAP-MOD03-34 to -40).
 export { createPhoneSignInModule, type PhoneSignInModuleDeps } from './phone-module';
 export type { PhoneSignIn } from './application/phone-sign-in';
+export {
+  consoleSimSwapSignal,
+  phoneSignInBlocked,
+  simSwapSignalFor,
+  type SimSwapSignal,
+  type SimSwapSignalMode,
+} from './application/sim-swap';
 export { mountPhoneSignInRoutes, type PhoneSignInRoutesDeps } from './http/phone-sign-in-routes';
 // MOD-03-API-06b: a member's sign-in methods (D17; rule 17).
 export type { SignInMethods } from './application/sign-in-methods';
