@@ -41,7 +41,8 @@ const recordOf = (row: Row): PushTokenRecord => ({
 /**
  * Records the token for the member on the session's device, in one upsert on the token
  * (GAP-MOD11-58): a token another account held moves to this member, an invalidated one is
- * active again, and the device's other active tokens stop (the OS rotated the token).
+ * active again, and the member's other tokens on the device are deleted (the OS rotated the
+ * token; a rotated-away token is dead, and deleting it keeps one row per device).
  */
 export const registerPushToken = async (
   tx: Tx,
@@ -66,8 +67,8 @@ export const registerPushToken = async (
   const record = recordOf(rows[0]!);
   if (record.deviceId !== null) {
     await tx.execute(sql`
-      UPDATE push_tokens SET is_active = false
-      WHERE device_id = ${record.deviceId} AND id <> ${record.id} AND is_active`);
+      DELETE FROM push_tokens
+      WHERE user_id = ${input.memberId} AND device_id = ${record.deviceId} AND id <> ${record.id}`);
   }
   return record;
 };

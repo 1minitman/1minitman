@@ -78,19 +78,24 @@ describe('createExpoPushSender', () => {
     expect(vendor.calls[0]!.url).toBe('http://stand.test/--/api/v2/push/send');
   });
 
-  test('batches of at most 100, tickets kept in order', async () => {
+  test('one call of up to 100, tickets kept in order; more is refused before any call', async () => {
     const vendor = stand((body) =>
       Response.json({
         data: body.map((m) => ({ status: 'ok', id: `id_${String(m.to)}` })),
       }),
     );
-    const messages = Array.from({ length: EXPO_BATCH_MAX * 2 + 1 }, (_, i) => message(i));
-    const tickets = await createExpoPushSender({ fetch: vendor.fetch }).send(messages);
-    expect(vendor.calls.map((call) => call.body.length)).toEqual([100, 100, 1]);
+    const sender = createExpoPushSender({ fetch: vendor.fetch });
+    const messages = Array.from({ length: EXPO_BATCH_MAX }, (_, i) => message(i));
+    const tickets = await sender.send(messages);
+    expect(vendor.calls.map((call) => call.body.length)).toEqual([100]);
     expect(tickets.map((t) => (t.status === 'ok' ? t.id : null))).toEqual(
       messages.map((m) => `id_${m.to}`),
     );
-    expect(await createExpoPushSender({ fetch: vendor.fetch }).send([])).toEqual([]);
+    await expect(sender.send([...messages, message(100)])).rejects.toThrow(
+      'an Expo send takes at most 100 messages, got 101',
+    );
+    expect(await sender.send([])).toEqual([]);
+    expect(vendor.calls).toHaveLength(1);
   });
 
   test("a ticket's error is read by its code only (rule 12)", async () => {

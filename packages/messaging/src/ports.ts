@@ -82,7 +82,10 @@ export type PushTicket = { status: 'ok'; id: string } | { status: 'error'; error
 
 export interface PushSender {
   readonly provider: string;
-  /** One ticket per message, in order. A whole-call failure throws a `SenderError`. */
+  /**
+   * One vendor call: at most the vendor's batch size (Expo: 100), refused above it. One ticket
+   * per message, in order. A whole-call failure throws a `SenderError`.
+   */
   send(messages: readonly PushMessage[], options?: SendOptions): Promise<PushTicket[]>;
 }
 
