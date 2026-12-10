@@ -51,8 +51,14 @@ export const REFRESH_LOCK = '1minitman.refresh';
 
 /** Requests that never carry the access token and are never refreshed and resent. */
 const PRE_SESSION = /\/v1\/auth\/(refresh|password\/login|device\/start|device\/verify)$/;
-/** Auth requests answer 401 for their own reasons (a wrong code, an ended pending token). */
-const NO_RESEND = /\/v1\/auth\//;
+/**
+ * Auth requests answer 401 for their own reasons (a wrong code, an ended pending token), so they
+ * are not refreshed and resent. Sign-out is the exception: it needs a live access token, and a
+ * sign-out refused for an expired one would leave the refresh cookie alive, signing the member
+ * back in on the next load. `logout` and `logout-others` are refreshed and resent like any
+ * member request.
+ */
+const NO_RESEND = /\/v1\/auth\/(?!logout$|logout-others$)/;
 
 type Message =
   { kind: 'claim'; id: string; at: number } | { kind: 'done'; id: string } | { kind: 'signed_out' };

@@ -244,10 +244,17 @@ describe('requests', () => {
     expect(base.mock.calls[0]![0].headers.has('authorization')).toBe(false);
   });
 
-  test('sign-out carries the access token but is never refreshed and resent', async () => {
-    const base = vi.fn(async (_: Request) => ok(401));
-    await signedInTab().wrapFetch(base)(request('/v1/auth/logout', { method: 'POST' }));
-    expect(base).toHaveBeenCalledTimes(1);
-    expect(base.mock.calls[0]![0].headers.get('authorization')).toBe('Bearer stale');
-  });
+  test.each(['/v1/auth/logout', '/v1/auth/logout-others'])(
+    '%s with an expired access token is refreshed and sent once more',
+    async (path) => {
+      const seen: (string | null)[] = [];
+      const base = vi.fn(async (sent: Request) => {
+        seen.push(sent.headers.get('authorization'));
+        return ok(seen.length === 1 ? 401 : 200);
+      });
+      const response = await signedInTab().wrapFetch(base)(request(path, { method: 'POST' }));
+      expect(response.status).toBe(200);
+      expect(seen).toEqual(['Bearer stale', 'Bearer fresh']);
+    },
+  );
 });

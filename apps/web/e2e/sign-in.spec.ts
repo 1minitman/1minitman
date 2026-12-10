@@ -252,6 +252,42 @@ test('boot with a session: refresh, then /v1/me with the new access token', asyn
   expect(sent(seen, 'GET /v1/me')[0]?.headers.authorization).toBe('Bearer access-1');
 });
 
+test('sign-out with an expired access token refreshes, signs out, and stays out', async ({
+  page,
+}) => {
+  // The stand-in API: one cookie session; `access-1` has expired by the time of sign-out.
+  let refreshes = 0;
+  let signedOut = false;
+  const seen = await mockMemberApi(page, {
+    'POST /v1/auth/refresh': () => {
+      if (signedOut) return problem(401, 'unauthenticated');
+      refreshes += 1;
+      return { json: { ...SIGNED_IN, status: undefined, access_token: `access-${refreshes}` } };
+    },
+    'GET /v1/me': () => ({ json: ME }),
+    'POST /v1/auth/logout': (request) => {
+      if (request.headers().authorization !== 'Bearer access-2') {
+        return problem(401, 'unauthenticated');
+      }
+      signedOut = true;
+      return { status: 204 };
+    },
+  });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1, name: 'Plan and billing' })).toBeVisible();
+
+  await page.getByTestId('home.signOut').click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Welcome back' })).toBeVisible();
+  expect(sent(seen, 'POST /v1/auth/logout').map(({ headers }) => headers.authorization)).toEqual([
+    'Bearer access-1',
+    'Bearer access-2',
+  ]);
+
+  // The cookie is gone: a reload does not sign the member back in.
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: 'Welcome back' })).toBeVisible();
+});
+
 test('a reused refresh token: L1 says why', async ({ page }) => {
   await mockMemberApi(page, {
     'POST /v1/auth/refresh': () => problem(401, 'token_reuse'),
