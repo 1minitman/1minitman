@@ -68,6 +68,9 @@ describe('the ICU check', () => {
   });
 
   it('finds a plural with no other form, with its line and column', () => {
+    // As the API parses (requiresOtherClause, also the parser's default): a plural without
+    // "other" is an error; setting the option to false fails this case.
+    expect(icuError('{count, plural, one {# item}}')).not.toBeNull();
     const error = icuError('Your {count, plural, one {# new spec} } don ready.');
     expect(error).toEqual({ code: 'MISSING_OTHER_CLAUSE', line: 1, column: 39 });
     expect(icuErrorText(error!)).toBe('ICU error at line 1, column 39: missing “other” form.');
