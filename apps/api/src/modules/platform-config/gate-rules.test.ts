@@ -141,9 +141,10 @@ const GATE_RULES: Record<number, Row> = {
       `${PA} › cards show secret metadata and health, never a secret or where it is`,
       `${PA} › a secret-like key at any depth is refused before approval`,
       `${PA} › a rotation request marks the secret due and tells the super admins`,
+      `${PA} › rule 16: no vendor secret reaches a log line, an answer or an audit row`,
       `${PC}/domain/platform-admin.test.ts › the same keys as jsonb_has_secret_keys()`,
       `${SEEDS} › vendor_settings: 13 vendors, no secret referenced, carrier off`,
-      // "Never logged": every log line goes through the redaction backstop (MOD-00 behaviour 16).
+      // "Never logged": the scan above, and every log line's redaction backstop (MOD-00 behaviour 16).
       'apps/api/src/platform/logger.test.ts › no sensitive field or value reaches the line',
     ],
   },
