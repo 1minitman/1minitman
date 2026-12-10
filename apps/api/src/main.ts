@@ -410,12 +410,7 @@ const memberOnboarding = createOnboardingModule({
 const memberSetup = createMemberSetupModule({ database, logger, appEnv: env.APP_ENV });
 // Product events (MOD-18-API-02). Answers 503 until the owner sets `analytics.batch_max_events`
 // (GAP-MOD18-18).
-const analytics = createAnalyticsModule({
-  database,
-  redis,
-  logger,
-  remoteConfig: platformConfig.remoteConfig,
-});
+const analytics = createAnalyticsModule({ database, redis, logger });
 
 // Google and Apple sign-in (MOD-03-API-06a) on the same core and sign-in step. The S2 code e-mail
 // waits for MOD-11's template (GAP-MOD03-31): `oauth/link/start` answers 503 until it is wired.

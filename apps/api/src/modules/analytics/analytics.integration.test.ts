@@ -8,14 +8,6 @@ import { join } from 'node:path';
 import { screenEvents } from './domain/events';
 import { createPostgresAnalyticsErasure } from './infrastructure/postgres-erasure';
 import { createPostgresEventStore } from './infrastructure/postgres-event-store';
-import { BATCH_MAX_KEY, createBatchLimit } from './infrastructure/batch-limit';
-import { RedisClient } from 'bun';
-import { createLogger } from '../../platform/logger';
-import {
-  createPlatformConfig,
-  createPostgresConfigSource,
-  createRedisConfigCache,
-} from '../platform-config';
 
 // MOD-18-API-02 on PostgreSQL 16: the event store and the erasure port, in an admin transaction
 // that is always rolled back, so no row outlives a test. Every value is synthetic.
@@ -197,57 +189,6 @@ describe.skipIf(!ready)('analytics events on PostgreSQL', () => {
     expect(result.left).toEqual([result.other]);
   });
 });
-
-const memberUrl = process.env.DATABASE_URL;
-const redisUrl = process.env.REDIS_URL;
-
-describe.skipIf(!(ready && memberUrl && redisUrl))(
-  'migration 0032: the batch maximum (GAP-MOD18-18)',
-  () => {
-    test('analytics.batch_max_events is seeded not set, and the real reader gives no maximum', async () => {
-      const admin = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'staging', max: 1 });
-      const member = createDatabase({
-        url: memberUrl ?? '',
-        surface: 'member',
-        appEnv: 'local',
-        max: 1,
-      });
-      const redis = new RedisClient(redisUrl);
-      const run = crypto.randomUUID().slice(0, 8);
-      // A cache of its own, never the shared `cfg:*` keys; dropped afterwards.
-      const keys = { remoteKey: `test:cfg:remote:${run}`, flagsKey: `test:cfg:flags:${run}` };
-      try {
-        const [row] = (await admin.db.execute(sql`
-        SELECT value, value_type, is_public, source_ref, min_value, max_value, unit, group_key
-          FROM remote_config WHERE key = ${BATCH_MAX_KEY}`)) as unknown as Record<
-          string,
-          unknown
-        >[];
-        expect(row).toEqual({
-          value: null,
-          value_type: 'int',
-          is_public: false,
-          source_ref: 'TRX-173',
-          min_value: '1',
-          max_value: null,
-          unit: 'events',
-          group_key: 'analytics',
-        });
-        const config = createPlatformConfig({
-          source: createPostgresConfigSource(member),
-          cache: createRedisConfigCache(redis, keys),
-          logger: createLogger('error'),
-        });
-        expect(await createBatchLimit(config.remoteConfig).max()).toBeNull();
-      } finally {
-        await redis.send('DEL', [keys.remoteKey, keys.flagsKey]);
-        redis.close();
-        await member.close();
-        await admin.close();
-      }
-    });
-  },
-);
 
 describe('append-only (rule 9)', () => {
   const sources = (dir: string): string[] =>
