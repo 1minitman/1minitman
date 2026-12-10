@@ -159,3 +159,37 @@ variable "admin_edge_secret" {
     error_message = "admin_edge_secret needs at least 32 characters."
   }
 }
+
+variable "origin_shared_secret" {
+  description = "ORIGIN_SHARED_SECRET for the admin edge Worker, which sends it as X-Origin-Secret: the zone's Transform Rule does not reach the Worker's same-zone subrequest. The same value as Railway's ORIGIN_SHARED_SECRET and TF_VAR_origin_secrets in envs/edge. At least 32 characters. Needed whenever the admin edge is on. Owner input."
+  type        = string
+  default     = null
+  sensitive   = true
+
+  validation {
+    condition     = var.origin_shared_secret == null || length(coalesce(var.origin_shared_secret, "")) >= 32
+    error_message = "origin_shared_secret needs at least 32 characters."
+  }
+}
+
+variable "site_maintenance_edge" {
+  description = "Deploy the website's maintenance Worker (MOD-02-WEB-02b, GAP-MOD00-56 (c)): on the paths in site_maintenance_paths it answers 503 with Retry-After and the W39 page while GET /public/v1/config says maintenance is on, and passes through otherwise. Off by default: nothing changes until the owner turns it on (infra/README.md)."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.site_maintenance_edge || (try(var.pages_hosts["site"].hostname, null) != null && trimspace(var.api_hostname) != "")
+    error_message = "site_maintenance_edge needs the website's custom host (pages_hosts.site) and api_hostname."
+  }
+}
+
+variable "site_maintenance_paths" {
+  description = "Website paths the maintenance Worker covers, each mapped to its form name as the config's maintenance.exempt_forms names it (e.g. { \"/contact*\" = \"contact\" }). A trailing * covers the paths below. Empty by default: no site form exists yet, so the Worker attaches to nothing. Never list the safety report: it stays open (OD-32), and the Worker passes any exempt form anyway."
+  type        = map(string)
+  default     = {}
+
+  validation {
+    condition     = alltrue([for path, form in var.site_maintenance_paths : startswith(path, "/") && !strcontains(trimsuffix(path, "*"), "*") && can(regex("^[a-z][a-z0-9_]*$", form))])
+    error_message = "Each path starts with /, has * at the end only, and maps to a form name in lower case (letters, digits, _)."
+  }
+}
