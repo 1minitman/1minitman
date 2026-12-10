@@ -11,9 +11,11 @@ import {
   mountOAuthRoutes,
   mountSignInRoutes,
   mountSignupRoutes,
+  mountResetRoutes,
   mountTokenRoutes,
   type AccountRoutesDeps,
   type EmailSignup,
+  type ResetRoutesDeps,
   type OAuthSignIn,
   type SignInModule,
   type TokenRoutesDeps,
@@ -156,12 +158,13 @@ export interface SurfaceDeps {
    */
   catalogues?: { repository?: CatalogueRepository; memberOptions?: MemberOptionsSource };
   /**
-   * MOD-03: the member token service (`POST /v1/auth/refresh`) and member sign-in (API-04, with
-   * the bound `signInMember` that API-06a and API-07 call); each absent without a signing key, and
-   * its routes answer 503. MOD-03-API-08: the member's own account (sign-out also needs the token
-   * service).
+   * MOD-03: the member token service (`POST /v1/auth/refresh`), member sign-in (API-04, with
+   * the bound `signInMember` that API-06a and API-07 call) and password reset (API-05); each
+   * absent without its dependencies, and its routes answer 503. MOD-03-API-08: the member's own
+   * account (sign-out also needs the token service).
    */
-  memberIdentity?: TokenRoutesDeps & { signIn?: SignInModule } & Omit<AccountRoutesDeps, 'guards'>;
+  memberIdentity?: TokenRoutesDeps & { signIn?: SignInModule } & ResetRoutesDeps &
+    Omit<AccountRoutesDeps, 'guards'>;
   /**
    * MOD-03-API-03a: email sign-up (`POST /v1/auth/email/start`, `/verify`). Absent, both answer
    * 503.
@@ -183,6 +186,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.catalogues?.memberOptions ? { source: deps.catalogues.memberOptions } : {}),
     });
     mountTokenRoutes(router, deps.memberIdentity ?? {});
+    mountResetRoutes(router, deps.memberIdentity ?? {});
     mountAccountRoutes(router, { ...deps.memberIdentity, guards: deps.auth.member });
     mountSignInRoutes(router, {
       guards: deps.auth.member,

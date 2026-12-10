@@ -1021,6 +1021,33 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: null,
   },
+  'vendor.otp_failover_threshold': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'probes',
+    min: 1,
+    max: 60,
+    group: 'otp',
+  },
+  'vendor.otp_sms_fallback': {
+    valueType: 'string',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'otp',
+  },
+  'vendor.otp_sms_primary': {
+    valueType: 'string',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'otp',
+  },
 } as const satisfies Record<string, RemoteConfigKeySpec>;
 
 /** A key the migrations seed. */

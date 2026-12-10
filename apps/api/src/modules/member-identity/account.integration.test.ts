@@ -333,6 +333,19 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       expect((await call(me, 'DELETE', '/me/sessions/not-a-uuid')).status).toBe(422);
     });
 
+    test('DELETE /v1/me/sessions/{id}: a session past its absolute expiry is 404 and left as it is', async () => {
+      const id = await newMember();
+      const me = await signIn(id);
+      const lapsed = await signIn(id);
+      // Never revoked, but past `absolute_expires_at`: it is not live, so there is nothing to end.
+      await admin.db.execute(sql`
+        UPDATE sessions SET absolute_expires_at = now() - interval '1 minute'
+         WHERE id = ${lapsed.sessionId}::uuid`);
+      expect((await call(me, 'DELETE', `/me/sessions/${lapsed.sessionId}`)).status).toBe(404);
+      expect(await sessionRow(lapsed.sessionId)).toEqual({ revoked: false, reason: null });
+      expect(await redis.exists(sessionDenyKey(lapsed.sessionId))).toBe(false);
+    });
+
     for (const [method, path] of [
       ['POST', '/auth/logout-others'],
       ['DELETE', '/me/sessions'],
