@@ -565,6 +565,22 @@ describe.skipIf(!url)('admin sign-in alerts on PostgreSQL (MOD-01-API-09 (a), ru
     });
   });
 
+  /** The newest audit chain position; rows written after it have a higher `chain_seq`. */
+  const chainNow = async () =>
+    (
+      await database.db.execute<{ seq: string | null }>(sql`
+        SELECT max(chain_seq)::text AS seq FROM admin_audit_log`)
+    )[0]?.seq ?? '0';
+
+  /** Every action an admin wrote after a chain position, in chain order. */
+  const auditSince = async (adminId: string, seq: string) =>
+    (
+      await database.db.execute<{ action: string }>(sql`
+        SELECT action FROM admin_audit_log
+        WHERE admin_id = ${adminId}::uuid AND chain_seq > ${seq}::bigint
+        ORDER BY chain_seq`)
+    ).map((row) => row.action);
+
   describe('POST /security-alerts/{id}/respond', () => {
     test('"expected" closes your own alert; a second answer is 409', async () => {
       const admin = await makeAdmin('al-exp');
@@ -594,10 +610,16 @@ describe.skipIf(!url)('admin sign-in alerts on PostgreSQL (MOD-01-API-09 (a), ru
       const elsewhere = await signIn(admin, net(1));
       const s = await signIn(admin, net(2));
       const at = new Date(clock);
+      const beforeAnswer = await chainNow();
       const res = await post(`/security-alerts/${id}/respond`, { answer: 'not_me' }, s.from, {
         cookie: s.cookie,
       });
       expect(res.status).toBe(200);
+      // MOD-01 API gate item 3: everything the answer wrote, exactly.
+      expect(await auditSince(admin.adminId, beforeAnswer)).toEqual([
+        'security.incident.create',
+        'security.alert.ack',
+      ]);
       // This session ended too, so its cookie is cleared.
       expect(res.headers.getSetCookie().some((c) => /=;|Max-Age=0/.test(c))).toBe(true);
       const body = (await res.json()) as { status: string; incident_id: string };
@@ -701,6 +723,7 @@ describe.skipIf(!url)('admin sign-in alerts on PostgreSQL (MOD-01-API-09 (a), ru
       await withAdminTx(database, (tx) =>
         tx.update(adminSessions).set({ reauthAt: clock }).where(eq(adminSessions.id, b.sessionId)),
       );
+      const beforeAnswer = await chainNow();
       const done = await post(
         `/security-alerts/${id}/respond`,
         { answer: 'not_me', reason: 'Target confirmed by phone' },
@@ -708,6 +731,10 @@ describe.skipIf(!url)('admin sign-in alerts on PostgreSQL (MOD-01-API-09 (a), ru
         { cookie: b.cookie },
       );
       expect(done.status).toBe(200);
+      expect(await auditSince(boss.adminId, beforeAnswer)).toEqual([
+        'security.incident.create',
+        'security.alert.ack',
+      ]);
       // The manager's own session is not the target's: it stays.
       expect(done.headers.getSetCookie()).toEqual([]);
       const [ack] = await auditOf(id);

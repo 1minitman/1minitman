@@ -1,4 +1,5 @@
 import { createDatabase } from '@1minitman/db';
+import { TEST_STORE_URL_PREFIX } from '@1minitman/db/test-support';
 import { appVersions, maintenanceWindows } from '@1minitman/db/schema';
 import { afterAll, describe, expect, test } from 'bun:test';
 import { inArray } from 'drizzle-orm';
@@ -46,7 +47,7 @@ describe.skipIf(!ready)('the config bootstrap reads on PostgreSQL', () => {
   test('the app_versions row in effect: newest effective_at at or before now, per platform', async () => {
     const base = {
       minSupported: '1.0.0',
-      storeUrl: 'https://apps.example.test/app',
+      storeUrl: `${TEST_STORE_URL_PREFIX}app`,
     };
     const rows = await admin!.db
       .insert(appVersions)
@@ -71,7 +72,7 @@ describe.skipIf(!ready)('the config bootstrap reads on PostgreSQL', () => {
     expect(ios).toEqual({
       minSupported: '1.0.0',
       latest: '9.1.0',
-      storeUrl: 'https://apps.example.test/app',
+      storeUrl: `${TEST_STORE_URL_PREFIX}app`,
       downloadMb: 84.5,
       minOsVersion: '16.0',
       releaseNotesKey: null,
@@ -85,13 +86,21 @@ describe.skipIf(!ready)('the config bootstrap reads on PostgreSQL', () => {
     const rows = await admin!.db
       .insert(maintenanceWindows)
       .values([
-        { startsAt: at('05-01T10:00:00'), endsAt: at('05-01T12:00:00'), messageKey: 't.open' },
-        { startsAt: at('05-01T10:00:00'), messageKey: 't.no_end', platforms: ['ios'] },
-        { startsAt: at('05-01T10:00:00'), endsAt: at('05-01T10:30:00'), messageKey: 't.ended' },
-        { startsAt: at('05-01T11:30:00'), messageKey: 't.later' },
         {
           startsAt: at('05-01T10:00:00'),
-          messageKey: 't.cancelled',
+          endsAt: at('05-01T12:00:00'),
+          messageKey: 'test.boot_open',
+        },
+        { startsAt: at('05-01T10:00:00'), messageKey: 'test.boot_no_end', platforms: ['ios'] },
+        {
+          startsAt: at('05-01T10:00:00'),
+          endsAt: at('05-01T10:30:00'),
+          messageKey: 'test.boot_ended',
+        },
+        { startsAt: at('05-01T11:30:00'), messageKey: 'test.boot_later' },
+        {
+          startsAt: at('05-01T10:00:00'),
+          messageKey: 'test.boot_cancelled',
           cancelledAt: at('05-01T10:05:00'),
         },
       ])
@@ -101,9 +110,14 @@ describe.skipIf(!ready)('the config bootstrap reads on PostgreSQL', () => {
     const windows = await createPostgresBootstrapSource(database!).maintenanceWindows(
       at('05-01T11:00:00'),
     );
-    const ours = windows.filter((window) => window.messageKey.startsWith('t.'));
-    expect(ours.map((window) => window.messageKey).sort()).toEqual(['t.no_end', 't.open']);
-    expect(ours.find((window) => window.messageKey === 't.no_end')?.platforms).toEqual(['ios']);
+    const ours = windows.filter((window) => window.messageKey.startsWith('test.boot_'));
+    expect(ours.map((window) => window.messageKey).sort()).toEqual([
+      'test.boot_no_end',
+      'test.boot_open',
+    ]);
+    expect(ours.find((window) => window.messageKey === 'test.boot_no_end')?.platforms).toEqual([
+      'ios',
+    ]);
   });
 
   test('the seeded catalogues: app languages, countries and contacts', async () => {
@@ -149,7 +163,7 @@ describe.skipIf(!ready)('the config bootstrap reads on PostgreSQL', () => {
         endsAt: new Date(now + 600_000),
         platforms: ['android'],
         readOnly: true,
-        messageKey: 't.read_only',
+        messageKey: 'test.boot_read_only',
       })
       .returning({ id: maintenanceWindows.id });
     windowIds.push(row!.id);

@@ -1,6 +1,27 @@
 import { describe, expect, test } from 'bun:test';
 import { testAppDeps } from '../platform/observability/test-support';
+import {
+  createMemoryRateLimiter,
+  createPolicyStore,
+  staticPolicySource,
+} from '../platform/rate-limit';
 import { createSurfaceRouter } from './index';
+
+// `login.ip` guards `POST /v1/auth/password/login` (MOD-03-API-04); seeded, as on every database.
+const policies = createPolicyStore(
+  staticPolicySource([
+    {
+      key: 'login.ip',
+      scope: 'ip',
+      maxRequests: 50,
+      windowSeconds: 900,
+      lockoutSeconds: null,
+      algorithm: 'sliding_window',
+      isActive: true,
+    },
+  ]),
+);
+await policies.reload();
 
 // The member surface pauses every write in read-only mode, including routes a module adds later
 // (MOD-02 rule 12, MOD-02-API-04).
@@ -8,6 +29,7 @@ describe('the member surface', () => {
   const surface = (readOnly: boolean) => {
     const router = createSurfaceRouter('member', {
       ...testAppDeps().surfaces,
+      rateLimits: { policies, limiter: createMemoryRateLimiter() },
       readOnlyGate: () =>
         Promise.resolve(readOnly ? { readOnly: true, retryAfterSeconds: 30 } : { readOnly: false }),
     });
@@ -21,22 +43,35 @@ describe('the member surface', () => {
     expect(res.headers.get('retry-after')).toBe('30');
   });
 
-  // GAP-MOD02-23: each decided exemption stays open; its neighbours do not.
+  // GAP-MOD02-23: each decided exemption stays open; its neighbours do not. `/auth/refresh` and
+  // the sign-in steps are real routes (MOD-03-API-02, -04) mounted before the probe, so their own
+  // body check answers 422: the request got past the guard, which would have answered 503
+  // `maintenance`.
   test.each([
-    ['/reports', 'the in-app safety report (owner)'],
-    ['/auth/logout', 'sign-out (owner)'],
-    ['/auth/refresh', 'token refresh (coordinator)'],
-  ])('%s stays open in read-only mode: %s', async (path) => {
+    ['/reports', 'the in-app safety report (owner)', 200],
+    ['/auth/logout', 'sign-out (owner)', 200],
+    ['/auth/refresh', 'token refresh (coordinator)', 422],
+    ['/auth/password/login', 'sign-in (coordinator)', 422],
+    ['/auth/device/start', 'the new-device code (coordinator)', 422],
+    ['/auth/device/verify', 'the new-device check (coordinator)', 422],
+  ])('%s stays open in read-only mode: %s', async (path, _why, status) => {
     const router = surface(true);
     router.post(path, (c) => c.json({ ok: true }));
-    expect((await router.request(`/v1${path}`, { method: 'POST' })).status).toBe(200);
+    expect((await router.request(`/v1${path}`, { method: 'POST' })).status).toBe(status);
   });
 
   test('a write next to an exempt one is still paused', async () => {
     const router = surface(true);
-    router.post('/auth/password/login', (c) => c.json({ ok: true }));
+    router.post('/auth/password/reset/start', (c) => c.json({ ok: true }));
     router.post('/reports/:id/evidence', (c) => c.json({ ok: true }));
-    expect((await router.request('/v1/auth/password/login', { method: 'POST' })).status).toBe(503);
+    // Re-auth and the PM6 answer are not sign-in steps: they stay paused (coordinator, API-04).
+    expect((await router.request('/v1/auth/reauth', { method: 'POST' })).status).toBe(503);
+    expect(
+      (await router.request('/v1/me/security/sign-ins/1/answer', { method: 'POST' })).status,
+    ).toBe(503);
+    expect((await router.request('/v1/auth/password/reset/start', { method: 'POST' })).status).toBe(
+      503,
+    );
     expect((await router.request('/v1/reports/1/evidence', { method: 'POST' })).status).toBe(503);
   });
 
