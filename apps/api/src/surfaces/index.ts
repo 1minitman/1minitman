@@ -7,7 +7,7 @@ import {
   type MemberOptionsSource,
 } from '../modules/catalogues';
 import {
-  mountAccountRoutes,
+  mountMemberSetupRoutes,
   mountOAuthRoutes,
   mountOnboardingRoutes,
   mountPhoneSignInRoutes,
@@ -15,9 +15,9 @@ import {
   mountSignupRoutes,
   mountResetRoutes,
   mountTokenRoutes,
-  type AccountRoutesDeps,
   type EmailSignup,
   type ResetRoutesDeps,
+  type MemberSetup,
   type OAuthSignIn,
   type Onboarding,
   type PhoneSignIn,
@@ -163,11 +163,9 @@ export interface SurfaceDeps {
   /**
    * MOD-03: the member token service (`POST /v1/auth/refresh`), member sign-in (API-04, with
    * the bound `signInMember` that API-06a and API-07 call) and password reset (API-05); each
-   * absent without its dependencies, and its routes answer 503. MOD-03-API-08: the member's own
-   * account (sign-out also needs the token service).
+   * absent without its dependencies, and its routes answer 503.
    */
-  memberIdentity?: TokenRoutesDeps & { signIn?: SignInModule } & ResetRoutesDeps &
-    Omit<AccountRoutesDeps, 'guards'>;
+  memberIdentity?: TokenRoutesDeps & { signIn?: SignInModule } & ResetRoutesDeps;
   /**
    * MOD-03-API-03a: email sign-up (`POST /v1/auth/email/start`, `/verify`). Absent, both answer
    * 503.
@@ -177,6 +175,7 @@ export interface SurfaceDeps {
   memberOAuth?: OAuthSignIn;
   /** MOD-03-API-03b: `PATCH /v1/me/onboarding`, `POST /v1/me/onboarding/complete`. Absent, 503. */
   memberOnboarding?: Onboarding;
+  memberSetup?: MemberSetup;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
 }
@@ -191,7 +190,6 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     });
     mountTokenRoutes(router, deps.memberIdentity ?? {});
     mountResetRoutes(router, deps.memberIdentity ?? {});
-    mountAccountRoutes(router, { ...deps.memberIdentity, guards: deps.auth.member });
     mountSignInRoutes(router, {
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
@@ -208,6 +206,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountOnboardingRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberOnboarding ? { onboarding: deps.memberOnboarding } : {}),
+    });
+    mountMemberSetupRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberSetup ? { setup: deps.memberSetup } : {}),
     });
     mountPhoneSignInRoutes(router, {
       rateLimits: deps.rateLimits,
