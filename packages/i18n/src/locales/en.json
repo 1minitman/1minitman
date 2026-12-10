@@ -38,6 +38,7 @@
   "error.suspended": "Your account is suspended. Open your account status to see what you can do.",
   "error.blocked": "You can't do this with this member.",
   "error.provider_conflict": "That e-mail's account is already linked to a different account with this provider. Sign in with that one instead.",
+  "error.method_already_linked": "You already have this sign-in method. To change your password, use Change password.",
   "error.provider_token_invalid": "We couldn't confirm that sign-in. Try again.",
   "error.csrf_failed": "We couldn't send that request. Reload the page and try again.",
   "error.last_method": "Add another way to sign in before you remove this one.",

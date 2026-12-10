@@ -51,6 +51,7 @@ import {
   createPhoneSignInModule,
   createSessionTokens,
   createOAuthModule,
+  createSignInMethodsModule,
   createSignInModule,
   createPasswordChange,
   createSignOut,
@@ -398,6 +399,16 @@ const memberOAuth =
 const memberPhone = memberSignIn
   ? createPhoneSignInModule({ database, core: credentialCore, signIn: memberSignIn, logger })
   : null;
+// MOD-03-API-06b: D17's sign-in methods, beside the providers they link.
+const memberSignInMethods = memberOAuth
+  ? createSignInMethodsModule({
+      database,
+      redis,
+      core: credentialCore,
+      audiences: oauthAudiencesFromEnv(env),
+      logger,
+    })
+  : null;
 
 const app = createApp({
   env,
@@ -461,6 +472,7 @@ const app = createApp({
     memberOnboarding,
     memberSetup,
     ...(memberPhone ? { memberPhone } : {}),
+    ...(memberSignInMethods ? { memberSignInMethods } : {}),
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),
