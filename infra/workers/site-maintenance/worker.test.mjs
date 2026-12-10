@@ -30,12 +30,25 @@ async function run(path, { config, method = 'GET', workerEnv = env, page = W39 }
     }
     if (url.endsWith('/500')) {
       if (page === null) return new Response('', { status: 404 });
-      // Behind Access: a redirect to the sign-in page, which must not be followed.
+      // Behind Access: the page redirects to sign in. A fetch that follows redirects ends on
+      // the sign-in page (200, HTML); only a manual one sees the 302.
       if (page === 'access') {
-        assert.equal(options?.redirect, 'manual');
-        return new Response(null, {
-          status: 302,
-          headers: { location: 'https://x.cloudflareaccess.com/' },
+        return options?.redirect === 'manual'
+          ? new Response(null, {
+              status: 302,
+              headers: { location: 'https://x.cloudflareaccess.com/' },
+            })
+          : new Response('<html>Sign in with Cloudflare Access</html>', { status: 200 });
+      }
+      if (page === 'headers') {
+        return new Response(W39, {
+          headers: {
+            'content-security-policy': "default-src 'self'",
+            'x-content-type-options': 'nosniff',
+            'strict-transport-security': 'max-age=63072000',
+            'cache-control': 'public, max-age=600',
+            'set-cookie': 'a=b',
+          },
         });
       }
       return new Response(page);
@@ -98,6 +111,19 @@ test('maintenance on: a listed path answers 503 with Retry-After and the W39 pag
   const access = await run('/contact', { config: state(), page: 'access' });
   assert.equal(access.response.status, 503);
   assert.match(access.text, /Try again in a minute/);
+  assert.doesNotMatch(access.text, /Sign in/);
+  assert.equal(access.response.headers.get('content-type'), 'text/plain; charset=utf-8');
+});
+
+test('the 503 carries the security headers the site sends with its W39 page', async () => {
+  const { response } = await run('/contact', { config: state(), page: 'headers' });
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get('content-security-policy'), "default-src 'self'");
+  assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(response.headers.get('strict-transport-security'), 'max-age=63072000');
+  // Its own caching and status headers win over the page's.
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.equal(response.headers.get('set-cookie'), null);
 });
 
 test('maintenance on: an exempt form (the safety report) passes through', async () => {

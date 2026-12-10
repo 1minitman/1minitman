@@ -14,6 +14,16 @@
 
 const DEFAULT_RETRY_AFTER = 60; // The config's edge life (TRX-021): the soonest a change is seen.
 const PAGE_PATH = '/500'; // The one static W39 page; it serves 500 and 503 alike.
+/** The site's security headers (`_headers`), copied from the W39 page onto the 503. */
+const SECURITY_HEADERS = [
+  'Content-Security-Policy',
+  'Strict-Transport-Security',
+  'X-Content-Type-Options',
+  'X-Frame-Options',
+  'Referrer-Policy',
+  'Permissions-Policy',
+  'Cross-Origin-Opener-Policy',
+];
 
 /** The pattern a URL matches, as Cloudflare routes do: host and path, `*` at the end only. */
 export function matchedForm(url, forms) {
@@ -72,24 +82,25 @@ export default {
     // The W39 page from the site itself; a plain line if even that cannot be read.
     let body = 'Something on our side broke. Try again in a minute.';
     let type = 'text/plain; charset=utf-8';
+    const headers = new Headers();
     try {
       // No redirect is followed: behind Access (staging) it would be the sign-in page.
       const page = await fetch(new URL(PAGE_PATH, url.origin), { redirect: 'manual' });
       if (page.status === 200) {
         body = await page.text();
         type = 'text/html; charset=utf-8';
+        for (const name of SECURITY_HEADERS) {
+          const value = page.headers.get(name);
+          if (value) headers.set(name, value);
+        }
       }
     } catch {
       // The plain line above.
     }
-    return new Response(request.method === 'HEAD' ? null : body, {
-      status: 503,
-      headers: {
-        'Content-Type': type,
-        'Retry-After': String(retryAfter(state.until)),
-        'Cache-Control': 'no-store',
-        'X-Robots-Tag': 'noindex',
-      },
-    });
+    headers.set('Content-Type', type);
+    headers.set('Retry-After', String(retryAfter(state.until)));
+    headers.set('Cache-Control', 'no-store');
+    headers.set('X-Robots-Tag', 'noindex');
+    return new Response(request.method === 'HEAD' ? null : body, { status: 503, headers });
   },
 };
