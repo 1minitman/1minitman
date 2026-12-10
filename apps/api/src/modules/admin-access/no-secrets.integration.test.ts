@@ -33,6 +33,7 @@ import { createCatalogueRepository, registerCatalogueExecutors } from '../catalo
 import { createRecordingSenders } from '@1minitman/messaging';
 import { createConsoleRepository } from '../console';
 import {
+  createDeliveryLogs,
   createTemplatePreview,
   createTemplateRepository,
   registerTemplateExecutors,
@@ -618,6 +619,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           },
         }),
       },
+      notificationLogs: createDeliveryLogs({ database }),
       configAdmin: {
         repository: createConfigAdminRepository(database),
         dropFlagCache: () => Promise.resolve(),
@@ -1158,6 +1160,31 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       session,
       { answer: 'expected', reason: REASON },
     );
+
+    // The A26 suppressions (MOD-11-API-06): search and remove take the address in the body, and
+    // neither answer carries it, an id or a hash (GAP-MOD11-23, GAP-MOD11-26).
+    const suppressed = `scan.${run}@example.test`;
+    await database.db.execute(
+      sql`INSERT INTO email_suppressions (email, reason) VALUES (${suppressed}, 'hard_bounce')`,
+    );
+    const searched = await call(
+      'POST /email-suppressions/search',
+      'POST',
+      '/email-suppressions/search',
+      session,
+      { email: suppressed },
+    );
+    expect(searched.status).toBe(200);
+    expect(answers.at(-1)!.body).not.toContain(suppressed);
+    const unsuppressed = await call(
+      'POST /email-suppressions/remove',
+      'POST',
+      '/email-suppressions/remove',
+      session,
+      { email: suppressed, reason: REASON },
+    );
+    expect(unsuppressed.status).toBe(200);
+    expect(answers.at(-1)!.body).not.toContain(suppressed);
 
     // B decides: approves (and so executes) the rename, rejects the permission change. A cancels
     // every request still pending, so none is left open on the shared database.
