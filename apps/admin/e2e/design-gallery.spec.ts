@@ -31,38 +31,48 @@ test.describe('accessibility', () => {
       expect(await violations(page)).toEqual([]);
     });
 
-    test(`no axe violations in ${theme} with a dialog, the drawer, a toast and each table state open`, async ({
-      page,
-    }) => {
+    // One test per state, each on a fresh page: one sweep over all of them took 16 s to 33 s on
+    // CI, with the runner's speed, against the 30 s timeout (P-0288).
+    test(`no axe violations in ${theme} with the ban dialog open`, async ({ page }) => {
       await openGallery(page, { theme });
-
       await page.getByTestId('design.dialog.ban.open').click();
       await expect(page.getByRole('alertdialog')).toBeVisible();
       expect(await violations(page)).toEqual([]);
-      await page.keyboard.press('Escape');
+    });
 
+    test(`no axe violations in ${theme} with the step-up dialog open`, async ({ page }) => {
+      await openGallery(page, { theme });
       await page.getByTestId('design.dialog.step-up.open').click();
       await expect(page.getByRole('dialog')).toBeVisible();
       expect(await violations(page)).toEqual([]);
-      await page.keyboard.press('Escape');
+    });
 
+    test(`no axe violations in ${theme} with the drawer open`, async ({ page }) => {
+      await openGallery(page, { theme });
       await page.getByRole('button', { name: 'Open Adaeze (…3f2a)' }).click();
       await expect(page.getByRole('dialog', { name: 'Adaeze (…3f2a)' })).toBeVisible();
       expect(await violations(page)).toEqual([]);
-      await page.keyboard.press('Escape');
+    });
 
+    test(`no axe violations in ${theme} with an undo toast and an error toast`, async ({
+      page,
+    }) => {
+      await openGallery(page, { theme });
       await page.getByTestId('design.toast.undo').click();
       await page.getByTestId('design.toast.error').click();
       await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
       expect(await violations(page)).toEqual([]);
+    });
 
-      for (const state of ['loading', 'empty', 'error']) {
+    for (const state of ['loading', 'empty', 'error'] as const) {
+      test(`no axe violations in ${theme} with the table ${state}`, async ({ page }) => {
+        await openGallery(page, { theme });
         await page.getByTestId(`design.table.view.${state}`).click();
         if (state === 'loading')
           await expect(page.locator('.animate-skeleton').first()).toBeVisible();
         expect(await violations(page)).toEqual([]);
-      }
-    });
+      });
+    }
   }
 });
 
