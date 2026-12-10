@@ -41,6 +41,7 @@ import {
   createCredentialConfig,
   createCredentialCore,
   createEmailSignupModule,
+  createMemberSetupModule,
   createOnboardingModule,
   createPasswordReset,
   createRedisResetTokens,
@@ -366,6 +367,8 @@ const memberOnboarding = createOnboardingModule({
   outbox: notifications.outbox,
   logger,
 });
+// Nickname, location, consents and the legal read (MOD-03-API-03c).
+const memberSetup = createMemberSetupModule({ database, logger, appEnv: env.APP_ENV });
 
 // Google and Apple sign-in (MOD-03-API-06a) on the same core and sign-in step. The S2 code e-mail
 // waits for MOD-11's template (GAP-MOD03-31): `oauth/link/start` answers 503 until it is wired.
@@ -419,6 +422,7 @@ const app = createApp({
     memberSignup,
     ...(memberOAuth ? { memberOAuth } : {}),
     memberOnboarding,
+    memberSetup,
     ...(memberPhone ? { memberPhone } : {}),
     adminAccess: {
       readMe: adminAccess.readMe,
