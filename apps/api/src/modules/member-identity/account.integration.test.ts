@@ -224,6 +224,70 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       await redis.del(entitlementCacheKey(id));
     });
 
+    test('GET /v1/me/entitlements: each role answers its own seeded row, BASIC to SUPER', async () => {
+      // The view reads the role and plan cached on users (refresh_member_role writes them from
+      // verification, badge review and grants); each member here carries one role's cached pair.
+      const roles = [
+        ['BASIC', 'free', false],
+        ['PENDING_REVIEW', 'free', false],
+        ['ACTIVE', 'free', true],
+        ['CLASSIC', 'premium', true],
+        ['SUPER', 'gold', true],
+      ] as const;
+      const maps = new Set<string>();
+      for (const [role, plan, verified] of roles) {
+        const id = await newMember();
+        await admin.db.execute(sql`
+          UPDATE users SET role = ${role}::member_role_t, plan = ${plan}::plan_t,
+                           is_verified = ${verified},
+                           verified_at = ${verified ? sql`now()` : sql`NULL`}
+           WHERE id = ${id}::uuid`);
+        const pair = await signIn(id);
+        const res = await call(pair, 'GET', '/me/entitlements');
+        expect(res.status).toBe(200);
+        const seeded = await admin.db.execute<{ key: string; value: unknown }>(sql`
+          SELECT entitlement_key AS key, value FROM role_entitlements
+           WHERE role = ${role}::member_role_t`);
+        expect(seeded.length).toBeGreaterThan(0);
+        const entitlements = Object.fromEntries(seeded.map((row) => [row.key, row.value]));
+        expect(await json(res)).toEqual({
+          role,
+          plan,
+          is_verified: verified,
+          is_restricted: false,
+          entitlements,
+        });
+        maps.add(JSON.stringify(entitlements));
+        await redis.del(entitlementCacheKey(id));
+      }
+      // The five roles do not all share one map: the answer follows the role.
+      expect(maps.size).toBeGreaterThan(1);
+    });
+
+    test('GET /v1/me/entitlements: is_restricted follows an open restriction in the view', async () => {
+      const restriction = (id: string, open: 'open' | 'lifted' | 'ended') =>
+        admin.db.execute(sql`
+          INSERT INTO account_restrictions (user_id, kind, source, reason_code, starts_at,
+                                            ends_at, lifted_at)
+          VALUES (${id}::uuid, 'restricted', 'moderator', 'synthetic_test',
+                  now() - interval '2 days',
+                  ${open === 'ended' ? sql`now() - interval '1 day'` : sql`NULL`},
+                  ${open === 'lifted' ? sql`now() - interval '1 day'` : sql`NULL`})`);
+      for (const [state, restricted] of [
+        ['open', true],
+        ['lifted', false],
+        ['ended', false],
+      ] as const) {
+        const id = await newMember();
+        await restriction(id, state);
+        const pair = await signIn(id);
+        const res = await call(pair, 'GET', '/me/entitlements');
+        expect(res.status).toBe(200);
+        expect((await json(res)).is_restricted).toBe(restricted);
+        await redis.del(entitlementCacheKey(id));
+      }
+    });
+
     test('a cache that never answers falls back to the database', async () => {
       const id = await newMember();
       const pair = await signIn(id);

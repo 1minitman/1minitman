@@ -66,3 +66,35 @@ describe('client identity headers (GAP-MOD00-39 (b))', () => {
     expect(requests[0]?.headers.has('X-Client-Version')).toBe(false);
   });
 });
+
+describe('web cookie session (MOD-03-API-09)', () => {
+  const capture = () => {
+    const requests: Request[] = [];
+    const fetch = (request: Request) => {
+      requests.push(request);
+      return Promise.resolve(
+        new Response('{}', { headers: { 'Content-Type': 'application/json' } }),
+      );
+    };
+    return { requests, fetch };
+  };
+
+  test('webSession sends the mode and CSRF headers with credentials; the app client does not', async () => {
+    const web = capture();
+    await createMemberClient({
+      baseUrl: 'http://api.invalid',
+      fetch: web.fetch,
+      webSession: true,
+    }).POST('/v1/auth/refresh', { body: {} });
+    expect(web.requests[0]?.headers.get('X-Client-Mode')).toBe('web');
+    expect(web.requests[0]?.headers.get('X-CSRF')).toBe('1');
+    expect(web.requests[0]?.credentials).toBe('include');
+    const app = capture();
+    await createMemberClient({ baseUrl: 'http://api.invalid', fetch: app.fetch }).POST(
+      '/v1/auth/refresh',
+      { body: { refresh_token: 'x' } },
+    );
+    expect(app.requests[0]?.headers.has('X-Client-Mode')).toBe(false);
+    expect(app.requests[0]?.headers.has('X-CSRF')).toBe(false);
+  });
+});

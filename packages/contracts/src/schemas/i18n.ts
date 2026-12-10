@@ -52,20 +52,29 @@ export const AdminI18nStringSchema = z
   .openapi('AdminI18nString');
 
 /**
- * `GET /i18n`: by key, then locale. `key_prefix` is the "Used by" filter (rule 21); `missing`
- * lists the English rows whose key has no row in that locale yet (A25 "missing locale").
+ * `GET /i18n`: by key, then locale. `key_prefix` is the "Used by" filter (rule 21); `key` is one
+ * key exactly, for a translation's own page (A25e) and a catalogue item's labels (A24e), with no
+ * spill to longer keys that start the same (MOD-02-API-followup-i18n-exact-key); the two are not
+ * sent together. `missing` lists the English rows whose key has no row in that locale yet (A25
+ * "missing locale").
  */
-export const AdminI18nListQuerySchema = z.object({
-  limit: PageLimitSchema,
-  cursor: CursorSchema.optional(),
-  key_prefix: z
-    .string()
-    .regex(/^[a-zA-Z0-9_.-]{1,160}$/)
-    .optional(),
-  locale: AppLocaleSchema.optional(),
-  status: I18nStatusSchema.optional(),
-  missing: z.enum(['pcm', 'fr']).optional(),
-});
+export const AdminI18nListQuerySchema = z
+  .object({
+    limit: PageLimitSchema,
+    cursor: CursorSchema.optional(),
+    key: TranslationKeySchema.optional(),
+    key_prefix: z
+      .string()
+      .regex(/^[a-zA-Z0-9_.-]{1,160}$/)
+      .optional(),
+    locale: AppLocaleSchema.optional(),
+    status: I18nStatusSchema.optional(),
+    missing: z.enum(['pcm', 'fr']).optional(),
+  })
+  .refine((query) => query.key === undefined || query.key_prefix === undefined, {
+    path: ['key'],
+    message: 'Send key or key_prefix, not both',
+  });
 
 export const AdminI18nPageSchema = cursorPage(AdminI18nStringSchema).openapi('AdminI18nPage');
 

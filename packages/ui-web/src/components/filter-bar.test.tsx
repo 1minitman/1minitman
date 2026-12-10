@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DateRangeFilter,
   resolveDateRange,
+  type AnyDateRange,
   type DatePreset,
   type DateRangeValue,
 } from './date-range-filter';
@@ -231,5 +232,37 @@ describe('DateRangeFilter', () => {
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-08-01' } });
     fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-08-31' } });
     expect(screen.getByText(/WAT/)).toHaveTextContent('1 Aug 2026, 00:00 – 31 Aug 2026, 23:59 WAT');
+  });
+
+  it('offers "any time" first where the range is optional, with no range shown for it', () => {
+    const AnyFilter = () => {
+      const [value, setValue] = useState<DateRangeValue | AnyDateRange>({ preset: 'any' });
+      return (
+        <DateRangeFilter
+          presets={['7d', 'custom']}
+          anyLabel="Any time"
+          label="Requested"
+          value={value}
+          onChange={setValue}
+          timeZone="Africa/Lagos"
+          timeZoneLabel="WAT"
+          now={() => new Date('2026-12-06T23:30:00Z')}
+          labels={{ presets, from: 'From', to: 'To', utc: 'UTC' }}
+        />
+      );
+    };
+    render(<AnyFilter />);
+    const select = screen.getByRole('combobox', { name: 'Requested' });
+    expect([...select.querySelectorAll('option')].map((option) => option.textContent)).toEqual([
+      'Any time',
+      '7 days',
+      'Custom',
+    ]);
+    expect(select).toHaveValue('any');
+    expect(screen.queryByText(/WAT/)).toBeNull();
+    fireEvent.change(select, { target: { value: '7d' } });
+    expect(screen.getByText(/WAT/)).toHaveTextContent('1 Dec 2026, 00:00 – 7 Dec 2026, 23:59 WAT');
+    fireEvent.change(select, { target: { value: 'any' } });
+    expect(screen.queryByText(/WAT/)).toBeNull();
   });
 });

@@ -31,6 +31,13 @@ export {
   createTemplateRepository,
   type TemplateRepository,
 } from './infrastructure/template-repository';
+// MOD-11-API-04b: preview and the e-mail test send.
+export {
+  createTemplatePreview,
+  PREVIEW_LOCALES,
+  type LinkBases,
+  type TemplatePreview,
+} from './infrastructure/template-preview';
 
 /** What other modules receive (`SurfaceDeps.notifications`). */
 export interface Notifications {

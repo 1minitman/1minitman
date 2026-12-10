@@ -36,6 +36,8 @@ export interface StringRow {
 }
 
 export interface StringFilters {
+  /** One key exactly. */
+  key?: string;
   keyPrefix?: string;
   locale?: Locale;
   status?: I18nStatus;
