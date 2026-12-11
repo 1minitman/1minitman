@@ -113,17 +113,17 @@ keys, Expo push credentials; then one test e-mail and one test SMS.
 resource: the KMS key and the Rekognition role are created only at production go-live
 (`MOD-19-OPS-01`, Rekognition with Black Badge), per 1MM-ADR-0083.
 
-| Path                                | What it is                                                                                                                  |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `terraform/modules/r2_buckets`      | The five private buckets (EU jurisdiction) with a name prefix; `exports` 7 days, `backups` `daily/` 30 days, `monthly/` 365 |
-| `terraform/modules/neon_project`    | One Neon project, PostgreSQL 16, aws-eu-central-1. Extensions come from migration 0001, roles from `pnpm db:roles`          |
-| `terraform/modules/upstash_redis`   | One Upstash Redis database, primary region eu-central-1, TLS                                                                |
-| `terraform/modules/cloudflare_edge` | Zone-wide: zone settings, WAF custom rules (none yet), the rule that sets `X-Origin-Secret` per API host                    |
-| `terraform/envs/edge`               | Root applied once per zone (Cloudflare keeps one entry-point ruleset per phase per zone)                                    |
-| `terraform/modules/railway_app`     | Railway project, `api` and `worker` services (EU West), the API's custom and origin-check domains, plain variables (OPS-02) |
-| `terraform/modules/pages_projects`  | Cloudflare Pages Direct Upload projects, optional custom host per project with its proxied record (OPS-04)                  |
-| `terraform/modules/access_app`      | One Cloudflare Access application and its allow-list policy (one-time PIN sign-in), for non-public hosts (OPS-04)           |
-| `terraform/envs/staging`            | Root for staging: buckets, Neon, Upstash, Railway, the API record, Pages, Access. Production becomes `envs/production`      |
+| Path                                | What it is                                                                                                                                                               |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `terraform/modules/r2_buckets`      | The six private buckets (EU jurisdiction) with a name prefix; `exports` 7 days, `backups` `daily/` 30 days, `monthly/` 365; `i18n-snapshots` no lifecycle rule (TRX-189) |
+| `terraform/modules/neon_project`    | One Neon project, PostgreSQL 16, aws-eu-central-1. Extensions come from migration 0001, roles from `pnpm db:roles`                                                       |
+| `terraform/modules/upstash_redis`   | One Upstash Redis database, primary region eu-central-1, TLS                                                                                                             |
+| `terraform/modules/cloudflare_edge` | Zone-wide: zone settings, WAF custom rules (none yet), the rule that sets `X-Origin-Secret` per API host                                                                 |
+| `terraform/envs/edge`               | Root applied once per zone (Cloudflare keeps one entry-point ruleset per phase per zone)                                                                                 |
+| `terraform/modules/railway_app`     | Railway project, `api` and `worker` services (EU West), the API's custom and origin-check domains, plain variables (OPS-02)                                              |
+| `terraform/modules/pages_projects`  | Cloudflare Pages Direct Upload projects, optional custom host per project with its proxied record (OPS-04)                                                               |
+| `terraform/modules/access_app`      | One Cloudflare Access application and its allow-list policy (one-time PIN sign-in), for non-public hosts (OPS-04)                                                        |
+| `terraform/envs/staging`            | Root for staging: buckets, Neon, Upstash, Railway, the API record, Pages, Access. Production becomes `envs/production`                                                   |
 
 IP Access Rules belong to MOD-17 (`ip_rules.sync`). Open choices and owner inputs are
 GAP-MOD00-41 (and, for Pages and Access, GAP-MOD00-44) in the MOD-00 plan.
@@ -170,7 +170,7 @@ the S3 backend. One-time bootstrap by the owner:
 4. `export AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=…`, then
    `terraform init -backend-config=backend.hcl`.
 
-The resources that hold data (the Neon project, the Upstash database, the five R2 buckets) carry
+The resources that hold data (the Neon project, the Upstash database, the six R2 buckets) carry
 `prevent_destroy`: a plan that would delete one fails. To retire one on purpose, remove that
 `lifecycle` block in a reviewed pull request first.
 
@@ -406,6 +406,21 @@ before one exists. When one does:
 
 To turn it off: `site_maintenance_edge = false` and apply; the plan removes only the script and
 its routes.
+
+### Translation snapshots bucket (owner, P-0341)
+
+MOD-02 keeps each translation publish as a snapshot file (TRX-082). On a hosted environment that
+file needs a bucket of its own, with no lifecycle rule, because a snapshot is the live catalogue
+(GAP-MOD02-17, TRX-189). R2 is already enabled on the account (the five buckets above), and
+Terraform's Cloudflare token already has **Workers R2 Storage Edit**.
+
+1. In `envs/staging`: `terraform plan` must show **one addition**,
+   `module.r2.cloudflare_r2_bucket.this["i18n_snapshots"]` (`staging-i18n-snapshots`), and no
+   `cloudflare_r2_bucket_lifecycle` for it. Anything else: stop and report it. Then
+   `terraform apply`.
+2. Nothing reads the bucket yet: publishing stays refused on staging (503) until
+   `MOD-02-API-followup-r2-snapshot-store` adds the API's R2 adapter, its
+   `R2_BUCKET_I18N_SNAPSHOTS` setting and the API token's reach to the bucket.
 
 ### One-time bootstrap (owner)
 
