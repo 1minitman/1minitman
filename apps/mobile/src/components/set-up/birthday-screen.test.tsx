@@ -110,6 +110,18 @@ describe('C1 · Your birthday', () => {
     expect(useSetUpStore.getState().birth).toEqual({ day: '', month: '', year: '' });
   });
 
+  it('another 403 is not the age gate: no clean-up, no C1·X, the error module’s message', async () => {
+    save.mockRejectedValue(refused('forbidden', { status: 403 }));
+    await render(withQuery(<BirthdayScreen now={today} />));
+    await type('14', '03', '1999');
+    await fireEvent.press(screen.getByTestId('birthday.continue'));
+    await fireEvent.press(screen.getByTestId('birthday.confirm'));
+    expect(await screen.findByTestId('birthday.error')).toBeOnTheScreen();
+    expect(clear).not.toHaveBeenCalled();
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    expect(useSetUpStore.getState().birth).toEqual({ day: '14', month: '03', year: '1999' });
+  });
+
   it('another refusal shows the error module’s message and keeps the date', async () => {
     save.mockRejectedValue(refused('dependency_unavailable', { status: 503 }));
     await render(withQuery(<BirthdayScreen now={today} />));
