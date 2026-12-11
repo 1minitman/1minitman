@@ -223,10 +223,16 @@ If a scan fires:
 
 ## 7. Every CI step and its local command
 
-The CI job is `verify` in `.github/workflows/ci.yml`. It runs on every pull request into `develop`
-or `production` and on every push to `develop`, with read-only permissions, on Ubuntu, with a
-PostgreSQL 16 + PostGIS container (`postgis/postgis:16-3.4`) and a Redis container
-(`redis:7-alpine`): the same images as `docker-compose.yml`.
+The required CI check is `verify` in `.github/workflows/ci.yml`. It runs on every pull request into
+`develop` or `production`, on every push to `develop` and on the merge queue (`merge_group`), with
+read-only permissions, on Ubuntu. Its steps run in two jobs side by side
+(`MOD-00-CI-followup-verify-split`): `verify-static` (steps 1 to 11, 14 to 16, 18 and 19, with
+Turbo's task cache kept between runs) and `verify-db` (steps 0 to 4, 6, 12, 13 and 17, and the
+workflow's legal-draft seed, schema lint, PostgreSQL client and admin edge worker steps, with no
+task cache, so every test runs). `verify-db` has a PostgreSQL 16 + PostGIS container
+(`postgis/postgis:16-3.4`) and a Redis container (`redis:7-alpine`): the same images as
+`docker-compose.yml`. The job named `verify` passes only when both passed; a failed, cancelled or
+skipped half fails it.
 
 | #   | CI step                                                                | What it proves                                                                                                                                                | Local command                                                                                             | In `pnpm check`? |
 | --- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ---------------- |
