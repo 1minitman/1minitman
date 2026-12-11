@@ -1,0 +1,219 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { AccessibilityInfo } from 'react-native';
+import Settings from '@/app/settings';
+import { securityCalls } from '@/lib/auth/security';
+import { session } from '@/lib/auth/session';
+import { AppError } from '@/lib/errors';
+import { settingsCalls, type Me, type MemberSettings, type SignInMethod } from '@/lib/settings';
+
+// MOD-03-MOB-08b: D17 against a stand-in API and router, in the catalogue's words (board M-D17).
+const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
+jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
+jest.mock('@/lib/auth/session', () => ({ session: { signOut: jest.fn() } }));
+jest.mock('@/lib/auth/security', () => ({
+  ...jest.requireActual('@/lib/auth/security'),
+  securityCalls: { sessions: jest.fn() },
+}));
+jest.mock('@/lib/settings', () => ({
+  ...jest.requireActual('@/lib/settings'),
+  settingsCalls: {
+    me: jest.fn(),
+    settings: jest.fn(),
+    update: jest.fn(),
+    signInMethods: jest.fn(),
+  },
+}));
+
+const calls = jest.mocked(settingsCalls);
+const sessions = jest.mocked(securityCalls.sessions);
+const signOut = jest.mocked(session.signOut);
+const AT = '2026-12-12T10:00:00.000Z';
+const ME = {
+  id: '0190f0f0-0000-7000-8000-0000000000a1',
+  email: 'ada@example.test',
+  email_verified_at: AT,
+  first_name: 'Ada',
+  last_name: null,
+  status: 'active',
+  role: 'BASIC',
+  plan: 'free',
+  is_verified: false,
+  onboarding_step: 10,
+  onboarding_completed_at: AT,
+  locale: 'en',
+  country: null,
+} as Me;
+const SETTINGS: MemberSettings = {
+  theme: 'system',
+  data_saver: false,
+  haptics_enabled: true,
+  sounds_enabled: false,
+  reduce_motion: null,
+  show_active_status: true,
+  discreet_mode: false,
+  show_plan_ring: true,
+  send_read_receipts: false,
+  locale: 'en',
+};
+const method = (kind: SignInMethod['method'], extra: Partial<SignInMethod> = {}): SignInMethod => ({
+  method: kind,
+  added_at: AT,
+  removable: true,
+  ...extra,
+});
+const session1 = (id: string, current: boolean) => ({
+  id,
+  auth_method: 'password' as const,
+  created_at: AT,
+  last_used_at: AT,
+  city: null,
+  device: null,
+  current,
+});
+const refusal = (reason: string) =>
+  new AppError({
+    reason,
+    status: 503,
+    requestId: 'req-1',
+    retry: 'never',
+    fields: [],
+    upsell: null,
+    until: null,
+    retryAfterSeconds: null,
+  });
+
+const open = async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await render(
+    <QueryClientProvider client={client}>
+      <Settings />
+    </QueryClientProvider>,
+  );
+  await screen.findByTestId('settings.planRing');
+};
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+  calls.me.mockResolvedValue(ME);
+  calls.settings.mockResolvedValue(SETTINGS);
+  calls.signInMethods.mockResolvedValue([method('password')]);
+  sessions.mockResolvedValue([session1('s1', true), session1('s2', false), session1('s3', false)]);
+});
+
+describe('D17 settings', () => {
+  it('shows the rows the API backs, and hides the sections it does not yet', async () => {
+    await open();
+    expect(screen.getByText('Settings')).toBeOnTheScreen();
+    expect(screen.getByTestId('settings.plan')).toHaveProp(
+      'accessibilityLabel',
+      'Plan & billing: Free',
+    );
+    expect(screen.getByTestId('settings.email')).toHaveProp(
+      'accessibilityLabel',
+      'Email: ada@example.test',
+    );
+    expect(await screen.findByText('3 devices')).toBeOnTheScreen();
+    expect(screen.getByText('Not yet')).toBeOnTheScreen();
+    expect(screen.queryByTestId('settings.phone')).toBeNull();
+    expect(screen.queryByTestId('settings.providers')).toBeNull();
+    for (const hidden of [
+      'DISCOVERY',
+      'NOTIFICATIONS',
+      'Read receipts',
+      'Incognito',
+      'Trusted contacts',
+      'Privacy & data',
+      'Language',
+      'Delete account',
+    ]) {
+      expect(screen.queryByText(hidden)).toBeNull();
+    }
+    expect(screen.getByTestId('settings.planRing').props.value).toBe(true);
+    expect(screen.getByTestId('settings.theme.system').props.accessibilityState).toEqual({
+      checked: true,
+    });
+  });
+
+  it('the e-mail and devices open PM5; the plan and verification open nothing yet', async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId('settings.security'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/settings/security');
+    await fireEvent.press(screen.getByTestId('settings.email'));
+    expect(mockRouter.push).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('settings.plan').props.onPress).toBeUndefined();
+    expect(screen.getByTestId('settings.verification').props.onPress).toBeUndefined();
+  });
+
+  it('a verified Gold member with a phone and both providers sees them', async () => {
+    calls.me.mockResolvedValue({ ...ME, plan: 'gold', is_verified: true });
+    calls.signInMethods.mockResolvedValue([
+      method('password'),
+      method('google'),
+      method('apple'),
+      method('phone', { phone_hint: '•••• 4521' }),
+    ]);
+    sessions.mockResolvedValue([session1('s1', true)]);
+    await open();
+    expect(await screen.findByText('Google and Apple linked')).toBeOnTheScreen();
+    expect(screen.getByText('•••• 4521')).toBeOnTheScreen();
+    expect(screen.getByText('Gold')).toBeOnTheScreen();
+    expect(screen.getByText('Verified')).toBeOnTheScreen();
+    expect(screen.getByText('1 device')).toBeOnTheScreen();
+  });
+
+  it('a switch saves at once and keeps the answer', async () => {
+    calls.update.mockResolvedValue({ ...SETTINGS, show_plan_ring: false });
+    await open();
+    await fireEvent(screen.getByTestId('settings.planRing'), 'valueChange', false);
+    expect(calls.update).toHaveBeenCalledWith({ show_plan_ring: false });
+    await waitFor(() => expect(screen.getByTestId('settings.planRing').props.value).toBe(false));
+  });
+
+  it('a refused change goes back and says why', async () => {
+    calls.update.mockRejectedValue(refusal('dependency_unavailable'));
+    await open();
+    await fireEvent(screen.getByTestId('settings.activeNow'), 'valueChange', false);
+    expect(calls.update).toHaveBeenCalledWith({ show_active_status: false });
+    await waitFor(() => expect(screen.getByTestId('settings.activeNow').props.value).toBe(true));
+    expect(screen.getByTestId('settings.error').props).toMatchObject({
+      accessibilityRole: 'alert',
+      accessibilityLiveRegion: 'assertive',
+    });
+  });
+
+  it('appearance saves the theme picked; the current one does nothing', async () => {
+    calls.update.mockResolvedValue({ ...SETTINGS, theme: 'dark' });
+    await open();
+    await fireEvent.press(screen.getByTestId('settings.theme.system'));
+    expect(calls.update).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('settings.theme.dark'));
+    expect(calls.update).toHaveBeenCalledWith({ theme: 'dark' });
+    await waitFor(() =>
+      expect(screen.getByTestId('settings.theme.dark').props.accessibilityState).toEqual({
+        checked: true,
+      }),
+    );
+  });
+
+  it('sign out ends the session and returns to the start', async () => {
+    signOut.mockResolvedValue();
+    await open();
+    await fireEvent.press(screen.getByTestId('settings.signOut'));
+    expect(signOut).toHaveBeenCalled();
+    expect(mockRouter.replace).toHaveBeenCalledWith('/');
+  });
+
+  it('settings that cannot load say so, and show no switches', async () => {
+    calls.settings.mockRejectedValue(refusal('dependency_unavailable'));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await render(
+      <QueryClientProvider client={client}>
+        <Settings />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByTestId('settings.error')).toBeOnTheScreen();
+    expect(screen.queryByTestId('settings.planRing')).toBeNull();
+  });
+});

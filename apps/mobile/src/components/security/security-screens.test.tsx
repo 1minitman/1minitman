@@ -200,6 +200,27 @@ describe('PM7 change password', () => {
     expect(mockRouter.push).toHaveBeenCalledWith('/reset');
   });
 
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])('with sign-out-others %s the device list is read again %i time(s)', async (others, times) => {
+    calls.changePassword.mockResolvedValue();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidate = jest.spyOn(client, 'invalidateQueries');
+    await render(
+      <QueryClientProvider client={client}>
+        <ChangePassword />
+      </QueryClientProvider>,
+    );
+    if (!others) {
+      await fireEvent(screen.getByTestId('changePassword.signOutOthers'), 'valueChange', false);
+    }
+    await fill('a', 'b');
+    expect(
+      invalidate.mock.calls.filter(([filter]) => filter?.queryKey?.[1] === 'sessions'),
+    ).toHaveLength(times);
+  });
+
   it('asks for both passwords before calling', async () => {
     await withQueries(<ChangePassword />);
     await fireEvent.press(screen.getByTestId('changePassword.save'));
