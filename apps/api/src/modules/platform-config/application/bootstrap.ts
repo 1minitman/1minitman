@@ -44,10 +44,23 @@ export interface BootstrapQuery {
 
 const iso = (date: Date | null) => (date ? date.toISOString() : null);
 
+/**
+ * The public OAuth client ids (TRX-171): the audiences the API already checks Google and Apple id
+ * tokens against (`GOOGLE_OAUTH_WEB_CLIENT_ID`, `APPLE_SERVICES_ID`). A client id is public by
+ * design; an empty one is null.
+ */
+export interface OAuthClientIds {
+  googleWeb?: string | undefined;
+  appleServices?: string | undefined;
+}
+
+const orNull = (value: string | undefined) => (value ? value : null);
+
 export const createConfigBootstrap = (deps: {
   config: PlatformConfig;
   source: BootstrapSource;
   catalogueVersions: CatalogueVersions;
+  oauthClientIds?: OAuthClientIds;
   now?: () => Date;
 }) => {
   const now = deps.now ?? (() => new Date());
@@ -119,6 +132,10 @@ export const createConfigBootstrap = (deps: {
       })),
       i18n,
       contacts,
+      oauth: {
+        google_web_client_id: orNull(deps.oauthClientIds?.googleWeb),
+        apple_services_id: orNull(deps.oauthClientIds?.appleServices),
+      },
     };
   };
 };

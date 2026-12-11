@@ -25,6 +25,7 @@
     "postgres": "catalog:"
   },
   "devDependencies": {
+    "@1minitman/i18n": "workspace:*",
     "@types/bun": "catalog:",
     "bun": "catalog:",
     "drizzle-kit": "^0.31.11",

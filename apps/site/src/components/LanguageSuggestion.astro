@@ -1,0 +1,86 @@
+---
+// W04 first-visit suggestion bar [WEB §3.8] (MOD-02-WEB-01b): on an English page, when the
+// browser prefers Naijá or French and no choice is stored, one dismissible line in that language
+// offers the same page there. Never a redirect. Built hidden, one per language; the script shows
+// at most one. "No, thanks" stores English as the choice, so it is not offered again.
+import { translate } from '@1minitman/i18n';
+import { BUILT_NATIVE_NAMES, pathIn, type SiteLocaleCode } from '../lib/language';
+
+interface Props {
+  path: string;
+  available: readonly SiteLocaleCode[];
+}
+const { path, available } = Astro.props;
+const offers = (['pcm', 'fr'] as const).filter((code) => available.includes(code));
+---
+
+{
+  offers.map((code) => (
+    <div
+      data-language-suggestion={code}
+      data-testid={`language.suggestion.${code}`}
+      hidden
+      lang={code}
+      class="border-b border-border bg-surface"
+    >
+      <div class="mx-auto flex min-h-12 max-w-(--container-page) items-center gap-4 px-4 text-body-sm font-semibold">
+        <a
+          href={pathIn(code, path)}
+          data-suggestion-accept={code}
+          data-template={translate(code, 'site.language.suggest')}
+          class="flex-1 py-3 underline underline-offset-3">
+          {translate(code, 'site.language.suggest').replace('{language}', BUILT_NATIVE_NAMES[code])}
+        </a>
+        <button type="button" data-suggestion-dismiss class="h-11 shrink-0 px-2 font-bold">
+          {translate(code, 'site.language.suggest_dismiss')}
+        </button>
+      </div>
+    </div>
+  ))
+}
+
+<script>
+  import {
+    localeCookie,
+    nativeName,
+    storedLocale,
+    suggestion,
+    withAnchor,
+    type SiteLocaleCode,
+  } from '../lib/language';
+  import { siteConfig } from '../lib/site-config-client';
+
+  const bars = [...document.querySelectorAll<HTMLElement>('[data-language-suggestion]')];
+  const https = location.protocol === 'https:';
+  const keep = (code: SiteLocaleCode) => (document.cookie = localeCookie(code, https));
+
+  if (bars.length > 0) {
+    // Languages the config disables are never suggested; without a config, every built one may be.
+    siteConfig().then((config) => {
+      const locales = config?.locales ?? [];
+      const offer = suggestion({
+        current: 'en',
+        stored: storedLocale(document.cookie),
+        preferred: navigator.languages ?? [navigator.language],
+        locales,
+      });
+      const bar = bars.find((candidate) => candidate.dataset.languageSuggestion === offer);
+      if (!bar || !offer) return;
+      const accept = bar.querySelector<HTMLAnchorElement>('[data-suggestion-accept]');
+      if (accept) {
+        // The config's name for the language, once it is read (GAP-MOD02-62 (a)).
+        const template = accept.dataset.template ?? '{language}';
+        accept.textContent = template.replace('{language}', nativeName(offer, locales));
+        accept.addEventListener('click', () => {
+          keep(offer);
+          accept.href = withAnchor(accept.getAttribute('href') ?? '/', location.hash);
+        });
+      }
+      bar.querySelector('[data-suggestion-dismiss]')?.addEventListener('click', () => {
+        keep('en');
+        bar.hidden = true;
+      });
+      bar.hidden = false;
+    });
+  }
+</script>
