@@ -479,6 +479,118 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       expect((await call(other, 'GET', '/me')).status).toBe(401);
     });
 
+    // Push tokens go with the device's session (MOD-03-API-followup-forget-device-push; MOD-11
+    // GAP-MOD11-58, TRX-175). Tokens are synthetic and go with their fixture users.
+    let d = 0;
+    const deviceOf = async (memberId: string) => {
+      d += 1;
+      const [row] = await admin.db.execute<{ id: string }>(sql`
+        INSERT INTO devices (user_id, fingerprint_hash, platform)
+        VALUES (${memberId}::uuid, sha256(${`${run}.device.${d}`}::bytea), 'ios')
+        RETURNING id::text AS id`);
+      return row!.id;
+    };
+    const pushTokenOn = async (memberId: string, deviceId: string) => {
+      d += 1;
+      await admin.db.execute(sql`
+        INSERT INTO push_tokens (user_id, device_id, token, platform)
+        VALUES (${memberId}::uuid, ${deviceId}::uuid, ${`ExponentPushToken[${run}x${d}]`}, 'ios')`);
+    };
+    const tokensOn = async (deviceId: string) => {
+      const [row] = await admin.db.execute<{ n: number }>(sql`
+        SELECT count(*)::int AS n FROM push_tokens WHERE device_id = ${deviceId}::uuid`);
+      return row!.n;
+    };
+
+    test("POST /v1/auth/logout: this device's push tokens go, another device's stay", async () => {
+      const id = await newMember();
+      const [phone, tablet] = [await deviceOf(id), await deviceOf(id)];
+      const me = await signIn(id, phone);
+      await signIn(id, tablet);
+      await pushTokenOn(id, phone);
+      await pushTokenOn(id, phone);
+      await pushTokenOn(id, tablet);
+      expect((await call(me, 'POST', '/auth/logout')).status).toBe(204);
+      expect([await tokensOn(phone), await tokensOn(tablet)]).toEqual([0, 1]);
+    });
+
+    test("DELETE /v1/me/sessions/{id}: the ended session's device loses its push tokens", async () => {
+      const id = await newMember();
+      const [phone, tablet] = [await deviceOf(id), await deviceOf(id)];
+      const me = await signIn(id, phone);
+      const other = await signIn(id, tablet);
+      await pushTokenOn(id, phone);
+      await pushTokenOn(id, tablet);
+      expect((await call(me, 'DELETE', `/me/sessions/${other.sessionId}`)).status).toBe(204);
+      expect([await tokensOn(phone), await tokensOn(tablet)]).toEqual([1, 0]);
+    });
+
+    test("POST /v1/auth/logout-others: the other devices' tokens go, this device's stay", async () => {
+      const id = await newMember();
+      const [phone, tablet] = [await deviceOf(id), await deviceOf(id)];
+      const me = await signIn(id, phone);
+      // An older session on this same phone ends too, but the phone is still signed in.
+      await signIn(id, phone);
+      await signIn(id, tablet);
+      await pushTokenOn(id, phone);
+      await pushTokenOn(id, tablet);
+      expect((await call(me, 'POST', '/auth/logout-others')).status).toBe(204);
+      expect([await tokensOn(phone), await tokensOn(tablet)]).toEqual([1, 0]);
+    });
+
+    test('a device with another live session of the member keeps its tokens', async () => {
+      const id = await newMember();
+      const phone = await deviceOf(id);
+      const me = await signIn(id, phone);
+      const stale = await signIn(id, phone);
+      await pushTokenOn(id, phone);
+      expect((await call(me, 'DELETE', `/me/sessions/${stale.sessionId}`)).status).toBe(204);
+      expect(await tokensOn(phone)).toBe(1);
+      // The last session on the phone ends: now its tokens go.
+      expect((await call(me, 'POST', '/auth/logout')).status).toBe(204);
+      expect(await tokensOn(phone)).toBe(0);
+    });
+
+    test("another member's tokens on a shared device are not touched", async () => {
+      const id = await newMember();
+      const otherMember = await newMember();
+      const phone = await deviceOf(id);
+      const me = await signIn(id, phone);
+      await pushTokenOn(otherMember, phone);
+      expect((await call(me, 'POST', '/auth/logout')).status).toBe(204);
+      expect(await tokensOn(phone)).toBe(1);
+    });
+
+    test("another member still signed in on the same phone does not keep this member's tokens", async () => {
+      const id = await newMember();
+      const otherMember = await newMember();
+      const phone = await deviceOf(id);
+      const me = await signIn(id, phone);
+      await signIn(otherMember, phone);
+      await pushTokenOn(id, phone);
+      expect((await call(me, 'POST', '/auth/logout')).status).toBe(204);
+      expect(await tokensOn(phone)).toBe(0);
+    });
+
+    test('a sign-out that rolls back keeps the push tokens', async () => {
+      const id = await newMember();
+      const [phone, tablet] = [await deviceOf(id), await deviceOf(id)];
+      const me = await signIn(id, phone);
+      const other = await signIn(id, tablet);
+      await pushTokenOn(id, tablet);
+      const failing = appWith({
+        signOut: createSignOut({
+          database,
+          tokens: { ...tokens, revoke: () => Promise.reject(new Error('commit lost')) },
+        }),
+      });
+      expect(
+        (await call(me, 'DELETE', `/me/sessions/${other.sessionId}`, undefined, failing)).status,
+      ).toBe(500);
+      expect(await sessionRow(other.sessionId)).toEqual({ revoked: false, reason: null });
+      expect(await tokensOn(tablet)).toBe(1);
+    });
+
     test('without wiring every account route answers 503', async () => {
       const me = await signIn(await newMember());
       const bare = appWith({});
