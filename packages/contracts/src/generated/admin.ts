@@ -2700,7 +2700,7 @@ export interface paths {
                     sort?: "created_at";
                     admin_id?: string;
                     status?: "open" | "expected" | "not_me" | "network_blocked";
-                    rule?: "new_network" | "new_country" | "impossible_travel" | "repeated_failures" | "spray" | "offhours_super_admin" | "passkey_anomaly";
+                    rule?: "new_network" | "new_country" | "impossible_travel" | "repeated_failures" | "spray" | "offhours_super_admin" | "passkey_anomaly" | "new_trusted_device";
                 };
                 header?: never;
                 path?: never;
@@ -18777,6 +18777,7 @@ export interface components {
                 expires_at: string;
                 /** Format: date-time */
                 reauth_until: string | null;
+                device_required: boolean;
             };
             enrolment: {
                 password_set: boolean;
@@ -19031,7 +19032,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            rule: "new_network" | "new_country" | "impossible_travel" | "repeated_failures" | "spray" | "offhours_super_admin" | "passkey_anomaly";
+            rule: "new_network" | "new_country" | "impossible_travel" | "repeated_failures" | "spray" | "offhours_super_admin" | "passkey_anomaly" | "new_trusted_device";
             /** Format: uuid */
             admin_id: string | null;
             ip: string | null;
