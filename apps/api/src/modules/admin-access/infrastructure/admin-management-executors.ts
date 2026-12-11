@@ -465,6 +465,7 @@ const inviteExecutor = (cipher: FieldCipher): ApprovalExecutor<Invite> => ({
         roles: change.roles.map(plainGrant),
       },
       plain: ['id', 'status', 'invite_expires_at', 'reinvite', 'roles'],
+      createdId: adminId,
     };
   },
 });
