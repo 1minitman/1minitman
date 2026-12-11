@@ -127,6 +127,7 @@ const REFUSALS: Record<BootstrapRefusal, string> = {
   not_staff_domain: 'the address is not on a staff domain (admin.allowed_email_domains)',
   no_staff_domains: 'admin.allowed_email_domains is missing or malformed',
   no_super_admin_role: 'the super_admin role is not seeded',
+  no_inviter_copy: 'n37.inviter.team is not published in en (migration 0038)',
 };
 
 /** Creates the first admins in one audited system transaction. */
