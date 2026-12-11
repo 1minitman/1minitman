@@ -222,6 +222,14 @@ describe('device details: display only, cleaned before they are stored (TRX-182)
     expect(deviceText('<a href=x>Phone</a>', 60)).toBe('a href=x Phone /a');
   });
 
+  test('decomposed input is composed (NFC) before it is stored', () => {
+    // "São" as S, a, a combining tilde, o: stored as the single precomposed letter.
+    const decomposed = 'Sa\u0303o Paulo';
+    expect(decomposed).toHaveLength(10);
+    expect(deviceText(decomposed, 80)).toBe('S\u00e3o Paulo');
+    expect(deviceText(decomposed, 80)).toHaveLength(9);
+  });
+
   test('nothing left, or not a string, is null', () => {
     expect(deviceText('   ', 60)).toBeNull();
     expect(deviceText('\u0000\u202e{}', 60)).toBeNull();
