@@ -1504,6 +1504,9 @@
             ],
             "minLength": 1,
             "maxLength": 8192
+          },
+          "device": {
+            "$ref": "#/components/schemas/DeviceDetails"
           }
         },
         "required": [
@@ -1511,6 +1514,19 @@
           "password",
           "device_id"
         ]
+      },
+      "DeviceDetails": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "os_version": {
+            "type": "string",
+            "maxLength": 40
+          }
+        }
       },
       "CodeSent": {
         "type": "object",
@@ -1767,6 +1783,9 @@
               "pcm",
               "fr"
             ]
+          },
+          "device": {
+            "$ref": "#/components/schemas/DeviceDetails"
           }
         },
         "required": [
@@ -1932,6 +1951,9 @@
                 "maxLength": 100
               }
             }
+          },
+          "device": {
+            "$ref": "#/components/schemas/DeviceDetails"
           }
         },
         "required": [
@@ -2559,6 +2581,9 @@
             ],
             "minLength": 1,
             "maxLength": 8192
+          },
+          "device": {
+            "$ref": "#/components/schemas/DeviceDetails"
           }
         },
         "required": [
@@ -2861,6 +2886,285 @@
           "token"
         ],
         "additionalProperties": false
+      },
+      "NotificationPreferences": {
+        "type": "object",
+        "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationPreferenceCategory"
+            }
+          },
+          "quiet_hours": {
+            "$ref": "#/components/schemas/QuietHours"
+          },
+          "discreet_mode": {
+            "type": "boolean"
+          },
+          "marketing_consent": {
+            "type": "boolean"
+          },
+          "push_permission": {
+            "type": "string",
+            "enum": [
+              "granted",
+              "denied",
+              "not_registered"
+            ]
+          }
+        },
+        "required": [
+          "categories",
+          "quiet_hours",
+          "discreet_mode",
+          "marketing_consent",
+          "push_permission"
+        ]
+      },
+      "NotificationPreferenceCategory": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,39}$",
+            "example": "likes"
+          },
+          "label_key": {
+            "type": "string"
+          },
+          "is_transactional": {
+            "type": "boolean"
+          },
+          "is_marketing": {
+            "type": "boolean"
+          },
+          "switches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationPreferenceSwitch"
+            }
+          }
+        },
+        "required": [
+          "key",
+          "label_key",
+          "is_transactional",
+          "is_marketing",
+          "switches"
+        ]
+      },
+      "NotificationPreferenceSwitch": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string",
+            "enum": [
+              "push",
+              "email"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "locked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "channel",
+          "enabled",
+          "locked"
+        ]
+      },
+      "QuietHours": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "start": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "description": "\"HH:MM\", 24-hour, local time.",
+            "example": "23:00"
+          },
+          "end": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "description": "\"HH:MM\", 24-hour, local time.",
+            "example": "23:00"
+          }
+        },
+        "required": [
+          "enabled",
+          "start",
+          "end"
+        ]
+      },
+      "NotificationPreferencesUpdate": {
+        "type": "object",
+        "properties": {
+          "preferences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationPreferenceChange"
+            },
+            "minItems": 1,
+            "maxItems": 64
+          },
+          "quiet_hours": {
+            "$ref": "#/components/schemas/QuietHoursChange"
+          },
+          "discreet_mode": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "NotificationPreferenceChange": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,39}$",
+            "example": "likes"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "push",
+              "email"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "category",
+          "channel",
+          "enabled"
+        ],
+        "additionalProperties": false
+      },
+      "QuietHoursChange": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "start": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "description": "\"HH:MM\", 24-hour, local time.",
+            "example": "23:00"
+          },
+          "end": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "description": "\"HH:MM\", 24-hour, local time.",
+            "example": "23:00"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ActivityPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivityItem"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "prev_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "count_estimate": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unread_count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "has_more",
+          "unread_count"
+        ]
+      },
+      "ActivityItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "template_code": {
+            "type": "string",
+            "pattern": "^N[0-9]{2}$"
+          },
+          "title_key": {
+            "type": "string"
+          },
+          "body_key": {
+            "type": "string"
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "deep_link": {
+            "type": "string"
+          },
+          "group_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "read_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "template_code",
+          "title_key",
+          "body_key",
+          "params",
+          "deep_link",
+          "group_key",
+          "read_at",
+          "created_at"
+        ]
       },
       "EventBatchResponse": {
         "type": "object",
@@ -7728,6 +8032,387 @@
             "description": "`validation`: Validation failed",
             "x-problem-codes": [
               "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/notification-preferences": {
+      "get": {
+        "tags": [
+          "Member notification preferences"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "My notification preferences (NT1)",
+        "description": "One entry per category in `sort` order, each with its push and e-mail switches: only the channels its active templates use, both for a marketing category (in-app has no switch). A switch reads the member’s choice, else the category default; a locked switch (transactional category, or a required channel of one of its templates, rule 5) reads on. `news` reads on only with a current `marketing` consent (rule 6). Quiet hours and discreet mode come from the member’s settings, else the defaults (on, 23:00–07:00; discreet off). `push_permission` sums up the phone’s permission from the member’s push tokens.",
+        "responses": {
+          "200": {
+            "description": "The preferences.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPreferences"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Member notification preferences"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Change my notification preferences (NT1)",
+        "description": "Any of `preferences`, `quiet_hours` and `discreet_mode`; what is left out stays as it is, and the answer is the whole object, as `GET` gives it. All or nothing: a refused change saves nothing. 409 `category_locked` for turning off a locked switch (turning one on is accepted and changes nothing); 403 `consent_missing` for turning `news` on without a current `marketing` consent; 422 `validation` for an unknown category, a channel the category does not offer, the same switch twice, or quiet hours that start when they end. `discreet_mode` is the same setting `PUT /v1/me/settings` writes (GAP-MOD11-03).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationPreferencesUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The preferences after the change.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPreferences"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `consent_missing`: Consent missing",
+            "x-problem-codes": [
+              "suspended",
+              "consent_missing"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`category_locked`: Category locked",
+            "x-problem-codes": [
+              "category_locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/activity": {
+      "get": {
+        "tags": [
+          "Member activity"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "My activity inbox (D16)",
+        "description": "The member’s inbox rows, newest first, with the count of unread rows. Each row carries the template’s title and body keys and its values: the app renders the text (TRX-190). Rows are kept 180 days.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "number",
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of the inbox.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/activity/read-all": {
+      "post": {
+        "tags": [
+          "Member activity"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Mark all my activity read (D16)",
+        "description": "Marks every unread row of the member read; 204 also when none is unread. The member’s other devices are told to refresh (`inbox.changed`).",
+        "responses": {
+          "204": {
+            "description": "All read."
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
             ],
             "content": {
               "application/problem+json": {

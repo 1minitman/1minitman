@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { loadEnv } from '../config/env';
 import {
   bundleText,
-  createDirectorySnapshotStore,
   createTranslationsModule,
   mergeBundle,
+  snapshotStoreFromEnv,
   type Strings,
   type Translations,
 } from '../modules/translations';
@@ -135,7 +135,7 @@ export const runI18nBundleFromEnv = async (
       translations: createTranslationsModule({
         adminDatabase,
         memberDatabase,
-        snapshots: createDirectorySnapshotStore(env.I18N_SNAPSHOT_DIR),
+        snapshots: snapshotStoreFromEnv(env),
       }),
       files: overrides.files ?? directoryBundleFiles(BUNDLE_DIR),
       io: overrides.io ?? CONSOLE_IO,
