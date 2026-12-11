@@ -81,8 +81,8 @@ then in `envs/staging` and `envs/edge` copy `backend.hcl.example` to `backend.hc
 - [ ] Railway project token for the staging environment (project, Settings, Tokens).
 
 **9. Database bootstrap** ("One-time bootstrap (owner)", steps 3 and 4): `export APP_ENV=staging
-DATABASE_MIGRATION_URL=<Neon owner direct URL>`, `pnpm db:migrate`, `pnpm db:roles`, then the
-five logins.
+DATABASE_MIGRATION_URL=<Neon owner direct URL>`, `pnpm db:migrate`, `pnpm db:roles`, the
+`app_environment` row (`'staging'`, read back), then the five logins.
 
 **10. Railway sealed variables**: every **Sealed** row of "Variables, staging", on each service.
 
@@ -379,7 +379,13 @@ its routes.
    and `pnpm db:roles` refuses that against any database not on this machine. Migration 0001
    creates PostGIS, citext and pgcrypto
    (`CREATE EXTENSION IF NOT EXISTS`); Neon allows all three for its owner role, so no separate
-   step is needed.
+   step is needed. Then mark the database's environment, once, as the same owner (migration 0042,
+   TRX-187, GAP-MOD00-45; no app login can write it, and the apps refuse to start against a
+   database marked for another environment):
+   `INSERT INTO app_environment (env) VALUES ('staging') ON CONFLICT (id) DO UPDATE SET env = EXCLUDED.env, set_at = now();`
+   and read it back: `SELECT env, set_at, app_env() FROM app_environment;` must show `staging`
+   twice. Production's row (`'production'`) is set the same way at go-live (MOD-19); production
+   refuses to start without it.
 4. Logins, as the Neon owner, one generated password each (`openssl rand -hex 24`), in the shape of
    `packages/db/roles/local-logins.sql`:
    `CREATE ROLE <login> LOGIN PASSWORD '<generated>' [BYPASSRLS] IN ROLE <group>;` for `app_api`,
@@ -398,10 +404,11 @@ its routes.
 8. The first admins (`MOD-01-API-09` (d)): in `apps/api`, run
    `bun src/cli/bootstrap-admins.ts --env staging` with the inputs its header names
    (`ADMIN_DATABASE_URL`, `ADMIN_CONSOLE_ORIGIN`, the field key), from the password manager and
-   never a file. Until GAP-MOD00-45 (a) is decided, the hosted database cannot carry `app.env` as
-   a role or database setting, so point `ADMIN_DATABASE_URL` at the database's direct host (not
-   the pooled one) and add the start-up option `options=-c app.env=staging` (in a connection URL:
-   `options=-c%20app.env%3Dstaging`). The transaction pooler does not pass start-up options on.
+   never a file. The database's `app_environment` row (step 3) tells it the environment. Only
+   while a database has no row yet, the fallback is the direct host (not the pooled one) with the
+   start-up option `options=-c app.env=staging` (in a connection URL:
+   `options=-c%20app.env%3Dstaging`); the transaction pooler does not pass start-up options on.
+   With the row set, the pooled URL needs nothing.
 
 ### Smoke check
 

@@ -14,10 +14,11 @@ export interface DatabaseOptions {
   /** The surface this pool serves; checked by `withMemberTx`, `withAdminTx` and `withWorkerTx`. */
   surface: DatabaseSurface;
   /**
-   * The deployment environment (`APP_ENV`). Hosted logins carry `app.env` as a role setting
-   * (`ALTER ROLE … SET app.env`, TRX-056), which always wins. The transaction helpers fall back to
-   * this value only when the session has none (local and test databases), and `assertAppEnv`
-   * refuses to start production when the database does not report `production`.
+   * The deployment environment (`APP_ENV`). A hosted database carries its environment as its
+   * `app_environment` row (TRX-187, migration 0042), which `app_env()` reads first and no login
+   * can change. The transaction helpers fall back to this value only when there is neither row
+   * nor session setting (local and test databases), and `assertAppEnv` refuses to start when
+   * the row names another environment, or production has no row.
    */
   appEnv: string;
   /** Maximum connections held by this process. */
@@ -70,18 +71,40 @@ export class AppEnvMismatchError extends Error {
   override readonly name = 'AppEnvMismatchError';
 }
 
+/** What `app_env()` reports when `APP_ENV` is this value: `local` is the database's development. */
+const expectedRow = (appEnv: string) => (appEnv === 'local' ? 'development' : appEnv);
+
 /**
- * Start-up check (TRX-056): when `appEnv` is `production`, the login's own `app.env` role setting
- * must make `app_env()` report `production`, outside any transaction, or four-eyes enforcement
- * would silently be off. Other environments are not checked. Returns what the database reports.
+ * Start-up check (TRX-056, amended by TRX-187; GAP-MOD00-45). The database's environment is its
+ * `app_environment` row, which only the migration role writes (migration 0042). When the row is
+ * there, `APP_ENV` must match it in every environment (`local` matching `development`), so a
+ * production build never runs on a staging database or the other way round. Production also needs
+ * the row: without it four-eyes enforcement would rest on a setting a login can change. Local and
+ * test databases have no row and are not checked otherwise. Returns what `app_env()` reports.
+ * Runs on any postgres.js client or transaction (`checkAppEnv`), or on a pool (`assertAppEnv`).
  */
-export const assertAppEnv = async (database: Database): Promise<string> => {
-  const [row] = await database.sql<{ env: string }[]>`SELECT app_env() AS env`;
+export const checkAppEnv = async (
+  sql: postgres.Sql | postgres.TransactionSql,
+  appEnv: string,
+  surface: DatabaseSurface,
+): Promise<string> => {
+  const [row] = await sql<{ env: string; marker: string | null }[]>`
+    SELECT app_env() AS env, (SELECT env FROM app_environment) AS marker`;
   const reported = row?.env ?? '';
-  if (database.appEnv === 'production' && reported !== 'production') {
+  const marker = row?.marker ?? null;
+  if (marker !== null && marker !== expectedRow(appEnv)) {
     throw new AppEnvMismatchError(
-      `APP_ENV is production but the ${database.surface} database login reports app_env() = '${reported}'; set ALTER ROLE … SET app.env = 'production'`,
+      `APP_ENV is ${appEnv} but the ${surface} database is marked ${marker} (app_environment); refusing to start against another environment's database`,
+    );
+  }
+  if (marker === null && appEnv === 'production') {
+    throw new AppEnvMismatchError(
+      `APP_ENV is production but the ${surface} database has no app_environment row; the owner sets it once as the migration role (infra/README.md)`,
     );
   }
   return reported;
 };
+
+/** `checkAppEnv` on a pool, with the pool's own `APP_ENV` and surface. */
+export const assertAppEnv = (database: Database): Promise<string> =>
+  checkAppEnv(database.sql, database.appEnv, database.surface);
