@@ -28,16 +28,7 @@ const REPO = join(import.meta.dir, '../../../../..');
  * Enqueuers known to miss arguments, each with its gap. The test fails when one starts passing,
  * so the entry is removed with the fix.
  */
-const KNOWN_MISSING: Record<string, { missing: string[]; gap: string }> = {
-  'apps/api/src/modules/member-identity/infrastructure/onboarding-store.ts N11': {
-    missing: ['name'],
-    gap: 'GAP-MOD03-88',
-  },
-  'apps/api/src/modules/member-identity/infrastructure/sign-in-store.ts N18': {
-    missing: ['device'],
-    gap: 'GAP-MOD03-89',
-  },
-};
+const KNOWN_MISSING: Record<string, { missing: string[]; gap: string }> = {};
 
 type Site = { where: string; code: string | null; params: string[] | null; line: number };
 
