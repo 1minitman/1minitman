@@ -32,6 +32,7 @@ export { enqueueNotification, UnknownTemplateError } from './notification-outbox
 export type { EnqueueNotification, EnqueueResult } from './notification-outbox';
 export {
   forgetDevicePushTokens,
+  forgetEndedSessionsPushTokens,
   forgetPushToken,
   PUSH_SENDABLE_PERMISSIONS,
   recordPushOutcomes,
