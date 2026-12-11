@@ -2,7 +2,7 @@ import { Redirect } from 'expo-router';
 import { Offline } from '@/components/entry/offline';
 import { Splash } from '@/components/entry/splash';
 import { StartFailed } from '@/components/entry/start-failed';
-import { FALLBACK_ROUTE, destinationFor, routeFor } from '@/lib/auth/guards';
+import { destinationFor, routeFor } from '@/lib/auth/guards';
 import { useBootstrap } from '@/lib/bootstrap';
 import { useSessionStore } from '@/stores/session';
 
@@ -21,7 +21,7 @@ export default function Entry() {
     return <StartFailed error={bootstrap.error} onRetry={bootstrap.retry} />;
   }
   if (bootstrap.status === 'ready') {
-    return <Redirect href={routeFor(destinationFor(member)) ?? FALLBACK_ROUTE} />;
+    return <Redirect href={routeFor(destinationFor(member)) ?? '/specs'} />;
   }
   return <Splash />;
 }

@@ -26,8 +26,6 @@ export interface AppErrorDetails {
   upsell: string | null;
   until: string | null;
   retryAfterSeconds: number | null;
-  /** Wrong-code tries still allowed (`tries_left` on `code_wrong`); null when not given. */
-  triesLeft?: number | null;
 }
 
 export class AppError extends Error implements AppErrorDetails {
@@ -39,7 +37,6 @@ export class AppError extends Error implements AppErrorDetails {
   readonly upsell: string | null;
   readonly until: string | null;
   readonly retryAfterSeconds: number | null;
-  readonly triesLeft: number | null;
 
   constructor(details: AppErrorDetails) {
     // The message is for logs and crash reports: a code and an id, never a person's data.
@@ -53,7 +50,6 @@ export class AppError extends Error implements AppErrorDetails {
     this.upsell = details.upsell;
     this.until = details.until;
     this.retryAfterSeconds = details.retryAfterSeconds;
-    this.triesLeft = details.triesLeft ?? null;
   }
 }
 
@@ -112,7 +108,6 @@ export const errorFromResponse = (
     upsell: problem.upsell ?? null,
     until: problem.until ?? null,
     retryAfterSeconds: problem.retry_after_seconds ?? null,
-    triesLeft: problem.tries_left ?? null,
   });
 };
 
@@ -137,7 +132,6 @@ export const withoutCause = (error: AppError): AppError =>
         upsell: error.upsell,
         until: error.until,
         retryAfterSeconds: error.retryAfterSeconds,
-        triesLeft: error.triesLeft,
       });
 
 const isClientCode = (reason: string): reason is ClientErrorCode =>

@@ -37,30 +37,14 @@ export const destinationFor = (member: SessionMember | null): Destination => {
 };
 
 /** The route of each destination whose screens exist in this build. */
-const ROUTES: Partial<Record<Exclude<Destination['area'], 'onboarding'>, string>> = {
+const ROUTES: Partial<Record<Destination['area'], string>> = {
   home: '/specs',
 };
 
 /**
- * The onboarding screen for each `onboarding_step` (the API's `ONBOARDING_STEPS`, TRX-067,
- * TRX-159): the e-mail path's E3 is step 3 and E5 step 4 (MOD-03-MOB-03). Steps 1 and 2 (E1, E2)
- * come before the account exists, so no session points at them; C1–C6 (steps 5–10) are
- * MOD-03-MOB-05's.
- */
-const ONBOARDING_ROUTES: Partial<Record<number, string>> = {
-  3: '/name',
-  4: '/password',
-};
-
-/**
  * The route a destination opens, or null while its screens are not built yet: welcome and
- * sign-in (MOD-03-MOB-02, -06), the set-up steps C1–C6 (MOD-03-MOB-05), H6 and AS5 (MOD-05). The
- * entry route keeps today's first screen for those until they exist (GAP-MOD03-91).
+ * sign-in (MOD-03-MOB-02, -06), onboarding (MOD-03-MOB-03 to -05), H6 and AS5 (MOD-05). The entry
+ * route keeps today's first screen for those until they exist (GAP-MOD03-91).
  */
 export const routeFor = (destination: Destination): string | null =>
-  destination.area === 'onboarding'
-    ? (ONBOARDING_ROUTES[destination.step] ?? null)
-    : (ROUTES[destination.area] ?? null);
-
-/** Where the app goes when a destination has no screen yet: the entry route's fallback. */
-export const FALLBACK_ROUTE = '/specs';
+  ROUTES[destination.area] ?? null;
