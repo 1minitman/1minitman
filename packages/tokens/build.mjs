@@ -59,6 +59,10 @@ if (themes.light.bg !== '#FFFFFF' || themes.dark.bg !== '#0A0A0A') {
 // STD-04 asks 7:1 for body text (GAP-MOD00-91, P-0349): the light error red is text on every light
 // background and the fill under white button labels, so it must reach 7:1 on each.
 const luminance = (hex) => {
+  // Anything but #RRGGBB would make NaN, and every comparison with NaN passes the check.
+  if (!/^#[0-9A-Fa-f]{6}$/.test(hex)) {
+    throw new Error(`Token contrast check failed: ${hex} is not a #RRGGBB colour.`);
+  }
   const channel = (i) => {
     const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
