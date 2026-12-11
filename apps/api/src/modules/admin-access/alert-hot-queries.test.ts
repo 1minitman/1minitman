@@ -170,7 +170,7 @@ describe.skipIf(!ready)('hot queries: sign-in alerts', () => {
   test("everyone's alerts and one admin's alerts each read an index", async () => {
     const repo = createAlertsRepository(admin);
     const [all] = await statementsOf(
-      () => repo.list({ limit: 25, sort: 'created_at' }, {}),
+      () => repo.list({ limit: 25, sort: 'created_at:desc' }, {}),
       (text) => text.includes('"admin_security_alerts"'),
     );
     expect(
@@ -180,7 +180,7 @@ describe.skipIf(!ready)('hot queries: sign-in alerts', () => {
       }),
     ).toEqual([]);
     const [one] = await statementsOf(
-      () => repo.list({ limit: 25, sort: 'created_at' }, { adminId: FIXTURE_ADMIN }),
+      () => repo.list({ limit: 25, sort: 'created_at:desc' }, { adminId: FIXTURE_ADMIN }),
       (text) => text.includes('"admin_security_alerts"'),
     );
     expect(

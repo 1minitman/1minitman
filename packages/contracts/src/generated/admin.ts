@@ -2697,7 +2697,7 @@ export interface paths {
                 query?: {
                     limit?: number;
                     cursor?: string;
-                    sort?: "created_at";
+                    sort?: "created_at:desc" | "created_at";
                     admin_id?: string;
                     status?: "open" | "expected" | "not_me" | "network_blocked";
                     rule?: "new_network" | "new_country" | "impossible_travel" | "repeated_failures" | "spray" | "offhours_super_admin" | "passkey_anomaly";
@@ -5325,7 +5325,7 @@ export interface paths {
                 query?: {
                     limit?: number;
                     cursor?: string;
-                    sort?: "created_at:desc" | "display_name:asc";
+                    sort?: "created_at:desc" | "display_name:asc" | "created_at" | "display_name";
                     status?: "invited" | "active" | "suspended" | "deactivated";
                     role?: string;
                     country?: string;
@@ -6535,7 +6535,7 @@ export interface paths {
                 query?: {
                     limit?: number;
                     cursor?: string;
-                    sort?: "registered_at:desc";
+                    sort?: "registered_at:desc" | "registered_at";
                     admin_id?: string;
                     status?: "pending" | "active" | "rejected" | "cancelled" | "expired" | "revoked";
                 };
@@ -7115,7 +7115,7 @@ export interface paths {
                 query: {
                     limit?: number;
                     cursor?: string;
-                    sort?: "created_at:desc" | "created_at:asc";
+                    sort?: "created_at:desc" | "created_at:asc" | "created_at";
                     from: string;
                     to: string;
                     admin_id?: string;
@@ -7628,7 +7628,7 @@ export interface paths {
                 query?: {
                     limit?: number;
                     cursor?: string;
-                    sort?: "created_at:desc";
+                    sort?: "created_at:desc" | "created_at";
                     status?: "queued" | "building" | "ready" | "expired" | "failed";
                     module?: string;
                 };
