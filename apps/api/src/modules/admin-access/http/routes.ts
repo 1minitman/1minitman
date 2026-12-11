@@ -121,6 +121,7 @@ const unwiredAuditLog: AuditLog = {
   chainStatus: down,
   requestExport: down,
   requestChainRun: down,
+  requestMatrixExport: down,
 };
 
 const unwiredExports: Exports = {
