@@ -6608,6 +6608,1450 @@
         ],
         "additionalProperties": false
       },
+      "AdminNotificationLogPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminNotificationLog"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "prev_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "count_estimate": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "has_more"
+        ]
+      },
+      "AdminNotificationLog": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "recipient_kind": {
+            "type": "string"
+          },
+          "template_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "broadcast_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "push",
+              "email",
+              "sms",
+              "whatsapp",
+              "in_app"
+            ]
+          },
+          "locale": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "batched",
+              "throttled",
+              "sent",
+              "delivered",
+              "opened",
+              "failed",
+              "suppressed"
+            ]
+          },
+          "scheduled_for": {
+            "type": "string"
+          },
+          "sent_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attempts": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "param_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "user_id",
+          "recipient_kind",
+          "template_code",
+          "broadcast_id",
+          "channel",
+          "locale",
+          "status",
+          "scheduled_for",
+          "sent_at",
+          "provider",
+          "attempts",
+          "error",
+          "param_keys"
+        ]
+      },
+      "AdminTrustedContactMessagePage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminTrustedContactMessage"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "prev_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "count_estimate": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "has_more"
+        ]
+      },
+      "AdminTrustedContactMessage": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contact_masked": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "opt_in_request",
+              "date_shared",
+              "missed_checkin",
+              "stop_confirmation",
+              "reply_yes",
+              "reply_stop",
+              "reply_other"
+            ]
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "outbound",
+              "inbound"
+            ]
+          },
+          "channel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "sms",
+              "whatsapp",
+              null
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "batched",
+              "throttled",
+              "sent",
+              "delivered",
+              "opened",
+              "failed",
+              "suppressed"
+            ]
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "user_id",
+          "contact_masked",
+          "kind",
+          "direction",
+          "channel",
+          "status",
+          "provider"
+        ]
+      },
+      "AdminEmailSuppressionPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminEmailSuppression"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "prev_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "count_estimate": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "has_more"
+        ]
+      },
+      "AdminEmailSuppression": {
+        "type": "object",
+        "properties": {
+          "email_masked": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "hard_bounce",
+              "complaint",
+              "unsubscribe_marketing",
+              "manual"
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "email_masked",
+          "reason",
+          "created_at"
+        ]
+      },
+      "AdminEmailSuppressionSearch": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "additionalProperties": false
+      },
+      "AdminEmailSuppressionRemove": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "AdminBroadcastPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminBroadcast"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "prev_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "count_estimate": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "has_more"
+        ]
+      },
+      "AdminBroadcast": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "category_key": {
+            "type": "string"
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "push",
+                "email",
+                "in_app"
+              ]
+            }
+          },
+          "audience": {
+            "$ref": "#/components/schemas/BroadcastAudience"
+          },
+          "template_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "content": {
+            "$ref": "#/components/schemas/BroadcastContent"
+          },
+          "deep_link": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scheduled_for": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "pending_approval",
+              "scheduled",
+              "sending",
+              "sent",
+              "cancelled"
+            ]
+          },
+          "approval_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "estimate": {
+            "$ref": "#/components/schemas/BroadcastEstimate"
+          },
+          "stats": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "created_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sent_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "cancelled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "category_key",
+          "channels",
+          "audience",
+          "template_code",
+          "content",
+          "deep_link",
+          "scheduled_for",
+          "status",
+          "approval_id",
+          "estimate",
+          "stats",
+          "created_by",
+          "created_at",
+          "updated_at",
+          "sent_at",
+          "cancelled_at"
+        ]
+      },
+      "BroadcastAudience": {
+        "type": "object",
+        "properties": {
+          "countries": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Z]{2}$"
+            },
+            "minItems": 1,
+            "maxItems": 50
+          },
+          "city_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "minItems": 1,
+            "maxItems": 200
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "BASIC",
+                "PENDING_REVIEW",
+                "ACTIVE",
+                "CLASSIC",
+                "SUPER"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 5
+          },
+          "plans": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "free",
+                "premium",
+                "gold"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 3
+          },
+          "locales": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "en",
+                "pcm",
+                "fr"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 3
+          },
+          "active_within_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          }
+        },
+        "additionalProperties": false
+      },
+      "BroadcastContent": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "push": {
+            "type": "object",
+            "properties": {
+              "en": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "body": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "title",
+                  "body"
+                ],
+                "additionalProperties": false
+              },
+              "pcm": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "body": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "title",
+                  "body"
+                ],
+                "additionalProperties": false
+              },
+              "fr": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "body": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "title",
+                  "body"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "en"
+            ],
+            "additionalProperties": false
+          },
+          "email": {
+            "type": "object",
+            "properties": {
+              "en": {
+                "type": "object",
+                "properties": {
+                  "subject": {
+                    "type": "string"
+                  },
+                  "body": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "subject",
+                  "body"
+                ],
+                "additionalProperties": false
+              },
+              "pcm": {
+                "type": "object",
+                "properties": {
+                  "subject": {
+                    "type": "string"
+                  },
+                  "body": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "subject",
+                  "body"
+                ],
+                "additionalProperties": false
+              },
+              "fr": {
+                "type": "object",
+                "properties": {
+                  "subject": {
+                    "type": "string"
+                  },
+                  "body": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "subject",
+                  "body"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "en"
+            ],
+            "additionalProperties": false
+          },
+          "in_app": {
+            "type": "object",
+            "properties": {
+              "en": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "body": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "title",
+                  "body"
+                ],
+                "additionalProperties": false
+              },
+              "pcm": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "body": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "title",
+                  "body"
+                ],
+                "additionalProperties": false
+              },
+              "fr": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "body": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "title",
+                  "body"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "en"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "BroadcastEstimate": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "computed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "members": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "recipients": {
+            "type": "object",
+            "properties": {
+              "push": {
+                "type": "object",
+                "properties": {
+                  "en": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "pcm": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "fr": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              "email": {
+                "type": "object",
+                "properties": {
+                  "en": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "pcm": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "fr": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              "in_app": {
+                "type": "object",
+                "properties": {
+                  "en": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "pcm": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "fr": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            },
+            "required": [
+              "push",
+              "email",
+              "in_app"
+            ]
+          },
+          "excluded": {
+            "type": "object",
+            "properties": {
+              "not_active": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "opted_out": {
+                "type": "object",
+                "properties": {
+                  "push": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "email": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "in_app": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "push",
+                  "email",
+                  "in_app"
+                ]
+              },
+              "no_marketing_consent": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "unreachable": {
+                "type": "object",
+                "properties": {
+                  "push": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "email": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "in_app": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "push",
+                  "email",
+                  "in_app"
+                ]
+              },
+              "suppressed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "daily_cap": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "not_active",
+              "opted_out",
+              "no_marketing_consent",
+              "unreachable",
+              "suppressed",
+              "daily_cap"
+            ]
+          }
+        },
+        "required": [
+          "computed_at",
+          "members",
+          "recipients",
+          "excluded"
+        ]
+      },
+      "AdminBroadcastCreate": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "category_key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "push",
+                "email",
+                "in_app"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 3
+          },
+          "audience": {
+            "$ref": "#/components/schemas/BroadcastAudience"
+          },
+          "template_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[NW][0-9]{2}$",
+            "default": null
+          },
+          "content": {
+            "$ref": "#/components/schemas/BroadcastContent"
+          },
+          "deep_link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "scheduled_for": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "category_key",
+          "channels",
+          "audience",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "AdminBroadcastPatch": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "category_key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "push",
+                "email",
+                "in_app"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 3
+          },
+          "audience": {
+            "$ref": "#/components/schemas/BroadcastAudience"
+          },
+          "template_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[NW][0-9]{2}$"
+          },
+          "content": {
+            "$ref": "#/components/schemas/BroadcastContent"
+          },
+          "deep_link": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scheduled_for": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "AdminBroadcastSchedule": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "approver_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "AdminBroadcastCancel": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "AdminAnnouncementPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminAnnouncement"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "prev_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "count_estimate": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "has_more"
+        ]
+      },
+      "AdminAnnouncement": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title_key": {
+            "type": "string"
+          },
+          "body_key": {
+            "type": "string"
+          },
+          "cta_label_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cta_deep_link": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "placement": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "home_banner",
+                "inbox"
+              ]
+            }
+          },
+          "audience": {
+            "$ref": "#/components/schemas/AnnouncementAudience"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "dismissible": {
+            "type": "boolean"
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "published",
+              "archived"
+            ]
+          },
+          "approval_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "created_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "title_key",
+          "body_key",
+          "cta_label_key",
+          "cta_deep_link",
+          "placement",
+          "audience",
+          "starts_at",
+          "ends_at",
+          "dismissible",
+          "priority",
+          "status",
+          "approval_id",
+          "created_by",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "AnnouncementAudience": {
+        "type": "object",
+        "properties": {
+          "countries": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Z]{2}$"
+            },
+            "minItems": 1,
+            "maxItems": 50
+          },
+          "city_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "minItems": 1,
+            "maxItems": 200
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "BASIC",
+                "PENDING_REVIEW",
+                "ACTIVE",
+                "CLASSIC",
+                "SUPER"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 5
+          },
+          "plans": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "free",
+                "premium",
+                "gold"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 3
+          },
+          "locales": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "en",
+                "pcm",
+                "fr"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 3
+          }
+        },
+        "additionalProperties": false
+      },
+      "AdminAnnouncementCreate": {
+        "type": "object",
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.-]{2,160}$"
+          },
+          "body_key": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.-]{2,160}$"
+          },
+          "cta_label_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-zA-Z0-9_.-]{2,160}$",
+            "default": null
+          },
+          "cta_deep_link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "placement": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "home_banner",
+                "inbox"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 2
+          },
+          "audience": {
+            "$ref": "#/components/schemas/AnnouncementAudience"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
+          },
+          "dismissible": {
+            "type": "boolean",
+            "default": true
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "default": 3
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title_key",
+          "body_key",
+          "placement",
+          "audience",
+          "starts_at",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "AdminAnnouncementPatch": {
+        "type": "object",
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.-]{2,160}$"
+          },
+          "body_key": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.-]{2,160}$"
+          },
+          "cta_label_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-zA-Z0-9_.-]{2,160}$"
+          },
+          "cta_deep_link": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "placement": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "home_banner",
+                "inbox"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 2
+          },
+          "audience": {
+            "$ref": "#/components/schemas/AnnouncementAudience"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "dismissible": {
+            "type": "boolean"
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "published",
+              "archived"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "approver_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false
+      },
       "AdminRateLimitPage": {
         "type": "object",
         "properties": {
@@ -28621,6 +30065,2743 @@
             "description": "`provider_error`: Provider error",
             "x-problem-codes": [
               "provider_error"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/notifications/logs": {
+      "get": {
+        "tags": [
+          "Admin notifications: logs"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "notifications.read",
+        "x-rate-limit-policy": null,
+        "summary": "Notification delivery log",
+        "description": "Notifications in a window on `created_at`: the last 24 hours unless `from` is given, never more than 90 days back (rule 20). Parameters are listed by name only.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "number",
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "created_at:desc",
+                "created_at:asc",
+                "created_at"
+              ],
+              "default": "created_at:desc"
+            },
+            "required": false,
+            "name": "sort",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[NW][0-9]{2}$"
+            },
+            "required": false,
+            "name": "template_code",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "push",
+                "email",
+                "sms",
+                "whatsapp",
+                "in_app"
+              ]
+            },
+            "required": false,
+            "name": "channel",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "queued",
+                "batched",
+                "throttled",
+                "sent",
+                "delivered",
+                "opened",
+                "failed",
+                "suppressed"
+              ]
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            },
+            "required": false,
+            "name": "provider",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "user_id",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "to",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of the log.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminNotificationLogPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/notifications/trusted-contact-messages": {
+      "get": {
+        "tags": [
+          "Admin notifications: logs"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "notifications.read",
+        "x-rate-limit-policy": null,
+        "summary": "Trusted-contact messages",
+        "description": "Messages to and from members’ trusted contacts (MOD-13’s table, read here only): the contact masked, no bodies (none are stored). Same window as the notification log.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "number",
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "created_at:desc",
+                "created_at:asc",
+                "created_at"
+              ],
+              "default": "created_at:desc"
+            },
+            "required": false,
+            "name": "sort",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "opt_in_request",
+                "date_shared",
+                "missed_checkin",
+                "stop_confirmation",
+                "reply_yes",
+                "reply_stop",
+                "reply_other"
+              ]
+            },
+            "required": false,
+            "name": "kind",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "outbound",
+                "inbound"
+              ]
+            },
+            "required": false,
+            "name": "direction",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "queued",
+                "batched",
+                "throttled",
+                "sent",
+                "delivered",
+                "opened",
+                "failed",
+                "suppressed"
+              ]
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "user_id",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "to",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of messages.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminTrustedContactMessagePage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/email-suppressions": {
+      "get": {
+        "tags": [
+          "Admin notifications: logs"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "notifications.read",
+        "x-rate-limit-policy": null,
+        "summary": "E-mail suppressions",
+        "description": "Suppressed addresses, masked, newest first; optionally one reason.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "number",
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "created_at:desc",
+                "created_at"
+              ],
+              "default": "created_at:desc"
+            },
+            "required": false,
+            "name": "sort",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "hard_bounce",
+                "complaint",
+                "unsubscribe_marketing",
+                "manual"
+              ]
+            },
+            "required": false,
+            "name": "reason",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of suppressions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminEmailSuppressionPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/email-suppressions/search": {
+      "post": {
+        "tags": [
+          "Admin notifications: logs"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "notifications.read",
+        "x-rate-limit-policy": null,
+        "summary": "Find one suppressed address",
+        "description": "Exact search: the address in the body. The answer shows it masked; 404 when it is not suppressed. Nothing is written.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminEmailSuppressionSearch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The suppression.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminEmailSuppression"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/email-suppressions/remove": {
+      "post": {
+        "tags": [
+          "Admin notifications: logs"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "notifications.templates",
+        "x-rate-limit-policy": null,
+        "summary": "Remove a suppression",
+        "description": "The address gets mail again. A reason is required and audited (`email_suppression.remove`, the address masked). An `unsubscribe_marketing` row is the member’s own choice: 409 (GAP-MOD11-24).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminEmailSuppressionRemove"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The removed suppression.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminEmailSuppression"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "x-problem-codes": [
+              "idempotency_key_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`illegal_state`: Illegal state; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "x-problem-codes": [
+              "illegal_state",
+              "idempotency_key_reused",
+              "idempotency_in_progress"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/broadcasts": {
+      "get": {
+        "tags": [
+          "Admin notifications: broadcasts"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "x-admin-permission": "notifications.templates",
+        "summary": "Broadcasts",
+        "description": "Newest first, optionally by status.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "draft",
+                "pending_approval",
+                "scheduled",
+                "sending",
+                "sent",
+                "cancelled"
+              ]
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of broadcasts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminBroadcastPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Admin notifications: broadcasts"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "x-admin-permission": "notifications.templates",
+        "summary": "Write a broadcast draft",
+        "description": "A new draft. A template or content, never both (content covers exactly the chosen channels, `en` required). The category must exist and is never `security`; a transactional category takes a template only, and a template must belong to the category (rule 17, GAP-MOD11-30). Channels are push, e-mail and in-app (GAP-MOD11-29).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminBroadcastCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The draft.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminBroadcast"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "x-problem-codes": [
+              "idempotency_key_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/broadcasts/{id}": {
+      "get": {
+        "tags": [
+          "Admin notifications: broadcasts"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "x-admin-permission": "notifications.templates",
+        "summary": "One broadcast",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The broadcast.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminBroadcast"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Admin notifications: broadcasts"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "x-admin-permission": "notifications.templates",
+        "summary": "Change a broadcast draft",
+        "description": "Only a draft changes (409 `illegal_state` otherwise), at the version read (`If-Match` with its `ETag`; 412 when another edit came first); the change clears the estimate. A template or content, never both (content covers exactly the chosen channels, `en` required). The category must exist and is never `security`; a transactional category takes a template only, and a template must belong to the category (rule 17, GAP-MOD11-30). Channels are push, e-mail and in-app (GAP-MOD11-29).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^(W\\/)?\"[\\x21\\x23-\\x7E]*\"$"
+            },
+            "required": true,
+            "name": "if-match",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminBroadcastPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The changed draft.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminBroadcast"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "x-problem-codes": [
+              "idempotency_key_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress",
+              "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "`precondition_failed`: If-Match does not match",
+            "x-problem-codes": [
+              "precondition_failed"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "`precondition_required`: If-Match required",
+            "x-problem-codes": [
+              "precondition_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/broadcasts/{id}/estimate": {
+      "post": {
+        "tags": [
+          "Admin notifications: broadcasts"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "x-admin-permission": "notifications.templates",
+        "summary": "Estimate a draft’s reach",
+        "description": "Counts the members and recipients the draft reaches now, after rule 16’s exclusions (only active members; preferences and category defaults; marketing consent; suppressed e-mail; the daily cap over the last 24 hours), and stores it on the draft. Only a draft is estimated.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The draft with its estimate.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminBroadcast"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "x-problem-codes": [
+              "idempotency_key_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress",
+              "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/broadcasts/{id}/schedule": {
+      "post": {
+        "tags": [
+          "Admin notifications: broadcasts"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "x-admin-permission": "notifications.broadcast",
+        "summary": "Ask for approval to send a broadcast",
+        "description": "Rule 15: a draft is sent only after a second admin approves it, and the approval shows its estimate. The estimate must be under 15 minutes old (409 `illegal_state` otherwise; GAP-MOD11-33). The broadcast waits as `pending_approval`; when approved it is `scheduled` (at `scheduled_for`, or at once). A `scheduled_for` in the past is 422.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminBroadcastSchedule"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Sent for approval; nothing is sent yet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminApprovalAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "x-problem-codes": [
+              "idempotency_key_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress",
+              "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/broadcasts/{id}/cancel": {
+      "post": {
+        "tags": [
+          "Admin notifications: broadcasts"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "x-admin-permission": "notifications.broadcast",
+        "summary": "Cancel a broadcast",
+        "description": "From `draft`, `pending_approval` (the requester’s own approval request is withdrawn; anyone else’s can no longer be approved), `scheduled` or `sending` (the delivery job sends no further row of a cancelled broadcast). `sent` and `cancelled` are final (409 `illegal_state`).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminBroadcastCancel"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The cancelled broadcast.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminBroadcast"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "x-problem-codes": [
+              "idempotency_key_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress",
+              "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/announcements": {
+      "get": {
+        "tags": [
+          "Admin notifications: announcements"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "announcements.manage",
+        "x-rate-limit-policy": null,
+        "summary": "Announcements",
+        "description": "Newest first, optionally by status and placement (GAP-MOD11-48).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "number",
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "draft",
+                "published",
+                "archived"
+              ]
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "home_banner",
+                "inbox"
+              ]
+            },
+            "required": false,
+            "name": "placement",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of announcements.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAnnouncementPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Admin notifications: announcements"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "announcements.manage",
+        "x-rate-limit-policy": null,
+        "summary": "Write an announcement",
+        "description": "Always a draft (GAP-MOD11-42). Its keys need not have text yet: publishing checks them (GAP-MOD11-45).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminAnnouncementCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new draft.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAnnouncement"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "x-problem-codes": [
+              "idempotency_key_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/announcements/{id}": {
+      "get": {
+        "tags": [
+          "Admin notifications: announcements"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "announcements.manage",
+        "x-rate-limit-policy": null,
+        "summary": "One announcement",
+        "description": "The announcement, with its `ETag` (`updated_at` in microseconds) for `If-Match`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The announcement.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAnnouncement"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Admin notifications: announcements"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "announcements.manage",
+        "x-rate-limit-policy": null,
+        "summary": "Change, publish or end an announcement",
+        "description": "Field changes, or `status` on its own. `published` publishes a draft at once (200), or for an all-member audience `{}` files an approval (202, rule 18); each key needs published `en` text (422 otherwise). `archived` ends it; that is final. A published announcement takes only `ends_at`, `priority` and `dismissible` (409 `illegal_state`, cause `published_locked`, otherwise; GAP-MOD11-43).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^(W\\/)?\"[\\x21\\x23-\\x7E]*\"$"
+            },
+            "required": true,
+            "name": "if-match",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminAnnouncementPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The changed announcement.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAnnouncement"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Sent for approval; nothing has changed yet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminApprovalAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "x-problem-codes": [
+              "idempotency_key_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress",
+              "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "`precondition_failed`: If-Match does not match",
+            "x-problem-codes": [
+              "precondition_failed"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "`precondition_required`: If-Match required",
+            "x-problem-codes": [
+              "precondition_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
             ],
             "content": {
               "application/problem+json": {

@@ -30,6 +30,8 @@ import {
   createConfigAdminRepository,
   createPlatformConfig,
   createPostgresConfigSource,
+  createPostgresSiteConfigSource,
+  createSiteConfig,
   FLAG_KILL_NOTIFICATION,
   registerConfigExecutors,
   remoteUpdateExecutor,
@@ -40,7 +42,8 @@ import {
 // GAP-MOD02-22, TRX-133), the approval executors on the MOD-01 engine, and the production-mode
 // check of rule 5: the database refuses an unapproved flag or remote-config write and accepts
 // the approved one. Rows this file creates carry the run id and are removed afterwards; the four
-// rule-4 keys it touches are only read.
+// rule-4 keys it touches are only read. `site.help_cache_limit` (TRX-170) is changed through an
+// approval and put back to its seeded 50 in the same test.
 
 const url = process.env.ADMIN_DATABASE_URL;
 
@@ -534,11 +537,18 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
       [configChangedEvent({ kind: 'flag', key: flag, action: 'config.flag.create' })],
       [configChangedEvent({ kind: 'remote_config', key, action: 'config.remote.update' })],
     ]);
+    // Only the config notices this test can cause: a break-glass close in another suite notifies
+    // every super admin, this grant's admin too (`breakglass.closed`; P-0293).
     expect([
       await database.db
         .select({ type: adminNotifications.type })
         .from(adminNotifications)
-        .where(eq(adminNotifications.adminId, glassGrant.adminId)),
+        .where(
+          and(
+            eq(adminNotifications.adminId, glassGrant.adminId),
+            like(adminNotifications.type, 'config.%'),
+          ),
+        ),
       news.filter((item) => item.adminId === glassGrant.adminId),
     ]).toEqual([[], []]);
   });
@@ -661,6 +671,54 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
         );
         expect(res.status).toBe(422);
       }
+    });
+
+    test('TRX-170: site.help_cache_limit is seeded 50, public, 1 to 500; an approved change reaches GET /public/v1/config', async () => {
+      const key = 'site.help_cache_limit';
+      const path = `/config/remote/${key}`;
+      const seeded = await json(await call(editor, 'GET', path));
+      expect(seeded).toMatchObject({
+        key,
+        value: 50,
+        value_type: 'int',
+        is_public: true,
+        min_value: 1,
+        max_value: 500,
+        unit: 'articles',
+        group_key: 'site',
+        permission_key: 'config.remote',
+      });
+      const put = async (value: unknown) =>
+        call(editor, 'PUT', path, { value, reason }, { 'if-match': await etagOf(path) });
+      for (const outside of [0, 501, 2.5, '120']) expect((await put(outside)).status).toBe(422);
+
+      // The website reads the database through the config reader; no cache, so the change shows
+      // at once (in service the 60 s cache bounds it, rule 3).
+      const noCache: ConfigCache = {
+        readRemoteConfig: () => Promise.resolve(null),
+        writeRemoteConfig: () => Promise.resolve(),
+        readFlags: () => Promise.resolve(null),
+        writeFlags: () => Promise.resolve(),
+      };
+      const config = createPlatformConfig({
+        source: createPostgresConfigSource(database),
+        cache: noCache,
+        logger: createLogger('error'),
+      });
+      const site = createSiteConfig({
+        source: createPostgresSiteConfigSource(database),
+        flags: config.flags,
+        remoteConfig: config.remoteConfig,
+      });
+      expect((await site.read()).help_cache_limit).toBe(50);
+      try {
+        await approve(await put(120));
+        expect((await site.read()).help_cache_limit).toBe(120);
+        expect((await config.remoteConfig.publicValues())[key]).toBe(120);
+      } finally {
+        await approve(await put(50));
+      }
+      expect((await site.read()).help_cache_limit).toBe(50);
     });
 
     test("rule 6: the row's own permission decides who may ask and approve", async () => {

@@ -9,7 +9,9 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
-  workers: 2,
+  // One worker per core on CI (GitHub's public-repository runner has four); two on a shared
+  // laptop. The suite is fully parallel: each test opens its own page on the static gallery.
+  workers: process.env.CI ? 4 : 2,
   reporter: process.env.CI ? [['github'], ['list']] : 'list',
   use: {
     baseURL: `http://localhost:${PORT}`,
