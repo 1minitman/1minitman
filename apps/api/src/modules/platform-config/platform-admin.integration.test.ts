@@ -874,6 +874,13 @@ describe.skipIf(!url || !queueUrl || !memberUrl)('the platform admin API on Post
       );
       expect(city).toMatchObject({ status: 'executed' });
       expect(city?.target_id).toBe(city?.id);
+      // Its audit row names the city too (TRX-178).
+      const [audit] = await rows(
+        database,
+        sql`SELECT target_id FROM admin_audit_log
+             WHERE approval_id = ${created}::uuid AND action = 'config.market.city.create'`,
+      );
+      expect(audit?.target_id).toBe(city?.id);
     });
   });
 
