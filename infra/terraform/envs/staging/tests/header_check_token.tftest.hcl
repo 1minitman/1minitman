@@ -50,8 +50,8 @@ run "on_reaches_the_site_host_only" {
     error_message = "With the switch on, the site application exists and has the token."
   }
   assert {
-    condition     = tolist(module.access_site[0].destinations) == tolist(["staging.example.org"])
-    error_message = "The site application lists the website's custom host alone."
+    condition     = tolist(module.access_site[0].destinations) == tolist(["staging.example.org/*"])
+    error_message = "The site application lists the website's custom host, every path, alone (not the bare host the shared one lists until the switch completes)."
   }
   assert {
     condition     = !contains(local.shared_access_hosts, "staging.example.org")
