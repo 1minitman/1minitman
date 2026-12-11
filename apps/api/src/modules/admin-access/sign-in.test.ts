@@ -344,18 +344,33 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
   test('wrong e-mail and wrong password: same answer, same time (rule 8)', async () => {
     keepFloor = true;
     const admins = [await makeAdmin('timing-a'), await makeAdmin('timing-b')];
+    // The floor's wait, measured: the floor pads each answer with `Bun.sleep`, so every wait of
+    // a request is timed here, with the time it asked for.
+    const realSleep = Bun.sleep;
+    const waits: { askedMs: number; ms: number }[] = [];
+    const sleepSpy = spyOn(Bun, 'sleep').mockImplementation(async (ms) => {
+      const started = performance.now();
+      await realSleep(ms as number);
+      waits.push({ askedMs: Number(ms), ms: performance.now() - started });
+    });
     const timed = async (email: string, password?: string) => {
       const checksBefore = passwordChecks;
       const hashMsBefore = passwordCheckMs;
+      waits.length = 0;
       const start = performance.now();
       const res = await signInPassword(email, nextIp(), password);
       const ms = performance.now() - start;
       const checks = passwordChecks - checksBefore;
       // The argon2 parameters of the hash checked: `$argon2id$v=19$m=…,t=…,p=…`.
       const params = hashesChecked.at(-1)!.split('$').slice(0, 4).join('$');
-      // Time spent outside the hash: the account lookup, the attempt row, the answer, and the
-      // floor's wait when the hash ends before it.
-      return { res, checks, params, ms, restMs: ms - (passwordCheckMs - hashMsBefore) };
+      // At most one wait, the floor's, and never longer than the floor asked for.
+      expect(waits.length).toBeLessThanOrEqual(1);
+      expect(waits.every((w) => w.askedMs > 0 && w.askedMs <= FLOOR_MS)).toBe(true);
+      const floorWaitMs = waits.reduce((sum, w) => sum + w.ms, 0);
+      // Time spent outside the hash and the floor's wait: the account lookup, the attempt row,
+      // the failure count and the answer, the work a path could do more of than the other.
+      const hashMs = passwordCheckMs - hashMsBefore;
+      return { res, checks, params, ms, restMs: ms - hashMs - floorWaitMs };
     };
     const median = (xs: number[]) => [...xs].sort((x, y) => x - y)[Math.floor(xs.length / 2)]!;
     const unknownMs: number[] = [];
@@ -363,43 +378,50 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     const restGaps: number[] = [];
     type Problem = Record<string, unknown>;
     let first: { a: Problem; b: Problem } = { a: {}, b: {} };
-    // Each round times one request of each path back to back, and which goes first alternates,
-    // so drift on a shared runner and any first-of-round cost fall on both alike.
-    for (let i = 0; i < 9; i++) {
-      const unknownCall = () => timed(`nobody.${i}.${run}@1minit.com`);
-      const wrongCall = () => timed(admins[i % 2]!.email, 'not the password at all');
-      const unknownFirst = i % 2 === 0;
-      const one = await (unknownFirst ? unknownCall() : wrongCall());
-      const two = await (unknownFirst ? wrongCall() : unknownCall());
-      const [unknown, wrong] = unknownFirst ? [one, two] : [two, one];
-      expect(unknown.res.status).toBe(401);
-      expect(wrong.res.status).toBe(401);
-      // The same hash work on both paths, whatever the clock says: exactly one hash checked
-      // each, with the same argon2 cost (the dummy hash is made with the real parameters).
-      expect([unknown.checks, wrong.checks]).toEqual([1, 1]);
-      expect(unknown.params).toStartWith('$argon2id$');
-      expect(unknown.params).toBe(wrong.params);
-      unknownMs.push(unknown.ms);
-      wrongMs.push(wrong.ms);
-      restGaps.push(unknown.restMs - wrong.restMs);
-      if (i === 0)
-        first = {
-          a: (await unknown.res.json()) as Problem,
-          b: (await wrong.res.json()) as Problem,
-        };
+    try {
+      // Each round times one request of each path back to back, and which goes first alternates,
+      // so drift on a shared runner and any first-of-round cost fall on both alike.
+      for (let i = 0; i < 9; i++) {
+        const unknownCall = () => timed(`nobody.${i}.${run}@1minit.com`);
+        const wrongCall = () => timed(admins[i % 2]!.email, 'not the password at all');
+        const unknownFirst = i % 2 === 0;
+        const one = await (unknownFirst ? unknownCall() : wrongCall());
+        const two = await (unknownFirst ? wrongCall() : unknownCall());
+        const [unknown, wrong] = unknownFirst ? [one, two] : [two, one];
+        expect(unknown.res.status).toBe(401);
+        expect(wrong.res.status).toBe(401);
+        // The same hash work on both paths, whatever the clock says: exactly one hash checked
+        // each, with the same argon2 cost (the dummy hash is made with the real parameters).
+        expect([unknown.checks, wrong.checks]).toEqual([1, 1]);
+        expect(unknown.params).toStartWith('$argon2id$');
+        expect(unknown.params).toBe(wrong.params);
+        unknownMs.push(unknown.ms);
+        wrongMs.push(wrong.ms);
+        restGaps.push(unknown.restMs - wrong.restMs);
+        if (i === 0)
+          first = {
+            a: (await unknown.res.json()) as Problem,
+            b: (await wrong.res.json()) as Problem,
+          };
+      }
+    } finally {
+      sleepSpy.mockRestore();
     }
     const { a, b } = first;
     expect(a.reason).toBe('invalid_credentials');
     expect({ ...b, instance: a.instance, request_id: a.request_id } as Problem).toEqual(a);
     // Neither path answers before the floor.
     expect(Math.min(...unknownMs, ...wrongMs)).toBeGreaterThanOrEqual(FLOOR_MS - 5);
-    // With the hash work equal, what is left to differ is the time outside it, compared round by
-    // round. Timing whole requests compared mostly the hash: on a loaded runner it is nearly all
-    // of a request and swings by more than the bound from one call to the next (165 ms against
-    // 139 ms on CI). Outside the hash a request takes tens of milliseconds and the rounds agree
-    // within about 10 ms, even with the CPU saturated, so a path with extra work moves this
-    // median by all of that work. The bound: 50 ms, or a twentieth of the typical time on a slow
-    // machine, a third of the sixth the whole-request check allowed.
+    // With the hash work equal, what is left to differ is the time outside the hash and the
+    // floor's wait, compared round by round. Timing whole requests compared mostly the hash: on a
+    // loaded runner it is nearly all of a request and swings by more than the bound from one call
+    // to the next (165 ms against 139 ms on CI). The floor's wait is taken out too: a request
+    // that ends inside the floor waits the floor minus its hash time, so counting the wait as
+    // "outside the hash" compared the two hashes again (a 79 ms median gap on a loaded runner,
+    // P-0295). What is left takes tens of milliseconds and the rounds agree within about 10 ms,
+    // even with the CPU saturated, so a path with extra work moves this median by all of that
+    // work. The bound: 50 ms, or a twentieth of the typical time on a slow machine, a third of
+    // the sixth the whole-request check allowed.
     const typical = median([...unknownMs, ...wrongMs]);
     expect(Math.abs(median(restGaps))).toBeLessThan(Math.max(50, typical / 20));
   }, 60_000);
