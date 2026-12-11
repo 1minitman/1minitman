@@ -2,6 +2,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkRows } from './record-rows.mjs';
 import { checkRecords, renderBoard } from './records.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -109,6 +110,10 @@ for (const file of walk('apps/api/src')) {
 // on a sweep branch (records-sweep-*) it must equal what `pnpm records:board` writes.
 problems.push(...checkRecords());
 const branch = process.env.GITHUB_HEAD_REF ?? '';
+// Plan and LOG-03 change logs and LOG-03's section 2.1 register come from row files
+// (docs/log/rows/, P-0359): every table is what its files give, and a records sweep leaves no
+// `version: next` row unstamped.
+problems.push(...checkRows({ sweep: branch.startsWith('records-sweep-') }));
 if (branch.startsWith('records-sweep-')) {
   const log = readFileSync(join(root, 'docs/1MM-LOG-01-PROGRESS.md'), 'utf8');
   if (!log.includes(`\n\n${renderBoard()}\n\n`))

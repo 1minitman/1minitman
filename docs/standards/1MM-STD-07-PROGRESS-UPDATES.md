@@ -3,7 +3,7 @@
 |              |                                                                                                                                                                                                                                                                                                                |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Document** | 1MM-STD-07                                                                                                                                                                                                                                                                                                     |
-| **Status**   | Approved baseline · v1.1 · 10 Dec 2026                                                                                                                                                                                                                                                                         |
+| **Status**   | Approved baseline · v1.2 · 11 Dec 2026                                                                                                                                                                                                                                                                         |
 | **Audience** | Engineers and coding agents                                                                                                                                                                                                                                                                                    |
 | **Owner**    | Engineering lead (code owners)                                                                                                                                                                                                                                                                                 |
 | **Sources**  | [TR §17.2], [TR §17.3]; repo: `.github/workflows/ci.yml`, `.github/pull_request_template.md`                                                                                                                                                                                                                   |
@@ -164,6 +164,38 @@ unchanged and the red check named.
    their own change logs; they do not record progress.
 9. **Size.** Entry files are not archived. The archives of entries before P-0200 (1MM-LOG-05 to
    1MM-LOG-08) stay as they are, linked from the log and from [1MM-INDEX](../1MM-INDEX.md).
+10. **Change-log and extension rows are files** (§6.1). A pull request never edits a generated
+    table.
+
+### 6.1 Rows as files
+
+The change logs of the execution plans (`docs/execution/1MM-EXE-*.md`, except the frozen
+1MM-EXE-MOD-00-ARCHIVE) and of [1MM-LOG-03](../1MM-LOG-03-TECHNICAL-REFERENCE-EXTENSIONS.md), and
+LOG-03's register of extensions after the baseline (section 2.1), are generated from one file per
+row under `docs/log/rows/` (P-0359, owner-approved 11 Dec 2026), the way the board is generated
+from the entry files. Parallel pull requests then never edit the same table line.
+
+| Table               | Row file                                                 | What a pull request writes                                      |
+| ------------------- | -------------------------------------------------------- | --------------------------------------------------------------- |
+| A plan's change log | `docs/log/rows/plans/<MOD-nn or EXE-nn>/<P-nnnn>[-n].md` | `version: next`, `---`, then the row with `next` as its version |
+| LOG-03 section 2.1  | `docs/log/rows/log03/trx/TRX-nnn.md`                     | `---`, then the row (shown at once, in TRX order)               |
+| LOG-03's change log | `docs/log/rows/log03/changes/<P-nnnn>[-n].md`            | `version: next`, `---`, then the row with `next` as its version |
+
+- **Numbering.** The records sweep runs `pnpm records:stamp`: each `next` row gets the next version
+  of its table and a `seq:` (its position), in the order the rows merged, and each stamped plan's
+  **Status** names its newest version. Plan and LOG-03 version numbers are therefore no longer
+  handed out; P-, TRX-, gap and migration numbers still come from the coordinator. Stamped files
+  are records: the sweep edits them, and no one else does. A row whose text names another plan's
+  version names it as it stands on `develop` when written.
+- **Generation.** `pnpm records:tables` writes every table between its `rows:start` and
+  `rows:end` markers, rows exactly as their files hold them (Prettier leaves them alone, so a row
+  never changes when another lands). A `next` row is not shown until stamped.
+- **Checks.** `pnpm check:repo` fails when a row file is malformed, when a table is not what its
+  files give (someone edited the table), on a reused `seq:` or version, or, on a `records-sweep-*`
+  branch, while a `next` row is left.
+- **Pull requests opened before rows were files** run `pnpm records:rows-split P-nnnn` on their
+  own entries once: their "Plan change-log row" and "LOG-03 rows" sections become row files, and
+  the sections leave the entry.
 
 ## 7. How a reviewer uses the log
 
@@ -189,7 +221,8 @@ the other template changes as GAP-STD08-01 in [1MM-STD-08](1MM-STD-08-CONTRIBUTI
 
 ## Change log
 
-| Version | Date        | Change                                                                                                                                                                                                                                                               |
-| ------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| v1.0    | 24 Nov 2026 | Approved baseline                                                                                                                                                                                                                                                    |
-| v1.1    | 10 Dec 2026 | Entries are one file each in `docs/log/entries/` from P-0200; the board is generated from `docs/log/module-states.json` and the entries by `pnpm records:board`, and refreshed by records sweeps; §1, §2 rule 4, §3, §5 item 5, §6 rules 3, 6, 8 and 9, §7 (P-0206). |
+| Version | Date        | Change                                                                                                                                                                                                                                                                                       |
+| ------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v1.0    | 24 Nov 2026 | Approved baseline                                                                                                                                                                                                                                                                            |
+| v1.1    | 10 Dec 2026 | Entries are one file each in `docs/log/entries/` from P-0200; the board is generated from `docs/log/module-states.json` and the entries by `pnpm records:board`, and refreshed by records sweeps; §1, §2 rule 4, §3, §5 item 5, §6 rules 3, 6, 8 and 9, §7 (P-0206).                         |
+| v1.2    | 11 Dec 2026 | §6 rule 10 and §6.1: plan and 1MM-LOG-03 change-log rows and LOG-03 section 2.1 rows are one file each under `docs/log/rows/`, generated into their tables and numbered by the records sweep; plan and LOG-03 version numbers are no longer handed out (P-0359, owner-approved 11 Dec 2026). |
