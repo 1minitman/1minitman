@@ -108,13 +108,17 @@ export const postgresSignupAccounts = (
       }
       const [device] = await tx.execute<{ id: string }>(sql`
         INSERT INTO devices (user_id, fingerprint_hash, platform, integrity_verdict,
-                             integrity_checked_at, last_ip)
+                             integrity_checked_at, last_ip, model, os_version, last_city)
         VALUES (${memberId}::uuid, ${bytes(input.deviceHash)}, ${input.platform}::platform_t,
-                ${input.verdict}, now(), ${input.ip}::inet)
+                ${input.verdict}, now(), ${input.ip}::inet, ${input.details?.model ?? null},
+                ${input.details?.osVersion ?? null}, ${input.details?.city ?? null})
         ON CONFLICT (user_id, fingerprint_hash) DO UPDATE
            SET platform = EXCLUDED.platform, integrity_verdict = EXCLUDED.integrity_verdict,
                integrity_checked_at = EXCLUDED.integrity_checked_at,
-               last_seen_at = now(), last_ip = EXCLUDED.last_ip
+               last_seen_at = now(), last_ip = EXCLUDED.last_ip,
+               model = COALESCE(EXCLUDED.model, devices.model),
+               os_version = COALESCE(EXCLUDED.os_version, devices.os_version),
+               last_city = COALESCE(EXCLUDED.last_city, devices.last_city)
         RETURNING id::text AS id`);
       const pair = await sessions.startSession(tx, {
         memberId,

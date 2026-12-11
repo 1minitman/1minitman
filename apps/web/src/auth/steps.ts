@@ -1,3 +1,4 @@
+import type { Provider } from '../lib/oauth';
 import type { AccountStatus, CodeChannel } from '../lib/sign-in';
 
 /** A sign-in waiting for the new-device code (L2, L3). */
@@ -26,7 +27,18 @@ export type Step =
   | { kind: 'resetStart'; email?: string | undefined; notice?: string | undefined }
   | { kind: 'resetCode'; email: string; sent: ResetCode }
   | { kind: 'resetPassword'; token: string }
-  | { kind: 'resetDone' };
+  | { kind: 'resetDone' }
+  // Google and Apple (MOD-03-WEB-01c): S1·E, S2, and S2's "Email me a code instead".
+  | { kind: 'notLinked'; provider: Provider }
+  | { kind: 'linkAccount'; link: PendingLink; notice?: string | undefined }
+  | { kind: 'linkCode'; link: PendingLink; sent: SentCode };
+
+/** A provider identity waiting to be linked to the account it names (S2, rule 16). */
+export interface PendingLink {
+  provider: Provider;
+  token: string;
+  emailHint: string;
+}
 
 /** A reset code sent by `POST /v1/auth/password/reset/start`. */
 export interface ResetCode {
