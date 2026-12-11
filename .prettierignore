@@ -14,3 +14,5 @@ packages/tokens/tokens.json
 apps/admin/src/routeTree.gen.ts
 **/*.svg
 results.sarif
+# Table rows as files (P-0359): data, one table line each, kept byte for byte; `---` would read as a heading.
+docs/log/rows/
