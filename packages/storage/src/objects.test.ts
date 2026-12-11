@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import {
   deleteObject,
+  getObjectText,
   headObject,
   ObjectStoreError,
   putObject,
@@ -76,5 +77,40 @@ describe('deleteObject', () => {
     });
     expect(local.objects.has('backups/exports/b.csv')).toBe(true);
     await expect(deleteObject(target(), '../x')).rejects.toThrow('invalid object key');
+  });
+});
+
+describe('getObjectText', () => {
+  test('reads back what was put, as text; null when there is none', async () => {
+    const text = '{"locale":"en","strings":{"a":"Ă b"}}';
+    await putObject(target(), 'i18n/en/v1.json', {
+      file: new Blob([text]),
+      sha256: sha256Hex(text),
+      contentType: 'application/json',
+    });
+    expect(await getObjectText(target(), 'i18n/en/v1.json')).toBe(text);
+    expect(await getObjectText(target(), 'i18n/en/missing.json')).toBeNull();
+  });
+
+  test('any other answer is an ObjectStoreError with the operation and status only', async () => {
+    const error = await getObjectText(target('not-the-secret'), 'i18n/en/v1.json').catch(
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(ObjectStoreError);
+    expect(error).toMatchObject({ operation: 'get', status: 403 });
+    expect(String((error as Error).message)).not.toContain('not-the-secret');
+  });
+
+  test('refuses an invalid key before any request', async () => {
+    let calls = 0;
+    const counting: ObjectTarget = {
+      ...target(),
+      fetch: (() => {
+        calls += 1;
+        return Promise.resolve(new Response(''));
+      }) as unknown as typeof fetch,
+    };
+    await expect(getObjectText(counting, '../escape')).rejects.toThrow('invalid object key');
+    expect(calls).toBe(0);
   });
 });
