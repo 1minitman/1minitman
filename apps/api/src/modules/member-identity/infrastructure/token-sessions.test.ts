@@ -126,6 +126,41 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       expect(isPair(third)).toBe(true);
     });
 
+    test("reuse also removes that device's push tokens; another device keeps its own", async () => {
+      const memberId = await newMember();
+      const deviceOf = async (label: string) => {
+        const [row] = await admin.db.execute<{ id: string }>(sql`
+          INSERT INTO devices (user_id, fingerprint_hash, platform)
+          VALUES (${memberId}::uuid, sha256(${`${run}.${label}`}::bytea), 'android')
+          RETURNING id::text AS id`);
+        return row!.id;
+      };
+      const [stolen, safe] = [await deviceOf('reuse-a'), await deviceOf('reuse-b')];
+      const startOn = (deviceId: string) =>
+        withMemberTx(database, memberId, (tx) =>
+          service.startSession(tx, { memberId, authMethod: 'password', ip: '192.0.2.1', deviceId }),
+        );
+      const pair = await startOn(stolen);
+      await startOn(safe);
+      for (const [deviceId, label] of [
+        [stolen, 'a'],
+        [safe, 'b'],
+      ] as const) {
+        await admin.db.execute(sql`
+          INSERT INTO push_tokens (user_id, device_id, token, platform)
+          VALUES (${memberId}::uuid, ${deviceId}::uuid,
+                  ${`ExponentPushToken[ts${run.replaceAll('-', '')}${label}]`}, 'android')`);
+      }
+      const count = async (deviceId: string) => {
+        const [row] = await admin.db.execute<{ n: number }>(sql`
+          SELECT count(*)::int AS n FROM push_tokens WHERE device_id = ${deviceId}::uuid`);
+        return row!.n;
+      };
+      await service.refresh(pair.refreshToken);
+      expect(await service.refresh(pair.refreshToken)).toEqual({ refused: 'token_reuse' });
+      expect([await count(stolen), await count(safe)]).toEqual([0, 1]);
+    });
+
     test('reuse of a used token ends the family: session revoked, newest token dead, denied', async () => {
       const { pair } = await start();
       const next = (await service.refresh(pair.refreshToken)) as TokenPair;
