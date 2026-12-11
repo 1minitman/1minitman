@@ -7116,8 +7116,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The latest audit chain verification
-         * @description The newest `admin_audit_chain_runs` row by start time, running or finished.
+         * The latest audit chain verifications
+         * @description The newest nightly `admin_audit_chain_runs` row by start time (`run_by` null), running or finished, and apart from it the newest range check (`run_by` set; TRX-181). A clean range check never replaces a broken or failed nightly run.
          */
         get: {
             parameters: {
@@ -7128,7 +7128,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description The latest run, or null before the first. */
+                /** @description The latest nightly run and the latest range check, each null before the first. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -7300,7 +7300,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/v1/matrix/exports": {
+    "/admin/v1/audit/chain-runs": {
         parameters: {
             query?: never;
             header?: never;
@@ -7310,8 +7310,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Ask for a permission matrix export
-         * @description [ADM A05] "Export CSV" (GAP-MOD01-42, TRX-184): a reason and step-up under `audit.export`. Queues a CSV of every permission against every live role for `exports.admin.build` (module `A05`, kind `role_matrix`); a granted cell holds the allowed scope kinds. Writes `role.matrix.export` (GAP-MOD01-57).
+         * Check a range of the audit chain now
+         * @description [ADM A07] "Verify range now": up to 7 days, `to` not in the future. Files a run of `audit.verify_chain` for the worker, which checks that range only and stores the run with `run_by` and the range; it shows as `range_run` in `GET /audit/chain-status`. One request waits at a time (409 `duplicate`). The only way to file this job. Writes `audit.chain.verify_request`.
          */
         post: {
             parameters: {
@@ -7324,17 +7324,17 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["RoleMatrixExportRequest"];
+                    "application/json": components["schemas"]["AuditChainRunRequest"];
                 };
             };
             responses: {
-                /** @description The queued export. */
+                /** @description The request is filed. */
                 202: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminExport"];
+                        "application/json": components["schemas"]["AuditChainRunRequested"];
                     };
                 };
                 /** @description `idempotency_key_required`: Idempotency-Key required */
@@ -7364,7 +7364,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `duplicate`: Duplicate; `illegal_state`: Illegal state */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -19493,6 +19493,7 @@ export interface components {
         };
         AuditChainStatus: {
             run: components["schemas"]["AuditChainRun"];
+            range_run: components["schemas"]["AuditChainRun"];
         };
         AuditChainRun: {
             /** Format: uuid */
@@ -19567,10 +19568,15 @@ export interface components {
             format: "csv" | "jsonl";
             reason: string;
         };
-        RoleMatrixExportRequest: {
-            /** @enum {string} */
-            format: "csv";
-            reason: string;
+        AuditChainRunRequested: {
+            /** Format: uuid */
+            request_id: string;
+        };
+        AuditChainRunRequest: {
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
         };
         AuditEntryDetail: components["schemas"]["AuditEntry"] & {
             before: {
