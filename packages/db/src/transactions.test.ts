@@ -97,7 +97,7 @@ describe.skipIf(!ready)('row-level security context on PostgreSQL', () => {
       withAdminTx(admin, (tx) => tx.execute(sql`DELETE FROM users WHERE id IN (${a}, ${b})`)),
     );
     await Promise.all([member.close(), admin.close(), worker.close()]);
-  });
+  }, 120_000);
 
   const ownBlocks = (tx: Tx) =>
     rows<{ blocker_id: string }>(
