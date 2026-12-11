@@ -395,6 +395,13 @@ its routes.
    connected to the services, so nothing deploys without the gated migration step.
 7. If CD is not set up yet: `railway up --service api` and `--service worker` from a clean
    checkout of `develop`, then run the smoke check by hand.
+8. The first admins (`MOD-01-API-09` (d)): in `apps/api`, run
+   `bun src/cli/bootstrap-admins.ts --env staging` with the inputs its header names
+   (`ADMIN_DATABASE_URL`, `ADMIN_CONSOLE_ORIGIN`, the field key), from the password manager and
+   never a file. Until GAP-MOD00-45 (a) is decided, the hosted database cannot carry `app.env` as
+   a role or database setting, so point `ADMIN_DATABASE_URL` at the database's direct host (not
+   the pooled one) and add the start-up option `options=-c app.env=staging` (in a connection URL:
+   `options=-c%20app.env%3Dstaging`). The transaction pooler does not pass start-up options on.
 
 ### Smoke check
 
