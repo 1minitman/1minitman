@@ -8,7 +8,7 @@ import {
   registerPushToken,
   sendablePushTokens,
 } from './push-tokens';
-import { databaseReady } from './test-env';
+import { databaseReady, withSharedTablesLock } from './test-env';
 import { withMemberTx, withWorkerTx, type Tx } from './transactions';
 
 // MOD-11-API-02 on PostgreSQL 16 [SQL]: the token lifecycle (GAP-MOD11-58), the send filter and
@@ -26,10 +26,16 @@ describe.skipIf(!ready)('push tokens on PostgreSQL', () => {
     member = createDatabase({ url: urls.member ?? '', surface: 'member', appEnv: 'local', max: 2 });
   });
   afterAll(async () => {
-    if (users.length > 0) await worker.sql`DELETE FROM users WHERE id = ANY(${users}::uuid[])`;
+    // A user delete cascades into partitioned tables: under the lock partition DDL takes (40P01).
+    if (users.length > 0) {
+      await withSharedTablesLock(
+        () => worker.sql`DELETE FROM users WHERE id = ANY(${users}::uuid[])`,
+        urls.worker,
+      );
+    }
     await worker.close();
     await member.close();
-  });
+  }, 120_000);
 
   /** A member with one device and a session on it; `device: false` gives a session with none. */
   const signedIn = async (device = true) => {

@@ -98,7 +98,7 @@ afterAll(async () => {
     });
   }
   await Promise.all([api.end(), worker.end(), admin.end(), queue.end()]);
-});
+}, 120_000);
 
 describe.skipIf(!ready)(
   'change set 0007 · matching functions as the member API (SC-02, SC-06)',
