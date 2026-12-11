@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
+import { ErrorText, useAnnounceChange } from '@/components/feedback';
 import { session } from '@/lib/auth/session';
 import {
   clock,
@@ -38,6 +39,13 @@ export default function VerifyCode() {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
+
+  const resendReady =
+    sent !== null && new Date(sent.code.resend_at).getTime() - now <= 0
+      ? t('auth.enterCode.resend')
+      : null;
+  // The countdown is not a live region (it would speak every second): its end is said once.
+  useAnnounceChange(resendReady);
 
   if (!pending || !sent) return null;
   const { channel } = sent;
@@ -81,9 +89,13 @@ export default function VerifyCode() {
     setError(null);
     try {
       const result = await signInCalls.verifyDevice(pending.token, code);
-      await session.begin(result.pair);
+      // The code is spent: a session that cannot begin leaves the entry route to decide.
+      const begun = await session.begin(result.pair).then(
+        () => true,
+        () => false,
+      );
       store.signedIn(result.newDevice);
-      router.replace('/signed-in');
+      router.replace(begun ? '/signed-in' : '/');
     } catch (thrown) {
       setError(toAppError(thrown));
       setCode('');
@@ -139,23 +151,14 @@ export default function VerifyCode() {
           />
         </View>
         {message ? (
-          <Text
-            accessibilityRole="alert"
-            variant="body-sm"
-            className="mt-3 text-error"
-            testID="verifyCode.error"
-          >
-            {message}
-          </Text>
+          <View className="mt-3">
+            <ErrorText testID="verifyCode.error">{message}</ErrorText>
+          </View>
         ) : null}
 
         <View className="mt-5 min-h-11 flex-row items-center justify-between">
           {waitMs > 0 ? (
-            <Text
-              className="text-fg-3"
-              accessibilityLiveRegion="polite"
-              testID="verifyCode.resendIn"
-            >
+            <Text className="text-fg-3" testID="verifyCode.resendIn">
               {fillMessage(t('auth.enterCode.resendIn'), { time: clock(waitMs) })}
             </Text>
           ) : (

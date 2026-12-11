@@ -151,11 +151,9 @@ describe('sign-in rules', () => {
 
 describe("the app's sign-in calls", () => {
   it('go out on the unsigned member client (no member token yet)', async () => {
-    const post = jest
-      .spyOn(unsignedApi, 'POST')
-      .mockResolvedValue({
-        data: { destination_hint: 'h', resend_at: AT, expires_at: LATER },
-      } as never);
+    const post = jest.spyOn(unsignedApi, 'POST').mockResolvedValue({
+      data: { destination_hint: 'h', resend_at: AT, expires_at: LATER },
+    } as never);
     await expect(signInCalls.startDevice('pending-1', 'email')).resolves.toMatchObject({
       destination_hint: 'h',
     });

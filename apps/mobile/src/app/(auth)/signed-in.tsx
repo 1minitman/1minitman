@@ -1,9 +1,9 @@
 import { LogoRing, Text } from '@1minitman/ui-native';
 import { useRouter, type Href } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { signInDevice } from '@/lib/auth/device';
+import { deviceDetails } from '@/lib/auth/device';
 import { destinationFor, routeFor } from '@/lib/auth/guards';
 import { linkFor } from '@/lib/auth/links';
 import { fillMessage } from '@/lib/format';
@@ -28,20 +28,8 @@ export default function SignedIn() {
   const newDevice = useSignInStore((state) => state.newDevice);
   const secure = linkFor('secureAccount');
   const member = useSessionStore((state) => state.member);
-  const [device, setDevice] = useState<string | null>(null);
-
-  // The phone as the sign-in described it (`signInDevice`, MOD-01's hook beside device_id).
-  useEffect(() => {
-    let live = true;
-    void (async () => {
-      // Until the hook names the phone (MOD-01's device fields), the notice leaves that line out.
-      const sent: { device_id: string; device?: { model?: string } } = await signInDevice();
-      if (live) setDevice(sent.device?.model ?? null);
-    })();
-    return () => {
-      live = false;
-    };
-  }, []);
+  // The phone as the sign-in described it (`deviceDetails`, P-0362).
+  const device = deviceDetails()?.model ?? null;
 
   // Then the member's first screen, chosen as the entry route chooses it.
   useEffect(() => {

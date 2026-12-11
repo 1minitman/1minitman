@@ -1,5 +1,12 @@
-import { useState } from 'react';
-import { Pressable, TextInput, View, type TextInputProps } from 'react-native';
+import { useEffect, useState } from 'react';
+import {
+  AccessibilityInfo,
+  Platform,
+  Pressable,
+  TextInput,
+  View,
+  type TextInputProps,
+} from 'react-native';
 import { Text } from './text';
 
 /** The words of the Show / Hide control. The component has no words of its own. */
@@ -17,7 +24,7 @@ export interface TextFieldToggle {
 
 export interface TextFieldProps extends Omit<
   TextInputProps,
-  'secureTextEntry' | 'accessibilityLabel' | 'accessibilityHint' | 'children'
+  'secureTextEntry' | 'accessibilityLabel' | 'accessibilityHint' | 'aria-label' | 'children'
 > {
   /** The visible label, which is also the input's accessible name. */
   label: string;
@@ -42,7 +49,9 @@ export interface TextFieldProps extends Omit<
 /**
  * A labelled single-line input, 48 px high, with a hint, an error and an optional Show / Hide
  * control. Every word arrives as a prop. Native has no `aria-describedby`: the hint or the error
- * becomes the input's accessibility hint, and the error is also announced as an alert.
+ * becomes the input's accessibility hint, and the error is also announced: as an assertive live
+ * region on Android, and through `announceForAccessibility` on iOS, where neither the live region
+ * nor the alert role speaks.
  */
 export const TextField = ({
   label,
@@ -64,6 +73,11 @@ export const TextField = ({
   };
   const described = error || hint || undefined;
 
+  // iOS has no live regions and does not speak `alert`: announce each new error (review of #357).
+  useEffect(() => {
+    if (error && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(error);
+  }, [error]);
+
   return (
     <View className={`gap-2 ${className}`}>
       <Text variant="caption" nativeID={`${testID}.label`}>
@@ -75,14 +89,16 @@ export const TextField = ({
         }`}
       >
         <TextInput
+          maxFontSizeMultiplier={2}
+          className="h-12 flex-1 px-4 font-body text-16 text-fg"
+          {...input}
+          // After the spread: the visible label stays the accessible name, whatever is passed.
           accessibilityLabel={label}
+          aria-label={label}
           accessibilityHint={described}
           aria-invalid={error ? true : undefined}
           secureTextEntry={secure && !shown}
-          maxFontSizeMultiplier={2}
-          className="h-12 flex-1 px-4 font-body text-16 text-fg"
           testID={testID}
-          {...input}
         />
         {secure && toggle ? (
           <Pressable

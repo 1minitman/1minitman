@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
 import Locked from '@/app/(auth)/locked';
 import SignIn from '@/app/(auth)/sign-in';
 import SignedIn, { SIGNED_IN_HOLD_MS } from '@/app/(auth)/signed-in';
@@ -22,6 +22,7 @@ const mockRouter = {
 };
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
 jest.mock('@/lib/auth/session', () => ({ session: { begin: jest.fn() } }));
+jest.mock('@/lib/auth/device', () => ({ deviceDetails: jest.fn(() => ({ model: 'iPhone 15' })) }));
 jest.mock('@/lib/auth/sign-in', () => ({
   ...jest.requireActual('@/lib/auth/sign-in'),
   signInCalls: { login: jest.fn(), startDevice: jest.fn(), verifyDevice: jest.fn() },
@@ -49,8 +50,17 @@ const refusal = (reason: string, extra: Partial<AppError> = {}) =>
     ...extra,
   });
 
+const startedOn = Platform.OS;
 beforeEach(() => {
   jest.clearAllMocks();
+  Platform.OS = startedOn;
+  begin.mockResolvedValue({
+    id: 'm1',
+    status: 'active',
+    onboarding_step: 10,
+    onboarding_completed_at: null,
+    locale: 'en',
+  });
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
   useSignInStore.getState().reset();
   for (const key of Object.keys(AUTH_LINKS)) delete AUTH_LINKS[key as keyof typeof AUTH_LINKS];
@@ -104,6 +114,23 @@ describe('L1 sign in', () => {
     expect(begin).toHaveBeenCalledWith(PAIR);
     expect(mockRouter.replace).toHaveBeenCalledWith('/signed-in');
     expect(useSignInStore.getState().email).toBe('ada@example.test');
+  });
+
+  it('a session that cannot begin leaves the entry route to decide', async () => {
+    calls.login.mockResolvedValue({ kind: 'signed_in', pair: PAIR, newDevice: false });
+    begin.mockRejectedValueOnce(refusal('bad_response'));
+    await render(<SignIn />);
+    await fillAndSubmit();
+    expect(mockRouter.replace).toHaveBeenCalledWith('/');
+  });
+
+  it('on iOS a refusal is said aloud (no live regions there)', async () => {
+    Platform.OS = 'ios';
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+    calls.login.mockRejectedValue(refusal('rate_limited'));
+    await render(<SignIn />);
+    await fillAndSubmit();
+    expect(announce).toHaveBeenCalledWith(screen.getByTestId('signIn.error').props.children);
   });
 
   it('an unseen device goes to L2 with the pending sign-in', async () => {
@@ -251,6 +278,28 @@ describe('L3 enter the code', () => {
     expect(mockRouter.back).toHaveBeenCalled();
   });
 
+  it('a good code whose session cannot begin goes to the entry route', async () => {
+    calls.verifyDevice.mockResolvedValue({ kind: 'signed_in', pair: PAIR, newDevice: true });
+    begin.mockRejectedValueOnce(refusal('bad_response'));
+    await open();
+    await fireEvent.changeText(screen.getByTestId('verifyCode.input'), '482913');
+    await fireEvent.press(screen.getByTestId('verifyCode.submit'));
+    expect(mockRouter.replace).toHaveBeenCalledWith('/');
+  });
+
+  it('says once that the code can be sent again, not every second', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+    await open();
+    await act(async () => {
+      jest.advanceTimersByTime(10_000);
+    });
+    expect(announce).not.toHaveBeenCalled();
+    await act(async () => {
+      jest.advanceTimersByTime(33_000);
+    });
+    expect(announce.mock.calls).toEqual([['Resend code']]);
+  });
+
   it('offers WhatsApp or a voice call only when the API offers both', async () => {
     calls.startDevice.mockResolvedValue({ destination_hint: 'h', resend_at: 'x', expires_at: 'x' });
     await open(['sms', 'whatsapp', 'voice']);
@@ -275,7 +324,9 @@ describe('L4 welcome back', () => {
     await render(<SignedIn />);
     expect(screen.getByTestId('signedIn.title')).toHaveTextContent('Welcome back, Ada');
     expect(screen.getByText('Getting your specs ready…')).toBeOnTheScreen();
-    expect(screen.getByTestId('signedIn.notice')).toHaveTextContent(/We emailed you about it\./);
+    expect(screen.getByTestId('signedIn.notice')).toHaveTextContent(
+      /New sign-in on iPhone 15.*We emailed you about it\./,
+    );
     expect(screen.queryByTestId('signedIn.notMe')).toBeNull();
     await act(async () => {
       jest.advanceTimersByTime(SIGNED_IN_HOLD_MS);

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
 import { useState } from 'react';
 import { TextField } from './text-field';
 
@@ -95,5 +96,50 @@ describe('TextField', () => {
     await fireEvent.press(screen.getByTestId('field.toggle'));
     expect(screen.getByLabelText('Password').props.secureTextEntry).toBe(false);
     expect(screen.getByLabelText('Confirm').props.secureTextEntry).toBe(false);
+  });
+
+  describe('announcing the error (review of #357)', () => {
+    const os = Platform.OS;
+    afterEach(() => {
+      Platform.OS = os;
+      jest.restoreAllMocks();
+    });
+    const Field = ({ error }: { error: string | null }) => (
+      <TextField label="Email" error={error} value="" onChangeText={() => {}} testID="field" />
+    );
+
+    it('on iOS, each new error is announced, and none when there is no error', async () => {
+      Platform.OS = 'ios';
+      const announce = jest
+        .spyOn(AccessibilityInfo, 'announceForAccessibility')
+        .mockImplementation(() => {});
+      const view = await render(<Field error={null} />);
+      expect(announce).not.toHaveBeenCalled();
+      await view.rerender(<Field error="Pick a day." />);
+      expect(announce).toHaveBeenLastCalledWith('Pick a day.');
+      await view.rerender(<Field error="Too long." />);
+      expect(announce).toHaveBeenLastCalledWith('Too long.');
+      expect(announce).toHaveBeenCalledTimes(2);
+    });
+
+    it('on Android, the error is an assertive live region and nothing is announced by hand', async () => {
+      Platform.OS = 'android';
+      const announce = jest
+        .spyOn(AccessibilityInfo, 'announceForAccessibility')
+        .mockImplementation(() => {});
+      await render(<Field error="Pick a day." />);
+      expect(screen.getByTestId('field.error').props.accessibilityLiveRegion).toBe('assertive');
+      expect(announce).not.toHaveBeenCalled();
+    });
+  });
+
+  it('keeps the label as the accessible name even if an aria-label is passed', async () => {
+    const props = { 'aria-label': 'Something else' } as unknown as Record<string, never>;
+    await render(
+      <TextField label="Email" value="" onChangeText={() => {}} testID="field" {...props} />,
+    );
+    const input = screen.getByTestId('field');
+    expect(input.props.accessibilityLabel).toBe('Email');
+    expect(input.props['aria-label']).toBe('Email');
   });
 });

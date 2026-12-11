@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
+import { ErrorText } from '@/components/feedback';
 import { linkFor } from '@/lib/auth/links';
 import { channelsInOrder, signInCalls, type CodeChannel } from '@/lib/auth/sign-in';
 import { messageKeyFor, toAppError } from '@/lib/errors';
@@ -96,9 +97,9 @@ export default function VerifyDevice() {
         </View>
 
         {failure ? (
-          <Text accessibilityRole="alert" className="mt-4 text-error" testID="verifyDevice.error">
-            {failure}
-          </Text>
+          <View className="mt-4">
+            <ErrorText testID="verifyDevice.error">{failure}</ErrorText>
+          </View>
         ) : null}
 
         <View className="flex-1" />

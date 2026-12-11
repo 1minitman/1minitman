@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
+import { ErrorText } from '@/components/feedback';
 import { linkFor } from '@/lib/auth/links';
 import { session } from '@/lib/auth/session';
 import { signInCalls } from '@/lib/auth/sign-in';
@@ -52,9 +53,13 @@ export default function SignIn() {
         router.push('/verify-device');
         return;
       }
-      await session.begin(result.pair);
+      // A session that cannot begin (its `me` failed) leaves the entry route to decide.
+      const begun = await session.begin(result.pair).then(
+        () => true,
+        () => false,
+      );
       store.signedIn(result.newDevice);
-      router.replace('/signed-in');
+      router.replace(begun ? '/signed-in' : '/');
     } catch (thrown) {
       const error = toAppError(thrown);
       if (error.reason === 'locked' && error.until) {
@@ -129,9 +134,9 @@ export default function SignIn() {
         </View>
 
         {failure ? (
-          <Text accessibilityRole="alert" className="mt-4 text-error" testID="signIn.error">
-            {failure}
-          </Text>
+          <View className="mt-4">
+            <ErrorText testID="signIn.error">{failure}</ErrorText>
+          </View>
         ) : null}
 
         <View className="mt-7 gap-3">
