@@ -1,6 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { fingerprintHash, INTEGRITY_VERDICTS, integrityAllows } from './domain/device';
+import {
+  cityFromEdge,
+  DEVICE_TEXT_MAX,
+  deviceDetails,
+  deviceText,
+  fingerprintHash,
+  INTEGRITY_VERDICTS,
+  integrityAllows,
+} from './domain/device';
 import {
   canResendOn,
   codeExpiry,
@@ -195,5 +203,61 @@ describe('device (rule 10)', () => {
     const allowed = INTEGRITY_VERDICTS.filter((verdict) => integrityAllows(verdict));
     expect(allowed).toEqual(['meets_strong', 'meets_device', 'meets_basic', 'unavailable']);
     expect(integrityAllows('failed')).toBe(false);
+  });
+});
+
+describe('device details: display only, cleaned before they are stored (TRX-182)', () => {
+  test('trims, joins white space and keeps an ordinary name as it is', () => {
+    expect(deviceText('  Tecno   Spark 10 ', 60)).toBe('Tecno Spark 10');
+    expect(deviceText('iPhone 15 Pro', 60)).toBe('iPhone 15 Pro');
+    expect(deviceText('Lagos', 80)).toBe('Lagos');
+  });
+
+  test('control, format and markup characters never reach the copy', () => {
+    // A line break, an escape, a bidirectional override, a zero-width space, braces and tags.
+    expect(deviceText('Pixel\n8\u001b[31m', 60)).toBe('Pixel 8 [31m');
+    expect(deviceText('evil\u202ePhone', 60)).toBe('evil Phone');
+    expect(deviceText('Zero\u200bWidth', 60)).toBe('Zero Width');
+    expect(deviceText('{city} in {device}', 60)).toBe('city in device');
+    expect(deviceText('<a href=x>Phone</a>', 60)).toBe('a href=x Phone /a');
+  });
+
+  test('nothing left, or not a string, is null', () => {
+    expect(deviceText('   ', 60)).toBeNull();
+    expect(deviceText('\u0000\u202e{}', 60)).toBeNull();
+    expect(deviceText(undefined, 60)).toBeNull();
+    expect(deviceText(42, 60)).toBeNull();
+  });
+
+  test('a long value is cut to its cap, never half a character pair', () => {
+    expect(deviceText('x'.repeat(100), DEVICE_TEXT_MAX.model)).toBe('x'.repeat(60));
+    const emoji = '📱'.repeat(30);
+    const cut = deviceText(emoji, 20)!;
+    expect([...cut]).toHaveLength(20);
+    expect(cut).toBe('📱'.repeat(20));
+    // A cut that ends on a space is trimmed.
+    expect(deviceText(`${'a'.repeat(19)} b`, 20)).toBe('a'.repeat(19));
+  });
+
+  test("the edge city: absent is null; Cloudflare's UTF-8 bytes are decoded back", () => {
+    expect(cityFromEdge(undefined)).toBeNull();
+    expect(cityFromEdge(null)).toBeNull();
+    expect(cityFromEdge('Abuja')).toBe('Abuja');
+    const asBytes = Buffer.from('São Paulo', 'utf8').toString('latin1');
+    expect(cityFromEdge(asBytes)).toBe('São Paulo');
+    // Latin-1 text that is not UTF-8 is kept as it came.
+    expect(cityFromEdge('Bogot\u00e1')).toBe('Bogotá');
+    expect(cityFromEdge(`${'y'.repeat(200)}`)).toBe('y'.repeat(DEVICE_TEXT_MAX.city));
+  });
+
+  test('deviceDetails cleans what the client and the edge sent', () => {
+    expect(deviceDetails({ model: ' Tecno Spark 10 ', os_version: 'Android 13' }, 'Abuja')).toEqual(
+      { model: 'Tecno Spark 10', osVersion: 'Android 13', city: 'Abuja' },
+    );
+    expect(deviceDetails(undefined, undefined)).toEqual({
+      model: null,
+      osVersion: null,
+      city: null,
+    });
   });
 });
