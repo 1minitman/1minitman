@@ -100,9 +100,9 @@ output "access_header_check_expires_at" {
   precondition {
     condition = alltrue([
       for site in module.access_site :
-      site.has_service_token && local.site_host != null && tolist(site.destinations) == tolist([local.site_host])
+      site.has_service_token && local.site_host != null && tolist(site.destinations) == tolist(["${local.site_host}/*"])
     ])
-    error_message = "The header-check token may reach the website's custom host only: the site application must list that host alone."
+    error_message = "The header-check token may reach the website's custom host only: the site application must list that host, every path (<host>/*), alone."
   }
   precondition {
     condition     = !var.access_header_check_token || !contains(local.shared_access_hosts, coalesce(local.site_host, "-"))
