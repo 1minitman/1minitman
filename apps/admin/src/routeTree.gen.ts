@@ -26,7 +26,13 @@ import { Route as EnrolPasswordRouteImport } from './routes/enrol.password'
 import { Route as EnrolRecoveryCodesRouteImport } from './routes/enrol.recovery-codes'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as PlatformAppVersionsRouteImport } from './routes/platform.app-versions'
+import { Route as PlatformJobsRouteImport } from './routes/platform.jobs'
+import { Route as PlatformMaintenanceRouteImport } from './routes/platform.maintenance'
+import { Route as PlatformMarketsRouteImport } from './routes/platform.markets'
+import { Route as PlatformRateLimitsRouteImport } from './routes/platform.rate-limits'
 import { Route as PlatformRemoteConfigRouteImport } from './routes/platform.remote-config'
+import { Route as PlatformVendorsRouteImport } from './routes/platform.vendors'
+import { Route as PlatformWebhooksRouteImport } from './routes/platform.webhooks'
 import { Route as SignInIndexRouteImport } from './routes/sign-in.index'
 import { Route as SignInMfaRouteImport } from './routes/sign-in.mfa'
 import { Route as AccessAdminsIndexRouteImport } from './routes/access.admins.index'
@@ -39,11 +45,15 @@ import { Route as AccessAuditChainRouteImport } from './routes/access.audit.chai
 import { Route as AccessRolesIndexRouteImport } from './routes/access.roles.index'
 import { Route as AccessRolesRoleIdRouteImport } from './routes/access.roles.$roleId'
 import { Route as AccessRolesNewRouteImport } from './routes/access.roles.new'
+import { Route as EngagementCataloguesIndexRouteImport } from './routes/engagement.catalogues.index'
 import { Route as PlatformFlagsIndexRouteImport } from './routes/platform.flags.index'
 import { Route as PlatformFlagsKeyRouteImport } from './routes/platform.flags.$key'
 import { Route as PlatformFlagsNewRouteImport } from './routes/platform.flags.new'
 import { Route as AccessAuditCreatedAtIdRouteImport } from './routes/access.audit.$createdAt.$id'
 import { Route as AccessRolesRoleIdEditRouteImport } from './routes/access.roles.$roleId_.edit'
+import { Route as EngagementCataloguesKindIndexRouteImport } from './routes/engagement.catalogues.$kind.index'
+import { Route as EngagementCataloguesKindIdRouteImport } from './routes/engagement.catalogues.$kind.$id'
+import { Route as EngagementCataloguesKindNewRouteImport } from './routes/engagement.catalogues.$kind.new'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -130,9 +140,39 @@ const PlatformAppVersionsRoute = PlatformAppVersionsRouteImport.update({
   path: '/platform/app-versions',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PlatformJobsRoute = PlatformJobsRouteImport.update({
+  id: '/platform/jobs',
+  path: '/platform/jobs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformMaintenanceRoute = PlatformMaintenanceRouteImport.update({
+  id: '/platform/maintenance',
+  path: '/platform/maintenance',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformMarketsRoute = PlatformMarketsRouteImport.update({
+  id: '/platform/markets',
+  path: '/platform/markets',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformRateLimitsRoute = PlatformRateLimitsRouteImport.update({
+  id: '/platform/rate-limits',
+  path: '/platform/rate-limits',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PlatformRemoteConfigRoute = PlatformRemoteConfigRouteImport.update({
   id: '/platform/remote-config',
   path: '/platform/remote-config',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformVendorsRoute = PlatformVendorsRouteImport.update({
+  id: '/platform/vendors',
+  path: '/platform/vendors',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformWebhooksRoute = PlatformWebhooksRouteImport.update({
+  id: '/platform/webhooks',
+  path: '/platform/webhooks',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SignInIndexRoute = SignInIndexRouteImport.update({
@@ -196,6 +236,12 @@ const AccessRolesNewRoute = AccessRolesNewRouteImport.update({
   path: '/access/roles/new',
   getParentRoute: () => rootRouteImport,
 } as any)
+const EngagementCataloguesIndexRoute =
+  EngagementCataloguesIndexRouteImport.update({
+    id: '/engagement/catalogues/',
+    path: '/engagement/catalogues/',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const PlatformFlagsIndexRoute = PlatformFlagsIndexRouteImport.update({
   id: '/platform/flags/',
   path: '/platform/flags/',
@@ -221,6 +267,24 @@ const AccessRolesRoleIdEditRoute = AccessRolesRoleIdEditRouteImport.update({
   path: '/access/roles/$roleId/edit',
   getParentRoute: () => rootRouteImport,
 } as any)
+const EngagementCataloguesKindIndexRoute =
+  EngagementCataloguesKindIndexRouteImport.update({
+    id: '/engagement/catalogues/$kind/',
+    path: '/engagement/catalogues/$kind/',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const EngagementCataloguesKindIdRoute =
+  EngagementCataloguesKindIdRouteImport.update({
+    id: '/engagement/catalogues/$kind/$id',
+    path: '/engagement/catalogues/$kind/$id',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const EngagementCataloguesKindNewRoute =
+  EngagementCataloguesKindNewRouteImport.update({
+    id: '/engagement/catalogues/$kind/new',
+    path: '/engagement/catalogues/$kind/new',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -240,7 +304,13 @@ export interface FileRoutesByFullPath {
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
   '/invite/$token': typeof InviteTokenRoute
   '/platform/app-versions': typeof PlatformAppVersionsRoute
+  '/platform/jobs': typeof PlatformJobsRoute
+  '/platform/maintenance': typeof PlatformMaintenanceRoute
+  '/platform/markets': typeof PlatformMarketsRoute
+  '/platform/rate-limits': typeof PlatformRateLimitsRoute
   '/platform/remote-config': typeof PlatformRemoteConfigRoute
+  '/platform/vendors': typeof PlatformVendorsRoute
+  '/platform/webhooks': typeof PlatformWebhooksRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in/': typeof SignInIndexRoute
   '/access/admins/$adminId': typeof AccessAdminsAdminIdRoute
@@ -255,9 +325,13 @@ export interface FileRoutesByFullPath {
   '/access/approvals/': typeof AccessApprovalsIndexRoute
   '/access/audit/': typeof AccessAuditIndexRoute
   '/access/roles/': typeof AccessRolesIndexRoute
+  '/engagement/catalogues/': typeof EngagementCataloguesIndexRoute
   '/platform/flags/': typeof PlatformFlagsIndexRoute
   '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
   '/access/roles/$roleId/edit': typeof AccessRolesRoleIdEditRoute
+  '/engagement/catalogues/$kind/$id': typeof EngagementCataloguesKindIdRoute
+  '/engagement/catalogues/$kind/new': typeof EngagementCataloguesKindNewRoute
+  '/engagement/catalogues/$kind/': typeof EngagementCataloguesKindIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -277,7 +351,13 @@ export interface FileRoutesByTo {
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
   '/invite/$token': typeof InviteTokenRoute
   '/platform/app-versions': typeof PlatformAppVersionsRoute
+  '/platform/jobs': typeof PlatformJobsRoute
+  '/platform/maintenance': typeof PlatformMaintenanceRoute
+  '/platform/markets': typeof PlatformMarketsRoute
+  '/platform/rate-limits': typeof PlatformRateLimitsRoute
   '/platform/remote-config': typeof PlatformRemoteConfigRoute
+  '/platform/vendors': typeof PlatformVendorsRoute
+  '/platform/webhooks': typeof PlatformWebhooksRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in': typeof SignInIndexRoute
   '/access/admins/$adminId': typeof AccessAdminsAdminIdRoute
@@ -292,9 +372,13 @@ export interface FileRoutesByTo {
   '/access/approvals': typeof AccessApprovalsIndexRoute
   '/access/audit': typeof AccessAuditIndexRoute
   '/access/roles': typeof AccessRolesIndexRoute
+  '/engagement/catalogues': typeof EngagementCataloguesIndexRoute
   '/platform/flags': typeof PlatformFlagsIndexRoute
   '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
   '/access/roles/$roleId/edit': typeof AccessRolesRoleIdEditRoute
+  '/engagement/catalogues/$kind/$id': typeof EngagementCataloguesKindIdRoute
+  '/engagement/catalogues/$kind/new': typeof EngagementCataloguesKindNewRoute
+  '/engagement/catalogues/$kind': typeof EngagementCataloguesKindIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -315,7 +399,13 @@ export interface FileRoutesById {
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
   '/invite/$token': typeof InviteTokenRoute
   '/platform/app-versions': typeof PlatformAppVersionsRoute
+  '/platform/jobs': typeof PlatformJobsRoute
+  '/platform/maintenance': typeof PlatformMaintenanceRoute
+  '/platform/markets': typeof PlatformMarketsRoute
+  '/platform/rate-limits': typeof PlatformRateLimitsRoute
   '/platform/remote-config': typeof PlatformRemoteConfigRoute
+  '/platform/vendors': typeof PlatformVendorsRoute
+  '/platform/webhooks': typeof PlatformWebhooksRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in/': typeof SignInIndexRoute
   '/access/admins/$adminId': typeof AccessAdminsAdminIdRoute
@@ -330,9 +420,13 @@ export interface FileRoutesById {
   '/access/approvals/': typeof AccessApprovalsIndexRoute
   '/access/audit/': typeof AccessAuditIndexRoute
   '/access/roles/': typeof AccessRolesIndexRoute
+  '/engagement/catalogues/': typeof EngagementCataloguesIndexRoute
   '/platform/flags/': typeof PlatformFlagsIndexRoute
   '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
   '/access/roles/$roleId_/edit': typeof AccessRolesRoleIdEditRoute
+  '/engagement/catalogues/$kind/$id': typeof EngagementCataloguesKindIdRoute
+  '/engagement/catalogues/$kind/new': typeof EngagementCataloguesKindNewRoute
+  '/engagement/catalogues/$kind/': typeof EngagementCataloguesKindIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -354,7 +448,13 @@ export interface FileRouteTypes {
     | '/enrol/recovery-codes'
     | '/invite/$token'
     | '/platform/app-versions'
+    | '/platform/jobs'
+    | '/platform/maintenance'
+    | '/platform/markets'
+    | '/platform/rate-limits'
     | '/platform/remote-config'
+    | '/platform/vendors'
+    | '/platform/webhooks'
     | '/sign-in/mfa'
     | '/sign-in/'
     | '/access/admins/$adminId'
@@ -369,9 +469,13 @@ export interface FileRouteTypes {
     | '/access/approvals/'
     | '/access/audit/'
     | '/access/roles/'
+    | '/engagement/catalogues/'
     | '/platform/flags/'
     | '/access/audit/$createdAt/$id'
     | '/access/roles/$roleId/edit'
+    | '/engagement/catalogues/$kind/$id'
+    | '/engagement/catalogues/$kind/new'
+    | '/engagement/catalogues/$kind/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -391,7 +495,13 @@ export interface FileRouteTypes {
     | '/enrol/recovery-codes'
     | '/invite/$token'
     | '/platform/app-versions'
+    | '/platform/jobs'
+    | '/platform/maintenance'
+    | '/platform/markets'
+    | '/platform/rate-limits'
     | '/platform/remote-config'
+    | '/platform/vendors'
+    | '/platform/webhooks'
     | '/sign-in/mfa'
     | '/sign-in'
     | '/access/admins/$adminId'
@@ -406,9 +516,13 @@ export interface FileRouteTypes {
     | '/access/approvals'
     | '/access/audit'
     | '/access/roles'
+    | '/engagement/catalogues'
     | '/platform/flags'
     | '/access/audit/$createdAt/$id'
     | '/access/roles/$roleId/edit'
+    | '/engagement/catalogues/$kind/$id'
+    | '/engagement/catalogues/$kind/new'
+    | '/engagement/catalogues/$kind'
   id:
     | '__root__'
     | '/'
@@ -428,7 +542,13 @@ export interface FileRouteTypes {
     | '/enrol/recovery-codes'
     | '/invite/$token'
     | '/platform/app-versions'
+    | '/platform/jobs'
+    | '/platform/maintenance'
+    | '/platform/markets'
+    | '/platform/rate-limits'
     | '/platform/remote-config'
+    | '/platform/vendors'
+    | '/platform/webhooks'
     | '/sign-in/mfa'
     | '/sign-in/'
     | '/access/admins/$adminId'
@@ -443,9 +563,13 @@ export interface FileRouteTypes {
     | '/access/approvals/'
     | '/access/audit/'
     | '/access/roles/'
+    | '/engagement/catalogues/'
     | '/platform/flags/'
     | '/access/audit/$createdAt/$id'
     | '/access/roles/$roleId_/edit'
+    | '/engagement/catalogues/$kind/$id'
+    | '/engagement/catalogues/$kind/new'
+    | '/engagement/catalogues/$kind/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -466,7 +590,13 @@ export interface RootRouteChildren {
   EnrolRecoveryCodesRoute: typeof EnrolRecoveryCodesRoute
   InviteTokenRoute: typeof InviteTokenRoute
   PlatformAppVersionsRoute: typeof PlatformAppVersionsRoute
+  PlatformJobsRoute: typeof PlatformJobsRoute
+  PlatformMaintenanceRoute: typeof PlatformMaintenanceRoute
+  PlatformMarketsRoute: typeof PlatformMarketsRoute
+  PlatformRateLimitsRoute: typeof PlatformRateLimitsRoute
   PlatformRemoteConfigRoute: typeof PlatformRemoteConfigRoute
+  PlatformVendorsRoute: typeof PlatformVendorsRoute
+  PlatformWebhooksRoute: typeof PlatformWebhooksRoute
   SignInMfaRoute: typeof SignInMfaRoute
   SignInIndexRoute: typeof SignInIndexRoute
   AccessAdminsAdminIdRoute: typeof AccessAdminsAdminIdRoute
@@ -481,9 +611,13 @@ export interface RootRouteChildren {
   AccessApprovalsIndexRoute: typeof AccessApprovalsIndexRoute
   AccessAuditIndexRoute: typeof AccessAuditIndexRoute
   AccessRolesIndexRoute: typeof AccessRolesIndexRoute
+  EngagementCataloguesIndexRoute: typeof EngagementCataloguesIndexRoute
   PlatformFlagsIndexRoute: typeof PlatformFlagsIndexRoute
   AccessAuditCreatedAtIdRoute: typeof AccessAuditCreatedAtIdRoute
   AccessRolesRoleIdEditRoute: typeof AccessRolesRoleIdEditRoute
+  EngagementCataloguesKindIdRoute: typeof EngagementCataloguesKindIdRoute
+  EngagementCataloguesKindNewRoute: typeof EngagementCataloguesKindNewRoute
+  EngagementCataloguesKindIndexRoute: typeof EngagementCataloguesKindIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -607,11 +741,53 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlatformAppVersionsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/platform/jobs': {
+      id: '/platform/jobs'
+      path: '/platform/jobs'
+      fullPath: '/platform/jobs'
+      preLoaderRoute: typeof PlatformJobsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/maintenance': {
+      id: '/platform/maintenance'
+      path: '/platform/maintenance'
+      fullPath: '/platform/maintenance'
+      preLoaderRoute: typeof PlatformMaintenanceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/markets': {
+      id: '/platform/markets'
+      path: '/platform/markets'
+      fullPath: '/platform/markets'
+      preLoaderRoute: typeof PlatformMarketsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/rate-limits': {
+      id: '/platform/rate-limits'
+      path: '/platform/rate-limits'
+      fullPath: '/platform/rate-limits'
+      preLoaderRoute: typeof PlatformRateLimitsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/platform/remote-config': {
       id: '/platform/remote-config'
       path: '/platform/remote-config'
       fullPath: '/platform/remote-config'
       preLoaderRoute: typeof PlatformRemoteConfigRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/vendors': {
+      id: '/platform/vendors'
+      path: '/platform/vendors'
+      fullPath: '/platform/vendors'
+      preLoaderRoute: typeof PlatformVendorsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/webhooks': {
+      id: '/platform/webhooks'
+      path: '/platform/webhooks'
+      fullPath: '/platform/webhooks'
+      preLoaderRoute: typeof PlatformWebhooksRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sign-in/': {
@@ -698,6 +874,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AccessRolesNewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/engagement/catalogues/': {
+      id: '/engagement/catalogues/'
+      path: '/engagement/catalogues'
+      fullPath: '/engagement/catalogues/'
+      preLoaderRoute: typeof EngagementCataloguesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/platform/flags/': {
       id: '/platform/flags/'
       path: '/platform/flags'
@@ -733,6 +916,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AccessRolesRoleIdEditRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/engagement/catalogues/$kind/': {
+      id: '/engagement/catalogues/$kind/'
+      path: '/engagement/catalogues/$kind'
+      fullPath: '/engagement/catalogues/$kind/'
+      preLoaderRoute: typeof EngagementCataloguesKindIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/engagement/catalogues/$kind/$id': {
+      id: '/engagement/catalogues/$kind/$id'
+      path: '/engagement/catalogues/$kind/$id'
+      fullPath: '/engagement/catalogues/$kind/$id'
+      preLoaderRoute: typeof EngagementCataloguesKindIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/engagement/catalogues/$kind/new': {
+      id: '/engagement/catalogues/$kind/new'
+      path: '/engagement/catalogues/$kind/new'
+      fullPath: '/engagement/catalogues/$kind/new'
+      preLoaderRoute: typeof EngagementCataloguesKindNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -754,7 +958,13 @@ const rootRouteChildren: RootRouteChildren = {
   EnrolRecoveryCodesRoute: EnrolRecoveryCodesRoute,
   InviteTokenRoute: InviteTokenRoute,
   PlatformAppVersionsRoute: PlatformAppVersionsRoute,
+  PlatformJobsRoute: PlatformJobsRoute,
+  PlatformMaintenanceRoute: PlatformMaintenanceRoute,
+  PlatformMarketsRoute: PlatformMarketsRoute,
+  PlatformRateLimitsRoute: PlatformRateLimitsRoute,
   PlatformRemoteConfigRoute: PlatformRemoteConfigRoute,
+  PlatformVendorsRoute: PlatformVendorsRoute,
+  PlatformWebhooksRoute: PlatformWebhooksRoute,
   SignInMfaRoute: SignInMfaRoute,
   SignInIndexRoute: SignInIndexRoute,
   AccessAdminsAdminIdRoute: AccessAdminsAdminIdRoute,
@@ -769,9 +979,13 @@ const rootRouteChildren: RootRouteChildren = {
   AccessApprovalsIndexRoute: AccessApprovalsIndexRoute,
   AccessAuditIndexRoute: AccessAuditIndexRoute,
   AccessRolesIndexRoute: AccessRolesIndexRoute,
+  EngagementCataloguesIndexRoute: EngagementCataloguesIndexRoute,
   PlatformFlagsIndexRoute: PlatformFlagsIndexRoute,
   AccessAuditCreatedAtIdRoute: AccessAuditCreatedAtIdRoute,
   AccessRolesRoleIdEditRoute: AccessRolesRoleIdEditRoute,
+  EngagementCataloguesKindIdRoute: EngagementCataloguesKindIdRoute,
+  EngagementCataloguesKindNewRoute: EngagementCataloguesKindNewRoute,
+  EngagementCataloguesKindIndexRoute: EngagementCataloguesKindIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

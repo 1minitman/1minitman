@@ -107,6 +107,7 @@ describe('createConfigBootstrap', () => {
       countries: [{ iso2: 'NG', name_key: 'country.ng', dial_code: '+234', default_locale: 'en' }],
       i18n: { en: 3, pcm: 1, fr: 0 },
       contacts: { help: 'help@example.test' },
+      oauth: { google_web_client_id: null, apple_services_id: null },
     });
     expect(seen.versionQueries).toEqual(['ios@2026-12-09T12:00:00.000Z']);
   });
@@ -170,5 +171,46 @@ describe('createConfigBootstrap', () => {
     const body = await reader({ platform: 'android', version: '1.0.0' });
     expect(body.update.state).toBe('none');
     expect(body.i18n).toEqual({ en: 0, pcm: 0, fr: 0 });
+    expect(body.oauth).toEqual({ google_web_client_id: null, apple_services_id: null });
+  });
+
+  test('the public OAuth client ids are given as set; an empty one is null (TRX-171)', async () => {
+    const base = {
+      config: {
+        remoteConfig: {
+          get: () => Promise.resolve(null as never),
+          getOr: <T>(_key: string, fallback: T) => Promise.resolve(fallback),
+          publicValues: () => Promise.resolve({}),
+        },
+        flags: { evaluate: () => Promise.resolve({}), isOn: () => Promise.resolve(false) },
+      },
+      source: {
+        currentAppVersion: () => Promise.resolve(null),
+        maintenanceWindows: () => Promise.resolve([]),
+        appLanguages: () => Promise.resolve([]),
+        countries: () => Promise.resolve([]),
+        contacts: () => Promise.resolve({}),
+      },
+      catalogueVersions: NO_PUBLISHES,
+    };
+    const both = createConfigBootstrap({
+      ...base,
+      oauthClientIds: {
+        googleWeb: 'web-client.apps.example.test',
+        appleServices: 'test.example.web',
+      },
+    });
+    expect((await both({ platform: 'web', version: '0.1.0' })).oauth).toEqual({
+      google_web_client_id: 'web-client.apps.example.test',
+      apple_services_id: 'test.example.web',
+    });
+    const googleOnly = createConfigBootstrap({
+      ...base,
+      oauthClientIds: { googleWeb: 'web-client.apps.example.test', appleServices: '' },
+    });
+    expect((await googleOnly({ platform: 'web', version: '0.1.0' })).oauth).toEqual({
+      google_web_client_id: 'web-client.apps.example.test',
+      apple_services_id: null,
+    });
   });
 });

@@ -158,8 +158,9 @@ test.describe('accessibility of the shell', () => {
     await expect(page.getByTestId('web.status.api')).toContainText(HEALTH.environment);
 
     // Focus starts on the page title (MOD-03-WEB-01a); Tab then walks the form and the link.
+    // "Forgot password?" sits under the password, as on L1 (MOD-03-WEB-01b).
     const order: (string | null)[] = [];
-    for (let stop = 0; stop < 5; stop += 1) {
+    for (let stop = 0; stop < 6; stop += 1) {
       await page.keyboard.press('Tab');
       order.push(await focusedTestId(page));
     }
@@ -167,6 +168,7 @@ test.describe('accessibility of the shell', () => {
       'signIn.email',
       'signIn.password',
       'signIn.password.toggle',
+      'signIn.forgot',
       'signIn.submit',
       'signIn.createAccount',
     ]);
