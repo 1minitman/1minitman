@@ -1,8 +1,14 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
-import { acquireSharedTablesLock } from '@1minitman/db/test-support';
 import postgres from 'postgres';
-import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
+import {
+  databaseTestsReady,
+  LOCK_WAIT_MS,
+  locked,
+  lockedTest,
+  migrationUrl,
+  workerUrl,
+} from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import { adminBreakGlassExpire } from './admin-break-glass-expire';
 
@@ -59,23 +65,32 @@ describe.skipIf(!ready)('admin.break_glass.expire', () => {
     return logger.lines;
   };
 
-  let releaseLock: (() => Promise<void>) | undefined;
+  // There is one break-glass account per database, and the API's break-glass suites and this one
+  // all drive it. Each test here seals it, runs and seals it again inside one lock span, so the
+  // account is suspended with no open grant whenever the lock is free (MOD-00-QA-followup-worker-
+  // lock-spans; the whole-file hold of MOD-00-QA-followup-shared-db-sweep before it).
+  const sealedTest = (name: string, body: () => Promise<void>) =>
+    lockedTest(name, async () => {
+      await seal();
+      try {
+        await body();
+      } finally {
+        await seal();
+      }
+    });
 
   beforeAll(async () => {
-    // There is one break-glass account per database, and the worker's expiry suite and this one
-    // both drive it: each holds the shared lock for its whole run (MOD-00-QA-followup-shared-db-sweep).
-    releaseLock = await acquireSharedTablesLock(workerUrl);
     worker = createDatabase({ url: workerUrl ?? '', surface: 'worker', appEnv: 'local', max: 2 });
     owner = postgres(migrationUrl ?? '', { max: 1, onnotice: () => {} });
     const [role] = await owner<
       { id: string }[]
     >`SELECT id FROM admin_roles WHERE key = 'super_admin'`;
     superRole = role!.id;
-    const [existing] = await owner<{ id: string }[]>`
-      SELECT id FROM admin_users WHERE is_break_glass`;
-    if (existing) {
-      account = existing.id;
-    } else {
+    // Found or made under the lock, so two suites never both make the one account.
+    account = await locked(async () => {
+      const [existing] = await owner<{ id: string }[]>`
+        SELECT id FROM admin_users WHERE is_break_glass`;
+      if (existing) return existing.id;
       const [made] = await owner<{ id: string }[]>`
         INSERT INTO admin_users
           (email, full_name, display_name, status, password_hash, is_break_glass)
@@ -83,14 +98,11 @@ describe.skipIf(!ready)('admin.break_glass.expire', () => {
                 'Synthetic Break Glass Account', 'Break glass', 'suspended',
                 'synthetic-not-a-real-hash', true)
         RETURNING id`;
-      account = made!.id;
-    }
-  }, 120_000);
-  beforeEach(seal);
+      return made!.id;
+    });
+  }, LOCK_WAIT_MS);
   afterAll(async () => {
-    await seal();
     await Promise.all([owner.end(), worker.close()]);
-    await releaseLock?.();
   });
 
   test('the catalogue row of migration 0016 runs every minute and may run on demand', async () => {
@@ -106,7 +118,7 @@ describe.skipIf(!ready)('admin.break_glass.expire', () => {
     });
   });
 
-  test('an ended grant is closed as the API closes it, by the system', async () => {
+  sealedTest('an ended grant is closed as the API closes it, by the system', async () => {
     const id = await grant(-1);
     const lines = await run();
     const after = await state(id);
@@ -132,7 +144,7 @@ describe.skipIf(!ready)('admin.break_glass.expire', () => {
     expect(await run()).toEqual([]);
   });
 
-  test('a live grant is left alone', async () => {
+  sealedTest('a live grant is left alone', async () => {
     const id = await grant(30);
     expect(await run()).toEqual([]);
     expect(await state(id)).toMatchObject({ status: 'active', revoked: false });

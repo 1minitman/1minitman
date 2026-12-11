@@ -1,10 +1,17 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
-import { acquireSharedTablesLock } from '@1minitman/db/test-support';
 import { PgBoss } from 'pg-boss';
 import { postgresCatalogue } from './catalogue';
 import { processRunRequests, RUN_REQUEST_ACTIONS, RUN_REQUEST_TARGET } from './run-requests';
-import { databaseTestsReady, queueUrl, testJobName, workerUrl } from './test-database';
+import {
+  databaseTestsReady,
+  LOCK_WAIT_MS,
+  locked,
+  lockedTest,
+  queueUrl,
+  testJobName,
+  workerUrl,
+} from './test-database';
 
 // MOD-02-WRK-02 (TRX-138) on PostgreSQL and pg-boss: the poller as `app_worker`, the queue as
 // `app_queue`. Catalogue rows, queues, the admin and the requests made here are removed afterwards;
@@ -26,13 +33,11 @@ describe.skipIf(!databaseTestsReady)('job_run_requests poller', () => {
     queue: boss,
   });
 
-  let releaseLock: (() => Promise<void>) | undefined;
-
+  // processRunRequests takes every pending request in the table. The API's run and retry tests
+  // file theirs under the shared lock and remove them before letting go; each test here files,
+  // passes over and checks its requests inside one lock span (`lockedTest`), so their requests stay
+  // out of these counts, and every request a test leaves is handled before the lock goes.
   beforeAll(async () => {
-    // processRunRequests takes every pending request in the table. The API's run and retry tests
-    // file theirs under the shared lock and remove them before letting go; holding it for this
-    // whole run keeps their requests out of these counts, and these passes away from theirs.
-    releaseLock = await acquireSharedTablesLock(workerUrl);
     database = createDatabase({ url: workerUrl ?? '', surface: 'worker', appEnv: 'local', max: 4 });
     for (const [name, active] of [
       [names.runnable, true],
@@ -59,7 +64,11 @@ describe.skipIf(!databaseTestsReady)('job_run_requests poller', () => {
     await boss.createQueue(names.inactive);
   }, 120_000);
 
+  // Deleting the admin can meet partition DDL (P-0305), so the clean-up holds the lock.
   afterAll(async () => {
+    await locked(cleanUp);
+  }, LOCK_WAIT_MS);
+  const cleanUp = async () => {
     const all = Object.values(names);
     await database.sql`DELETE FROM job_run_requests WHERE job_name = ANY(${all})`;
     if (started) {
@@ -70,8 +79,7 @@ describe.skipIf(!databaseTestsReady)('job_run_requests poller', () => {
     await database.sql`DELETE FROM admin_users WHERE id = ${admin}`;
     await database.sql`DELETE FROM worker_jobs WHERE name = ANY(${all})`;
     await database.close();
-    await releaseLock?.();
-  });
+  };
 
   const request = async (name: string, sourceJobId: string | null = null) => {
     const [row] = await database.sql<{ id: string }[]>`
@@ -96,7 +104,7 @@ describe.skipIf(!databaseTestsReady)('job_run_requests poller', () => {
          AND action LIKE 'job.run_request.%'`),
   ];
 
-  test('a run is sent once, with the request id as the job id, and audited', async () => {
+  lockedTest('a run is sent once, with the request id as the job id, and audited', async () => {
     const id = await request(names.runnable);
     expect(await processRunRequests(deps())).toMatchObject({ sent: 1 });
     expect(await stateOf(id)).toEqual({
@@ -122,40 +130,46 @@ describe.skipIf(!databaseTestsReady)('job_run_requests poller', () => {
     await boss.deleteJob(names.runnable, id);
   });
 
-  test('the catalogue refuses an inactive job; a missing queue fails by its label', async () => {
-    const inactive = await request(names.inactive);
-    const queueless = await request(names.queueless);
-    expect(await processRunRequests(deps())).toEqual({ sent: 0, refused: 1, failed: 1 });
-    expect(await stateOf(inactive)).toEqual({
-      status: 'refused',
-      sent_job_id: null,
-      detail: 'this job is not active',
-      handled: true,
-    });
-    const failed = await stateOf(queueless);
-    expect(failed?.status).toBe('failed');
-    expect(failed?.detail).toStartWith('queue error: ');
-    expect((await auditOf(inactive))[0]?.action).toBe(RUN_REQUEST_ACTIONS.refused);
-    expect((await auditOf(queueless))[0]?.action).toBe(RUN_REQUEST_ACTIONS.failed);
-  });
+  lockedTest(
+    'the catalogue refuses an inactive job; a missing queue fails by its label',
+    async () => {
+      const inactive = await request(names.inactive);
+      const queueless = await request(names.queueless);
+      expect(await processRunRequests(deps())).toEqual({ sent: 0, refused: 1, failed: 1 });
+      expect(await stateOf(inactive)).toEqual({
+        status: 'refused',
+        sent_job_id: null,
+        detail: 'this job is not active',
+        handled: true,
+      });
+      const failed = await stateOf(queueless);
+      expect(failed?.status).toBe('failed');
+      expect(failed?.detail).toStartWith('queue error: ');
+      expect((await auditOf(inactive))[0]?.action).toBe(RUN_REQUEST_ACTIONS.refused);
+      expect((await auditOf(queueless))[0]?.action).toBe(RUN_REQUEST_ACTIONS.failed);
+    },
+  );
 
-  test('a retry of a failed job is sent; once it is no longer failed it is refused', async () => {
-    const jobId = (await boss.send(names.runnable, {}, { retryLimit: 0 }))!;
-    await boss.fail(names.runnable, jobId);
-    const first = await request(names.runnable, jobId);
-    expect(await processRunRequests(deps())).toMatchObject({ sent: 1 });
-    expect(await stateOf(first)).toMatchObject({ status: 'sent', sent_job_id: jobId });
-    expect((await boss.getJobById(names.runnable, jobId))?.state).toBe('retry');
-    const second = await request(names.runnable, jobId);
-    expect(await processRunRequests(deps())).toMatchObject({ refused: 1 });
-    expect(await stateOf(second)).toMatchObject({
-      status: 'refused',
-      detail: 'the job is no longer failed',
-    });
-    await boss.deleteJob(names.runnable, jobId);
-  });
+  lockedTest(
+    'a retry of a failed job is sent; once it is no longer failed it is refused',
+    async () => {
+      const jobId = (await boss.send(names.runnable, {}, { retryLimit: 0 }))!;
+      await boss.fail(names.runnable, jobId);
+      const first = await request(names.runnable, jobId);
+      expect(await processRunRequests(deps())).toMatchObject({ sent: 1 });
+      expect(await stateOf(first)).toMatchObject({ status: 'sent', sent_job_id: jobId });
+      expect((await boss.getJobById(names.runnable, jobId))?.state).toBe('retry');
+      const second = await request(names.runnable, jobId);
+      expect(await processRunRequests(deps())).toMatchObject({ refused: 1 });
+      expect(await stateOf(second)).toMatchObject({
+        status: 'refused',
+        detail: 'the job is no longer failed',
+      });
+      await boss.deleteJob(names.runnable, jobId);
+    },
+  );
 
-  test('two pollers at once take each request exactly once', async () => {
+  lockedTest('two pollers at once take each request exactly once', async () => {
     const failedIds: string[] = [];
     for (let n = 0; n < 4; n += 1) {
       const jobId = (await boss.send(names.runnable, {}, { retryLimit: 0 }))!;
@@ -175,35 +189,38 @@ describe.skipIf(!databaseTestsReady)('job_run_requests poller', () => {
     for (const jobId of failedIds) await boss.deleteJob(names.runnable, jobId);
   });
 
-  test('audit.verify_chain: a request without its range is refused; with it, the range and who asked are sent (TRX-181)', async () => {
-    const verify = 'audit.verify_chain';
-    // One pending run per job: a request left by another file would be taken first.
-    await database.sql`DELETE FROM job_run_requests WHERE job_name = ${verify} AND status = 'pending'`;
-    const hadQueue = (await boss.getQueue(verify)) !== null;
-    if (!hadQueue) await boss.createQueue(verify);
-    const ids: string[] = [];
-    try {
-      const bare = await request(verify);
-      ids.push(bare);
-      expect(await processRunRequests(deps())).toMatchObject({ sent: 0, refused: 1 });
-      expect(await stateOf(bare)).toMatchObject({
-        status: 'refused',
-        detail: 'this job runs only with parameters, from POST /audit/chain-runs',
-      });
+  lockedTest(
+    'audit.verify_chain: a request without its range is refused; with it, the range and who asked are sent (TRX-181)',
+    async () => {
+      const verify = 'audit.verify_chain';
+      // One pending run per job: a request left by another file would be taken first.
+      await database.sql`DELETE FROM job_run_requests WHERE job_name = ${verify} AND status = 'pending'`;
+      const hadQueue = (await boss.getQueue(verify)) !== null;
+      if (!hadQueue) await boss.createQueue(verify);
+      const ids: string[] = [];
+      try {
+        const bare = await request(verify);
+        ids.push(bare);
+        expect(await processRunRequests(deps())).toMatchObject({ sent: 0, refused: 1 });
+        expect(await stateOf(bare)).toMatchObject({
+          status: 'refused',
+          detail: 'this job runs only with parameters, from POST /audit/chain-runs',
+        });
 
-      const range = { from: '2026-12-01T00:00:00.000Z', to: '2026-12-02T00:00:00.000Z' };
-      const [row] = await database.sql<{ id: string }[]>`
+        const range = { from: '2026-12-01T00:00:00.000Z', to: '2026-12-02T00:00:00.000Z' };
+        const [row] = await database.sql<{ id: string }[]>`
         INSERT INTO job_run_requests (job_name, kind, requested_by, params)
         VALUES (${verify}, 'run', ${admin}, ${JSON.stringify(range)}::jsonb)
         RETURNING id`;
-      ids.push(row!.id);
-      expect(await processRunRequests(deps())).toMatchObject({ sent: 1 });
-      const job = await boss.getJobById(verify, row!.id);
-      expect(job?.data).toEqual({ ...range, requested_by: admin });
-      await boss.deleteJob(verify, row!.id);
-    } finally {
-      await database.sql`DELETE FROM job_run_requests WHERE id = ANY(${ids}::uuid[])`;
-      if (!hadQueue) await boss.deleteQueue(verify);
-    }
-  });
+        ids.push(row!.id);
+        expect(await processRunRequests(deps())).toMatchObject({ sent: 1 });
+        const job = await boss.getJobById(verify, row!.id);
+        expect(job?.data).toEqual({ ...range, requested_by: admin });
+        await boss.deleteJob(verify, row!.id);
+      } finally {
+        await database.sql`DELETE FROM job_run_requests WHERE id = ANY(${ids}::uuid[])`;
+        if (!hadQueue) await boss.deleteQueue(verify);
+      }
+    },
+  );
 });

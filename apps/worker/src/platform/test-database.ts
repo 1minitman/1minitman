@@ -1,7 +1,8 @@
 // Connection settings for the worker's database tests (1MM-STD-01 section 3.2). Away from CI a
 // file skips itself when a URL is missing; in CI a missing URL fails the file instead, so the
 // database tests can never be skipped silently (GAP-STD01-09).
-import { TEST_JOB_PREFIX } from '@1minitman/db/test-support';
+import { test } from 'bun:test';
+import { TEST_JOB_PREFIX, withSharedTablesLock } from '@1minitman/db/test-support';
 const ci = !['', 'false', '0'].includes(process.env.CI?.trim().toLowerCase() ?? '');
 
 export const workerUrl = process.env.WORKER_DATABASE_URL;
@@ -39,3 +40,27 @@ export const testJobName = (action: string) => {
     .replace(/[0-9]/g, (digit) => 'ghijklmnop'[Number(digit)] ?? 'g');
   return `${TEST_JOB_PREFIX}${letters}.${action}`;
 };
+
+/**
+ * How long a test may wait for the shared-tables lock, held by another suite on CI's one database
+ * (MOD-00-QA-followup-shared-db-sweep set 120 s for its whole-file holds).
+ */
+export const LOCK_WAIT_MS = 120_000;
+
+/**
+ * Runs `run` holding the shared-tables lock, for a set-up or clean-up that deletes users, changes
+ * partitions or rewrites shared rows. A span covers one step, never a whole file, so another suite
+ * waits for one test at most (MOD-00-QA-followup-worker-lock-spans).
+ */
+export const locked = <T>(run: () => Promise<T>): Promise<T> =>
+  withSharedTablesLock(run, workerUrl);
+
+/** A test whose body, set-up to clean-up, holds the shared-tables lock (`locked`). */
+export const lockedTest = (name: string, body: () => Promise<unknown>, timeout = LOCK_WAIT_MS) =>
+  test(
+    name,
+    async () => {
+      await locked(body);
+    },
+    timeout,
+  );
