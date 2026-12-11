@@ -148,6 +148,15 @@ export const NAVIGATION: NavGroup[] = [
         permission: 'groups.moderate',
       },
       {
+        label: 'admin.nav.engagement_catalogues',
+        // Opens the first catalogue, as A24d does; every catalogue page marks this item.
+        to: '/engagement/catalogues/prompts',
+        pages: ['/engagement/catalogues'],
+        module: 'A24',
+        milestone: 'M7',
+        permission: 'catalogues.manage',
+      },
+      {
         label: 'admin.nav.engagement_tuning',
         to: '/engagement/tuning',
         module: 'A24',
