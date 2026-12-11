@@ -69,6 +69,17 @@ describe('renderCopy', () => {
     expect(argumentsOf(icu(value))).toEqual(['kind', 'name', 'n']);
   });
 
+  test('a date or time argument is not rendered, even with a value (no defined input)', () => {
+    // A timestamp in text would format as a date; delivery still refuses: a row's values have no
+    // defined date input, so what the member would read is not decided.
+    for (const value of ['Sent {when, date, short}', 'At {when, time}', 'Due {when, date}']) {
+      expect(renderCopy(icu(value), { when: '1765411200000' })).toEqual({
+        ok: false,
+        reason: 'unrenderable',
+      });
+    }
+  });
+
   test('a missing value, a nested one included, or a count that is not a number is named', () => {
     const value = '{count, plural, one {# message from {sender}} other {# messages}}';
     expect(renderCopy(icu(value), { count: '1' })).toEqual({
