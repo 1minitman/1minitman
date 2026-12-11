@@ -25,7 +25,7 @@ States: Not started → API in progress → API gate passed → Admin → Web �
 | [MOD-00 Foundations and platform runtime](execution/1MM-EXE-MOD-00-FOUNDATIONS.md)                                       | Mobile          | 11 Dec 2026 | P-0308     | 60        |
 | [MOD-01 Admin access and governance](execution/1MM-EXE-MOD-01-ADMIN-ACCESS-AND-GOVERNANCE.md)                            | API gate passed | 11 Dec 2026 | P-0307     | 26        |
 | [MOD-02 Platform configuration, catalogues and localisation](execution/1MM-EXE-MOD-02-PLATFORM-CONFIG-AND-CATALOGUES.md) | Admin           | 10 Dec 2026 | P-0275     | 7         |
-| [MOD-03 Member identity and authentication](execution/1MM-EXE-MOD-03-MEMBER-IDENTITY-AND-AUTH.md)                        | API gate passed | 10 Dec 2026 | P-0287     | 12        |
+| [MOD-03 Member identity and authentication](execution/1MM-EXE-MOD-03-MEMBER-IDENTITY-AND-AUTH.md)                        | API gate passed | 10 Dec 2026 | P-0309     | 12        |
 | [MOD-04 Profile, media and prompts](execution/1MM-EXE-MOD-04-PROFILE-MEDIA-AND-PROMPTS.md)                               | Not started     | 24 Nov 2026 | P-0005     | 8         |
 | [MOD-05 Member administration](execution/1MM-EXE-MOD-05-MEMBER-ADMINISTRATION.md)                                        | Not started     | 24 Nov 2026 | P-0005     | 5         |
 | [MOD-06 Black Badge verification](execution/1MM-EXE-MOD-06-BLACK-BADGE-VERIFICATION.md)                                  | Not started     | 24 Nov 2026 | P-0005     | 11        |
@@ -63,6 +63,19 @@ Entries P-0001 to P-0050 are in [1MM-LOG-05](1MM-LOG-05-PROGRESS-ARCHIVE-P0001-P
 in [1MM-LOG-06](1MM-LOG-06-PROGRESS-ARCHIVE-P0051-P0099.md), P-0100 to P-0149 in
 [1MM-LOG-07](1MM-LOG-07-PROGRESS-ARCHIVE-P0100-P0149.md) and P-0150 to P-0199 in
 [1MM-LOG-08](1MM-LOG-08-PROGRESS-ARCHIVE-P0150-P0199.md), unchanged (1MM-STD-07 §6 rule 9).
+
+### P-0322 · 2026-12-11 · Records · Board sync: each status board row names its module's newest entry
+
+| Field         | Entry                                                                                                                                                                                                      |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Date          | 11 Dec 2026                                                                                                                                                                                                |
+| Module, tasks | Records · `records-sweep-2026-12-11`, assigned by `api-coordinator` (interim board-sync rule, 11 Dec 2026: feature pull requests leave the board rows as develop has them; a sweep brings them up to date) |
+| Author        | Coding agent (`website-agent`), assigned by `api-coordinator`                                                                                                                                              |
+| What changed  | Status board, Last entry column only, to each module's newest entry on develop at `276d0abb`: MOD-03 P-0287 → P-0309. State, Since and Open gaps as develop has them                                       |
+| Evidence      | `agent-ops/records-check.sh` on the sweep branch (every row checked against its module's newest entry): records ok                                                                                         |
+| Gate status   | No module's gate changes                                                                                                                                                                                   |
+| Gaps          | None                                                                                                                                                                                                       |
+| Next step     | The next sweep after the next batch of merges                                                                                                                                                              |
 
 ### P-0309 · 2026-12-11 · MOD-03 · `MOD-03-API-followup-email-copy-args`: N18 and N11 are queued with the arguments their copy takes
 
