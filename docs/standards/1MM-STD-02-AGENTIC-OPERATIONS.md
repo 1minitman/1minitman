@@ -3,7 +3,7 @@
 |              |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Document** | 1MM-STD-02                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| **Status**   | Approved baseline · v1.2 · 10 Dec 2026                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| **Status**   | Approved baseline · v1.3 · 11 Dec 2026                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | **Audience** | Engineers and coding agents                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | **Owner**    | Engineering lead (code owners)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | **Sources**  | [PACK], [OD-nn] (decisions log), [TR §17.3], [TR §18], [TR §19], [BG], [BS], [TOK]; repo: `.github/rulesets/`, `.github/CODEOWNERS`, `.github/workflows/ci.yml`, `docs/USAGE.md`                                                                                                                                                                                                                                                                                                                                                                   |
@@ -135,6 +135,9 @@ task to the module plan first.
    `docs/log/module-states.json`; never the board, which a records sweep regenerates.
 8. **Update the module plan's change log** if the task changed scope, order, a task's definition
    of done, or a gap's status. A task that was built exactly as planned adds no change-log row.
+   The row is a file, never a table edit: `docs/log/rows/plans/<MOD-nn>/<P-nnnn>.md` with
+   `version: next` and `next` in the version cell ([1MM-STD-07](1MM-STD-07-PROGRESS-UPDATES.md)
+   §6.1); a records sweep numbers it and regenerates the table.
 9. **Open one pull request** for the task ([1MM-STD-08](1MM-STD-08-CONTRIBUTING.md)). The records
    from steps 4, 7 and 8 travel in the same pull request as the code they describe.
 
@@ -231,7 +234,10 @@ The order is fixed and is never shortened:
    schema and data dictionary.
 3. The extension is mirrored as a row in [1MM-LOG-03](../1MM-LOG-03-TECHNICAL-REFERENCE-EXTENSIONS.md),
    in the form that log defines, carrying the gap id it resolves. The row states the fact that
-   was added (endpoint, table, column, key, rule) without pasting pack text.
+   was added (endpoint, table, column, key, rule) without pasting pack text. A section 2.1 row is
+   the file `docs/log/rows/log03/trx/TRX-nnn.md`, and its change-log row the file
+   `docs/log/rows/log03/changes/<P-nnnn>.md` with `version: next`; the tables are generated from
+   them ([1MM-STD-07](1MM-STD-07-PROGRESS-UPDATES.md) §6.1).
 4. Only then do dependent documents change (module plan, standards, `packages/db/SCHEMA_DATA_DICTIONARY.md`),
    and only then does code change (migration, contract, implementation).
 
@@ -450,8 +456,9 @@ follow-ups).
 
 ## Change log
 
-| Version | Date        | Change                                                                          |
-| ------- | ----------- | ------------------------------------------------------------------------------- |
-| v1.0    | 24 Nov 2026 | Approved baseline                                                               |
-| v1.1    | 7 Dec 2026  | §11: cap raised to six agents, one sub-agent each (DEC-052); team in 1MM-EXE-01 |
-| v1.2    | 10 Dec 2026 | §5, §10, §11, checklist: entry files and generated board (P-0206)               |
+| Version | Date        | Change                                                                                                                                                                              |
+| ------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v1.0    | 24 Nov 2026 | Approved baseline                                                                                                                                                                   |
+| v1.1    | 7 Dec 2026  | §11: cap raised to six agents, one sub-agent each (DEC-052); team in 1MM-EXE-01                                                                                                     |
+| v1.2    | 10 Dec 2026 | §5, §10, §11, checklist: entry files and generated board (P-0206)                                                                                                                   |
+| v1.3    | 11 Dec 2026 | §5 step 8, §8 step 3: plan change-log rows and 1MM-LOG-03 section 2.1 and change-log rows are files under `docs/log/rows/`, never table edits (P-0359, owner-approved 11 Dec 2026). |
