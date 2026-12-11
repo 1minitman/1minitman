@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { maskEmail } from '@1minitman/contracts';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
-import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { type TestTemplateCode, withSharedTablesLock } from '@1minitman/db/test-support';
 import {
   adminAuditLog,
   adminMfaFactors,
@@ -26,7 +26,7 @@ import { createTemplatePreview, createTemplateRepository, type LinkBases } from 
 // everything it adds is removed after, except the append-only audit rows.
 
 const url = process.env.ADMIN_DATABASE_URL;
-const CODES = ['N83', 'N84'];
+const CODES: TestTemplateCode[] = ['N83', 'N84'];
 
 describe.skipIf(!url)('template preview and test send on PostgreSQL', () => {
   let database: Database;

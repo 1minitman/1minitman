@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { TEMPLATE_COPY, templateKeys, type TemplateCode } from '@1minitman/i18n';
 import { createDatabase, type Database } from './client';
-import { databaseReady } from './test-env';
+import { databaseReady, TEST_TEMPLATE_CODES } from './test-env';
 
 // MOD-11-DB-01c: migration 0034 (TRX-176) on a real PostgreSQL 16 (`pnpm services:up &&
 // pnpm db:migrate && pnpm db:roles`). Read only: every template row has its en copy, published.
@@ -18,8 +18,11 @@ describe.skipIf(!ready)('the en copy of every notification template (migration 0
   });
 
   test('the templates in the database are the 47 of the copy contract', async () => {
+    // Other suites add templates of their own (TEST_TEMPLATE_CODES) on the same database.
     const rows = await admin.sql<{ code: string; title_key: string; body_key: string }[]>`
-      SELECT code, title_key, body_key FROM notification_templates ORDER BY code`;
+      SELECT code, title_key, body_key FROM notification_templates
+       WHERE code::text <> ALL(${`{${TEST_TEMPLATE_CODES.join(',')}}`}::text[])
+       ORDER BY code`;
     expect(rows.map((row) => row.code)).toEqual(Object.keys(TEMPLATE_COPY));
     for (const row of rows) {
       const [title, body] = templateKeys(row.code as TemplateCode);
