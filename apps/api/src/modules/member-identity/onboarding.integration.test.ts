@@ -244,6 +244,12 @@ describe.skipIf(!ready)('onboarding on PostgreSQL and Redis (MOD-03-API-03b)', (
                WHERE user_id = ${caller.memberId}::uuid AND template_code = 'N11') AS n11,
              (SELECT reason FROM role_history WHERE user_id = ${caller.memberId}::uuid LIMIT 1) AS reason`);
     expect(counts).toEqual({ roles: 1, n11: 1, reason: 'signup_complete' });
+    // N11's title is "Welcome to 1minitman, {name}": the row carries the first name (P-0309).
+    const [n11] = await admin!.db.execute<{ params: Record<string, unknown>; name: string }>(sql`
+      SELECT n.params, u.first_name AS name FROM notifications n JOIN users u ON u.id = n.user_id
+       WHERE n.user_id = ${caller.memberId}::uuid AND n.template_code = 'N11'`);
+    expect(n11!.name.length).toBeGreaterThan(0);
+    expect(n11!.params).toEqual({ name: n11!.name });
   });
 
   test('rule 20: the under-18 removal is one transaction; a failure after it keeps everything', async () => {
