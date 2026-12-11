@@ -3,7 +3,7 @@ import Feather from '@expo/vector-icons/Feather';
 import { useRouter } from 'expo-router';
 import { Pressable, View } from 'react-native';
 import Svg, { ClipPath, Defs, Path, Rect } from 'react-native-svg';
-import { welcomeRoute } from '@/lib/auth/links';
+import { welcomeRoute } from '@/lib/auth/welcome-routes';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
 import { useTranslate } from '@/lib/i18n';

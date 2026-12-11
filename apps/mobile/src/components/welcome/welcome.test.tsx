@@ -3,7 +3,9 @@ import type * as ReactNative from 'react-native';
 import { AccessibilityInfo } from 'react-native';
 import Welcome, { welcomeStep } from '@/app/(onboarding)/welcome/[step]';
 import SignUp from '@/app/(onboarding)/sign-up';
-import { AUTH_LINKS, linkTo, type AuthLink } from '@/lib/auth/links';
+import { AUTH_LINKS, linkFor, type AuthLinks } from '@/lib/auth/links';
+import { destinationFor, routeFor } from '@/lib/auth/guards';
+import { welcomeLeadsIn } from '@/lib/auth/welcome-routes';
 import { RING_START_SECONDS, timeLabel } from './countdown-ring';
 import { SignUpStart, splitPlaces } from './sign-up-start';
 import { WelcomeFrame } from './welcome-frame';
@@ -22,8 +24,8 @@ jest.mock('expo-router', () => {
 const mockHaptic = jest.fn();
 jest.mock('@/lib/haptics', () => ({ useHaptic: () => mockHaptic }));
 
-const NONE: Record<AuthLink, string | null> = { ...AUTH_LINKS };
-const ALL: Record<AuthLink, string | null> = {
+const NONE: AuthLinks = {};
+const ALL: AuthLinks = {
   signIn: '/sign-in',
   emailSignUp: '/email',
   google: '/google',
@@ -50,9 +52,20 @@ afterEach(() => {
 
 describe('AUTH_LINKS (GAP-MOD03-91)', () => {
   it('shows no link to a screen this build does not have', () => {
-    expect(Object.values(AUTH_LINKS).every((route) => route === null)).toBe(true);
-    expect(linkTo('signIn')).toBeNull();
-    expect(linkTo('signIn', ALL)).toBe('/sign-in');
+    expect(AUTH_LINKS).toEqual({});
+    expect(linkFor('signIn')).toBeNull();
+    expect(linkFor('signIn', ALL)).toBe('/sign-in');
+  });
+
+  it('routes a device with no session to the welcome flow only once A5 has a way in', () => {
+    expect(welcomeLeadsIn(NONE)).toBe(false);
+    expect(routeFor(destinationFor(null), NONE)).toBeNull();
+    expect(routeFor(destinationFor(null))).toBeNull();
+    for (const link of ['emailSignUp', 'google', 'apple', 'signIn'] as const) {
+      expect(welcomeLeadsIn({ [link]: '/x' })).toBe(true);
+      expect(routeFor(destinationFor(null), { [link]: '/x' })).toBe('/welcome/1');
+    }
+    expect(welcomeLeadsIn({ terms: '/terms', language: '/language' })).toBe(false);
   });
 });
 

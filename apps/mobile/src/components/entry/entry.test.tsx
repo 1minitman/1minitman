@@ -7,6 +7,7 @@ import { AppError } from '@/lib/errors';
 import { BOOTSTRAP_STEPS, type BootstrapStep } from '@/lib/bootstrap-steps';
 import { reportError } from '@/lib/sentry';
 import { useSessionStore } from '@/stores/session';
+import { AUTH_LINKS } from '@/lib/auth/links';
 
 jest.mock('expo-router', () => {
   const { Text } = jest.requireActual<typeof ReactNative>('react-native');
@@ -35,6 +36,7 @@ beforeEach(() => {
 afterEach(() => {
   mockSteps.length = 0;
   useSessionStore.getState().clear();
+  delete AUTH_LINKS.emailSignUp;
   jest.restoreAllMocks();
 });
 
@@ -48,7 +50,14 @@ describe('A0 entry', () => {
     expect(screen.getByTestId('splash.slogan')).toHaveTextContent("Don't waste my time.");
   });
 
-  it('goes on to the welcome flow once the app has started with no session', async () => {
+  it('keeps the tabs for a device with no session while the welcome flow leads nowhere', async () => {
+    refresh.mockResolvedValue(network(true));
+    await render(<Entry />);
+    await waitFor(() => expect(screen.getByTestId('redirect')).toHaveTextContent('/specs'));
+  });
+
+  it('goes on to the welcome flow once A5 has a way in', async () => {
+    AUTH_LINKS.emailSignUp = '/email';
     refresh.mockResolvedValue(network(true));
     await render(<Entry />);
     await waitFor(() => expect(screen.getByTestId('redirect')).toHaveTextContent('/welcome/1'));

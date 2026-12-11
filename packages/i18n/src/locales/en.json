@@ -84,7 +84,6 @@
   "auth.passwordUpdated.confirmation": "Confirmation sent to your email",
   "auth.passwordUpdated.continue": "Continue",
   "welcome.skip": "Skip",
-  "welcome.screens": "Welcome screens",
   "welcome.screen": "Screen {step} of {total}",
   "welcome.next": "Next: {title}",
   "welcome.getStarted": "Get started",

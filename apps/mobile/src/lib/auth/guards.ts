@@ -1,3 +1,5 @@
+import { AUTH_LINKS, type AuthLinks } from './links';
+import { welcomeLeadsIn, welcomeRoute } from './welcome-routes';
 import type { SessionMember } from '@/stores/session';
 
 /**
@@ -39,7 +41,6 @@ export const destinationFor = (member: SessionMember | null): Destination => {
 /** The route of each destination whose screens exist in this build. */
 const ROUTES: Partial<Record<Destination['area'], string>> = {
   home: '/specs',
-  welcome: '/welcome/1',
 };
 
 /**
@@ -47,5 +48,11 @@ const ROUTES: Partial<Record<Destination['area'], string>> = {
  * (MOD-03-MOB-06), onboarding (MOD-03-MOB-03 to -05), H6 and AS5 (MOD-05). The entry
  * route keeps today's first screen for those until they exist (GAP-MOD03-91).
  */
-export const routeFor = (destination: Destination): string | null =>
-  ROUTES[destination.area] ?? null;
+export const routeFor = (
+  destination: Destination,
+  links: AuthLinks = AUTH_LINKS,
+): string | null => {
+  // The welcome flow (A1–A5) is routed only once A5 offers a way in (`welcomeLeadsIn`).
+  if (destination.area === 'welcome') return welcomeLeadsIn(links) ? welcomeRoute(1) : null;
+  return ROUTES[destination.area] ?? null;
+};

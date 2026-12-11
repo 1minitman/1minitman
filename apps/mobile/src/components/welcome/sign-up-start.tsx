@@ -3,13 +3,13 @@ import Feather from '@expo/vector-icons/Feather';
 import { useRouter } from 'expo-router';
 import { Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { AUTH_LINKS, type AuthLink } from '@/lib/auth/links';
+import { AUTH_LINKS, linkFor, type AuthLinks } from '@/lib/auth/links';
 import { useHaptic } from '@/lib/haptics';
 import { useTranslate } from '@/lib/i18n';
 
 export interface SignUpStartProps {
   /** Where the links go; the build's own by default, tests pass their own. */
-  links?: Record<AuthLink, string | null>;
+  links?: AuthLinks;
 }
 
 /** The parts of a message around its `{name}` places, so a place can be drawn as a link. */
@@ -51,10 +51,11 @@ export const SignUpStart = ({ links = AUTH_LINKS }: SignUpStartProps) => {
     terms: t('auth.signUp.start.terms'),
     privacy: t('auth.signUp.start.privacyPolicy'),
   };
-  const legalLinks = { terms: links.terms, privacy: links.privacy } as Record<
-    string,
-    string | null
-  >;
+  const legalLinks: Record<string, string | null> = {
+    terms: linkFor('terms', links),
+    privacy: linkFor('privacy', links),
+  };
+  const signIn = linkFor('signIn', links);
 
   return (
     <SafeAreaView className="flex-1 bg-bg px-4 pb-2" testID="signUp">
@@ -90,7 +91,7 @@ export const SignUpStart = ({ links = AUTH_LINKS }: SignUpStartProps) => {
 
         <View className="mt-9 gap-3">
           {choices.map((choice) => {
-            const href = links[choice.link];
+            const href = linkFor(choice.link, links);
             if (!href) return null;
             return (
               <Pressable
@@ -136,7 +137,7 @@ export const SignUpStart = ({ links = AUTH_LINKS }: SignUpStartProps) => {
             );
           })}
         </Text>
-        {links.signIn ? (
+        {signIn ? (
           <Text variant="body-sm" muted className="text-center">
             {t('auth.signUp.start.member')}{' '}
             <Text
@@ -144,7 +145,7 @@ export const SignUpStart = ({ links = AUTH_LINKS }: SignUpStartProps) => {
               accessibilityRole="link"
               testID="signUp.signIn"
               className="font-title underline"
-              onPress={() => go(links.signIn!)}
+              onPress={() => go(signIn)}
             >
               {t('auth.signUp.start.signIn')}
             </Text>

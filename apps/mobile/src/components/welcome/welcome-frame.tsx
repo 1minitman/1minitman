@@ -6,13 +6,8 @@ import { Image, Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import wordmarkInk from '../../../assets/images/wordmark-ink.png';
 import wordmarkPaper from '../../../assets/images/wordmark-paper.png';
-import {
-  AUTH_LINKS,
-  SIGN_UP_ROUTE,
-  WELCOME_STEPS,
-  welcomeRoute,
-  type AuthLink,
-} from '@/lib/auth/links';
+import { AUTH_LINKS, linkFor, type AuthLinks } from '@/lib/auth/links';
+import { SIGN_UP_ROUTE, WELCOME_STEPS, welcomeRoute } from '@/lib/auth/welcome-routes';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
 import { useTranslate } from '@/lib/i18n';
@@ -43,7 +38,7 @@ export interface WelcomeFrameProps {
   /** False when the picture holds its own controls (A3): then it is not one link to the next screen. */
   heroIsLink?: boolean;
   /** Where the welcome links go; the build's own by default, tests pass their own. */
-  links?: Record<AuthLink, string | null>;
+  links?: AuthLinks;
 }
 
 /**
@@ -67,7 +62,7 @@ export const WelcomeFrame = ({
     router.push(href as never);
   };
   const next = step < WELCOME_STEPS ? step + 1 : null;
-  const signIn = links.signIn;
+  const signIn = linkFor('signIn', links);
 
   return (
     <SafeAreaView className="flex-1 bg-bg px-4 pb-2" testID={`welcome.${step}`}>
@@ -106,7 +101,7 @@ export const WelcomeFrame = ({
         </View>
       )}
 
-      <View accessibilityLabel={t('welcome.screens')} className="h-11 flex-row justify-center">
+      <View className="h-11 flex-row justify-center">
         {Array.from({ length: WELCOME_STEPS }, (_, index) => index + 1).map((dot) => (
           <Pressable
             key={dot}

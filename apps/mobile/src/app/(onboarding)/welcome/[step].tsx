@@ -1,7 +1,7 @@
 import { Redirect, useLocalSearchParams } from 'expo-router';
 import { IntroSample } from '@/components/welcome/intro-sample';
 import { WelcomeFrame } from '@/components/welcome/welcome-frame';
-import { WELCOME_STEPS, welcomeRoute } from '@/lib/auth/links';
+import { WELCOME_STEPS, welcomeRoute } from '@/lib/auth/welcome-routes';
 
 /** The step in the address, or null when it is not one of A1–A4. */
 export const welcomeStep = (value: string | string[] | undefined): number | null => {
