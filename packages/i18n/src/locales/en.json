@@ -120,6 +120,7 @@
   "error.ip_not_allowed": "This network can't open the console. Connect from an approved network or ask a super admin.",
   "error.password_change_required": "Set a new password to carry on.",
   "error.mfa_enrolment_required": "Add a sign-in factor to carry on.",
+  "error.device_required": "Register this device, and have it approved, to carry on.",
   "error.invalid_credentials": "Email or password is wrong.",
   "error.code_wrong": "That code didn't work. Check it and try again.",
   "error.code_expired": "That code has expired. Ask for a new one.",
