@@ -191,6 +191,10 @@ test('a row edited in the table, or a broken row file, fails the check', async (
     join(dir, 'docs/log/rows/log03/trx/TRX-200.md'),
     'seq: 1\n---\n| TRX-201 | a | b | c |\n',
   );
+  writeFileSync(
+    join(dir, 'docs/log/rows/plans/MOD-07/again.md'),
+    'seq: 9\nversion: v1.0\n---\n| v1.0 | x | y |\n',
+  );
   mkdirSync(join(dir, 'docs/log/rows/plans/MOD-99'));
   run(dir, 'tables');
   problems = (await checkIn(dir))();
@@ -201,6 +205,7 @@ test('a row edited in the table, or a broken row file, fails the check', async (
     'a TRX row has no keys',
     'holds the row of TRX-200',
     'plans/MOD-99: no table is generated from it',
+    'version v1.0 is also in',
   ])
     assert.ok(
       problems.some((p) => p.includes(want)),
@@ -245,23 +250,24 @@ test('a feature pull request adds next rows; the sweep stamps them in merge orde
   assert.deepEqual((await checkIn(dir))(), []);
   assert.ok((await checkIn(dir))({ sweep: true }).some((p) => p.includes('stamps every next row')));
   commit(dir, 'P-0400 merged');
-  // A second pull request merged later.
+  // A second pull request with the lower entry number, merged later (in the same second, too):
+  // merge order, not name or clock, decides.
   writeFileSync(
-    join(dir, 'docs/log/rows/plans/MOD-07/P-0401.md'),
-    'version: next\n---\n| next | 12 Dec 2026 | From P-0401 |\n',
+    join(dir, 'docs/log/rows/plans/MOD-07/P-0399.md'),
+    'version: next\n---\n| next | 12 Dec 2026 | From P-0399 |\n',
   );
-  commit(dir, 'P-0401 merged');
+  commit(dir, 'P-0399 merged');
 
-  assert.match(run(dir, 'stamp'), /P-0400\.md: v1\.3.*P-0401\.md: v1\.4/s);
+  assert.match(run(dir, 'stamp'), /P-0400\.md: v1\.3.*P-0399\.md: v1\.4/s);
   const plan = read(dir, 'docs/execution/1MM-EXE-MOD-07-DISCOVERY.md');
   assert.match(
     plan,
-    /\| v1\.1 +\| 1 Dec 2026 +\| Second \|\n\| v1\.3 \| 12 Dec 2026 \| From P-0400 \|\n\| v1\.4 \| 12 Dec 2026 \| From P-0401 \|/,
+    /\| v1\.1 +\| 1 Dec 2026 +\| Second \|\n\| v1\.3 \| 12 Dec 2026 \| From P-0400 \|\n\| v1\.4 \| 12 Dec 2026 \| From P-0399 \|/,
   );
   assert.match(plan, /\*\*Status\*\* +\| Approved baseline · v1\.4 · /);
   assert.equal(
-    read(dir, 'docs/log/rows/plans/MOD-07/P-0401.md'),
-    'seq: 5\nversion: v1.4\n---\n| v1.4 | 12 Dec 2026 | From P-0401 |\n',
+    read(dir, 'docs/log/rows/plans/MOD-07/P-0399.md'),
+    'seq: 5\nversion: v1.4\n---\n| v1.4 | 12 Dec 2026 | From P-0399 |\n',
   );
   // LOG-03's change log is newest first: the stamped row goes on top, numbered after v1.2.
   assert.match(
@@ -279,4 +285,16 @@ test('split refuses what is not an entry name; markers out of layout are reporte
   const plan = 'docs/execution/1MM-EXE-MOD-07-DISCOVERY.md';
   writeFileSync(join(dir, plan), read(dir, plan).replace('<!-- prettier-ignore-start -->\n', ''));
   assert.ok((await checkIn(dir))().some((p) => p.includes('not in the documented layout')));
+
+  // Two tables claiming one group.
+  const other = repo();
+  run(other, 'convert');
+  const network = 'docs/execution/1MM-EXE-MOD-17-NETWORK.md';
+  writeFileSync(
+    join(other, network),
+    read(other, network).replace('rows:start plans/MOD-17', 'rows:start plans/MOD-07'),
+  );
+  const problems = (await checkIn(other))();
+  assert.ok(problems.some((p) => p.includes('the group plans/MOD-07 is generated twice')));
+  assert.ok(problems.some((p) => p.includes('plans/MOD-17: no table is generated from it')));
 });

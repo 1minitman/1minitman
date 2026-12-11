@@ -270,21 +270,35 @@ export const checkRows = ({ sweep = false } = {}) => {
   return problems;
 };
 
-const gitAddedAt = (path) => {
+const git = (...args) =>
+  execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).trim();
+
+/**
+ * Merge order: the position, on HEAD's first-parent history, of the commit that added each file
+ * (timestamps can tie within a second). A file not yet committed comes last.
+ */
+const mergeOrder = () => {
+  let order = new Map();
   try {
-    const out = execFileSync('git', ['log', '--diff-filter=A', '--format=%ct', '-1', '--', path], {
-      cwd: root,
-      encoding: 'utf8',
-    }).trim();
-    return out ? Number(out) : Number.MAX_SAFE_INTEGER;
+    const commits = git('rev-list', '--first-parent', '--reverse', 'HEAD').split('\n');
+    order = new Map(commits.map((sha, i) => [sha, i]));
   } catch {
-    return Number.MAX_SAFE_INTEGER;
+    // No history (not a repository): every file counts as not yet committed.
   }
+  return (path) => {
+    try {
+      const sha = git('log', '--first-parent', '--diff-filter=A', '--format=%H', '-1', '--', path);
+      return order.get(sha) ?? Number.MAX_SAFE_INTEGER;
+    } catch {
+      return Number.MAX_SAFE_INTEGER;
+    }
+  };
 };
 
 /** Numbers every `next` row in merge order (the commit that added it), then by name. */
 export const stamp = () => {
   const stamped = [];
+  const addedAt = mergeOrder();
   for (const path of documents()) {
     let text = read(path);
     let newest = null;
@@ -293,7 +307,7 @@ export const stamp = () => {
       const rows = rowsOf(region.group);
       const next = rows
         .filter((r) => r.version === 'next')
-        .map((r) => ({ ...r, at: gitAddedAt(r.path) }))
+        .map((r) => ({ ...r, at: addedAt(r.path) }))
         .sort((a, b) => a.at - b.at || a.name.localeCompare(b.name));
       if (next.length === 0) continue;
       const done = rows.filter((r) => r.version !== 'next');
