@@ -126,7 +126,7 @@ export const checkRecords = () => {
   const log = read(LOG);
   const archived = new Set(ARCHIVES.flatMap((path) => headingsIn(read(path)).map((h) => h.n)));
 
-  // 1. Entries live in files from P-0150; the log itself holds none.
+  // 1. Entries live in files from P-0200; the log itself holds none.
   for (const h of headingsIn(log))
     problems.push(`${LOG}: entry ${id(h.n)} belongs in ${ENTRIES}/${id(h.n)}.md, not in the log.`);
   for (const name of entryFiles()) {
