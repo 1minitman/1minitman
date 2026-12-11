@@ -549,6 +549,57 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     }
   });
 
+  test("N18's fallbacks are in the member's locale, else in en", async () => {
+    // A test address of its own, for the same reason as the test above.
+    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
+    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+    const from = { 'cf-connecting-ip': ip };
+    /** L1 to L3 on a new device for a member in `locale`; the N18 params it queued. */
+    const n18For = async (locale: string) => {
+      const { id, email } = await newMember();
+      await admin.db.execute(sql`UPDATE users SET locale = ${locale} WHERE id = ${id}::uuid`);
+      await redis.del(otpCooldownKey(destinationHash('email', email)));
+      const device = `device-${run}-n18-${locale}`;
+      const first = (await (
+        await post('/auth/password/login', { email, password: PASSWORD, device_id: device }, from)
+      ).json()) as { pending_token: string };
+      trackPending(first.pending_token);
+      expect((await post('/auth/device/start', { ...first, channel: 'email' }, from)).status).toBe(
+        202,
+      );
+      const verified = await post(
+        '/auth/device/verify',
+        { pending_token: first.pending_token, code: lastCode() },
+        from,
+      );
+      expect(verified.status).toBe(200);
+      const [row] = await admin.db.execute<{ params: Record<string, unknown> }>(sql`
+        SELECT params FROM notifications
+         WHERE user_id = ${id}::uuid AND template_code = 'N18' LIMIT 1`);
+      return row!.params;
+    };
+    // fr rows of this run only (no fr copy is seeded yet), removed after the check.
+    const frDevice = `Un iPhone ${run}`;
+    const frCity = `un lieu inconnu ${run}`;
+    await admin.db.execute(sql`
+      INSERT INTO i18n_strings (key, locale, value, status, is_icu, description) VALUES
+        ('n18.device.unknown.ios', 'fr', ${frDevice}, 'published', false, 'sign-in test row'),
+        ('n18.city.unknown', 'fr', ${frCity}, 'published', false, 'sign-in test row')`);
+    try {
+      expect(await n18For('fr')).toMatchObject({ device: frDevice, city: frCity });
+      // pcm has no row of its own: en, not null and not another locale's.
+      expect(await n18For('pcm')).toMatchObject({
+        device: 'An iPhone',
+        city: 'an unknown place',
+      });
+    } finally {
+      await admin.db.execute(sql`
+        DELETE FROM i18n_strings
+         WHERE locale = 'fr' AND key IN ('n18.device.unknown.ios', 'n18.city.unknown')
+           AND value IN (${frDevice}, ${frCity})`);
+    }
+  });
+
   test('a failed integrity verdict is 403 and recorded; a missing platform is 422', async () => {
     const { id, email } = await newMember();
     const failed = await login(email, `device-${run}-e`, { integrity_token: 'local:failed' });
