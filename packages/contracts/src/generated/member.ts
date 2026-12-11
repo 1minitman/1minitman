@@ -4723,6 +4723,8 @@ export interface components {
             send_read_receipts: boolean;
             /** @enum {string} */
             locale: "en" | "pcm" | "fr";
+            /** Format: date-time */
+            coach_tips_done_at: string | null;
         };
         MemberSettingsUpdate: {
             /** @enum {string} */
@@ -4737,6 +4739,8 @@ export interface components {
             send_read_receipts?: boolean;
             /** @enum {string} */
             locale?: "en" | "pcm" | "fr";
+            /** @enum {boolean} */
+            coach_tips_done?: true;
         };
         MemberSessionList: {
             items: components["schemas"]["MemberSession"][];

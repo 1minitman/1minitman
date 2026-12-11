@@ -1132,6 +1132,13 @@
               "pcm",
               "fr"
             ]
+          },
+          "coach_tips_done_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         },
         "required": [
@@ -1144,7 +1151,8 @@
           "discreet_mode",
           "show_plan_ring",
           "send_read_receipts",
-          "locale"
+          "locale",
+          "coach_tips_done_at"
         ]
       },
       "MemberSettingsUpdate": {
@@ -1191,6 +1199,12 @@
               "en",
               "pcm",
               "fr"
+            ]
+          },
+          "coach_tips_done": {
+            "type": "boolean",
+            "enum": [
+              true
             ]
           }
         },
