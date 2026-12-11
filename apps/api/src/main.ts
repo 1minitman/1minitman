@@ -391,6 +391,9 @@ const configBootstrap = createConfigBootstrapModule({
     googleWeb: env.GOOGLE_OAUTH_WEB_CLIENT_ID,
     appleServices: env.APPLE_SERVICES_ID,
   },
+  // Whether P1 is offered (TRX-194, GAP-MOD03-99): the phone module's own answer, asked per call.
+  // `memberPhone` is composed further down, before the server takes its first request.
+  signInMethods: () => ({ phone: memberPhone?.offered ?? false }),
 });
 const readOnlyGate = createReadOnlyGateModule({ database, logger });
 // Email sign-up (MOD-03-API-03a). The code e-mail waits for MOD-11's "Your code" template
