@@ -3,7 +3,7 @@
 |              |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Document** | 1MM-STD-02                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| **Status**   | Approved baseline · v1.0 · 24 Nov 2026                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| **Status**   | Approved baseline · v1.2 · 10 Dec 2026                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | **Audience** | Engineers and coding agents                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | **Owner**    | Engineering lead (code owners)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | **Sources**  | [PACK], [OD-nn] (decisions log), [TR §17.3], [TR §18], [TR §19], [BG], [BS], [TOK]; repo: `.github/rulesets/`, `.github/CODEOWNERS`, `.github/workflows/ci.yml`, `docs/USAGE.md`                                                                                                                                                                                                                                                                                                                                                                   |
@@ -110,7 +110,7 @@ Every task, of every size, runs this loop. The task has a task id from its modul
 task to the module plan first.
 
 1. **Read the module plan.** Confirm the task exists, its dependencies are done
-   ([1MM-LOG-01](../1MM-LOG-01-PROGRESS.md) status board and entries), and no open gap in §12
+   ([1MM-LOG-01](../1MM-LOG-01-PROGRESS.md) status board and entry files), and no open gap in §12
    blocks it.
 2. **Check the API gate.** If the task is an admin, web or mobile task, the module's API gate
    (module plan §8) must be recorded as passed in the progress log. If it is not, the task does
@@ -129,9 +129,10 @@ task to the module plan first.
 6. **Test.** Write the tests the module plan §9 names for the task: expected, unexpected, and
    variables changing ([1MM-STD-01](1MM-STD-01-TESTING-STRATEGY.md)). Run the local checks
    ([1MM-STD-10](1MM-STD-10-COMMITS-AND-LOCAL-CI.md)). Nothing is pushed with a red local check.
-7. **Update the progress log.** Add an entry to [1MM-LOG-01](../1MM-LOG-01-PROGRESS.md) in the
-   format of [1MM-STD-07](1MM-STD-07-PROGRESS-UPDATES.md). Update the status board if a state
-   changed.
+7. **Update the progress log.** Add your entry as its own file,
+   `docs/log/entries/P-nnnn.md`, in the format of [1MM-STD-07](1MM-STD-07-PROGRESS-UPDATES.md).
+   If a module's state, its date or its open gaps changed, edit that module's entry in
+   `docs/log/module-states.json`; never the board, which a records sweep regenerates.
 8. **Update the module plan's change log** if the task changed scope, order, a task's definition
    of done, or a gap's status. A task that was built exactly as planned adds no change-log row.
 9. **Open one pull request** for the task ([1MM-STD-08](1MM-STD-08-CONTRIBUTING.md)). The records
@@ -272,8 +273,8 @@ repository.
 
 | What must survive the session                                  | Where it is written                                                                                                        |
 | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| What was done, with evidence; what is half-done; the next step | [1MM-LOG-01](../1MM-LOG-01-PROGRESS.md) entry (the "Next step" field is the hand-off)                                      |
-| Which state each module is in                                  | Status board at the top of [1MM-LOG-01](../1MM-LOG-01-PROGRESS.md)                                                         |
+| What was done, with evidence; what is half-done; the next step | An entry file in `docs/log/entries/` (the "Next step" field is the hand-off)                                               |
+| Which state each module is in                                  | `docs/log/module-states.json`, shown on the [1MM-LOG-01](../1MM-LOG-01-PROGRESS.md) board                                  |
 | Why something is built the way it is                           | An ADR                                                                                                                     |
 | Something the sources lack                                     | A gap row; then [1MM-LOG-03](../1MM-LOG-03-TECHNICAL-REFERENCE-EXTENSIONS.md) or [1MM-LOG-02](../1MM-LOG-02-UI-UPDATES.md) |
 | A change to scope, order or a task                             | The module plan and its change log                                                                                         |
@@ -321,7 +322,10 @@ Files that several tasks touch, and how collisions are avoided:
 | `pnpm-lock.yaml`                                                             | Never hand-merge: rebase, run `pnpm install`, commit the result. Dependency changes follow [1MM-STD-08](1MM-STD-08-CONTRIBUTING.md) §12.         |
 | `apps/api/src/surfaces/index.ts`, `apps/worker/src/jobs/index.ts`            | Registration lists: add your line, keep the existing order, do not reorder others.                                                               |
 | `packages/i18n` catalogues, seeds                                            | Add keys under your module's namespace only. Do not rename another module's key.                                                                 |
-| [1MM-LOG-01](../1MM-LOG-01-PROGRESS.md) and the other logs                   | Append your own entry at the top of the entries. Never edit another contributor's entry. On conflict keep both entries, newest first.            |
+| `docs/log/entries/`                                                          | Add your own file. Never edit another contributor's entry file.                                                                                  |
+| [1MM-LOG-01](../1MM-LOG-01-PROGRESS.md)                                      | Board generated: never hand-edit or hand-merge it. On conflict take `develop`'s text.                                                            |
+| `docs/log/module-states.json`                                                | Edit your module's entry only. On conflict re-apply your change on `develop`'s values.                                                           |
+| The other logs                                                               | Append your own entry at the top of the entries. Never edit another contributor's entry. On conflict keep both entries, newest first.            |
 | [1MM-INDEX](../1MM-INDEX.md), [the ADR index](../adrs/1MM-ADR-0000-INDEX.md) | Add your row; on conflict keep both rows.                                                                                                        |
 
 **Hand-offs.** A task changes hands only through the record: the outgoing contributor pushes the
@@ -406,8 +410,8 @@ the conflict to a human.
 - [ ] Read [AGENTS.md](../../AGENTS.md).
 - [ ] `git status` is clean, or the uncommitted work is yours and is described in the newest
       progress-log entry. `git fetch`, then branch from or rebase on `origin/develop`.
-- [ ] Read the status board and the newest entries in [1MM-LOG-01](../1MM-LOG-01-PROGRESS.md)
-      for your module; read the "Next step" of the last entry.
+- [ ] Read the status board in [1MM-LOG-01](../1MM-LOG-01-PROGRESS.md) and the newest entry
+      files in `docs/log/entries/` for your module; read the "Next step" of the last entry.
 - [ ] Open the module plan; find your task id; confirm its dependencies and that no open gap
       blocks it.
 - [ ] If the task is a client task, confirm the module's API gate is recorded as passed.
@@ -450,3 +454,4 @@ follow-ups).
 | ------- | ----------- | ------------------------------------------------------------------------------- |
 | v1.0    | 24 Nov 2026 | Approved baseline                                                               |
 | v1.1    | 7 Dec 2026  | §11: cap raised to six agents, one sub-agent each (DEC-052); team in 1MM-EXE-01 |
+| v1.2    | 10 Dec 2026 | §5, §10, §11, checklist: entry files and generated board (P-0206)               |
