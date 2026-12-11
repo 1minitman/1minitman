@@ -715,6 +715,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: null,
   },
+  'newsletter.confirm_resend_hours': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'hours',
+    min: 1,
+    max: null,
+    group: null,
+  },
   'newsletter.unconfirmed_purge_days': {
     valueType: 'int',
     isPublic: false,

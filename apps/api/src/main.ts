@@ -13,7 +13,7 @@ import {
   AUDIT_APPENDED_PERMISSION,
   onAuditCommitted,
 } from './modules/admin-access';
-import { createRangeBreachCheck } from './platform/passwords';
+import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
 import { createEntitlementResolver } from '@1minitman/entitlements';
 import {
@@ -385,6 +385,11 @@ const configBootstrap = createConfigBootstrapModule({
   database,
   config: platformConfig,
   catalogueVersions: translations.versions,
+  // The public OAuth client ids for the web app (TRX-171): the audiences the API checks.
+  oauthClientIds: {
+    googleWeb: env.GOOGLE_OAUTH_WEB_CLIENT_ID,
+    appleServices: env.APPLE_SERVICES_ID,
+  },
 });
 const readOnlyGate = createReadOnlyGateModule({ database, logger });
 // Email sign-up (MOD-03-API-03a). The code e-mail waits for MOD-11's "Your code" template
@@ -573,6 +578,11 @@ const app = createApp({
     },
   },
 });
+
+// The dummy hash an unknown e-mail is checked against (admin and member sign-in), made before the
+// server listens: otherwise the first unknown e-mail after each start also pays for making it, a
+// timing difference rule 8 (MOD-01) forbids (P-0296).
+await dummyPasswordHash();
 
 // `fetch` passes the server on, so the WebSocket route can upgrade the request.
 const server = Bun.serve({
