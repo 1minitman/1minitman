@@ -92,41 +92,6 @@ export const forgetDevicePushTokens = async (
   return rows.length;
 };
 
-/**
- * Deletes the member's push tokens of the devices of sessions being ended (MOD-03
- * GAP-MOD03-87; MOD-11 GAP-MOD11-58): sign-out, a password change that ends the other sessions,
- * refresh-token reuse, a "This wasn't me" answer. No path lets staff end a member's session yet;
- * any future one must call this too. Suspension and deletion do not. A device on which the member keeps another live session,
- * one not in `sessionIds`, keeps its tokens; another member's session on the same phone does not
- * count. Call it in the transaction that ends the sessions, before or after the revoke. Answers
- * how many tokens went.
- */
-export const forgetEndedSessionsPushTokens = async (
-  tx: Tx,
-  memberId: string,
-  sessionIds: readonly string[],
-): Promise<number> => {
-  if (sessionIds.length === 0) return 0;
-  const listed = sql.join(
-    sessionIds.map((id) => sql`${id}::uuid`),
-    sql`, `,
-  );
-  const devices = await tx.execute<Row>(sql`
-    SELECT DISTINCT ended.device_id::text AS device_id FROM sessions ended
-     WHERE ended.user_id = ${memberId}::uuid AND ended.id IN (${listed})
-       AND ended.device_id IS NOT NULL
-       AND NOT EXISTS (
-         SELECT 1 FROM sessions live
-          WHERE live.user_id = ${memberId}::uuid AND live.device_id = ended.device_id
-            AND live.id NOT IN (${listed})
-            AND live.revoked_at IS NULL AND live.absolute_expires_at > now())`);
-  let forgotten = 0;
-  for (const row of devices) {
-    forgotten += await forgetDevicePushTokens(tx, memberId, String(row.device_id));
-  }
-  return forgotten;
-};
-
 /** The member's tokens a push may go to: active, and a permission that allows it. Newest first. */
 export const sendablePushTokens = async (
   tx: Tx,

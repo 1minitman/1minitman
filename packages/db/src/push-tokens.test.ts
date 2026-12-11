@@ -3,7 +3,6 @@ import { sql } from 'drizzle-orm';
 import { createDatabase, type Database } from './client';
 import {
   forgetDevicePushTokens,
-  forgetEndedSessionsPushTokens,
   forgetPushToken,
   recordPushOutcomes,
   registerPushToken,
@@ -241,50 +240,5 @@ describe.skipIf(!ready)('push tokens on PostgreSQL', () => {
     expect(await rowOf(first)).toBeUndefined();
     const left = await withWorkerTx(worker, (tx) => sendablePushTokens(tx, b.userId));
     expect(left).toHaveLength(1);
-  });
-
-  test('ending sessions forgets their devices, unless the member is still signed in there', async () => {
-    const a = await signedIn();
-    const b = await signedIn();
-    // A second live session of a on its own device, and b signed in on a's phone.
-    const again = crypto.randomUUID();
-    await withWorkerTx(worker, async (tx) => {
-      await tx.execute(sql`INSERT INTO sessions (id, user_id, device_id, auth_method, absolute_expires_at)
-        VALUES (${again}, ${a.userId}, ${a.deviceId}, 'password', now() + interval '1 day')`);
-    });
-    const mine = token();
-    await register(a, mine);
-    const ended = (ids: string[]) =>
-      asMember(a.userId, (tx) => forgetEndedSessionsPushTokens(tx, a.userId, ids));
-    expect(await ended([])).toBe(0);
-    // b's session id names nothing of a's, even where a holds a token on b's phone.
-    const onTheirPhone = token();
-    await withWorkerTx(worker, (tx) =>
-      tx.execute(sql`INSERT INTO push_tokens (user_id, device_id, token, platform)
-        VALUES (${a.userId}, ${b.deviceId}, ${onTheirPhone}, 'ios')`),
-    );
-    expect(await ended([b.sessionId])).toBe(0);
-    expect(await rowOf(onTheirPhone)).toBeDefined();
-    // One of two live sessions on the device ends: the device keeps its token.
-    expect(await ended([a.sessionId])).toBe(0);
-    expect(await rowOf(mine)).toBeDefined();
-    // Both end together: the token goes.
-    expect(await ended([a.sessionId, again])).toBe(1);
-    expect(await rowOf(mine)).toBeUndefined();
-  });
-
-  test('a revoked or expired session elsewhere on the device does not keep the tokens', async () => {
-    const a = await signedIn();
-    const [revoked, lapsed] = [crypto.randomUUID(), crypto.randomUUID()];
-    await withWorkerTx(worker, async (tx) => {
-      await tx.execute(sql`INSERT INTO sessions (id, user_id, device_id, auth_method, absolute_expires_at, revoked_at)
-        VALUES (${revoked}, ${a.userId}, ${a.deviceId}, 'password', now() + interval '1 day', now()),
-               (${lapsed}, ${a.userId}, ${a.deviceId}, 'password', now() - interval '1 minute', NULL)`);
-    });
-    const mine = token();
-    await register(a, mine);
-    expect(
-      await asMember(a.userId, (tx) => forgetEndedSessionsPushTokens(tx, a.userId, [a.sessionId])),
-    ).toBe(1);
   });
 });

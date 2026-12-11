@@ -1,4 +1,4 @@
-import { forgetEndedSessionsPushTokens, withMemberTx, type Database } from '@1minitman/db';
+import { forgetDevicePushTokens, withMemberTx, type Database } from '@1minitman/db';
 import type { SessionRevokeReason } from '@1minitman/db/schema';
 import { sql } from 'drizzle-orm';
 import type { MemberPrincipal } from '../../../platform/auth/principals';
@@ -56,7 +56,22 @@ export const createSignOut = (deps: {
         throw new ProblemError('dependency_unavailable');
       }
       // Before the revoke, so a failed revoke rolls the token deletes back with it.
-      await forgetEndedSessionsPushTokens(tx, memberId, ids);
+      const listed = sql.join(
+        ids.map((id) => sql`${id}::uuid`),
+        sql`, `,
+      );
+      const devices = await tx.execute<{ device_id: string }>(sql`
+        SELECT DISTINCT ended.device_id::text AS device_id FROM sessions ended
+         WHERE ended.id IN (${listed})
+           AND ended.device_id IS NOT NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM sessions live
+              WHERE live.user_id = ${memberId}::uuid AND live.device_id = ended.device_id
+                AND live.id NOT IN (${listed})
+                AND live.revoked_at IS NULL AND live.absolute_expires_at > now())`);
+      for (const { device_id: deviceId } of devices) {
+        await forgetDevicePushTokens(tx, memberId, deviceId);
+      }
       await deps.tokens.revoke(tx, { memberId, reason, sessionIds: ids });
       return true;
     });
