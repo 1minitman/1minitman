@@ -25,6 +25,9 @@ import { EXPORT_COLUMNS } from './exports-repository';
 /** `admin_exports.module` and `kind` for an audit export (TRX-117). */
 export const AUDIT_EXPORT_MODULE = 'A07';
 export const AUDIT_EXPORT_KIND = 'audit_log';
+/** `admin_exports.module` and `kind` for the permission matrix export (GAP-MOD01-57, TRX-184). */
+export const MATRIX_EXPORT_MODULE = 'A05';
+export const MATRIX_EXPORT_KIND = 'role_matrix';
 
 /**
  * `GET /audit`: by `created_at` then the bigint id, newest first by default. Both keys are the
@@ -204,6 +207,46 @@ export const createAuditLogRepository = (database: Database): AuditLogRepository
               filters: Object.keys(filters).sort(),
             },
             plain: ['format', 'from', 'to', 'filters'],
+          });
+          return row as QueuedExportRow;
+        },
+      );
+    },
+
+    async queueMatrixExport(authority, { format }) {
+      const { caller } = authority;
+      return withAuditedAdminTx(
+        database,
+        {
+          actorKind: 'admin',
+          adminId: authority.adminId,
+          sessionId: authority.sessionId,
+          permissionKey: 'audit.export',
+          reason: authority.reason,
+          ...(caller.ip ? { ip: caller.ip } : {}),
+          ...(caller.userAgent ? { userAgent: caller.userAgent } : {}),
+          ...(caller.requestId ? { requestId: caller.requestId } : {}),
+        },
+        async (tx, audit) => {
+          // No range or filters: the file is the whole matrix at build time.
+          const [row] = await tx
+            .insert(adminExports)
+            .values({
+              requestedBy: authority.adminId,
+              permissionKey: 'audit.export',
+              module: MATRIX_EXPORT_MODULE,
+              kind: MATRIX_EXPORT_KIND,
+              filters: {},
+              format,
+            })
+            .returning(EXPORT_COLUMNS);
+          if (!row) throw new Error('admin_exports insert returned no row');
+          await audit({
+            action: 'role.matrix.export',
+            targetType: 'admin_export',
+            targetId: row.id,
+            after: { format },
+            plain: ['format'],
           });
           return row as QueuedExportRow;
         },

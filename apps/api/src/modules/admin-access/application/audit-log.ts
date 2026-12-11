@@ -98,6 +98,11 @@ export interface AuditLogRepository {
     authority: ExportAuthority,
     request: { range: AuditRange; filters: AuditFilters; format: 'csv' | 'jsonl' },
   ): Promise<QueuedExportRow>;
+  /** The permission matrix export ([ADM A05], GAP-MOD01-42, TRX-184). */
+  queueMatrixExport(
+    authority: ExportAuthority,
+    request: { format: 'csv' },
+  ): Promise<QueuedExportRow>;
 }
 
 export interface AuditLog {
@@ -117,6 +122,11 @@ export interface AuditLog {
       filters: AuditFilters;
       format: 'csv' | 'jsonl';
     },
+  ): Promise<QueuedExportRow>;
+  /** `POST /matrix/exports`: every permission against every live role, as A05 shows it. */
+  requestMatrixExport(
+    authority: ExportAuthority,
+    request: { format: 'csv' },
   ): Promise<QueuedExportRow>;
 }
 
@@ -203,4 +213,6 @@ export const createAuditLog = ({ repository }: { repository: AuditLogRepository 
     }
     return repository.queueExport(authority, { range, filters, format });
   },
+
+  requestMatrixExport: (authority, request) => repository.queueMatrixExport(authority, request),
 });

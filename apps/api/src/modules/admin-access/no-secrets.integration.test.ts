@@ -1071,6 +1071,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         { mfa_factor_id: String(registered.json.id), label: 'Scan laptop', platform: 'macos' },
       ],
       ['POST /break-glass/activate', 'POST', '/break-glass/activate', session, {}],
+      ['POST /matrix/exports', 'POST', '/matrix/exports', session, { format: 'csv' }],
       [
         'POST /audit/exports',
         'POST',
