@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { createDatabase, withWorkerTx, type Database } from '@1minitman/db';
+import type { TestTemplateCode } from '@1minitman/db/test-support';
 import {
   createRecordingSenders,
   createTwilioSmsSender,
@@ -31,7 +32,17 @@ import { createNotificationsDeliver } from './notifications-deliver';
 // they are the oldest due rows whatever else the database holds. Every address is synthetic.
 const ready = databaseTestsReady && Boolean(migrationUrl);
 
-const CODES = ['N91', 'N92', 'N93', 'N94', 'N95', 'N96', 'N97', 'N98', 'N99'] as const;
+const CODES = [
+  'N91',
+  'N92',
+  'N93',
+  'N94',
+  'N95',
+  'N96',
+  'N97',
+  'N98',
+  'N99',
+] as const satisfies readonly TestTemplateCode[];
 const CONSOLE = 'https://admin.example.test';
 const SITE = 'https://www.example.test';
 
