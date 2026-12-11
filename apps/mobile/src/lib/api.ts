@@ -18,7 +18,18 @@ export interface ApiFetchOptions {
   platform: string | undefined;
   version: string;
   accessToken: () => string | null;
+  /**
+   * The auth client's refresh (MOD-03-MOB-01): the next access token, or null when the session
+   * has ended. Without it a `401` reaches the caller as it is.
+   */
+  refresh?: () => Promise<string | null>;
+  /** When the current access token stops working, in epoch milliseconds; null when unknown. */
+  accessTokenExpiresAt?: () => number | null;
+  now?: () => number;
 }
+
+/** An access token this close to its end is refreshed before the call, not after a `401`. */
+export const REFRESH_AHEAD_MS = 30_000;
 
 const parseJson = (body: string): unknown => {
   try {
@@ -28,21 +39,12 @@ const parseJson = (body: string): unknown => {
   }
 };
 
-/**
- * The `fetch` every API call goes through. It says which build is calling, signs the request
- * when a member is signed in, gives up after the timeout, and turns every failure into an
- * `AppError` (1MM-STD-13 section 6.1), so a call either returns data or throws one.
- *
- * Refreshing an expired access token is the auth module's (MOD-03): `session_expired` reaches
- * the caller as an `AppError` of the `auth` class until then.
- */
-export const createApiFetch =
+const sendWith =
   (options: ApiFetchOptions) =>
-  async (input: Request): Promise<Response> => {
+  async (input: Request, token: string | null): Promise<Response> => {
     const headers = new Headers(input.headers);
     if (options.platform) headers.set(CLIENT_PLATFORM_HEADER, options.platform);
     headers.set(CLIENT_VERSION_HEADER, options.version);
-    const token = options.accessToken();
     if (token) headers.set('Authorization', `Bearer ${token}`);
 
     const controller = new AbortController();
@@ -89,6 +91,45 @@ export const createApiFetch =
     }
   };
 
+/**
+ * The `fetch` every API call goes through. It says which build is calling, signs the request
+ * when a member is signed in, gives up after the timeout, and turns every failure into an
+ * `AppError` (1MM-STD-13 section 6.1), so a call either returns data or throws one.
+ *
+ * With `refresh` (MOD-03-MOB-01): an access token within `REFRESH_AHEAD_MS` of its end is renewed
+ * first, and a signed call answered `401` is sent once more with a renewed token. When the
+ * session has ended the `401` reaches the caller.
+ */
+export const createApiFetch = (options: ApiFetchOptions) => {
+  const send = sendWith(options);
+  return async (input: Request): Promise<Response> => {
+    let token = options.accessToken();
+    const { refresh } = options;
+    if (!token || !refresh) return send(input, token);
+    const expiresAt = options.accessTokenExpiresAt?.() ?? null;
+    const now = (options.now ?? Date.now)();
+    if (expiresAt !== null && expiresAt - now <= REFRESH_AHEAD_MS) token = await refresh();
+    if (!token) return send(input, null);
+    // The body can be read once: a copy is kept for the one retry.
+    const again = input.clone();
+    try {
+      return await send(input, token);
+    } catch (thrown) {
+      if (!isAppError(thrown) || thrown.status !== 401) throw thrown;
+      const renewed = await refresh();
+      if (!renewed) throw thrown;
+      return send(again, renewed);
+    }
+  };
+};
+
+let refreshHandler: (() => Promise<string | null>) | null = null;
+
+/** The auth client (`lib/auth/session`) says how an access token is renewed. */
+export const setAccessTokenRefresh = (handler: (() => Promise<string | null>) | null) => {
+  refreshHandler = handler;
+};
+
 /** Typed client for the member surface (/v1), generated from the API's OpenAPI document. */
 export const api = createMemberClient({
   baseUrl: env.apiUrl,
@@ -98,6 +139,8 @@ export const api = createMemberClient({
     platform: appInfo.platform,
     version: appInfo.version,
     accessToken: () => useSessionStore.getState().accessToken,
+    accessTokenExpiresAt: () => useSessionStore.getState().accessTokenExpiresAt,
+    refresh: () => (refreshHandler ? refreshHandler() : Promise.resolve(null)),
   }),
 });
 

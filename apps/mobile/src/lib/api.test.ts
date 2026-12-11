@@ -1,5 +1,12 @@
 import { useSessionStore } from '@/stores/session';
-import { api, createApiFetch, healthQuery, parseResponse } from './api';
+import {
+  api,
+  createApiFetch,
+  healthQuery,
+  parseResponse,
+  REFRESH_AHEAD_MS,
+  setAccessTokenRefresh,
+} from './api';
 import { z } from 'zod';
 
 const problem = {
@@ -232,5 +239,138 @@ describe("the app's client", () => {
     ) as unknown as typeof globalThis.fetch;
 
     await expect(health()).rejects.toMatchObject({ reason: 'bad_response' });
+  });
+});
+
+describe('createApiFetch with a refresh (MOD-03-MOB-01)', () => {
+  const expired = {
+    ...problem,
+    status: 401,
+    title: 'Session expired',
+    reason: 'session_expired',
+  };
+  const withRefresh = (
+    respond: (request: Request) => Promise<Response>,
+    options: {
+      token?: string | null;
+      expiresAt?: number | null;
+      renewed?: () => Promise<string | null>;
+    } = {},
+  ) => {
+    const fetch = jest.fn(respond);
+    const refresh = jest.fn(options.renewed ?? (() => Promise.resolve('access-2')));
+    const apiFetch = createApiFetch({
+      fetch: fetch as unknown as typeof globalThis.fetch,
+      timeoutMs: 1_000,
+      platform: 'ios',
+      version: '1.2.3',
+      accessToken: () => ('token' in options ? (options.token ?? null) : 'access-1'),
+      accessTokenExpiresAt: () => options.expiresAt ?? null,
+      now: () => 1_000_000,
+      refresh,
+    });
+    const auth = (call: number) => fetch.mock.calls[call]?.[0].headers.get('Authorization');
+    return { apiFetch, fetch, refresh, auth };
+  };
+  const post = () =>
+    new Request('http://localhost:4000/v1/thing', { method: 'POST', body: '{"a":1}' });
+
+  it('renews a token about to end before the call, not after a 401', async () => {
+    const { apiFetch, refresh, auth } = withRefresh(async () => json(200, {}), {
+      expiresAt: 1_000_000 + REFRESH_AHEAD_MS,
+    });
+    await apiFetch(request());
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(auth(0)).toBe('Bearer access-2');
+  });
+
+  it('keeps a token with time left', async () => {
+    const { apiFetch, refresh, auth } = withRefresh(async () => json(200, {}), {
+      expiresAt: 1_000_000 + REFRESH_AHEAD_MS + 1,
+    });
+    await apiFetch(request());
+    expect(refresh).not.toHaveBeenCalled();
+    expect(auth(0)).toBe('Bearer access-1');
+  });
+
+  it('sends a call answered 401 once more, body and all, with the renewed token', async () => {
+    let calls = 0;
+    const bodies: string[] = [];
+    const { apiFetch, fetch, refresh, auth } = withRefresh(async (sent) => {
+      bodies.push(await sent.text());
+      calls += 1;
+      return calls === 1 ? json(401, expired) : json(200, { ok: true });
+    });
+    const response = await apiFetch(post());
+    expect(await response.json()).toEqual({ ok: true });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect([auth(0), auth(1)]).toEqual(['Bearer access-1', 'Bearer access-2']);
+    expect(bodies).toEqual(['{"a":1}', '{"a":1}']);
+  });
+
+  it('tries once only: a second 401 reaches the caller', async () => {
+    const { apiFetch, fetch, refresh } = withRefresh(async () => json(401, expired));
+    await expect(apiFetch(request())).rejects.toMatchObject({ status: 401 });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('passes the 401 on when the session has ended', async () => {
+    const { apiFetch, fetch } = withRefresh(async () => json(401, expired), {
+      renewed: () => Promise.resolve(null),
+    });
+    await expect(apiFetch(request())).rejects.toMatchObject({ reason: 'session_expired' });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends unsigned when a token about to end cannot be renewed', async () => {
+    const { apiFetch, auth } = withRefresh(async () => json(200, {}), {
+      expiresAt: 1_000_000,
+      renewed: () => Promise.resolve(null),
+    });
+    await apiFetch(request());
+    expect(auth(0)).toBeNull();
+  });
+
+  it('does not renew for other errors, or when no member is signed in', async () => {
+    const forbidden = withRefresh(async () => json(403, { ...problem, status: 403 }));
+    await expect(forbidden.apiFetch(request())).rejects.toMatchObject({ status: 403 });
+    expect(forbidden.refresh).not.toHaveBeenCalled();
+    const anonymous = withRefresh(async () => json(401, expired), { token: null });
+    await expect(anonymous.apiFetch(request())).rejects.toMatchObject({ status: 401 });
+    expect(anonymous.refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe('setAccessTokenRefresh', () => {
+  afterEach(() => {
+    setAccessTokenRefresh(null);
+    useSessionStore.getState().clear();
+  });
+
+  it("renews the app's token through the auth client's handler", async () => {
+    let calls = 0;
+    const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1;
+      return calls === 1
+        ? json(401, { ...problem, status: 401, reason: 'session_expired' })
+        : json(200, { status: 'ok' });
+    });
+    const handler = jest.fn(() => Promise.resolve('access-2'));
+    setAccessTokenRefresh(handler);
+    useSessionStore.getState().setAccessToken('access-1');
+    await expect(api.GET('/health')).resolves.toMatchObject({ data: { status: 'ok' } });
+    expect(handler).toHaveBeenCalledTimes(1);
+    fetch.mockRestore();
+  });
+
+  it('passes the 401 on while no handler is set', async () => {
+    const fetch = jest
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => json(401, { ...problem, status: 401 }));
+    useSessionStore.getState().setAccessToken('access-1');
+    await expect(api.GET('/health')).rejects.toMatchObject({ status: 401 });
+    fetch.mockRestore();
   });
 });
