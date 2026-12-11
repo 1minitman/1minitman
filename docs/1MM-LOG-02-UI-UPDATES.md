@@ -582,7 +582,7 @@ Tablet and landscape boards, tokens, assets, error and state patterns.
 - **Why:** STD-04 asks 7:1 for body text and 4.5:1 for secondary text; the token measures 6.57:1 on white (axe `color-contrast-enhanced`, P-0248).
 - **Blocks:** Nothing
 - **Priority:** Polish
-- **Status:** Proposed: option (a), `error` light `#981C13` (8.36:1 on white, 7.14:1 on the darkest light surface), in P-0349; it merges once the owner approves the colour
+- **Status:** Decided: option (a), `error` light `#981C13` (8.36:1 on white, 7.14:1 on the darkest light surface), approved by the owner on 11 Dec 2026 (reported by `merger-deployer`); built in P-0349
 
 ## 8. Board changes that wait on an owner decision
 
