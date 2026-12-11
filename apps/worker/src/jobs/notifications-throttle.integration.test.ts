@@ -1,9 +1,22 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withWorkerTx, type Database } from '@1minitman/db';
 import type { TestTemplateCode } from '@1minitman/db/test-support';
-import { createRecordingSenders, type EmailSender } from '@1minitman/messaging';
+import { createHash } from 'node:crypto';
+import {
+  createRecordingSenders,
+  type EmailSender,
+  type PushMessage,
+  type PushSender,
+} from '@1minitman/messaging';
+import { createFieldCipher, localMasterKeySource } from '@1minitman/storage';
 import postgres from 'postgres';
-import { deliverOne, type DeliveryDeps, type RunTx } from '../notifications/deliver';
+import {
+  deliverOne,
+  RECIPIENT_COLUMN,
+  SEND_OUTCOME_UNKNOWN,
+  type DeliveryDeps,
+  type RunTx,
+} from '../notifications/deliver';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 
 // notifications.deliver, throttles (MOD-11 rule 10; MOD-11-WRK-02b, TRX-192) as app_worker, with
@@ -16,6 +29,7 @@ const CODES = ['N80', 'N90'] as const satisfies readonly TestTemplateCode[];
 /** Test countries (`TEST_COUNTRY_CODES`): Lagos keeps one offset; London moves on 28 March 2027. */
 const LAGOS = 'QN';
 const LONDON = 'QO';
+const cipher = createFieldCipher(localMasterKeySource(new Uint8Array(32).fill(7)));
 
 describe.skipIf(!ready)('notifications.deliver: throttles (rule 10)', () => {
   let worker: Database;
@@ -315,6 +329,97 @@ describe.skipIf(!ready)('notifications.deliver: throttles (rule 10)', () => {
     });
   });
 
+  describe('who and which channel a throttle counts (siblings)', () => {
+    test("another member's send does not throttle this member", async () => {
+      await throttle('N80', { kind: 'once' });
+      const [a, b] = [await member(), await member()];
+      await row(a, '2027-01-10T10:00:00Z', { sent: '2027-01-10T10:00:00Z' });
+      const id = await row(b, '2027-01-10T11:00:00Z');
+      expect(await deliverRow(at('2027-01-10T11:00:01Z').deps, id)).toEqual({ kind: 'sent' });
+    });
+
+    test('a send on one channel does not throttle another channel', async () => {
+      await throttle('N80', { kind: 'once' });
+      const m = await member();
+      await row(m, '2027-01-10T10:00:00Z', { channel: 'in_app', sent: '2027-01-10T10:00:00Z' });
+      const id = await row(m, '2027-01-10T11:00:00Z');
+      expect(await deliverRow(at('2027-01-10T11:00:01Z').deps, id)).toEqual({ kind: 'sent' });
+    });
+
+    test('a sibling that ended send_outcome_unknown counts as sent', async () => {
+      await throttle('N80', { kind: 'once' });
+      const m = await member();
+      const [unknown] = await owner<{ id: string }[]>`
+        INSERT INTO notifications (user_id, template_code, channel, locale, scheduled_for, status,
+                                   provider, attempts, error)
+        VALUES (${m}, 'N80', 'email', 'en', '2027-01-10T10:00:00Z', 'failed', 'recording', 1,
+                ${SEND_OUTCOME_UNKNOWN}) RETURNING id`;
+      made.push(unknown!.id);
+      const id = await row(m, '2027-01-10T11:00:00Z');
+      expect(await deliverRow(at('2027-01-10T11:00:01Z').deps, id)).toEqual({
+        kind: 'suppressed',
+        reason: 'once',
+      });
+    });
+
+    test('a non-member: once per sealed address, by its hash', async () => {
+      await throttle('N80', { kind: 'once' });
+      /** A waitlist e-mail row to `address`, sealed as the worker opens it. */
+      const addressRow = async (address: string, created: string, sent?: string) => {
+        const refId = crypto.randomUUID();
+        const sealed = Buffer.from(
+          await cipher.encrypt(RECIPIENT_COLUMN, refId, new TextEncoder().encode(address)),
+        );
+        const [made_] = await owner<{ id: string }[]>`
+          INSERT INTO notifications (template_code, channel, locale, scheduled_for, created_at,
+                                     status, sent_at, recipient_kind, recipient_enc,
+                                     recipient_hash, recipient_ref_id)
+          VALUES ('N80', 'email', 'en', ${created}, ${created}, ${sent ? 'sent' : 'queued'},
+                  ${sent ?? null}, 'waitlist', ${sealed},
+                  ${createHash('sha256').update(address).digest()}, ${refId})
+          RETURNING id`;
+        made.push(made_!.id);
+        return made_!.id;
+      };
+      const same = `wait.${run}@example.test`;
+      await addressRow(same, '2027-01-10T10:00:00Z', '2027-01-10T10:00:00Z');
+      const repeat = await addressRow(same, '2027-01-10T11:00:00Z');
+      const other = await addressRow(`wait.${run}.other@example.test`, '2027-01-10T11:00:01Z');
+      const now = { ...at('2027-01-10T11:00:05Z').deps, cipher };
+      expect(await deliverRow(now, repeat)).toEqual({ kind: 'suppressed', reason: 'once' });
+      expect(await deliverRow(now, other)).toEqual({ kind: 'sent' });
+    });
+  });
+
+  test('a held push that comes due is queued again and ends sent, not unknown', async () => {
+    await throttle('N80', { kind: 'batch', window_seconds: 3600 });
+    const m = await member();
+    await owner`
+      INSERT INTO push_tokens (user_id, token, platform, os_permission, is_active)
+      VALUES (${m}, ${`ExpoPushToken[thr${run}]`}, 'ios', 'granted', true)`;
+    await owner`
+      INSERT INTO user_settings (user_id, quiet_hours_enabled) VALUES (${m}, false)`;
+    await row(m, '2027-01-10T10:50:00Z', { channel: 'push', sent: '2027-01-10T10:50:00Z' });
+    const id = await row(m, '2027-01-10T11:00:00Z', { channel: 'push' });
+    const calls: PushMessage[][] = [];
+    const push: PushSender = {
+      provider: 'expo',
+      send: (messages) => {
+        calls.push([...messages]);
+        return Promise.resolve(messages.map((_, i) => ({ status: 'ok' as const, id: `tk_${i}` })));
+      },
+    };
+    expect(await deliverRow({ ...at('2027-01-10T11:00:01Z').deps, push }, id)).toMatchObject({
+      kind: 'held',
+      status: 'batched',
+    });
+    expect(await deliverRow({ ...at('2027-01-10T11:50:01Z').deps, push }, id)).toEqual({
+      kind: 'sent',
+    });
+    expect(calls).toHaveLength(1);
+    expect(await state(id)).toMatchObject({ status: 'sent', error: null });
+  });
+
   test('schedule and instant pass through', async () => {
     const m = await member();
     for (const value of [{ kind: 'schedule', days: [0, 7] }, { kind: 'instant' }]) {
@@ -323,6 +428,39 @@ describe.skipIf(!ready)('notifications.deliver: throttles (rule 10)', () => {
       const id = await row(m, '2027-01-10T11:00:01Z');
       expect(await deliverRow(at('2027-01-10T11:00:02Z').deps, id)).toEqual({ kind: 'sent' });
     }
+  });
+
+  test("a run that cannot get the recipient's lock in time leaves the row as it was", async () => {
+    await throttle('N80', { kind: 'once' });
+    const m = await member();
+    const id = await row(m, '2027-01-10T11:00:00Z');
+    const now = at('2027-01-10T11:00:01Z');
+    // Another session holds the lock, as a stuck run would.
+    let release: () => void = () => {};
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let locked: () => void = () => {};
+    const isLocked = new Promise<void>((resolve) => (locked = resolve));
+    // Its own connection: the suite's owner connection must stay free for the checks below.
+    const other = postgres(migrationUrl ?? '', { max: 1, onnotice: () => {} });
+    const holder = other.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(hashtext(${`ntd:${m}`}))`;
+      locked();
+      await released;
+    });
+    await isLocked;
+    const started = Date.now();
+    expect(await deliverRow({ ...now.deps, lockTimeoutMs: 200 }, id)).toEqual({
+      kind: 'waiting',
+      reason: 'recipient_busy',
+    });
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(await state(id)).toMatchObject({ status: 'queued', error: null });
+    expect(now.emails).toHaveLength(0);
+    release();
+    await holder;
+    await other.end();
+    // The next run takes it.
+    expect(await deliverRow(now.deps, id)).toEqual({ kind: 'sent' });
   });
 
   describe('two runs racing on siblings send exactly one (per-recipient lock, TRX-192 (7))', () => {

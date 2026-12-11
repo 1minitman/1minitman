@@ -99,6 +99,8 @@ export interface DeliveryDeps {
   siteUrl?: string;
   /** "Now" for claims and throttles; the database's when absent (tests move it, TRX-192 (8)). */
   clock?: () => Date;
+  /** The bound on waiting for a recipient's throttle lock; RECIPIENT_LOCK_TIMEOUT_MS when absent. */
+  lockTimeoutMs?: number;
 }
 
 /** What the process settings give; the job adds `smsVendor`, read from the database. */
@@ -119,7 +121,9 @@ export type WaitReason =
   /** The inbox holds template rows only, so content written for a broadcast waits (GAP-MOD11-53). */
   | 'in_app_content_not_in_v1'
   /** No template sends SMS to a member, and v1 reads no member's number (TRX-151). */
-  | 'member_sms_not_in_v1';
+  | 'member_sms_not_in_v1'
+  /** Another run held the recipient's throttle lock past its bound (TRX-192 (7)). */
+  | 'recipient_busy';
 
 export type Outcome =
   | { kind: 'sent' }
@@ -461,7 +465,8 @@ const throttled = async (
   row: Row,
   done: Done,
 ): Promise<Delivered | null> => {
-  const decision = await decide(tx, row, deps.clock);
+  const decision = await decide(tx, row, deps.clock, deps.lockTimeoutMs);
+  if (decision.kind === 'busy') return done({ kind: 'waiting', reason: 'recipient_busy' });
   if (decision.kind === 'suppress') {
     await finish(tx, row, { status: 'suppressed', error: decision.reason });
     return done({ kind: 'suppressed', reason: decision.reason });

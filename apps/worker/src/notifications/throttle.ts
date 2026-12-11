@@ -18,6 +18,8 @@ export type Throttle =
 
 export type Decision =
   | { kind: 'send' }
+  /** Another run held the recipient's lock past the bound: nothing written, the row waits. */
+  | { kind: 'busy' }
   | { kind: 'suppress'; reason: 'batched' | 'collapsed' | 'daily_limit' | 'once' }
   | { kind: 'hold'; status: 'batched' | 'throttled'; until: string };
 
@@ -33,6 +35,9 @@ export interface ThrottledRow {
   created_at: string | Date;
   throttle: Throttle | null;
 }
+
+/** How long a run waits for the recipient's lock before leaving the row to the next run. */
+export const RECIPIENT_LOCK_TIMEOUT_MS = 5_000;
 
 /** "Now" for every throttle decision: the database's, or a test's moved clock. */
 export type Clock = (() => Date) | undefined;
@@ -101,11 +106,37 @@ const pending = sql`(n.status IN ('queued', 'batched', 'throttled') AND n.provid
  *      inbox row inserted; sibling reads take no lock, and the push-token writes happen in the
  *      later result transaction, after this lock is released.
  * A run holding this lock therefore never waits on another run, so no wait can close a cycle.
+ * The wait is still bounded (`lock_timeout`, coordinator, P-0356): a run that holds the lock too
+ * long only makes the others leave their rows for the next run. The lock is taken in a savepoint,
+ * so a timeout (55P03) undoes that savepoint alone, and the earlier `lock_timeout` comes back.
+ * True when held.
  */
-const lockRecipient = (tx: Tx, row: ThrottledRow) =>
-  tx.execute(
-    sql`SELECT pg_advisory_xact_lock(hashtext(${`ntd:${row.user_id ?? Buffer.from(row.recipient_hash ?? []).toString('hex')}`}))`,
-  );
+const lockRecipient = async (tx: Tx, row: ThrottledRow, timeoutMs: number) => {
+  const key = `ntd:${row.user_id ?? Buffer.from(row.recipient_hash ?? []).toString('hex')}`;
+  try {
+    await tx.transaction(async (inner) => {
+      const [before] = (await inner.execute(
+        sql`SELECT current_setting('lock_timeout') AS value`,
+      )) as unknown as { value: string }[];
+      await inner.execute(sql`SELECT set_config('lock_timeout', ${`${timeoutMs}ms`}, true)`);
+      await inner.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${key}))`);
+      await inner.execute(sql`SELECT set_config('lock_timeout', ${before?.value ?? '0'}, true)`);
+    });
+    return true;
+  } catch (error) {
+    if (codeOf(error) === LOCK_NOT_AVAILABLE) return false;
+    throw error;
+  }
+};
+
+const LOCK_NOT_AVAILABLE = '55P03';
+/** The SQLSTATE of a driver error, which drizzle may wrap. */
+const codeOf = (error: unknown): string | undefined => {
+  const own = (error as { code?: unknown } | null)?.code;
+  if (typeof own === 'string') return own;
+  const cause = (error as { cause?: unknown } | null)?.cause;
+  return cause ? codeOf(cause) : undefined;
+};
 
 /** Newest wins (batch, collapse): a sibling queued after this row takes its place. */
 const newerPending = async (tx: Tx, row: ThrottledRow, extra = sql`true`) =>
@@ -172,14 +203,19 @@ const decideDaily = async (
  * `throttled`) until a time. `schedule` is the enqueuer's (TRX-192 (6)); a row with no template
  * or no throttle is instant.
  */
-export const decide = async (tx: Tx, row: ThrottledRow, clock: Clock): Promise<Decision> => {
+export const decide = async (
+  tx: Tx,
+  row: ThrottledRow,
+  clock: Clock,
+  lockTimeoutMs = RECIPIENT_LOCK_TIMEOUT_MS,
+): Promise<Decision> => {
   const throttle = row.throttle;
   if (!throttle || row.template_code === null) return { kind: 'send' };
   const now = nowOf(clock);
   const member = row.user_id !== null;
   if (!member && throttle.kind !== 'once') return { kind: 'send' };
   if (throttle.kind === 'instant' || throttle.kind === 'schedule') return { kind: 'send' };
-  await lockRecipient(tx, row);
+  if (!(await lockRecipient(tx, row, lockTimeoutMs))) return { kind: 'busy' };
 
   if (throttle.kind === 'once') {
     const byKey = throttle.by && row.dedupe_key !== null;
