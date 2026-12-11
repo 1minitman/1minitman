@@ -200,10 +200,10 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
     expect(await refusedBy(insert('robot', 'email'))).toBe('notifications_recipient_kind_check');
   });
 
-  // The full role-permission matrix of [TR §7.3] (89 keys) is checked here by count and, for the
-  // 11 keys MOD-01 owns, row by row; each later module's DB task checks the flags and holders of
+  // The full role-permission matrix of [TR §7.3] (89 keys, and `audit.verify_chain` from migration
+  // 0040, TRX-181) is checked here by count and, for the 12 keys MOD-01 owns, row by row; each later module's DB task checks the flags and holders of
   // its own keys (MOD-01 plan section 8, row 1).
-  test('[TR §7.3] seed: ten system roles, super_admin capped at two holders, 89 permissions', async () => {
+  test('[TR §7.3] seed: ten system roles, super_admin capped at two holders, 90 permissions', async () => {
     const roles = await admin.db
       .select({
         key: adminRoles.key,
@@ -226,7 +226,7 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
     expect(roles.every((r) => r.isSystem)).toBe(true);
     expect(roles.find((r) => r.key === 'super_admin')?.maxHolders).toBe(2);
     const [count] = await admin.db.select({ n: sql<number>`count(*)::int` }).from(adminPermissions);
-    expect(count?.n).toBe(89);
+    expect(count?.n).toBe(90);
   });
 
   test('MOD-01 section 3.1: the admin-access permissions carry their flags and seeded holders', async () => {
@@ -252,6 +252,8 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
         ['admin', 'privacy_officer', 'super_admin', 'trust_safety_lead'],
       ],
       'audit.export': [true, false, true, ['privacy_officer', 'super_admin']],
+      // "Verify range now" (migration 0040, TRX-181): a read-only check, super admins only.
+      'audit.verify_chain': [false, false, false, ['super_admin']],
       'security.break_glass': [true, true, true, ['super_admin']],
     };
     const keys = Object.keys(table);
