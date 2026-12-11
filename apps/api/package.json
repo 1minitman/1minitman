@@ -14,7 +14,7 @@
     "i18n:import": "bun --env-file=../../.env.development src/cli/i18n-bundle.ts import",
     "i18n:export": "bun --env-file=../../.env.development src/cli/i18n-bundle.ts export",
     "typecheck": "tsc --noEmit",
-    "test": "bun --env-file=../../.env.development test"
+    "test": "bun --env-file=../../.env.development --env-file=.env.ci-test-database test"
   },
   "dependencies": {
     "@1minitman/contracts": "workspace:*",
