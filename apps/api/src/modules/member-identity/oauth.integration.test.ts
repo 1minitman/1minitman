@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { createMemberGuards, createRedisSessionDenyList } from '../../platform/auth';
-import { requestContext } from '../../platform/http/middleware';
+import { edgeCity, requestContext } from '../../platform/http/middleware';
 import { errorHandler, notFoundHandler } from '../../platform/http/problem';
 import { createRouter, type Router } from '../../platform/http/router';
 import { createLogger } from '../../platform/logger';
@@ -110,7 +110,12 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
     accessTokenIssuer('local'),
   );
 
-  const appWith = (withModule: boolean, fetch: Fetch = fetchKeys, web?: WebSessionOptions) => {
+  const appWith = (
+    withModule: boolean,
+    fetch: Fetch = fetchKeys,
+    web?: WebSessionOptions,
+    trustEdgeCity = false,
+  ) => {
     const sessions = createSessionTokens({ database, redis, access, logger });
     const core = createCredentialCore({
       database,
@@ -150,6 +155,7 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
     });
     const app = createRouter();
     app.use('*', requestContext(logger));
+    app.use('*', edgeCity({ trusted: trustEdgeCity }));
     app.onError(errorHandler);
     app.notFound(notFoundHandler);
     const v1 = createRouter().basePath('/v1') as Router;
@@ -630,6 +636,54 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
       (await oauth('google', { sub: who.sub, email: member.email, email_verified: true })).body
         .status,
     ).toBe('device_confirmation_required');
+  });
+
+  test('TRX-182: S2 carries the cleaned model, system and edge city to the linked device', async () => {
+    // P-0316: the pending link keeps what the route cleaned, so the device the link opens on has
+    // it, as every other sign-in's does. A deployment that trusts the edge's city.
+    const saved = app;
+    app = appWith(true, fetchKeys, undefined, true);
+    try {
+      const member = await signedUpMember();
+      const who = person(member.email);
+      const deviceId = device();
+      const res = await post(
+        '/auth/oauth/google',
+        {
+          ...token('google', { sub: who.sub, email: member.email, email_verified: true }),
+          intent: 'sign_in',
+          device_id: deviceId,
+          device: { model: ' Pixel\u200b 9 <i>Pro</i>\n', os_version: ' 16 ' },
+        },
+        'android',
+        { 'cf-ipcity': Buffer.from('Málaga', 'utf8').toString('latin1') },
+      );
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(body.status).toBe('link_required');
+      const linkToken = body.link_token as string;
+      redisKeys.add(linkTokenKey(linkToken));
+      // Redis holds the cleaned values, never the raw ones.
+      const held = JSON.parse(String(await redis.send('GET', [linkTokenKey(linkToken)]))) as {
+        device: Record<string, unknown>;
+      };
+      expect(held.device).toMatchObject({
+        model: 'Pixel 9 i Pro /i',
+        osVersion: '16',
+        city: 'Málaga',
+      });
+
+      const linked = await post('/auth/oauth/link', { link_token: linkToken, password: PASSWORD });
+      expect(linked.status).toBe(200);
+      const answer = (await linked.json()) as { pending_token?: string };
+      if (answer.pending_token) redisKeys.add(pendingSignInKey(answer.pending_token));
+      const [stored] = await admin.db.execute<Record<string, string | null>>(sql`
+        SELECT model, os_version, last_city FROM devices
+         WHERE user_id = ${member.id}::uuid
+           AND fingerprint_hash = ${Buffer.from(fingerprintHash(deviceId)!, 'hex')}`);
+      expect(stored).toEqual({ model: 'Pixel 9 i Pro /i', os_version: '16', last_city: 'Málaga' });
+    } finally {
+      app = saved;
+    }
   });
 
   test('S2 by e-mail code: link/start sends it, a wrong code counts, the right one links', async () => {
