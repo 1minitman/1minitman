@@ -11,6 +11,7 @@ import {
 } from '@1minitman/db/test-support';
 import postgres from 'postgres';
 import { createAuditLogRepository } from './infrastructure/audit-repository';
+import { createRbacReader } from './infrastructure/rbac-reader';
 
 // EXPLAIN checks for the audit search (MOD-01-API-10, rule 39; 1MM-DB-04 §12). Rule 39 caps a
 // search at 31 days "so partitions are pruned": each check reads the plan of the statement the
@@ -200,6 +201,78 @@ describe.skipIf(!ready)('hot queries: the audit search (rule 39)', () => {
       const [plan] = await plansWithFixture([wide]);
       const relations = auditRelations(plan!);
       expect(relations.some((relation) => !touched.includes(relation))).toBe(true);
+    },
+    FIXTURE_TEST_MS,
+  );
+
+  test(
+    "a role's history reads idx_audit_target in every partition, never a whole partition (TRX-183)",
+    async () => {
+      // A committed role with three grants, so the statement has all three conditions and each
+      // list holds more than one id; removed after.
+      const suffix = crypto
+        .randomUUID()
+        .slice(0, 8)
+        .replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'a');
+      const [made] = await owner<{ id: string }[]>`
+        INSERT INTO admin_roles (key, name, description)
+        VALUES (${`explain_history_${suffix}`}, 'Explain history', 'EXPLAIN fixture role')
+        RETURNING id`;
+      const grantees = await owner<{ id: string }[]>`
+        INSERT INTO admin_users (email, full_name, display_name, status, password_hash)
+        SELECT 'explain-history-' || ${suffix} || '-' || n || '@example.invalid',
+               'Explain Fixture', 'Fixture', 'active', 'x'
+        FROM generate_series(1, 3) AS n
+        RETURNING id`;
+      const roleId = made?.id ?? '';
+      const granteeIds = grantees.map((row) => row.id);
+      let query: RecordedQuery | undefined;
+      let grantIds: string[] | undefined;
+      try {
+        grantIds = (
+          await owner<{ id: string }[]>`
+            INSERT INTO admin_user_roles (admin_id, role_id)
+            SELECT unnest(${granteeIds}::uuid[]), ${roleId}
+            RETURNING id`
+        ).map((row) => row.id);
+        recorded.queries.length = 0;
+        await createRbacReader(admin).roleHistory(roleId, { limit: 50, sort: 'created_at:desc' });
+        query = recorded.queries.find((q) => q.text.includes('"admin_audit_log"'));
+      } finally {
+        await owner`DELETE FROM admin_user_roles WHERE role_id = ${roleId}`;
+        await owner`DELETE FROM admin_users WHERE id = ANY(${granteeIds}::uuid[])`;
+        await owner`DELETE FROM admin_roles WHERE id = ${roleId}`;
+      }
+      if (!query) throw new Error('the history sent no statement on admin_audit_log');
+      expect(query.text).toContain("'admin_user_role'");
+      expect(query.text).toContain("'admin_user'");
+      // Each list is one `text[]` parameter, never one parameter per id: a role with tens of
+      // thousands of grants would pass PostgreSQL's 65,535 parameters to a statement.
+      const bound = query.params.map(String);
+      if (!grantIds) throw new Error('the grants were not made');
+      for (const id of [...grantIds, ...granteeIds]) expect(bound).not.toContain(id);
+      const lists = bound
+        .filter((param) => param.startsWith('{'))
+        .map((param) => param.slice(1, -1).split(',').sort());
+      expect(lists).toEqual(expect.arrayContaining([[...grantIds].sort(), [...granteeIds].sort()]));
+      const [plan] = await plansWithFixture([query]);
+      // The history has no time range, so every partition is planned. Each partition holding
+      // the fixture's rows is read by idx_audit_target alone; an empty one (a future month,
+      // never analysed) may be scanned, at no cost.
+      const filled = planNodes(plan!).filter((node) =>
+        touched.includes(node['Relation Name'] ?? ''),
+      );
+      expect(filled.length).toBeGreaterThan(0);
+      for (const node of filled) {
+        const indexes = planNodes(node)
+          .map((child) => child['Index Name'])
+          .filter(Boolean);
+        expect(indexes.length).toBeGreaterThan(0);
+        for (const index of indexes) {
+          expect(index).toBe(`${node['Relation Name']}_target_type_target_id_created_at_idx`);
+        }
+      }
+      for (const relation of seqScans(plan!)) expect(touched).not.toContain(relation);
     },
     FIXTURE_TEST_MS,
   );

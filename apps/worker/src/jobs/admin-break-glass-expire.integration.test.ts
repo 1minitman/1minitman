@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
+import { acquireSharedTablesLock } from '@1minitman/db/test-support';
 import postgres from 'postgres';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
@@ -58,7 +59,12 @@ describe.skipIf(!ready)('admin.break_glass.expire', () => {
     return logger.lines;
   };
 
+  let releaseLock: (() => Promise<void>) | undefined;
+
   beforeAll(async () => {
+    // There is one break-glass account per database, and the worker's expiry suite and this one
+    // both drive it: each holds the shared lock for its whole run (MOD-00-QA-followup-shared-db-sweep).
+    releaseLock = await acquireSharedTablesLock(workerUrl);
     worker = createDatabase({ url: workerUrl ?? '', surface: 'worker', appEnv: 'local', max: 2 });
     owner = postgres(migrationUrl ?? '', { max: 1, onnotice: () => {} });
     const [role] = await owner<
@@ -79,11 +85,12 @@ describe.skipIf(!ready)('admin.break_glass.expire', () => {
         RETURNING id`;
       account = made!.id;
     }
-  });
+  }, 120_000);
   beforeEach(seal);
   afterAll(async () => {
     await seal();
     await Promise.all([owner.end(), worker.close()]);
+    await releaseLock?.();
   });
 
   test('the catalogue row of migration 0016 runs every minute and may run on demand', async () => {

@@ -31,7 +31,8 @@ type Tx = postgres.TransactionSql;
 /**
  * Runs `run` in a transaction that is always rolled back; assertion failures still surface. It
  * holds the shared-tables lock: a purge deletes users, whose cascade into partitioned `messages`
- * must wait for partition DDL rather than deadlock with it (40P01).
+ * must wait for partition DDL rather than deadlock with it (40P01). Tests that use it allow
+ * 120 s: a worker suite can hold the lock for longer than bun's default 5 s.
  */
 const rolledBack = async (sql: postgres.Sql, run: (tx: Tx) => Promise<void>) => {
   const rollback = new Error('rollback');
@@ -112,7 +113,7 @@ describe.skipIf(!ready)('migration 0022: the onboarding purge keeps consents', (
       expect(new Set(kept.map((row) => row.subject_pseudonym)).size).toBe(1);
       expect(kept[0]?.subject_pseudonym).not.toBe(id);
     });
-  });
+  }, 120_000);
 
   test('two purged people get two different pseudonyms; a user with no consents keeps none', async () => {
     await rolledBack(worker, async (tx) => {
@@ -130,7 +131,7 @@ describe.skipIf(!ready)('migration 0022: the onboarding purge keeps consents', (
         SELECT subject_pseudonym FROM consent_records WHERE id = ANY(${ids.map((r) => r.id)}::uuid[])`;
       expect(new Set(pseudonyms.map((row) => row.subject_pseudonym)).size).toBe(2);
     });
-  });
+  }, 120_000);
 
   test('refused: an account that finished onboarding, and an id that is no account', async () => {
     await rolledBack(worker, async (tx) => {
@@ -147,7 +148,7 @@ describe.skipIf(!ready)('migration 0022: the onboarding purge keeps consents', (
       expect(await tx`SELECT 1 FROM users WHERE id = ${active}`).toHaveLength(1);
       expect(await tx`SELECT 1 FROM consent_records WHERE user_id = ${active}`).toHaveLength(1);
     });
-  });
+  }, 120_000);
 
   test('app_worker cannot change the ledger itself, not even to pseudonymise a row', async () => {
     await rolledBack(worker, async (tx) => {
@@ -178,7 +179,7 @@ describe.skipIf(!ready)('migration 0022: the onboarding purge keeps consents', (
       );
       expect(await tx`SELECT 1 FROM consent_records WHERE user_id = ${id}`).toHaveLength(1);
     });
-  });
+  }, 120_000);
 
   test('a pseudonymised row stays append-only', async () => {
     await rolledBack(worker, async (tx) => {
@@ -201,7 +202,7 @@ describe.skipIf(!ready)('migration 0022: the onboarding purge keeps consents', (
         '42501',
       );
     });
-  });
+  }, 120_000);
 
   test('a row needs exactly one subject: a user id or a pseudonym', async () => {
     await rolledBack(worker, async (tx) => {
@@ -226,7 +227,7 @@ describe.skipIf(!ready)('migration 0022: the onboarding purge keeps consents', (
         'ck_consent_subject',
       );
     });
-  });
+  }, 120_000);
 
   test('the member API cannot run the purge', async () => {
     await refused(member`SELECT purge_onboarding_user(${randomUUID()})`, '42501');
@@ -278,5 +279,5 @@ describe.skipIf(!ready)('migration 0022: the onboarding purge keeps consents', (
          WHERE user_id = ${id} RETURNING id`;
       expect(done).toHaveLength(1);
     });
-  });
+  }, 120_000);
 });
