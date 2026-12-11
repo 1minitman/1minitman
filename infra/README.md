@@ -523,10 +523,10 @@ It finds a project by name, so it can be run again: it puts back any setting tha
    `bun src/cli/posthog-bootstrap.ts --check`, then `bun src/cli/posthog-bootstrap.ts`. If the
    key reads more than one organization, also set `POSTHOG_ORGANIZATION_ID`. Then
    `unset POSTHOG_PERSONAL_API_KEY`.
-4. It prints each project's id and project API key, the public key clients send events with.
-   It never prints, logs or writes the personal key. Set each environment's project key for the
-   builds, for example `gh secret set EXPO_PUBLIC_POSTHOG_KEY --env staging` (it prompts for
-   the value), and the same for `VITE_POSTHOG_KEY` and `PUBLIC_POSTHOG_KEY`, with
+4. It prints each project's id, and no key of any kind. Copy each environment's project key, the
+   public key clients send events with, from PostHog: the project, Settings, Project, "Project API
+   key". Set it for the builds, for example `gh secret set EXPO_PUBLIC_POSTHOG_KEY --env staging`
+   (it prompts for the value), and the same for `VITE_POSTHOG_KEY` and `PUBLIC_POSTHOG_KEY`, with
    `--env production` for production's key. `POSTHOG_HOST` stays `https://eu.i.posthog.com`
    (`.env.example`).
 

@@ -12,6 +12,8 @@ import {
 // MOD-18-OPS-01 (P-0343): the PostHog bootstrap against a fake PostHog. No request leaves the
 // machine; the fake records each call so the tests see what would be sent.
 const KEY = 'phx_test_personal_key_never_printed';
+const COPY_KEY =
+  'Copy each project key from PostHog: the project, Settings, Project, "Project API key".';
 const ORG = '0190f0f0-0000-7000-8000-000000000001';
 
 interface Call {
@@ -109,9 +111,12 @@ describe('posthog-bootstrap', () => {
     ]);
     for (const p of fake.projects) expect(drift(p)).toEqual({});
     expect(lines).toEqual([
-      'staging: created; project id 100; project API key phc_public_101',
-      'production: created; project id 101; project API key phc_public_102',
+      'staging: created; project id 100',
+      'production: created; project id 101',
+      COPY_KEY,
     ]);
+    // No key of any kind reaches the output: not the personal key, not a project key.
+    expect(lines.join('\n')).not.toContain('phc_');
     expect(fake.calls.every((c) => c.auth === `Bearer ${KEY}`)).toBe(true);
     expect(lines.join('\n')).not.toContain(KEY);
   });
@@ -139,9 +144,11 @@ describe('posthog-bootstrap', () => {
       }),
     ]);
     expect(lines).toEqual([
-      'staging: unchanged; project id 7; project API key phc_public_7',
-      'production: updated (anonymize_ips, session_recording_opt_in); project id 8; project API key phc_public_8',
+      'staging: unchanged; project id 7',
+      'production: updated (anonymize_ips, session_recording_opt_in); project id 8',
+      COPY_KEY,
     ]);
+    expect(lines.join('\n')).not.toContain('phc_');
   });
 
   test('--check reports and writes nothing', async () => {
@@ -158,8 +165,9 @@ describe('posthog-bootstrap', () => {
     ).toBe(0);
     expect(fake.calls.every((c) => c.method === 'GET')).toBe(true);
     expect(lines).toEqual([
-      'staging: would update (autocapture_opt_out); project id 7; project API key phc_public_7',
+      'staging: would update (autocapture_opt_out); project id 7',
       'production: would create',
+      COPY_KEY,
     ]);
   });
 
@@ -204,6 +212,24 @@ describe('posthog-bootstrap', () => {
     expect(lines).toContain('PostHog could not be reached');
     expect(lines.some((l) => l.includes('set POSTHOG_ORGANIZATION_ID'))).toBe(true);
     expect(lines.join('\n')).not.toContain(KEY);
+  });
+
+  test('a list that never ends is stopped', async () => {
+    const endless = (url: string) =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            results: [],
+            next: `${POSTHOG_HOST}${new URL(url).pathname}?page=next`,
+          }),
+          {
+            status: 200,
+          },
+        ),
+      );
+    await expect(bootstrap(createClient(KEY, endless), { check: true })).rejects.toThrow(
+      /more than 50 pages/,
+    );
   });
 
   test('a project PostHog will not make private stops the run', async () => {

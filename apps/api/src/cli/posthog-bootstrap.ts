@@ -8,9 +8,10 @@
 // privacy settings of MOD-18 (§5, [WEB §8]): IP addresses dropped, autocapture off, session
 // replay off, and every other optional capture off (heatmaps, console logs, performance,
 // web vitals, exceptions, surveys). Run again, it changes only what drifted. `--check` reports
-// and changes nothing. It prints each project's numeric id and public project key (the key the
-// clients send events with, public by design) to the terminal only; the personal API key is
-// read from the environment and never printed, logged or written anywhere.
+// and changes nothing. It prints each project's numeric id only: no key of any kind is printed,
+// logged or written (code scanning treats the public project key as sensitive too). The owner
+// copies each project key from PostHog's project settings. The personal API key is read from the
+// environment.
 //
 // Endpoints, fields and scopes are PostHog's OpenAPI description (posthog.com/openapi.json,
 // read 11 Dec 2026): GET /api/organizations/ (organization:read), GET and POST
@@ -40,7 +41,6 @@ type Setting = keyof typeof PRIVACY_SETTINGS;
 export interface Project {
   id: number;
   name: string;
-  api_token: string;
   [setting: string]: unknown;
 }
 
@@ -56,6 +56,9 @@ export const drift = (project: Project): Partial<Record<Setting, boolean>> =>
 export class PostHogError extends Error {
   override readonly name = 'PostHogError';
 }
+
+/** More pages than any organization of ours has: a loop that never ends is a fault. */
+const MAX_PAGES = 50;
 
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -87,7 +90,8 @@ export const createClient = (key: string, fetchImpl: Fetch = fetch) => {
   const all = async <T>(path: string): Promise<T[]> => {
     const items: T[] = [];
     let next: string | null = path;
-    while (next) {
+    for (let pages = 0; next; pages += 1) {
+      if (pages >= MAX_PAGES) throw new PostHogError(`${path}: more than ${MAX_PAGES} pages`);
       const page: { results: T[]; next: string | null } = await call('GET', next);
       items.push(...page.results);
       next = page.next ? new URL(page.next).pathname + new URL(page.next).search : null;
@@ -100,7 +104,6 @@ export const createClient = (key: string, fetchImpl: Fetch = fetch) => {
 export interface Outcome {
   environment: Environment;
   id: number | null;
-  apiToken: string | null;
   action: 'created' | 'updated' | 'unchanged' | 'would create' | 'would update';
   changed: string[];
 }
@@ -134,7 +137,6 @@ export const bootstrap = async (
         outcomes.push({
           environment,
           id: null,
-          apiToken: null,
           action: 'would create',
           changed: [],
         });
@@ -150,7 +152,6 @@ export const bootstrap = async (
       outcomes.push({
         environment,
         id: project.id,
-        apiToken: project.api_token,
         action: 'created',
         changed: [],
       });
@@ -162,7 +163,6 @@ export const bootstrap = async (
       outcomes.push({
         environment,
         id: found.id,
-        apiToken: found.api_token,
         action: 'unchanged',
         changed,
       });
@@ -170,7 +170,6 @@ export const bootstrap = async (
       outcomes.push({
         environment,
         id: found.id,
-        apiToken: found.api_token,
         action: 'would update',
         changed,
       });
@@ -180,7 +179,6 @@ export const bootstrap = async (
       outcomes.push({
         environment,
         id: project.id,
-        apiToken: project.api_token,
         action: 'updated',
         changed,
       });
@@ -198,14 +196,16 @@ const assertPrivate = (project: Project) => {
 };
 
 /** The lines printed for the owner: no personal key, only ids and public project keys. */
-export const report = (outcomes: readonly Outcome[]): string[] =>
-  outcomes.map((outcome) =>
+export const report = (outcomes: readonly Outcome[]): string[] => [
+  ...outcomes.map((outcome) =>
     [
       `${outcome.environment}: ${outcome.action}`,
       outcome.changed.length > 0 ? ` (${outcome.changed.join(', ')})` : '',
-      outcome.id === null ? '' : `; project id ${outcome.id}; project API key ${outcome.apiToken}`,
+      outcome.id === null ? '' : `; project id ${outcome.id}`,
     ].join(''),
-  );
+  ),
+  'Copy each project key from PostHog: the project, Settings, Project, "Project API key".',
+];
 
 export const main = async (
   argv: readonly string[],
