@@ -1,16 +1,26 @@
 import { describe, expect, test } from 'bun:test';
-import { carryOut, refusalOf, startPollLoop, type RunRequestQueue } from './run-requests';
+import {
+  carryOut,
+  paramsRefusalOf,
+  payloadOf,
+  refusalOf,
+  startPollLoop,
+  type RunRequest,
+  type RunRequestQueue,
+} from './run-requests';
 import { catalogueRow, recordingLogger } from './test-support';
 
 const runnable = catalogueRow('jobs.demo', { runNowAllowed: true });
 const catalogue = (row = runnable) => ({ get: () => Promise.resolve(row) });
-const run = {
+const run: RunRequest = {
   id: '0190f0aa-0000-7000-8000-000000000001',
   job_name: 'jobs.demo',
   kind: 'run' as const,
   source_job_id: null,
+  params: null,
+  requested_by: '0190f0aa-0000-7000-8000-0000000000ad',
 };
-const retry = {
+const retry: RunRequest = {
   ...run,
   kind: 'retry' as const,
   source_job_id: '0190f0aa-0000-7000-8000-000000000002',
@@ -40,6 +50,49 @@ describe('refusalOf', () => {
     expect(refusalOf({ ...runnable, runNowAllowed: false })).toContain('cannot be run');
     expect(refusalOf({ ...runnable, isActive: false })).toContain('not active');
     expect(refusalOf(runnable)).toBeNull();
+  });
+});
+
+describe('the parameters of a request (TRX-181)', () => {
+  const range = { from: '2026-12-01T00:00:00.000Z', to: '2026-12-08T00:00:00.000Z' };
+  const verify: RunRequest = { ...run, job_name: 'audit.verify_chain', params: range };
+
+  test('a job that takes none: none is fine, any is refused', () => {
+    expect(paramsRefusalOf(run)).toBeNull();
+    expect(paramsRefusalOf({ ...run, params: range })).toBe('this job takes no parameters');
+  });
+
+  test('audit.verify_chain: only a run whose range parses', () => {
+    expect(paramsRefusalOf(verify)).toBeNull();
+    for (const bad of [
+      { ...verify, params: null },
+      { ...verify, kind: 'retry' as const, source_job_id: retry.source_job_id },
+      { ...verify, params: { from: range.from } },
+      { ...verify, params: { ...range, extra: 1 } },
+      { ...verify, params: { from: 'yesterday', to: range.to } },
+    ]) {
+      expect(paramsRefusalOf(bad)).not.toBeNull();
+    }
+    expect(paramsRefusalOf({ ...verify, params: null })).toContain('POST /audit/chain-runs');
+  });
+
+  test('the payload is the range and who asked; a job without parameters gets nothing', () => {
+    expect(payloadOf(run)).toEqual({});
+    expect(payloadOf(verify)).toEqual({ ...range, requested_by: run.requested_by });
+  });
+
+  test('a refused request is never sent', async () => {
+    const { q, calls } = queue();
+    const verifyRow = catalogueRow('audit.verify_chain', { runNowAllowed: true });
+    expect(await carryOut({ ...verify, params: null }, catalogue(verifyRow), q)).toMatchObject({
+      status: 'refused',
+      sentJobId: null,
+    });
+    expect(calls).toEqual([]);
+    await carryOut(verify, catalogue(verifyRow), q);
+    expect(calls).toEqual([
+      ['send', 'audit.verify_chain', { ...range, requested_by: run.requested_by }, { id: run.id }],
+    ]);
   });
 });
 
