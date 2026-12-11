@@ -7,9 +7,36 @@ import {
   APPROVAL_EXPIRE_ACTION,
   APPROVAL_TARGET,
   approvalsExpire,
+  createApprovalsExpire,
   expiredTitle,
   expireApprovals,
 } from './approvals-expire';
+import { adminChannel, createAdminEvents } from '../realtime/admin-events';
+
+/** The admin stream as a fake Redis sees it: every PUBLISH, in order. */
+const recordingEvents = (failFor: ReadonlySet<string> = new Set()) => {
+  const published: { channel: string; message: Record<string, unknown> }[] = [];
+  let closed = 0;
+  const events = createAdminEvents({
+    publish: (channel, message) => {
+      const parsed = JSON.parse(message) as Record<string, unknown>;
+      const id = (parsed.data as { approval_id: string }).approval_id;
+      if (failFor.has(id)) return Promise.reject(new Error('redis down'));
+      published.push({ channel, message: parsed });
+      return Promise.resolve(1);
+    },
+    close: () => {
+      closed += 1;
+    },
+  });
+  return {
+    events,
+    published,
+    closed: () => closed,
+    ids: () =>
+      published.map(({ message }) => (message.data as { approval_id: string }).approval_id),
+  };
+};
 
 // approvals.expire as app_worker (MOD-01-WRK-01, TRX-119 (6)). Every run is limited to this
 // file's own requests (`onlyIds`): the API suite shares the database in CI and keeps a request
@@ -221,6 +248,91 @@ describe.skipIf(!databaseTestsReady)('approvals.expire', () => {
       expect(await auditOf(id)).toHaveLength(1);
       expect(await bellOf(id)).toHaveLength(1);
     }
+  });
+
+  test('GAP-MOD01-30: one approval.decided stream event per expiry, to the requester, after the commit', async () => {
+    const due = [await request(1), await request(2)];
+    const notDue = await request(-1);
+    const rejected = await request(3, { status: 'rejected' });
+    const recorder = recordingEvents();
+    expect(
+      await expireApprovals(worker, {
+        events: recorder.events,
+        onlyIds: [...due, notDue, rejected],
+      }),
+    ).toEqual({ expired: 2, batches: 1 });
+    expect(recorder.published).toHaveLength(2);
+    for (const { channel, message } of recorder.published) {
+      expect(channel).toBe(adminChannel(requester));
+      // The shape a human decision sends (TRX-116): ids and the status, never the payload.
+      expect(Object.keys(message).sort()).toEqual(['at', 'data', 'permission', 'type']);
+      expect(message).toMatchObject({ type: 'approval.decided', permission: null });
+      expect(Object.keys(message.data as object).sort()).toEqual(['approval_id', 'status']);
+      expect((message.data as { status: string }).status).toBe('expired');
+      // Published once the row is expired, so a tab that refetches reads the new status.
+      const id = (message.data as { approval_id: string }).approval_id;
+      expect((await statusOf(id))?.status).toBe('expired');
+    }
+    expect(recorder.ids().sort()).toEqual([...due].sort());
+  });
+
+  test('GAP-MOD01-30: a run that expires nothing publishes nothing, nor does a second run', async () => {
+    const id = await request(1);
+    const notDue = await request(-2);
+    const first = recordingEvents();
+    await expireApprovals(worker, { events: first.events, onlyIds: [id] });
+    expect(first.ids()).toEqual([id]);
+    const again = recordingEvents();
+    expect(await expireApprovals(worker, { events: again.events, onlyIds: [id, notDue] })).toEqual({
+      expired: 0,
+      batches: 0,
+    });
+    expect(again.published).toEqual([]);
+  });
+
+  test('GAP-MOD01-30: two workers at once publish each expiry once between them', async () => {
+    const ids = [];
+    for (const hours of [1, 2, 3, 4, 5, 6]) ids.push(await request(hours));
+    const a = recordingEvents();
+    const b = recordingEvents();
+    await Promise.all([
+      expireApprovals(worker, { batchSize: 2, events: a.events, onlyIds: ids }),
+      expireApprovals(worker, { batchSize: 2, events: b.events, onlyIds: ids }),
+    ]);
+    expect([...a.ids(), ...b.ids()].sort()).toEqual([...ids].sort());
+  });
+
+  test('GAP-MOD01-30: a failed publish is logged with the id and undoes nothing', async () => {
+    const lost = await request(1);
+    const sent = await request(2);
+    const recorder = recordingEvents(new Set([lost]));
+    const logger = recordingLogger();
+    expect(
+      await expireApprovals(worker, { events: recorder.events, logger, onlyIds: [lost, sent] }),
+    ).toEqual({ expired: 2, batches: 1 });
+    expect(recorder.ids()).toEqual([sent]);
+    expect((await statusOf(lost))?.status).toBe('expired');
+    expect(await bellOf(lost)).toHaveLength(1);
+    const warning = logger.lines.find((entry) => entry.message === 'approval event not sent');
+    expect(warning?.fields).toEqual({ approval_id: lost, error: 'redis down' });
+  });
+
+  test('the handler opens the stream connection per run and closes it, even when aborted', async () => {
+    const recorder = recordingEvents();
+    const job = createApprovalsExpire({ events: () => recorder.events });
+    const controller = new AbortController();
+    controller.abort();
+    await job.handle(
+      {},
+      { database: worker, logger: recordingLogger(), signal: controller.signal },
+    );
+    expect(recorder.published).toEqual([]);
+    expect(recorder.closed()).toBe(1);
+    const none = createApprovalsExpire({ events: () => null });
+    await none.handle(
+      {},
+      { database: worker, logger: recordingLogger(), signal: controller.signal },
+    );
   });
 
   test('an action with no label: the bell title reads its key', async () => {

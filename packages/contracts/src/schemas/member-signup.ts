@@ -16,6 +16,22 @@ export const DeviceIdSchema = z
   .openapi({ description: 'Install identifier, 8 to 128 printable ASCII characters.' });
 
 /**
+ * What the client says about its device (TRX-182): the model and the system version, both
+ * optional. Shown only, in the new-device notice N18 and the device list, and never used for a
+ * decision: the API trims them, strips control and format characters and caps them (60 and 20
+ * characters) before it stores them; longer input is refused here. The web app sends none.
+ */
+export const DeviceDetailsSchema = z
+  .object({
+    /** For example "Tecno Spark 10" or "iPhone 15". */
+    model: z.string().max(100).optional(),
+    /** For example "Android 13" or "iOS 18.2". */
+    os_version: z.string().max(40).optional(),
+  })
+  .openapi('DeviceDetails');
+export type DeviceDetails = z.infer<typeof DeviceDetailsSchema>;
+
+/**
  * The Play Integrity (Android) or App Attest (iOS) token, or null where there is none (web).
  * Its nonce is the hex SHA-256 of `${device_id}|${email}`, the e-mail trimmed and lower-cased
  * (GAP-MOD03-51, interim until a server-issued nonce).
@@ -64,6 +80,7 @@ export const EmailVerifyRequestSchema = z
     device_id: DeviceIdSchema,
     integrity_token: IntegrityTokenSchema.optional(),
     locale: SignupLocaleSchema,
+    device: DeviceDetailsSchema.optional(),
   })
   .openapi('EmailVerifyRequest');
 export type EmailVerifyRequest = z.infer<typeof EmailVerifyRequestSchema>;

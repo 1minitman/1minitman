@@ -216,3 +216,21 @@ describe('SIM_SWAP_SIGNAL (rule 15; GAP-MOD03-77)', () => {
     expect(() => loadEnv({ ...base, SIM_SWAP_SIGNAL: 'vendor' })).toThrow(/SIM_SWAP_SIGNAL/);
   });
 });
+
+describe('TRUST_EDGE_CITY_HEADER (TRX-182)', () => {
+  test('is false unless set, so no city is taken from the edge by default', () => {
+    expect(loadEnv(base).TRUST_EDGE_CITY_HEADER).toBe(false);
+    expect(loadEnv({ ...base, TRUST_EDGE_CITY_HEADER: 'false' }).TRUST_EDGE_CITY_HEADER).toBe(
+      false,
+    );
+  });
+
+  test('is true only for exactly "true"; anything else refuses to start', () => {
+    expect(loadEnv({ ...base, TRUST_EDGE_CITY_HEADER: 'true' }).TRUST_EDGE_CITY_HEADER).toBe(true);
+    for (const value of ['1', 'yes', 'TRUE', ' true']) {
+      expect(() => loadEnv({ ...base, TRUST_EDGE_CITY_HEADER: value })).toThrow(
+        /TRUST_EDGE_CITY_HEADER/,
+      );
+    }
+  });
+});

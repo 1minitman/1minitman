@@ -3,8 +3,12 @@
 // shared database, one package's rows and locks reached another's tests. This copies the
 // migrated, seeded CI database (`CREATE DATABASE … TEMPLATE`, so it is exactly what the earlier
 // steps built) once for each package below, and writes that package's `.env.ci-test-database`
-// with every database URL of `.env.development` pointed at its copy. The package's `test` script
-// reads that file after `.env.development` (a later `--env-file` wins; a missing one is ignored),
+// with every database URL of `.env.development` pointed at its copy. The copies use STRATEGY
+// FILE_COPY, not PostgreSQL's default WAL_LOG: WAL_LOG leaves every copied page in shared
+// buffers for the next checkpoint, and the first DROP DATABASE in the suites (backups.dump's
+// restore target) then flushed all three, past its hook's 5 s (P-0350: 1.9 s against 0.24 s
+// locally). FILE_COPY checkpoints here, before any test runs. The package's `test` script reads
+// that file after `.env.development` (a later `--env-file` wins; a missing one is ignored),
 // so a local run, which has no such file, is unchanged. The file is git-ignored (`.env.*`).
 //
 // CI only: it refuses to run without `CI`, so it never drops a developer's database.
@@ -58,7 +62,7 @@ for (const pkg of PACKAGES) {
       '-c',
       `DROP DATABASE IF EXISTS ${database}`,
       '-c',
-      `CREATE DATABASE ${database} TEMPLATE ${base}`,
+      `CREATE DATABASE ${database} TEMPLATE ${base} STRATEGY FILE_COPY`,
     ],
     { stdio: 'inherit' },
   );
