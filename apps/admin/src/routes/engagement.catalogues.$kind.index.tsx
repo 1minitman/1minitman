@@ -9,13 +9,15 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
-import { useHolds } from '../access/rbac-queries';
+import { useAdminNames, useHolds } from '../access/rbac-queries';
 import { LoadFailed, Loading } from '../access/rbac-ui';
 import {
+  HANDLING_PERMISSION,
   KIND_ADD,
   KIND_TITLE,
   detailHeader,
   detailText,
+  displayLabel,
   englishLabel,
   isCatalogueKind,
   keyHeader,
@@ -33,7 +35,14 @@ import {
 } from '../lib/catalogues';
 import { t } from '../lib/i18n';
 import { dataTableLabels } from '../lib/labels';
-import { catalogueQuery, optionSetsQuery, useEnglishLabels } from '../engagement/catalogue-queries';
+import {
+  REPORT_REASON_TARGET,
+  catalogueQuery,
+  optionSetsQuery,
+  useEnglishLabels,
+} from '../engagement/catalogue-queries';
+import { FlagPendingNotices } from '../platform/flag-ui';
+import { usePendingRequests } from '../platform/network-queries';
 import { KindTabs, UnknownKind, catalogueCrumbs } from '../engagement/catalogue-ui';
 import { PageHeader } from '../shell/page-header';
 import { useMediaQuery } from '../shell/use-media-query';
@@ -65,7 +74,11 @@ function CatalogueHeader({ kind }: { kind: CatalogueKind | undefined }) {
       description={t('admin.catalogues.description')}
       crumbs={catalogueCrumbs(...(kind ? [{ label: t(KIND_TITLE[kind]) }] : []))}
       actions={
-        kind && wide && holds('catalogues.manage') ? (
+        kind &&
+        wide &&
+        holds('catalogues.manage') &&
+        // A new report reason is a request under `abuse_rules.manage` (GAP-MOD02-119).
+        (kind !== 'report-reasons' || holds(HANDLING_PERMISSION)) ? (
           <Button asChild>
             <Link
               to="/engagement/catalogues/$kind/new"
@@ -87,6 +100,8 @@ function CatalogueBody({ kind }: { kind: CatalogueKind }) {
   const sets = useQuery({ ...optionSetsQuery, enabled: kind === 'options' });
   const english = useEnglishLabels(kind);
   const [page, setPage] = useState(0);
+  const waiting = usePendingRequests(REPORT_REASON_TARGET, kind === 'report-reasons');
+  const { names } = useAdminNames();
 
   if (query.isError) {
     return (
@@ -125,6 +140,9 @@ function CatalogueBody({ kind }: { kind: CatalogueKind }) {
   return (
     <>
       <KindTabs current={kind} />
+      {kind === 'report-reasons' ? (
+        <FlagPendingNotices requests={waiting.requests} names={names} onlyMine={waiting.onlyMine} />
+      ) : null}
       {rows.length === 0 ? (
         <EmptyState title={t('admin.catalogues.empty')} />
       ) : (
@@ -172,7 +190,7 @@ function CatalogueTable({
     onNext: () => void;
   };
 }) {
-  const label = (item: AnyRow) => englishLabel(rowLabelKey(item), english);
+  const label = (item: AnyRow) => displayLabel(item, english);
   const third = detailHeader(kind);
   const columns: DataTableColumn<AnyRow>[] = [
     {
@@ -190,6 +208,11 @@ function CatalogueTable({
             {label(item) ?? t('admin.catalogues.no_english')}
           </Link>
           <span className="font-mono text-body-sm break-all text-fg-2">{rowLabelKey(item)}</span>
+          {item.kind === 'languages' ? (
+            <span className="text-body-sm text-fg-2">
+              {[item.row.native_name, ...item.row.aliases].join(' · ')}
+            </span>
+          ) : null}
         </span>
       ),
     },

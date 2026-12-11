@@ -7,10 +7,9 @@ import { LoadFailed, Loading } from '../access/rbac-ui';
 import {
   KIND_ITEM,
   KIND_TITLE,
-  englishLabel,
+  displayLabel,
   isCatalogueKind,
   rowKey,
-  rowLabelKey,
   type CatalogueKind,
 } from '../lib/catalogues';
 import { t } from '../lib/i18n';
@@ -57,7 +56,7 @@ function EditKnown({ kind, id }: { kind: CatalogueKind; id: string }) {
   const english = useEnglishLabels(kind);
   const [reason, setReason] = useState('');
   const item = query.data?.item;
-  const name = item ? (englishLabel(rowLabelKey(item), english) ?? rowKey(item)) : id;
+  const name = item ? (displayLabel(item, english) ?? rowKey(item)) : id;
   const title = t('admin.catalogues.edit_title', { item: t(KIND_ITEM[kind]) });
   const header = (
     <PageHeader
