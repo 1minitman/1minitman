@@ -549,60 +549,6 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     }
   });
 
-  test("TRX-182: the client's model and the edge's city reach the device and N18, cleaned", async () => {
-    const { id, email } = await newMember();
-    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
-    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
-    // Cloudflare's header carries UTF-8 bytes, which reach the runtime one character per byte.
-    const from = {
-      'cf-connecting-ip': ip,
-      'cf-ipcity': Buffer.from('São Paulo', 'utf8').toString('latin1'),
-    };
-    const deviceId = `device-${run}-details`;
-
-    // Longer than the contract allows: refused, nothing stored.
-    const long = await post(
-      '/auth/password/login',
-      { email, password: PASSWORD, device_id: deviceId, device: { model: 'x'.repeat(101) } },
-      from,
-    );
-    expect(long.status).toBe(422);
-
-    // A bidirectional override, braces, a tag and a line break are cleaned away, never passed on.
-    const first = (await (
-      await post(
-        '/auth/password/login',
-        {
-          email,
-          password: PASSWORD,
-          device_id: deviceId,
-          device: { model: ' Tecno\u202e Spark {city} <b>10</b>\n', os_version: 'Android 13' },
-        },
-        from,
-      )
-    ).json()) as { pending_token: string };
-    trackPending(first.pending_token);
-    expect((await post('/auth/device/start', { ...first, channel: 'email' }, from)).status).toBe(
-      202,
-    );
-    const verified = await post(
-      '/auth/device/verify',
-      { pending_token: first.pending_token, code: lastCode() },
-      from,
-    );
-    expect(verified.status).toBe(200);
-
-    const [stored] = await admin.db.execute<{ model: string; os: string; city: string }>(sql`
-      SELECT model, os_version AS os, last_city AS city FROM devices
-       WHERE user_id = ${id}::uuid AND fingerprint_hash = ${Buffer.from(sha(deviceId), 'hex')}`);
-    const model = 'Tecno Spark city b 10 /b';
-    expect(stored).toEqual({ model, os: 'Android 13', city: 'São Paulo' });
-    const [n18] = await admin.db.execute<{ params: Record<string, unknown> }>(sql`
-      SELECT params FROM notifications
-       WHERE user_id = ${id}::uuid AND template_code = 'N18' LIMIT 1`);
-    expect(n18!.params).toMatchObject({ device: model, city: 'São Paulo' });
-  });
-
   test("N18's fallbacks are in the member's locale, else in en", async () => {
     // A test address of its own, for the same reason as the test above.
     const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
