@@ -1,4 +1,5 @@
 import {
+  auditChainRunRequestRoute,
   auditChainStatusRoute,
   auditEntryRoute,
   auditExportRoute,
@@ -84,7 +85,20 @@ export const mountAuditRoutes = (
     return c.json(exportItem(row), 202);
   });
 
-  // `/audit/:created_at/:id`: two segments, so neither `chain-status` nor `exports` reaches it.
+  // "Verify range now" (TRX-181): super admin only, no reason or step-up; the key replays it.
+  router.on('POST', auditChainRunRequestRoute.path, deps.guards.requireAdmin('audit.verify_chain'));
+  router.on('POST', auditChainRunRequestRoute.path, idempotent(deps.idempotency));
+  router.openapi(auditChainRunRequestRoute, async (c) => {
+    const admin = currentAdmin(c);
+    const { requestId } = await auditLog.requestChainRun(
+      { caller: callerFrom(c), adminId: admin.adminId, sessionId: admin.sessionId },
+      c.req.valid('json'),
+    );
+    return c.json({ request_id: requestId }, 202);
+  });
+
+  // `/audit/:created_at/:id`: two segments, so neither `chain-status`, `chain-runs` nor `exports`
+  // reaches it.
   router.on('GET', '/audit/:created_at/:id', deps.guards.requireAdmin('audit.read'));
   router.openapi(auditEntryRoute, async (c) => {
     const { created_at: createdAt, id } = c.req.valid('param');

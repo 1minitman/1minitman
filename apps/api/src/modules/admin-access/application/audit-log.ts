@@ -1,4 +1,4 @@
-import type { AuditFilters } from '@1minitman/contracts';
+import { AUDIT_VERIFY_RANGE_MAX_DAYS, type AuditFilters } from '@1minitman/contracts';
 import { ProblemError } from '../../../platform/errors';
 import type { ListPage, ListQuery } from '../../../platform/pagination/keyset-list';
 import type { ExportRow } from './exports';
@@ -81,6 +81,13 @@ export interface ExportAuthority {
   reason: string;
 }
 
+/** Who asks for a range check (`audit.verify_chain`: no reason, approval or step-up). */
+export interface ChainRunAuthority {
+  caller: Caller;
+  adminId: string;
+  sessionId: string;
+}
+
 export interface AuditLogRepository {
   /** `admin.audit_query_max_days`, as stored; undefined when the row is missing. */
   queryMaxDays(): Promise<unknown>;
@@ -98,6 +105,8 @@ export interface AuditLogRepository {
     authority: ExportAuthority,
     request: { range: AuditRange; filters: AuditFilters; format: 'csv' | 'jsonl' },
   ): Promise<QueuedExportRow>;
+  /** Files a run of `audit.verify_chain` over `range`; the request's id (TRX-181). */
+  queueChainRun(authority: ChainRunAuthority, range: AuditRange): Promise<{ requestId: string }>;
 }
 
 export interface AuditLog {
@@ -118,6 +127,12 @@ export interface AuditLog {
       format: 'csv' | 'jsonl';
     },
   ): Promise<QueuedExportRow>;
+  /** "Verify range now" ([ADM A07], TRX-181): at most 7 days, `to` not in the future. */
+  requestChainRun(
+    authority: ChainRunAuthority,
+    request: { from: string; to: string },
+    now?: Date,
+  ): Promise<{ requestId: string }>;
 }
 
 const outOfRange = (message: string, limit?: number): never => {
@@ -202,5 +217,17 @@ export const createAuditLog = ({ repository }: { repository: AuditLogRepository 
       outOfRange('Pick one year or less to export');
     }
     return repository.queueExport(authority, { range, filters, format });
+  },
+
+  async requestChainRun(authority, { from, to }, now = new Date()) {
+    const range = orderedRange(from, to);
+    if (range.to.getTime() > now.getTime()) outOfRange('`to` cannot be in the future');
+    if (range.to.getTime() - range.from.getTime() > AUDIT_VERIFY_RANGE_MAX_DAYS * DAY_MS) {
+      outOfRange(
+        `Pick ${AUDIT_VERIFY_RANGE_MAX_DAYS} days or fewer to check`,
+        AUDIT_VERIFY_RANGE_MAX_DAYS,
+      );
+    }
+    return repository.queueChainRun(authority, range);
   },
 });

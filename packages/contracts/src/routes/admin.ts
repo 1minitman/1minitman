@@ -72,6 +72,8 @@ import {
   AdminSecurityAlertPageSchema,
   AdminSecurityAlertRespondSchema,
   AdminSecurityAlertSchema,
+  AuditChainRunRequestedSchema,
+  AuditChainRunRequestSchema,
   AuditChainStatusSchema,
   AuditEntryDetailSchema,
   AuditEntryPageSchema,
@@ -796,6 +798,36 @@ export const auditExportRoute = createRoute({
     202: {
       description: 'The queued export.',
       content: { 'application/json': { schema: AdminExportSchema } },
+    },
+  },
+});
+
+// "Verify range now" (GAP-MOD01-39, TRX-181).
+
+export const auditChainRunRequestRoute = createRoute({
+  method: 'post',
+  path: '/audit/chain-runs',
+  tags: ['Admin access'],
+  summary: 'Check a range of the audit chain now',
+  description:
+    '[ADM A07] "Verify range now": up to 7 days, `to` not in the future. Files a run of ' +
+    '`audit.verify_chain` for the worker, which checks that range only and stores the run with ' +
+    '`run_by` and the range; it shows in `GET /audit/chain-status`. One request waits at a time ' +
+    '(409 `duplicate`). The only way to file this job. Writes `audit.chain.verify_request`.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: 'audit.verify_chain',
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { headers: IdempotencyHeadersSchema, body: json(AuditChainRunRequestSchema) },
+  responses: {
+    ...problemResponses(
+      ...PERMISSION_PROBLEMS,
+      ...IDEMPOTENT_WRITE_PROBLEMS,
+      'duplicate',
+      'illegal_state',
+    ),
+    202: {
+      description: 'The request is filed.',
+      content: { 'application/json': { schema: AuditChainRunRequestedSchema } },
     },
   },
 });

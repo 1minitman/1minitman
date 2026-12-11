@@ -834,6 +834,47 @@ export const AuditChainStatusSchema = z
   .openapi('AuditChainStatus');
 
 /**
+ * "Verify range now" ([ADM A07], GAP-MOD01-39, TRX-181): a check of at most 7 days, as the CHECK
+ * on `admin_audit_chain_runs` holds every run with `run_by`. The span is the schema's, so it is a
+ * constant here and not a setting.
+ */
+export const AUDIT_VERIFY_RANGE_MAX_DAYS = 7;
+/** The job a range check runs as. */
+export const AUDIT_VERIFY_CHAIN_JOB = 'audit.verify_chain';
+
+/** `POST /audit/chain-runs`: the range to check (other keys are dropped, as on every admin body). */
+export const AuditChainRunRequestSchema = z
+  .object({
+    from: z.iso.datetime({ offset: true }),
+    to: z.iso.datetime({ offset: true }),
+  })
+  .openapi('AuditChainRunRequest');
+
+/** The job's stored `job_run_requests.params`: the range and nothing else. */
+export const AuditChainRunParamsSchema = AuditChainRunRequestSchema.strict();
+
+export const AuditChainRunRequestedSchema = z
+  .object({
+    /** The `job_run_requests` row; the run itself shows in `GET /audit/chain-status`. */
+    request_id: z.uuid(),
+  })
+  .openapi('AuditChainRunRequested');
+
+/**
+ * Jobs whose runs carry parameters (`job_run_requests.params`, TRX-181), with the one route that
+ * files them. The Jobs page's run and retry refuse such a job, and the worker refuses a request
+ * for it whose parameters do not parse. Every other job takes none.
+ */
+export const JOB_RUN_PARAMS: Readonly<
+  Record<string, { schema: z.ZodType<Record<string, unknown>>; filedBy: string }>
+> = {
+  [AUDIT_VERIFY_CHAIN_JOB]: {
+    schema: AuditChainRunParamsSchema,
+    filedBy: 'POST /audit/chain-runs',
+  },
+};
+
+/**
  * `POST /audit/exports` (rule 40): at most one year, CSV or JSONL. The file always carries
  * `chain_seq`, `prev_hash` and `row_hash`, so the chain re-verifies offline (no toggle, TRX-117).
  */

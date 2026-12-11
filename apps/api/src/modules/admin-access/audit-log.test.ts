@@ -10,7 +10,7 @@ import {
   adminUserRoles,
   adminUsers,
 } from '@1minitman/db/schema';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
 import { createMemoryIdempotencyStore } from '../../platform/idempotency';
@@ -151,6 +151,48 @@ describe('audit log rules without a database (TRX-117)', () => {
     });
     await log.list({ ...base, from: '2026-11-01T00:00:00Z', to: '2026-12-02T00:00:00Z' });
     expect(listed).toBe(1);
+  });
+});
+
+describe('"Verify range now" without a database (TRX-181)', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const filed: unknown[] = [];
+  const log = createAuditLog({
+    repository: {
+      queueChainRun: (_authority: unknown, range: unknown) => {
+        filed.push(range);
+        return Promise.resolve({ requestId: 'r' });
+      },
+    } as unknown as AuditLogRepository,
+  });
+  const authority = {
+    caller: { ip: null, userAgent: null, requestId: null },
+    adminId: 'a',
+    sessionId: 's',
+  } as never;
+
+  test('at most 7 days, ordered, and `to` not in the future; only a good range is filed', async () => {
+    const refused = async (from: string, to: string, limit?: number) =>
+      expect(log.requestChainRun(authority, { from, to }, now)).rejects.toMatchObject({
+        code: 'validation',
+        details: {
+          errors: [{ path: 'to', code: 'out_of_range' }],
+          ...(limit === undefined ? {} : { limit }),
+        },
+      });
+    await refused('2026-12-04T11:59:59.999Z', '2026-12-11T12:00:00Z', 7);
+    await refused('2026-12-10T00:00:00Z', '2026-12-11T12:00:00.001Z');
+    await refused('2026-12-10T00:00:00Z', '2026-12-10T00:00:00Z');
+    await refused('2026-12-10T00:00:00Z', '2026-12-09T00:00:00Z');
+    expect(filed).toEqual([]);
+    await log.requestChainRun(
+      authority,
+      { from: '2026-12-04T12:00:00Z', to: '2026-12-11T12:00:00Z' },
+      now,
+    );
+    expect(filed).toEqual([
+      { from: new Date('2026-12-04T12:00:00Z'), to: new Date('2026-12-11T12:00:00Z') },
+    ]);
   });
 });
 
@@ -627,6 +669,132 @@ describe.skipIf(!url)('the audit log on PostgreSQL (MOD-01-API-10, rules 39 and 
       await refused({ filters: { include_hashes: false } });
       await refused({ filters: { action: 'm' } });
       await refused({ reason: 'no' });
+    });
+  });
+
+  describe('"Verify range now" (GAP-MOD01-39, TRX-181)', () => {
+    const JOB = 'audit.verify_chain';
+    const requestIds: string[] = [];
+    const range = () => ({
+      from: new Date(Date.now() - 2 * DAY_MS).toISOString(),
+      to: new Date(Date.now() - 60_000).toISOString(),
+    });
+    /** Pending requests of the job, so a leftover one cannot turn this file's 202 into a 409. */
+    const clearPending = () =>
+      database.db.execute(
+        sql`DELETE FROM job_run_requests WHERE job_name = ${JOB} AND status = 'pending'`,
+      );
+
+    afterAll(async () => {
+      if (requestIds.length > 0) {
+        await database.db.execute(
+          sql`DELETE FROM job_run_requests WHERE id IN (${sql.join(
+            requestIds.map((id) => sql`${id}::uuid`),
+            sql`, `,
+          )})`,
+        );
+      }
+    });
+
+    test('migration 0040: the permission is granted to super_admin alone, with no reason, approval or step-up', async () => {
+      const rows = (await database.db.execute(sql`
+        SELECT p.is_sensitive, p.requires_reason, p.requires_approval, p.requires_reauth,
+               array(SELECT r.key FROM admin_role_permissions rp
+                       JOIN admin_roles r ON r.id = rp.role_id AND r.is_system
+                      WHERE rp.permission_key = p.key ORDER BY r.key) AS roles,
+               (SELECT run_now_allowed FROM worker_jobs WHERE name = ${JOB}) AS run_now
+          FROM admin_permissions p WHERE p.key = ${JOB}`)) as unknown as Record<string, unknown>[];
+      expect(rows).toEqual([
+        {
+          is_sensitive: false,
+          requires_reason: false,
+          requires_approval: false,
+          requires_reauth: false,
+          roles: ['super_admin'],
+          run_now: true,
+        },
+      ]);
+    });
+
+    test('needs audit.verify_chain; files one request with the range; audited once; one waits at a time', async () => {
+      await clearPending();
+      const reader2 = await sessionOf(await makeAdmin('aud_vr_reader', ['audit.read']));
+      const refused = await send('/audit/chain-runs', reader2, {
+        key: crypto.randomUUID(),
+        body: range(),
+      });
+      expect(refused.status).toBe(403);
+      expect(await json(refused)).toMatchObject({ permission: JOB });
+
+      const checker = await makeAdmin('aud_vr', [JOB]);
+      // Not a step-up permission: a session with no recent factor check is enough.
+      const cookie = await sessionOf(checker, false);
+      const asked = range();
+      const key = crypto.randomUUID();
+      const res = await send('/audit/chain-runs', cookie, { key, body: asked });
+      expect(res.status).toBe(202);
+      const { request_id: requestId } = await json<{ request_id: string }>(res);
+      requestIds.push(requestId);
+      const replay = await send('/audit/chain-runs', cookie, { key, body: asked });
+      expect(replay.status).toBe(202);
+      expect(await json(replay)).toEqual({ request_id: requestId });
+
+      const rows = (await database.db.execute(sql`
+        SELECT job_name, kind, status, requested_by, params FROM job_run_requests
+         WHERE id = ${requestId}::uuid`)) as unknown as Record<string, unknown>[];
+      expect(rows).toEqual([
+        {
+          job_name: JOB,
+          kind: 'run',
+          status: 'pending',
+          requested_by: checker.adminId,
+          params: { from: asked.from, to: asked.to },
+        },
+      ]);
+      const audited = await database.db
+        .select({ action: adminAuditLog.action, permissionKey: adminAuditLog.permissionKey })
+        .from(adminAuditLog)
+        .where(
+          and(
+            eq(adminAuditLog.targetType, 'job_run_requests'),
+            eq(adminAuditLog.targetId, requestId),
+          ),
+        );
+      expect(audited).toEqual([{ action: 'audit.chain.verify_request', permissionKey: JOB }]);
+
+      const second = await send('/audit/chain-runs', cookie, {
+        key: crypto.randomUUID(),
+        body: range(),
+      });
+      expect(second.status).toBe(409);
+      expect(await json(second)).toMatchObject({ reason: 'duplicate' });
+      await clearPending();
+    });
+
+    test('refused: over 7 days, `to` in the future, a reversed range, a malformed time', async () => {
+      await clearPending();
+      const cookie = await sessionOf(await makeAdmin('aud_vr_b', [JOB]));
+      const refused = async (body: Record<string, unknown>) => {
+        const res = await send('/audit/chain-runs', cookie, { key: crypto.randomUUID(), body });
+        expect(res.status).toBe(422);
+        return json<{ errors?: { path: string; code: string }[]; limit?: number }>(res);
+      };
+      const to = new Date(Date.now() - 60_000);
+      const over = await refused({
+        from: new Date(to.getTime() - 7 * DAY_MS - 1).toISOString(),
+        to: to.toISOString(),
+      });
+      expect(over).toMatchObject({ limit: 7, errors: [{ path: 'to', code: 'out_of_range' }] });
+      await refused({
+        from: new Date(Date.now() - DAY_MS).toISOString(),
+        to: new Date(Date.now() + 3_600_000).toISOString(),
+      });
+      await refused({ from: to.toISOString(), to: new Date(to.getTime() - DAY_MS).toISOString() });
+      await refused({ ...range(), from: 'yesterday' });
+      const pending = (await database.db.execute(
+        sql`SELECT id FROM job_run_requests WHERE job_name = ${JOB} AND status = 'pending'`,
+      )) as unknown as unknown[];
+      expect(pending).toEqual([]);
     });
   });
 });
