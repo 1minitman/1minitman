@@ -150,6 +150,9 @@ jobs:
       # P-0340: the staging location echo, likewise outside the workspaces.
       - name: Location echo worker tests
         run: node --test infra/workers/location-echo/worker.test.mjs
+      # P-0359: the generator of the change-log and extension tables, outside the workspaces.
+      - name: Record rows generator tests
+        run: node --test scripts/record-rows.test.mjs
 
   # The required check. A job that `needs` a failed or cancelled job is skipped, and a skipped
   # required check would count as passed, so this one always runs and fails unless both passed.
