@@ -5,7 +5,12 @@ import postgres from 'postgres';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { queuePolicy } from '../platform/runner';
 import { recordingLogger } from '../platform/test-support';
-import { auditVerifyChain, CHAIN_BROKEN_TYPE, verifyChain } from './audit-verify-chain';
+import {
+  auditVerifyChain,
+  CHAIN_BROKEN_TYPE,
+  verifyChain,
+  VerifyChainPayloadSchema,
+} from './audit-verify-chain';
 
 // audit.verify_chain as app_worker (MOD-01-WRK-01, TRX-119). Two groups:
 //
@@ -112,6 +117,22 @@ const repairLeftovers = (owner: postgres.Sql) =>
     }
   });
 
+/** When a row of the fixture was written, as ISO 8601 in milliseconds rounded down (inside). */
+const writtenAt = async (fixture: Fixture, chainSeq: string) => {
+  const [row] = await fixture.worker.sql<{ at: string }[]>`
+    SELECT to_char(date_trunc('milliseconds', created_at) AT TIME ZONE 'UTC',
+                   'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at
+      FROM admin_audit_log WHERE chain_seq = ${chainSeq}::bigint`;
+  return row!.at;
+};
+
+/** A range from the row at `chainSeq` to now, asked for by the fixture's admin (TRX-181). */
+const rangeFrom = async (fixture: Fixture, chainSeq: string) => ({
+  from: await writtenAt(fixture, chainSeq),
+  to: new Date(Date.now() + 1000).toISOString(),
+  runBy: fixture.admin,
+});
+
 const verifyWith = async (fixture: Fixture, options: Parameters<typeof verifyChain>[1] = {}) => {
   const outcome = await verifyChain(fixture.worker, options);
   fixture.runs.push(outcome.runId);
@@ -180,6 +201,79 @@ describe.skipIf(!ready)('audit.verify_chain: read-only runs', () => {
   test('an attempt may run 3 hours, past the 15-minute default', () => {
     expect(auditVerifyChain.expireInSeconds).toBe(10_800);
     expect(queuePolicy(auditVerifyChain)).toMatchObject({ expireInSeconds: 10_800 });
+  });
+
+  test('a range check walks the rows written in the range, linked to the row before, and is stored with run_by', async () => {
+    const range = await rangeFrom(fixture, fixture.rows[0]!);
+    const outcome = await verifyWith(fixture, { range, batchSize: 2 });
+    expect(outcome.result).toBe('ok');
+    // Every row from the lowest chain_seq in the range to the highest, and none before it.
+    const [span] = await fixture.worker.sql<{ first: string; last: string; rows: string }[]>`
+      WITH b AS (SELECT min(chain_seq) AS lo, max(chain_seq) AS hi FROM admin_audit_log
+                  WHERE created_at >= ${range.from}::timestamptz
+                    AND created_at < ${range.to}::timestamptz)
+      SELECT b.lo::text AS first, b.hi::text AS last,
+             (SELECT count(*) FROM admin_audit_log a, b
+               WHERE a.chain_seq BETWEEN b.lo AND b.hi)::text AS rows
+        FROM b`;
+    expect(BigInt(span!.first)).toBeLessThanOrEqual(BigInt(fixture.rows[0]!));
+    expect(outcome.rowsChecked).toBe(Number(span!.rows));
+    expect(BigInt(outcome.lastChainSeq ?? '0')).toBeGreaterThanOrEqual(BigInt(fixture.rows[2]!));
+    const [row] = await fixture.worker.sql<Record<string, unknown>[]>`
+      SELECT result, run_by, range_from = ${range.from}::timestamptz AS from_as_asked,
+             range_to = ${range.to}::timestamptz AS to_as_asked
+        FROM admin_audit_chain_runs WHERE id = ${outcome.runId}`;
+    expect(row).toEqual({
+      result: 'ok',
+      run_by: fixture.admin,
+      from_as_asked: true,
+      to_as_asked: true,
+    });
+  });
+
+  test('a range with no rows is ok with none checked', async () => {
+    const outcome = await verifyWith(fixture, {
+      range: {
+        from: '2000-01-01T00:00:00.000Z',
+        to: '2000-01-02T00:00:00.000Z',
+        runBy: fixture.admin,
+      },
+    });
+    expect(outcome).toMatchObject({ result: 'ok', rowsChecked: 0, lastChainSeq: null });
+  });
+
+  test('the payload: nothing (nightly) or a range with who asked; anything in between fails', async () => {
+    const range = {
+      from: '2026-12-01T00:00:00.000Z',
+      to: '2026-12-02T00:00:00.000Z',
+      requested_by: fixture.admin,
+    };
+    expect(VerifyChainPayloadSchema.safeParse({}).success).toBe(true);
+    expect(VerifyChainPayloadSchema.safeParse(range).success).toBe(true);
+    for (const bad of [
+      { from: range.from, to: range.to },
+      { ...range, requested_by: 'someone' },
+      { ...range, extra: true },
+      { requested_by: fixture.admin },
+    ]) {
+      expect(VerifyChainPayloadSchema.safeParse(bad).success).toBe(false);
+    }
+    expect(auditVerifyChain.payload).toBe(VerifyChainPayloadSchema);
+  });
+
+  test('the job handler with a range checks that range, as asked', async () => {
+    const logger = recordingLogger();
+    const range = await rangeFrom(fixture, fixture.rows[1]!);
+    await auditVerifyChain.handle(
+      { from: range.from, to: range.to, requested_by: fixture.admin },
+      { database: fixture.worker, logger },
+    );
+    const line = logger.lines.find((entry) => entry.message === 'audit chain verified');
+    expect(line?.fields).toMatchObject({ result: 'ok', range: `${range.from}/${range.to}` });
+    fixture.runs.push(String(line?.fields?.runId));
+    const [row] = await fixture.worker.sql<{ run_by: string }[]>`
+      SELECT run_by FROM admin_audit_chain_runs WHERE id = ${String(line?.fields?.runId)}`;
+    expect(row?.run_by).toBe(fixture.admin);
   });
 
   test('the job handler runs one verification and logs its result', async () => {
@@ -299,6 +393,36 @@ describe.skipIf(!ready || !throwaway)(
         },
       );
       expect((await verifyWith(fixture)).result).toBe('ok');
+    });
+
+    test('a range check finds an edited row inside its range; a range after it does not', async () => {
+      await broken(
+        (tx) => tx`
+        UPDATE admin_audit_log SET reason = ${`tampered: ${original.reason}`}
+         WHERE chain_seq = ${original.chainSeq}::bigint`,
+        async () => {
+          const inside = await verifyWith(fixture, {
+            range: await rangeFrom(fixture, fixture.rows[0]!),
+          });
+          expect(inside.result).toBe('broken');
+          expect(inside.breakCause).toBe('chain_mismatch');
+          expect(inside.firstBad?.chainSeq).toBe(original.chainSeq);
+          const [run] = await fixture.worker.sql<{ run_by: string; first_bad_chain_seq: string }[]>`
+            SELECT run_by, first_bad_chain_seq::text FROM admin_audit_chain_runs
+             WHERE id = ${inside.runId}`;
+          expect(run).toEqual({ run_by: fixture.admin, first_bad_chain_seq: original.chainSeq });
+          // The row after it still points at the stored hash of the edited row, so a range that
+          // starts after the edit is clean: the check covers its range, nothing more.
+          // From the next row's exact time (microseconds), so the edited row is not inside.
+          const [next] = await fixture.worker.sql<{ at: string }[]>`
+            SELECT created_at::text AS at FROM admin_audit_log
+             WHERE chain_seq = ${fixture.rows[2]!}::bigint`;
+          const after = await verifyWith(fixture, {
+            range: { ...(await rangeFrom(fixture, fixture.rows[2]!)), from: next!.at },
+          });
+          expect(after.result).toBe('ok');
+        },
+      );
     });
 
     test('a row re-hashed over a forged link is found at that row by the link alone', async () => {

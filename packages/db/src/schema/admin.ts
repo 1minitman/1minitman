@@ -222,7 +222,7 @@ export const adminSecurityAlerts = pgTable('admin_security_alerts', {
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
 });
 
-/** The permission catalogue (89 seeded keys). */
+/** The permission catalogue (89 seeded keys, and `audit.verify_chain` from migration 0040). */
 export const adminPermissions = pgTable('admin_permissions', {
   key: text().primaryKey(),
   domain: text().notNull(),

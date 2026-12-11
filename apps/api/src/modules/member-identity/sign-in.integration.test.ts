@@ -829,6 +829,23 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     expect(((await pm6.json()) as { reason: string }).reason).toBe('onboarding_incomplete');
   });
 
+  // Push tokens on a session's device (GAP-MOD03-87; MOD-11 TRX-175). Synthetic; they go with
+  // their fixture users.
+  let pushN = 0;
+  const pushTokenOn = async (sessionId: string) => {
+    pushN += 1;
+    await admin.db.execute(sql`
+      INSERT INTO push_tokens (user_id, device_id, token, platform)
+      SELECT user_id, device_id, ${`ExponentPushToken[si${run.replaceAll('-', '')}x${pushN}]`}, 'ios'
+        FROM sessions WHERE id = ${sessionId}::uuid AND device_id IS NOT NULL`);
+  };
+  const pushTokensOn = async (sessionId: string) => {
+    const [row] = await admin.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM push_tokens t JOIN sessions s ON s.device_id = t.device_id
+       WHERE s.id = ${sessionId}::uuid`);
+    return row!.n;
+  };
+
   describe('PUT /v1/me/password (MOD-03-API-08, GAP-MOD03-76)', () => {
     const NEW_PASSWORD = 'a new synthetic passphrase';
     const put = (token: string, body: unknown, target = app) =>
@@ -896,10 +913,16 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
       const { id, email } = await newMember();
       const other = await signInNewDevice(email, `device-${run}-p2`);
       const me = await signInNewDevice(email, `device-${run}-p3`);
+      await pushTokenOn(other.sessionId);
+      await pushTokenOn(me.sessionId);
       const auth = { authorization: `Bearer ${me.access_token}` };
       expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(204);
       expect((await put(me.access_token, change(true))).status).toBe(204);
       expect(await session(other.sessionId)).toEqual({ revoked: true, reason: 'password_changed' });
+      // The ended device's push tokens go with it; this device keeps its own (GAP-MOD03-87).
+      expect([await pushTokensOn(other.sessionId), await pushTokensOn(me.sessionId)]).toEqual([
+        0, 1,
+      ]);
       expect(await redis.exists(sessionDenyKey(other.sessionId))).toBe(true);
       expect((await session(me.sessionId)).revoked).toBe(false);
       expect(await n19(id)).toBe(1);
@@ -955,6 +978,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
       expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(204);
 
       const before = await credential(id);
+      await pushTokenOn(other.sessionId);
       const failing = appWith(
         { email: emailSender, phone: phoneSender },
         { deny: () => Promise.reject(new Error('redis down')) },
@@ -963,9 +987,12 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
       expect((await credential(id)).hash).toBe(before.hash);
       expect((await session(other.sessionId)).revoked).toBe(false);
       expect(await n19(id)).toBe(0);
+      expect(await pushTokensOn(other.sessionId)).toBe(1);
 
       expect((await put(me.access_token, change(false))).status).toBe(204);
       expect((await session(other.sessionId)).revoked).toBe(false);
+      // Keeping the other sessions keeps their devices' push tokens.
+      expect(await pushTokensOn(other.sessionId)).toBe(1);
       expect((await credential(id)).hash).not.toBe(before.hash);
       expect(await n19(id)).toBe(1);
     });
@@ -1026,6 +1053,8 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     const { id, email } = await newMember();
     const first = await signInNewDevice(email, `device-${run}-h`);
     const second = await signInNewDevice(email, `device-${run}-i`);
+    await pushTokenOn(first.sessionId);
+    await pushTokenOn(second.sessionId);
     const [challenge] = await admin.db.execute<{ id: string }>(sql`
       SELECT c.id::text AS id FROM new_device_challenges c JOIN devices d ON d.id = c.device_id
        WHERE c.user_id = ${id}::uuid AND d.fingerprint_hash = ${Buffer.from(sha(`device-${run}-i`), 'hex')}`);
@@ -1047,6 +1076,10 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     const sessions = await admin.db.execute<{ reason: string | null }>(sql`
       SELECT revoke_reason AS reason FROM sessions WHERE user_id = ${id}::uuid`);
     expect(sessions.map((s) => s.reason)).toEqual(['not_me', 'not_me']);
+    // Every ended device's push tokens go: the member says a device is not theirs (GAP-MOD03-87).
+    expect([await pushTokensOn(first.sessionId), await pushTokensOn(second.sessionId)]).toEqual([
+      0, 0,
+    ]);
     expect(await redis.exists(sessionDenyKey(first.sessionId))).toBe(true);
     expect(await redis.exists(sessionDenyKey(second.sessionId))).toBe(true);
     const [reset] = await admin.db.execute<{ source: string; must: boolean }>(sql`

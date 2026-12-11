@@ -1,4 +1,4 @@
-import { withMemberTx, type Database, type Tx } from '@1minitman/db';
+import { forgetEndedSessionsPushTokens, withMemberTx, type Database, type Tx } from '@1minitman/db';
 import { createHash } from 'node:crypto';
 import type { MemberPrincipal } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
@@ -442,6 +442,8 @@ export const createMemberSignIn = (deps: MemberSignInDeps) => {
         memberId: principal.memberId,
         reason: 'not_me',
       });
+      // The member says a device is not theirs: the ended devices' push tokens go (GAP-MOD03-87).
+      await forgetEndedSessionsPushTokens(tx, principal.memberId, ended);
       try {
         await deps.sessions.deny(ended);
       } catch (error) {

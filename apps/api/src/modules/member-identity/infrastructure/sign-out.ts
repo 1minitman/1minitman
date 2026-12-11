@@ -1,4 +1,4 @@
-import { withMemberTx, type Database } from '@1minitman/db';
+import { forgetEndedSessionsPushTokens, withMemberTx, type Database } from '@1minitman/db';
 import type { SessionRevokeReason } from '@1minitman/db/schema';
 import { sql } from 'drizzle-orm';
 import type { MemberPrincipal } from '../../../platform/auth/principals';
@@ -12,6 +12,10 @@ import type { SessionTokens } from './token-sessions';
  * without being denied. A deny-list failure rolls the transaction back and answers 503 with
  * nothing changed; the client retries. If the commit fails after the deny, those sessions are
  * only refused for the deny entry's life, which is what the member asked for.
+ *
+ * The push tokens of each ended session's device go in the same transaction (MOD-11 GAP-MOD11-58,
+ * TRX-175; `MOD-03-API-followup-forget-device-push`), so a signed-out phone is not notified and a
+ * rollback keeps them. A device on which the member still has a live session keeps its tokens.
  */
 
 export type SignOutScope =
@@ -51,6 +55,8 @@ export const createSignOut = (deps: {
         });
         throw new ProblemError('dependency_unavailable');
       }
+      // Before the revoke, so a failed revoke rolls the token deletes back with it.
+      await forgetEndedSessionsPushTokens(tx, memberId, ids);
       await deps.tokens.revoke(tx, { memberId, reason, sessionIds: ids });
       return true;
     });
