@@ -766,15 +766,18 @@ export const auditChainStatusRoute = createRoute({
   method: 'get',
   path: '/audit/chain-status',
   tags: ['Admin access'],
-  summary: 'The latest audit chain verification',
-  description: 'The newest `admin_audit_chain_runs` row by start time, running or finished.',
+  summary: 'The latest audit chain verifications',
+  description:
+    'The newest nightly `admin_audit_chain_runs` row by start time (`run_by` null), running or ' +
+    'finished, and apart from it the newest range check (`run_by` set; TRX-181). A clean range ' +
+    'check never replaces a broken or failed nightly run.',
   security: ADMIN_SESSION_SECURITY,
   [ADMIN_PERMISSION_EXTENSION]: 'audit.read',
   [RATE_LIMIT_POLICY_EXTENSION]: null,
   responses: {
     ...problemResponses(...PERMISSION_PROBLEMS),
     200: {
-      description: 'The latest run, or null before the first.',
+      description: 'The latest nightly run and the latest range check, each null before the first.',
       content: { 'application/json': { schema: AuditChainStatusSchema } },
     },
   },
@@ -812,8 +815,9 @@ export const auditChainRunRequestRoute = createRoute({
   description:
     '[ADM A07] "Verify range now": up to 7 days, `to` not in the future. Files a run of ' +
     '`audit.verify_chain` for the worker, which checks that range only and stores the run with ' +
-    '`run_by` and the range; it shows in `GET /audit/chain-status`. One request waits at a time ' +
-    '(409 `duplicate`). The only way to file this job. Writes `audit.chain.verify_request`.',
+    '`run_by` and the range; it shows as `range_run` in `GET /audit/chain-status`. One request ' +
+    'waits at a time (409 `duplicate`). The only way to file this job. Writes ' +
+    '`audit.chain.verify_request`.',
   security: ADMIN_SESSION_SECURITY,
   [ADMIN_PERMISSION_EXTENSION]: 'audit.verify_chain',
   [RATE_LIMIT_POLICY_EXTENSION]: null,

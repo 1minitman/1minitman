@@ -100,7 +100,8 @@ export interface AuditLogRepository {
   entry(createdAt: string, id: string): Promise<AuditEntryDetailRow | null>;
   /** The latest finished nightly run (`run_by` null), by start time (TRX-119). */
   latestNightlyRun(): Promise<AuditChainRunRow | null>;
-  latestRun(): Promise<AuditChainRunRow | null>;
+  /** The latest run by start time: a nightly one (`run_by` null) or a range check. */
+  latestRun(kind: 'nightly' | 'range'): Promise<AuditChainRunRow | null>;
   queueExport(
     authority: ExportAuthority,
     request: { range: AuditRange; filters: AuditFilters; format: 'csv' | 'jsonl' },
@@ -117,7 +118,8 @@ export interface AuditLog {
     createdAt: string,
     id: string,
   ): Promise<(AuditEntryDetailRow & { chain: AuditRowChain }) | null>;
-  chainStatus(): Promise<AuditChainRunRow | null>;
+  /** The latest nightly run and, apart from it, the latest range check (TRX-181). */
+  chainStatus(): Promise<{ run: AuditChainRunRow | null; rangeRun: AuditChainRunRow | null }>;
   requestExport(
     authority: ExportAuthority,
     request: {
@@ -209,7 +211,13 @@ export const createAuditLog = ({ repository }: { repository: AuditLogRepository 
     return { ...row, chain: rowChain(row.chainSeq, await repository.latestNightlyRun()) };
   },
 
-  chainStatus: () => repository.latestRun(),
+  async chainStatus() {
+    const [run, rangeRun] = await Promise.all([
+      repository.latestRun('nightly'),
+      repository.latestRun('range'),
+    ]);
+    return { run, rangeRun };
+  },
 
   async requestExport(authority, { from, to, filters, format }) {
     const range = orderedRange(from, to);

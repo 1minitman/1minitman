@@ -150,10 +150,15 @@ export const createAuditLogRepository = (database: Database): AuditLogRepository
       return (row as AuditChainRunRow | undefined) ?? null;
     },
 
-    async latestRun() {
+    async latestRun(kind) {
       const [row] = await db
         .select(runColumns)
         .from(adminAuditChainRuns)
+        .where(
+          kind === 'nightly'
+            ? isNull(adminAuditChainRuns.runBy)
+            : isNotNull(adminAuditChainRuns.runBy),
+        )
         .orderBy(desc(adminAuditChainRuns.startedAt), desc(adminAuditChainRuns.id))
         .limit(1);
       return (row as AuditChainRunRow | undefined) ?? null;

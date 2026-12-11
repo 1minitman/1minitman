@@ -68,8 +68,11 @@ export const mountAuditRoutes = (
 
   router.use(auditChainStatusRoute.path, deps.guards.requireAdmin('audit.read'));
   router.openapi(auditChainStatusRoute, async (c) => {
-    const run = await auditLog.chainStatus();
-    return c.json({ run: run ? runItem(run) : null }, 200);
+    const { run, rangeRun } = await auditLog.chainStatus();
+    return c.json(
+      { run: run ? runItem(run) : null, range_run: rangeRun ? runItem(rangeRun) : null },
+      200,
+    );
   });
 
   // The guard first, then the key: a step-up refusal never spends the Idempotency-Key (rule 6).

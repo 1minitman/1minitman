@@ -568,6 +568,48 @@ describe.skipIf(!url)('the audit log on PostgreSQL (MOD-01-API-10, rules 39 and 
     });
   });
 
+  test('chain status: a clean range check after a broken nightly run never takes its place (TRX-181)', async () => {
+    const run = (over: Partial<typeof adminAuditChainRuns.$inferInsert>, inSeconds: number) =>
+      withAdminTx(database, async (tx) => {
+        const startedAt = new Date(Date.now() + 60_000 + inSeconds * 1000);
+        const [inserted] = await tx
+          .insert(adminAuditChainRuns)
+          .values({
+            startedAt,
+            finishedAt: new Date(startedAt.getTime() + 500),
+            rangeFrom: new Date(Date.now() - DAY_MS),
+            rangeTo: new Date(Date.now()),
+            rowsChecked: 6,
+            result: 'ok',
+            lastChainSeq: 6,
+            ...over,
+          })
+          .returning({ id: adminAuditChainRuns.id });
+        chainRunIds.push(inserted!.id);
+        return inserted!.id;
+      });
+    const broken = await run(
+      { result: 'broken', firstBadChainSeq: 3, breakCause: 'chain_mismatch' },
+      1,
+    );
+    const status = async () =>
+      json<{ run: { id: string; result: string } | null; range_run: { id: string } | null }>(
+        await send('/audit/chain-status', readerCookie),
+      );
+    expect((await status()).run?.id).toBe(broken);
+    const clean = await run({ runBy: reader.adminId }, 2);
+    const after = await status();
+    expect(after.run).toMatchObject({ id: broken, result: 'broken' });
+    expect(after.range_run).toMatchObject({ id: clean, result: 'ok', run_by: reader.adminId });
+    // A failed nightly run stays as well.
+    const failed = await run({ result: 'failed', lastChainSeq: null, rowsChecked: null }, 3);
+    await run({ runBy: reader.adminId }, 4);
+    expect((await status()).run).toMatchObject({ id: failed, result: 'failed' });
+    await withAdminTx(database, (tx) =>
+      tx.delete(adminAuditChainRuns).where(inArray(adminAuditChainRuns.id, chainRunIds)),
+    );
+  });
+
   describe('the export request (rule 40)', () => {
     const body = (over: Record<string, unknown> = {}) => ({
       from: '2026-01-01T00:00:00Z',

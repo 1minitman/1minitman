@@ -828,9 +828,18 @@ export const AuditChainRunSchema = z
   })
   .openapi('AuditChainRun');
 
-/** `GET /audit/chain-status`: the latest run by start time, or null before the first. */
+/**
+ * `GET /audit/chain-status`: the latest nightly run by start time (`run_by` null), and apart from
+ * it the latest "Verify range now" run (TRX-181). A range check covers 7 days at most, so a clean
+ * one never stands for the whole chain: it never takes the nightly run's place.
+ */
 export const AuditChainStatusSchema = z
-  .object({ run: AuditChainRunSchema.nullable() })
+  .object({
+    /** The latest nightly run, running or finished; null before the first. */
+    run: AuditChainRunSchema.nullable(),
+    /** The latest range check (`run_by` set), running or finished; null before the first. */
+    range_run: AuditChainRunSchema.nullable(),
+  })
   .openapi('AuditChainStatus');
 
 /**
