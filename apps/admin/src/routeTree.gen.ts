@@ -45,15 +45,11 @@ import { Route as AccessAuditChainRouteImport } from './routes/access.audit.chai
 import { Route as AccessRolesIndexRouteImport } from './routes/access.roles.index'
 import { Route as AccessRolesRoleIdRouteImport } from './routes/access.roles.$roleId'
 import { Route as AccessRolesNewRouteImport } from './routes/access.roles.new'
-import { Route as EngagementCataloguesIndexRouteImport } from './routes/engagement.catalogues.index'
 import { Route as PlatformFlagsIndexRouteImport } from './routes/platform.flags.index'
 import { Route as PlatformFlagsKeyRouteImport } from './routes/platform.flags.$key'
 import { Route as PlatformFlagsNewRouteImport } from './routes/platform.flags.new'
 import { Route as AccessAuditCreatedAtIdRouteImport } from './routes/access.audit.$createdAt.$id'
 import { Route as AccessRolesRoleIdEditRouteImport } from './routes/access.roles.$roleId_.edit'
-import { Route as EngagementCataloguesKindIndexRouteImport } from './routes/engagement.catalogues.$kind.index'
-import { Route as EngagementCataloguesKindIdRouteImport } from './routes/engagement.catalogues.$kind.$id'
-import { Route as EngagementCataloguesKindNewRouteImport } from './routes/engagement.catalogues.$kind.new'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -236,12 +232,6 @@ const AccessRolesNewRoute = AccessRolesNewRouteImport.update({
   path: '/access/roles/new',
   getParentRoute: () => rootRouteImport,
 } as any)
-const EngagementCataloguesIndexRoute =
-  EngagementCataloguesIndexRouteImport.update({
-    id: '/engagement/catalogues/',
-    path: '/engagement/catalogues/',
-    getParentRoute: () => rootRouteImport,
-  } as any)
 const PlatformFlagsIndexRoute = PlatformFlagsIndexRouteImport.update({
   id: '/platform/flags/',
   path: '/platform/flags/',
@@ -267,24 +257,6 @@ const AccessRolesRoleIdEditRoute = AccessRolesRoleIdEditRouteImport.update({
   path: '/access/roles/$roleId/edit',
   getParentRoute: () => rootRouteImport,
 } as any)
-const EngagementCataloguesKindIndexRoute =
-  EngagementCataloguesKindIndexRouteImport.update({
-    id: '/engagement/catalogues/$kind/',
-    path: '/engagement/catalogues/$kind/',
-    getParentRoute: () => rootRouteImport,
-  } as any)
-const EngagementCataloguesKindIdRoute =
-  EngagementCataloguesKindIdRouteImport.update({
-    id: '/engagement/catalogues/$kind/$id',
-    path: '/engagement/catalogues/$kind/$id',
-    getParentRoute: () => rootRouteImport,
-  } as any)
-const EngagementCataloguesKindNewRoute =
-  EngagementCataloguesKindNewRouteImport.update({
-    id: '/engagement/catalogues/$kind/new',
-    path: '/engagement/catalogues/$kind/new',
-    getParentRoute: () => rootRouteImport,
-  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -325,13 +297,9 @@ export interface FileRoutesByFullPath {
   '/access/approvals/': typeof AccessApprovalsIndexRoute
   '/access/audit/': typeof AccessAuditIndexRoute
   '/access/roles/': typeof AccessRolesIndexRoute
-  '/engagement/catalogues/': typeof EngagementCataloguesIndexRoute
   '/platform/flags/': typeof PlatformFlagsIndexRoute
   '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
   '/access/roles/$roleId/edit': typeof AccessRolesRoleIdEditRoute
-  '/engagement/catalogues/$kind/$id': typeof EngagementCataloguesKindIdRoute
-  '/engagement/catalogues/$kind/new': typeof EngagementCataloguesKindNewRoute
-  '/engagement/catalogues/$kind/': typeof EngagementCataloguesKindIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -372,13 +340,9 @@ export interface FileRoutesByTo {
   '/access/approvals': typeof AccessApprovalsIndexRoute
   '/access/audit': typeof AccessAuditIndexRoute
   '/access/roles': typeof AccessRolesIndexRoute
-  '/engagement/catalogues': typeof EngagementCataloguesIndexRoute
   '/platform/flags': typeof PlatformFlagsIndexRoute
   '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
   '/access/roles/$roleId/edit': typeof AccessRolesRoleIdEditRoute
-  '/engagement/catalogues/$kind/$id': typeof EngagementCataloguesKindIdRoute
-  '/engagement/catalogues/$kind/new': typeof EngagementCataloguesKindNewRoute
-  '/engagement/catalogues/$kind': typeof EngagementCataloguesKindIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -420,13 +384,9 @@ export interface FileRoutesById {
   '/access/approvals/': typeof AccessApprovalsIndexRoute
   '/access/audit/': typeof AccessAuditIndexRoute
   '/access/roles/': typeof AccessRolesIndexRoute
-  '/engagement/catalogues/': typeof EngagementCataloguesIndexRoute
   '/platform/flags/': typeof PlatformFlagsIndexRoute
   '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
   '/access/roles/$roleId_/edit': typeof AccessRolesRoleIdEditRoute
-  '/engagement/catalogues/$kind/$id': typeof EngagementCataloguesKindIdRoute
-  '/engagement/catalogues/$kind/new': typeof EngagementCataloguesKindNewRoute
-  '/engagement/catalogues/$kind/': typeof EngagementCataloguesKindIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -469,13 +429,9 @@ export interface FileRouteTypes {
     | '/access/approvals/'
     | '/access/audit/'
     | '/access/roles/'
-    | '/engagement/catalogues/'
     | '/platform/flags/'
     | '/access/audit/$createdAt/$id'
     | '/access/roles/$roleId/edit'
-    | '/engagement/catalogues/$kind/$id'
-    | '/engagement/catalogues/$kind/new'
-    | '/engagement/catalogues/$kind/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -516,13 +472,9 @@ export interface FileRouteTypes {
     | '/access/approvals'
     | '/access/audit'
     | '/access/roles'
-    | '/engagement/catalogues'
     | '/platform/flags'
     | '/access/audit/$createdAt/$id'
     | '/access/roles/$roleId/edit'
-    | '/engagement/catalogues/$kind/$id'
-    | '/engagement/catalogues/$kind/new'
-    | '/engagement/catalogues/$kind'
   id:
     | '__root__'
     | '/'
@@ -563,13 +515,9 @@ export interface FileRouteTypes {
     | '/access/approvals/'
     | '/access/audit/'
     | '/access/roles/'
-    | '/engagement/catalogues/'
     | '/platform/flags/'
     | '/access/audit/$createdAt/$id'
     | '/access/roles/$roleId_/edit'
-    | '/engagement/catalogues/$kind/$id'
-    | '/engagement/catalogues/$kind/new'
-    | '/engagement/catalogues/$kind/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -611,13 +559,9 @@ export interface RootRouteChildren {
   AccessApprovalsIndexRoute: typeof AccessApprovalsIndexRoute
   AccessAuditIndexRoute: typeof AccessAuditIndexRoute
   AccessRolesIndexRoute: typeof AccessRolesIndexRoute
-  EngagementCataloguesIndexRoute: typeof EngagementCataloguesIndexRoute
   PlatformFlagsIndexRoute: typeof PlatformFlagsIndexRoute
   AccessAuditCreatedAtIdRoute: typeof AccessAuditCreatedAtIdRoute
   AccessRolesRoleIdEditRoute: typeof AccessRolesRoleIdEditRoute
-  EngagementCataloguesKindIdRoute: typeof EngagementCataloguesKindIdRoute
-  EngagementCataloguesKindNewRoute: typeof EngagementCataloguesKindNewRoute
-  EngagementCataloguesKindIndexRoute: typeof EngagementCataloguesKindIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -874,13 +818,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AccessRolesNewRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/engagement/catalogues/': {
-      id: '/engagement/catalogues/'
-      path: '/engagement/catalogues'
-      fullPath: '/engagement/catalogues/'
-      preLoaderRoute: typeof EngagementCataloguesIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/platform/flags/': {
       id: '/platform/flags/'
       path: '/platform/flags'
@@ -914,27 +851,6 @@ declare module '@tanstack/react-router' {
       path: '/access/roles/$roleId/edit'
       fullPath: '/access/roles/$roleId/edit'
       preLoaderRoute: typeof AccessRolesRoleIdEditRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/engagement/catalogues/$kind/': {
-      id: '/engagement/catalogues/$kind/'
-      path: '/engagement/catalogues/$kind'
-      fullPath: '/engagement/catalogues/$kind/'
-      preLoaderRoute: typeof EngagementCataloguesKindIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/engagement/catalogues/$kind/$id': {
-      id: '/engagement/catalogues/$kind/$id'
-      path: '/engagement/catalogues/$kind/$id'
-      fullPath: '/engagement/catalogues/$kind/$id'
-      preLoaderRoute: typeof EngagementCataloguesKindIdRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/engagement/catalogues/$kind/new': {
-      id: '/engagement/catalogues/$kind/new'
-      path: '/engagement/catalogues/$kind/new'
-      fullPath: '/engagement/catalogues/$kind/new'
-      preLoaderRoute: typeof EngagementCataloguesKindNewRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -979,13 +895,9 @@ const rootRouteChildren: RootRouteChildren = {
   AccessApprovalsIndexRoute: AccessApprovalsIndexRoute,
   AccessAuditIndexRoute: AccessAuditIndexRoute,
   AccessRolesIndexRoute: AccessRolesIndexRoute,
-  EngagementCataloguesIndexRoute: EngagementCataloguesIndexRoute,
   PlatformFlagsIndexRoute: PlatformFlagsIndexRoute,
   AccessAuditCreatedAtIdRoute: AccessAuditCreatedAtIdRoute,
   AccessRolesRoleIdEditRoute: AccessRolesRoleIdEditRoute,
-  EngagementCataloguesKindIdRoute: EngagementCataloguesKindIdRoute,
-  EngagementCataloguesKindNewRoute: EngagementCataloguesKindNewRoute,
-  EngagementCataloguesKindIndexRoute: EngagementCataloguesKindIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
