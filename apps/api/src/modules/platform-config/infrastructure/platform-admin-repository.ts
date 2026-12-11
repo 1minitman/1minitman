@@ -1,4 +1,4 @@
-import { WEBHOOK_PROVIDERS } from '@1minitman/contracts';
+import { JOB_RUN_PARAMS, WEBHOOK_PROVIDERS } from '@1minitman/contracts';
 import type { Database } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import type { AuditContext } from '../../admin-access';
@@ -360,6 +360,20 @@ export const createPlatformAdminRepository = (database: Database): PlatformAdmin
           is_active: boolean;
         }[];
         if (!job) return stop('not_found');
+        // A job whose runs carry parameters is filed only by its own route (TRX-181): the Jobs
+        // page has none to give, and a retry would repeat another admin's request.
+        const filedBy = JOB_RUN_PARAMS[name]?.filedBy;
+        if (filedBy && kind === 'run') {
+          return stop('validation', {
+            cause: 'params_required',
+            detail: `This job runs with parameters; ask for it with ${filedBy}.`,
+          });
+        }
+        if (filedBy) {
+          return stop('illegal_state', {
+            detail: `This job is not retried here; ask for a new run with ${filedBy}.`,
+          });
+        }
         const refusal = runRefusal(job);
         if (refusal) return stop('illegal_state', { detail: refusal });
         // One pending request per job (run) or per failed run (retry): the partial unique index
