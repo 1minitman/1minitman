@@ -1,6 +1,8 @@
 import type { Database } from '@1minitman/db';
 import { translate, type MessageKey } from '@1minitman/i18n';
 import { defineJob } from '../platform/job';
+import type { Logger } from '../platform/logger';
+import { adminEventsFromProcess, type AdminEvents } from '../realtime/admin-events';
 
 /** Requests closed per transaction: each batch is one short transaction (TRX-119 (6)). */
 export const EXPIRE_BATCH_SIZE = 200;
@@ -53,7 +55,13 @@ interface ExpiredRow {
  *   writer, and both fields here are plain, so nothing is masked either way;
  * - the requester's bell row `approval.decided` with the decided-request title, link
  *   `/access/approvals/<id>` and `dedupe_key` `approval:<id>:expired`. No one else: no admin
- *   decided. No stream event: the worker has no admin stream (GAP-MOD01-30).
+ *   decided.
+ *
+ * Once a batch has committed, each request's requester gets the stream event `approval.decided`
+ * with status `expired`, the one a human decision sends (TRX-116), so open consoles update at once
+ * instead of on their 30-second poll (GAP-MOD01-30). Once per request, as only the run that
+ * closed it publishes. A failed publish is logged with the request's id and changes nothing else:
+ * the bell row stands and the poll still catches up.
  *
  * Rows are claimed with `FOR UPDATE SKIP LOCKED` and re-checked by the UPDATE, so a request an
  * admin is deciding at that moment is left to them, and a second run changes nothing. The API
@@ -67,9 +75,14 @@ export const expireApprovals = async (
     batchSize = EXPIRE_BATCH_SIZE,
     signal,
     onlyIds,
+    events,
+    logger,
   }: {
     batchSize?: number;
     signal?: AbortSignal;
+    /** The admin stream; null or absent sends no event (no `REDIS_URL`). */
+    events?: AdminEvents | null;
+    logger?: Logger;
     /**
      * Tests only: consider these requests and no others. The API and worker suites share one
      * database in CI, and an API test keeps a request past its expiry on purpose (rule 36).
@@ -116,6 +129,20 @@ export const expireApprovals = async (
       return closed;
     });
     if (rows.length === 0) break;
+    if (events) {
+      // After the commit: an event never announces an expiry that was rolled back.
+      const sent = await Promise.allSettled(
+        rows.map((row) => events.approvalDecided(row.requested_by, row.id, 'expired')),
+      );
+      sent.forEach((result, index) => {
+        if (result.status === 'rejected') {
+          logger?.warn('approval event not sent', {
+            approval_id: rows[index]!.id,
+            error: result.reason instanceof Error ? result.reason.message : String(result.reason),
+          });
+        }
+      });
+    }
     expired += rows.length;
     batches += 1;
     if (rows.length < batchSize) break;
@@ -125,13 +152,22 @@ export const expireApprovals = async (
 
 /**
  * `approvals.expire` ([ADM A06], rule 36, TRX-119 (6)): every 15 minutes, `pending` requests past
- * `expires_at` become `expired`, each with its audit row and the requester's bell row. Schedule:
- * `worker_jobs.cron` (migration 0013).
+ * `expires_at` become `expired`, each with its audit row, the requester's bell row and stream
+ * event. Schedule: `worker_jobs.cron` (migration 0013). The Redis connection is opened when a run
+ * starts and closed when it ends, so a worker without `REDIS_URL` still starts.
  */
-export const approvalsExpire = defineJob({
-  name: 'approvals.expire',
-  async handle(_payload, { database, logger, signal }) {
-    const outcome = await expireApprovals(database, { signal });
-    logger.info('approvals expired', { expired: outcome.expired, batches: outcome.batches });
-  },
-});
+export const createApprovalsExpire = (deps: { events: () => AdminEvents | null }) =>
+  defineJob({
+    name: 'approvals.expire',
+    async handle(_payload, { database, logger, signal }) {
+      const events = deps.events();
+      try {
+        const outcome = await expireApprovals(database, { signal, events, logger });
+        logger.info('approvals expired', { expired: outcome.expired, batches: outcome.batches });
+      } finally {
+        events?.close();
+      }
+    },
+  });
+
+export const approvalsExpire = createApprovalsExpire({ events: adminEventsFromProcess });

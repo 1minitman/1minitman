@@ -187,6 +187,17 @@ variable "site_maintenance_edge" {
   }
 }
 
+variable "location_echo_edge" {
+  description = "Deploy the location echo Worker on the staging website host, path /__edge-location, behind the website's Access application (MOD-00-OPS-followup-location-headers, P-0340). It answers only the visitor-location headers and request.cf fields, for scripts/edge-location-spoof-test.mjs. Off by default; turn it off again right after the test (infra/README.md)."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.location_echo_edge || (var.access_header_check_token && try(var.pages_hosts["site"].hostname, null) != null)
+    error_message = "location_echo_edge needs access_header_check_token (the website's own Access application and its service token) and pages_hosts.site: the echo is never an open endpoint."
+  }
+}
+
 variable "site_maintenance_paths" {
   description = "Website paths the maintenance Worker covers, each mapped to its form name as the config's maintenance.exempt_forms names it (e.g. { \"/contact*\" = \"contact\" }). A trailing * covers the paths below. Empty by default: no site form exists yet, so the Worker attaches to nothing. Never list the safety report: it stays open (OD-32), and the Worker passes any exempt form anyway."
   type        = map(string)
