@@ -6,6 +6,9 @@ origin_hosts = {
   staging = ""
 }
 
+# Visitor location headers (P-0340): off until the spoof test (infra/README.md).
+# visitor_location_headers = true
+
 # Staff test mailbox (P-0342, GAP-MOD01-55): off while empty. A subdomain, never the zone itself.
 # The destination is personal data: never here, only in the shell:
 # export TF_VAR_staff_mail_destination="<the owner's address>"
