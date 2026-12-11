@@ -937,6 +937,14 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
       ).find((item) => item.approval_id === id);
       expect(created?.is_active).toBe(true);
       windowIds.push(created?.id ?? '');
+      // The request names the window it made, as does its audit row (TRX-178).
+      const [named] = await database.db.execute<{ approval: string | null; audit: string | null }>(
+        sql`SELECT a.target_id AS approval,
+                   (SELECT l.target_id FROM admin_audit_log l
+                     WHERE l.approval_id = a.id AND l.action = 'config.maintenance.start') AS audit
+              FROM admin_approvals a WHERE a.id = ${id}::uuid`,
+      );
+      expect(named).toEqual({ approval: created?.id ?? null, audit: created?.id ?? null });
     });
 
     test('a window already over, or ending before it starts, is 422', async () => {

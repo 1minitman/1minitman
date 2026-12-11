@@ -723,6 +723,13 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         await tx.delete(adminSecurityAlerts).where(inArray(adminSecurityAlerts.adminId, ids));
         await tx.delete(adminNotifications).where(inArray(adminNotifications.adminId, ids));
         await tx.execute(
+          sql`DELETE FROM job_run_requests WHERE job_name = 'audit.verify_chain'
+               AND requested_by IN (${sql.join(
+                 ids.map((id) => sql`${id}::uuid`),
+                 sql`, `,
+               )})`,
+        );
+        await tx.execute(
           sql`DELETE FROM admin_saved_views WHERE admin_id IN (${sql.join(
             ids.map((id) => sql`${id}::uuid`),
             sql`, `,
@@ -746,6 +753,10 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
 
   test('API gate: no /admin/v1 response carries a password hash, TOTP secret, recovery code, session token or invite token (item 8)', async () => {
     const REASON = 'a synthetic reason for the scan';
+    // One chain check waits at a time (TRX-181): a request left elsewhere would make it a 409.
+    await database.db.execute(
+      sql`DELETE FROM job_run_requests WHERE job_name = 'audit.verify_chain' AND status = 'pending'`,
+    );
     // B signs in too, so lists that show other admins show one with live secrets; B decides.
     const bSession = await signIn(b);
     session = await signIn(a);
@@ -1080,6 +1091,16 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           from: new Date(Date.now() - 86_400_000).toISOString(),
           to: new Date().toISOString(),
           format: 'csv',
+        },
+      ],
+      [
+        'POST /audit/chain-runs',
+        'POST',
+        '/audit/chain-runs',
+        session,
+        {
+          from: new Date(Date.now() - 86_400_000).toISOString(),
+          to: new Date(Date.now() - 60_000).toISOString(),
         },
       ],
       [

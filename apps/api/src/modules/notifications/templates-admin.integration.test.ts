@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
-import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { type TestTemplateCode, withSharedTablesLock } from '@1minitman/db/test-support';
 import {
   adminAuditLog,
   adminMfaFactors,
@@ -27,7 +27,7 @@ import {
 // this file adds take codes N81 and N82 and synthetic keys; everything it adds is removed after.
 
 const url = process.env.ADMIN_DATABASE_URL;
-const CODES = ['N81', 'N82'];
+const CODES: TestTemplateCode[] = ['N81', 'N82'];
 
 describe.skipIf(!url)('the admin template API on PostgreSQL', () => {
   let database: Database;
