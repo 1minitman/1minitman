@@ -87,7 +87,21 @@ const went = sql`(n.sent_at IS NOT NULL
 /** A sibling still waiting to go: queued or held, never marked. */
 const pending = sql`(n.status IN ('queued', 'batched', 'throttled') AND n.provider IS NULL)`;
 
-/** Takes the per-recipient lock that orders two runs on siblings (TRX-192 (7)). */
+/**
+ * Takes the per-recipient lock that orders two runs on siblings (TRX-192 (7)); a transaction
+ * lock, released at commit or rollback.
+ *
+ * Lock order in a deliver transaction, which keeps it free of deadlocks (compare migration 0036):
+ *   1. the claim's row lock, `FOR UPDATE SKIP LOCKED`: it never waits, so it cannot be one side
+ *      of a cycle (the recipient, and so this lock's key, is known only once a row is claimed);
+ *   2. a broadcast row `FOR SHARE`, for broadcast content only: shared, it never waits on another
+ *      run's, only a cancel waits on it;
+ *   3. this advisory lock, the only wait between runs;
+ *   4. after it, only the claimed row is written (its end, its hold, or its send marker) and an
+ *      inbox row inserted; sibling reads take no lock, and the push-token writes happen in the
+ *      later result transaction, after this lock is released.
+ * A run holding this lock therefore never waits on another run, so no wait can close a cycle.
+ */
 const lockRecipient = (tx: Tx, row: ThrottledRow) =>
   tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtext(${`ntd:${row.user_id ?? Buffer.from(row.recipient_hash ?? []).toString('hex')}`}))`,
