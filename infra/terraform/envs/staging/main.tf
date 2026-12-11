@@ -231,6 +231,9 @@ module "access_site" {
   allowed_email_domains = var.access_allowed_email_domains
   session_duration      = var.access_session_duration
   service_token_name    = "header-check"
+  # The fallback's handover step: the host has left the shared application and this one is not
+  # created yet, so no moment lists the host twice; the edge's block rule covers that step.
+  create_application = !var.access_site_handover
 }
 
 # The reach of the header check's token is held by preconditions on the output

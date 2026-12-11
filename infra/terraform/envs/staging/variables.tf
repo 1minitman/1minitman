@@ -104,6 +104,17 @@ variable "access_header_check_token" {
   }
 }
 
+variable "access_site_handover" {
+  description = "Fallback step of moving the website's host into its own Access application (infra/README.md, \"If the site application is refused\"): the host leaves the shared application and the site's application is left out, so the two never list it at once. Nothing in Access protects the host while this is true: only with the edge root's block rule for that host applied. Off by default."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.access_site_handover || var.access_header_check_token
+    error_message = "access_site_handover is a step of turning on access_header_check_token: set that too."
+  }
+}
+
 variable "mail_dns_records" {
   description = "DNS records of the sending domain, copied from the Resend dashboard (Domains, the domain, DNS records), plus the DMARC record (MOD-11-OPS-01). All public values. Names are full names inside zone_name; the map key is any label. Owner input."
   type = map(object({

@@ -691,4 +691,29 @@ and 4: the old token stops working on the site at step 3.
    `terraform apply -replace='module.access_site[0].cloudflare_zero_trust_access_service_token.reader[0]'`,
    then step 4 again. An expired token shows as a failed header check in the staging deploy.
 
+**If the site application is refused** (step 3 stops with 409 again). Cloudflare will not list
+the host in both applications, so the host has to leave the shared one before the site's is
+made. Between those two applies nothing in Access protects the host; a zone WAF rule blocks every
+request to it instead, so the site is down for that time, never open. Owner, in this order, with
+no staging deploy until the last step:
+
+1. In `infra/terraform/envs/edge`, add to `waf_custom_rules` in `terraform.tfvars` (keep the rules
+   already there):
+   `{ description = "Staging site Access handover", expression = "(http.host eq \"<site host>\")", action = "block" }`.
+   `terraform plan` shows only the WAF ruleset changing; `terraform apply`. Check: opening the
+   site's host gives Cloudflare's block page.
+2. In `infra/terraform/envs/staging`, set `access_site_handover = true` (it needs
+   `access_header_check_token = true`). `terraform plan`: the shared Access application changes
+   in place (the website's host leaves it); no site application; the token and the site's
+   policies show no change. `terraform apply`.
+3. Remove `access_site_handover` (or set it to `false`). `terraform plan`: the site application
+   adds with `<site host>/*`; nothing else. `terraform apply`. Check: the site's host asks for an
+   Access sign-in behind the block (the block rule answers first, so check in the Zero Trust
+   dashboard that the application lists the host).
+4. In `envs/edge`, remove the rule added in step 1; `terraform apply`. Check: the site's host
+   asks for the Access sign-in. Then steps 4 to 6 above.
+
+If any apply in steps 2 or 3 fails, leave the block rule in place and report it; the site stays
+blocked, not open.
+
 The local equivalents (PostgreSQL 16 + PostGIS, Redis) are in `docker-compose.yml` at the repo root.

@@ -47,3 +47,9 @@ variable "service_token_duration" {
   type        = string
   default     = "8760h"
 }
+
+variable "create_application" {
+  description = "Whether to create the Access application. False only during a handover step: the policies and any service token are kept, and nothing protects the destinations through this module."
+  type        = bool
+  default     = true
+}

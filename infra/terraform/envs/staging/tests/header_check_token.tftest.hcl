@@ -75,3 +75,35 @@ run "on_without_a_site_host_is_an_error" {
 
   expect_failures = [var.access_header_check_token]
 }
+
+run "handover_releases_the_host_without_the_site_application" {
+  command = plan
+
+  variables {
+    access_header_check_token = true
+    access_site_handover      = true
+  }
+
+  assert {
+    condition     = length(module.access_site) == 1 && !module.access_site[0].has_application
+    error_message = "During the handover the site application is left out."
+  }
+  assert {
+    condition     = module.access_site[0].has_service_token
+    error_message = "The token and its policies stay during the handover."
+  }
+  assert {
+    condition     = !contains(local.shared_access_hosts, "staging.example.org") && contains(local.shared_access_hosts, "admin.staging.example.org")
+    error_message = "The website's host has left the shared application; the console has not."
+  }
+}
+
+run "handover_without_the_token_is_an_error" {
+  command = plan
+
+  variables {
+    access_site_handover = true
+  }
+
+  expect_failures = [var.access_site_handover]
+}

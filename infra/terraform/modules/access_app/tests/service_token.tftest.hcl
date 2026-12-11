@@ -22,7 +22,7 @@ run "no_token_by_default" {
     error_message = "No Service Auth policy may exist unless service_token_name is set."
   }
   assert {
-    condition     = length(cloudflare_zero_trust_access_application.this.policies) == 1
+    condition     = length(cloudflare_zero_trust_access_application.this[0].policies) == 1
     error_message = "Without a token the application has the allow-list policy alone."
   }
   assert {
@@ -47,11 +47,29 @@ run "token_adds_one_service_auth_policy" {
     error_message = "The token's policy is a Service Auth policy (non_identity)."
   }
   assert {
-    condition     = length(cloudflare_zero_trust_access_application.this.policies) == 2
+    condition     = length(cloudflare_zero_trust_access_application.this[0].policies) == 2
     error_message = "The application has the allow list and the token's policy."
   }
   assert {
     condition     = output.has_service_token && output.destinations == tolist(["site.example.org"])
     error_message = "The outputs the root's reach check reads must say what the module did."
+  }
+}
+
+run "without_the_application_the_token_and_policies_stay" {
+  command = plan
+
+  variables {
+    service_token_name = "reader"
+    create_application = false
+  }
+
+  assert {
+    condition     = length(cloudflare_zero_trust_access_application.this) == 0 && output.has_application == false
+    error_message = "With create_application false there is no application."
+  }
+  assert {
+    condition     = length(cloudflare_zero_trust_access_service_token.reader) == 1 && length(cloudflare_zero_trust_access_policy.service_token) == 1
+    error_message = "The token and its policy stay while the application is left out."
   }
 }

@@ -52,7 +52,11 @@ resource "cloudflare_zero_trust_access_policy" "service_token" {
   }]
 }
 
+# create_application = false leaves out the application alone (its policies and any token stay),
+# for one step of a handover in which another application releases these hosts first.
 resource "cloudflare_zero_trust_access_application" "this" {
+  count = var.create_application ? 1 : 0
+
   account_id       = var.account_id
   name             = var.name
   type             = "self_hosted"
@@ -75,4 +79,10 @@ resource "cloudflare_zero_trust_access_application" "this" {
   http_only_cookie_attribute = true
   same_site_cookie_attribute = "lax"
   app_launcher_visible       = false
+}
+
+# The application had no count before create_application: keep its state, do not replace it.
+moved {
+  from = cloudflare_zero_trust_access_application.this
+  to   = cloudflare_zero_trust_access_application.this[0]
 }

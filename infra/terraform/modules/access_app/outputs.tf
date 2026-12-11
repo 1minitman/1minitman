@@ -1,11 +1,11 @@
 output "application_id" {
-  description = "Id of the Access application."
-  value       = cloudflare_zero_trust_access_application.this.id
+  description = "Id of the Access application; null when create_application is false."
+  value       = one(cloudflare_zero_trust_access_application.this[*].id)
 }
 
 output "aud" {
   description = "Application audience tag (AUD), for any origin that later verifies the Access JWT."
-  value       = cloudflare_zero_trust_access_application.this.aud
+  value       = one(cloudflare_zero_trust_access_application.this[*].aud)
 }
 
 output "service_token_client_id" {
@@ -33,4 +33,9 @@ output "has_service_token" {
 output "destinations" {
   description = "The hosts this application protects, as given."
   value       = var.destinations
+}
+
+output "has_application" {
+  description = "Whether the application itself exists. Known at plan time, for checks in the root."
+  value       = var.create_application
 }
