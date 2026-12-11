@@ -56,6 +56,27 @@ const textStyles = Object.entries(typography).filter(([key]) => key !== 'display
 if (themes.light.bg !== '#FFFFFF' || themes.dark.bg !== '#0A0A0A') {
   throw new Error('Token sanity check failed: Paper / Ink backgrounds changed.');
 }
+// STD-04 asks 7:1 for body text (GAP-MOD00-91, P-0349): the light error red is text on every light
+// background and the fill under white button labels, so it must reach 7:1 on each.
+const luminance = (hex) => {
+  const channel = (i) => {
+    const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+};
+const contrast = (a, b) => {
+  const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (high + 0.05) / (low + 0.05);
+};
+for (const background of ['bg', 'surface', 'sunken', 'raised', 'inverse-fg']) {
+  const ratio = contrast(themes.light.error, themes.light[background]);
+  if (ratio < 7) {
+    throw new Error(
+      `Token contrast check failed: light error on ${background} is ${ratio.toFixed(2)}:1, under 7:1.`,
+    );
+  }
+}
 if (process.argv.includes('--check')) process.exit(0);
 
 // ---------- CSS ----------

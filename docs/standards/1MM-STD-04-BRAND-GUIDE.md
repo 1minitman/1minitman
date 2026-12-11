@@ -96,7 +96,7 @@ Source: [BG §05], [TOK] `tier.*`. Rules:
 | `color.n500`                | `#737371`                                  | Light tertiary text (4.75:1), control borders in both themes (≥ 3:1).             |
 | `color.n600`                | `#575755`                                  | Light theme secondary text (7.24:1).                                              |
 | `color.n700` – `color.n950` | `#3F3F3D`, `#262625`, `#171716`, `#050505` | Dark surfaces (N800 raised, N900 surface, N950 sunken).                           |
-| `color.error.*`             | `#B42318` light, `#F97066` dark            | State only.                                                                       |
+| `color.error.*`             | `#981C13` light, `#F97066` dark            | State only. Light: 8.36:1 on Paper, at least 7:1 on every light surface.          |
 | `color.success.*`           | `#067647` light, `#47CD89` dark            | State only.                                                                       |
 | `color.warning.*`           | `#B54708` light, `#FDB022` dark            | State only.                                                                       |
 | `color.info.*`              | `#175CD3` light, `#84ADFF` dark            | State, and in-text links where an underline alone is not enough [WEB §3.1].       |
@@ -543,3 +543,4 @@ follow-ups).
 | ------- | ----------- | ---------------------------------------------------------------------------------------- |
 | v1.0    | 24 Nov 2026 | First issue, from Brand Guide v3.1, Brand Strategy v3.2 (§7–§10, §15) and tokens v3.0.0. |
 | v1.1    | 7 Dec 2026  | `MOD-00-ADM-01`: GAP-STD04-01 built for the admin console and `packages/ui-web`.         |
+| v1.2    | 11 Dec 2026 | `color.error` light `#B42318` → `#981C13` (7:1 body text, GAP-MOD00-91, P-0349).         |
