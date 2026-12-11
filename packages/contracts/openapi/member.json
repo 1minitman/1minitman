@@ -8057,7 +8057,7 @@
         ],
         "x-rate-limit-policy": null,
         "summary": "My notification preferences (NT1)",
-        "description": "One entry per category in `sort` order, each with its push and e-mail switches: only the channels its active templates use (in-app has no switch). A switch reads the member’s choice, else the category default; a locked switch (transactional category, or a required channel of one of its templates, rule 5) reads on. `news` reads on only with a current `marketing` consent (rule 6). Quiet hours and discreet mode come from the member’s settings, else the defaults (on, 23:00–07:00; discreet off). `push_permission` sums up the phone’s permission from the member’s push tokens.",
+        "description": "One entry per category in `sort` order, each with its push and e-mail switches: only the channels its active templates use, both for a marketing category (in-app has no switch). A switch reads the member’s choice, else the category default; a locked switch (transactional category, or a required channel of one of its templates, rule 5) reads on. `news` reads on only with a current `marketing` consent (rule 6). Quiet hours and discreet mode come from the member’s settings, else the defaults (on, 23:00–07:00; discreet off). `push_permission` sums up the phone’s permission from the member’s push tokens.",
         "responses": {
           "200": {
             "description": "The preferences.",

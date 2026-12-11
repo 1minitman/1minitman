@@ -42,7 +42,14 @@ const BILLING = offer({
 /** Not transactional, but one template requires e-mail. */
 const MIXED = offer({ key: 'mixed', channels: ['push', 'email'], required: ['email'] });
 const SERVICE = offer({ key: 'service', isTransactional: true, channels: [] });
-const OFFERS = [LIKES, GROUPS, NEWS, BILLING, MIXED, SERVICE];
+/** Transactional with no required channel: locked by the category alone. */
+const ACCOUNT = offer({
+  key: 'account',
+  isTransactional: true,
+  defaults: { push: false, email: false },
+  channels: ['push', 'email'],
+});
+const OFFERS = [LIKES, GROUPS, NEWS, BILLING, MIXED, SERVICE, ACCOUNT];
 
 const choices = (over: Partial<MemberChoices> = {}): MemberChoices => ({
   switches: new Map(),
@@ -74,6 +81,23 @@ describe('pushPermissionOf', () => {
 });
 
 describe('isLocked and effectiveValue', () => {
+  test('a transactional category is locked on without any required channel (rule 5)', () => {
+    expect(ACCOUNT.required).toEqual([]);
+    expect(isLocked(ACCOUNT, 'push')).toBe(true);
+    expect(isLocked(ACCOUNT, 'email')).toBe(true);
+    const off = choices({ switches: new Map([[switchKey('account', 'email'), false]]) });
+    expect(effectiveValue(ACCOUNT, 'email', off)).toBe(true);
+    expect(
+      refusal(() =>
+        planChanges(
+          OFFERS,
+          { preferences: [{ category: 'account', channel: 'push', enabled: false }] },
+          choices(),
+        ),
+      ),
+    ).toMatchObject({ code: 'category_locked' });
+  });
+
   test('a transactional category or a required channel is locked and reads on', () => {
     expect(isLocked(BILLING, 'push')).toBe(true);
     expect(isLocked(MIXED, 'email')).toBe(true);
