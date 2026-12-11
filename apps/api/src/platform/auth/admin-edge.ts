@@ -1,14 +1,28 @@
 import type { Environment } from '@1minitman/contracts';
+import type { Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { AppEnv } from '../http/context';
 import { problemResponse } from '../http/problem';
+import { countryCode } from '../observability/observe';
 
 /**
  * The header the admin edge Worker sets on every request it forwards from the console's origin
  * (TRX-009, GAP-MOD01-01). The sources fix the routing, not the header: decided in MOD-01-API-01.
  */
 export const ADMIN_EDGE_HEADER = 'X-Admin-Edge';
+
+/**
+ * The caller's country as the admin edge Worker resolves it, from `request.cf.country` (TRX-185,
+ * GAP-MOD01-58). The Worker removes any copy the client sent, and `adminEdgeGate` admits only
+ * requests that came through it, so on admin routes this is the edge's, unlike `CF-IPCountry`,
+ * which Cloudflare does not document overwriting.
+ */
+export const ADMIN_EDGE_COUNTRY_HEADER = 'X-Admin-Edge-Country';
+
+/** The admin caller's country (upper-case alpha-2), or null when the edge gave none. */
+export const adminEdgeCountry = (c: Context): string | null =>
+  countryCode(c.req.header(ADMIN_EDGE_COUNTRY_HEADER));
 
 export interface AdminEdgeGateOptions {
   appEnv: Environment;

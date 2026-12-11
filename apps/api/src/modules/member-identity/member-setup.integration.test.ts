@@ -1,5 +1,5 @@
 import { betaInviteCodeHash, createDatabase } from '@1minitman/db';
-import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { TEST_ADMIN_AREA_PREFIX, withSharedTablesLock } from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
@@ -71,7 +71,7 @@ const city = { live: 0, beta: 0, waitlist: 0 };
 const addCity = async (name: string, status: string, lat: number, lon: number) => {
   const [row] = await admin!.db.execute<{ id: number }>(sql`
     INSERT INTO cities (country, name, ascii_name, admin_area, centroid, timezone, market_status)
-    VALUES ('NG', ${name}, ${`${name} ${run}`}, ${`t-${run}`},
+    VALUES ('NG', ${name}, ${`${name} ${run}`}, ${`${TEST_ADMIN_AREA_PREFIX}${run}`},
             ST_SetSRID(ST_MakePoint(${lon}, ${lat}), 4326)::geography, 'Africa/Lagos', ${status})
     RETURNING id`);
   cityIds.push(row!.id);

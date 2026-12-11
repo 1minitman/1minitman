@@ -4,7 +4,12 @@ import { requestContext } from '../http/middleware';
 import { errorHandler } from '../http/problem';
 import { createRouter } from '../http/router';
 import { createLogger } from '../logger';
-import { ADMIN_EDGE_HEADER, adminEdgeGate } from './admin-edge';
+import {
+  ADMIN_EDGE_COUNTRY_HEADER,
+  ADMIN_EDGE_HEADER,
+  adminEdgeCountry,
+  adminEdgeGate,
+} from './admin-edge';
 
 const SECRET = 'admin-edge-secret-for-tests-only-0123456789';
 
@@ -51,5 +56,27 @@ describe('adminEdgeGate (TRX-009, MOD-01-API-01)', () => {
   test('local refuses nothing: the console dev server proxies /admin/v1', async () => {
     const res = await appIn('local', '').request('/admin/v1/ping');
     expect(res.status).toBe(200);
+  });
+});
+
+describe('adminEdgeCountry (TRX-185, GAP-MOD01-58)', () => {
+  const countryOf = async (headers: Record<string, string>) => {
+    const app = createRouter();
+    app.get('/admin/v1/country', (c) => c.json({ country: adminEdgeCountry(c) }));
+    const res = await app.request('/admin/v1/country', { headers });
+    return ((await res.json()) as { country: string | null }).country;
+  };
+
+  test("reads only the edge Worker's header, upper-cased", async () => {
+    expect(await countryOf({ [ADMIN_EDGE_COUNTRY_HEADER]: 'ng' })).toBe('NG');
+    // A client's CF-IPCountry is not the edge's on the admin surface.
+    expect(await countryOf({ 'CF-IPCountry': 'FR' })).toBeNull();
+    expect(await countryOf({ 'CF-IPCountry': 'FR', [ADMIN_EDGE_COUNTRY_HEADER]: 'GH' })).toBe('GH');
+  });
+
+  test('unknown, Tor and malformed values are no country', async () => {
+    for (const value of ['XX', 'T1', 'NGA', 'N1', '']) {
+      expect(await countryOf({ [ADMIN_EDGE_COUNTRY_HEADER]: value })).toBeNull();
+    }
   });
 });

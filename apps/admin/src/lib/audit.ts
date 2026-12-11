@@ -233,3 +233,54 @@ export const auditAppended = (raw: string): AuditAppended | undefined => {
 export const SUPER_ADMIN_ROLE = 'super_admin';
 export const isSuperAdmin = (me: { roles: readonly { key: string }[] } | undefined) =>
   me?.roles.some((role) => role.key === SUPER_ADMIN_ROLE) ?? false;
+
+// "Verify range now" ([ADM A07], TRX-181, MOD-01-ADM-followup-verify-range-now): a check of a
+// few whole days in the admin's zone, filed by `POST /audit/chain-runs`. The longest span is the
+// API's (`limit` on its 422), not the console's.
+
+/** The permission that files a range check (super admins). */
+export const VERIFY_CHAIN_PERMISSION = 'audit.verify_chain';
+
+export type VerifyDraft = { from: string; to: string };
+export type VerifyField = keyof VerifyDraft;
+
+/** What stops the form: both days needed, and the last on or after the first. */
+export const verifyErrors = (draft: VerifyDraft): Partial<Record<VerifyField, MessageKey>> => {
+  const errors: Partial<Record<VerifyField, MessageKey>> = {};
+  if (!draft.from) errors.from = 'admin.audit.verify_day_needed';
+  if (!draft.to) errors.to = 'admin.audit.verify_day_needed';
+  if (draft.from && draft.to && draft.to < draft.from) errors.to = 'admin.audit.range_reversed';
+  return errors;
+};
+
+/** The request: the two whole days as instants, the end no later than now (the API refuses it). */
+export const verifyBody = (range: { from: Date; to: Date }, now: Date) => ({
+  from: range.from.toISOString(),
+  to: new Date(Math.min(range.to.getTime(), now.getTime())).toISOString(),
+});
+
+/** The words for a refused range check: one already waiting, too long a period, not now. */
+export const verifyRefusal = (problem: ApiProblem): string | undefined => {
+  if (problem.reason === 'duplicate') return t('admin.audit.verify_waiting');
+  if (problem.reason === 'illegal_state') return t('admin.audit.verify_unavailable');
+  if (problem.status === 422 && problem.errors.some((error) => error.path === 'to')) {
+    return problem.limit !== undefined
+      ? t('admin.audit.verify_too_wide', { days: problem.limit })
+      : t('admin.audit.verify_past_only');
+  }
+  return undefined;
+};
+
+/**
+ * Whether the page should read the tamper check again: a range check is running, or one was asked
+ * for and the latest range check is still the one seen when it was (`asked` is that run's id, or
+ * null when there was none; undefined when nothing was asked).
+ */
+export const rangeRunAwaited = (
+  run: Pick<ChainRun, 'id' | 'finished_at'> | null,
+  asked: string | null | undefined,
+) => {
+  if (run !== null && run.finished_at === null) return true;
+  if (asked === undefined) return false;
+  return run === null || run.id === asked;
+};
