@@ -122,6 +122,16 @@ export const templateKeys = (code: TemplateCode): string[] => {
   return keys;
 };
 
+/**
+ * Copy that fills a template's argument where no person or setting does: a key of its own in the
+ * bundle and in `i18n_strings`, read by the enqueuer and passed as that argument's value (P-0307).
+ * Plain text, no arguments of its own. Provisional (GAP-MOD11-05).
+ */
+export const ARGUMENT_COPY = {
+  /** N37's `name` when the bootstrap invites the first admins: no admin asked for the invite. */
+  'n37.inviter.team': { template: 'N37', argument: 'name' },
+} as const satisfies Record<string, { template: TemplateCode; argument: NotificationArgument }>;
+
 /** The sample value of each argument a template takes. */
 export const sampleArguments = (code: TemplateCode): Record<string, string> =>
   Object.fromEntries(

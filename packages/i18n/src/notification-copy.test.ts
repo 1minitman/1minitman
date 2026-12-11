@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import en from './locales/en.json';
 import {
+  ARGUMENT_COPY,
   NOTIFICATION_ARGUMENTS,
   TEMPLATE_COPY,
   sampleArguments,
@@ -30,7 +31,21 @@ describe('notification copy (TRX-176)', () => {
     for (const key of keys)
       expect({ key, present: key in catalogue }).toEqual({ key, present: true });
     const bundled = Object.keys(catalogue).filter((key) => /^[nw]\d{2}\./.test(key));
-    expect(bundled.sort()).toEqual([...keys].sort());
+    // The only others are the argument copy (P-0307), each declared below.
+    expect(bundled.sort()).toEqual([...keys, ...Object.keys(ARGUMENT_COPY)].sort());
+  });
+
+  test('argument copy: in the bundle as plain text, under a template that takes the argument', () => {
+    expect(Object.keys(ARGUMENT_COPY)).toEqual(['n37.inviter.team']);
+    for (const [key, { template, argument }] of Object.entries(ARGUMENT_COPY)) {
+      expect(key.startsWith(`${template.toLowerCase()}.`)).toBe(true);
+      expect(copyOf(template).arguments as readonly string[]).toContain(argument);
+      expect({ key, value: catalogue[key] ?? '' }).toEqual({
+        key,
+        value: expect.stringMatching(/^[^{}]+$/),
+      });
+    }
+    expect(catalogue['n37.inviter.team']).toBe('The 1minitman team');
   });
 
   test('NT3 e-mail copy for exactly N11 to N16, N18 and N20', () => {
