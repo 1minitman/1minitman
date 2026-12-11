@@ -123,7 +123,7 @@ export const chainRun = (result: 'ok' | 'broken' | 'failed' | null) => ({
   last_chain_seq: '90412',
   break_cause: result === 'broken' ? 'chain_mismatch' : null,
   null_chain_seq_rows: result === 'broken' ? 0 : null,
-  run_by: null,
+  run_by: null as string | null,
   incident_id: result === 'broken' ? '00000000-0000-4000-8000-00000005e042' : null,
 });
 
@@ -134,6 +134,8 @@ export const answerAudit = (
     maxDays = 31,
     chain = 'verified',
     run = chainRun('ok'),
+    rangeRun = null,
+    rangeRuns,
     rows: all = auditRows(),
   }: {
     /** The rows the log holds; a test may add one to it, as a new write would. */
@@ -141,6 +143,13 @@ export const answerAudit = (
     maxDays?: number;
     chain?: 'verified' | 'broken' | 'unchecked';
     run?: ReturnType<typeof chainRun> | null;
+    /** The latest range check ("Verify range now", TRX-181); null before the first. */
+    rangeRun?: ReturnType<typeof chainRun> | null;
+    /**
+     * `POST /audit/chain-runs`: what the next one answers (`waiting` is a 409 `duplicate`), and
+     * the range checks the worker has run for those filed so far, newest last.
+     */
+    rangeRuns?: { next: 'filed' | 'waiting'; done: ReturnType<typeof chainRun>[] };
   } = {},
 ) => {
   console.answer('GET /admin/v1/audit', (_body, _state, _path, query) => {
@@ -180,7 +189,36 @@ export const answerAudit = (
     if (!found) return { status: 404, json: { reason: 'not_found', status: 404 } };
     return { status: 200, json: detail(found, chain) };
   });
-  console.answer('GET /admin/v1/audit/chain-status', () => ({ status: 200, json: { run } }));
+  console.answer('GET /admin/v1/audit/chain-status', () => ({
+    status: 200,
+    json: { run, range_run: rangeRuns?.done.at(-1) ?? rangeRun },
+  }));
+  // The API's checks, simplified: the permission, at most 7 days, `to` not in the future.
+  console.answer('POST /admin/v1/audit/chain-runs', (body, state) => {
+    const refused = permitted(state, 'audit.verify_chain');
+    if (refused) return refused;
+    const { from, to } = body as { from: string; to: string };
+    const span = Date.parse(to) - Date.parse(from);
+    if (!(span > 0) || Date.parse(to) > Date.now() + state.clockAhead) {
+      return problem(422, 'validation', { errors: [{ path: 'to', code: 'out_of_range' }] });
+    }
+    if (span > 7 * 86_400_000) {
+      return problem(422, 'validation', {
+        errors: [{ path: 'to', code: 'out_of_range' }],
+        limit: 7,
+      });
+    }
+    if (rangeRuns?.next === 'waiting') return problem(409, 'duplicate');
+    rangeRuns?.done.push({
+      ...chainRun('ok'),
+      id: `00000000-0000-4000-8000-0000000c4b${String(rangeRuns.done.length).padStart(2, '0')}`,
+      range_from: from,
+      range_to: to,
+      rows_checked: 412,
+      run_by: ADMIN_ID,
+    });
+    return { status: 202, json: { request_id: '00000000-0000-4000-8000-0000000d0001' } };
+  });
 };
 
 /** The search parameters of every audit list read. */
