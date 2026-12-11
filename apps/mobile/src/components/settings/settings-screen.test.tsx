@@ -44,7 +44,8 @@ const ME = {
   locale: 'en',
   country: null,
 } as Me;
-const SETTINGS: MemberSettings = {
+// `coach_tips_done_at` is #372's (TRX-196); asserted so the fixture fits before and after it.
+const SETTINGS = {
   theme: 'system',
   data_saver: false,
   haptics_enabled: true,
@@ -55,7 +56,8 @@ const SETTINGS: MemberSettings = {
   show_plan_ring: true,
   send_read_receipts: false,
   locale: 'en',
-};
+  coach_tips_done_at: null,
+} as MemberSettings;
 const method = (kind: SignInMethod['method'], extra: Partial<SignInMethod> = {}): SignInMethod => ({
   method: kind,
   added_at: AT,
@@ -169,6 +171,38 @@ describe('D17 settings', () => {
     await fireEvent(screen.getByTestId('settings.planRing'), 'valueChange', false);
     expect(calls.update).toHaveBeenCalledWith({ show_plan_ring: false });
     await waitFor(() => expect(screen.getByTestId('settings.planRing').props.value).toBe(false));
+  });
+
+  it('the change shows before the API answers', async () => {
+    let answer!: (settings: MemberSettings) => void;
+    calls.update.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await open();
+    await fireEvent(screen.getByTestId('settings.planRing'), 'valueChange', false);
+    await waitFor(() => expect(screen.getByTestId('settings.planRing').props.value).toBe(false));
+    answer({ ...SETTINGS, show_plan_ring: false });
+    await waitFor(() => expect(screen.getByTestId('settings.planRing').props.value).toBe(false));
+  });
+
+  it('a refusal puts back only its own field; a quick change that succeeded stays', async () => {
+    let refuse!: (error: Error) => void;
+    calls.update
+      .mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          refuse = reject;
+        }),
+      )
+      .mockResolvedValueOnce({ ...SETTINGS, show_active_status: false });
+    await open();
+    await fireEvent(screen.getByTestId('settings.planRing'), 'valueChange', false);
+    await fireEvent(screen.getByTestId('settings.activeNow'), 'valueChange', false);
+    await waitFor(() => expect(screen.getByTestId('settings.activeNow').props.value).toBe(false));
+    refuse(refusal('dependency_unavailable'));
+    await waitFor(() => expect(screen.getByTestId('settings.planRing').props.value).toBe(true));
+    expect(screen.getByTestId('settings.activeNow').props.value).toBe(false);
   });
 
   it('a refused change goes back and says why', async () => {

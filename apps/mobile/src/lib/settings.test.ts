@@ -46,7 +46,11 @@ const SETTINGS = {
   show_plan_ring: true,
   send_read_receipts: true,
   locale: 'en',
+  // #372's field (TRX-196): the answer parses with it once that merges, and is ignored before.
+  coach_tips_done_at: null,
 };
+// The fields every version of the contract answers (TRX-196 adds the coach's time).
+const { coach_tips_done_at: _coach, ...KNOWN } = SETTINGS;
 const method = (kind: SignInMethod['method'], extra: Partial<SignInMethod> = {}): SignInMethod => ({
   method: kind,
   added_at: AT,
@@ -77,14 +81,17 @@ describe('the settings calls', () => {
       'GET /v1/me/sign-in-methods': { methods: [method('password')] },
     });
     await expect(calls.me()).resolves.toMatchObject({ plan: 'gold', is_verified: true });
-    await expect(calls.settings()).resolves.toEqual(SETTINGS);
+    await expect(calls.settings()).resolves.toMatchObject(KNOWN);
     await expect(calls.signInMethods()).resolves.toEqual([method('password')]);
   });
 
   it('send only the changed field, and answer the saved settings', async () => {
     const saved = { ...SETTINGS, show_plan_ring: false };
     const { calls, sent } = client({ 'PUT /v1/me/settings': saved });
-    await expect(calls.update({ show_plan_ring: false })).resolves.toEqual(saved);
+    await expect(calls.update({ show_plan_ring: false })).resolves.toMatchObject({
+      ...KNOWN,
+      show_plan_ring: false,
+    });
     expect(sent).toEqual([
       { verb: 'PUT', path: '/v1/me/settings', init: { body: { show_plan_ring: false } } },
     ]);
@@ -97,7 +104,7 @@ describe('the settings calls', () => {
 
   it('go out on the signed member client', async () => {
     const get = jest.spyOn(api, 'GET').mockResolvedValue({ data: SETTINGS } as never);
-    await expect(settingsCalls.settings()).resolves.toEqual(SETTINGS);
+    await expect(settingsCalls.settings()).resolves.toMatchObject(KNOWN);
     expect(get).toHaveBeenCalledWith('/v1/me/settings');
   });
 });

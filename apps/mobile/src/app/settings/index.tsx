@@ -49,12 +49,24 @@ export default function Settings() {
     const before = settings.data;
     if (!before) return;
     setFailure(null);
-    // Shown at once; the API's answer replaces it, a refusal puts it back.
-    queryClient.setQueryData<MemberSettings>(SETTINGS_KEY, { ...before, ...change });
+    // A read still on its way must not overwrite the change shown below.
+    await queryClient.cancelQueries({ queryKey: SETTINGS_KEY });
+    // Shown at once; the API's answer replaces it, a refusal puts back only the fields this
+    // change touched, so another change that succeeded meanwhile stays.
+    queryClient.setQueryData<MemberSettings>(SETTINGS_KEY, (now) => ({
+      ...(now ?? before),
+      ...change,
+    }));
     try {
       queryClient.setQueryData(SETTINGS_KEY, await settingsCalls.update(change));
     } catch (thrown) {
-      queryClient.setQueryData(SETTINGS_KEY, before);
+      const undo = Object.fromEntries(
+        Object.keys(change).map((field) => [field, before[field as keyof MemberSettings]]),
+      );
+      queryClient.setQueryData<MemberSettings>(SETTINGS_KEY, (now) => ({
+        ...(now ?? before),
+        ...undo,
+      }));
       setFailure(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
     }
   };
