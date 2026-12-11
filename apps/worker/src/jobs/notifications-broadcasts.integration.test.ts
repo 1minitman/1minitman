@@ -301,9 +301,17 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
     expect(after.stats.updated_at).toBeString();
     // A done fan-out is not taken again. Every other live broadcast is skipped, other suites'
     // too; one created since the skip list was read may still be taken, so only this
-    // broadcast's absence is asserted (P-0294).
-    const again = await inTx(async (tx) => fanOutNext(tx, await othersThan(id)));
-    expect(again === null || again.id !== id).toBe(true);
+    // broadcast's absence is asserted, and the check's transaction is rolled back so it never
+    // writes another suite's batch (P-0294).
+    const rollback = new Error('roll back the check');
+    let again: Awaited<ReturnType<typeof fanOutNext>> = null;
+    await inTx(async (tx) => {
+      again = await fanOutNext(tx, await othersThan(id));
+      throw rollback;
+    }).catch((error: unknown) => {
+      if (error !== rollback) throw error;
+    });
+    expect(again === null || (again as { id: string }).id !== id).toBe(true);
   });
 
   test('push: a member whose only active token has OS permission denied gets no push row', async () => {
