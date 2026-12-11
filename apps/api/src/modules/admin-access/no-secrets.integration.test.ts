@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
 import {
   adminApprovals,
   adminAuditLog,
@@ -751,748 +752,810 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     await database.close();
   });
 
-  test('API gate: no /admin/v1 response carries a password hash, TOTP secret, recovery code, session token or invite token (item 8)', async () => {
-    const REASON = 'a synthetic reason for the scan';
-    // One chain check waits at a time (TRX-181): a request left elsewhere would make it a 409.
-    await database.db.execute(
-      sql`DELETE FROM job_run_requests WHERE job_name = 'audit.verify_chain' AND status = 'pending'`,
-    );
-    // B signs in too, so lists that show other admins show one with live secrets; B decides.
-    const bSession = await signIn(b);
-    session = await signIn(a);
-    const target = await seed('scan-target');
+  test(
+    'API gate: no /admin/v1 response carries a password hash, TOTP secret, recovery code, session token or invite token (item 8)',
+    () =>
+      // It files a real range check and activates break-glass: under the shared lock the worker's
+      // run-request and break-glass suites hold, with its pending request gone before letting go.
+      withSharedTablesLock(async () => {
+        try {
+          const REASON = 'a synthetic reason for the scan';
+          // One chain check waits at a time (TRX-181): a request left elsewhere would make it a 409.
+          await database.db.execute(
+            sql`DELETE FROM job_run_requests WHERE job_name = 'audit.verify_chain' AND status = 'pending'`,
+          );
+          // B signs in too, so lists that show other admins show one with live secrets; B decides.
+          const bSession = await signIn(b);
+          session = await signIn(a);
+          const target = await seed('scan-target');
 
-    // An invited admin: the accept step, right and wrong, and its token in the needles.
-    const { token, tokenHash } = newInviteToken();
-    const [invited] = await withAdminTx(database, (tx) =>
-      tx
-        .insert(adminUsers)
-        .values({
-          email: `scan-invited.${run}@1minit.com`,
-          fullName: 'Synthetic Invited Admin',
-          displayName: `scan invited ${letters}`.slice(0, 40),
-          status: 'invited',
-          inviteTokenHash: tokenHash,
-          inviteExpiresAt: new Date(Date.now() + 72 * 3_600_000),
-        })
-        .returning({ id: adminUsers.id }),
-    );
-    admins.push(invited!.id);
-    add('the invite token', [token]);
-    add('admin_users.invite_token_hash (invited)', byteForms(tokenHash));
-    const accepted = await record(
-      'POST /invites/{token}/accept',
-      await send('POST', `/invites/${token}/accept`, '', {}),
-      true,
-    );
-    expect(accepted.status).toBe(204);
-    add("the invited admin's session token", [sessionTokenOf(accepted)]);
-    await record(
-      'POST /invites/{token}/accept (used token)',
-      await send('POST', `/invites/${token}/accept`, '', {}),
-    );
-
-    // Step-up: a wrong code, then a write after the step-up has expired, then a right code.
-    await record(
-      'POST /auth/step-up (wrong code)',
-      await send('POST', '/auth/step-up', session, {
-        factor_id: a.factorId,
-        code: wrongCode(a.secret),
-      }),
-    );
-    await withAdminTx(database, (tx) =>
-      tx
-        .update(adminSessions)
-        .set({ reauthAt: new Date(Date.now() - 86_400_000) })
-        .where(and(eq(adminSessions.adminId, a.adminId), isNull(adminSessions.revokedAt))),
-    );
-    const stale = await record(
-      'POST /admin-sessions/revoke-all (step-up expired)',
-      await send('POST', '/admin-sessions/revoke-all', session, {
-        admin_id: b.adminId,
-        reason: REASON,
-      }),
-    );
-    expect(stale.status).toBe(403);
-    const steppedUp = async (who: Seeded, cookie: string) => {
-      const res = await call(
-        'POST /auth/step-up',
-        'POST',
-        '/auth/step-up',
-        cookie,
-        { factor_id: who.factorId, code: code(who.secret, 1) },
-        true,
-      );
-      expect(res.status).toBe(200);
-    };
-    await steppedUp(a, session);
-    await steppedUp(b, bSession);
-
-    // A signs in twice more: with a recovery code, and with a passkey it registers first.
-    const passwordStep = async () => {
-      const res = await call(
-        'POST /auth/password',
-        'POST',
-        '/auth/password',
-        '',
-        { email: a.email, password: PASSWORD },
-        true,
-      );
-      expect(res.status).toBe(200);
-      return cookiesOf(res.res);
-    };
-    const byCode = await call(
-      'POST /auth/recovery-code',
-      'POST',
-      '/auth/recovery-code',
-      await passwordStep(),
-      { code: a.codes[0] },
-      true,
-    );
-    expect(byCode.status).toBe(204);
-    add('scan-a: the recovery-code session token', [sessionTokenOf(byCode.res)]);
-    const [byCodeSession] = await database.db
-      .select({ id: adminSessions.id })
-      .from(adminSessions)
-      .where(and(eq(adminSessions.adminId, a.adminId), isNull(adminSessions.revokedAt)))
-      .orderBy(desc(adminSessions.createdAt))
-      .limit(1);
-    await call(
-      'DELETE /me/sessions/{session_id}',
-      'DELETE',
-      `/me/sessions/${byCodeSession?.id ?? ''}`,
-      session,
-    );
-    const key = softwareAuthenticator(ORIGIN);
-    const registration = await call(
-      'POST /me/mfa/webauthn/register/options',
-      'POST',
-      '/me/mfa/webauthn/register/options',
-      session,
-      { label: 'Laptop' },
-    );
-    const registered = await call(
-      'POST /me/mfa/webauthn/register/verify',
-      'POST',
-      '/me/mfa/webauthn/register/verify',
-      session,
-      key.register(registration.json as { challenge: string }),
-    );
-    expect(registered.status).toBe(201);
-    const pendingPasskey = await passwordStep();
-    const request = await call(
-      'POST /auth/mfa/webauthn/options',
-      'POST',
-      '/auth/mfa/webauthn/options',
-      pendingPasskey,
-      {},
-    );
-    const byPasskey = await call(
-      'POST /auth/mfa/webauthn/verify',
-      'POST',
-      '/auth/mfa/webauthn/verify',
-      pendingPasskey,
-      key.assert(request.json as { challenge: string }),
-      true,
-    );
-    expect(byPasskey.status).toBe(204);
-    add('scan-a: the passkey session token', [sessionTokenOf(byPasskey.res)]);
-
-    // A second authenticator: its secret is shown once, by the start step, and never again.
-    const started = await call('POST /me/mfa/totp/start', 'POST', '/me/mfa/totp/start', session, {
-      label: 'Second phone',
-    });
-    const newSecret = base32Decode(String(started.json.secret));
-    add(
-      'scan-a: the second TOTP secret',
-      [String(started.json.secret), ...byteForms(newSecret)],
-      answers.length,
-    );
-    const newFactor = String(started.json.factor_id);
-    await call('POST /me/mfa/totp/confirm', 'POST', '/me/mfa/totp/confirm', session, {
-      factor_id: newFactor,
-      code: totpCode(newSecret, totpStep(new Date())),
-    });
-    await storedSecrets([a.adminId]);
-    await call('DELETE /me/mfa/{factor_id}', 'DELETE', `/me/mfa/${newFactor}`, session);
-
-    // New recovery codes: shown once, by the regenerate step, and never again.
-    const regenerated = await call(
-      'POST /me/recovery-codes/regenerate',
-      'POST',
-      '/me/recovery-codes/regenerate',
-      session,
-      {},
-    );
-    expect(regenerated.status).toBe(200);
-    const freshCodes = regenerated.json.codes as string[];
-    expect(freshCodes.length).toBeGreaterThan(0);
-    const shown = answers.length;
-    freshCodes.forEach((plain, i) =>
-      add(`scan-a: regenerated recovery code ${i + 1}`, [plain], shown),
-    );
-
-    // A's own sessions: keep this one alive, end the others; then a new password.
-    await call('POST /auth/keep-alive', 'POST', '/auth/keep-alive', session, {}, true);
-    await call(
-      'POST /me/sessions/revoke-others',
-      'POST',
-      '/me/sessions/revoke-others',
-      session,
-      {},
-    );
-    await call('POST /me/password', 'POST', '/me/password', session, {
-      password: `another long synthetic passphrase ${run}`,
-    });
-
-    // The invited admin's sessions: one ended, then all.
-    const [invitedSession] = await database.db
-      .select({ id: adminSessions.id })
-      .from(adminSessions)
-      .where(and(eq(adminSessions.adminId, invited!.id), isNull(adminSessions.revokedAt)));
-    await call(
-      'DELETE /admin-sessions/{session_id}',
-      'DELETE',
-      `/admin-sessions/${invitedSession?.id ?? ''}`,
-      session,
-      { reason: REASON },
-    );
-    await call('POST /admin-sessions/revoke-all', 'POST', '/admin-sessions/revoke-all', session, {
-      admin_id: invited!.id,
-      reason: REASON,
-    });
-
-    // Admin management, on throwaway admins in the status each write needs.
-    const suspended = await plainAdmin('scan-suspended', { status: 'suspended' });
-    const pendingInvite = await plainAdmin('scan-pending', {
-      status: 'invited',
-      inviteTokenHash: newInviteToken().tokenHash,
-      inviteExpiresAt: new Date(Date.now() + 72 * 3_600_000),
-    });
-    const locked = await plainAdmin('scan-locked', {
-      lockedUntil: new Date(Date.now() + 3_600_000),
-      lockedAt: new Date(),
-      failedLogins: 5,
-      lockReason: 'failed_logins',
-    });
-    const custom = await throwawayRole('custom');
-    const retired = await throwawayRole('retired', true);
-    const held = await throwawayRole('held');
-    const writes: [string, string, string, string, object][] = [
-      [
-        'PATCH /admins/{admin_id}',
-        'PATCH',
-        `/admins/${target.adminId}`,
-        session,
-        { display_name: 'Scan Renamed' },
-      ],
-      ['POST /admins/{admin_id}/suspend', 'POST', `/admins/${target.adminId}/suspend`, session, {}],
-      [
-        'POST /admins/{admin_id}/reset-mfa',
-        'POST',
-        `/admins/${target.adminId}/reset-mfa`,
-        session,
-        {},
-      ],
-      [
-        'POST /admins/{admin_id}/deactivate',
-        'POST',
-        `/admins/${target.adminId}/deactivate`,
-        session,
-        {},
-      ],
-      [
-        'POST /admins/{admin_id}/reactivate',
-        'POST',
-        `/admins/${suspended}/reactivate`,
-        session,
-        {},
-      ],
-      [
-        'POST /admins/{admin_id}/resend-invite',
-        'POST',
-        `/admins/${pendingInvite}/resend-invite`,
-        session,
-        {},
-      ],
-      ['POST /admins/{admin_id}/unlock', 'POST', `/admins/${locked}/unlock`, session, {}],
-      [
-        'POST /admins/invite',
-        'POST',
-        '/admins/invite',
-        session,
-        {
-          email: `scan-new.${run}@1minit.com`,
-          full_name: 'Synthetic Invited Admin',
-          display_name: `scan new ${letters}`.slice(0, 40),
-          roles: [{ role_id: custom, scope_kind: 'global' }],
-        },
-      ],
-      [
-        'POST /roles',
-        'POST',
-        '/roles',
-        session,
-        {
-          key: `scan_made_${letters}`,
-          name: `Scan made ${letters}`,
-          description: 'A role asked for by the no-secrets scan',
-          permissions: ['users.read'],
-        },
-      ],
-      [
-        'PATCH /roles/{role_id}',
-        'PATCH',
-        `/roles/${custom}`,
-        session,
-        { name: `Scan renamed ${letters}` },
-      ],
-      [
-        'PUT /roles/{role_id}/permissions',
-        'PUT',
-        `/roles/${custom}/permissions`,
-        session,
-        { permissions: ['users.read', 'users.ban'] },
-      ],
-      [
-        'POST /roles/{role_id}/clone',
-        'POST',
-        `/roles/${custom}/clone`,
-        session,
-        {
-          key: `scan_copy_${letters}`,
-          name: `Scan copy ${letters}`,
-          description: 'A copy asked for by the no-secrets scan',
-        },
-      ],
-      ['POST /roles/{role_id}/retire', 'POST', `/roles/${custom}/retire`, session, {}],
-      ['POST /roles/{role_id}/restore', 'POST', `/roles/${retired}/restore`, session, {}],
-      [
-        'POST /grants',
-        'POST',
-        '/grants',
-        session,
-        { admin_id: target.adminId, role_id: custom, scope_kind: 'global' },
-      ],
-      [
-        'POST /admin-devices',
-        'POST',
-        '/admin-devices',
-        session,
-        { mfa_factor_id: String(registered.json.id), label: 'Scan laptop', platform: 'macos' },
-      ],
-      ['POST /break-glass/activate', 'POST', '/break-glass/activate', session, {}],
-      ['POST /matrix/exports', 'POST', '/matrix/exports', session, { format: 'csv' }],
-      [
-        'POST /audit/exports',
-        'POST',
-        '/audit/exports',
-        session,
-        {
-          from: new Date(Date.now() - 86_400_000).toISOString(),
-          to: new Date().toISOString(),
-          format: 'csv',
-        },
-      ],
-      [
-        'POST /audit/chain-runs',
-        'POST',
-        '/audit/chain-runs',
-        session,
-        {
-          from: new Date(Date.now() - 86_400_000).toISOString(),
-          to: new Date(Date.now() - 60_000).toISOString(),
-        },
-      ],
-      [
-        'POST /config/vendors/{vendor}/rotate-secret',
-        'POST',
-        '/config/vendors/termii/rotate-secret',
-        session,
-        {},
-      ],
-    ];
-    const asked = new Map<string, string>();
-    for (const [route, method, path, cookie, body] of writes) {
-      const res = await call(route, method, path, cookie, { ...body, reason: REASON });
-      if (typeof res.json.approval_id === 'string') asked.set(route, res.json.approval_id);
-    }
-    const [vendor] = await database.db
-      .select({ ref: vendorSettings.secretRef })
-      .from(vendorSettings)
-      .where(eq(vendorSettings.vendor, 'termii'));
-    if (vendor?.ref) add('vendor_settings.secret_ref (termii)', [vendor.ref]);
-
-    // MOD-11-API-04b: a preview and an e-mail test send of the seeded N39 (e-mail only). The
-    // test send goes to the caller's own address; its answer names it masked, never in full.
-    // (The address is no needle: the admin reads answer with it on purpose.)
-    const n39 = { code: '000000', minutes: 10 };
-    expect(
-      (
-        await call('POST /templates/{code}/preview', 'POST', '/templates/N39/preview', session, {
-          params: n39,
-          locales: ['en'],
-        })
-      ).status,
-    ).toBe(200);
-    const sent = await call(
-      'POST /templates/{code}/test-send',
-      'POST',
-      '/templates/N39/test-send',
-      session,
-      { locale: 'en', params: n39, reason: REASON },
-    );
-    expect(sent.status).toBe(202);
-    expect(answers.at(-1)!.body).not.toContain(a.email);
-    expect(testEmails.emails.map((mail) => mail.to)).toEqual([a.email]);
-
-    // A grant to extend and revoke, a device to revoke and an alert to answer.
-    const [grant] = await withAdminTx(database, (tx) =>
-      tx
-        .insert(adminUserRoles)
-        .values({
-          adminId: target.adminId,
-          roleId: held,
-          expiresAt: new Date(Date.now() + 86_400_000),
-        })
-        .returning({ id: adminUserRoles.id }),
-    );
-    await call('POST /grants/{grant_id}/extend', 'POST', `/grants/${grant!.id}/extend`, session, {
-      expires_at: new Date(Date.now() + 2 * 86_400_000).toISOString(),
-      reason: REASON,
-    });
-    await call('POST /grants/{grant_id}/revoke', 'POST', `/grants/${grant!.id}/revoke`, session, {
-      reason: REASON,
-    });
-    const [device] = await withAdminTx(database, (tx) =>
-      tx
-        .insert(adminTrustedDevices)
-        .values({
-          adminId: target.adminId,
-          label: 'Scan device',
-          platform: 'macos',
-          mfaFactorId: target.factorId,
-          approvedBy: b.adminId,
-        })
-        .returning({ id: adminTrustedDevices.id }),
-    );
-    await call(
-      'POST /admin-devices/{device_id}/revoke',
-      'POST',
-      `/admin-devices/${device!.id}/revoke`,
-      session,
-      { reason: REASON },
-    );
-    const [alert] = await withAdminTx(database, (tx) =>
-      tx
-        .insert(adminSecurityAlerts)
-        .values({ rule: 'new_network', adminId: a.adminId, ip: '198.51.100.250' })
-        .returning({ id: adminSecurityAlerts.id }),
-    );
-    await call(
-      'POST /security-alerts/{alert_id}/respond',
-      'POST',
-      `/security-alerts/${alert!.id}/respond`,
-      session,
-      { answer: 'expected', reason: REASON },
-    );
-
-    // The A26 suppressions (MOD-11-API-06): search and remove take the address in the body, and
-    // neither answer carries it, an id or a hash (GAP-MOD11-23, GAP-MOD11-26).
-    const suppressed = `scan.${run}@example.test`;
-    await database.db.execute(
-      sql`INSERT INTO email_suppressions (email, reason) VALUES (${suppressed}, 'hard_bounce')`,
-    );
-    const searched = await call(
-      'POST /email-suppressions/search',
-      'POST',
-      '/email-suppressions/search',
-      session,
-      { email: suppressed },
-    );
-    expect(searched.status).toBe(200);
-    expect(answers.at(-1)!.body).not.toContain(suppressed);
-    const unsuppressed = await call(
-      'POST /email-suppressions/remove',
-      'POST',
-      '/email-suppressions/remove',
-      session,
-      { email: suppressed, reason: REASON },
-    );
-    expect(unsuppressed.status).toBe(200);
-    expect(answers.at(-1)!.body).not.toContain(suppressed);
-
-    // MOD-11 broadcasts (MOD-11-API-05a): a draft is written, edited, estimated, sent for
-    // approval and cancelled by its requester, which also withdraws the request. Its audience is a
-    // user-assigned country code, so the estimate reaches no real member.
-    const draft = await call('POST /broadcasts', 'POST', '/broadcasts', session, {
-      name: 'Scan broadcast',
-      category_key: 'news',
-      channels: ['push'],
-      audience: { countries: ['XZ'] },
-      content: { push: { en: { title: 'Scan', body: 'A broadcast written by the scan' } } },
-      reason: REASON,
-    });
-    expect(draft.status).toBe(201);
-    const broadcast = draft.json.id as string;
-    const tag = draft.res.headers.get('etag') ?? '';
-    for (const [route, method, path, body, status] of [
-      [
-        'PATCH /broadcasts/{id}',
-        'PATCH',
-        '',
-        { name: 'Scan broadcast edited', reason: REASON },
-        200,
-      ],
-      ['POST /broadcasts/{id}/estimate', 'POST', '/estimate', undefined, 200],
-      ['POST /broadcasts/{id}/schedule', 'POST', '/schedule', { reason: REASON }, 202],
-      ['POST /broadcasts/{id}/cancel', 'POST', '/cancel', { reason: REASON }, 200],
-    ] as const) {
-      // PATCH names the version it read (If-Match with the ETag of the draft's last answer).
-      const ifMatch: Record<string, string> = method === 'PATCH' ? { 'if-match': tag } : {};
-      const answer = await call(
-        route,
-        method,
-        `/broadcasts/${broadcast}${path}`,
-        session,
-        body,
-        false,
-        ifMatch,
-      );
-      expect({ route, status: answer.status }).toEqual({ route, status });
-    }
-    await withAdminTx(database, (tx) =>
-      tx.execute(sql`DELETE FROM broadcast_campaigns WHERE id = ${broadcast}::uuid`),
-    );
-
-    // MOD-11 announcements (MOD-11-API-05c-a): a draft is written for a user-assigned country code
-    // (no real member) and edited with the ETag of its answer; both answers are scanned.
-    const drafted = await call('POST /announcements', 'POST', '/announcements', session, {
-      title_key: 'scan.announcement.title',
-      body_key: 'scan.announcement.body',
-      placement: ['inbox'],
-      audience: { countries: ['XZ'] },
-      starts_at: '2026-12-01T08:00:00Z',
-      reason: REASON,
-    });
-    expect(drafted.status).toBe(201);
-    const announcement = drafted.json.id as string;
-    const edited = await call(
-      'PATCH /announcements/{id}',
-      'PATCH',
-      `/announcements/${announcement}`,
-      session,
-      { priority: 1, reason: REASON },
-      false,
-      { 'if-match': drafted.res.headers.get('etag') ?? '' },
-    );
-    expect(edited.status).toBe(200);
-    await withAdminTx(database, (tx) =>
-      tx.execute(sql`DELETE FROM in_app_announcements WHERE id = ${announcement}::uuid`),
-    );
-
-    // B decides: approves (and so executes) the rename, rejects the permission change. A cancels
-    // every request still pending, so none is left open on the shared database.
-    const executed = asked.get('PATCH /roles/{role_id}') ?? '';
-    const approved = await call(
-      'POST /approvals/{approval_id}/approve',
-      'POST',
-      `/approvals/${executed}/approve`,
-      bSession,
-      { note: 'approved by the scan' },
-    );
-    expect(approved.status).toBe(200);
-    expect(approved.json.executed_at).toBeTruthy();
-    await call(
-      'POST /approvals/{approval_id}/reject',
-      'POST',
-      `/approvals/${asked.get('PUT /roles/{role_id}/permissions') ?? ''}/reject`,
-      bSession,
-      { note: 'rejected by the scan' },
-    );
-    const open = await database.db
-      .select({ id: adminApprovals.id })
-      .from(adminApprovals)
-      .where(and(eq(adminApprovals.requestedBy, a.adminId), eq(adminApprovals.status, 'pending')));
-    for (const { id } of open) {
-      await call(
-        'POST /approvals/{approval_id}/cancel',
-        'POST',
-        `/approvals/${id}/cancel`,
-        session,
-        {},
-      );
-    }
-
-    // The console's own rows (P-0223): a notice of A's marked read, then read-all; a saved view
-    // made, changed and deleted, behind its ETag.
-    const [notice] = await withAdminTx(database, (tx) =>
-      tx
-        .insert(adminNotifications)
-        .values({ adminId: a.adminId, type: 'export.ready', title: 'Scan notice', link: '/' })
-        .returning({ id: adminNotifications.id }),
-    );
-    const read = await call(
-      'POST /notifications/{notification_id}/read',
-      'POST',
-      `/notifications/${notice!.id}/read`,
-      session,
-    );
-    expect(read.status).toBe(200);
-    await withAdminTx(database, (tx) =>
-      tx
-        .insert(adminNotifications)
-        .values({ adminId: a.adminId, type: 'export.ready', title: 'Scan notice 2', link: '/' }),
-    );
-    expect(
-      (await call('POST /notifications/read-all', 'POST', '/notifications/read-all', session))
-        .status,
-    ).toBe(200);
-    const view = await call('POST /saved-views', 'POST', '/saved-views', session, {
-      module: 'A98',
-      name: `Scan view ${run}`,
-      query: 'status=open',
-    });
-    expect(view.status).toBe(201);
-    const withTag = (method: string, path: string, tag: string, body?: unknown) =>
-      app.request(`/admin/v1${path}`, {
-        method,
-        headers: {
-          'cf-connecting-ip': from(),
-          cookie: session,
-          'idempotency-key': crypto.randomUUID(),
-          'if-match': tag,
-          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      });
-    const viewPath = `/saved-views/${String(view.json.id)}`;
-    const changed = await record(
-      'PATCH /saved-views/{view_id}',
-      await withTag('PATCH', viewPath, view.res.headers.get('etag') ?? '', { name: `Scan ${run}` }),
-    );
-    expect(changed.status).toBe(200);
-    const removed = await record(
-      'DELETE /saved-views/{view_id}',
-      await withTag('DELETE', viewPath, changed.headers.get('etag') ?? ''),
-    );
-    expect(removed.status).toBe(204);
-
-    await storedSecrets([
-      a.adminId,
-      b.adminId,
-      target.adminId,
-      invited!.id,
-      suspended,
-      pendingInvite,
-      locked,
-    ]);
-
-    const [audit] = await database.db
-      .select({ id: adminAuditLog.id, createdAt: adminAuditLog.createdAt })
-      .from(adminAuditLog)
-      .where(eq(adminAuditLog.adminId, a.adminId))
-      .orderBy(desc(adminAuditLog.id))
-      .limit(1);
-    const [bSessionRow] = await database.db
-      .select({ id: adminSessions.id })
-      .from(adminSessions)
-      .where(and(eq(adminSessions.adminId, b.adminId), isNull(adminSessions.revokedAt)));
-    const ids: Record<string, string> = {
-      admin_id: b.adminId,
-      role_id: custom,
-      grant_id: grant!.id,
-      factor_id: b.factorId,
-      session_id: bSessionRow?.id ?? '',
-      approval_id: executed,
-      device_id: device!.id,
-      alert_id: alert!.id,
-      created_at: audit?.createdAt.toISOString() ?? '',
-      id: String(audit?.id ?? ''),
-    };
-    const succeeded = () =>
-      new Set(answers.filter((x) => x.status >= 200 && x.status < 300).map((x) => x.route));
-
-    // Every operation: reads with real ids (and with unknown well-formed ones, for the 404
-    // bodies), the writes not yet driven to success with an empty body and unknown ids. The
-    // sign-out runs last; the stream is an open response with no body to wait for.
-    const skipped = ['GET /stream'];
-    /** The steps that may set the session cookie (issue, renew or clear it). */
-    const ISSUING = [
-      'POST /auth/password',
-      'POST /auth/mfa/totp',
-      'POST /auth/recovery-code',
-      'POST /auth/mfa/webauthn/verify',
-      'POST /invites/{token}/accept',
-      'POST /auth/step-up',
-      'POST /auth/keep-alive',
-      'POST /auth/sign-out',
-    ];
-    const last = 'POST /auth/sign-out';
-    const order = [...operations].sort(
-      (x, y) =>
-        Number(`${x.method} ${x.template}` === last) - Number(`${y.method} ${y.template}` === last),
-    );
-    for (const op of order) {
-      const name = `${op.method} ${op.template}`;
-      if (skipped.includes(name)) continue;
-      if (op.method === 'GET') {
-        const path = fill(op.template, true, ids);
-        await record(
-          name,
-          await send('GET', `${path}${queryFor(op.template, b.adminId)}`, session),
-        );
-        if (op.template.includes('{')) {
+          // An invited admin: the accept step, right and wrong, and its token in the needles.
+          const { token, tokenHash } = newInviteToken();
+          const [invited] = await withAdminTx(database, (tx) =>
+            tx
+              .insert(adminUsers)
+              .values({
+                email: `scan-invited.${run}@1minit.com`,
+                fullName: 'Synthetic Invited Admin',
+                displayName: `scan invited ${letters}`.slice(0, 40),
+                status: 'invited',
+                inviteTokenHash: tokenHash,
+                inviteExpiresAt: new Date(Date.now() + 72 * 3_600_000),
+              })
+              .returning({ id: adminUsers.id }),
+          );
+          admins.push(invited!.id);
+          add('the invite token', [token]);
+          add('admin_users.invite_token_hash (invited)', byteForms(tokenHash));
+          const accepted = await record(
+            'POST /invites/{token}/accept',
+            await send('POST', `/invites/${token}/accept`, '', {}),
+            true,
+          );
+          expect(accepted.status).toBe(204);
+          add("the invited admin's session token", [sessionTokenOf(accepted)]);
           await record(
-            `${name} (unknown)`,
-            await send('GET', fill(op.template, false, ids), session),
+            'POST /invites/{token}/accept (used token)',
+            await send('POST', `/invites/${token}/accept`, '', {}),
+          );
+
+          // Step-up: a wrong code, then a write after the step-up has expired, then a right code.
+          await record(
+            'POST /auth/step-up (wrong code)',
+            await send('POST', '/auth/step-up', session, {
+              factor_id: a.factorId,
+              code: wrongCode(a.secret),
+            }),
+          );
+          await withAdminTx(database, (tx) =>
+            tx
+              .update(adminSessions)
+              .set({ reauthAt: new Date(Date.now() - 86_400_000) })
+              .where(and(eq(adminSessions.adminId, a.adminId), isNull(adminSessions.revokedAt))),
+          );
+          const stale = await record(
+            'POST /admin-sessions/revoke-all (step-up expired)',
+            await send('POST', '/admin-sessions/revoke-all', session, {
+              admin_id: b.adminId,
+              reason: REASON,
+            }),
+          );
+          expect(stale.status).toBe(403);
+          const steppedUp = async (who: Seeded, cookie: string) => {
+            const res = await call(
+              'POST /auth/step-up',
+              'POST',
+              '/auth/step-up',
+              cookie,
+              { factor_id: who.factorId, code: code(who.secret, 1) },
+              true,
+            );
+            expect(res.status).toBe(200);
+          };
+          await steppedUp(a, session);
+          await steppedUp(b, bSession);
+
+          // A signs in twice more: with a recovery code, and with a passkey it registers first.
+          const passwordStep = async () => {
+            const res = await call(
+              'POST /auth/password',
+              'POST',
+              '/auth/password',
+              '',
+              { email: a.email, password: PASSWORD },
+              true,
+            );
+            expect(res.status).toBe(200);
+            return cookiesOf(res.res);
+          };
+          const byCode = await call(
+            'POST /auth/recovery-code',
+            'POST',
+            '/auth/recovery-code',
+            await passwordStep(),
+            { code: a.codes[0] },
+            true,
+          );
+          expect(byCode.status).toBe(204);
+          add('scan-a: the recovery-code session token', [sessionTokenOf(byCode.res)]);
+          const [byCodeSession] = await database.db
+            .select({ id: adminSessions.id })
+            .from(adminSessions)
+            .where(and(eq(adminSessions.adminId, a.adminId), isNull(adminSessions.revokedAt)))
+            .orderBy(desc(adminSessions.createdAt))
+            .limit(1);
+          await call(
+            'DELETE /me/sessions/{session_id}',
+            'DELETE',
+            `/me/sessions/${byCodeSession?.id ?? ''}`,
+            session,
+          );
+          const key = softwareAuthenticator(ORIGIN);
+          const registration = await call(
+            'POST /me/mfa/webauthn/register/options',
+            'POST',
+            '/me/mfa/webauthn/register/options',
+            session,
+            { label: 'Laptop' },
+          );
+          const registered = await call(
+            'POST /me/mfa/webauthn/register/verify',
+            'POST',
+            '/me/mfa/webauthn/register/verify',
+            session,
+            key.register(registration.json as { challenge: string }),
+          );
+          expect(registered.status).toBe(201);
+          const pendingPasskey = await passwordStep();
+          const request = await call(
+            'POST /auth/mfa/webauthn/options',
+            'POST',
+            '/auth/mfa/webauthn/options',
+            pendingPasskey,
+            {},
+          );
+          const byPasskey = await call(
+            'POST /auth/mfa/webauthn/verify',
+            'POST',
+            '/auth/mfa/webauthn/verify',
+            pendingPasskey,
+            key.assert(request.json as { challenge: string }),
+            true,
+          );
+          expect(byPasskey.status).toBe(204);
+          add('scan-a: the passkey session token', [sessionTokenOf(byPasskey.res)]);
+
+          // A second authenticator: its secret is shown once, by the start step, and never again.
+          const started = await call(
+            'POST /me/mfa/totp/start',
+            'POST',
+            '/me/mfa/totp/start',
+            session,
+            {
+              label: 'Second phone',
+            },
+          );
+          const newSecret = base32Decode(String(started.json.secret));
+          add(
+            'scan-a: the second TOTP secret',
+            [String(started.json.secret), ...byteForms(newSecret)],
+            answers.length,
+          );
+          const newFactor = String(started.json.factor_id);
+          await call('POST /me/mfa/totp/confirm', 'POST', '/me/mfa/totp/confirm', session, {
+            factor_id: newFactor,
+            code: totpCode(newSecret, totpStep(new Date())),
+          });
+          await storedSecrets([a.adminId]);
+          await call('DELETE /me/mfa/{factor_id}', 'DELETE', `/me/mfa/${newFactor}`, session);
+
+          // New recovery codes: shown once, by the regenerate step, and never again.
+          const regenerated = await call(
+            'POST /me/recovery-codes/regenerate',
+            'POST',
+            '/me/recovery-codes/regenerate',
+            session,
+            {},
+          );
+          expect(regenerated.status).toBe(200);
+          const freshCodes = regenerated.json.codes as string[];
+          expect(freshCodes.length).toBeGreaterThan(0);
+          const shown = answers.length;
+          freshCodes.forEach((plain, i) =>
+            add(`scan-a: regenerated recovery code ${i + 1}`, [plain], shown),
+          );
+
+          // A's own sessions: keep this one alive, end the others; then a new password.
+          await call('POST /auth/keep-alive', 'POST', '/auth/keep-alive', session, {}, true);
+          await call(
+            'POST /me/sessions/revoke-others',
+            'POST',
+            '/me/sessions/revoke-others',
+            session,
+            {},
+          );
+          await call('POST /me/password', 'POST', '/me/password', session, {
+            password: `another long synthetic passphrase ${run}`,
+          });
+
+          // The invited admin's sessions: one ended, then all.
+          const [invitedSession] = await database.db
+            .select({ id: adminSessions.id })
+            .from(adminSessions)
+            .where(and(eq(adminSessions.adminId, invited!.id), isNull(adminSessions.revokedAt)));
+          await call(
+            'DELETE /admin-sessions/{session_id}',
+            'DELETE',
+            `/admin-sessions/${invitedSession?.id ?? ''}`,
+            session,
+            { reason: REASON },
+          );
+          await call(
+            'POST /admin-sessions/revoke-all',
+            'POST',
+            '/admin-sessions/revoke-all',
+            session,
+            {
+              admin_id: invited!.id,
+              reason: REASON,
+            },
+          );
+
+          // Admin management, on throwaway admins in the status each write needs.
+          const suspended = await plainAdmin('scan-suspended', { status: 'suspended' });
+          const pendingInvite = await plainAdmin('scan-pending', {
+            status: 'invited',
+            inviteTokenHash: newInviteToken().tokenHash,
+            inviteExpiresAt: new Date(Date.now() + 72 * 3_600_000),
+          });
+          const locked = await plainAdmin('scan-locked', {
+            lockedUntil: new Date(Date.now() + 3_600_000),
+            lockedAt: new Date(),
+            failedLogins: 5,
+            lockReason: 'failed_logins',
+          });
+          const custom = await throwawayRole('custom');
+          const retired = await throwawayRole('retired', true);
+          const held = await throwawayRole('held');
+          const writes: [string, string, string, string, object][] = [
+            [
+              'PATCH /admins/{admin_id}',
+              'PATCH',
+              `/admins/${target.adminId}`,
+              session,
+              { display_name: 'Scan Renamed' },
+            ],
+            [
+              'POST /admins/{admin_id}/suspend',
+              'POST',
+              `/admins/${target.adminId}/suspend`,
+              session,
+              {},
+            ],
+            [
+              'POST /admins/{admin_id}/reset-mfa',
+              'POST',
+              `/admins/${target.adminId}/reset-mfa`,
+              session,
+              {},
+            ],
+            [
+              'POST /admins/{admin_id}/deactivate',
+              'POST',
+              `/admins/${target.adminId}/deactivate`,
+              session,
+              {},
+            ],
+            [
+              'POST /admins/{admin_id}/reactivate',
+              'POST',
+              `/admins/${suspended}/reactivate`,
+              session,
+              {},
+            ],
+            [
+              'POST /admins/{admin_id}/resend-invite',
+              'POST',
+              `/admins/${pendingInvite}/resend-invite`,
+              session,
+              {},
+            ],
+            ['POST /admins/{admin_id}/unlock', 'POST', `/admins/${locked}/unlock`, session, {}],
+            [
+              'POST /admins/invite',
+              'POST',
+              '/admins/invite',
+              session,
+              {
+                email: `scan-new.${run}@1minit.com`,
+                full_name: 'Synthetic Invited Admin',
+                display_name: `scan new ${letters}`.slice(0, 40),
+                roles: [{ role_id: custom, scope_kind: 'global' }],
+              },
+            ],
+            [
+              'POST /roles',
+              'POST',
+              '/roles',
+              session,
+              {
+                key: `scan_made_${letters}`,
+                name: `Scan made ${letters}`,
+                description: 'A role asked for by the no-secrets scan',
+                permissions: ['users.read'],
+              },
+            ],
+            [
+              'PATCH /roles/{role_id}',
+              'PATCH',
+              `/roles/${custom}`,
+              session,
+              { name: `Scan renamed ${letters}` },
+            ],
+            [
+              'PUT /roles/{role_id}/permissions',
+              'PUT',
+              `/roles/${custom}/permissions`,
+              session,
+              { permissions: ['users.read', 'users.ban'] },
+            ],
+            [
+              'POST /roles/{role_id}/clone',
+              'POST',
+              `/roles/${custom}/clone`,
+              session,
+              {
+                key: `scan_copy_${letters}`,
+                name: `Scan copy ${letters}`,
+                description: 'A copy asked for by the no-secrets scan',
+              },
+            ],
+            ['POST /roles/{role_id}/retire', 'POST', `/roles/${custom}/retire`, session, {}],
+            ['POST /roles/{role_id}/restore', 'POST', `/roles/${retired}/restore`, session, {}],
+            [
+              'POST /grants',
+              'POST',
+              '/grants',
+              session,
+              { admin_id: target.adminId, role_id: custom, scope_kind: 'global' },
+            ],
+            [
+              'POST /admin-devices',
+              'POST',
+              '/admin-devices',
+              session,
+              {
+                mfa_factor_id: String(registered.json.id),
+                label: 'Scan laptop',
+                platform: 'macos',
+              },
+            ],
+            ['POST /break-glass/activate', 'POST', '/break-glass/activate', session, {}],
+            [
+              'POST /audit/exports',
+              'POST',
+              '/audit/exports',
+              session,
+              {
+                from: new Date(Date.now() - 86_400_000).toISOString(),
+                to: new Date().toISOString(),
+                format: 'csv',
+              },
+            ],
+            [
+              'POST /audit/chain-runs',
+              'POST',
+              '/audit/chain-runs',
+              session,
+              {
+                from: new Date(Date.now() - 86_400_000).toISOString(),
+                to: new Date(Date.now() - 60_000).toISOString(),
+              },
+            ],
+            [
+              'POST /config/vendors/{vendor}/rotate-secret',
+              'POST',
+              '/config/vendors/termii/rotate-secret',
+              session,
+              {},
+            ],
+          ];
+          const asked = new Map<string, string>();
+          for (const [route, method, path, cookie, body] of writes) {
+            const res = await call(route, method, path, cookie, { ...body, reason: REASON });
+            if (typeof res.json.approval_id === 'string') asked.set(route, res.json.approval_id);
+          }
+          const [vendor] = await database.db
+            .select({ ref: vendorSettings.secretRef })
+            .from(vendorSettings)
+            .where(eq(vendorSettings.vendor, 'termii'));
+          if (vendor?.ref) add('vendor_settings.secret_ref (termii)', [vendor.ref]);
+
+          // MOD-11-API-04b: a preview and an e-mail test send of the seeded N39 (e-mail only). The
+          // test send goes to the caller's own address; its answer names it masked, never in full.
+          // (The address is no needle: the admin reads answer with it on purpose.)
+          const n39 = { code: '000000', minutes: 10 };
+          expect(
+            (
+              await call(
+                'POST /templates/{code}/preview',
+                'POST',
+                '/templates/N39/preview',
+                session,
+                {
+                  params: n39,
+                  locales: ['en'],
+                },
+              )
+            ).status,
+          ).toBe(200);
+          const sent = await call(
+            'POST /templates/{code}/test-send',
+            'POST',
+            '/templates/N39/test-send',
+            session,
+            { locale: 'en', params: n39, reason: REASON },
+          );
+          expect(sent.status).toBe(202);
+          expect(answers.at(-1)!.body).not.toContain(a.email);
+          expect(testEmails.emails.map((mail) => mail.to)).toEqual([a.email]);
+
+          // A grant to extend and revoke, a device to revoke and an alert to answer.
+          const [grant] = await withAdminTx(database, (tx) =>
+            tx
+              .insert(adminUserRoles)
+              .values({
+                adminId: target.adminId,
+                roleId: held,
+                expiresAt: new Date(Date.now() + 86_400_000),
+              })
+              .returning({ id: adminUserRoles.id }),
+          );
+          await call(
+            'POST /grants/{grant_id}/extend',
+            'POST',
+            `/grants/${grant!.id}/extend`,
+            session,
+            {
+              expires_at: new Date(Date.now() + 2 * 86_400_000).toISOString(),
+              reason: REASON,
+            },
+          );
+          await call(
+            'POST /grants/{grant_id}/revoke',
+            'POST',
+            `/grants/${grant!.id}/revoke`,
+            session,
+            {
+              reason: REASON,
+            },
+          );
+          const [device] = await withAdminTx(database, (tx) =>
+            tx
+              .insert(adminTrustedDevices)
+              .values({
+                adminId: target.adminId,
+                label: 'Scan device',
+                platform: 'macos',
+                mfaFactorId: target.factorId,
+                approvedBy: b.adminId,
+              })
+              .returning({ id: adminTrustedDevices.id }),
+          );
+          await call(
+            'POST /admin-devices/{device_id}/revoke',
+            'POST',
+            `/admin-devices/${device!.id}/revoke`,
+            session,
+            { reason: REASON },
+          );
+          const [alert] = await withAdminTx(database, (tx) =>
+            tx
+              .insert(adminSecurityAlerts)
+              .values({ rule: 'new_network', adminId: a.adminId, ip: '198.51.100.250' })
+              .returning({ id: adminSecurityAlerts.id }),
+          );
+          await call(
+            'POST /security-alerts/{alert_id}/respond',
+            'POST',
+            `/security-alerts/${alert!.id}/respond`,
+            session,
+            { answer: 'expected', reason: REASON },
+          );
+
+          // The A26 suppressions (MOD-11-API-06): search and remove take the address in the body, and
+          // neither answer carries it, an id or a hash (GAP-MOD11-23, GAP-MOD11-26).
+          const suppressed = `scan.${run}@example.test`;
+          await database.db.execute(
+            sql`INSERT INTO email_suppressions (email, reason) VALUES (${suppressed}, 'hard_bounce')`,
+          );
+          const searched = await call(
+            'POST /email-suppressions/search',
+            'POST',
+            '/email-suppressions/search',
+            session,
+            { email: suppressed },
+          );
+          expect(searched.status).toBe(200);
+          expect(answers.at(-1)!.body).not.toContain(suppressed);
+          const unsuppressed = await call(
+            'POST /email-suppressions/remove',
+            'POST',
+            '/email-suppressions/remove',
+            session,
+            { email: suppressed, reason: REASON },
+          );
+          expect(unsuppressed.status).toBe(200);
+          expect(answers.at(-1)!.body).not.toContain(suppressed);
+
+          // MOD-11 broadcasts (MOD-11-API-05a): a draft is written, edited, estimated, sent for
+          // approval and cancelled by its requester, which also withdraws the request. Its audience is a
+          // user-assigned country code, so the estimate reaches no real member.
+          const draft = await call('POST /broadcasts', 'POST', '/broadcasts', session, {
+            name: 'Scan broadcast',
+            category_key: 'news',
+            channels: ['push'],
+            audience: { countries: ['XZ'] },
+            content: { push: { en: { title: 'Scan', body: 'A broadcast written by the scan' } } },
+            reason: REASON,
+          });
+          expect(draft.status).toBe(201);
+          const broadcast = draft.json.id as string;
+          const tag = draft.res.headers.get('etag') ?? '';
+          for (const [route, method, path, body, status] of [
+            [
+              'PATCH /broadcasts/{id}',
+              'PATCH',
+              '',
+              { name: 'Scan broadcast edited', reason: REASON },
+              200,
+            ],
+            ['POST /broadcasts/{id}/estimate', 'POST', '/estimate', undefined, 200],
+            ['POST /broadcasts/{id}/schedule', 'POST', '/schedule', { reason: REASON }, 202],
+            ['POST /broadcasts/{id}/cancel', 'POST', '/cancel', { reason: REASON }, 200],
+          ] as const) {
+            // PATCH names the version it read (If-Match with the ETag of the draft's last answer).
+            const ifMatch: Record<string, string> = method === 'PATCH' ? { 'if-match': tag } : {};
+            const answer = await call(
+              route,
+              method,
+              `/broadcasts/${broadcast}${path}`,
+              session,
+              body,
+              false,
+              ifMatch,
+            );
+            expect({ route, status: answer.status }).toEqual({ route, status });
+          }
+          await withAdminTx(database, (tx) =>
+            tx.execute(sql`DELETE FROM broadcast_campaigns WHERE id = ${broadcast}::uuid`),
+          );
+
+          // MOD-11 announcements (MOD-11-API-05c-a): a draft is written for a user-assigned country code
+          // (no real member) and edited with the ETag of its answer; both answers are scanned.
+          const drafted = await call('POST /announcements', 'POST', '/announcements', session, {
+            title_key: 'scan.announcement.title',
+            body_key: 'scan.announcement.body',
+            placement: ['inbox'],
+            audience: { countries: ['XZ'] },
+            starts_at: '2026-12-01T08:00:00Z',
+            reason: REASON,
+          });
+          expect(drafted.status).toBe(201);
+          const announcement = drafted.json.id as string;
+          const edited = await call(
+            'PATCH /announcements/{id}',
+            'PATCH',
+            `/announcements/${announcement}`,
+            session,
+            { priority: 1, reason: REASON },
+            false,
+            { 'if-match': drafted.res.headers.get('etag') ?? '' },
+          );
+          expect(edited.status).toBe(200);
+          await withAdminTx(database, (tx) =>
+            tx.execute(sql`DELETE FROM in_app_announcements WHERE id = ${announcement}::uuid`),
+          );
+
+          // B decides: approves (and so executes) the rename, rejects the permission change. A cancels
+          // every request still pending, so none is left open on the shared database.
+          const executed = asked.get('PATCH /roles/{role_id}') ?? '';
+          const approved = await call(
+            'POST /approvals/{approval_id}/approve',
+            'POST',
+            `/approvals/${executed}/approve`,
+            bSession,
+            { note: 'approved by the scan' },
+          );
+          expect(approved.status).toBe(200);
+          expect(approved.json.executed_at).toBeTruthy();
+          await call(
+            'POST /approvals/{approval_id}/reject',
+            'POST',
+            `/approvals/${asked.get('PUT /roles/{role_id}/permissions') ?? ''}/reject`,
+            bSession,
+            { note: 'rejected by the scan' },
+          );
+          const open = await database.db
+            .select({ id: adminApprovals.id })
+            .from(adminApprovals)
+            .where(
+              and(eq(adminApprovals.requestedBy, a.adminId), eq(adminApprovals.status, 'pending')),
+            );
+          for (const { id } of open) {
+            await call(
+              'POST /approvals/{approval_id}/cancel',
+              'POST',
+              `/approvals/${id}/cancel`,
+              session,
+              {},
+            );
+          }
+
+          // The console's own rows (P-0223): a notice of A's marked read, then read-all; a saved view
+          // made, changed and deleted, behind its ETag.
+          const [notice] = await withAdminTx(database, (tx) =>
+            tx
+              .insert(adminNotifications)
+              .values({ adminId: a.adminId, type: 'export.ready', title: 'Scan notice', link: '/' })
+              .returning({ id: adminNotifications.id }),
+          );
+          const read = await call(
+            'POST /notifications/{notification_id}/read',
+            'POST',
+            `/notifications/${notice!.id}/read`,
+            session,
+          );
+          expect(read.status).toBe(200);
+          await withAdminTx(database, (tx) =>
+            tx.insert(adminNotifications).values({
+              adminId: a.adminId,
+              type: 'export.ready',
+              title: 'Scan notice 2',
+              link: '/',
+            }),
+          );
+          expect(
+            (await call('POST /notifications/read-all', 'POST', '/notifications/read-all', session))
+              .status,
+          ).toBe(200);
+          const view = await call('POST /saved-views', 'POST', '/saved-views', session, {
+            module: 'A98',
+            name: `Scan view ${run}`,
+            query: 'status=open',
+          });
+          expect(view.status).toBe(201);
+          const withTag = (method: string, path: string, tag: string, body?: unknown) =>
+            app.request(`/admin/v1${path}`, {
+              method,
+              headers: {
+                'cf-connecting-ip': from(),
+                cookie: session,
+                'idempotency-key': crypto.randomUUID(),
+                'if-match': tag,
+                ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+              },
+              ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+            });
+          const viewPath = `/saved-views/${String(view.json.id)}`;
+          const changed = await record(
+            'PATCH /saved-views/{view_id}',
+            await withTag('PATCH', viewPath, view.res.headers.get('etag') ?? '', {
+              name: `Scan ${run}`,
+            }),
+          );
+          expect(changed.status).toBe(200);
+          const removed = await record(
+            'DELETE /saved-views/{view_id}',
+            await withTag('DELETE', viewPath, changed.headers.get('etag') ?? ''),
+          );
+          expect(removed.status).toBe(204);
+
+          await storedSecrets([
+            a.adminId,
+            b.adminId,
+            target.adminId,
+            invited!.id,
+            suspended,
+            pendingInvite,
+            locked,
+          ]);
+
+          const [audit] = await database.db
+            .select({ id: adminAuditLog.id, createdAt: adminAuditLog.createdAt })
+            .from(adminAuditLog)
+            .where(eq(adminAuditLog.adminId, a.adminId))
+            .orderBy(desc(adminAuditLog.id))
+            .limit(1);
+          const [bSessionRow] = await database.db
+            .select({ id: adminSessions.id })
+            .from(adminSessions)
+            .where(and(eq(adminSessions.adminId, b.adminId), isNull(adminSessions.revokedAt)));
+          const ids: Record<string, string> = {
+            admin_id: b.adminId,
+            role_id: custom,
+            grant_id: grant!.id,
+            factor_id: b.factorId,
+            session_id: bSessionRow?.id ?? '',
+            approval_id: executed,
+            device_id: device!.id,
+            alert_id: alert!.id,
+            created_at: audit?.createdAt.toISOString() ?? '',
+            id: String(audit?.id ?? ''),
+          };
+          const succeeded = () =>
+            new Set(answers.filter((x) => x.status >= 200 && x.status < 300).map((x) => x.route));
+
+          // Every operation: reads with real ids (and with unknown well-formed ones, for the 404
+          // bodies), the writes not yet driven to success with an empty body and unknown ids. The
+          // sign-out runs last; the stream is an open response with no body to wait for.
+          const skipped = ['GET /stream'];
+          /** The steps that may set the session cookie (issue, renew or clear it). */
+          const ISSUING = [
+            'POST /auth/password',
+            'POST /auth/mfa/totp',
+            'POST /auth/recovery-code',
+            'POST /auth/mfa/webauthn/verify',
+            'POST /invites/{token}/accept',
+            'POST /auth/step-up',
+            'POST /auth/keep-alive',
+            'POST /auth/sign-out',
+          ];
+          const last = 'POST /auth/sign-out';
+          const order = [...operations].sort(
+            (x, y) =>
+              Number(`${x.method} ${x.template}` === last) -
+              Number(`${y.method} ${y.template}` === last),
+          );
+          for (const op of order) {
+            const name = `${op.method} ${op.template}`;
+            if (skipped.includes(name)) continue;
+            if (op.method === 'GET') {
+              const path = fill(op.template, true, ids);
+              await record(
+                name,
+                await send('GET', `${path}${queryFor(op.template, b.adminId)}`, session),
+              );
+              if (op.template.includes('{')) {
+                await record(
+                  `${name} (unknown)`,
+                  await send('GET', fill(op.template, false, ids), session),
+                );
+              }
+            } else if (!succeeded().has(name)) {
+              // A write the steps above drove to success is not sent again (a second regenerate would
+              // show codes the needles do not hold); the others answer here with their problem.
+              await record(
+                name,
+                await send(op.method, fill(op.template, false, ids), session, {}),
+                ISSUING.includes(name),
+              );
+            }
+          }
+
+          const scanned = new Set(answers.map((answer) => answer.route.replace(/ \(.*\)$/, '')));
+          const notScanned = operations
+            .map((op) => `${op.method} ${op.template}`)
+            .filter((name) => !scanned.has(name) && !skipped.includes(name));
+          expect(notScanned).toEqual([]);
+          expect(operations.length).toBeGreaterThan(100);
+          expect(needles.size).toBeGreaterThan(20);
+
+          // Every write reached a 2xx except exactly those named, with their reason, in NO_SUCCESS.
+          const ok = succeeded();
+          const neverOk = operations
+            .filter((op) => op.method !== 'GET')
+            .map((op) => `${op.method} ${op.template}`)
+            .filter((name) => !skipped.includes(name) && !ok.has(name))
+            .sort();
+          expect(neverOk).toEqual(Object.keys(NO_SUCCESS).sort());
+          // Every read got well-formed values, and nothing failed on the server.
+          expect(
+            answers
+              .filter((x) => x.route.startsWith('GET ') && x.status === 422)
+              .map((x) => x.route),
+          ).toEqual([]);
+          expect(
+            answers.filter((x) => x.status >= 500).map((x) => `${x.route}: ${x.status}`),
+          ).toEqual([]);
+
+          const leaks = answers.flatMap((answer, index) =>
+            leaksIn(
+              answer,
+              new Map(
+                [...needles]
+                  .filter(([, needle]) => needle.from <= index)
+                  .map(([label, needle]) => [label, needle.forms]),
+              ),
+            ),
+          );
+          expect(leaks).toEqual([]);
+        } finally {
+          await database.db.execute(
+            sql`DELETE FROM job_run_requests WHERE job_name = 'audit.verify_chain' AND status = 'pending'`,
           );
         }
-      } else if (!succeeded().has(name)) {
-        // A write the steps above drove to success is not sent again (a second regenerate would
-        // show codes the needles do not hold); the others answer here with their problem.
-        await record(
-          name,
-          await send(op.method, fill(op.template, false, ids), session, {}),
-          ISSUING.includes(name),
-        );
-      }
-    }
-
-    const scanned = new Set(answers.map((answer) => answer.route.replace(/ \(.*\)$/, '')));
-    const notScanned = operations
-      .map((op) => `${op.method} ${op.template}`)
-      .filter((name) => !scanned.has(name) && !skipped.includes(name));
-    expect(notScanned).toEqual([]);
-    expect(operations.length).toBeGreaterThan(100);
-    expect(needles.size).toBeGreaterThan(20);
-
-    // Every write reached a 2xx except exactly those named, with their reason, in NO_SUCCESS.
-    const ok = succeeded();
-    const neverOk = operations
-      .filter((op) => op.method !== 'GET')
-      .map((op) => `${op.method} ${op.template}`)
-      .filter((name) => !skipped.includes(name) && !ok.has(name))
-      .sort();
-    expect(neverOk).toEqual(Object.keys(NO_SUCCESS).sort());
-    // Every read got well-formed values, and nothing failed on the server.
-    expect(
-      answers.filter((x) => x.route.startsWith('GET ') && x.status === 422).map((x) => x.route),
-    ).toEqual([]);
-    expect(answers.filter((x) => x.status >= 500).map((x) => `${x.route}: ${x.status}`)).toEqual(
-      [],
-    );
-
-    const leaks = answers.flatMap((answer, index) =>
-      leaksIn(
-        answer,
-        new Map(
-          [...needles]
-            .filter(([, needle]) => needle.from <= index)
-            .map(([label, needle]) => [label, needle.forms]),
-        ),
-      ),
-    );
-    expect(leaks).toEqual([]);
-  }, 300_000);
+      }, url),
+    300_000,
+  );
 });
