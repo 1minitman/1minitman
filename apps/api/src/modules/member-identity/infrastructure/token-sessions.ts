@@ -1,4 +1,4 @@
-import { withMemberTx, type Database, type Tx } from '@1minitman/db';
+import { forgetEndedSessionsPushTokens, withMemberTx, type Database, type Tx } from '@1minitman/db';
 import type { SessionAuthMethod, SessionRevokeReason } from '@1minitman/db/schema';
 import type { RedisClient } from 'bun';
 import { sql } from 'drizzle-orm';
@@ -221,6 +221,8 @@ export const createSessionTokens = (deps: {
           await tx.execute(sql`
             UPDATE sessions SET revoked_at = now(), revoke_reason = 'token_reuse'
              WHERE id = ${row.session_id}::uuid`);
+          // The device may be in other hands: its push tokens go (GAP-MOD03-87).
+          await forgetEndedSessionsPushTokens(tx, memberId, [row.session_id]);
           await tx.execute(sql`
             UPDATE refresh_tokens SET used_at = now()
              WHERE session_id = ${row.session_id}::uuid AND used_at IS NULL`);
