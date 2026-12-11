@@ -5,7 +5,7 @@ import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
 import { AuthHeader } from '@/components/auth/auth-header';
-import { linkFor } from '@/lib/auth/links';
+import { linkFor } from '@/lib/auth/sign-in-links';
 import { clock } from '@/lib/auth/sign-in';
 import { fillMessage } from '@/lib/format';
 import { useTranslate } from '@/lib/i18n';

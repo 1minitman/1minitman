@@ -5,7 +5,7 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
-import { linkFor } from '@/lib/auth/links';
+import { linkFor } from '@/lib/auth/sign-in-links';
 import { session } from '@/lib/auth/session';
 import { signInCalls } from '@/lib/auth/sign-in';
 import { messageKeyFor, toAppError } from '@/lib/errors';

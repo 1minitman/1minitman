@@ -5,7 +5,7 @@ import SignIn from '@/app/(auth)/sign-in';
 import SignedIn, { SIGNED_IN_HOLD_MS } from '@/app/(auth)/signed-in';
 import VerifyCode from '@/app/(auth)/verify-code';
 import VerifyDevice from '@/app/(auth)/verify-device';
-import { AUTH_LINKS } from '@/lib/auth/links';
+import { SIGN_IN_LINKS } from '@/lib/auth/sign-in-links';
 import { session } from '@/lib/auth/session';
 import { signInCalls } from '@/lib/auth/sign-in';
 import { AppError } from '@/lib/errors';
@@ -63,7 +63,8 @@ beforeEach(() => {
   });
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
   useSignInStore.getState().reset();
-  for (const key of Object.keys(AUTH_LINKS)) delete AUTH_LINKS[key as keyof typeof AUTH_LINKS];
+  for (const key of Object.keys(SIGN_IN_LINKS))
+    delete SIGN_IN_LINKS[key as keyof typeof SIGN_IN_LINKS];
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -92,7 +93,7 @@ describe('L1 sign in', () => {
   });
 
   it('shows each link once its route exists', async () => {
-    Object.assign(AUTH_LINKS, {
+    Object.assign(SIGN_IN_LINKS, {
       forgot: '/forgot',
       phone: '/phone',
       google: '/g',
@@ -148,7 +149,7 @@ describe('L1 sign in', () => {
 
   it('L1·E: a wrong password says so, clears the password and keeps the e-mail', async () => {
     calls.login.mockRejectedValue(refusal('invalid_credentials'));
-    Object.assign(AUTH_LINKS, { forgot: '/forgot', google: '/g' });
+    Object.assign(SIGN_IN_LINKS, { forgot: '/forgot', google: '/g' });
     await render(<SignIn />);
     await fillAndSubmit();
     expect(
@@ -190,7 +191,7 @@ describe('X1 too many tries', () => {
   });
 
   it('offers the reset once R1 exists', async () => {
-    Object.assign(AUTH_LINKS, { forgot: '/forgot' });
+    Object.assign(SIGN_IN_LINKS, { forgot: '/forgot' });
     useSignInStore.getState().locked(new Date(Date.now() + 60_000).toISOString());
     await render(<Locked />);
     expect(screen.getByTestId('locked.body')).toHaveTextContent(
@@ -224,6 +225,18 @@ describe('L2 confirm it is you', () => {
     expect(mockRouter.push).toHaveBeenCalledWith('/verify-code');
     expect(screen.queryByTestId('verifyDevice.help')).toBeNull();
   });
+
+  it('a refused send is an assertive alert', async () => {
+    useSignInStore.getState().confirmDevice({ token: 'p1', expiresAt: 'x', channels: ['email'] });
+    calls.startDevice.mockRejectedValue(refusal('rate_limited', { status: 429 }));
+    await render(<VerifyDevice />);
+    await fireEvent.press(screen.getByTestId('verifyDevice.sendCode'));
+    expect(screen.getByTestId('verifyDevice.error').props).toMatchObject({
+      accessibilityRole: 'alert',
+      accessibilityLiveRegion: 'assertive',
+    });
+    expect(mockRouter.push).not.toHaveBeenCalled();
+  });
 });
 
 describe('L3 enter the code', () => {
@@ -246,6 +259,8 @@ describe('L3 enter the code', () => {
       'We texted a 6-digit code to +234 ••• ••• 4521. It expires in 10 minutes.',
     );
     expect(screen.getByTestId('verifyCode.resendIn')).toHaveTextContent('Resend code in 0:42');
+    // Not a live region: a ticking countdown would be read every second.
+    expect(screen.getByTestId('verifyCode.resendIn').props.accessibilityLiveRegion).toBeUndefined();
     expect(screen.getByText('Enter all 6 digits to continue')).toBeOnTheScreen();
     expect(screen.queryByTestId('verifyCode.noText')).toBeNull();
     await fireEvent.changeText(screen.getByTestId('verifyCode.input'), 'Your code is 482913');
@@ -269,6 +284,10 @@ describe('L3 enter the code', () => {
     expect(screen.getByTestId('verifyCode.error')).toHaveTextContent(
       'That code isn’t right. Check the latest text and try again. 2 tries left.',
     );
+    expect(screen.getByTestId('verifyCode.error').props).toMatchObject({
+      accessibilityRole: 'alert',
+      accessibilityLiveRegion: 'assertive',
+    });
     await act(async () => {
       jest.advanceTimersByTime(43_000);
     });

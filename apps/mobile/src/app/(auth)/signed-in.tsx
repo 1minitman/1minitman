@@ -5,7 +5,7 @@ import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { deviceDetails } from '@/lib/auth/device';
 import { destinationFor, routeFor } from '@/lib/auth/guards';
-import { linkFor } from '@/lib/auth/links';
+import { linkFor } from '@/lib/auth/sign-in-links';
 import { fillMessage } from '@/lib/format';
 import { useTranslate } from '@/lib/i18n';
 import { useSessionStore } from '@/stores/session';
