@@ -134,9 +134,15 @@ const onboardingTx = (tx: Tx, memberId: string, outbox: NotificationOutbox): Onb
       INSERT INTO role_history (user_id, from_role, to_role, from_plan, to_plan, reason, actor_kind)
       SELECT id, NULL, 'BASIC', NULL, plan, 'signup_complete', 'member'
         FROM users WHERE id = ${memberId}::uuid`);
+    // N11's copy takes the member's first name (TRX-176, GAP-MOD03-88): `users.first_name` is
+    // NOT NULL, and onboarding cannot complete before its name step.
+    const [member] = await tx.execute<{ name: string }>(
+      sql`SELECT first_name AS name FROM users WHERE id = ${memberId}::uuid`,
+    );
     await outbox.enqueue(tx, {
       templateCode: 'N11',
       recipient: { kind: 'member', userId: memberId },
+      params: { name: member!.name },
       dedupeKey: 'signup_complete',
     });
   },

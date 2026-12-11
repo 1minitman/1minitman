@@ -376,10 +376,19 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
              answer::text AS answer, otp_challenge_id IS NOT NULL AS otp
         FROM new_device_challenges WHERE user_id = ${id}::uuid`);
     expect(challenge).toEqual({ confirmed: true, alerted: true, answer: 'pending', otp: true });
-    const n18 = await admin.db.execute<{ id: string }>(sql`
-      SELECT id::text AS id FROM notifications
+    const n18 = await admin.db.execute<{ params: Record<string, unknown> }>(sql`
+      SELECT params FROM notifications
        WHERE user_id = ${id}::uuid AND template_code = 'N18'`);
     expect(n18.length).toBeGreaterThan(0);
+    // The request names no model and no city: N18's copy gets the fallbacks (P-0309), never a
+    // missing or null argument, which delivery could not render.
+    for (const row of n18) {
+      expect(row.params).toMatchObject({
+        platform: 'ios',
+        device: 'An iPhone',
+        city: 'an unknown place',
+      });
+    }
     const [session] = await admin.db.execute<{ method: string; device: boolean }>(sql`
       SELECT auth_method AS method, device_id IS NOT NULL AS device FROM sessions
        WHERE user_id = ${id}::uuid`);
@@ -505,6 +514,90 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
       code: lastCode(),
     });
     expect(verified.status).toBe(200);
+  });
+
+  test("N18 names the device's model and city when they are known", async () => {
+    const { id, email } = await newMember();
+    const device = `device-${run}-n18`;
+    // Its own test address: one more sign-in from the run's address would pass `login.ip`'s
+    // budget for the tests after it.
+    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
+    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+    const from = { 'cf-connecting-ip': ip };
+    const first = (await (
+      await post('/auth/password/login', { email, password: PASSWORD, device_id: device }, from)
+    ).json()) as { pending_token: string };
+    trackPending(first.pending_token);
+    await admin.db.execute(sql`
+      UPDATE devices SET model = 'Tecno Spark 10', last_city = 'Abuja'
+       WHERE user_id = ${id}::uuid AND fingerprint_hash = ${Buffer.from(sha(device), 'hex')}`);
+    expect((await post('/auth/device/start', { ...first, channel: 'email' }, from)).status).toBe(
+      202,
+    );
+    const verified = await post(
+      '/auth/device/verify',
+      { pending_token: first.pending_token, code: lastCode() },
+      from,
+    );
+    expect(verified.status).toBe(200);
+    const n18 = await admin.db.execute<{ params: Record<string, unknown> }>(sql`
+      SELECT params FROM notifications
+       WHERE user_id = ${id}::uuid AND template_code = 'N18'`);
+    expect(n18.length).toBeGreaterThan(0);
+    for (const row of n18) {
+      expect(row.params).toMatchObject({ device: 'Tecno Spark 10', city: 'Abuja' });
+    }
+  });
+
+  test("N18's fallbacks are in the member's locale, else in en", async () => {
+    // A test address of its own, for the same reason as the test above.
+    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
+    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+    const from = { 'cf-connecting-ip': ip };
+    /** L1 to L3 on a new device for a member in `locale`; the N18 params it queued. */
+    const n18For = async (locale: string) => {
+      const { id, email } = await newMember();
+      await admin.db.execute(sql`UPDATE users SET locale = ${locale} WHERE id = ${id}::uuid`);
+      await redis.del(otpCooldownKey(destinationHash('email', email)));
+      const device = `device-${run}-n18-${locale}`;
+      const first = (await (
+        await post('/auth/password/login', { email, password: PASSWORD, device_id: device }, from)
+      ).json()) as { pending_token: string };
+      trackPending(first.pending_token);
+      expect((await post('/auth/device/start', { ...first, channel: 'email' }, from)).status).toBe(
+        202,
+      );
+      const verified = await post(
+        '/auth/device/verify',
+        { pending_token: first.pending_token, code: lastCode() },
+        from,
+      );
+      expect(verified.status).toBe(200);
+      const [row] = await admin.db.execute<{ params: Record<string, unknown> }>(sql`
+        SELECT params FROM notifications
+         WHERE user_id = ${id}::uuid AND template_code = 'N18' LIMIT 1`);
+      return row!.params;
+    };
+    // fr rows of this run only (no fr copy is seeded yet), removed after the check.
+    const frDevice = `Un iPhone ${run}`;
+    const frCity = `un lieu inconnu ${run}`;
+    await admin.db.execute(sql`
+      INSERT INTO i18n_strings (key, locale, value, status, is_icu, description) VALUES
+        ('n18.device.unknown.ios', 'fr', ${frDevice}, 'published', false, 'sign-in test row'),
+        ('n18.city.unknown', 'fr', ${frCity}, 'published', false, 'sign-in test row')`);
+    try {
+      expect(await n18For('fr')).toMatchObject({ device: frDevice, city: frCity });
+      // pcm has no row of its own: en, not null and not another locale's.
+      expect(await n18For('pcm')).toMatchObject({
+        device: 'An iPhone',
+        city: 'an unknown place',
+      });
+    } finally {
+      await admin.db.execute(sql`
+        DELETE FROM i18n_strings
+         WHERE locale = 'fr' AND key IN ('n18.device.unknown.ios', 'n18.city.unknown')
+           AND value IN (${frDevice}, ${frCity})`);
+    }
   });
 
   test('a failed integrity verdict is 403 and recorded; a missing platform is 422', async () => {
