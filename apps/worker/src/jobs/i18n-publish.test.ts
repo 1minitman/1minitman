@@ -1,9 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import { startLocalS3 } from '@1minitman/storage/testing';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Database } from '@1minitman/db';
 import { recordingLogger } from '../platform/test-support';
 import {
   createI18nPublishCheck,
+  directoryReader,
+  r2Reader,
   snapshotDirectory,
   snapshotSourceFromEnv,
   snapshotSourceFromProcess,
@@ -142,4 +147,34 @@ describe('i18n.publish without a bucket or a usable directory', () => {
       ]);
     });
   }
+});
+
+describe('the readers (review of #345)', () => {
+  test('the directory reader never reads a key outside the snapshot layout, even when the file exists', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'i18n-reader-'));
+    try {
+      await writeFile(join(dir, 'secrets.json'), '{"not":"a snapshot"}', 'utf8');
+      expect(await directoryReader(dir)('secrets.json')).toBeNull();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('an R2 read that does not answer in time is aborted, and the run fails', async () => {
+    const hanging = ((_url: unknown, init?: RequestInit) =>
+      new Promise((_, reject) =>
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason)),
+      )) as unknown as typeof fetch;
+    const read = r2Reader(
+      {
+        endpoint: 'http://127.0.0.1:9',
+        credentials: { accessKeyId: 'id', secretAccessKey: 'secret', region: 'auto' },
+        bucket: 'b',
+        fetch: hanging,
+      },
+      20,
+    );
+    const error = await read('i18n/en/v1-0123456789abcdef.json').catch((caught: unknown) => caught);
+    expect((error as Error).name).toBe('TimeoutError');
+  });
 });

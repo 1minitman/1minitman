@@ -70,10 +70,10 @@ export const SNAPSHOT_READ_TIMEOUT_MS = 5000;
 
 /** Snapshots as objects in the R2 bucket (hosted). */
 export const r2Reader =
-  (target: ObjectTarget): SnapshotReader =>
+  (target: ObjectTarget, timeoutMs = SNAPSHOT_READ_TIMEOUT_MS): SnapshotReader =>
   (key) =>
     SNAPSHOT_KEY.test(key)
-      ? getObjectText(target, key, { signal: AbortSignal.timeout(SNAPSHOT_READ_TIMEOUT_MS) })
+      ? getObjectText(target, key, { signal: AbortSignal.timeout(timeoutMs) })
       : Promise.resolve(null);
 
 /** Checks the newest publish of every locale and raises each bad one. */
