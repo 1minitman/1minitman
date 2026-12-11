@@ -14,6 +14,7 @@ export * from './notification-templates';
 export * from './notification-logs';
 export * from './announcements';
 export * from './member-announcements';
+export * from './member-push-tokens';
 export * from './platform-admin';
 export * from './member-auth';
 export * from './member-oauth';

@@ -24,6 +24,7 @@ import {
 import {
   createAnnouncementRepository,
   createMemberAnnouncements,
+  createMemberPushTokens,
   createNotifications,
   createBroadcastRepository,
   createDeliveryLogs,
@@ -530,6 +531,7 @@ const app = createApp({
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
     memberAnnouncements: createMemberAnnouncements(database),
+    memberPushTokens: createMemberPushTokens(database),
     analyticsEvents: analytics.ingest,
     adminAccess: {
       readMe: adminAccess.readMe,
