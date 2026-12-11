@@ -55,9 +55,7 @@ const EXIT_GATE: Record<number, Row> = {
       `${CONTRACT} › every admin write in the OpenAPI document has a row, and every row a write`,
     ],
     record:
-      'P-0166: API gate items 1–5 passed, with the exceptions GAP-MOD01-39, GAP-MOD01-32 and rule 46',
-    ownerPending:
-      'The owner runs API gate item 6 on staging: invite → password → MFA → session through the API alone, and a sign-in without a second factor is impossible',
+      'P-0166: API gate items 1–5 passed, with the exceptions GAP-MOD01-39, GAP-MOD01-32 and rule 46; P-0272: item 6 walked on staging by the owner, 11 Dec 2026 (invite → password → MFA → session through the API alone, no sign-in without a second factor)',
   },
   // Acceptance checklists of [ADM A02], A03, A05, A06, A07, A08 ticked on staging.
   2: {
@@ -228,7 +226,7 @@ describe("MOD-01's exit gate: items 1–10", () => {
   });
 
   test('the items still open are exactly those agreed', () => {
-    expect(itemsWhere((row) => row.ownerPending !== undefined)).toEqual([1, 2, 3, 4, 5, 6, 7, 9]);
+    expect(itemsWhere((row) => row.ownerPending !== undefined)).toEqual([2, 3, 4, 5, 6, 7, 9]);
     expect(itemsWhere((row) => row.pending !== undefined)).toEqual([2, 3]);
     expect(itemsWhere((row) => row.missing !== undefined)).toEqual([]);
     expect(itemsWhere((row) => row.limits !== undefined)).toEqual([8]);
