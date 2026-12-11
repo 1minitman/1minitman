@@ -204,6 +204,8 @@ export const jobRunRequests = pgTable('job_run_requests', {
   handledAt: timestamp('handled_at', TIMESTAMPTZ),
   sentJobId: uuid('sent_job_id'),
   detail: text(),
+  /** A run's parameters, per job (migration 0040, TRX-181); null for most jobs and every retry. */
+  params: jsonb().$type<Record<string, unknown>>(),
 });
 
 /** The keys `site_settings` allows (CHECK). */
