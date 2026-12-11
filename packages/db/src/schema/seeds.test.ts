@@ -258,7 +258,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       .from(i18nStrings)
       .where(
         and(
-          sql`${i18nStrings.key} LIKE 'lang.%' OR ${i18nStrings.key} LIKE 'country.%'`,
+          sql`(${i18nStrings.key} LIKE 'lang.%' OR ${i18nStrings.key} LIKE 'country.%')`,
           // A test country's name, if a suite running alongside gives it one (P-0308).
           not(inArray(i18nStrings.key, testCountryKeys)),
         ),

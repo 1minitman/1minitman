@@ -133,11 +133,11 @@ describe.skipIf(!ready)('migration 0015: translation publishes and English names
     await sql
       .begin(async (tx) => {
         await tx`INSERT INTO countries (iso2, name_key, dial_code)
-                 VALUES ('QZ', 'country.qz', ${TEST_DIAL_CODE})`;
+                 VALUES ('QZ', 'country.qz', ${TEST_DIAL_CODE}) ON CONFLICT DO NOTHING`;
         await tx`INSERT INTO languages (code, name_key, native_name)
-                 VALUES ('qtz', 'language.p0308', 'Synthetic')`;
+                 VALUES ('qtz', 'language.p0308', 'Synthetic') ON CONFLICT DO NOTHING`;
         await tx`INSERT INTO i18n_strings (key, locale, value, status)
-                 VALUES ('country.qz', 'fr', 'Pays test', 'published')`;
+                 VALUES ('country.qz', 'fr', 'Pays test', 'published') ON CONFLICT DO NOTHING`;
         await run(tx);
         throw new Rollback();
       })
