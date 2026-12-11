@@ -427,6 +427,28 @@ export const AdminApprovalSchema = z
 
 export const AdminApprovalPageSchema = cursorPage(AdminApprovalSchema).openapi('AdminApprovalPage');
 
+/**
+ * Why the reader cannot approve a request (GAP-MOD01-44), in the order approval checks:
+ * `requester` (rule 32); `not_eligible` (inactive, or the action bars them); `permission` (not
+ * held at all; `permission` names it); `scope` (held, but not for this target); `named_approver`
+ * (another admin is named); `not_pending` (decided, past its expiry, or its requester
+ * deactivated). Reject is for `pending` requests only: read `status` for it.
+ */
+export const ADMIN_APPROVAL_REFUSAL_REASONS = [
+  'requester',
+  'not_eligible',
+  'permission',
+  'scope',
+  'named_approver',
+  'not_pending',
+] as const;
+export const AdminApprovalRefusalSchema = z
+  .object({
+    reason: z.enum(ADMIN_APPROVAL_REFUSAL_REASONS),
+    permission: z.string().nullable(),
+  })
+  .openapi('AdminApprovalRefusal');
+
 export const AdminApprovalDetailSchema = AdminApprovalSchema.extend({
   /** The touched fields of the target now; null when it is gone. The console diffs it. */
   current: z.record(z.string(), z.unknown()).nullable(),
@@ -439,17 +461,44 @@ export const AdminApprovalDetailSchema = AdminApprovalSchema.extend({
       created_at: z.iso.datetime(),
     }),
   ),
+  /** True when the reader may approve it now (GAP-MOD01-44). */
+  can_decide: z.boolean(),
+  /** Why not, when `can_decide` is false; null when it is true. */
+  refusal: AdminApprovalRefusalSchema.nullable(),
 }).openapi('AdminApprovalDetail');
 
-/** `GET /approvals`: newest first. `tab=all` needs `approvals.read`. */
+/**
+ * `GET /approvals`. `tab=all` needs `approvals.read`. Sorts are `field:direction` (GAP-MOD01-45,
+ * [ADM §1.4]); a bare field takes its first listed direction (`requested_at` newest first,
+ * `expires_at` soonest first). Filters (GAP-MOD01-46) combine with the tab: `from` inclusive and
+ * `to` exclusive, on `requested_at`.
+ */
 export const AdminApprovalListQuerySchema = directedListQuerySchema(
-  ['requested_at:desc'],
+  ['requested_at:desc', 'requested_at:asc', 'expires_at:asc', 'expires_at:desc'],
   'requested_at:desc',
-).extend({
-  tab: z.enum(ADMIN_APPROVAL_TABS).default('mine'),
-  status: z.enum(ADMIN_APPROVAL_STATUSES).optional(),
-  permission_key: z.string().min(1).max(100).optional(),
+)
+  .extend({
+    tab: z.enum(ADMIN_APPROVAL_TABS).default('mine'),
+    status: z.enum(ADMIN_APPROVAL_STATUSES).optional(),
+    permission_key: z.string().min(1).max(100).optional(),
+    requester_id: z.uuid().optional(),
+    target_type: z.string().min(1).max(100).optional(),
+    from: z.iso.datetime({ offset: true }).optional(),
+    to: z.iso.datetime({ offset: true }).optional(),
+  })
+  .refine((query) => !query.from || !query.to || Date.parse(query.to) > Date.parse(query.from), {
+    path: ['to'],
+    message: 'Must be after from',
+  });
+
+/** `GET /approvals/count` (GAP-MOD01-48): only `waiting` for now. */
+export const AdminApprovalCountQuerySchema = z.object({
+  tab: z.enum(['waiting']).default('waiting'),
 });
+
+export const AdminApprovalCountSchema = z
+  .object({ count: z.number().int().nonnegative() })
+  .openapi('AdminApprovalCount');
 
 /** Approve: the note is optional; the request's reason stands for the decision without one. */
 export const AdminApprovalApproveSchema = z
@@ -779,10 +828,60 @@ export const AuditChainRunSchema = z
   })
   .openapi('AuditChainRun');
 
-/** `GET /audit/chain-status`: the latest run by start time, or null before the first. */
+/**
+ * `GET /audit/chain-status`: the latest nightly run by start time (`run_by` null), and apart from
+ * it the latest "Verify range now" run (TRX-181). A range check covers 7 days at most, so a clean
+ * one never stands for the whole chain: it never takes the nightly run's place.
+ */
 export const AuditChainStatusSchema = z
-  .object({ run: AuditChainRunSchema.nullable() })
+  .object({
+    /** The latest nightly run, running or finished; null before the first. */
+    run: AuditChainRunSchema.nullable(),
+    /** The latest range check (`run_by` set), running or finished; null before the first. */
+    range_run: AuditChainRunSchema.nullable(),
+  })
   .openapi('AuditChainStatus');
+
+/**
+ * "Verify range now" ([ADM A07], GAP-MOD01-39, TRX-181): a check of at most 7 days, as the CHECK
+ * on `admin_audit_chain_runs` holds every run with `run_by`. The span is the schema's, so it is a
+ * constant here and not a setting.
+ */
+export const AUDIT_VERIFY_RANGE_MAX_DAYS = 7;
+/** The job a range check runs as. */
+export const AUDIT_VERIFY_CHAIN_JOB = 'audit.verify_chain';
+
+/** `POST /audit/chain-runs`: the range to check (other keys are dropped, as on every admin body). */
+export const AuditChainRunRequestSchema = z
+  .object({
+    from: z.iso.datetime({ offset: true }),
+    to: z.iso.datetime({ offset: true }),
+  })
+  .openapi('AuditChainRunRequest');
+
+/** The job's stored `job_run_requests.params`: the range and nothing else. */
+export const AuditChainRunParamsSchema = AuditChainRunRequestSchema.strict();
+
+export const AuditChainRunRequestedSchema = z
+  .object({
+    /** The `job_run_requests` row; the run itself shows in `GET /audit/chain-status`. */
+    request_id: z.uuid(),
+  })
+  .openapi('AuditChainRunRequested');
+
+/**
+ * Jobs whose runs carry parameters (`job_run_requests.params`, TRX-181), with the one route that
+ * files them. The Jobs page's run and retry refuse such a job, and the worker refuses a request
+ * for it whose parameters do not parse. Every other job takes none.
+ */
+export const JOB_RUN_PARAMS: Readonly<
+  Record<string, { schema: z.ZodType<Record<string, unknown>>; filedBy: string }>
+> = {
+  [AUDIT_VERIFY_CHAIN_JOB]: {
+    schema: AuditChainRunParamsSchema,
+    filedBy: 'POST /audit/chain-runs',
+  },
+};
 
 /**
  * `POST /audit/exports` (rule 40): at most one year, CSV or JSONL. The file always carries

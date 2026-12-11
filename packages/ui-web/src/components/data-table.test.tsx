@@ -87,6 +87,23 @@ describe('DataTable', () => {
     expect(onSortChange).toHaveBeenCalledExactlyOnceWith({ columnId: 'reports', direction: 'asc' });
   });
 
+  it('asks for a column’s first direction when an unsorted header is pressed', async () => {
+    const onSortChange = vi.fn();
+    const dated = [
+      ...columns,
+      {
+        id: 'joined',
+        header: 'Joined',
+        cell: (row: Member) => row.city,
+        sortable: true,
+        firstDirection: 'asc' as const,
+      },
+    ];
+    render(<Table columns={dated} onSortChange={onSortChange} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Sort by Joined' }));
+    expect(onSortChange).toHaveBeenCalledExactlyOnceWith({ columnId: 'joined', direction: 'asc' });
+  });
+
   it('selects the page from the header box, named for the page and never for all results', async () => {
     const user = userEvent.setup();
     render(<Table />);

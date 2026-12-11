@@ -10,6 +10,9 @@ import { OTP_MAX_TTL_MINUTES } from '../domain/otp';
 import { MEMBER_PASSWORD_MAX_LENGTH } from '../domain/password-rule';
 import { ProblemError } from '../../../platform/errors';
 
+/** A malformed id finds nothing, rather than failing the uuid cast. */
+const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 // PostgreSQL side of the credential core (MOD-03-API-01): `otp_challenges`, `account_lockouts`
 // and the three remote-config values it reads. Hashes travel as hex in the application and as
 // `sha256_hash` bytes in the table. Expiry is computed in SQL from the row's own `created_at`, so
@@ -42,6 +45,12 @@ const minutes = (value: number) => sql`make_interval(mins => ${value})`;
 export const createCredentialStore = (database: Database): CredentialStore => {
   const { db } = database;
   return {
+    async challengeById(id) {
+      if (!UUID_SHAPE.test(id)) return null;
+      const [row] = await db.select().from(otpChallenges).where(eq(otpChallenges.id, id)).limit(1);
+      return row ? toChallenge(row) : null;
+    },
+
     async liveChallenge(destinationHash, purpose) {
       const [row] = await db
         .select()

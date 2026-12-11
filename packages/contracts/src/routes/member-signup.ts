@@ -6,6 +6,7 @@ import {
   EmailVerifyResponseSchema,
   SignupHeadersSchema,
 } from '../schemas/member-signup';
+import { ClientModeHeadersSchema } from '../schemas/member-auth';
 import { NO_AUTH, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
 
 // Email sign-up, first part (MOD-03-API-03a; MOD-03 plan §4.1). Both calls are open: the person
@@ -59,11 +60,13 @@ export const emailVerifyRoute = createRoute({
     'opens an onboarding session (GAP-MOD03-01); for an account whose set-up is unfinished it ' +
     'opens a session at the saved step (rule 18); for an account past onboarding it answers ' +
     '`account_exists` and creates nothing. Wrong codes count `otp.verify.email` (5 tries, then a ' +
-    '15-minute wait).',
+    '15-minute wait). A device under the age-gate block is refused before the code is used. ' +
+    'The web app sends `X-Client-Mode: web` and `X-CSRF: 1`: the refresh token is set in the ' +
+    'HttpOnly cookie and left out of `tokens` (TRX-145).',
   security: NO_AUTH,
   [RATE_LIMIT_POLICY_EXTENSION]: 'otp.verify.email',
   request: {
-    headers: SignupHeadersSchema,
+    headers: SignupHeadersSchema.extend(ClientModeHeadersSchema.shape),
     body: {
       content: { 'application/json': { schema: EmailVerifyRequestSchema } },
       required: true,
@@ -72,10 +75,12 @@ export const emailVerifyRoute = createRoute({
   responses: {
     ...problemResponses(
       'validation',
+      'age_gate_blocked',
       'integrity_failed',
       'code_wrong',
       'code_expired',
       'locked',
+      'csrf_failed',
       'dependency_unavailable',
     ),
     200: {

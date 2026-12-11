@@ -40,6 +40,8 @@ import {
   AdminSessionRevokeAllSchema,
   AdminSessionRevokeSchema,
   AdminApprovalApproveSchema,
+  AdminApprovalCountQuerySchema,
+  AdminApprovalCountSchema,
   AdminApprovalDetailSchema,
   AdminApprovalListQuerySchema,
   AdminApprovalPageSchema,
@@ -70,6 +72,8 @@ import {
   AdminSecurityAlertPageSchema,
   AdminSecurityAlertRespondSchema,
   AdminSecurityAlertSchema,
+  AuditChainRunRequestedSchema,
+  AuditChainRunRequestSchema,
   AuditChainStatusSchema,
   AuditEntryDetailSchema,
   AuditEntryPageSchema,
@@ -737,11 +741,16 @@ export const auditEntryRoute = createRoute({
   request: {
     params: z.object({
       created_at: z.iso.datetime({ offset: true }),
-      // At most the largest bigint: a longer number would fail the cast, not miss a row.
+      // At most the largest bigint: a longer number would fail the cast, not miss a row. Compared
+      // as text, never cast: Zod runs this check even when the pattern failed, and a cast of
+      // `abc` would throw (a 500, not a 422). Up to 19 digits, text order is number order.
       id: z
         .string()
         .regex(/^\d{1,19}$/)
-        .refine((id) => BigInt(id) <= 9223372036854775807n, 'Past the largest 64-bit id'),
+        .refine(
+          (id) => id.length < 19 || id <= '9223372036854775807',
+          'Past the largest 64-bit id',
+        ),
     }),
   },
   responses: {
@@ -757,15 +766,18 @@ export const auditChainStatusRoute = createRoute({
   method: 'get',
   path: '/audit/chain-status',
   tags: ['Admin access'],
-  summary: 'The latest audit chain verification',
-  description: 'The newest `admin_audit_chain_runs` row by start time, running or finished.',
+  summary: 'The latest audit chain verifications',
+  description:
+    'The newest nightly `admin_audit_chain_runs` row by start time (`run_by` null), running or ' +
+    'finished, and apart from it the newest range check (`run_by` set; TRX-181). A clean range ' +
+    'check never replaces a broken or failed nightly run.',
   security: ADMIN_SESSION_SECURITY,
   [ADMIN_PERMISSION_EXTENSION]: 'audit.read',
   [RATE_LIMIT_POLICY_EXTENSION]: null,
   responses: {
     ...problemResponses(...PERMISSION_PROBLEMS),
     200: {
-      description: 'The latest run, or null before the first.',
+      description: 'The latest nightly run and the latest range check, each null before the first.',
       content: { 'application/json': { schema: AuditChainStatusSchema } },
     },
   },
@@ -789,6 +801,37 @@ export const auditExportRoute = createRoute({
     202: {
       description: 'The queued export.',
       content: { 'application/json': { schema: AdminExportSchema } },
+    },
+  },
+});
+
+// "Verify range now" (GAP-MOD01-39, TRX-181).
+
+export const auditChainRunRequestRoute = createRoute({
+  method: 'post',
+  path: '/audit/chain-runs',
+  tags: ['Admin access'],
+  summary: 'Check a range of the audit chain now',
+  description:
+    '[ADM A07] "Verify range now": up to 7 days, `to` not in the future. Files a run of ' +
+    '`audit.verify_chain` for the worker, which checks that range only and stores the run with ' +
+    '`run_by` and the range; it shows as `range_run` in `GET /audit/chain-status`. One request ' +
+    'waits at a time (409 `duplicate`). The only way to file this job. Writes ' +
+    '`audit.chain.verify_request`.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: 'audit.verify_chain',
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { headers: IdempotencyHeadersSchema, body: json(AuditChainRunRequestSchema) },
+  responses: {
+    ...problemResponses(
+      ...PERMISSION_PROBLEMS,
+      ...IDEMPOTENT_WRITE_PROBLEMS,
+      'duplicate',
+      'illegal_state',
+    ),
+    202: {
+      description: 'The request is filed.',
+      content: { 'application/json': { schema: AuditChainRunRequestedSchema } },
     },
   },
 });
@@ -904,10 +947,12 @@ export const adminApprovalsListRoute = createRoute({
   method: 'get',
   path: '/approvals',
   tags: ['Admin approvals'],
-  summary: 'Approval requests, newest first',
+  summary: 'Approval requests',
   description:
     '`tab=waiting`: pending requests you could decide; `tab=mine` (default): your requests; ' +
-    '`tab=all`: every request, with `approvals.read`. Filter by `status` and `permission_key`. ' +
+    '`tab=all`: every request, with `approvals.read`. Filter by `status`, `permission_key`, ' +
+    '`requester_id`, `target_type`, and `from` / `to` on the request time. Sort ' +
+    '`requested_at:desc` (default), `requested_at:asc`, `expires_at:asc` or `expires_at:desc`. ' +
     'Keyset pages of 25, 50 or 100.',
   security: ADMIN_SESSION_SECURITY,
   [ADMIN_PERMISSION_EXTENSION]: null,
@@ -922,6 +967,27 @@ export const adminApprovalsListRoute = createRoute({
   },
 });
 
+export const adminApprovalsCountRoute = createRoute({
+  method: 'get',
+  path: '/approvals/count',
+  tags: ['Admin approvals'],
+  summary: 'How many requests wait for you',
+  description:
+    '`tab=waiting`: the pending requests you could decide, the same set as the waiting list ' +
+    '(GAP-MOD01-48). For the navigation and top-bar badges.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { query: AdminApprovalCountQuerySchema },
+  responses: {
+    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'validation'),
+    200: {
+      description: 'The count.',
+      content: { 'application/json': { schema: AdminApprovalCountSchema } },
+    },
+  },
+});
+
 export const adminApprovalRoute = createRoute({
   method: 'get',
   path: '/approvals/{approval_id}',
@@ -929,7 +995,8 @@ export const adminApprovalRoute = createRoute({
   summary: 'One approval request, with the target now and its audit rows',
   description:
     'Shown to the requester, to an admin who may decide it, and to holders of ' +
-    '`approvals.read`; anyone else gets 404.',
+    '`approvals.read`; anyone else gets 404. `can_decide` says whether you may approve it ' +
+    'now, and `refusal` why not (GAP-MOD01-44).',
   security: ADMIN_SESSION_SECURITY,
   [ADMIN_PERMISSION_EXTENSION]: null,
   [RATE_LIMIT_POLICY_EXTENSION]: null,

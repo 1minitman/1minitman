@@ -1,32 +1,33 @@
-import { Button, Notice, Sheet, cn } from '@1minitman/ui-web';
-import { useQuery } from '@tanstack/react-query';
+import { Button, Notice, Sheet, cn, useDensity, useTheme } from '@1minitman/ui-web';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useRouterState } from '@tanstack/react-router';
-import {
-  Keyboard,
-  Menu,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Search,
-  Settings,
-  ShieldCheck,
-  WifiOff,
-} from 'lucide-react';
+import { Keyboard, Menu, PanelLeftClose, PanelLeftOpen, Search, WifiOff } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { healthQuery } from '../lib/api';
 import { t } from '../lib/i18n';
+import { meQuery, signOut } from '../lib/session';
+import { holdsFrom, pageAccess, visibleNavigation } from './access';
 import { BrandMark } from './brand-mark';
-import { CommandPalette } from './command-palette';
+import { ApprovalsChip } from './approvals-chip';
+import { CommandPalette, type PaletteAction } from './command-palette';
 import { EnvironmentBadge } from './environment-badge';
+import { GlobalSearch } from './global-search';
 import { modKeyLabel } from './mod-key';
 import { NavTree } from './nav-tree';
-import type { NavGroup } from './navigation';
+import { NAVIGATION, type NavGroup } from './navigation';
+import { LiveStatus } from './live-status';
+import { NoAccess } from './no-access';
+import { NotificationsBell } from './notifications-bell';
 import { documentTitle, findNavEntry } from './page-title';
 import { singleKeyShortcutsEnabled } from './preferences';
 import { GO_TO } from './shortcut-list';
 import { createShortcutHandler, type Shortcut } from './shortcuts';
 import { ShortcutsDialog } from './shortcuts-dialog';
 import { useMediaQuery } from './use-media-query';
+import { MaintenanceBanner } from '../platform/maintenance-ui';
+import { UrgentBanner } from './urgent-banner';
 import { useOnline } from './use-online';
+import { useEnvironment } from './use-environment';
+import { UserMenu } from './user-menu';
 
 // Per-browser, like the theme: whether the desktop navigation is folded to the icon rail.
 const RAIL_KEY = 'mm-nav-rail';
@@ -54,17 +55,43 @@ const topButton =
   'inline-flex h-10 min-w-10 shrink-0 items-center justify-center gap-2 rounded-sm px-2.5 text-body-sm font-bold text-fg-2 hover:bg-surface hover:text-fg max-md:h-11 max-md:min-w-11';
 
 /**
- * The frame every console page lives in (admin spec A04), stage A: the parts that need no
- * session. Top bar, navigation (256 px, 64 px rail, modal drawer by width), command palette,
- * shortcuts, offline bar. The session-bound parts (permission filter, user menu, search,
- * notifications, live counts) arrive with MOD-00-ADM-03.
+ * The frame every console page lives in (admin spec A04). Stage A, with no session: top bar,
+ * navigation (256 px, 64 px rail, modal drawer by width), command palette, shortcuts, offline
+ * bar. Stage B (MOD-00-ADM-03a), on a signed-in page: the navigation and palette filtered by
+ * the permissions `GET /me` reports, the no-access states, the environment from `GET /me`, the
+ * "Live" status and the user menu. Search, notifications, saved views and queue counts wait for
+ * their endpoints (MOD-00-ADM-03b, MOD-09).
  */
-export const AppShell = ({ children }: { children: ReactNode }) => {
-  const health = useQuery(healthQuery);
-  const environment = health.data?.environment;
+export const AppShell = ({
+  children,
+  session = false,
+}: {
+  children: ReactNode;
+  /** A signed-in page: `GET /me` has been read by the route guard. */
+  session?: boolean;
+}) => {
+  const me = useQuery({ ...meQuery, enabled: session }).data;
+  const signedIn = session ? me : undefined;
+  const searchField = useRef<HTMLInputElement>(null);
+  const environment = useEnvironment();
   const path = useLocation({ select: (location) => location.pathname });
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const online = useOnline();
+  const { setTheme } = useTheme();
+  const { setDensity } = useDensity();
+
+  const groups = useMemo(
+    () => (signedIn ? visibleNavigation(holdsFrom(signedIn)) : NAVIGATION),
+    [signedIn],
+  );
+  const access = signedIn ? pageAccess(path, signedIn) : 'open';
+  const home = groups[0]?.items[0];
+
+  const leave = useMutation({
+    mutationFn: () => signOut(queryClient).catch(() => undefined),
+    onSettled: () => void navigate({ to: '/signed-out', search: { reason: 'signed-out' } }),
+  });
 
   const desktop = useMediaQuery('(min-width: 1280px)');
   const small = useMediaQuery('(min-width: 1024px)');
@@ -90,7 +117,7 @@ export const AppShell = ({ children }: { children: ReactNode }) => {
   // toggles before a render still undo each other.
   const toggleGroup = (group: NavGroup) =>
     setChosen((current) => {
-      const open = current.get(group.label) ?? group === currentGroup;
+      const open = current.get(group.label) ?? group.label === currentGroup?.label;
       return new Map(current).set(group.label, !open);
     });
 
@@ -129,6 +156,7 @@ export const AppShell = ({ children }: { children: ReactNode }) => {
     const shortcuts: Shortcut[] = [
       { keys: 'mod+k', run: () => setPaletteOpen(true) },
       { keys: '?', run: () => setShortcutsOpen(true) },
+      { keys: '/', run: () => searchField.current?.focus() },
       { keys: 'j', run: () => moveRow(1) },
       { keys: 'k', run: () => moveRow(-1) },
       ...GO_TO.map((entry) => ({ keys: entry.keys, run: () => void navigate({ to: entry.to }) })),
@@ -141,10 +169,46 @@ export const AppShell = ({ children }: { children: ReactNode }) => {
     return () => window.removeEventListener('keydown', handler);
   }, [navigate]);
 
+  const actions: PaletteAction[] = [
+    {
+      id: 'theme-light',
+      title: t('admin.palette.action_theme_light'),
+      run: () => setTheme('light'),
+    },
+    { id: 'theme-dark', title: t('admin.palette.action_theme_dark'), run: () => setTheme('dark') },
+    {
+      id: 'theme-system',
+      title: t('admin.palette.action_theme_system'),
+      run: () => setTheme('system'),
+    },
+    {
+      id: 'density-comfortable',
+      title: t('admin.palette.action_density_comfortable'),
+      run: () => setDensity('comfortable'),
+    },
+    {
+      id: 'density-compact',
+      title: t('admin.palette.action_density_compact'),
+      run: () => setDensity('compact'),
+    },
+    { id: 'shortcuts', title: t('admin.shortcuts.title'), run: () => setShortcutsOpen(true) },
+    {
+      id: 'security',
+      title: t('admin.security.open'),
+      run: () => void navigate({ to: '/account/security' }),
+    },
+    {
+      id: 'preferences',
+      title: t('admin.preferences.open'),
+      run: () => void navigate({ to: '/account/preferences' }),
+    },
+    { id: 'sign-out', title: t('admin.security.sign_out'), run: () => leave.mutate() },
+  ];
+
   const brand = (
     <Link
       to="/overview"
-      className="flex min-h-10 items-center gap-2 font-extrabold"
+      className="flex min-h-10 min-w-6 items-center justify-center gap-2 font-extrabold"
       data-testid="shell.brand.home"
     >
       <BrandMark className="h-6 w-auto" />
@@ -160,7 +224,7 @@ export const AppShell = ({ children }: { children: ReactNode }) => {
       >
         {t('admin.shell.skip_to_content')}
       </a>
-      <header className="flex h-14 shrink-0 items-center gap-2 border-b px-2 md:gap-3 md:px-6">
+      <header className="flex h-14 shrink-0 items-center gap-0.5 border-b px-1.5 sm:gap-2 sm:px-2 md:gap-3 md:px-6">
         {small ? null : (
           <button
             type="button"
@@ -175,6 +239,7 @@ export const AppShell = ({ children }: { children: ReactNode }) => {
         )}
         {brand}
         <EnvironmentBadge environment={environment} />
+        {signedIn ? <GlobalSearch ref={searchField} /> : null}
         <div className="flex-1" />
         <button
           type="button"
@@ -199,26 +264,18 @@ export const AppShell = ({ children }: { children: ReactNode }) => {
         >
           <Keyboard aria-hidden focusable={false} className="size-4.5" />
         </button>
-        {/*
-          Until the user menu arrives (MOD-01-ADM-03), the way to the admin's own security page.
-          A phone's top bar has no room for it: there the Preferences page links to it.
-        */}
-        <Link
-          to="/account/security"
-          aria-label={t('admin.security.open')}
-          data-testid="shell.security.open"
-          className={cn(topButton, 'max-sm:hidden')}
-        >
-          <ShieldCheck aria-hidden focusable={false} className="size-4.5" />
-        </Link>
-        <Link
-          to="/account/preferences"
-          aria-label={t('admin.preferences.open')}
-          data-testid="shell.preferences.open"
-          className={topButton}
-        >
-          <Settings aria-hidden focusable={false} className="size-4.5" />
-        </Link>
+        {signedIn ? (
+          <>
+            <LiveStatus />
+            <ApprovalsChip canRead={holdsFrom(signedIn)('approvals.read')} />
+            <NotificationsBell />
+            <UserMenu
+              me={signedIn}
+              onShortcuts={() => setShortcutsOpen(true)}
+              onSignOut={() => leave.mutate()}
+            />
+          </>
+        ) : null}
       </header>
 
       {online ? null : (
@@ -229,6 +286,8 @@ export const AppShell = ({ children }: { children: ReactNode }) => {
           className="shrink-0 rounded-none border-x-0 border-t-0"
         />
       )}
+      {signedIn ? <UrgentBanner /> : null}
+      {signedIn ? <MaintenanceBanner /> : null}
 
       <div className="flex min-h-0 flex-1">
         {small ? (
@@ -242,6 +301,7 @@ export const AppShell = ({ children }: { children: ReactNode }) => {
             )}
           >
             <NavTree
+              groups={groups}
               currentGroup={currentGroup}
               expanded={expanded}
               rail={rail}
@@ -288,7 +348,21 @@ export const AppShell = ({ children }: { children: ReactNode }) => {
           tabIndex={-1}
           className="min-w-0 flex-1 overflow-y-auto p-4 outline-none md:p-6 lg:px-12 lg:py-10"
         >
-          {children}
+          {access === 'open' ? (
+            children
+          ) : (
+            <NoAccess
+              access={access}
+              page={t(findNavEntry(path)?.item.label ?? 'admin.shell.brand')}
+              home={
+                access === 'denied' && home && home.to !== path
+                  ? { to: home.to, name: t(home.label) }
+                  : undefined
+              }
+              environment={environment}
+              onSignOut={() => leave.mutate()}
+            />
+          )}
         </main>
       </div>
 
@@ -302,6 +376,7 @@ export const AppShell = ({ children }: { children: ReactNode }) => {
       >
         <nav aria-label={t('admin.shell.main_navigation')} className="p-2.5">
           <NavTree
+            groups={groups}
             currentGroup={currentGroup}
             expanded={expanded}
             onToggleGroup={toggleGroup}
@@ -310,7 +385,12 @@ export const AppShell = ({ children }: { children: ReactNode }) => {
           />
         </nav>
       </Sheet>
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        groups={groups}
+        actions={signedIn ? actions : undefined}
+      />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
     </div>
   );

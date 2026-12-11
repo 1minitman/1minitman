@@ -1,6 +1,24 @@
 import { describe, expect, test } from 'bun:test';
-import { CONSOLE_PROVIDER, RESEND_PROVIDER, SenderError } from '@1minitman/messaging';
+import {
+  CONSOLE_PROVIDER,
+  RESEND_PROVIDER,
+  SenderError,
+  TERMII_PROVIDER,
+  TWILIO_PROVIDER,
+} from '@1minitman/messaging';
+import type { InboxRedis } from './inbox-signal';
 import { deliverySettingsFromEnv, deliverySettingsFromProcess } from './settings';
+
+/** Synthetic Twilio settings: SID-shaped, all zeros and ones, never a real account. */
+const TWILIO = {
+  TWILIO_ACCOUNT_SID: `AC${'0'.repeat(32)}`,
+  TWILIO_AUTH_TOKEN: 'synthetic',
+  TWILIO_MESSAGING_SERVICE_SID: `MG${'1'.repeat(32)}`,
+};
+const providers = (settings: ReturnType<typeof deliverySettingsFromEnv>) =>
+  Object.fromEntries(
+    Object.entries(settings.smsSenders).map(([vendor, sender]) => [vendor, sender.provider]),
+  );
 
 // MOD-11-WRK-01a (TRX-149, decisions (c) and (d)): what notifications.deliver reads from the
 // process when a run starts.
@@ -50,10 +68,102 @@ describe('deliverySettingsFromEnv', () => {
   });
 
   test('deliverySettingsFromProcess reads this process; the console sink writes to stdout', async () => {
-    expect(deliverySettingsFromProcess().sender.provider).toBeString();
+    const fromProcess = deliverySettingsFromProcess();
+    expect(fromProcess.sender.provider).toBeString();
+    fromProcess.inbox?.close();
     const sink = deliverySettingsFromEnv({ APP_ENV: 'local' });
     expect(
       (await sink.sender.send({ to: 'synthetic@example.test', subject: 's', text: 't' })).provider,
     ).toBe(CONSOLE_PROVIDER);
+  });
+});
+
+describe('SMS and the inbox signal (MOD-11-WRK-01b, TRX-151)', () => {
+  const fakeRedis = () => {
+    const calls: string[] = [];
+    const redis: InboxRedis = {
+      del: async (key) => calls.push(`del ${key}`),
+      publish: async (channel) => calls.push(`publish ${channel}`),
+      close: () => calls.push('close'),
+    };
+    return { calls, redis };
+  };
+
+  test('Termii with all three settings; Redis from REDIS_URL', async () => {
+    const { calls, redis } = fakeRedis();
+    const urls: string[] = [];
+    const deps = deliverySettingsFromEnv(
+      {
+        APP_ENV: 'staging',
+        TERMII_API_KEY: 'synthetic',
+        TERMII_SENDER_ID: 'Synthetic',
+        TERMII_BASE_URL: 'https://termii.example.test',
+        REDIS_URL: 'redis://localhost:6379',
+      },
+      () => {},
+      (url) => {
+        urls.push(url);
+        return redis;
+      },
+    );
+    expect(providers(deps)).toEqual({ [TERMII_PROVIDER]: TERMII_PROVIDER });
+    expect(urls).toEqual(['redis://localhost:6379']);
+    await deps.inbox?.changed('u1');
+    deps.inbox?.close();
+    expect(calls).toEqual(['del badge:u1', 'publish ch:user:u1', 'close']);
+  });
+
+  test('local prints SMS to the console sink for both vendors, never Twilio; no Redis means no signal', async () => {
+    const lines: string[] = [];
+    const deps = deliverySettingsFromEnv({ APP_ENV: 'local', ...TWILIO }, (line) =>
+      lines.push(line),
+    );
+    expect(providers(deps)).toEqual({
+      [TERMII_PROVIDER]: CONSOLE_PROVIDER,
+      [TWILIO_PROVIDER]: CONSOLE_PROVIDER,
+    });
+    await deps.smsSenders[TWILIO_PROVIDER]?.send({ to: '+2348000000000', body: 'b' });
+    expect(lines).toHaveLength(1);
+    expect(deps.inbox).toBeNull();
+  });
+
+  test('local keeps a configured Termii; the console sink fills only the missing vendor', () => {
+    const deps = deliverySettingsFromEnv(
+      {
+        APP_ENV: 'local',
+        TERMII_API_KEY: 'synthetic',
+        TERMII_SENDER_ID: 'Synthetic',
+        TERMII_BASE_URL: 'https://termii.example.test',
+      },
+      () => {},
+    );
+    expect(providers(deps)).toEqual({
+      [TERMII_PROVIDER]: TERMII_PROVIDER,
+      [TWILIO_PROVIDER]: CONSOLE_PROVIDER,
+    });
+  });
+
+  test('a hosted environment has a sender only for a vendor whose settings are all there', () => {
+    const partial = { APP_ENV: 'staging', TERMII_API_KEY: 'synthetic' };
+    expect(providers(deliverySettingsFromEnv(partial))).toEqual({});
+    expect(providers(deliverySettingsFromEnv({ ...partial, ...TWILIO }))).toEqual({
+      [TWILIO_PROVIDER]: TWILIO_PROVIDER,
+    });
+    const { TWILIO_AUTH_TOKEN: _token, ...noToken } = TWILIO;
+    expect(providers(deliverySettingsFromEnv({ APP_ENV: 'staging', ...noToken }))).toEqual({});
+  });
+
+  test('Twilio (GAP-MOD11-18): the from-number outside production only; a malformed SID gives no sender', () => {
+    const { TWILIO_MESSAGING_SERVICE_SID: _service, ...account } = TWILIO;
+    const number = { ...account, TWILIO_FROM_NUMBER: '+15005550006' };
+    expect(providers(deliverySettingsFromEnv({ APP_ENV: 'staging', ...number }))).toEqual({
+      [TWILIO_PROVIDER]: TWILIO_PROVIDER,
+    });
+    expect(providers(deliverySettingsFromEnv({ APP_ENV: 'production', ...number }))).toEqual({});
+    expect(providers(deliverySettingsFromEnv({ APP_ENV: 'production', ...TWILIO }))).toEqual({
+      [TWILIO_PROVIDER]: TWILIO_PROVIDER,
+    });
+    const malformed = { ...TWILIO, TWILIO_ACCOUNT_SID: 'ACnot-a-sid' };
+    expect(providers(deliverySettingsFromEnv({ APP_ENV: 'staging', ...malformed }))).toEqual({});
   });
 });

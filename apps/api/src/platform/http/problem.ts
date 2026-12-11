@@ -5,6 +5,7 @@ import { HTTPException } from 'hono/http-exception';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { ProblemError, type ProblemDetails } from '../errors';
 import type { AppEnv } from './context';
+import { matchedRoutes } from 'hono/route';
 
 /** Builds the problem document for a registry code (1MM-STD-13 section 2.1). */
 export const buildProblem = (
@@ -26,13 +27,25 @@ export const buildProblem = (
   };
 };
 
-/** Writes `application/problem+json`; `instance` is the path without the query string. */
+/**
+ * The path to show in a response or a log line: the matched route's template
+ * (`/admin/v1/invites/:token/accept`), never the concrete path, so a token, code or id carried in
+ * the path is not echoed back or written to the logs (MOD-01-QA-followup-no-secrets-in-responses).
+ * A request no route matches has no template and keeps its concrete path, without the query
+ * string (query strings can carry personal data).
+ */
+export const requestPathForOutput = (c: Context<AppEnv>) => {
+  const template = matchedRoutes(c).findLast((route) => route.method !== 'ALL')?.path;
+  return template ?? c.req.path;
+};
+
+/** Writes `application/problem+json`; `instance` is the route template (see `requestPathForOutput`). */
 export const problemResponse = (
   c: Context<AppEnv>,
   code: ProblemCode,
   details: ProblemDetails = {},
 ) => {
-  const body = buildProblem(code, c.req.path, c.get('requestId'), details);
+  const body = buildProblem(code, requestPathForOutput(c), c.get('requestId'), details);
   const headers: Record<string, string> = { 'Content-Type': PROBLEM_CONTENT_TYPE };
   if (body.retry_after_seconds !== undefined) {
     headers['Retry-After'] = String(body.retry_after_seconds);

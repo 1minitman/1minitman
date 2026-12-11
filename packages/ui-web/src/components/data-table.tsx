@@ -43,6 +43,8 @@ export interface DataTableColumn<TRow extends RowData> {
   cell: (row: TRow) => ReactNode;
   /** Only for fields the endpoint lists as indexed and sortable. */
   sortable?: boolean;
+  /** The direction a first press on this header asks for (a deadline: soonest first). */
+  firstDirection?: 'asc' | 'desc';
   /** False for columns that must stay (the name). Default true. */
   hideable?: boolean;
   /** Right-aligned tabular figures. */
@@ -161,6 +163,7 @@ export const DataTable = <TRow extends RowData>({
         // the API, so the value is never used: the accessor is there to pass that check.
         accessorFn: () => null,
         enableSorting: column.sortable === true,
+        ...(column.firstDirection ? { sortDescFirst: column.firstDirection === 'desc' } : {}),
         enableHiding: column.hideable !== false,
       })),
     [columns],
@@ -326,12 +329,15 @@ export const DataTable = <TRow extends RowData>({
                   scope="col"
                   className="sticky top-0 z-10 w-12 border-b border-border-strong bg-bg px-2"
                 >
-                  <Checkbox
-                    aria-label={labels.selectAllOnPage}
-                    checked={allSelected}
-                    indeterminate={someSelected}
-                    onChange={table.getToggleAllPageRowsSelectedHandler()}
-                  />
+                  {/* Phones show rows as cards with no header: the hidden control takes no focus. */}
+                  <span className="contents max-sm:hidden">
+                    <Checkbox
+                      aria-label={labels.selectAllOnPage}
+                      checked={allSelected}
+                      indeterminate={someSelected}
+                      onChange={table.getToggleAllPageRowsSelectedHandler()}
+                    />
+                  </span>
                 </th>
               ) : null}
               {visible.map((column) => {
@@ -361,19 +367,24 @@ export const DataTable = <TRow extends RowData>({
                     )}
                   >
                     {column.getCanSort() ? (
-                      <button
-                        type="button"
-                        aria-label={labels.sortBy(definition?.header ?? column.id)}
-                        onClick={column.getToggleSortingHandler()}
-                        className="inline-flex min-h-8 items-center gap-1 text-label uppercase"
-                      >
-                        {definition?.header}
-                        <SortIcon
-                          aria-hidden
-                          focusable={false}
-                          className={cn('size-4', direction ? 'text-fg' : 'text-fg-3')}
-                        />
-                      </button>
+                      <>
+                        {/* Phones hide the header (cards): the name stays for screen readers, and
+                          the sort button, which no one can see there, takes no focus. */}
+                        <span className="sm:hidden">{definition?.header}</span>
+                        <button
+                          type="button"
+                          aria-label={labels.sortBy(definition?.header ?? column.id)}
+                          onClick={column.getToggleSortingHandler()}
+                          className="inline-flex min-h-8 items-center gap-1 text-label uppercase max-sm:hidden"
+                        >
+                          {definition?.header}
+                          <SortIcon
+                            aria-hidden
+                            focusable={false}
+                            className={cn('size-4', direction ? 'text-fg' : 'text-fg-3')}
+                          />
+                        </button>
+                      </>
                     ) : (
                       definition?.header
                     )}

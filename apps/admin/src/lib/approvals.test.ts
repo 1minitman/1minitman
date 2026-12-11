@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   APPROVAL_STATUSES,
+  APPROVAL_TARGET_TYPES,
+  approvalsSearch,
+  isFiltered,
+  sortCaption,
+  sortColumn,
+  sortFrom,
+  type ApprovalDetail,
   actionLabel,
   agoText,
   approvalChanges,
@@ -253,49 +260,148 @@ describe('decisionView', () => {
     requested_by: OTHER,
     approver_id: null,
     permission_key: 'roles.manage',
+    can_decide: true,
+    refusal: null,
   };
-  const all = () => true;
+  const refused = (
+    reason: NonNullable<ApprovalDetail['refusal']>['reason'],
+    permission: string | null = null,
+  ) => ({ ...request, can_decide: false, refusal: { reason, permission } });
 
-  it('lets an admin with both permissions decide a pending request, and retry a failed one', () => {
-    expect(decisionView(request, ME, all)).toEqual({ kind: 'decide' });
-    expect(decisionView({ ...request, approver_id: ME }, ME, all)).toEqual({ kind: 'decide' });
-    expect(decisionView({ ...request, status: 'failed' }, ME, all)).toEqual({ kind: 'retry' });
+  it('lets the admin decide a pending request, and retry a failed one, when the API says so', () => {
+    expect(decisionView(request, ME)).toEqual({ kind: 'decide' });
+    expect(decisionView({ ...request, approver_id: ME }, ME)).toEqual({ kind: 'decide' });
+    expect(decisionView({ ...request, status: 'failed' }, ME)).toEqual({ kind: 'retry' });
   });
 
   it('gives the requester only Cancel, and only while it waits', () => {
-    expect(decisionView({ ...request, requested_by: ME }, ME, all)).toEqual({
-      kind: 'own',
-      canCancel: true,
-    });
-    expect(decisionView({ ...request, requested_by: ME, status: 'failed' }, ME, all)).toEqual({
+    const own = { ...refused('requester'), requested_by: ME };
+    expect(decisionView(own, ME)).toEqual({ kind: 'own', canCancel: true });
+    expect(decisionView({ ...own, status: 'failed' }, ME)).toEqual({
       kind: 'own',
       canCancel: false,
     });
   });
 
   it('names the approver when someone else is named', () => {
-    expect(decisionView({ ...request, approver_id: OTHER }, ME, all)).toEqual({
+    expect(decisionView({ ...refused('named_approver'), approver_id: OTHER }, ME)).toEqual({
       kind: 'other',
       approverId: OTHER,
     });
   });
 
-  it('names the first permission the admin lacks', () => {
-    expect(decisionView(request, ME, (key) => key !== 'approvals.decide')).toEqual({
+  it('names the permission the API says is missing, or the request’s own', () => {
+    expect(decisionView(refused('permission', 'approvals.decide'), ME)).toEqual({
       kind: 'missing',
       permission: 'approvals.decide',
     });
-    expect(decisionView(request, ME, (key) => key === 'approvals.decide')).toEqual({
+    expect(decisionView(refused('permission'), ME)).toEqual({
       kind: 'missing',
       permission: 'roles.manage',
     });
   });
 
+  it('says why for a scope or eligibility refusal, and shows nothing once it can’t be decided', () => {
+    expect(decisionView(refused('scope'), ME)).toEqual({
+      kind: 'refused',
+      why: 'admin.approvals.decides_scope',
+    });
+    expect(decisionView(refused('not_eligible'), ME)).toEqual({
+      kind: 'refused',
+      why: 'admin.approvals.decides_not_eligible',
+    });
+    // A named approver with no id to name, and a refusal the console doesn't know, fail closed.
+    expect(decisionView(refused('named_approver'), ME)).toEqual({
+      kind: 'refused',
+      why: 'admin.approvals.decides_not_eligible',
+    });
+    expect(decisionView({ ...request, can_decide: false }, ME)).toEqual({
+      kind: 'refused',
+      why: 'admin.approvals.decides_not_eligible',
+    });
+    expect(decisionView(refused('not_pending'), ME)).toEqual({ kind: 'closed' });
+  });
+
   it('has nothing to decide on a closed request, or before the admin is known', () => {
     for (const status of ['approved', 'rejected', 'expired', 'executed', 'cancelled'] as const) {
-      expect(decisionView({ ...request, status }, ME, all)).toEqual({ kind: 'closed' });
+      expect(decisionView({ ...request, status }, ME)).toEqual({ kind: 'closed' });
     }
-    expect(decisionView(request, undefined, all)).toEqual({ kind: 'closed' });
+    expect(decisionView(request, undefined)).toEqual({ kind: 'closed' });
+  });
+});
+
+describe('the list’s sort and filters', () => {
+  it('reads the URL within the contract’s bounds and drops the rest', () => {
+    expect(
+      approvalsSearch({
+        tab: 'all',
+        sort: 'expires_at:asc',
+        status: 'pending',
+        permission_key: 'roles.manage',
+        requester_id: '0193b0a4-1c2d-7e3f-8a9b-000000000001',
+        target_type: 'admin_role',
+        range: '7d',
+      }),
+    ).toEqual({
+      tab: 'all',
+      sort: 'expires_at:asc',
+      status: 'pending',
+      permission_key: 'roles.manage',
+      requester_id: '0193b0a4-1c2d-7e3f-8a9b-000000000001',
+      target_type: 'admin_role',
+      range: '7d',
+    });
+    expect(
+      approvalsSearch({
+        tab: 'other',
+        sort: 'reason:asc',
+        status: 'open',
+        permission_key: 'x'.repeat(101),
+        requester_id: 'not-a-uuid',
+        target_type: '',
+        range: 'forever',
+      }),
+    ).toEqual({});
+    // The default sort is left out of the URL.
+    expect(approvalsSearch({ sort: 'requested_at:asc' })).toEqual({});
+  });
+
+  it('keeps a custom range only with two days in order', () => {
+    expect(approvalsSearch({ range: 'custom', from: '2026-12-01', to: '2026-12-09' })).toEqual({
+      range: 'custom',
+      from: '2026-12-01',
+      to: '2026-12-09',
+    });
+    expect(approvalsSearch({ range: 'custom', from: '2026-12-09', to: '2026-12-01' })).toEqual({});
+    expect(approvalsSearch({ range: 'custom', from: '2026-12-01' })).toEqual({});
+    expect(approvalsSearch({ range: 'custom', from: '1 Dec', to: '2026-12-09' })).toEqual({});
+  });
+
+  it('knows when a filter is set', () => {
+    expect(isFiltered({})).toBe(false);
+    expect(isFiltered({ tab: 'all', sort: 'expires_at:desc' })).toBe(false);
+    for (const set of [
+      { status: 'pending' as const },
+      { permission_key: 'roles.manage' },
+      { requester_id: 'id' },
+      { target_type: 'admin_role' },
+      { range: 'today' as const },
+    ]) {
+      expect(isFiltered(set)).toBe(true);
+    }
+  });
+
+  it('maps the sort to the table and back, and captions it', () => {
+    expect(sortColumn('requested_at:asc')).toEqual({ columnId: 'requested_at', direction: 'asc' });
+    expect(sortColumn('expires_at:desc')).toEqual({ columnId: 'expires_at', direction: 'desc' });
+    expect(sortFrom('expires_at', 'asc')).toBe('expires_at:asc');
+    expect(sortFrom('reason', 'asc')).toBeUndefined();
+    expect(sortCaption('requested_at:asc')).toBe('Approval requests, oldest first');
+    expect(sortCaption('expires_at:asc')).toBe('Approval requests, expiring soonest first');
+  });
+
+  it('offers only target types the catalogue names', () => {
+    for (const type of APPROVAL_TARGET_TYPES) expect(targetLabel(type)).not.toBe(type);
   });
 });
 

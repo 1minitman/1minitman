@@ -1,5 +1,12 @@
-import { withWorkerTx } from '@1minitman/db';
-import { deliverNext, type DeliveryDeps, type Outcome } from '../notifications/deliver';
+import { otpSmsVendor, withWorkerTx } from '@1minitman/db';
+import { fanOutBroadcasts } from '../notifications/broadcasts';
+import {
+  deliverOne,
+  type Channel,
+  type DeliveryDeps,
+  type DeliverySettings,
+  type Outcome,
+} from '../notifications/deliver';
 import { defineJob } from '../platform/job';
 
 /** How long one run keeps polling for new rows; the next run starts on the minute (migration 0024). */
@@ -17,26 +24,35 @@ const sleep = (ms: number, signal?: AbortSignal) =>
   });
 
 export interface DeliverJobDeps {
-  settings: () => DeliveryDeps;
+  settings: () => DeliverySettings;
   runMs?: number;
   pollMs?: number;
   now?: () => number;
 }
 
 /**
- * `notifications.deliver` v1 (MOD-11-WRK-01a, TRX-149): e-mail only. Every minute (migration 0024);
- * each run takes due e-mail rows one by one until none is left, then polls every 2 s for about
- * 50 s, so a one-time code leaves within seconds. A row left waiting (no copy, no link base, no
- * field key, no vendor key) is skipped for the rest of the run and tried again by the next one;
- * the run logs, once, how many waited and why, by template code. Only counts, reasons and
- * template codes are logged (rule 23).
+ * `notifications.deliver` v1: e-mail (MOD-11-WRK-01a, TRX-149), SMS and in-app (MOD-11-WRK-01b,
+ * TRX-151). An SMS goes through the vendor `otpSmsVendor` names at that moment (GAP-MOD02-33), at
+ * most once (TRX-158). Due broadcasts are fanned out first, at the start of the run and whenever
+ * a poll finds nothing due (MOD-11-API-05b, TRX-167), so an approved broadcast's rows are written
+ * within seconds and then delivered like any other. Every minute (migration 0024); each run takes due rows one by one until none is left,
+ * then polls every 2 s for about 50 s, so a one-time code leaves within seconds. A row left
+ * waiting (no copy, no link base, no field key, no vendor key) is skipped for the rest of the run
+ * and tried again by the next one; the run logs, once, which templates waited and why, and its
+ * summary counts the waiting rows by reason, so rows stuck for days stay visible. After an inbox
+ * row commits, the member's clients are signalled (GAP-MOD11-16); a failure there is logged with
+ * the row's id only, and the badge rebuilds on read. Only ids, counts, reasons and template codes
+ * are logged (rule 23).
  */
 export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
   defineJob({
     name: 'notifications.deliver',
     expireInSeconds: 120,
     async handle(_payload, { database, logger, signal }) {
-      const settings = deps.settings();
+      const settings: DeliveryDeps = {
+        smsVendor: () => otpSmsVendor(database.sql),
+        ...deps.settings(),
+      };
       const now = deps.now ?? Date.now;
       const end = now() + (deps.runMs ?? RUN_MS);
       const skip: string[] = [];
@@ -46,32 +62,70 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
         failed: 0,
         waiting: 0,
       };
+      const channels: Partial<Record<Channel, number>> = {};
       const waiting = new Map<string, Set<string>>();
-      while (!signal?.aborted && now() < end) {
-        const delivered = await withWorkerTx(database, (tx) => deliverNext(tx, settings, skip));
-        if (!delivered) {
-          await sleep(deps.pollMs ?? POLL_MS, signal);
-          continue;
+      const waitingCounts: Record<string, number> = {};
+      const run = <T>(fn: Parameters<typeof withWorkerTx<T>>[1]) => withWorkerTx(database, fn);
+      const fanned = { batches: 0, written: 0, cancelled: 0, sent: 0 };
+      const fanOut = async () => {
+        const step = await fanOutBroadcasts(run, () => Boolean(signal?.aborted) || now() >= end);
+        fanned.batches += step.batches;
+        fanned.written += step.written;
+        fanned.cancelled += step.cancelled;
+        fanned.sent += step.sent;
+        for (const [reason, count] of Object.entries(step.waiting)) {
+          logger.warn('broadcasts left scheduled', { reason, count });
         }
-        counts[delivered.outcome.kind] += 1;
-        if (delivered.outcome.kind === 'waiting') {
-          skip.push(delivered.id);
-          const codes = waiting.get(delivered.outcome.reason) ?? new Set<string>();
-          waiting.set(delivered.outcome.reason, codes.add(delivered.templateCode));
+      };
+      try {
+        await fanOut();
+        while (!signal?.aborted && now() < end) {
+          const delivered = await deliverOne(run, settings, skip);
+          if (!delivered) {
+            await sleep(deps.pollMs ?? POLL_MS, signal);
+            if (!signal?.aborted && now() < end) await fanOut();
+            continue;
+          }
+          counts[delivered.outcome.kind] += 1;
+          channels[delivered.channel] = (channels[delivered.channel] ?? 0) + 1;
+          if (delivered.inboxOf && settings.inbox) {
+            await settings.inbox.changed(delivered.inboxOf).catch(() => {
+              logger.warn('inbox signal failed', { notification_id: delivered.id });
+            });
+          }
+          if (delivered.outcome.kind === 'waiting') {
+            const { reason } = delivered.outcome;
+            skip.push(delivered.id);
+            waiting.set(
+              reason,
+              (waiting.get(reason) ?? new Set<string>()).add(delivered.templateCode),
+            );
+            waitingCounts[reason] = (waitingCounts[reason] ?? 0) + 1;
+          }
+          if (delivered.outcome.kind === 'failed') {
+            logger.warn('notification failed', {
+              notification_id: delivered.id,
+              template: delivered.templateCode,
+              channel: delivered.channel,
+              error: delivered.outcome.error,
+            });
+          }
         }
-        if (delivered.outcome.kind === 'failed') {
-          logger.warn('notification e-mail failed', {
-            notification_id: delivered.id,
-            template: delivered.templateCode,
-            error: delivered.outcome.error,
-          });
-        }
+      } finally {
+        settings.inbox?.close();
+      }
+      if (fanned.batches + fanned.cancelled + fanned.sent > 0) {
+        logger.info('broadcasts fanned out', fanned);
       }
       for (const [reason, codes] of waiting) {
-        logger.warn('notification e-mails left queued', { reason, templates: [...codes].sort() });
+        logger.warn('notifications left queued', { reason, templates: [...codes].sort() });
       }
       if (counts.sent + counts.suppressed + counts.failed + counts.waiting > 0) {
-        logger.info('notification e-mails delivered', counts);
+        logger.info('notifications delivered', {
+          ...counts,
+          channels,
+          waiting_by_reason: waitingCounts,
+        });
       }
     },
   });

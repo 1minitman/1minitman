@@ -50,11 +50,14 @@ test.describe('navigation', () => {
           href: link.getAttribute('href') ?? '',
         })),
       );
-    expect(items).toHaveLength(30);
-    expect(new Set(items.map((item) => item.href)).size).toBe(30);
+    expect(items).toHaveLength(39);
+    expect(new Set(items.map((item) => item.href)).size).toBe(39);
     // A page that is built names itself as its board does (A03b: the item "Sessions &
     // security" opens the page "Sessions"); a page still to come carries the item's name.
-    const headings: Record<string, string> = { '/access/sessions': 'Sessions' };
+    const headings: Record<string, string> = {
+      '/access/sessions': 'Sessions',
+      '/platform/flags': 'Flags',
+    };
 
     for (const item of items) {
       await openEveryGroup(page);
@@ -116,24 +119,26 @@ test.describe('navigation', () => {
     await expect(overview).toHaveAttribute('aria-expanded', 'true');
     await overview.click();
     await expect(overview).toHaveAttribute('aria-expanded', 'false');
-    await page.getByTestId('shell.preferences.open').click();
+    await page.getByTestId('shell.user.open').click();
+    await page.getByTestId('shell.user.preferences').click();
     await expect(page).toHaveURL(/\/account\/preferences$/);
     await expect(overview).toHaveAttribute('aria-expanded', 'false');
   });
 });
 
 test.describe('focus order', () => {
-  test('at 1280 px: skip link, brand, palette, shortcuts, security, preferences, navigation, page', async ({
+  test('at 1280 px: skip link, brand, search, palette, shortcuts, bell, user menu, navigation, page', async ({
     page,
   }) => {
     await openShell(page, '/account/preferences');
-    expect(await tabOrder(page, 7)).toEqual([
+    expect(await tabOrder(page, 8)).toEqual([
       'Skip to content',
       'shell.brand.home',
+      'shell.search',
       'shell.palette.open',
       'shell.shortcuts.open',
-      'shell.security.open',
-      'shell.preferences.open',
+      'shell.bell',
+      'shell.user.open',
       'shell.nav.group.overview',
     ]);
     // After the navigation comes the page, never the top bar again.
@@ -146,17 +151,18 @@ test.describe('focus order', () => {
     expect(await page.evaluate(() => !!document.activeElement?.closest('main'))).toBe(true);
   });
 
-  test('at 375 px: skip link, Menu, brand, palette, preferences, then the page', async ({
+  test('at 375 px: skip link, Menu, brand, palette, bell, user menu, then the page', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 375, height: 800 });
     await openShell(page, '/account/preferences');
-    expect(await tabOrder(page, 5)).toEqual([
+    expect(await tabOrder(page, 6)).toEqual([
       'Skip to content',
       'shell.menu.open',
       'shell.brand.home',
       'shell.palette.open',
-      'shell.preferences.open',
+      'shell.bell',
+      'shell.user.open',
     ]);
     await page.keyboard.press('Tab');
     expect(await page.evaluate(() => !!document.activeElement?.closest('main'))).toBe(true);
@@ -169,14 +175,15 @@ test.describe('focus order', () => {
     await openShell(page, '/account/preferences');
     await page.getByTestId('shell.brand.home').click();
     await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeFocused();
-    await page.getByTestId('shell.preferences.open').click();
+    await page.getByTestId('shell.user.open').click();
+    await page.getByTestId('shell.user.preferences').click();
     await expect(page.getByRole('heading', { level: 1, name: 'Preferences' })).toBeFocused();
   });
 
   test('every top bar control shows a focus ring from the keyboard', async ({ page }) => {
     await openShell(page);
     await page.keyboard.press('Tab');
-    for (let step = 0; step < 4; step += 1) {
+    for (let step = 0; step < 6; step += 1) {
       await page.keyboard.press('Tab');
       const ring = await page.evaluate(() => {
         const style = getComputedStyle(document.activeElement!);
@@ -343,7 +350,8 @@ test.describe('failures', () => {
       refused += 1;
       return route.abort();
     });
-    await page.getByTestId('shell.preferences.open').click();
+    await page.getByTestId('shell.user.open').click();
+    await page.getByTestId('shell.user.preferences').click();
     // The router reloads the page once to fetch the file again, then gives up and says so.
     await expect(page.getByRole('heading', { name: "This page didn't load" })).toBeVisible();
     // The page's own alert; the toast region is another one, and stays empty.
@@ -365,7 +373,8 @@ test.describe('failures', () => {
   test('after a page fails, the navigation still opens other pages', async ({ page }) => {
     await openShell(page);
     await page.route(/\/assets\/.*preferences.*\.js$/, (route) => route.abort());
-    await page.getByTestId('shell.preferences.open').click();
+    await page.getByTestId('shell.user.open').click();
+    await page.getByTestId('shell.user.preferences').click();
     await expect(page.getByRole('heading', { name: "This page didn't load" })).toBeVisible();
     await page.getByTestId('shell.brand.home').click();
     await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();

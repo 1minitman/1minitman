@@ -2,8 +2,8 @@ import type { Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApprovalExecutor, ApprovalRegistry } from '../../admin-access';
+import { ADMIN_RULE46_KEYS, adminRuleProblem, remoteValueProblem } from '../domain/config-admin';
 import { withConfigNews, type ConfigNews } from './config-news';
-import { remoteValueProblem } from '../domain/config-admin';
 import { parseFlagRules } from '../domain/flags';
 
 // The admin config changes that need a second admin (MOD-02-API-05; rules 5–7; GAP-MOD02-18,
@@ -123,17 +123,55 @@ export const flagUpdateExecutor: ApprovalExecutor<FlagUpdate> = {
 const remoteUpdate = z.object({ value: z.unknown() }).strict();
 type RemoteUpdate = { value: unknown };
 
-const lockRemote = async (tx: Tx, key: string | null) =>
-  key === null
-    ? undefined
-    : (
-        await rows(
-          tx,
-          sql`SELECT value, value_type, min_value::float8 AS min_value,
-                     max_value::float8 AS max_value, permission_key, version
-                FROM remote_config WHERE key = ${key} FOR UPDATE`,
-        )
-      )[0];
+/** MOD-01 rule 46's idle pair: a write to either is checked against the other. */
+const IDLE_PAIR = ['admin.session_idle_minutes', 'admin.session_idle_warning_minutes'] as const;
+const isIdleKey = (key: string | null) => (IDLE_PAIR as readonly (string | null)[]).includes(key);
+
+/**
+ * Locks the row for the write. For either idle key, both rows are locked first, in key order, so
+ * two writes in flight (warning up, timeout down) run one after the other and the second is
+ * checked against what the first wrote; the same order everywhere means they cannot deadlock.
+ */
+const lockRemote = async (tx: Tx, key: string | null) => {
+  if (key === null) return undefined;
+  if (isIdleKey(key)) {
+    await tx.execute(sql`SELECT key FROM remote_config
+                          WHERE key IN (${IDLE_PAIR[0]}, ${IDLE_PAIR[1]})
+                          ORDER BY key FOR UPDATE`);
+  }
+  return (
+    await rows(
+      tx,
+      sql`SELECT value, value_type, min_value::float8 AS min_value,
+                 max_value::float8 AS max_value, permission_key, version
+            FROM remote_config WHERE key = ${key} FOR UPDATE`,
+    )
+  )[0];
+};
+
+/**
+ * The facts MOD-01 rule 46 compares an `admin.*` value with, read in the write's transaction
+ * after `lockRemote` (the idle pair is locked by then). The role rows are held with KEY SHARE,
+ * so a role named in the list cannot be deleted before the write commits.
+ */
+const adminRuleFacts = async (tx: Tx, key: string) => {
+  const roles =
+    key === 'admin.trusted_device_required_roles'
+      ? await rows(tx, sql`SELECT key FROM admin_roles FOR KEY SHARE`)
+      : [];
+  const idle = isIdleKey(key)
+    ? await rows(
+        tx,
+        sql`SELECT key, value FROM remote_config WHERE key IN (${IDLE_PAIR[0]}, ${IDLE_PAIR[1]})`,
+      )
+    : [];
+  const valueOf = (name: string) => idle.find((row) => row.key === name)?.value;
+  return {
+    roleKeys: new Set(roles.map((row) => String(row.key))),
+    idleMinutes: valueOf(IDLE_PAIR[0]),
+    idleWarningMinutes: valueOf(IDLE_PAIR[1]),
+  };
+};
 
 /** The remote-config permissions that have an executor; a row naming another one is refused. */
 export const REMOTE_CONFIG_PERMISSIONS = ['config.remote', 'sanctions.manage'] as const;
@@ -167,7 +205,13 @@ export const remoteUpdateExecutor = (permissionKey: string): ApprovalExecutor<Re
         details: { detail: `the key is now governed by ${String(row.permission_key)}` },
       };
     }
-    const problem = remoteValueProblem(row as never, change.value);
+    const problem =
+      remoteValueProblem(row as never, change.value) ??
+      // MOD-01 rule 46, checked when asked and again when approved: the other idle key or the
+      // roles may have changed in between.
+      ((ADMIN_RULE46_KEYS as readonly string[]).includes(key ?? '')
+        ? adminRuleProblem(key ?? '', change.value, await adminRuleFacts(tx, key ?? ''))
+        : null);
     return problem ? fieldError('value', problem) : null;
   },
   async execute(tx, { approvalId, targetId, change, requestedBy }) {
@@ -238,6 +282,8 @@ export const maintenanceStartExecutor: ApprovalExecutor<WindowCreate> = {
     return {
       before: null,
       after: { id: created?.id, ...change },
+      // The request named no window: it names the one made (TRX-178).
+      ...(created ? { createdId: String(created.id) } : {}),
       plain: [
         'id',
         'kind',

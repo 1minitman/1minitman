@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as SplatRouteImport } from './routes/$'
 import { Route as DesignRouteImport } from './routes/[_]design'
+import { Route as NotificationsRouteImport } from './routes/notifications'
 import { Route as OverviewRouteImport } from './routes/overview'
 import { Route as SignedOutRouteImport } from './routes/signed-out'
 import { Route as AccessGrantsRouteImport } from './routes/access.grants'
@@ -24,8 +25,19 @@ import { Route as EnrolMfaRouteImport } from './routes/enrol.mfa'
 import { Route as EnrolPasswordRouteImport } from './routes/enrol.password'
 import { Route as EnrolRecoveryCodesRouteImport } from './routes/enrol.recovery-codes'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
+import { Route as PlatformAppVersionsRouteImport } from './routes/platform.app-versions'
+import { Route as PlatformJobsRouteImport } from './routes/platform.jobs'
+import { Route as PlatformMaintenanceRouteImport } from './routes/platform.maintenance'
+import { Route as PlatformMarketsRouteImport } from './routes/platform.markets'
+import { Route as PlatformRateLimitsRouteImport } from './routes/platform.rate-limits'
+import { Route as PlatformRemoteConfigRouteImport } from './routes/platform.remote-config'
+import { Route as PlatformVendorsRouteImport } from './routes/platform.vendors'
+import { Route as PlatformWebhooksRouteImport } from './routes/platform.webhooks'
 import { Route as SignInIndexRouteImport } from './routes/sign-in.index'
 import { Route as SignInMfaRouteImport } from './routes/sign-in.mfa'
+import { Route as AccessAdminsIndexRouteImport } from './routes/access.admins.index'
+import { Route as AccessAdminsAdminIdRouteImport } from './routes/access.admins.$adminId'
+import { Route as AccessAdminsInviteRouteImport } from './routes/access.admins.invite'
 import { Route as AccessApprovalsIndexRouteImport } from './routes/access.approvals.index'
 import { Route as AccessApprovalsApprovalIdRouteImport } from './routes/access.approvals.$approvalId'
 import { Route as AccessAuditIndexRouteImport } from './routes/access.audit.index'
@@ -33,8 +45,15 @@ import { Route as AccessAuditChainRouteImport } from './routes/access.audit.chai
 import { Route as AccessRolesIndexRouteImport } from './routes/access.roles.index'
 import { Route as AccessRolesRoleIdRouteImport } from './routes/access.roles.$roleId'
 import { Route as AccessRolesNewRouteImport } from './routes/access.roles.new'
+import { Route as EngagementCataloguesIndexRouteImport } from './routes/engagement.catalogues.index'
+import { Route as PlatformFlagsIndexRouteImport } from './routes/platform.flags.index'
+import { Route as PlatformFlagsKeyRouteImport } from './routes/platform.flags.$key'
+import { Route as PlatformFlagsNewRouteImport } from './routes/platform.flags.new'
 import { Route as AccessAuditCreatedAtIdRouteImport } from './routes/access.audit.$createdAt.$id'
 import { Route as AccessRolesRoleIdEditRouteImport } from './routes/access.roles.$roleId_.edit'
+import { Route as EngagementCataloguesKindIndexRouteImport } from './routes/engagement.catalogues.$kind.index'
+import { Route as EngagementCataloguesKindIdRouteImport } from './routes/engagement.catalogues.$kind.$id'
+import { Route as EngagementCataloguesKindNewRouteImport } from './routes/engagement.catalogues.$kind.new'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -49,6 +68,11 @@ const SplatRoute = SplatRouteImport.update({
 const DesignRoute = DesignRouteImport.update({
   id: '/_design',
   path: '/_design',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NotificationsRoute = NotificationsRouteImport.update({
+  id: '/notifications',
+  path: '/notifications',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OverviewRoute = OverviewRouteImport.update({
@@ -111,6 +135,46 @@ const InviteTokenRoute = InviteTokenRouteImport.update({
   path: '/invite/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PlatformAppVersionsRoute = PlatformAppVersionsRouteImport.update({
+  id: '/platform/app-versions',
+  path: '/platform/app-versions',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformJobsRoute = PlatformJobsRouteImport.update({
+  id: '/platform/jobs',
+  path: '/platform/jobs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformMaintenanceRoute = PlatformMaintenanceRouteImport.update({
+  id: '/platform/maintenance',
+  path: '/platform/maintenance',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformMarketsRoute = PlatformMarketsRouteImport.update({
+  id: '/platform/markets',
+  path: '/platform/markets',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformRateLimitsRoute = PlatformRateLimitsRouteImport.update({
+  id: '/platform/rate-limits',
+  path: '/platform/rate-limits',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformRemoteConfigRoute = PlatformRemoteConfigRouteImport.update({
+  id: '/platform/remote-config',
+  path: '/platform/remote-config',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformVendorsRoute = PlatformVendorsRouteImport.update({
+  id: '/platform/vendors',
+  path: '/platform/vendors',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformWebhooksRoute = PlatformWebhooksRouteImport.update({
+  id: '/platform/webhooks',
+  path: '/platform/webhooks',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SignInIndexRoute = SignInIndexRouteImport.update({
   id: '/sign-in/',
   path: '/sign-in/',
@@ -119,6 +183,21 @@ const SignInIndexRoute = SignInIndexRouteImport.update({
 const SignInMfaRoute = SignInMfaRouteImport.update({
   id: '/sign-in/mfa',
   path: '/sign-in/mfa',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccessAdminsIndexRoute = AccessAdminsIndexRouteImport.update({
+  id: '/access/admins/',
+  path: '/access/admins/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccessAdminsAdminIdRoute = AccessAdminsAdminIdRouteImport.update({
+  id: '/access/admins/$adminId',
+  path: '/access/admins/$adminId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccessAdminsInviteRoute = AccessAdminsInviteRouteImport.update({
+  id: '/access/admins/invite',
+  path: '/access/admins/invite',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AccessApprovalsIndexRoute = AccessApprovalsIndexRouteImport.update({
@@ -157,6 +236,27 @@ const AccessRolesNewRoute = AccessRolesNewRouteImport.update({
   path: '/access/roles/new',
   getParentRoute: () => rootRouteImport,
 } as any)
+const EngagementCataloguesIndexRoute =
+  EngagementCataloguesIndexRouteImport.update({
+    id: '/engagement/catalogues/',
+    path: '/engagement/catalogues/',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const PlatformFlagsIndexRoute = PlatformFlagsIndexRouteImport.update({
+  id: '/platform/flags/',
+  path: '/platform/flags/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformFlagsKeyRoute = PlatformFlagsKeyRouteImport.update({
+  id: '/platform/flags/$key',
+  path: '/platform/flags/$key',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformFlagsNewRoute = PlatformFlagsNewRouteImport.update({
+  id: '/platform/flags/new',
+  path: '/platform/flags/new',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AccessAuditCreatedAtIdRoute = AccessAuditCreatedAtIdRouteImport.update({
   id: '/access/audit/$createdAt/$id',
   path: '/access/audit/$createdAt/$id',
@@ -167,11 +267,30 @@ const AccessRolesRoleIdEditRoute = AccessRolesRoleIdEditRouteImport.update({
   path: '/access/roles/$roleId/edit',
   getParentRoute: () => rootRouteImport,
 } as any)
+const EngagementCataloguesKindIndexRoute =
+  EngagementCataloguesKindIndexRouteImport.update({
+    id: '/engagement/catalogues/$kind/',
+    path: '/engagement/catalogues/$kind/',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const EngagementCataloguesKindIdRoute =
+  EngagementCataloguesKindIdRouteImport.update({
+    id: '/engagement/catalogues/$kind/$id',
+    path: '/engagement/catalogues/$kind/$id',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const EngagementCataloguesKindNewRoute =
+  EngagementCataloguesKindNewRouteImport.update({
+    id: '/engagement/catalogues/$kind/new',
+    path: '/engagement/catalogues/$kind/new',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
   '/_design': typeof DesignRoute
+  '/notifications': typeof NotificationsRoute
   '/overview': typeof OverviewRoute
   '/signed-out': typeof SignedOutRoute
   '/access/grants': typeof AccessGrantsRoute
@@ -184,22 +303,41 @@ export interface FileRoutesByFullPath {
   '/enrol/password': typeof EnrolPasswordRoute
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/platform/app-versions': typeof PlatformAppVersionsRoute
+  '/platform/jobs': typeof PlatformJobsRoute
+  '/platform/maintenance': typeof PlatformMaintenanceRoute
+  '/platform/markets': typeof PlatformMarketsRoute
+  '/platform/rate-limits': typeof PlatformRateLimitsRoute
+  '/platform/remote-config': typeof PlatformRemoteConfigRoute
+  '/platform/vendors': typeof PlatformVendorsRoute
+  '/platform/webhooks': typeof PlatformWebhooksRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in/': typeof SignInIndexRoute
+  '/access/admins/$adminId': typeof AccessAdminsAdminIdRoute
+  '/access/admins/invite': typeof AccessAdminsInviteRoute
   '/access/approvals/$approvalId': typeof AccessApprovalsApprovalIdRoute
   '/access/audit/chain': typeof AccessAuditChainRoute
   '/access/roles/$roleId': typeof AccessRolesRoleIdRoute
   '/access/roles/new': typeof AccessRolesNewRoute
+  '/platform/flags/$key': typeof PlatformFlagsKeyRoute
+  '/platform/flags/new': typeof PlatformFlagsNewRoute
+  '/access/admins/': typeof AccessAdminsIndexRoute
   '/access/approvals/': typeof AccessApprovalsIndexRoute
   '/access/audit/': typeof AccessAuditIndexRoute
   '/access/roles/': typeof AccessRolesIndexRoute
+  '/engagement/catalogues/': typeof EngagementCataloguesIndexRoute
+  '/platform/flags/': typeof PlatformFlagsIndexRoute
   '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
   '/access/roles/$roleId/edit': typeof AccessRolesRoleIdEditRoute
+  '/engagement/catalogues/$kind/$id': typeof EngagementCataloguesKindIdRoute
+  '/engagement/catalogues/$kind/new': typeof EngagementCataloguesKindNewRoute
+  '/engagement/catalogues/$kind/': typeof EngagementCataloguesKindIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
   '/_design': typeof DesignRoute
+  '/notifications': typeof NotificationsRoute
   '/overview': typeof OverviewRoute
   '/signed-out': typeof SignedOutRoute
   '/access/grants': typeof AccessGrantsRoute
@@ -212,23 +350,42 @@ export interface FileRoutesByTo {
   '/enrol/password': typeof EnrolPasswordRoute
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/platform/app-versions': typeof PlatformAppVersionsRoute
+  '/platform/jobs': typeof PlatformJobsRoute
+  '/platform/maintenance': typeof PlatformMaintenanceRoute
+  '/platform/markets': typeof PlatformMarketsRoute
+  '/platform/rate-limits': typeof PlatformRateLimitsRoute
+  '/platform/remote-config': typeof PlatformRemoteConfigRoute
+  '/platform/vendors': typeof PlatformVendorsRoute
+  '/platform/webhooks': typeof PlatformWebhooksRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in': typeof SignInIndexRoute
+  '/access/admins/$adminId': typeof AccessAdminsAdminIdRoute
+  '/access/admins/invite': typeof AccessAdminsInviteRoute
   '/access/approvals/$approvalId': typeof AccessApprovalsApprovalIdRoute
   '/access/audit/chain': typeof AccessAuditChainRoute
   '/access/roles/$roleId': typeof AccessRolesRoleIdRoute
   '/access/roles/new': typeof AccessRolesNewRoute
+  '/platform/flags/$key': typeof PlatformFlagsKeyRoute
+  '/platform/flags/new': typeof PlatformFlagsNewRoute
+  '/access/admins': typeof AccessAdminsIndexRoute
   '/access/approvals': typeof AccessApprovalsIndexRoute
   '/access/audit': typeof AccessAuditIndexRoute
   '/access/roles': typeof AccessRolesIndexRoute
+  '/engagement/catalogues': typeof EngagementCataloguesIndexRoute
+  '/platform/flags': typeof PlatformFlagsIndexRoute
   '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
   '/access/roles/$roleId/edit': typeof AccessRolesRoleIdEditRoute
+  '/engagement/catalogues/$kind/$id': typeof EngagementCataloguesKindIdRoute
+  '/engagement/catalogues/$kind/new': typeof EngagementCataloguesKindNewRoute
+  '/engagement/catalogues/$kind': typeof EngagementCataloguesKindIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
   '/_design': typeof DesignRoute
+  '/notifications': typeof NotificationsRoute
   '/overview': typeof OverviewRoute
   '/signed-out': typeof SignedOutRoute
   '/access/grants': typeof AccessGrantsRoute
@@ -241,17 +398,35 @@ export interface FileRoutesById {
   '/enrol/password': typeof EnrolPasswordRoute
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/platform/app-versions': typeof PlatformAppVersionsRoute
+  '/platform/jobs': typeof PlatformJobsRoute
+  '/platform/maintenance': typeof PlatformMaintenanceRoute
+  '/platform/markets': typeof PlatformMarketsRoute
+  '/platform/rate-limits': typeof PlatformRateLimitsRoute
+  '/platform/remote-config': typeof PlatformRemoteConfigRoute
+  '/platform/vendors': typeof PlatformVendorsRoute
+  '/platform/webhooks': typeof PlatformWebhooksRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in/': typeof SignInIndexRoute
+  '/access/admins/$adminId': typeof AccessAdminsAdminIdRoute
+  '/access/admins/invite': typeof AccessAdminsInviteRoute
   '/access/approvals/$approvalId': typeof AccessApprovalsApprovalIdRoute
   '/access/audit/chain': typeof AccessAuditChainRoute
   '/access/roles/$roleId': typeof AccessRolesRoleIdRoute
   '/access/roles/new': typeof AccessRolesNewRoute
+  '/platform/flags/$key': typeof PlatformFlagsKeyRoute
+  '/platform/flags/new': typeof PlatformFlagsNewRoute
+  '/access/admins/': typeof AccessAdminsIndexRoute
   '/access/approvals/': typeof AccessApprovalsIndexRoute
   '/access/audit/': typeof AccessAuditIndexRoute
   '/access/roles/': typeof AccessRolesIndexRoute
+  '/engagement/catalogues/': typeof EngagementCataloguesIndexRoute
+  '/platform/flags/': typeof PlatformFlagsIndexRoute
   '/access/audit/$createdAt/$id': typeof AccessAuditCreatedAtIdRoute
   '/access/roles/$roleId_/edit': typeof AccessRolesRoleIdEditRoute
+  '/engagement/catalogues/$kind/$id': typeof EngagementCataloguesKindIdRoute
+  '/engagement/catalogues/$kind/new': typeof EngagementCataloguesKindNewRoute
+  '/engagement/catalogues/$kind/': typeof EngagementCataloguesKindIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -259,6 +434,7 @@ export interface FileRouteTypes {
     | '/'
     | '/$'
     | '/_design'
+    | '/notifications'
     | '/overview'
     | '/signed-out'
     | '/access/grants'
@@ -271,22 +447,41 @@ export interface FileRouteTypes {
     | '/enrol/password'
     | '/enrol/recovery-codes'
     | '/invite/$token'
+    | '/platform/app-versions'
+    | '/platform/jobs'
+    | '/platform/maintenance'
+    | '/platform/markets'
+    | '/platform/rate-limits'
+    | '/platform/remote-config'
+    | '/platform/vendors'
+    | '/platform/webhooks'
     | '/sign-in/mfa'
     | '/sign-in/'
+    | '/access/admins/$adminId'
+    | '/access/admins/invite'
     | '/access/approvals/$approvalId'
     | '/access/audit/chain'
     | '/access/roles/$roleId'
     | '/access/roles/new'
+    | '/platform/flags/$key'
+    | '/platform/flags/new'
+    | '/access/admins/'
     | '/access/approvals/'
     | '/access/audit/'
     | '/access/roles/'
+    | '/engagement/catalogues/'
+    | '/platform/flags/'
     | '/access/audit/$createdAt/$id'
     | '/access/roles/$roleId/edit'
+    | '/engagement/catalogues/$kind/$id'
+    | '/engagement/catalogues/$kind/new'
+    | '/engagement/catalogues/$kind/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/$'
     | '/_design'
+    | '/notifications'
     | '/overview'
     | '/signed-out'
     | '/access/grants'
@@ -299,22 +494,41 @@ export interface FileRouteTypes {
     | '/enrol/password'
     | '/enrol/recovery-codes'
     | '/invite/$token'
+    | '/platform/app-versions'
+    | '/platform/jobs'
+    | '/platform/maintenance'
+    | '/platform/markets'
+    | '/platform/rate-limits'
+    | '/platform/remote-config'
+    | '/platform/vendors'
+    | '/platform/webhooks'
     | '/sign-in/mfa'
     | '/sign-in'
+    | '/access/admins/$adminId'
+    | '/access/admins/invite'
     | '/access/approvals/$approvalId'
     | '/access/audit/chain'
     | '/access/roles/$roleId'
     | '/access/roles/new'
+    | '/platform/flags/$key'
+    | '/platform/flags/new'
+    | '/access/admins'
     | '/access/approvals'
     | '/access/audit'
     | '/access/roles'
+    | '/engagement/catalogues'
+    | '/platform/flags'
     | '/access/audit/$createdAt/$id'
     | '/access/roles/$roleId/edit'
+    | '/engagement/catalogues/$kind/$id'
+    | '/engagement/catalogues/$kind/new'
+    | '/engagement/catalogues/$kind'
   id:
     | '__root__'
     | '/'
     | '/$'
     | '/_design'
+    | '/notifications'
     | '/overview'
     | '/signed-out'
     | '/access/grants'
@@ -327,23 +541,42 @@ export interface FileRouteTypes {
     | '/enrol/password'
     | '/enrol/recovery-codes'
     | '/invite/$token'
+    | '/platform/app-versions'
+    | '/platform/jobs'
+    | '/platform/maintenance'
+    | '/platform/markets'
+    | '/platform/rate-limits'
+    | '/platform/remote-config'
+    | '/platform/vendors'
+    | '/platform/webhooks'
     | '/sign-in/mfa'
     | '/sign-in/'
+    | '/access/admins/$adminId'
+    | '/access/admins/invite'
     | '/access/approvals/$approvalId'
     | '/access/audit/chain'
     | '/access/roles/$roleId'
     | '/access/roles/new'
+    | '/platform/flags/$key'
+    | '/platform/flags/new'
+    | '/access/admins/'
     | '/access/approvals/'
     | '/access/audit/'
     | '/access/roles/'
+    | '/engagement/catalogues/'
+    | '/platform/flags/'
     | '/access/audit/$createdAt/$id'
     | '/access/roles/$roleId_/edit'
+    | '/engagement/catalogues/$kind/$id'
+    | '/engagement/catalogues/$kind/new'
+    | '/engagement/catalogues/$kind/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   SplatRoute: typeof SplatRoute
   DesignRoute: typeof DesignRoute
+  NotificationsRoute: typeof NotificationsRoute
   OverviewRoute: typeof OverviewRoute
   SignedOutRoute: typeof SignedOutRoute
   AccessGrantsRoute: typeof AccessGrantsRoute
@@ -356,17 +589,35 @@ export interface RootRouteChildren {
   EnrolPasswordRoute: typeof EnrolPasswordRoute
   EnrolRecoveryCodesRoute: typeof EnrolRecoveryCodesRoute
   InviteTokenRoute: typeof InviteTokenRoute
+  PlatformAppVersionsRoute: typeof PlatformAppVersionsRoute
+  PlatformJobsRoute: typeof PlatformJobsRoute
+  PlatformMaintenanceRoute: typeof PlatformMaintenanceRoute
+  PlatformMarketsRoute: typeof PlatformMarketsRoute
+  PlatformRateLimitsRoute: typeof PlatformRateLimitsRoute
+  PlatformRemoteConfigRoute: typeof PlatformRemoteConfigRoute
+  PlatformVendorsRoute: typeof PlatformVendorsRoute
+  PlatformWebhooksRoute: typeof PlatformWebhooksRoute
   SignInMfaRoute: typeof SignInMfaRoute
   SignInIndexRoute: typeof SignInIndexRoute
+  AccessAdminsAdminIdRoute: typeof AccessAdminsAdminIdRoute
+  AccessAdminsInviteRoute: typeof AccessAdminsInviteRoute
   AccessApprovalsApprovalIdRoute: typeof AccessApprovalsApprovalIdRoute
   AccessAuditChainRoute: typeof AccessAuditChainRoute
   AccessRolesRoleIdRoute: typeof AccessRolesRoleIdRoute
   AccessRolesNewRoute: typeof AccessRolesNewRoute
+  PlatformFlagsKeyRoute: typeof PlatformFlagsKeyRoute
+  PlatformFlagsNewRoute: typeof PlatformFlagsNewRoute
+  AccessAdminsIndexRoute: typeof AccessAdminsIndexRoute
   AccessApprovalsIndexRoute: typeof AccessApprovalsIndexRoute
   AccessAuditIndexRoute: typeof AccessAuditIndexRoute
   AccessRolesIndexRoute: typeof AccessRolesIndexRoute
+  EngagementCataloguesIndexRoute: typeof EngagementCataloguesIndexRoute
+  PlatformFlagsIndexRoute: typeof PlatformFlagsIndexRoute
   AccessAuditCreatedAtIdRoute: typeof AccessAuditCreatedAtIdRoute
   AccessRolesRoleIdEditRoute: typeof AccessRolesRoleIdEditRoute
+  EngagementCataloguesKindIdRoute: typeof EngagementCataloguesKindIdRoute
+  EngagementCataloguesKindNewRoute: typeof EngagementCataloguesKindNewRoute
+  EngagementCataloguesKindIndexRoute: typeof EngagementCataloguesKindIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -390,6 +641,13 @@ declare module '@tanstack/react-router' {
       path: '/_design'
       fullPath: '/_design'
       preLoaderRoute: typeof DesignRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/notifications': {
+      id: '/notifications'
+      path: '/notifications'
+      fullPath: '/notifications'
+      preLoaderRoute: typeof NotificationsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/overview': {
@@ -476,6 +734,62 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof InviteTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/platform/app-versions': {
+      id: '/platform/app-versions'
+      path: '/platform/app-versions'
+      fullPath: '/platform/app-versions'
+      preLoaderRoute: typeof PlatformAppVersionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/jobs': {
+      id: '/platform/jobs'
+      path: '/platform/jobs'
+      fullPath: '/platform/jobs'
+      preLoaderRoute: typeof PlatformJobsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/maintenance': {
+      id: '/platform/maintenance'
+      path: '/platform/maintenance'
+      fullPath: '/platform/maintenance'
+      preLoaderRoute: typeof PlatformMaintenanceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/markets': {
+      id: '/platform/markets'
+      path: '/platform/markets'
+      fullPath: '/platform/markets'
+      preLoaderRoute: typeof PlatformMarketsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/rate-limits': {
+      id: '/platform/rate-limits'
+      path: '/platform/rate-limits'
+      fullPath: '/platform/rate-limits'
+      preLoaderRoute: typeof PlatformRateLimitsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/remote-config': {
+      id: '/platform/remote-config'
+      path: '/platform/remote-config'
+      fullPath: '/platform/remote-config'
+      preLoaderRoute: typeof PlatformRemoteConfigRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/vendors': {
+      id: '/platform/vendors'
+      path: '/platform/vendors'
+      fullPath: '/platform/vendors'
+      preLoaderRoute: typeof PlatformVendorsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/webhooks': {
+      id: '/platform/webhooks'
+      path: '/platform/webhooks'
+      fullPath: '/platform/webhooks'
+      preLoaderRoute: typeof PlatformWebhooksRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/sign-in/': {
       id: '/sign-in/'
       path: '/sign-in'
@@ -488,6 +802,27 @@ declare module '@tanstack/react-router' {
       path: '/sign-in/mfa'
       fullPath: '/sign-in/mfa'
       preLoaderRoute: typeof SignInMfaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/access/admins/': {
+      id: '/access/admins/'
+      path: '/access/admins'
+      fullPath: '/access/admins/'
+      preLoaderRoute: typeof AccessAdminsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/access/admins/$adminId': {
+      id: '/access/admins/$adminId'
+      path: '/access/admins/$adminId'
+      fullPath: '/access/admins/$adminId'
+      preLoaderRoute: typeof AccessAdminsAdminIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/access/admins/invite': {
+      id: '/access/admins/invite'
+      path: '/access/admins/invite'
+      fullPath: '/access/admins/invite'
+      preLoaderRoute: typeof AccessAdminsInviteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/access/approvals/': {
@@ -539,6 +874,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AccessRolesNewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/engagement/catalogues/': {
+      id: '/engagement/catalogues/'
+      path: '/engagement/catalogues'
+      fullPath: '/engagement/catalogues/'
+      preLoaderRoute: typeof EngagementCataloguesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/flags/': {
+      id: '/platform/flags/'
+      path: '/platform/flags'
+      fullPath: '/platform/flags/'
+      preLoaderRoute: typeof PlatformFlagsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/flags/$key': {
+      id: '/platform/flags/$key'
+      path: '/platform/flags/$key'
+      fullPath: '/platform/flags/$key'
+      preLoaderRoute: typeof PlatformFlagsKeyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/flags/new': {
+      id: '/platform/flags/new'
+      path: '/platform/flags/new'
+      fullPath: '/platform/flags/new'
+      preLoaderRoute: typeof PlatformFlagsNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/access/audit/$createdAt/$id': {
       id: '/access/audit/$createdAt/$id'
       path: '/access/audit/$createdAt/$id'
@@ -553,6 +916,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AccessRolesRoleIdEditRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/engagement/catalogues/$kind/': {
+      id: '/engagement/catalogues/$kind/'
+      path: '/engagement/catalogues/$kind'
+      fullPath: '/engagement/catalogues/$kind/'
+      preLoaderRoute: typeof EngagementCataloguesKindIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/engagement/catalogues/$kind/$id': {
+      id: '/engagement/catalogues/$kind/$id'
+      path: '/engagement/catalogues/$kind/$id'
+      fullPath: '/engagement/catalogues/$kind/$id'
+      preLoaderRoute: typeof EngagementCataloguesKindIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/engagement/catalogues/$kind/new': {
+      id: '/engagement/catalogues/$kind/new'
+      path: '/engagement/catalogues/$kind/new'
+      fullPath: '/engagement/catalogues/$kind/new'
+      preLoaderRoute: typeof EngagementCataloguesKindNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -560,6 +944,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   SplatRoute: SplatRoute,
   DesignRoute: DesignRoute,
+  NotificationsRoute: NotificationsRoute,
   OverviewRoute: OverviewRoute,
   SignedOutRoute: SignedOutRoute,
   AccessGrantsRoute: AccessGrantsRoute,
@@ -572,17 +957,35 @@ const rootRouteChildren: RootRouteChildren = {
   EnrolPasswordRoute: EnrolPasswordRoute,
   EnrolRecoveryCodesRoute: EnrolRecoveryCodesRoute,
   InviteTokenRoute: InviteTokenRoute,
+  PlatformAppVersionsRoute: PlatformAppVersionsRoute,
+  PlatformJobsRoute: PlatformJobsRoute,
+  PlatformMaintenanceRoute: PlatformMaintenanceRoute,
+  PlatformMarketsRoute: PlatformMarketsRoute,
+  PlatformRateLimitsRoute: PlatformRateLimitsRoute,
+  PlatformRemoteConfigRoute: PlatformRemoteConfigRoute,
+  PlatformVendorsRoute: PlatformVendorsRoute,
+  PlatformWebhooksRoute: PlatformWebhooksRoute,
   SignInMfaRoute: SignInMfaRoute,
   SignInIndexRoute: SignInIndexRoute,
+  AccessAdminsAdminIdRoute: AccessAdminsAdminIdRoute,
+  AccessAdminsInviteRoute: AccessAdminsInviteRoute,
   AccessApprovalsApprovalIdRoute: AccessApprovalsApprovalIdRoute,
   AccessAuditChainRoute: AccessAuditChainRoute,
   AccessRolesRoleIdRoute: AccessRolesRoleIdRoute,
   AccessRolesNewRoute: AccessRolesNewRoute,
+  PlatformFlagsKeyRoute: PlatformFlagsKeyRoute,
+  PlatformFlagsNewRoute: PlatformFlagsNewRoute,
+  AccessAdminsIndexRoute: AccessAdminsIndexRoute,
   AccessApprovalsIndexRoute: AccessApprovalsIndexRoute,
   AccessAuditIndexRoute: AccessAuditIndexRoute,
   AccessRolesIndexRoute: AccessRolesIndexRoute,
+  EngagementCataloguesIndexRoute: EngagementCataloguesIndexRoute,
+  PlatformFlagsIndexRoute: PlatformFlagsIndexRoute,
   AccessAuditCreatedAtIdRoute: AccessAuditCreatedAtIdRoute,
   AccessRolesRoleIdEditRoute: AccessRolesRoleIdEditRoute,
+  EngagementCataloguesKindIdRoute: EngagementCataloguesKindIdRoute,
+  EngagementCataloguesKindNewRoute: EngagementCataloguesKindNewRoute,
+  EngagementCataloguesKindIndexRoute: EngagementCataloguesKindIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

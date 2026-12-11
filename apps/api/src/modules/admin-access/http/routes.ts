@@ -90,6 +90,7 @@ const unwiredApprovals: ApprovalEngine = {
   reject: down,
   cancel: down,
   list: down,
+  count: down,
   get: down,
 };
 
@@ -119,6 +120,7 @@ const unwiredAuditLog: AuditLog = {
   entry: down,
   chainStatus: down,
   requestExport: down,
+  requestChainRun: down,
 };
 
 const unwiredExports: Exports = {

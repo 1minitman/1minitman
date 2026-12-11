@@ -3,7 +3,10 @@ import { LOCALES, translate, type Locale } from '@1minitman/i18n';
 import { themes } from '@1minitman/tokens';
 import Footer from '../components/Footer.astro';
 import Header from '../components/Header.astro';
+import LanguageSuggestion from '../components/LanguageSuggestion.astro';
+import SiteBanner from '../components/SiteBanner.astro';
 import { HTML_LANG, localizedPath } from '../lib/i18n';
+import type { SiteLocaleCode } from '../lib/language';
 import themeInit from '../inline/theme-init.js?raw';
 import '../styles/global.css';
 
@@ -18,8 +21,18 @@ interface Props {
   noindex?: boolean;
   /** False on the page that removes the service worker (/sw-kill). */
   serviceWorker?: boolean;
+  /** The locales this page is built in (W04): all of them, except English-only pages. */
+  locales?: readonly SiteLocaleCode[];
 }
-const { locale, title, description, path, noindex = false, serviceWorker = true } = Astro.props;
+const {
+  locale,
+  title,
+  description,
+  path,
+  noindex = false,
+  serviceWorker = true,
+  locales = LOCALES,
+} = Astro.props;
 const absolute = (p: string) => new URL(p, Astro.site).href;
 const canonical = absolute(localizedPath(locale, path));
 ---
@@ -33,7 +46,8 @@ const canonical = absolute(localizedPath(locale, path));
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
     {noindex && <meta name="robots" content="noindex" />}
-    {LOCALES.map((l) => <link rel="alternate" hreflang={l} href={absolute(localizedPath(l, path))} />)}
+    {/* The alternates name the same pages as the language switcher's links (W04). */}
+    {locales.map((l) => <link rel="alternate" hreflang={l} href={absolute(localizedPath(l, path))} />)}
     <link rel="alternate" hreflang="x-default" href={absolute(path)} />
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content={themes.light.bg} media="(prefers-color-scheme: light)" />
@@ -57,11 +71,13 @@ const canonical = absolute(localizedPath(locale, path));
     >
       {translate(locale, 'common.skipToContent')}
     </a>
-    <Header locale={locale} />
+    <SiteBanner locale={locale} />
+    {locale === 'en' && <LanguageSuggestion path={path} available={locales} />}
+    <Header locale={locale} path={path} locales={locales} />
     <main id="main" class="flex-1">
       <slot />
     </main>
-    <Footer locale={locale} />
+    <Footer locale={locale} path={path} locales={locales} />
   </body>
 </html>
 

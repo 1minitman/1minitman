@@ -13,6 +13,7 @@
     "test": "bun test"
   },
   "devDependencies": {
+    "@1minitman/i18n": "workspace:*",
     "@types/bun": "catalog:",
     "bun": "catalog:",
     "typescript": "catalog:"

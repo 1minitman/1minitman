@@ -52,6 +52,20 @@ export const SignedInSchema = z
   .openapi('MemberSignedIn');
 export type SignedIn = z.infer<typeof SignedInSchema>;
 
+/**
+ * The web app's answer in cookie mode (`X-Client-Mode: web`, MOD-03-API-09, TRX-145): the same,
+ * without the refresh token, which is set in the HttpOnly cookie on the API host.
+ */
+export const WebSignedInSchema = SignedInSchema.omit({ refresh_token: true }).openapi(
+  'MemberWebSignedIn',
+);
+export type WebSignedIn = z.infer<typeof WebSignedInSchema>;
+
+/** L3's answer: the token pair, or in cookie mode the access token only. */
+export const SignedInResponseSchema = z
+  .union([SignedInSchema, WebSignedInSchema])
+  .openapi('MemberSignedInResponse');
+
 /** Unseen device (rule 11): prove it with a code (L2 / L3) before a session is opened. */
 export const DeviceConfirmationRequiredSchema = z
   .object({
@@ -63,7 +77,7 @@ export const DeviceConfirmationRequiredSchema = z
   .openapi('DeviceConfirmationRequired');
 
 export const PasswordLoginResponseSchema = z
-  .discriminatedUnion('status', [SignedInSchema, DeviceConfirmationRequiredSchema])
+  .union([SignedInSchema, WebSignedInSchema, DeviceConfirmationRequiredSchema])
   .openapi('PasswordLoginResponse');
 export type PasswordLoginResponse = z.infer<typeof PasswordLoginResponseSchema>;
 

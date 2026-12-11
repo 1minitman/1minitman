@@ -8,6 +8,7 @@ import { checkIntegrity } from './application/integrity';
 import { createLockoutService } from './application/lockout-service';
 import { createOtpService } from './application/otp-service';
 import { checkNewPassword } from './application/passwords';
+import { phoneSignInBlocked, type SimSwapSignal } from './application/sim-swap';
 import {
   argon2CodeHasher,
   createPolicyCounter,
@@ -87,6 +88,12 @@ export {
   type TokenPair,
 } from './infrastructure/token-sessions';
 export { mountTokenRoutes, type TokenRoutesDeps } from './http/token-routes';
+export {
+  answerTokens,
+  refuseTokens,
+  webSessionGuard,
+  type WebSessionOptions,
+} from './http/web-session';
 
 // MOD-03-API-04: member sign-in. `signInMember` is the shared "sign in on this device" step that
 // the Google, Apple (API-06a) and phone (API-07) sign-ins call too.
@@ -140,8 +147,13 @@ export const createSignInModule = (deps: {
   sessions: SessionTokensType;
   logger: Logger;
   senders?: MemberSignInDeps['senders'];
+  /** `APP_ENV` and `SIM_SWAP_SIGNAL`: production without a vendor keeps codes off the phone. */
+  appEnv: string;
+  simSwap?: SimSwapSignal;
 }): SignInModule => {
-  const repository = createSignInStore(deps.database);
+  const repository = createSignInStore(deps.database, {
+    phoneCodesBlocked: phoneSignInBlocked(deps.appEnv, deps.simSwap),
+  });
   const pending = createRedisPendingSignIns({
     redis: deps.redis,
     ttlMinutes: () => createCredentialConfig(deps.database).otpTtlMinutes(),
@@ -180,7 +192,78 @@ export { mountSignupRoutes, type SignupRoutesDeps } from './http/signup-routes';
 // GAP-MOD03-62, GAP-MOD03-63: the account status the member guard reads.
 export { postgresAccountStatus } from './infrastructure/account-status';
 
+// MOD-03-API-05: password reset (R1-R4). The code e-mail (GAP-MOD03-24) and the session ports
+// (the token service, MOD-03-API-08's sign-out) are wired by the composition root once they are
+// ready for it; until then start or complete answers 503.
+export {
+  createPasswordReset,
+  normaliseEmail,
+  RESETTABLE_STATUSES,
+  type PasswordReset,
+  type PasswordResetDeps,
+  type ResetStore,
+  type ResetTokens,
+  type SessionEnder,
+  type SessionStarter,
+} from './application/password-reset';
+export {
+  createRedisResetTokens,
+  createResetStore,
+  resetTokenKey,
+} from './infrastructure/reset-store';
+export { createCredentialConfig } from './infrastructure/credential-store';
+export { mountResetRoutes, type ResetRoutesDeps } from './http/reset-routes';
+// MOD-03-API-08: the member's own account, sign-out and the entitlement source.
+export { createSignOut, type SignOut, type SignOutScope } from './infrastructure/sign-out';
+export {
+  createPasswordChange,
+  type PasswordChange,
+  type PasswordChangeDeps,
+} from './infrastructure/password-change';
+export {
+  createAccountRepository,
+  ENTITLEMENT_CACHE_TIMEOUT_MS,
+  postgresEntitlementSource,
+  redisEntitlementCache,
+  SETTINGS_DEFAULTS,
+  type AccountRepository,
+} from './infrastructure/account-repository';
+export { mountAccountRoutes, type AccountRoutesDeps } from './http/account-routes';
 // MOD-03-API-06a: Google and Apple sign-in, S2 linking and OB4 (rules 16, 18).
-export { createOAuthModule, oauthAudiencesFromEnv, type OAuthModuleDeps } from './oauth-module';
+export {
+  createOAuthModule,
+  createSignInMethodsModule,
+  oauthAudiencesFromEnv,
+  type OAuthModuleDeps,
+  type SignInMethodsModuleDeps,
+} from './oauth-module';
 export type { OAuthSignIn } from './application/oauth-sign-in';
 export { mountOAuthRoutes, type OAuthRoutesDeps } from './http/oauth-routes';
+
+// MOD-03-API-03b: onboarding steps, completion and the age gate.
+export { createOnboardingModule, type OnboardingModuleDeps } from './signup-module';
+export type { Onboarding } from './application/onboarding';
+export { mountOnboardingRoutes, type OnboardingRoutesDeps } from './http/onboarding-routes';
+
+// MOD-03-API-03c: nickname, location, consents and the legal read.
+export { createMemberSetupModule, type MemberSetupModuleDeps } from './signup-module';
+export type { MemberSetup } from './application/member-setup';
+export { mountMemberSetupRoutes, type MemberSetupRoutesDeps } from './http/member-setup-routes';
+
+// MOD-03-API-07: phone sign-in (P1; GAP-MOD03-34 to -40).
+export { createPhoneSignInModule, type PhoneSignInModuleDeps } from './phone-module';
+export type { PhoneSignIn } from './application/phone-sign-in';
+export {
+  consoleSimSwapSignal,
+  phoneSignInBlocked,
+  simSwapSignalFor,
+  type SimSwapSignal,
+  type SimSwapSignalMode,
+} from './application/sim-swap';
+export { mountPhoneSignInRoutes, type PhoneSignInRoutesDeps } from './http/phone-sign-in-routes';
+// MOD-03-API-06b: a member's sign-in methods (D17; rule 17).
+export type { SignInMethods } from './application/sign-in-methods';
+export {
+  mountSignInMethodsRoutes,
+  type SignInMethodsRoutesDeps,
+} from './http/sign-in-methods-routes';

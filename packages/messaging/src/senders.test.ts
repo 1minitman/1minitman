@@ -74,6 +74,24 @@ describe('Resend EmailSender', () => {
     expect(vendors.requests).toHaveLength(0);
   });
 
+  test('an empty idempotency key is refused before any call', async () => {
+    await expect(email.send({ ...message, idempotencyKey: '' })).rejects.toThrow(/idempotencyKey/);
+    expect(vendors.requests).toHaveLength(0);
+  });
+
+  test('an accepted answer with an empty id is unavailable: nothing proves it was sent', async () => {
+    const emptyId = createResendEmailSender({
+      apiKey: API_KEY,
+      from: 'Test <no-reply@example.test>',
+      timeoutMs: 200,
+      fetch: (() => Promise.resolve(Response.json({ id: '' }))) as unknown as typeof fetch,
+    });
+    expect(await failure(emptyId.send(message))).toMatchObject({
+      failure: 'unavailable',
+      retryable: true,
+    });
+  });
+
   test('a 4xx is rejected and not retryable', async () => {
     vendors.failNext({ kind: 'status', status: 422 });
     const error = await failure(email.send(message));

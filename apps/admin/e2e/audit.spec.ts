@@ -1,13 +1,31 @@
 import { expect, test, type Page } from '@playwright/test';
 import { answerApprovals } from './support/approvals';
-import { ROW, answerAudit, auditQueries, chainRun } from './support/audit';
+import {
+  DOWNLOAD_PATH,
+  EXPORT_ID,
+  ROW,
+  answerAudit,
+  answerExports,
+  auditQueries,
+  auditRows,
+  chainRun,
+  exportItem,
+  type ExportFixture,
+} from './support/audit';
 import { WIDTHS, violations } from './support/axe';
-import { fakeConsoleApi, type FakeState } from './support/console-api';
+import {
+  GOOD_CODE,
+  fakeConsoleApi,
+  forwardClock,
+  type FakeConsole,
+  type FakeState,
+} from './support/console-api';
 import { fontsReady } from './support/fonts';
 import { answerRbac } from './support/rbac';
 import { mockSystem } from './support/shell';
 
-// Admin spec A07, the reads (MOD-01-ADM-05a): the audit log, one row and the tamper check.
+// Admin spec A07: the reads (MOD-01-ADM-05a): the audit log, one row and the tamper check;
+// the export, my exports and Follow live (MOD-01-ADM-05b).
 // `/admin/v1` is answered by `support/console-api.ts` with the made-up rows of
 // `support/audit.ts`. Times are read in Lagos (UTC+1), the admin's own zone here.
 test.use({ timezoneId: 'Africa/Lagos' });
@@ -18,9 +36,14 @@ const open = async (
   page: Page,
   path: string,
   initial: Partial<Omit<FakeState, 'calls'>> = {},
-  options: { theme?: 'light' | 'dark' } & Parameters<typeof answerAudit>[1] = {},
+  options: {
+    theme?: 'light' | 'dark';
+    exports?: Parameters<typeof answerExports>[1];
+    /** Runs after the fakes are in place and before the page opens (a stream of its own). */
+    before?: (console: FakeConsole) => Promise<void>;
+  } & Parameters<typeof answerAudit>[1] = {},
 ) => {
-  const { theme, ...audit } = options;
+  const { theme, exports, before, ...audit } = options;
   await page.addInitScript((value) => {
     if (value) localStorage.setItem('mm-theme', value);
   }, theme);
@@ -29,6 +52,8 @@ const open = async (
   answerRbac(console);
   answerApprovals(console);
   answerAudit(console, audit);
+  answerExports(console, exports);
+  await before?.(console);
   await page.goto(path);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await fontsReady(page);
@@ -229,6 +254,234 @@ test.describe('tamper check', () => {
     await open(page, '/access/audit');
     await page.getByTestId('audit.chain-link').click();
     await expect(page).toHaveURL(/\/access\/audit\/chain$/);
+  });
+});
+
+const EXPORTER = [...READER, 'audit.export'];
+/** How often the console reads an export that is still building (`audit-export.tsx`). */
+const BUILDING_POLL_MS = 5_000;
+/** Moves the page's clock on one poll at a time until `shown` holds (at most a few polls). */
+const nextPollsUntil = (page: Page, shown: () => Promise<void>) =>
+  expect(async () => {
+    await forwardClock(page, BUILDING_POLL_MS);
+    await shown();
+  }).toPass({ intervals: [0], timeout: 10_000 });
+const exportCalls = (console: FakeConsole) => console.sent('POST /admin/v1/audit/exports');
+
+test.describe('audit export', () => {
+  test('exports the listed rows after "Confirm it\'s you", then downloads the ready file', async ({
+    page,
+  }) => {
+    // The page's clock: the outcome is read again on the next poll, not after real seconds.
+    await page.clock.install();
+    const items: ExportFixture[] = [];
+    const build = { done: false };
+    const console = await open(
+      page,
+      '/access/audit?action=member.',
+      { permissions: EXPORTER, recentlyVerified: false },
+      { exports: { items, build } },
+    );
+    await page.getByTestId('audit.export').click();
+    const dialog = page.getByRole('dialog', { name: 'Export the audit log' });
+    await expect(dialog.getByTestId('audit.export-filters')).toContainText(
+      'Action starts with: member.',
+    );
+    await expect(dialog).toContainText('always includes the tamper-check fingerprints');
+    await dialog.getByTestId('audit.export-from').fill('2026-11-02');
+    await dialog.getByTestId('audit.export-to').fill('2026-11-18');
+    await dialog.getByTestId('audit.export-reason').fill('Why');
+    await dialog.getByTestId('audit.export-start').click();
+    await expect(dialog).toContainText('Write at least 5 characters.');
+    expect(exportCalls(console)).toEqual([]);
+
+    await dialog.getByTestId('audit.export-format').selectOption('jsonl');
+    await dialog.getByTestId('audit.export-reason').fill('Regulator evidence for 2026');
+    await dialog.getByTestId('audit.export-start').click();
+    await expect(page.getByTestId('step-up')).toContainText('Needed to export the audit log.');
+    await page.getByTestId('step-up.code').fill(GOOD_CODE);
+    await page.getByTestId('step-up.confirm').click();
+
+    const outcome = page.getByTestId('audit.export-outcome');
+    await expect(outcome).toContainText('Building your file…');
+    build.done = true;
+    // Read again on each poll while building, until the outcome shows it.
+    await nextPollsUntil(page, () =>
+      expect(outcome).toContainText('Your export is ready', { timeout: 1_000 }),
+    );
+    await expect(outcome).toContainText('30,118 rows · 5.2 MB · The link works for 24 hours.');
+    expect(exportCalls(console)).toEqual([
+      {
+        from: '2026-11-01T23:00:00.000Z',
+        to: '2026-11-18T23:00:00.000Z',
+        filters: { action: 'member.' },
+        format: 'jsonl',
+        reason: 'Regulator evidence for 2026',
+      },
+      {
+        from: '2026-11-01T23:00:00.000Z',
+        to: '2026-11-18T23:00:00.000Z',
+        filters: { action: 'member.' },
+        format: 'jsonl',
+        reason: 'Regulator evidence for 2026',
+      },
+    ]);
+    // The try before "Confirm it's you" and the one after carry one key.
+    const keys = console.keys('POST /admin/v1/audit/exports');
+    expect(keys[1]).toBe(keys[0]);
+
+    await page.route(`**${DOWNLOAD_PATH}`, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'text/csv',
+        headers: { 'content-disposition': 'attachment; filename="audit.csv"' },
+        body: 'chain_seq,prev_hash,row_hash\n',
+      }),
+    );
+    const download = page.waitForEvent('download');
+    await outcome.getByTestId('audit.export-download').click();
+    expect((await download).suggestedFilename()).toBe('audit.csv');
+    expect(console.sent('POST /admin/v1/exports/{id}/download-link')).toHaveLength(1);
+  });
+
+  test('more than a year is stopped before sending', async ({ page }) => {
+    const console = await open(page, '/access/audit', { permissions: EXPORTER });
+    await page.getByTestId('audit.export').click();
+    const dialog = page.getByRole('dialog', { name: 'Export the audit log' });
+    await dialog.getByTestId('audit.export-from').fill('2025-11-01');
+    await dialog.getByTestId('audit.export-to').fill('2026-11-18');
+    await dialog.getByTestId('audit.export-reason').fill('Regulator evidence for 2026');
+    await dialog.getByTestId('audit.export-start').click();
+    await expect(dialog).toContainText('Pick one year or less to export.');
+    expect(exportCalls(console)).toEqual([]);
+  });
+
+  test('an export that fails says so', async ({ page }) => {
+    await page.clock.install();
+    await open(page, '/access/audit', { permissions: EXPORTER }, { exports: { after: 'failed' } });
+    await page.getByTestId('audit.export').click();
+    const dialog = page.getByRole('dialog', { name: 'Export the audit log' });
+    await dialog.getByTestId('audit.export-reason').fill('Regulator evidence for 2026');
+    await dialog.getByTestId('audit.export-start').click();
+    await nextPollsUntil(page, () =>
+      expect(page.getByTestId('audit.export-outcome')).toContainText("The export didn't finish", {
+        timeout: 1_000,
+      }),
+    );
+  });
+
+  test('my exports list each state, with Download only when ready', async ({ page }) => {
+    await page.route(`**${DOWNLOAD_PATH}`, (route) =>
+      route.fulfill({
+        status: 200,
+        headers: { 'content-disposition': 'attachment; filename="audit.csv"' },
+        body: '',
+      }),
+    );
+    const console = await open(
+      page,
+      '/access/audit',
+      { permissions: EXPORTER },
+      {
+        exports: {
+          items: [
+            exportItem(),
+            exportItem({
+              id: '00000000-0000-4000-8000-0000000e7a03',
+              status: 'expired',
+              created_at: '2026-11-10T09:00:00.000Z',
+            }),
+          ],
+        },
+      },
+    );
+    const mine = page.getByTestId('audit.exports');
+    await expect(mine.getByRole('heading')).toHaveText('Your audit exports');
+    await expect(mine).toContainText('Ready');
+    await expect(mine).toContainText('Expired');
+    await expect(mine.getByTestId('audit.exports-download')).toHaveCount(1);
+    const download = page.waitForEvent('download');
+    await mine.getByTestId('audit.exports-download').click();
+    await download;
+    expect(console.sent('POST /admin/v1/exports/{id}/download-link')).toHaveLength(1);
+    expect(console.state.calls.some((call) => call.path.includes(EXPORT_ID))).toBe(true);
+  });
+
+  test('without audit.export there is no Export and no exports list', async ({ page }) => {
+    await open(page, '/access/audit');
+    await expect(page.getByTestId('audit.table')).toBeVisible();
+    await expect(page.getByTestId('audit.export')).toHaveCount(0);
+    await expect(page.getByTestId('audit.exports')).toHaveCount(0);
+  });
+});
+
+test.describe('follow live', () => {
+  test('a new row on the stream appears at the top, marked new', async ({ page }) => {
+    const rows = auditRows();
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const console = await open(
+      page,
+      '/access/audit',
+      {},
+      {
+        rows,
+        before: async () => {
+          await page.route('**/admin/v1/stream', async (route) => {
+            await gate;
+            const data = {
+              id: '44830',
+              action: 'case.release',
+              created_at: new Date().toISOString(),
+            };
+            await route.fulfill({
+              status: 200,
+              contentType: 'text/event-stream',
+              body: `retry: 3600000\n\nevent: audit.appended\ndata: ${JSON.stringify({ type: 'audit.appended', data, at: data.created_at })}\n\n`,
+            });
+          });
+        },
+      },
+    );
+    const table = page.getByTestId('audit.table');
+    await expect(table.getByRole('row')).toHaveCount(5);
+    await page.getByTestId('audit.live').click();
+    await expect(page.getByTestId('audit.live')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('audit.live-note')).toContainText('Following live.');
+    const reads = auditQueries(console).length;
+
+    rows.push({
+      ...rows[0]!,
+      id: '44830',
+      created_at: '2026-11-19T20:14:02.000Z',
+      action: 'case.release',
+      reason: null,
+    });
+    release();
+    await expect(table.getByRole('row')).toHaveCount(6);
+    const fresh = table.getByRole('row').nth(1);
+    await expect(fresh).toContainText('case.release');
+    await expect(fresh).toContainText('New');
+    await expect(page.getByTestId('audit.live-note')).toContainText(
+      'New rows since you started following: 1.',
+    );
+    expect(auditQueries(console).length).toBeGreaterThan(reads);
+  });
+
+  test('a custom period cannot follow, and says why', async ({ page }) => {
+    await open(page, '/access/audit?range=custom&from=2026-11-02&to=2026-11-18');
+    await page.getByTestId('audit.live').click();
+    await expect(page.getByTestId('audit.live-note')).toContainText(
+      'Follow live needs a period that runs up to now.',
+    );
+  });
+
+  test('only a super admin is offered it', async ({ page }) => {
+    await open(page, '/access/audit', { roleKeys: ['reviewer'] });
+    await expect(page.getByTestId('audit.table')).toBeVisible();
+    await expect(page.getByTestId('audit.live')).toHaveCount(0);
   });
 });
 

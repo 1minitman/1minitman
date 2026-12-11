@@ -1,8 +1,14 @@
 import type { Tx } from '@1minitman/db';
+import type { ARGUMENT_COPY } from '@1minitman/i18n';
 import { adminUsers } from '@1minitman/db/schema';
 import { sql } from 'drizzle-orm';
 import type { FieldCipher } from '../../../platform/crypto';
-import { adminByEmail, allowedDomains, issueInvite } from './admin-management-executors';
+import {
+  adminByEmail,
+  allowedDomains,
+  issueInvite,
+  STAFF_LOCALE,
+} from './admin-management-executors';
 import type { AuditFn } from './audit-writer';
 
 // The first admins (MOD-01-API-09 (d), GAP-MOD01-06, TRX-025 as refined by TRX-134): once, with
@@ -10,6 +16,12 @@ import type { AuditFn } from './audit-writer';
 // and the break-glass account as an invite for its custodians only (no e-mail, no grant). That
 // invite, accepted with a password and a hardware passkey, seals the account `suspended`
 // (`activateIfReady`); only break-glass opens it. Run by the bootstrap CLI as actor `system`.
+
+/**
+ * N37's `name` for the first admins, whom no admin invites: copy, read where it is published
+ * (`ARGUMENT_COPY` of `@1minitman/i18n`, migration 0038, P-0307).
+ */
+export const INVITER_TEAM_KEY = 'n37.inviter.team' satisfies keyof typeof ARGUMENT_COPY;
 
 /** The seeded role the first admins hold, globally ([TR §7.3]). */
 export const BOOTSTRAP_ROLE = 'super_admin';
@@ -20,7 +32,8 @@ export type BootstrapRefusal =
   | 'address_in_use'
   | 'not_staff_domain'
   | 'no_staff_domains'
-  | 'no_super_admin_role';
+  | 'no_super_admin_role'
+  | 'no_inviter_copy';
 
 export class BootstrapRefused extends Error {
   override readonly name = 'BootstrapRefused';
@@ -102,6 +115,10 @@ export const bootstrapAdmins = async (
     sql`SELECT id::text AS id FROM admin_roles WHERE key = ${BOOTSTRAP_ROLE}`,
   );
   if (!role) throw new BootstrapRefused('no_super_admin_role');
+  const [team] = await tx.execute<{ value: string }>(sql`
+    SELECT value FROM i18n_strings
+     WHERE key = ${INVITER_TEAM_KEY} AND locale::text = ${STAFF_LOCALE} AND status = 'published'`);
+  if (!team) throw new BootstrapRefused('no_inviter_copy');
 
   const invites: BootstrapInvite[] = [];
   for (const person of people) {
@@ -127,6 +144,7 @@ export const bootstrapAdmins = async (
       adminId,
       email: person.email,
       approvalId: `bootstrap:${adminId}`,
+      inviterName: team.value,
     });
     await audit({
       action: 'admin.invite',

@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { CONFIG_PATH, stubConfig } from './config-stub';
 
 // The M1 shell [WEB §7]: every locale, at the four widths of 1MM-STD-01 §3.6, in both themes.
 const LOCALES = [
@@ -30,6 +31,7 @@ for (const { locale, path } of LOCALES) {
           viewport: { width, height: 800 },
           colorScheme: theme,
         });
+        await stubConfig(context);
         const page = await context.newPage();
         const { problems, requests } = watch(page);
         await page.goto(path);
@@ -45,9 +47,14 @@ for (const { locale, path } of LOCALES) {
         );
         expect(overflow, 'horizontal overflow in px').toBeLessThanOrEqual(0);
 
-        // Zero third-party requests before consent [WEB §3.10].
+        // Zero third-party requests before consent [WEB §3.10]. The one call elsewhere is the
+        // website's own API, at the address the build names (W06): its config, nothing more.
         const origin = new URL(baseURL!).origin;
-        expect(requests.filter((url) => new URL(url).origin !== origin)).toEqual([]);
+        const api = await page.getByTestId('banner').getAttribute('data-api-url');
+        const config = new URL(CONFIG_PATH, api!).href;
+        expect(requests.filter((url) => new URL(url).origin !== origin && url !== config)).toEqual(
+          [],
+        );
 
         // Nothing blocked by the Content-Security-Policy, no script error.
         expect(problems).toEqual([]);
@@ -68,6 +75,7 @@ test('a saved theme is applied before first paint, under the policy', async ({ b
   // The system says light, the visitor chose dark: the hashed inline script must run.
   const context = await browser.newContext({ colorScheme: 'light' });
   await context.addInitScript(() => localStorage.setItem('mm-theme', 'dark'));
+  await stubConfig(context);
   const page = await context.newPage();
   const { problems } = watch(page);
   await page.goto('/');

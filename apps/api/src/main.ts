@@ -1,3 +1,4 @@
+import { createAnalyticsModule } from './modules/analytics';
 import { assertAppEnv, createDatabase } from '@1minitman/db';
 import { RedisClient } from 'bun';
 import { createApp } from './app';
@@ -12,16 +13,25 @@ import {
   AUDIT_APPENDED_PERMISSION,
   onAuditCommitted,
 } from './modules/admin-access';
-import { createRangeBreachCheck } from './platform/passwords';
+import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
+import { createEntitlementResolver } from '@1minitman/entitlements';
 import {
   createCatalogueRepository,
   createMemberOptionsSource,
   registerCatalogueExecutors,
 } from './modules/catalogues';
 import {
+  createAnnouncementRepository,
+  createMemberAnnouncements,
+  createMemberPushTokens,
   createNotifications,
+  createBroadcastRepository,
+  createDeliveryLogs,
+  createTemplatePreview,
   createTemplateRepository,
+  registerAnnouncementExecutors,
+  registerBroadcastExecutors,
   registerTemplateExecutors,
 } from './modules/notifications';
 import {
@@ -38,14 +48,29 @@ import {
   accessTokenIssuer,
   accessTokenKeysFromEnv,
   createAccessTokens,
+  createCredentialConfig,
+  createAccountRepository,
   createCredentialCore,
   createEmailSignupModule,
+  createMemberSetupModule,
+  createOnboardingModule,
+  createPasswordReset,
+  createRedisResetTokens,
+  createResetStore,
+  createPhoneSignInModule,
   createSessionTokens,
   createOAuthModule,
+  createSignInMethodsModule,
   createSignInModule,
+  createPasswordChange,
+  createSignOut,
   oauthAudiencesFromEnv,
   integrityVerifierFor,
+  phoneSignInBlocked,
+  simSwapSignalFor,
   postgresAccountStatus,
+  postgresEntitlementSource,
+  redisEntitlementCache,
 } from './modules/member-identity';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
@@ -58,7 +83,11 @@ import {
 import { createRedisIdempotencyStore } from './platform/idempotency';
 import { createLogger } from './platform/logger';
 import { createR2Storage, r2ConfigFromEnv } from './platform/storage';
-import { createDirectorySnapshotStore, createTranslationsModule } from './modules/translations';
+import {
+  createDirectorySnapshotStore,
+  createTranslationsModule,
+  icuProblem,
+} from './modules/translations';
 import {
   createRequestMetrics,
   createSentryTelemetry,
@@ -79,6 +108,8 @@ import {
   publishPolicyChange,
   subscribeToPolicyChanges,
 } from './platform/rate-limit';
+import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
+import { createConsoleRepository } from './modules/console';
 import {
   createWebhookIntake,
   pendingRowWebhookQueue,
@@ -146,9 +177,8 @@ if (!sessionTokens) {
     missing: ['JWT_PRIVATE_KEY', 'JWT_PUBLIC_KEY'],
   });
 }
-// Member sign-in (MOD-03-API-04) on the credential core (API-01) and the token service. The code
-// senders stay unwired until MOD-11 seeds the code templates (GAP-MOD03-24, -46): the code steps
-// answer 503, as the password reset does.
+// The credential core (MOD-03-API-01), shared by sign-in, the password reset and the password
+// change (MOD-03-API-08).
 const credentialCore = createCredentialCore({
   database,
   redis,
@@ -157,6 +187,22 @@ const credentialCore = createCredentialCore({
   integrity: integrityVerifierFor(env.APP_ENV),
   logger,
 });
+// Password reset (MOD-03-API-05) behind R1-R4. The code e-mail (GAP-MOD03-24, MOD-11) and the
+// session ports (the token service, MOD-03-API-08's sign-out) are not wired to it yet, so start
+// and complete answer 503 for every address alike; verify works.
+const credentialConfig = createCredentialConfig(database);
+const memberRecovery = createPasswordReset({
+  otp: credentialCore.otp,
+  store: createResetStore(database),
+  tokens: createRedisResetTokens(redis),
+  newPassword: credentialCore.newPassword,
+  otpTtlMinutes: () => credentialConfig.otpTtlMinutes(),
+});
+// Member sign-in (MOD-03-API-04) on the credential core (API-01) and the token service. The code
+// senders stay unwired until MOD-11 seeds the code templates (GAP-MOD03-24, -46): the code steps
+// answer 503, as the password reset does. It shares the credential core above. The SIM-swap signal
+// (rule 15; GAP-MOD03-77) keeps production's new-device codes off the phone when no vendor answers.
+const simSwapSignal = simSwapSignalFor(env.SIM_SWAP_SIGNAL, logger);
 const memberSignIn = sessionTokens
   ? createSignInModule({
       database,
@@ -164,6 +210,8 @@ const memberSignIn = sessionTokens
       core: credentialCore,
       sessions: sessionTokens,
       logger,
+      appEnv: env.APP_ENV,
+      ...(simSwapSignal ? { simSwap: simSwapSignal } : {}),
     })
   : null;
 const memberAuthPorts = {
@@ -264,6 +312,17 @@ registerPlatformExecutors(
 // MOD-02-API-07: the catalogue changes that need a second admin.
 registerCatalogueExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
+registerBroadcastExecutors(adminAccess.approvalRegistry);
+registerAnnouncementExecutors(adminAccess.approvalRegistry);
+// Admin global search (MOD-00 stage B): modules register their result types here; each is read
+// only by the holders of its permission, checked by MOD-01's pipeline. None is registered yet
+// (members come with MOD-04).
+const adminSearchRegistry = createAdminSearchRegistry();
+const adminSearch = createAdminSearch({
+  registry: adminSearchRegistry,
+  ports: adminAccess.ports,
+  logger,
+});
 // The admin event stream (MOD-00-API-07): MOD-01 decides who receives each event.
 const adminStream = createAdminStreamHub({
   relay,
@@ -326,6 +385,11 @@ const configBootstrap = createConfigBootstrapModule({
   database,
   config: platformConfig,
   catalogueVersions: translations.versions,
+  // The public OAuth client ids for the web app (TRX-171): the audiences the API checks.
+  oauthClientIds: {
+    googleWeb: env.GOOGLE_OAUTH_WEB_CLIENT_ID,
+    appleServices: env.APPLE_SERVICES_ID,
+  },
 });
 const readOnlyGate = createReadOnlyGateModule({ database, logger });
 // Email sign-up (MOD-03-API-03a). The code e-mail waits for MOD-11's "Your code" template
@@ -339,6 +403,24 @@ const memberSignup = createEmailSignupModule({
   integrity: integrityVerifierFor(env.APP_ENV),
   ...(sessionTokens ? { sessions: sessionTokens } : {}),
   logger,
+});
+// Onboarding (MOD-03-API-03b): the steps after the e-mail code, the age gate and completion.
+const memberOnboarding = createOnboardingModule({
+  database,
+  redis,
+  breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
+  outbox: notifications.outbox,
+  logger,
+});
+// Nickname, location, consents and the legal read (MOD-03-API-03c).
+const memberSetup = createMemberSetupModule({ database, logger, appEnv: env.APP_ENV });
+// Product events (MOD-18-API-02). Answers 503 until the owner sets `analytics.batch_max_events`
+// (GAP-MOD18-18).
+const analytics = createAnalyticsModule({
+  database,
+  redis,
+  logger,
+  remoteConfig: platformConfig.remoteConfig,
 });
 
 // Google and Apple sign-in (MOD-03-API-06a) on the same core and sign-in step. The S2 code e-mail
@@ -357,6 +439,32 @@ const memberOAuth =
         logger,
       })
     : null;
+// Phone sign-in (MOD-03-API-07) on the same core and sign-in step. The SMS sender waits for MOD-11's
+// template (GAP-MOD03-36): both routes answer 503 until it is wired. Production answers 404
+// `feature_disabled` until a SIM-swap vendor answers (rule 15; GAP-MOD03-77).
+if (phoneSignInBlocked(env.APP_ENV, simSwapSignal)) {
+  logger.warn('phone sign-in is off in production: no SIM-swap vendor (GAP-MOD03-77)');
+}
+const memberPhone = memberSignIn
+  ? createPhoneSignInModule({
+      database,
+      core: credentialCore,
+      signIn: memberSignIn,
+      appEnv: env.APP_ENV,
+      ...(simSwapSignal ? { simSwap: simSwapSignal } : {}),
+      logger,
+    })
+  : null;
+// MOD-03-API-06b: D17's sign-in methods, beside the providers they link.
+const memberSignInMethods = memberOAuth
+  ? createSignInMethodsModule({
+      database,
+      redis,
+      core: credentialCore,
+      audiences: oauthAudiencesFromEnv(env),
+      logger,
+    })
+  : null;
 
 const app = createApp({
   env,
@@ -375,17 +483,56 @@ const app = createApp({
     },
     idempotency: createRedisIdempotencyStore(redis),
     realtime: { gateway, adminStream },
+    adminSearch,
     webhooks,
     notifications,
     siteConfig: platformConfig.siteConfig,
     configBootstrap,
     readOnlyGate,
     memberIdentity: {
-      ...(sessionTokens ? { tokens: sessionTokens } : {}),
+      reset: memberRecovery,
+      // MOD-03-API-09: the billing web app's cookie session; writes only from allowed origins.
+      web: { appEnv: env.APP_ENV, allowedOrigins: env.CORS_ALLOWED_ORIGINS },
+      ...(sessionTokens
+        ? {
+            tokens: sessionTokens,
+            signOut: createSignOut({ database, tokens: sessionTokens, logger }),
+          }
+        : {}),
+      // PUT /v1/me/password (MOD-03-API-08, GAP-MOD03-76): re-auth's check, the E5 policy.
+      ...(sessionTokens && memberSignIn
+        ? {
+            passwordChange: createPasswordChange({
+              database,
+              checkCurrent: (memberId, password) => memberSignIn.checkPassword(memberId, password),
+              newPassword: credentialCore.newPassword,
+              tokens: sessionTokens,
+              logger,
+            }),
+          }
+        : {}),
+      // MOD-03-API-08: the member's own account and the read-only entitlements (ruling R2).
+      repository: createAccountRepository(database),
+      entitlements: createEntitlementResolver({
+        source: postgresEntitlementSource(database),
+        cache: redisEntitlementCache(redis),
+        onCacheError: (operation, error) =>
+          logger.warn('entitlement cache unavailable, read from the database', {
+            operation,
+            error: error instanceof Error ? error.message : String(error),
+          }),
+      }),
       ...(memberSignIn ? { signIn: memberSignIn } : {}),
     },
     memberSignup,
     ...(memberOAuth ? { memberOAuth } : {}),
+    memberOnboarding,
+    memberSetup,
+    ...(memberPhone ? { memberPhone } : {}),
+    ...(memberSignInMethods ? { memberSignInMethods } : {}),
+    memberAnnouncements: createMemberAnnouncements(database),
+    memberPushTokens: createMemberPushTokens(database),
+    analyticsEvents: analytics.ingest,
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),
@@ -397,7 +544,26 @@ const app = createApp({
       adminDevices: adminAccess.adminDevices,
       breakGlass: adminAccess.breakGlass,
     },
-    notificationTemplates: { repository: createTemplateRepository(adminDatabase) },
+    notificationTemplates: {
+      repository: createTemplateRepository(adminDatabase),
+      // MOD-11-API-04b: preview and the e-mail test send, through the API's e-mail sender. Both
+      // link bases are optional (GAP-MOD11-20): unset, a `{link}` part says so.
+      preview: createTemplatePreview({
+        database: adminDatabase,
+        email: notifications.email,
+        links: { site: env.PUBLIC_SITE_URL, console: env.ADMIN_CONSOLE_ORIGIN },
+        icuCheck: (value) => {
+          const problem = icuProblem(value);
+          return problem?.code === 'icu_syntax'
+            ? { message: problem.message, line: problem.line, column: problem.column }
+            : null;
+        },
+      }),
+    },
+    notificationBroadcasts: { repository: createBroadcastRepository(adminDatabase) },
+    notificationAnnouncements: { repository: createAnnouncementRepository(adminDatabase) },
+    notificationLogs: createDeliveryLogs({ database: adminDatabase }),
+    console: { repository: createConsoleRepository(adminDatabase) },
     configAdmin: {
       repository: createConfigAdminRepository(adminDatabase),
       dropFlagCache: async () => {
@@ -412,6 +578,11 @@ const app = createApp({
     },
   },
 });
+
+// The dummy hash an unknown e-mail is checked against (admin and member sign-in), made before the
+// server listens: otherwise the first unknown e-mail after each start also pays for making it, a
+// timing difference rule 8 (MOD-01) forbids (P-0296).
+await dummyPasswordHash();
 
 // `fetch` passes the server on, so the WebSocket route can upgrade the request.
 const server = Bun.serve({

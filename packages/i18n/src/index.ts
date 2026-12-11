@@ -25,3 +25,12 @@ export const translate = (locale: Locale, key: MessageKey): string =>
   catalogues[locale][key] ?? en[key];
 
 export const createTranslator = (locale: Locale) => (key: MessageKey) => translate(locale, key);
+
+export {
+  ARGUMENT_COPY,
+  NOTIFICATION_ARGUMENTS,
+  TEMPLATE_COPY,
+  sampleArguments,
+  templateKeys,
+} from './notification-copy';
+export type { NotificationArgument, TemplateCode, TemplateCopy } from './notification-copy';

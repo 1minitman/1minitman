@@ -7,6 +7,7 @@ import {
   FilterBar,
   Notice,
   Select,
+  StatusBadge,
   TextInput,
   resolveDateRange,
   type DataTableColumn,
@@ -15,9 +16,11 @@ import {
 } from '@1minitman/ui-web';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { AUDIT_PAGE_SIZE, auditListQuery } from '../access/audit-queries';
-import { useAdminNames } from '../access/rbac-queries';
+import { onAuditAppended } from '../access/audit-events';
+import { ExportButton, MyExports } from '../access/audit-export';
+import { useAdminNames, useHolds } from '../access/rbac-queries';
 import { LoadFailed, Loading, accessCrumbs } from '../access/rbac-ui';
 import {
   ACTOR_KINDS,
@@ -28,6 +31,7 @@ import {
   auditSearch,
   auditTime,
   cleanFilters,
+  isSuperAdmin,
   rangeRefusal,
   searchFilters,
   type AuditEntry,
@@ -96,6 +100,10 @@ function AuditLog() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const { names, admins, allowed: canListAdmins } = useAdminNames();
+  const { me, holds } = useHolds();
+  const canExport = holds('audit.export');
+  // "Follow live" is for super admins only (GAP-MOD01-50); the event itself needs audit.read.
+  const canFollow = isSuperAdmin(me);
   const [{ zone, label: zoneLabel }] = useState(ownZone);
   // "Last 24 hours" is counted from when the page (or the range) was chosen, so the query and
   // its pages stay one search; Refresh moves it on.
@@ -147,8 +155,23 @@ function AuditLog() {
     return [{ id: key, label, removeLabel: t('admin.audit.remove_filter', { filter: label }) }];
   });
 
+  // Following live: each new row moves the period's end to now and reads the first page again,
+  // so a row that matches the filters appears at the top. A custom period has a fixed end.
+  const [live, setLive] = useState(false);
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
+  const following = live && canFollow && range.preset !== 'custom';
+  useEffect(() => {
+    if (!following) return;
+    return onAuditAppended((row) => {
+      setFresh((current) => new Set(current).add(row.id));
+      setCursor(undefined);
+      setAt(new Date());
+    });
+  }, [following]);
+
   const refusal = query.error instanceof ApiError ? rangeRefusal(query.error.problem) : undefined;
   const rows = query.data?.items ?? [];
+  const freshShown = following ? rows.filter((entry) => fresh.has(entry.id)).length : 0;
   const page = query.data;
 
   const columns: DataTableColumn<AuditEntry>[] = [
@@ -166,6 +189,11 @@ function AuditLog() {
           >
             {time.local}
             <span className="sr-only"> ({time.utc})</span>
+            {following && fresh.has(entry.id) ? (
+              <span className="ml-2">
+                <StatusBadge tone="info">{t('admin.audit.live_new')}</StatusBadge>
+              </span>
+            ) : null}
           </time>
         );
       },
@@ -251,11 +279,14 @@ function AuditLog() {
         description={t('admin.audit.description')}
         crumbs={accessCrumbs({ label: t('admin.audit.title') })}
         actions={
-          <Button asChild variant="secondary" size="compact">
-            <Link to="/access/audit/chain" data-testid="audit.chain-link">
-              {t('admin.audit.chain_link')}
-            </Link>
-          </Button>
+          <>
+            <Button asChild variant="secondary" size="compact">
+              <Link to="/access/audit/chain" data-testid="audit.chain-link">
+                {t('admin.audit.chain_link')}
+              </Link>
+            </Button>
+            {canExport ? <ExportButton filters={filters} timeZone={zone} /> : null}
+          </>
         }
       />
       <div className="mb-4 flex flex-wrap items-end gap-x-6 gap-y-3">
@@ -297,7 +328,33 @@ function AuditLog() {
         >
           {t('admin.audit.refresh')}
         </Button>
+        {canFollow ? (
+          <Button
+            variant={live ? 'primary' : 'secondary'}
+            size="compact"
+            aria-pressed={live}
+            data-testid="audit.live"
+            onClick={() => {
+              setFresh(new Set());
+              setLive((current) => !current);
+            }}
+          >
+            {t('admin.audit.live')}
+          </Button>
+        ) : null}
       </div>
+      {live && canFollow ? (
+        <div className="mb-4" data-testid="audit.live-note" role="status">
+          {following ? (
+            <Notice tone="info" title={t('admin.audit.live_on')}>
+              {freshShown > 0 ? t('admin.audit.live_count', { count: freshShown }) : null}
+            </Notice>
+          ) : (
+            <Notice tone="warning" title={t('admin.audit.live_custom')} />
+          )}
+        </div>
+      ) : null}
+      {canExport ? <MyExports timeZone={zone} /> : null}
       <FilterBar
         className="mb-4"
         label={t('admin.audit.filters_label')}

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
 import {
   adminAuditLog,
@@ -10,8 +10,8 @@ import {
   adminUserRoles,
   adminUsers,
 } from '@1minitman/db/schema';
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { createApp } from '../../app';
+import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
+import { createApp, type AppDeps } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
 import {
   TEST_COUNTRY_CODES,
@@ -19,6 +19,7 @@ import {
   TEST_JOB_PREFIX,
   TEST_SECRET_REF_PREFIX,
 } from '@1minitman/db/test-support';
+import { createLogger } from '../../platform/logger';
 import { testAppDeps } from '../../platform/observability/test-support';
 import type { AdminEventInput } from '../../platform/realtime';
 import {
@@ -55,6 +56,7 @@ describe.skipIf(!url || !queueUrl || !memberUrl)('the platform admin API on Post
   let access: AdminAccess;
   let app: ReturnType<typeof createApp>;
   let unwiredApp: ReturnType<typeof createApp>;
+  let appDeps: AppDeps;
   const run = crypto.randomUUID().slice(0, 8);
   const letters = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'a');
   const admins: string[] = [];
@@ -250,13 +252,14 @@ describe.skipIf(!url || !queueUrl || !memberUrl)('the platform admin API on Post
       auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
       adminAccess: { readMe: access.readMe, approvals: access.approvals },
     };
-    app = createApp({
+    appDeps = {
       ...base,
       surfaces: {
         ...surfaces,
         platformAdmin: { repository: createPlatformAdminRepository(database) },
       },
-    });
+    };
+    app = createApp(appDeps);
     unwiredApp = createApp({ ...base, surfaces });
   });
 
@@ -470,6 +473,94 @@ describe.skipIf(!url || !queueUrl || !memberUrl)('the platform admin API on Post
       ]);
       const audit = await lastAudit(vendor);
       expect(JSON.stringify(audit)).not.toContain('vault://');
+    });
+
+    test('rule 16: no vendor secret reaches a log line, an answer or an audit row', async () => {
+      // A known secret under the vendor-shaped keys the database refuses, and the row's own
+      // vault reference, driven through a refused write, an approved write and a rotation with
+      // every logger in the process at debug and captured.
+      const secret = `canary-${letters}-not-a-real-secret`;
+      const ref = `${TEST_SECRET_REF_PREFIX}${letters}`;
+      const lines: string[] = [];
+      const capture = (...args: unknown[]) => {
+        lines.push(
+          args.map((arg) => (typeof arg === 'string' ? arg : JSON.stringify(arg))).join(' '),
+        );
+      };
+      const spies = (['log', 'error', 'warn', 'info', 'debug'] as const).map((method) =>
+        spyOn(console, method).mockImplementation(capture),
+      );
+      const loud = createApp({ ...appDeps, logger: createLogger('debug') });
+      const path = `/config/vendors/${vendor}`;
+      const started = new Date();
+      const answers: string[] = [];
+      try {
+        for (const settings of [
+          { api_key: secret },
+          { region: { webhook_secret: secret } },
+          { smtp: [{ smtp_password: secret }] },
+        ]) {
+          const res = await call(
+            editor,
+            'PATCH',
+            path,
+            { settings, reason },
+            { 'if-match': await etagOf(path) },
+            loud,
+          );
+          expect(res.status).toBe(422);
+          answers.push(await res.text());
+        }
+        const updated = await call(
+          editor,
+          'PATCH',
+          path,
+          { settings: { plan: 'scan', regions: ['eu'] }, reason },
+          { 'if-match': await etagOf(path) },
+          loud,
+        );
+        const updatedBody = await updated.text();
+        answers.push(updatedBody);
+        await approve(new Response(updatedBody, { status: updated.status }));
+        const rotated = await call(editor, 'POST', `${path}/rotate-secret`, { reason }, {}, loud);
+        const rotatedBody = await rotated.text();
+        answers.push(rotatedBody);
+        await approve(new Response(rotatedBody, { status: rotated.status }));
+        answers.push(await (await call(editor, 'GET', path, undefined, {}, loud)).text());
+      } finally {
+        for (const spy of spies) spy.mockRestore();
+      }
+      // The scan saw the requests: an empty capture would prove nothing.
+      // Six requests, each logged as its route (three refusals, two approvals asked, one read).
+      expect(
+        lines.filter((line) => line.includes('"path":"/admin/v1/config/vendors/:vendor')).length,
+      ).toBe(6);
+      for (const text of [...lines, ...answers]) {
+        expect(text).not.toContain(secret);
+        expect(text).not.toContain(ref);
+      }
+      const audit = await database.db
+        .select({
+          action: adminAuditLog.action,
+          before: adminAuditLog.before,
+          after: adminAuditLog.after,
+        })
+        .from(adminAuditLog)
+        .where(and(eq(adminAuditLog.targetId, vendor), gte(adminAuditLog.createdAt, started)));
+      // Each approved change leaves its request row and its applied row; the refusals none.
+      expect(audit.map((row) => row.action).sort()).toEqual([
+        'config.vendor.rotate',
+        'config.vendor.rotate.request',
+        'config.vendor.update',
+        'config.vendor.update.request',
+      ]);
+      for (const row of audit) {
+        const text = JSON.stringify(row);
+        expect(text).not.toContain(secret);
+        expect(text).not.toContain(ref);
+      }
+      const rotation = audit.find((row) => row.action === 'config.vendor.rotate');
+      expect((rotation?.before as Record<string, unknown>).secret_last4).toBe('[secret]');
     });
   });
 
@@ -705,6 +796,29 @@ describe.skipIf(!url || !queueUrl || !memberUrl)('the platform admin API on Post
       expect((await call(bare, 'POST', `/jobs/${jobOk}/run`, { reason })).status).toBe(403);
     });
 
+    test('audit.verify_chain is never filed here: a run is 422 params_required, a retry 409 (TRX-181)', async () => {
+      const verify = 'audit.verify_chain';
+      const pending = async () =>
+        (await database.db.execute(sql`
+          SELECT count(*)::int AS n FROM job_run_requests
+           WHERE job_name = ${verify} AND requested_by = ${editor.adminId}::uuid`)) as unknown as {
+          n: number;
+        }[];
+      const run = await call(editor, 'POST', `/jobs/${verify}/run`, { reason });
+      expect(run.status).toBe(422);
+      expect(await json(run)).toMatchObject({ reason: 'validation', cause: 'params_required' });
+      expect(
+        JSON.stringify(await json(await call(editor, 'POST', `/jobs/${verify}/run`, { reason }))),
+      ).toContain('POST /audit/chain-runs');
+      // A retry would repeat another admin's range: refused before the queue is read.
+      const retry = await createPlatformAdminRepository(database).requestRun(
+        { actorKind: 'admin', adminId: editor.adminId, permissionKey: 'jobs.run', reason },
+        { name: verify, kind: 'retry', sourceJobId: crypto.randomUUID() },
+      );
+      expect(retry).toMatchObject({ ok: false, code: 'illegal_state' });
+      expect(await pending()).toEqual([{ n: 0 }]);
+    });
+
     test('without a readable queue the catalogue still answers; runs are 503', async () => {
       // The member login has no access to the pgboss schema.
       const blind = createPlatformAdminRepository(member);
@@ -783,6 +897,13 @@ describe.skipIf(!url || !queueUrl || !memberUrl)('the platform admin API on Post
       );
       expect(city).toMatchObject({ status: 'executed' });
       expect(city?.target_id).toBe(city?.id);
+      // Its audit row names the city too (TRX-178).
+      const [audit] = await rows(
+        database,
+        sql`SELECT target_id FROM admin_audit_log
+             WHERE approval_id = ${created}::uuid AND action = 'config.market.city.create'`,
+      );
+      expect(audit?.target_id).toBe(city?.id);
     });
   });
 

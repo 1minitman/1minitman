@@ -1,7 +1,7 @@
 import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import {
@@ -23,18 +23,24 @@ import {
 import type { CodeEmailSender } from './application/credential-ports';
 import { accountSubject } from './application/lockout-service';
 import type { CodePhoneSender, MemberSignInDeps } from './application/member-sign-in';
+import type { SimSwapSignal } from './application/sim-swap';
 import { destinationHash } from './domain/otp';
 import {
   accessTokenIssuer,
   accessTokenKeysFromEnv,
   createAccessTokens,
   createCredentialCore,
+  createPasswordChange,
   createSessionTokens,
   createSignInModule,
+  mountAccountRoutes,
   mountSignInRoutes,
+  mountTokenRoutes,
   pendingSignInKey,
   reauthKey,
   type SessionTokens,
+  webSessionGuard,
+  type WebSessionOptions,
 } from './index';
 import { postgresAccountStatus } from './infrastructure/account-status';
 import { localIntegrityVerifier, otpCooldownKey } from './infrastructure/credential-adapters';
@@ -52,7 +58,8 @@ if (ci && !ready) {
   throw new Error('Sign-in tests need DATABASE_URL, ADMIN_DATABASE_URL and REDIS_URL in CI');
 }
 
-const logger = createLogger('error');
+const moduleLogger = createLogger('error');
+const logger = moduleLogger;
 const run = crypto.randomUUID().replaceAll('-', '').slice(0, 12);
 const PASSWORD = 'a synthetic sign-in passphrase';
 /**
@@ -82,6 +89,11 @@ const phoneSender: CodePhoneSender = {
 const lastCode = () => sent.at(-1)!.code;
 const otherCode = (code: string) => (code === '000000' ? '000001' : '000000');
 
+/** One argon2 hash of the test password for every fixture in this file: each hash costs
+ * ~130 ms, and no test here tells two records apart by their hash. */
+let passwordHashOnce: Promise<string> | undefined;
+const sharedPasswordHash = () => (passwordHashOnce ??= hashPassword(PASSWORD));
+
 describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () => {
   let database: Database;
   let admin: Database;
@@ -102,6 +114,12 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
   const appWith = (
     senders: MemberSignInDeps['senders'],
     failing: Partial<Pick<SessionTokens, 'deny' | 'openReauthWindow'>> = {},
+    logger = moduleLogger,
+    {
+      appEnv = 'local',
+      simSwap,
+      web,
+    }: { appEnv?: string; simSwap?: SimSwapSignal; web?: WebSessionOptions } = {},
   ) => {
     const sessions = { ...createSessionTokens({ database, redis, access, logger }), ...failing };
     const core = createCredentialCore({
@@ -112,7 +130,16 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
       integrity: localIntegrityVerifier,
       logger,
     });
-    const signIn = createSignInModule({ database, redis, core, sessions, logger, senders });
+    const signIn = createSignInModule({
+      database,
+      redis,
+      core,
+      sessions,
+      logger,
+      senders,
+      appEnv,
+      ...(simSwap ? { simSwap } : {}),
+    });
     const guards = createMemberGuards({
       tokens: access,
       denyList: createRedisSessionDenyList(redis),
@@ -124,7 +151,21 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     app.onError(errorHandler);
     app.notFound(notFoundHandler);
     const v1 = createRouter().basePath('/v1') as Router;
-    mountSignInRoutes(v1, { guards, rateLimits, signIn });
+    // The web app's cookie session (MOD-03-API-09), as the member surface mounts it.
+    if (web) {
+      v1.use('*', webSessionGuard(web));
+      mountTokenRoutes(v1, { tokens: sessions, web });
+    }
+    mountSignInRoutes(v1, { guards, rateLimits, signIn, ...(web ? { web } : {}) });
+    // PUT /v1/me/password (MOD-03-API-08, GAP-MOD03-76) on the same module: re-auth's check.
+    const passwordChange = createPasswordChange({
+      database,
+      checkCurrent: (memberId, password) => signIn.checkPassword(memberId, password),
+      newPassword: core.newPassword,
+      tokens: sessions,
+      logger,
+    });
+    mountAccountRoutes(v1, { guards, passwordChange });
     app.route('/', v1);
     return app;
   };
@@ -155,7 +196,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     members.push(id);
     await admin.db.execute(sql`
       INSERT INTO password_credentials (user_id, password_hash)
-      VALUES (${id}::uuid, ${await hashPassword(PASSWORD)})`);
+      VALUES (${id}::uuid, ${await sharedPasswordHash()})`);
     for (const policy of ['login.account', 'otp.verify.email', 'otp.send.email']) {
       const subject = policy === 'login.account' ? accountSubject(email) : sha(email);
       redisKeys.add(`rl:${policy}:${subject}`).add(`lock:${policy}:${subject}`);
@@ -335,10 +376,19 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
              answer::text AS answer, otp_challenge_id IS NOT NULL AS otp
         FROM new_device_challenges WHERE user_id = ${id}::uuid`);
     expect(challenge).toEqual({ confirmed: true, alerted: true, answer: 'pending', otp: true });
-    const n18 = await admin.db.execute<{ id: string }>(sql`
-      SELECT id::text AS id FROM notifications
+    const n18 = await admin.db.execute<{ params: Record<string, unknown> }>(sql`
+      SELECT params FROM notifications
        WHERE user_id = ${id}::uuid AND template_code = 'N18'`);
     expect(n18.length).toBeGreaterThan(0);
+    // The request names no model and no city: N18's copy gets the fallbacks (P-0309), never a
+    // missing or null argument, which delivery could not render.
+    for (const row of n18) {
+      expect(row.params).toMatchObject({
+        platform: 'ios',
+        device: 'An iPhone',
+        city: 'an unknown place',
+      });
+    }
     const [session] = await admin.db.execute<{ method: string; device: boolean }>(sql`
       SELECT auth_method AS method, device_id IS NOT NULL AS device FROM sessions
        WHERE user_id = ${id}::uuid`);
@@ -356,6 +406,85 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     const trusted = await login(email, device);
     expect(trusted.status).toBe(200);
     expect(await trusted.json()).toMatchObject({ status: 'signed_in', new_device: false });
+  });
+
+  describe('new-device channels without a SIM-swap vendor (GAP-MOD03-77)', () => {
+    /** A member with a verified number; `emailVerified` false clears the e-mail's check. */
+    const phoneMember = async (emailVerified: boolean) => {
+      const member = await newMember();
+      await admin.db.execute(sql`
+        INSERT INTO phone_numbers (user_id, e164, country, number_type, verified_at,
+                                   verified_channel)
+        VALUES (${member.id}::uuid, ${PHONE}, 'GB', 'mobile', now(), 'sms')`);
+      if (!emailVerified) {
+        await admin.db.execute(sql`
+          UPDATE users SET email_verified_at = NULL WHERE id = ${member.id}::uuid`);
+      }
+      redisKeys
+        .add(otpCooldownKey(destinationHash('sms', PHONE)))
+        .add(`rl:otp.send:${sha(PHONE)}`)
+        .add(`lock:otp.verify.sms:${sha(PHONE)}`)
+        .add(`rl:otp.verify.sms:${sha(PHONE)}`);
+      return member;
+    };
+    /** The channels L1 offers, under the given environment; the number is released after. */
+    const offered = async (
+      member: { id: string; email: string },
+      options: { appEnv: string; simSwap?: SimSwapSignal },
+    ) => {
+      app = appWith({ email: emailSender, phone: phoneSender }, {}, moduleLogger, options);
+      try {
+        const pending = (await (
+          await login(member.email, `device-${run}-${member.id}`)
+        ).json()) as {
+          pending_token: string;
+          channels: string[];
+        };
+        trackPending(pending.pending_token);
+        const sms = await post('/auth/device/start', {
+          pending_token: pending.pending_token,
+          channel: 'sms',
+        });
+        return { channels: pending.channels, sms };
+      } finally {
+        app = appWith({ email: emailSender, phone: phoneSender });
+        await admin.db.execute(sql`
+          UPDATE phone_numbers SET released_at = now() WHERE user_id = ${member.id}::uuid`);
+        // One code a minute per number (rule 6): the next test sends to the same number.
+        await redis.del(otpCooldownKey(destinationHash('sms', PHONE)));
+      }
+    };
+
+    test('production with a verified e-mail: the code goes by e-mail alone', async () => {
+      const { channels, sms } = await offered(await phoneMember(true), { appEnv: 'production' });
+      expect(channels).toEqual(['email']);
+      expect(sms.status).not.toBe(202);
+      expect(((await sms.json()) as { reason: string }).reason).toBe('channel_unavailable');
+    });
+
+    test('production with the e-mail not verified: the phone channels stay', async () => {
+      const { channels } = await offered(await phoneMember(false), { appEnv: 'production' });
+      expect(channels).toEqual(['email', 'sms', 'whatsapp', 'voice']);
+    });
+
+    test('other environments, and production with a vendor, are unchanged', async () => {
+      const vendor: SimSwapSignal = {
+        vendor: 'test-vendor',
+        recentSwap: () => Promise.resolve(false),
+      };
+      for (const options of [
+        { appEnv: 'staging' },
+        { appEnv: 'local' },
+        { appEnv: 'production', simSwap: vendor },
+      ]) {
+        const { channels, sms } = await offered(await phoneMember(true), options);
+        expect([options.appEnv, channels, sms.status]).toEqual([
+          options.appEnv,
+          ['email', 'sms', 'whatsapp', 'voice'],
+          202,
+        ]);
+      }
+    });
   });
 
   test('a verified phone adds the phone channels, and the code goes to the number', async () => {
@@ -385,6 +514,90 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
       code: lastCode(),
     });
     expect(verified.status).toBe(200);
+  });
+
+  test("N18 names the device's model and city when they are known", async () => {
+    const { id, email } = await newMember();
+    const device = `device-${run}-n18`;
+    // Its own test address: one more sign-in from the run's address would pass `login.ip`'s
+    // budget for the tests after it.
+    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
+    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+    const from = { 'cf-connecting-ip': ip };
+    const first = (await (
+      await post('/auth/password/login', { email, password: PASSWORD, device_id: device }, from)
+    ).json()) as { pending_token: string };
+    trackPending(first.pending_token);
+    await admin.db.execute(sql`
+      UPDATE devices SET model = 'Tecno Spark 10', last_city = 'Abuja'
+       WHERE user_id = ${id}::uuid AND fingerprint_hash = ${Buffer.from(sha(device), 'hex')}`);
+    expect((await post('/auth/device/start', { ...first, channel: 'email' }, from)).status).toBe(
+      202,
+    );
+    const verified = await post(
+      '/auth/device/verify',
+      { pending_token: first.pending_token, code: lastCode() },
+      from,
+    );
+    expect(verified.status).toBe(200);
+    const n18 = await admin.db.execute<{ params: Record<string, unknown> }>(sql`
+      SELECT params FROM notifications
+       WHERE user_id = ${id}::uuid AND template_code = 'N18'`);
+    expect(n18.length).toBeGreaterThan(0);
+    for (const row of n18) {
+      expect(row.params).toMatchObject({ device: 'Tecno Spark 10', city: 'Abuja' });
+    }
+  });
+
+  test("N18's fallbacks are in the member's locale, else in en", async () => {
+    // A test address of its own, for the same reason as the test above.
+    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
+    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+    const from = { 'cf-connecting-ip': ip };
+    /** L1 to L3 on a new device for a member in `locale`; the N18 params it queued. */
+    const n18For = async (locale: string) => {
+      const { id, email } = await newMember();
+      await admin.db.execute(sql`UPDATE users SET locale = ${locale} WHERE id = ${id}::uuid`);
+      await redis.del(otpCooldownKey(destinationHash('email', email)));
+      const device = `device-${run}-n18-${locale}`;
+      const first = (await (
+        await post('/auth/password/login', { email, password: PASSWORD, device_id: device }, from)
+      ).json()) as { pending_token: string };
+      trackPending(first.pending_token);
+      expect((await post('/auth/device/start', { ...first, channel: 'email' }, from)).status).toBe(
+        202,
+      );
+      const verified = await post(
+        '/auth/device/verify',
+        { pending_token: first.pending_token, code: lastCode() },
+        from,
+      );
+      expect(verified.status).toBe(200);
+      const [row] = await admin.db.execute<{ params: Record<string, unknown> }>(sql`
+        SELECT params FROM notifications
+         WHERE user_id = ${id}::uuid AND template_code = 'N18' LIMIT 1`);
+      return row!.params;
+    };
+    // fr rows of this run only (no fr copy is seeded yet), removed after the check.
+    const frDevice = `Un iPhone ${run}`;
+    const frCity = `un lieu inconnu ${run}`;
+    await admin.db.execute(sql`
+      INSERT INTO i18n_strings (key, locale, value, status, is_icu, description) VALUES
+        ('n18.device.unknown.ios', 'fr', ${frDevice}, 'published', false, 'sign-in test row'),
+        ('n18.city.unknown', 'fr', ${frCity}, 'published', false, 'sign-in test row')`);
+    try {
+      expect(await n18For('fr')).toMatchObject({ device: frDevice, city: frCity });
+      // pcm has no row of its own: en, not null and not another locale's.
+      expect(await n18For('pcm')).toMatchObject({
+        device: 'An iPhone',
+        city: 'an unknown place',
+      });
+    } finally {
+      await admin.db.execute(sql`
+        DELETE FROM i18n_strings
+         WHERE locale = 'fr' AND key IN ('n18.device.unknown.ios', 'n18.city.unknown')
+           AND value IN (${frDevice}, ${frCity})`);
+    }
   });
 
   test('a failed integrity verdict is 403 and recorded; a missing platform is 422', async () => {
@@ -421,6 +634,270 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     expect(((await reauth.json()) as { reason: string }).reason).toBe('suspended');
   });
 
+  test('rule 27, API gate: a log scan at debug level finds no password, code or token', async () => {
+    // Every line the logger writes, at its most verbose, while passwords, codes and tokens pass
+    // through sign-in, the new-device code, re-auth (with its error path), refresh and reuse.
+    const lines: string[] = [];
+    const capture = (...args: unknown[]) => {
+      lines.push(args.map(String).join(' '));
+    };
+    const out = spyOn(console, 'log').mockImplementation(capture);
+    const err = spyOn(console, 'error').mockImplementation(capture);
+    const debug = createLogger('debug');
+    const secrets = new Set<string>([PASSWORD]);
+    const firstCode = sent.length;
+    try {
+      app = appWith({ email: emailSender, phone: phoneSender }, {}, debug);
+      const { email } = await newMember();
+      const wrong = 'a wrong synthetic passphrase';
+      secrets.add(wrong);
+      const refused = await post('/auth/password/login', {
+        email,
+        password: wrong,
+        device_id: `device-${run}-scan`,
+      });
+      expect(refused.status).toBe(401);
+      const body = (await signInNewDevice(email, `device-${run}-scan`)) as unknown as {
+        access_token: string;
+        refresh_token: string;
+      };
+      secrets.add(body.access_token).add(body.refresh_token);
+      const auth = { authorization: `Bearer ${body.access_token}` };
+      expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(204);
+      expect((await post('/auth/reauth', { password: wrong }, auth)).status).toBe(401);
+      // The error path logs too: the re-auth window cannot be written.
+      app = appWith(
+        { email: emailSender, phone: phoneSender },
+        { openReauthWindow: () => Promise.reject(new Error('redis down')) },
+        debug,
+      );
+      expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(503);
+      const sessions = createSessionTokens({ database, redis, access, logger: debug });
+      const rotated = await sessions.refresh(body.refresh_token);
+      if ('accessToken' in rotated) secrets.add(rotated.accessToken).add(rotated.refreshToken);
+      expect((await sessions.refresh(body.refresh_token)) as unknown).toEqual({
+        refused: 'token_reuse',
+      });
+    } finally {
+      out.mockRestore();
+      err.mockRestore();
+      app = appWith({ email: emailSender, phone: phoneSender });
+    }
+    const codes = sent.slice(firstCode).map((s) => s.code);
+    expect(codes.length).toBeGreaterThan(0);
+    expect(lines.length).toBeGreaterThan(5);
+    const leaks = [
+      ...[...secrets].filter((secret) => lines.some((line) => line.includes(secret))),
+      ...codes.filter((code) =>
+        lines.some((line) => new RegExp(`(?<!\\d)${code}(?!\\d)`).test(line)),
+      ),
+    ];
+    expect(leaks).toEqual([]);
+  });
+
+  test('rule 26: banned and deletion_pending members sign in and are told the status', async () => {
+    const banned = await newMember('banned');
+    expect(await signInNewDevice(banned.email, `device-${run}-ban`)).toMatchObject({
+      status: 'signed_in',
+      account_status: 'banned',
+    });
+    const leaving = await newMember();
+    await admin.db.execute(sql`
+      UPDATE users SET status = 'deletion_pending'::account_status_t,
+                       deletion_scheduled_for = now() + interval '14 days'
+       WHERE id = ${leaving.id}::uuid`);
+    expect(await signInNewDevice(leaving.email, `device-${run}-del`)).toMatchObject({
+      status: 'signed_in',
+      account_status: 'deletion_pending',
+    });
+  });
+
+  test('PM6 refuses a session whose account is back in onboarding: 409 (GAP-MOD03-62)', async () => {
+    const { id, email } = await newMember();
+    const body = await signInNewDevice(email, `device-${run}-o`);
+    expect(body).toMatchObject({ status: 'signed_in' });
+    // The guard reads the status on every call, so the change takes effect at once.
+    await admin.db.execute(
+      sql`UPDATE users SET status = 'onboarding'::account_status_t WHERE id = ${id}::uuid`,
+    );
+    const pm6 = await post(
+      `/me/security/sign-ins/${crypto.randomUUID()}/answer`,
+      { answer: 'not_me' },
+      { authorization: `Bearer ${body.access_token}` },
+    );
+    expect(pm6.status).toBe(409);
+    expect(((await pm6.json()) as { reason: string }).reason).toBe('onboarding_incomplete');
+  });
+
+  // Push tokens on a session's device (GAP-MOD03-87; MOD-11 TRX-175). Synthetic; they go with
+  // their fixture users.
+  let pushN = 0;
+  const pushTokenOn = async (sessionId: string) => {
+    pushN += 1;
+    await admin.db.execute(sql`
+      INSERT INTO push_tokens (user_id, device_id, token, platform)
+      SELECT user_id, device_id, ${`ExponentPushToken[si${run.replaceAll('-', '')}x${pushN}]`}, 'ios'
+        FROM sessions WHERE id = ${sessionId}::uuid AND device_id IS NOT NULL`);
+  };
+  const pushTokensOn = async (sessionId: string) => {
+    const [row] = await admin.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM push_tokens t JOIN sessions s ON s.device_id = t.device_id
+       WHERE s.id = ${sessionId}::uuid`);
+    return row!.n;
+  };
+
+  describe('PUT /v1/me/password (MOD-03-API-08, GAP-MOD03-76)', () => {
+    const NEW_PASSWORD = 'a new synthetic passphrase';
+    const put = (token: string, body: unknown, target = app) =>
+      target.request('/v1/me/password', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+        body: JSON.stringify(body),
+      });
+    const change = (signOutOthers: boolean, current = PASSWORD, next = NEW_PASSWORD) => ({
+      current_password: current,
+      new_password: next,
+      sign_out_others: signOutOthers,
+    });
+    const credential = async (memberId: string) => {
+      const [row] = await admin.db.execute<{ hash: string; must_change: boolean }>(sql`
+        SELECT password_hash AS hash, must_change FROM password_credentials
+         WHERE user_id = ${memberId}::uuid`);
+      return row!;
+    };
+    const session = async (sessionId: string) => {
+      const [row] = await admin.db.execute<{ revoked: boolean; reason: string | null }>(sql`
+        SELECT revoked_at IS NOT NULL AS revoked, revoke_reason::text AS reason
+          FROM sessions WHERE id = ${sessionId}::uuid`);
+      return row!;
+    };
+    const n19 = async (memberId: string) =>
+      (
+        await admin.db.execute<{ id: string }>(sql`
+          SELECT id::text AS id FROM notifications
+           WHERE user_id = ${memberId}::uuid AND template_code = 'N19'`)
+      ).length;
+
+    test('M+, the current password as at re-auth, the E5 policy on new_password', async () => {
+      const { id, email } = await newMember();
+      const { access_token: token, sessionId } = await signInNewDevice(email, `device-${run}-p1`);
+      const auth = { authorization: `Bearer ${token}` };
+      // Outside the re-auth window: 403, nothing checked.
+      const outside = await put(token, change(true));
+      expect(outside.status).toBe(403);
+      expect(((await outside.json()) as { reason: string }).reason).toBe('reauth_required');
+
+      expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(204);
+      const before = await credential(id);
+      // A wrong current password is 401 and counts toward the pause, as at re-auth.
+      const counter = `rl:login.account:${accountSubject(email)}`;
+      expect(await redis.exists(counter)).toBe(false);
+      expect((await put(token, change(true, 'wrong'))).status).toBe(401);
+      expect(await redis.exists(counter)).toBe(true);
+      // The new password meets the E5 rule; the refusal names new_password.
+      const short = await put(token, change(true, PASSWORD, 'short'));
+      expect(short.status).toBe(422);
+      expect(
+        ((await short.json()) as { errors: { path: string; code: string }[] }).errors,
+      ).toMatchObject([{ path: 'new_password', code: 'too_short' }]);
+      // sign_out_others has no default.
+      expect(
+        (await put(token, { current_password: PASSWORD, new_password: NEW_PASSWORD })).status,
+      ).toBe(422);
+      expect((await credential(id)).hash).toBe(before.hash);
+      expect(await n19(id)).toBe(0);
+      expect((await session(sessionId)).revoked).toBe(false);
+    });
+
+    test('a change ends the other sessions as password_changed and queues N19', async () => {
+      const { id, email } = await newMember();
+      const other = await signInNewDevice(email, `device-${run}-p2`);
+      const me = await signInNewDevice(email, `device-${run}-p3`);
+      await pushTokenOn(other.sessionId);
+      await pushTokenOn(me.sessionId);
+      const auth = { authorization: `Bearer ${me.access_token}` };
+      expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(204);
+      expect((await put(me.access_token, change(true))).status).toBe(204);
+      expect(await session(other.sessionId)).toEqual({ revoked: true, reason: 'password_changed' });
+      // The ended device's push tokens go with it; this device keeps its own (GAP-MOD03-87).
+      expect([await pushTokensOn(other.sessionId), await pushTokensOn(me.sessionId)]).toEqual([
+        0, 1,
+      ]);
+      expect(await redis.exists(sessionDenyKey(other.sessionId))).toBe(true);
+      expect((await session(me.sessionId)).revoked).toBe(false);
+      expect(await n19(id)).toBe(1);
+      // The new password signs in; the old one no longer does.
+      expect(
+        (
+          await post('/auth/password/login', {
+            email,
+            password: PASSWORD,
+            device_id: `device-${run}-p3`,
+          })
+        ).status,
+      ).toBe(401);
+      expect(
+        (
+          await post('/auth/password/login', {
+            email,
+            password: NEW_PASSWORD,
+            device_id: `device-${run}-p3`,
+          })
+        ).status,
+      ).toBe(200);
+    });
+
+    // GAP-MOD03-76 as amended (coordinator, 10 Dec 2026): a password that must be reset (PM6 "not
+    // me", GAP-MOD03-48) changes only through reset (R1). 409 comes before the password is read, so
+    // even the right one is refused and nothing counts toward L1.
+    test('must_change: 409 password_reset_required, nothing counted, nothing changed', async () => {
+      const { id, email } = await newMember();
+      const me = await signInNewDevice(email, `device-${run}-p6`);
+      const auth = { authorization: `Bearer ${me.access_token}` };
+      expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(204);
+      await admin.db.execute(sql`
+        UPDATE password_credentials SET must_change = true WHERE user_id = ${id}::uuid`);
+      const before = await credential(id);
+      const counter = `rl:login.account:${accountSubject(email)}`;
+      const counted = await redis.get(counter);
+      for (const current of [PASSWORD, 'not-the-password']) {
+        const res = await put(me.access_token, change(false, current));
+        expect(res.status).toBe(409);
+        expect(((await res.json()) as { reason: string }).reason).toBe('password_reset_required');
+      }
+      expect(await redis.get(counter)).toBe(counted);
+      expect(await credential(id)).toEqual(before);
+      expect(await n19(id)).toBe(0);
+    });
+
+    test('without sign_out_others the other sessions stay; a deny-list failure changes nothing', async () => {
+      const { id, email } = await newMember();
+      const other = await signInNewDevice(email, `device-${run}-p4`);
+      const me = await signInNewDevice(email, `device-${run}-p5`);
+      const auth = { authorization: `Bearer ${me.access_token}` };
+      expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(204);
+
+      const before = await credential(id);
+      await pushTokenOn(other.sessionId);
+      const failing = appWith(
+        { email: emailSender, phone: phoneSender },
+        { deny: () => Promise.reject(new Error('redis down')) },
+      );
+      expect((await put(me.access_token, change(true), failing)).status).toBe(503);
+      expect((await credential(id)).hash).toBe(before.hash);
+      expect((await session(other.sessionId)).revoked).toBe(false);
+      expect(await n19(id)).toBe(0);
+      expect(await pushTokensOn(other.sessionId)).toBe(1);
+
+      expect((await put(me.access_token, change(false))).status).toBe(204);
+      expect((await session(other.sessionId)).revoked).toBe(false);
+      // Keeping the other sessions keeps their devices' push tokens.
+      expect(await pushTokensOn(other.sessionId)).toBe(1);
+      expect((await credential(id)).hash).not.toBe(before.hash);
+      expect(await n19(id)).toBe(1);
+    });
+  });
+
   test('re-auth by password and by e-mail code opens the window; a wrong password is 401', async () => {
     const { email } = await newMember();
     const { access_token: token, sessionId } = await signInNewDevice(email, `device-${run}-g`);
@@ -441,10 +918,43 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     expect((await post('/auth/reauth', { password: PASSWORD })).status).toBe(401);
   });
 
+  test('re-auth by password counts toward the lock, and a locked account cannot re-auth', async () => {
+    const { email } = await newMember();
+    const { access_token: token, sessionId } = await signInNewDevice(email, `device-${run}-lk`);
+    const auth = { authorization: `Bearer ${token}` };
+    const statuses: number[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      statuses.push((await post('/auth/reauth', { password: `wrong ${i}` }, auth)).status);
+    }
+    expect(statuses).toEqual([401, 401, 401, 401, 423]);
+    // The right password is refused while the lock runs, and no window opens.
+    expect((await post('/auth/reauth', { password: PASSWORD }, auth)).status).toBe(423);
+    expect(await redis.exists(reauthKey(sessionId))).toBe(false);
+  });
+
+  test('a device whose trust was revoked needs the code again', async () => {
+    const { id, email } = await newMember();
+    const device = `device-${run}-rv`;
+    await signInNewDevice(email, device);
+    const trusted = (await (await login(email, device)).json()) as Record<string, unknown>;
+    expect(trusted.access_token).toBeString();
+    await admin.db.execute(sql`
+      UPDATE devices SET revoked_at = now()
+       WHERE user_id = ${id}::uuid AND fingerprint_hash = ${Buffer.from(sha(device), 'hex')}`);
+    const again = await login(email, device);
+    expect(again.status).toBe(200);
+    const body = (await again.json()) as Record<string, unknown>;
+    expect(body.access_token).toBeUndefined();
+    expect(body.pending_token).toBeString();
+    trackPending(body.pending_token as string);
+  });
+
   test('PM6 not_me ends every session, retires the password and is answered once', async () => {
     const { id, email } = await newMember();
     const first = await signInNewDevice(email, `device-${run}-h`);
     const second = await signInNewDevice(email, `device-${run}-i`);
+    await pushTokenOn(first.sessionId);
+    await pushTokenOn(second.sessionId);
     const [challenge] = await admin.db.execute<{ id: string }>(sql`
       SELECT c.id::text AS id FROM new_device_challenges c JOIN devices d ON d.id = c.device_id
        WHERE c.user_id = ${id}::uuid AND d.fingerprint_hash = ${Buffer.from(sha(`device-${run}-i`), 'hex')}`);
@@ -466,6 +976,10 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     const sessions = await admin.db.execute<{ reason: string | null }>(sql`
       SELECT revoke_reason AS reason FROM sessions WHERE user_id = ${id}::uuid`);
     expect(sessions.map((s) => s.reason)).toEqual(['not_me', 'not_me']);
+    // Every ended device's push tokens go: the member says a device is not theirs (GAP-MOD03-87).
+    expect([await pushTokensOn(first.sessionId), await pushTokensOn(second.sessionId)]).toEqual([
+      0, 0,
+    ]);
     expect(await redis.exists(sessionDenyKey(first.sessionId))).toBe(true);
     expect(await redis.exists(sessionDenyKey(second.sessionId))).toBe(true);
     const [reset] = await admin.db.execute<{ source: string; must: boolean }>(sql`
@@ -626,6 +1140,117 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     expect(start.status).toBe(503);
   });
 
+  // MOD-03-API-09 (rule 28, TRX-145): the web app signs in through L1 to L3 in cookie mode, end to
+  // end; the cookie it gets is a working refresh token.
+  test('web mode: L1 to L3 set the refresh cookie, answer the access token only, and it refreshes', async () => {
+    const WEB: WebSessionOptions = {
+      appEnv: 'staging',
+      allowedOrigins: ['https://pay.example.test'],
+    };
+    const webApp = appWith({ email: emailSender, phone: phoneSender }, {}, moduleLogger, {
+      web: WEB,
+    });
+    const web = {
+      'content-type': 'application/json',
+      'x-client-platform': 'web',
+      'cf-connecting-ip': IP,
+      'x-client-mode': 'web',
+      'x-csrf': '1',
+      origin: 'https://pay.example.test',
+    };
+    const webPost = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+      webApp.request(`/v1${path}`, {
+        method: 'POST',
+        headers: { ...web, ...headers },
+        body: JSON.stringify(body),
+      });
+    const cookieOf = (res: Response) =>
+      /^__Host-mm_refresh=([^;]+);/.exec(res.headers.get('set-cookie') ?? '')?.[1];
+    const { email } = await newMember();
+    const device = `device-${run}-web`;
+    const credentials = { email, password: PASSWORD, device_id: device };
+
+    // Without X-CSRF, or from another origin, the sign-in is refused before the password is read.
+    const noCsrf = await webPost('/auth/password/login', credentials, { 'x-csrf': '' });
+    expect(noCsrf.status).toBe(403);
+    expect(((await noCsrf.json()) as { reason: string }).reason).toBe('csrf_failed');
+    const elsewhere = await webPost('/auth/password/login', credentials, {
+      origin: 'https://elsewhere.example.test',
+    });
+    expect(elsewhere.status).toBe(403);
+
+    // L1 on an unseen browser: the code step, and no cookie yet.
+    const first = await webPost('/auth/password/login', credentials);
+    expect(first.status).toBe(200);
+    expect(first.headers.get('set-cookie')).toBeNull();
+    const pending = (await first.json()) as { status: string; pending_token: string };
+    expect(pending.status).toBe('device_confirmation_required');
+    trackPending(pending.pending_token);
+    await redis.del(otpCooldownKey(destinationHash('email', email)));
+    // L2 sends the code; L3 confirms the browser and sets the cookie.
+    const started = await webPost('/auth/device/start', { ...pending, channel: 'email' });
+    expect(started.status).toBe(202);
+    const verified = await webPost('/auth/device/verify', {
+      pending_token: pending.pending_token,
+      code: lastCode(),
+    });
+    expect(verified.status).toBe(200);
+    expect(verified.headers.get('cache-control')).toBe('no-store');
+    const l3 = (await verified.json()) as Record<string, unknown>;
+    expect(l3.status).toBe('signed_in');
+    expect(l3.new_device).toBe(true);
+    expect(l3).not.toHaveProperty('refresh_token');
+    const l3Cookie = cookieOf(verified);
+    expect(l3Cookie).toBeString();
+    expect(verified.headers.get('set-cookie')).toContain('HttpOnly');
+    const l3Session = (await access.verify(l3.access_token as string))!.sessionId;
+    redisKeys.add(reauthKey(l3Session)).add(sessionDenyKey(l3Session));
+
+    // L1 again on the now-trusted browser signs straight in, also by cookie.
+    const again = await webPost('/auth/password/login', credentials);
+    expect(again.status).toBe(200);
+    const l1 = (await again.json()) as Record<string, unknown>;
+    expect(l1.status).toBe('signed_in');
+    expect(l1).not.toHaveProperty('refresh_token');
+    const l1Cookie = cookieOf(again);
+    expect(l1Cookie).toBeString();
+    expect(l1Cookie).not.toBe(l3Cookie);
+    const l1Session = (await access.verify(l1.access_token as string))!.sessionId;
+    redisKeys.add(reauthKey(l1Session)).add(sessionDenyKey(l1Session));
+
+    // The cookie L3 set is the session's refresh token: the refresh reads it and rotates it.
+    const refreshed = await webPost(
+      '/auth/refresh',
+      {},
+      { cookie: `__Host-mm_refresh=${l3Cookie}` },
+    );
+    expect(refreshed.status).toBe(200);
+    const next = cookieOf(refreshed);
+    expect(next).toBeString();
+    expect(next).not.toBe(l3Cookie);
+    expect(
+      (await access.verify(((await refreshed.json()) as { access_token: string }).access_token))!
+        .sessionId,
+    ).toBe(l3Session);
+
+    // Bearer mode on the same server still answers the pair and sets no cookie.
+    const bearer = await webApp.request('/v1/auth/password/login', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-client-platform': 'web',
+        'cf-connecting-ip': IP,
+      },
+      body: JSON.stringify(credentials),
+    });
+    expect(bearer.status).toBe(200);
+    expect(bearer.headers.get('set-cookie')).toBeNull();
+    const pair = (await bearer.json()) as { refresh_token: string; access_token: string };
+    expect(pair.refresh_token).toBeString();
+    const pairSession = (await access.verify(pair.access_token))!.sessionId;
+    redisKeys.add(reauthKey(pairSession)).add(sessionDenyKey(pairSession));
+  });
+
   test('signInMember with deviceProven confirms an unseen device in the same step', async () => {
     const { id } = await newMember();
     const [otp] = await admin.db.execute<{ id: string }>(sql`
@@ -637,6 +1262,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     // Through the module's bound step, as API-06a and API-07 call it.
     const module = createSignInModule({
       database,
+      appEnv: 'local',
       redis,
       core: createCredentialCore({
         database,

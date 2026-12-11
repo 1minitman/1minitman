@@ -86,6 +86,8 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
   let mode: 'ok' | 'provider' | 'bug' = 'ok';
   /** A pause inside the execution, so a second approval overlaps the first. */
   let pauseMs = 0;
+  /** A `createdId` the executors report, as an action that creates its target would. */
+  let made: string | undefined;
 
   type Change = { description: string; country: string };
   const executor: ApprovalExecutor<Change> = {
@@ -125,6 +127,7 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
         before: before ?? null,
         after: { description: change.description },
         plain: ['description'],
+        ...(made === undefined ? {} : { createdId: made }),
       };
     },
   };
@@ -189,7 +192,12 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
       hookCalls.push({ hook: 'onClosed', approvalId, status, note });
       return Promise.resolve();
     },
-    execute: () => Promise.resolve({ before: null, after: null }),
+    execute: () =>
+      Promise.resolve({
+        before: null,
+        after: null,
+        ...(made === undefined ? {} : { createdId: made }),
+      }),
   };
 
   const role = async (key: string, permissions: string[]) => {
@@ -445,6 +453,22 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
     expect(await count()).toBe(before);
   });
 
+  test('a request on a target that does not exist is not_found and files nothing', async () => {
+    const missing = crypto.randomUUID();
+    const result = await access.approvals.request(actor(requester), {
+      action: executor.action,
+      targetId: missing,
+      change: { description: text('missing target'), country: 'NG' },
+      reason: 'a synthetic change for the approval test',
+    });
+    expect(result).toEqual({ ok: false, code: 'not_found' });
+    const filed = await database.db
+      .select({ id: adminApprovals.id })
+      .from(adminApprovals)
+      .where(eq(adminApprovals.targetId, missing));
+    expect(filed).toEqual([]);
+  });
+
   test('the named approver must be someone who could decide it (GAP-MOD01-10 b)', async () => {
     const codeOf = async (approverId: string) => {
       const result = await ask('named', { approverId });
@@ -580,6 +604,46 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
       code: 'not_pending',
     });
     expect(executions.get(id)).toBe(1);
+  });
+
+  test('GAP-MOD01-56: a created target is named on the request and its audit row; a set one stays', async () => {
+    made = crypto.randomUUID();
+    let createId = '';
+    try {
+      const create = await access.approvals.request(actor(requester), {
+        action: hookExecutor.action,
+        targetId: null,
+        change: { fail: false },
+        reason: 'a synthetic create for the approval test',
+      });
+      if (!create.ok) throw new Error(`request refused: ${create.code}`);
+      createId = create.approvalId;
+      expect((await rowOf(create.approvalId))?.targetId).toBeNull();
+      const done = await access.approvals.approve(actor(decider), create.approvalId, null);
+      expect(done.ok && done.approval.targetId).toBe(made);
+      expect((await rowOf(create.approvalId))?.targetId).toBe(made);
+      const [verb] = await database.db
+        .select({ targetId: adminAuditLog.targetId })
+        .from(adminAuditLog)
+        .where(
+          and(
+            eq(adminAuditLog.approvalId, create.approvalId),
+            eq(adminAuditLog.action, hookExecutor.action),
+          ),
+        );
+      expect(verb?.targetId).toBe(made);
+
+      // A request with a target keeps it, whatever the executor reports.
+      const id = await asked('GAP-MOD01-56');
+      expect((await access.approvals.approve(actor(decider), id, null)).ok).toBe(true);
+      expect((await rowOf(id))?.targetId).toBe(target);
+    } finally {
+      made = undefined;
+      // The TRX-122 test counts the hook's calls: this request's are not its own.
+      for (let i = hookCalls.length - 1; i >= 0; i -= 1) {
+        if (hookCalls[i]?.approvalId === createId) hookCalls.splice(i, 1);
+      }
+    }
   });
 
   test('two approvers at once: one executes, the other is not_pending', async () => {
@@ -907,6 +971,203 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
       expect((await call(reader, 'GET', `/approvals/${id}`)).status).toBe(200);
       expect((await call(bare, 'GET', `/approvals/${id}`)).status).toBe(404);
       expect((await call(ghanaDecider, 'GET', `/approvals/${id}`)).status).toBe(404);
+    });
+
+    type Detail = {
+      can_decide: boolean;
+      refusal: { reason: string; permission: string | null } | null;
+    };
+    const decision = async (who: Who, id: string) => {
+      const res = await call(who, 'GET', `/approvals/${id}`);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as Detail;
+      return [body.can_decide, body.refusal] as const;
+    };
+
+    test('the detail says whether the reader may approve it, and why not (GAP-MOD01-44)', async () => {
+      const id = await asked('may decide');
+      expect(await decision(decider, id)).toEqual([true, null]);
+      expect(await decision(requester, id)).toEqual([
+        false,
+        { reason: 'requester', permission: null },
+      ]);
+      // A reader without the decide key: which permission is missing.
+      expect(await decision(reader, id)).toEqual([
+        false,
+        { reason: 'permission', permission: 'approvals.decide' },
+      ]);
+      // Both keys, but only in Ghana: a Nigerian target is out of scope.
+      const readsAndDecides = await role('readsdecides', ['approvals.read']);
+      const decidesScoped = await role('decidesscoped', ['approvals.decide', 'users.suspend']);
+      const scopedReader = await makeAdmin('scoped-reader', [
+        { roleId: readsAndDecides },
+        { roleId: decidesScoped, kind: 'country', value: 'GH' },
+      ]);
+      expect(await decision(scopedReader, id)).toEqual([
+        false,
+        { reason: 'scope', permission: null },
+      ]);
+      // Named to someone else: only a reader sees it, and learns why.
+      const readsAll = await role('readsall', [
+        'approvals.read',
+        'approvals.decide',
+        'users.suspend',
+      ]);
+      const readerDecider = await makeAdmin('reader-decider', [{ roleId: readsAll }]);
+      const named = await asked('named elsewhere', { approverId: otherDecider.adminId });
+      expect(await decision(readerDecider, named)).toEqual([
+        false,
+        { reason: 'named_approver', permission: null },
+      ]);
+      expect(await decision(otherDecider, named)).toEqual([true, null]);
+      // Decided, or past its expiry before the job marks it.
+      const cancelled = await asked('cancelled');
+      await access.approvals.cancel(actor(requester), cancelled);
+      expect(await decision(decider, cancelled)).toEqual([
+        false,
+        { reason: 'not_pending', permission: null },
+      ]);
+      const expired = await asked('expired');
+      await withAdminTx(database, (tx) =>
+        tx
+          .update(adminApprovals)
+          .set({ expiresAt: new Date(Date.now() - 60_000) })
+          .where(eq(adminApprovals.id, expired)),
+      );
+      expect(await decision(decider, expired)).toEqual([
+        false,
+        { reason: 'not_pending', permission: null },
+      ]);
+      // A requester since deactivated: their request never runs (TRX-120).
+      const leaverRole = await role('leaver', ['users.suspend']);
+      const leaver = await makeAdmin('leaver', [{ roleId: leaverRole }]);
+      const left = await access.approvals.request(actor(leaver), {
+        action: executor.action,
+        targetId: target,
+        change: { description: text('leaver'), country: 'NG' },
+        reason: 'a synthetic change for the approval test',
+      });
+      if (!left.ok) throw new Error(`request refused: ${left.code}`);
+      await withAdminTx(database, (tx) =>
+        tx
+          .update(adminUsers)
+          .set({ status: 'deactivated' })
+          .where(eq(adminUsers.id, leaver.adminId)),
+      );
+      expect(await decision(decider, left.approvalId)).toEqual([
+        false,
+        { reason: 'not_pending', permission: null },
+      ]);
+      // A failed request may be approved again (a retry, GAP-MOD01-10 a).
+      const failed = await asked('failed then retried');
+      mode = 'provider';
+      try {
+        await access.approvals.approve(actor(decider), failed, null);
+      } finally {
+        mode = 'ok';
+      }
+      expect((await rowOf(failed))?.status).toBe('failed');
+      expect(await decision(otherDecider, failed)).toEqual([true, null]);
+      // An action that bars this admin (as rule 42 does for their own account).
+      const barred: ApprovalExecutor<Change> = {
+        ...executor,
+        action: `test_${run}.barred`,
+        barred: (_tx, adminId) => Promise.resolve(adminId === readerDecider.adminId),
+      };
+      access.approvalRegistry.register(barred);
+      const result = await access.approvals.request(actor(requester), {
+        action: barred.action,
+        targetId: target,
+        change: { description: text('barred'), country: 'NG' },
+        reason: 'a synthetic change for the approval test',
+      });
+      if (!result.ok) throw new Error(`request refused: ${result.code}`);
+      expect(await decision(readerDecider, result.approvalId)).toEqual([
+        false,
+        { reason: 'not_eligible', permission: null },
+      ]);
+    });
+
+    test('the list sorts by request or expiry time, either way (GAP-MOD01-45)', async () => {
+      const first = await asked('sort one');
+      const second = await asked('sort two');
+      // Expiry runs the other way from the request time.
+      for (const [id, minutes] of [
+        [first, 120],
+        [second, 60],
+      ] as const) {
+        await withAdminTx(database, (tx) =>
+          tx
+            .update(adminApprovals)
+            .set({ expiresAt: new Date(Date.now() + minutes * 60_000) })
+            .where(eq(adminApprovals.id, id)),
+        );
+      }
+      const order = async (sort: string) =>
+        (
+          await ids(await call(requester, 'GET', `/approvals?tab=mine&limit=100&sort=${sort}`))
+        ).filter((id) => id === first || id === second);
+      expect(await order('requested_at:asc')).toEqual([first, second]);
+      expect(await order('requested_at:desc')).toEqual([second, first]);
+      expect(await order('requested_at')).toEqual([second, first]);
+      // A bare field takes its first listed direction: `expires_at` soonest first.
+      expect(await order('expires_at')).toEqual([second, first]);
+      expect(await order('expires_at:asc')).toEqual([second, first]);
+      expect(await order('expires_at:desc')).toEqual([first, second]);
+      expect((await call(requester, 'GET', '/approvals?tab=mine&sort=reason:asc')).status).toBe(
+        422,
+      );
+    });
+
+    test('the list filters by requester, target type and request time (GAP-MOD01-46)', async () => {
+      const id = await asked('filters');
+      const [row] = await database.db
+        .select({ requestedAt: adminApprovals.requestedAt })
+        .from(adminApprovals)
+        .where(eq(adminApprovals.id, id));
+      const at = row!.requestedAt.getTime();
+      const listed = async (query: string) =>
+        ids(await call(reader, 'GET', `/approvals?tab=all&limit=100&${query}`));
+      expect(await listed(`requester_id=${requester.adminId}`)).toContain(id);
+      expect(await listed(`requester_id=${decider.adminId}`)).not.toContain(id);
+      expect(await listed('target_type=admin_role')).toContain(id);
+      expect(await listed('target_type=admin_user')).not.toContain(id);
+      const iso = (ms: number) => encodeURIComponent(new Date(ms).toISOString());
+      // From inclusive, to exclusive.
+      expect(await listed(`from=${iso(at)}&to=${iso(at + 1)}`)).toContain(id);
+      expect(await listed(`from=${iso(at + 1)}`)).not.toContain(id);
+      expect(await listed(`to=${iso(at)}`)).not.toContain(id);
+      const backwards = await call(
+        reader,
+        'GET',
+        `/approvals?tab=all&from=${iso(at)}&to=${iso(at)}`,
+      );
+      expect(backwards.status).toBe(422);
+    });
+
+    test('the waiting count is the waiting list (GAP-MOD01-48)', async () => {
+      const count = async (who: Who) => {
+        const res = await call(who, 'GET', '/approvals/count?tab=waiting');
+        expect(res.status).toBe(200);
+        return ((await res.json()) as { count: number }).count;
+      };
+      const before = await count(otherDecider);
+      let listed = 0;
+      for (let cursor: string | null = ''; cursor !== null;) {
+        const res = await call(
+          otherDecider,
+          'GET',
+          `/approvals?tab=waiting&limit=100${cursor ? `&cursor=${cursor}` : ''}`,
+        );
+        const body = (await res.json()) as { items: unknown[]; next_cursor: string | null };
+        listed += body.items.length;
+        cursor = body.next_cursor;
+      }
+      expect(before).toBe(listed);
+      await asked('counted');
+      expect(await count(otherDecider)).toBe(before + 1);
+      expect(await count(bare)).toBe(0);
+      expect((await call(decider, 'GET', '/approvals/count?tab=mine')).status).toBe(422);
     });
 
     test('approve, reject and cancel over the routes, with their guards', async () => {

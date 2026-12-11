@@ -126,6 +126,41 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       expect(isPair(third)).toBe(true);
     });
 
+    test("reuse also removes that device's push tokens; another device keeps its own", async () => {
+      const memberId = await newMember();
+      const deviceOf = async (label: string) => {
+        const [row] = await admin.db.execute<{ id: string }>(sql`
+          INSERT INTO devices (user_id, fingerprint_hash, platform)
+          VALUES (${memberId}::uuid, sha256(${`${run}.${label}`}::bytea), 'android')
+          RETURNING id::text AS id`);
+        return row!.id;
+      };
+      const [stolen, safe] = [await deviceOf('reuse-a'), await deviceOf('reuse-b')];
+      const startOn = (deviceId: string) =>
+        withMemberTx(database, memberId, (tx) =>
+          service.startSession(tx, { memberId, authMethod: 'password', ip: '192.0.2.1', deviceId }),
+        );
+      const pair = await startOn(stolen);
+      await startOn(safe);
+      for (const [deviceId, label] of [
+        [stolen, 'a'],
+        [safe, 'b'],
+      ] as const) {
+        await admin.db.execute(sql`
+          INSERT INTO push_tokens (user_id, device_id, token, platform)
+          VALUES (${memberId}::uuid, ${deviceId}::uuid,
+                  ${`ExponentPushToken[ts${run.replaceAll('-', '')}${label}]`}, 'android')`);
+      }
+      const count = async (deviceId: string) => {
+        const [row] = await admin.db.execute<{ n: number }>(sql`
+          SELECT count(*)::int AS n FROM push_tokens WHERE device_id = ${deviceId}::uuid`);
+        return row!.n;
+      };
+      await service.refresh(pair.refreshToken);
+      expect(await service.refresh(pair.refreshToken)).toEqual({ refused: 'token_reuse' });
+      expect([await count(stolen), await count(safe)]).toEqual([0, 1]);
+    });
+
     test('reuse of a used token ends the family: session revoked, newest token dead, denied', async () => {
       const { pair } = await start();
       const next = (await service.refresh(pair.refreshToken)) as TokenPair;
@@ -165,6 +200,25 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       expect(refusals).toContain('token_reuse');
       expect(refusals.every((r) => r === 'token_reuse' || r === 'session_expired')).toBe(true);
       expect((await sessionRow(pair.sessionId)).reason).toBe('token_reuse');
+    });
+
+    test("API gate: parallel reuse revokes one family only; the member's other session lives", async () => {
+      const { memberId, pair } = await start();
+      const other = (await start(memberId)).pair;
+      const fresh = await service.refresh(pair.refreshToken);
+      expect(isPair(fresh)).toBe(true);
+      // Six replays of the used token at once: the family ends once, with one reason.
+      const results = await Promise.all(
+        Array.from({ length: 6 }, () => service.refresh(pair.refreshToken)),
+      );
+      expect(results.filter(isPair)).toHaveLength(0);
+      expect((await sessionRow(pair.sessionId)).reason).toBe('token_reuse');
+      expect((await sessionRow(other.sessionId)).revoked).toBe(false);
+      expect(isPair(await service.refresh(other.refreshToken))).toBe(true);
+      const [live] = await admin.db.execute<{ n: number }>(sql`
+        SELECT count(*)::int AS n FROM refresh_tokens
+        WHERE session_id = ${pair.sessionId}::uuid AND used_at IS NULL`);
+      expect(live!.n).toBe(0);
     });
 
     test('a reuse while Redis fails still answers token_reuse, revokes and logs', async () => {
@@ -259,6 +313,26 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
         }),
       );
       expect(one).toEqual([first.pair.sessionId]);
+    });
+
+    test('revoke spends every live refresh token of the ended sessions only', async () => {
+      const first = await start();
+      const second = await start(first.memberId);
+      await withMemberTx(database, first.memberId, (tx) =>
+        service.revoke(tx, {
+          memberId: first.memberId,
+          reason: 'sign_out',
+          sessionIds: [second.pair.sessionId],
+        }),
+      );
+      const unspent = async (sessionId: string) => {
+        const [row] = await admin.db.execute<{ count: number }>(sql`
+          SELECT count(*)::int AS count FROM refresh_tokens
+           WHERE session_id = ${sessionId}::uuid AND used_at IS NULL`);
+        return row!.count;
+      };
+      expect(await unspent(second.pair.sessionId)).toBe(0);
+      expect(await unspent(first.pair.sessionId)).toBe(1);
     });
 
     test('with no absolute lifetime configured a session does not open (503)', async () => {

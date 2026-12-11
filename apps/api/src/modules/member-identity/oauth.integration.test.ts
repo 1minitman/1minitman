@@ -31,9 +31,12 @@ import {
   fingerprintHash,
   mountOAuthRoutes,
   mountSignInRoutes,
+  mountTokenRoutes,
   oauthAudiencesFromEnv,
   pendingSignInKey,
   postgresAccountStatus,
+  webSessionGuard,
+  type WebSessionOptions,
 } from './index';
 import { localIntegrityVerifier, otpCooldownKey } from './infrastructure/credential-adapters';
 import { linkTokenKey } from './infrastructure/link-tokens';
@@ -84,6 +87,11 @@ const emailSender: CodeEmailSender = {
   },
 };
 
+/** One argon2 hash of the test password for every fixture in this file: each hash costs
+ * ~130 ms, and no test here tells two records apart by their hash. */
+let passwordHashOnce: Promise<string> | undefined;
+const sharedPasswordHash = () => (passwordHashOnce ??= hashPassword(PASSWORD));
+
 describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API-06a)', () => {
   let database: Database;
   let admin: Database;
@@ -102,7 +110,7 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
     accessTokenIssuer('local'),
   );
 
-  const appWith = (withModule: boolean, fetch: Fetch = fetchKeys) => {
+  const appWith = (withModule: boolean, fetch: Fetch = fetchKeys, web?: WebSessionOptions) => {
     const sessions = createSessionTokens({ database, redis, access, logger });
     const core = createCredentialCore({
       database,
@@ -114,6 +122,7 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
     });
     const signIn = createSignInModule({
       database,
+      appEnv: 'local',
       redis,
       core,
       sessions,
@@ -144,20 +153,35 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
     app.onError(errorHandler);
     app.notFound(notFoundHandler);
     const v1 = createRouter().basePath('/v1') as Router;
+    // The web app's cookie session (MOD-03-API-09), as the member surface mounts it.
+    if (web) {
+      v1.use('*', webSessionGuard(web));
+      mountTokenRoutes(v1, { tokens: sessions, web });
+    }
     mountSignInRoutes(v1, { guards, rateLimits, signIn });
-    mountOAuthRoutes(v1, withModule ? { rateLimits, oauth } : { rateLimits });
+    mountOAuthRoutes(v1, {
+      rateLimits,
+      ...(withModule ? { oauth } : {}),
+      ...(web ? { web } : {}),
+    });
     app.route('/', v1);
     return app;
   };
   let app: ReturnType<typeof appWith>;
 
-  const post = (path: string, body: unknown, platform = 'ios') =>
+  const post = (
+    path: string,
+    body: unknown,
+    platform = 'ios',
+    extra: Record<string, string> = {},
+  ) =>
     app.request(`/v1${path}`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
         'x-client-platform': platform,
         'cf-connecting-ip': IP,
+        ...extra,
       },
       body: JSON.stringify(body),
     });
@@ -232,7 +256,7 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
       RETURNING id::text AS id`);
     await admin.db.execute(sql`
       INSERT INTO password_credentials (user_id, password_hash)
-      VALUES (${row!.id}::uuid, ${await hashPassword(PASSWORD)})`);
+      VALUES (${row!.id}::uuid, ${await sharedPasswordHash()})`);
     for (const policy of ['login.account', 'otp.verify.email', 'otp.send.email']) {
       const subject = policy === 'login.account' ? accountSubject(email) : sha(email);
       redisKeys.add(`rl:${policy}:${subject}`).add(`lock:${policy}:${subject}`);
@@ -335,6 +359,188 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
     expect([...(await attempts(who.sub))]).toEqual([
       { member: true, success: true, failure: null, method: 'google' },
     ]);
+  });
+
+  // MOD-03-API-followup-web-cookie-mode-remaining (P-0211; rule 28, TRX-145, closes GAP-MOD03-80):
+  // Google and Apple sign-in, OB4 and S2 link answer the web app in cookie mode, as L1 and L3 do.
+  test('web mode: sign-up, OB4 and link set the refresh cookie, answer no refresh token, and it refreshes', async () => {
+    const WEB_OPTIONS: WebSessionOptions = {
+      appEnv: 'staging',
+      allowedOrigins: ['https://pay.example.test'],
+    };
+    const webApp = appWith(true, fetchKeys, WEB_OPTIONS);
+    // An address of its own, so these calls stay out of the file's `login.ip` budget.
+    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
+    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+    const webHeaders = {
+      'content-type': 'application/json',
+      'x-client-platform': 'web',
+      'cf-connecting-ip': ip,
+      'x-client-mode': 'web',
+      'x-csrf': '1',
+      origin: 'https://pay.example.test',
+    };
+    const webPost = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+      webApp.request(`/v1${path}`, {
+        method: 'POST',
+        headers: { ...webHeaders, ...headers },
+        body: JSON.stringify(body),
+      });
+    const bearerPost = (path: string, body: unknown) =>
+      webApp.request(`/v1${path}`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-client-platform': 'web',
+          'cf-connecting-ip': ip,
+        },
+        body: JSON.stringify(body),
+      });
+    // Google sign-in on this test's own address, so the file's `login.ip` budget is left alone.
+    const viaOwn = async (claims: Record<string, unknown>, extra: Record<string, unknown> = {}) => {
+      const res = await bearerPost('/auth/oauth/google', {
+        ...token('google', claims),
+        intent: 'sign_in',
+        device_id: device(),
+        ...extra,
+      });
+      const body = (await res.json()) as Record<string, unknown>;
+      if (typeof body.link_token === 'string') redisKeys.add(linkTokenKey(body.link_token));
+      if (typeof body.pending_token === 'string')
+        redisKeys.add(pendingSignInKey(body.pending_token));
+      return { status: res.status, body };
+    };
+    const cookieOf = (res: Response) =>
+      /^__Host-mm_refresh=([^;]+);/.exec(res.headers.get('set-cookie') ?? '')?.[1];
+    const inCookieMode = async (res: Response) => {
+      expect(res.status).toBe(200);
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      expect(res.headers.get('set-cookie')).toContain('HttpOnly');
+      const text = await res.text();
+      expect(text).not.toContain('refresh_token"');
+      const cookie = cookieOf(res);
+      expect(cookie).toBeString();
+      return { body: JSON.parse(text) as Record<string, unknown>, cookie: cookie! };
+    };
+
+    for (const provider of ['google', 'apple'] as const) {
+      const who = person();
+      const body = {
+        ...token(provider, { sub: who.sub, email: who.email, email_verified: true }),
+        intent: 'sign_up',
+        device_id: device(),
+        locale: 'en',
+      };
+      // Without X-CSRF the call is refused before any work: the nonce is still good after.
+      const noCsrf = await webPost(`/auth/oauth/${provider}`, body, { 'x-csrf': '' });
+      expect(noCsrf.status).toBe(403);
+      expect(((await noCsrf.json()) as { reason: string }).reason).toBe('csrf_failed');
+      const { body: answer, cookie } = await inCookieMode(
+        await webPost(`/auth/oauth/${provider}`, body),
+      );
+      expect(answer).toMatchObject({ status: 'signed_in', onboarding_step: 3 });
+      const session = (await access.verify(answer.access_token as string))!.sessionId;
+      // The cookie is the session's refresh token: the refresh reads it and rotates it.
+      const refreshed = await webPost(
+        '/auth/refresh',
+        {},
+        { cookie: `__Host-mm_refresh=${cookie}` },
+      );
+      expect(refreshed.status).toBe(200);
+      expect(cookieOf(refreshed)).not.toBe(cookie);
+      const next = (await refreshed.json()) as { access_token: string };
+      expect((await access.verify(next.access_token))!.sessionId).toBe(session);
+    }
+
+    // OB4: a sign-up whose identity has an account signs it in, the session's token in the cookie.
+    const who = person();
+    const claims = { sub: who.sub, email: who.email, email_verified: true };
+    await viaOwn(claims, { intent: 'sign_up', locale: 'en' });
+    const [member] = await admin.db.execute<{ id: string }>(
+      sql`SELECT id::text AS id FROM users WHERE email = ${who.email}`,
+    );
+    const known = device();
+    await admin.db.execute(sql`
+      INSERT INTO devices (user_id, fingerprint_hash, platform, trusted_at)
+      VALUES (${member!.id}::uuid, ${Buffer.from(fingerprintHash(known)!, 'hex')}, 'web', now())`);
+    const exists = await inCookieMode(
+      await webPost('/auth/oauth/google', {
+        ...token('google', claims),
+        intent: 'sign_up',
+        device_id: known,
+        locale: 'en',
+      }),
+    );
+    expect(exists.body.status).toBe('account_exists');
+    expect(exists.body.session).toMatchObject({ status: 'signed_in', onboarding_step: 3 });
+    expect(exists.body.session).not.toHaveProperty('refresh_token');
+
+    // S2 link by password on a trusted browser: linked and signed in, by cookie.
+    const linking = await signedUpMember();
+    const browser = device();
+    await admin.db.execute(sql`
+      INSERT INTO devices (user_id, fingerprint_hash, platform, trusted_at)
+      VALUES (${linking.id}::uuid, ${Buffer.from(fingerprintHash(browser)!, 'hex')}, 'web', now())`);
+    const linker = person(linking.email);
+    // The link signs in the device of the sign-in that asked for it: here, the trusted browser.
+    const required = await viaOwn(
+      { sub: linker.sub, email: linking.email, email_verified: true },
+      { device_id: browser },
+    );
+    const linked = await inCookieMode(
+      await webPost('/auth/oauth/link', {
+        link_token: required.body.link_token as string,
+        password: PASSWORD,
+      }),
+    );
+    expect(linked.body.status).toBe('signed_in');
+    expect([...(await identities(linking.id))]).toEqual([
+      { provider: 'google', linked_via: 'link_password', unlinked: false },
+    ]);
+
+    // Bearer mode on the same server still answers the pair and sets no cookie, for sign-in and
+    // for link alike.
+    const signIn = await bearerPost('/auth/oauth/google', {
+      ...token('google', claims),
+      intent: 'sign_in',
+      device_id: known,
+    });
+    expect(signIn.status).toBe(200);
+    expect(signIn.headers.get('set-cookie')).toBeNull();
+    expect(await signIn.json()).toHaveProperty('refresh_token');
+    const other = await signedUpMember();
+    const otherBrowser = device();
+    await admin.db.execute(sql`
+      INSERT INTO devices (user_id, fingerprint_hash, platform, trusted_at)
+      VALUES (${other.id}::uuid, ${Buffer.from(fingerprintHash(otherBrowser)!, 'hex')}, 'web', now())`);
+    const otherLinker = person(other.email);
+    const again = await viaOwn(
+      { sub: otherLinker.sub, email: other.email, email_verified: true },
+      { device_id: otherBrowser },
+    );
+    const bearerLink = await bearerPost('/auth/oauth/link', {
+      link_token: again.body.link_token as string,
+      password: PASSWORD,
+    });
+    expect(bearerLink.status).toBe(200);
+    expect(bearerLink.headers.get('set-cookie')).toBeNull();
+    expect(await bearerLink.json()).toHaveProperty('refresh_token');
+  });
+
+  test('web mode on a server without the cookie options is 503 before any work', async () => {
+    const who = person();
+    const body = {
+      ...token('google', { sub: who.sub, email: who.email, email_verified: true }),
+      intent: 'sign_up',
+      device_id: device(),
+      locale: 'en',
+    };
+    const res = await post('/auth/oauth/google', body, 'web', { 'x-client-mode': 'web' });
+    expect(res.status).toBe(503);
+    expect(((await res.json()) as { reason: string }).reason).toBe('dependency_unavailable');
+    expect([...(await attempts(who.sub))]).toEqual([]);
+    // The nonce was not spent: the same token signs up in bearer mode.
+    expect((await post('/auth/oauth/google', body, 'web')).status).toBe(200);
   });
 
   test('a nonce is spent once: the same token again is refused', async () => {
