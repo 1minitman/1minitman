@@ -260,7 +260,8 @@ describe('R3 create a new password', () => {
     ['too_short', 'Some details need fixing. Check the highlighted fields and try again.'],
   ] as const)('a %s password is refused on the field', async (code, words) => {
     calls.completeReset.mockRejectedValue(
-      refusal('validation', { fields: [{ path: 'new_password', code, message: 'no' }] }),
+      // The path `reset/complete` uses (the shared password check).
+      refusal('validation', { fields: [{ path: 'password', code, message: 'no' }] }),
     );
     await open();
     await fill('password1');

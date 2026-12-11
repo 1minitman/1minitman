@@ -96,13 +96,17 @@ export const toE164 = (typed: string): string | null => {
   return E164_PATTERN.test(compact) ? compact : null;
 };
 
+/** The field a refused new password is reported on: `reset/complete` says `password` (the shared
+ * check's path), the password change `new_password`; either is R3's field. */
+const NEW_PASSWORD_PATHS: ReadonlySet<string> = new Set(['password', 'new_password']);
+
 /**
- * Why R3's password was refused, from the API's field error on `new_password`: the breached list,
+ * Why R3's password was refused, from the API's field error on the password: the breached list,
  * the minimum length (whose number the app does not know yet), or something else.
  */
 export const newPasswordRefusal = (error: AppError): 'breached' | 'too_short' | 'other' => {
   if (error.reason !== 'validation') return 'other';
-  const code = error.fields.find((field) => field.path === 'new_password')?.code;
+  const code = error.fields.find((field) => NEW_PASSWORD_PATHS.has(field.path))?.code;
   return code === 'breached' || code === 'too_short' ? code : 'other';
 };
 

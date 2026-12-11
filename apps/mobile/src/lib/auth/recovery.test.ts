@@ -172,6 +172,14 @@ describe('recovery rules', () => {
   it("names R3's refusal from the field error on new_password", () => {
     type Code = AppError['fields'][number]['code'];
     const field = (code: Code, path = 'new_password') => [{ path, code, message: 'refused' }];
+    // reset/complete reports it on `password` (the shared check), the password change on
+    // `new_password`: both are R3's field.
+    expect(newPasswordRefusal(refusal('validation', field('breached', 'password')))).toBe(
+      'breached',
+    );
+    expect(newPasswordRefusal(refusal('validation', field('too_short', 'password')))).toBe(
+      'too_short',
+    );
     expect(newPasswordRefusal(refusal('validation', field('breached')))).toBe('breached');
     expect(newPasswordRefusal(refusal('validation', field('too_short')))).toBe('too_short');
     expect(newPasswordRefusal(refusal('validation', field('too_long')))).toBe('other');
