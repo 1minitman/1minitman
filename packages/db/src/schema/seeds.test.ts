@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { count, eq, inArray, not, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, not, sql } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { createDatabase, type Database } from '../client';
 import {
@@ -252,10 +252,17 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   });
 
   test('i18n_strings: only the 53 English names 0015 seeds, published (TRX-127 (3))', async () => {
+    const testCountryKeys = TEST_COUNTRY_CODES.map((code) => `country.${code.toLowerCase()}`);
     const names = await admin.db
       .select({ locale: i18nStrings.locale, status: i18nStrings.status })
       .from(i18nStrings)
-      .where(sql`${i18nStrings.key} LIKE 'lang.%' OR ${i18nStrings.key} LIKE 'country.%'`);
+      .where(
+        and(
+          sql`(${i18nStrings.key} LIKE 'lang.%' OR ${i18nStrings.key} LIKE 'country.%')`,
+          // A test country's name, if a suite running alongside gives it one (P-0308).
+          not(inArray(i18nStrings.key, testCountryKeys)),
+        ),
+      );
     expect(names).toHaveLength(53);
     expect(names.every((row) => row.locale === 'en' && row.status === 'published')).toBe(true);
   });
