@@ -123,7 +123,9 @@ jobs:
             if ! grep -qE 'was not found in any of the following sources|Could not resolve all|Could not (GET|HEAD) ' "$RUNNER_TEMP/gradle.log"; then
               exit "$status"
             fi
-            echo "Plugin Portal answers $(curl -sS -o /dev/null -L -w '%{http_code}' "$FOOJAY_MARKER" || echo 'nothing') for the foojay-resolver marker."
+            answer=$(curl -sS -o /dev/null -L -w '%{http_code}' "$FOOJAY_MARKER" || true)
+            if [ -z "$answer" ] || [ "$answer" = 000 ]; then answer='no answer'; fi
+            echo "Plugin Portal: ${answer} for the foojay-resolver marker."
             if [ "$attempt" -eq 3 ]; then exit "$status"; fi
             echo "::warning::A Gradle dependency could not be resolved (try $attempt of 3); trying again."
             sleep $((attempt * 60))
