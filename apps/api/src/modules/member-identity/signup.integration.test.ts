@@ -188,6 +188,20 @@ describe.skipIf(!ready)('email sign-up on PostgreSQL and Redis (MOD-03-API-03a)'
     return row;
   };
 
+  test("TRX-182: the device's model, system version and city are kept on the new device", async () => {
+    const email = address('details');
+    const phone = device('details');
+    const result = await postgresSignupAccounts(database!, sessions()).open({
+      ...openInput(email, phone.hash),
+      details: { model: 'Tecno Spark 10', osVersion: 'Android 13', city: 'Abuja' },
+    });
+    expect(result.outcome).toBe('onboarding');
+    const [row] = await admin!.db.execute<{ model: string; os: string; city: string }>(sql`
+      SELECT d.model, d.os_version AS os, d.last_city AS city
+        FROM devices d JOIN users u ON u.id = d.user_id WHERE u.email = ${email}`);
+    expect(row).toEqual({ model: 'Tecno Spark 10', os: 'Android 13', city: 'Abuja' });
+  });
+
   test('a new address becomes an onboarding account at step 3 with a device and a session', async () => {
     const email = address('new');
     const phone = device('new');
