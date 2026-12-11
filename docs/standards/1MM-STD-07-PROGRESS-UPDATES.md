@@ -3,15 +3,16 @@
 |              |                                                                                                                                                                                                                                                                                                                |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Document** | 1MM-STD-07                                                                                                                                                                                                                                                                                                     |
-| **Status**   | Approved baseline · v1.0 · 24 Nov 2026                                                                                                                                                                                                                                                                         |
+| **Status**   | Approved baseline · v1.1 · 10 Dec 2026                                                                                                                                                                                                                                                                         |
 | **Audience** | Engineers and coding agents                                                                                                                                                                                                                                                                                    |
 | **Owner**    | Engineering lead (code owners)                                                                                                                                                                                                                                                                                 |
 | **Sources**  | [TR §17.2], [TR §17.3]; repo: `.github/workflows/ci.yml`, `.github/pull_request_template.md`                                                                                                                                                                                                                   |
 | **Related**  | [1MM-LOG-01](../1MM-LOG-01-PROGRESS.md), [1MM-STD-02](1MM-STD-02-AGENTIC-OPERATIONS.md), [1MM-STD-06](1MM-STD-06-API-FIRST.md), [1MM-STD-08](1MM-STD-08-CONTRIBUTING.md), [1MM-STD-10](1MM-STD-10-COMMITS-AND-LOCAL-CI.md), [1MM-EXE-00](../execution/1MM-EXE-00-MASTER-PLAN.md), [1MM-INDEX](../1MM-INDEX.md) |
 
 **What this document is for and when to open it.** It defines the progress log,
-[docs/1MM-LOG-01-PROGRESS.md](../1MM-LOG-01-PROGRESS.md): the one place that says what has been
-built, with what evidence, and what comes next. Open it before you write an entry, before you
+[docs/1MM-LOG-01-PROGRESS.md](../1MM-LOG-01-PROGRESS.md) with its entry files in
+[docs/log/entries/](../log/entries/): the one place that says what has been built, with what
+evidence, and what comes next. Open it before you write an entry, before you
 change a module's state on the status board, and when you review a pull request that claims a
 gate.
 
@@ -21,21 +22,27 @@ Every execution part logs a summary of its updates and progress in one file. The
 next engineer or agent learns where the build stands without asking anyone
 ([1MM-STD-02](1MM-STD-02-AGENTIC-OPERATIONS.md) §10). It has two parts:
 
-1. **The status board**: one row per module, MOD-00 to MOD-19, showing its current state.
-2. **The entries**: dated records of work, newest first.
+1. **The status board**: one row per module, MOD-00 to MOD-19, showing its current state. It is
+   generated from [docs/log/module-states.json](../log/module-states.json) and the entries.
+2. **The entries**: dated records of work, one file each in
+   [docs/log/entries/](../log/entries/); the highest id is the newest.
 
 The log records facts. Plans live in the module plans, decisions in ADRs, rules in standards.
 
 ## 2. The status board
 
-The board sits at the top of the log. It has exactly twenty rows, in module order.
+The board sits at the top of the log. It has exactly twenty rows, in module order. It is
+generated: `pnpm records:board` writes it from
+[docs/log/module-states.json](../log/module-states.json), which holds each module's state, the
+date it entered it and its open gaps, one entry per module, and from the entries, which give
+"Last entry".
 
 | Column     | Content                                                          |
 | ---------- | ---------------------------------------------------------------- |
 | Module     | Module id and short title, linked to its module plan             |
 | State      | One of the states below, written exactly                         |
 | Since      | Date the module entered that state                               |
-| Last entry | Id of the newest entry that concerns the module                  |
+| Last entry | Highest entry id whose heading names the module (derived)        |
 | Open gaps  | Count of open gaps that block a task in the module (0 when none) |
 
 ### 2.1 States
@@ -62,15 +69,20 @@ Rules for the board:
    shell), the state does not change for the slice: the entry records it.
 3. The board never moves backwards silently. If a passed gate is found to be broken, the module
    returns to the earlier state with a correction entry (section 6) that says why.
-4. The board is the only part of the log that is edited in place. Every change to a row is made
-   in the same pull request as the entry that justifies it, and that entry's id goes in
-   "Last entry".
+4. The board is generated, never edited by hand. A change of state, date or open-gap count is
+   made to the module's entry in `docs/log/module-states.json`, in the same pull request as the
+   entry that justifies it. The board catches up at the next records sweep: a pull request from a
+   branch named `records-sweep-…` that runs `pnpm records:board` and changes nothing else.
+   Between sweeps the board may lag behind the entries; `pnpm check:repo` makes sure it never
+   names an entry that does not exist, and on a sweep branch that it is current.
 5. Only a code owner's approving review turns a gate state. An agent proposes the change; it
    never treats its own proposal as passed ([1MM-STD-02](1MM-STD-02-AGENTIC-OPERATIONS.md) §13).
 
 ## 3. The entry format
 
-Entries are level-3 headings under `## Entries`, newest first. Each entry uses this form:
+Each entry is its own file, `docs/log/entries/P-nnnn.md`, named by its id and holding one
+level-3 heading and its table, in this form. Entries before P-0200 stay in the archives,
+unchanged.
 
 ```markdown
 ### P-0007 · 2026-12-02 · MOD-03 · OTP request and verify endpoints
@@ -127,7 +139,7 @@ A gate entry is an ordinary entry whose "Gate status" claims a gate. In addition
 2. Name the environment the checks ran on.
 3. State the commit the checks ran against.
 4. List every open gap of the module and why it does not block the gate.
-5. Change the module's row on the status board in the same pull request.
+5. Change the module's entry in `docs/log/module-states.json` in the same pull request.
 
 A gate with one red or unrun check is not passed. The entry may still be written, with the state
 unchanged and the red check named.
@@ -138,29 +150,31 @@ unchanged and the red check named.
    or a typing error that changes no fact.
 2. **Corrections are new entries.** If an entry was wrong, add an entry titled
    "Correction to P-nnnn" that states what was wrong and what is true.
-3. **Newest first.** New entries go directly under the `## Entries` heading.
+3. **One file per entry.** A new entry is a new file named by its id. A pull request never edits
+   another entry's file, and never the board.
 4. **Facts, not intentions.** "Built", "merged", "failed", "not run". Never "will", "plan to",
    "should be". The only forward-looking field is "Next step".
 5. **Evidence or it is not logged.** A claim with nothing to check is rewritten or removed at
    review.
-6. **Never another contributor's entry.** On a merge conflict keep both entries
-   ([1MM-STD-02](1MM-STD-02-AGENTIC-OPERATIONS.md) §11).
+6. **Never another contributor's entry file.** Entry files do not conflict. On a conflict in
+   1MM-LOG-01, take `develop`'s text ([1MM-STD-02](1MM-STD-02-AGENTIC-OPERATIONS.md) §11).
 7. **Nothing private.** No secrets, no real member data, no personal contact details, no content
    from the private spec pack beyond cited facts, no business figures.
-8. **One log.** No per-module or per-agent progress files. Module plans record changes of plan in
+8. **One log.** 1MM-LOG-01 and its entry files. No per-module or per-agent progress files. Module plans record changes of plan in
    their own change logs; they do not record progress.
-9. **Size.** **Recommendation:** when the log passes about 2,000 lines, the engineering lead
-   moves the oldest entries, unchanged, to an archive file named by the document naming rule,
-   links it from the log and from [1MM-INDEX](../1MM-INDEX.md), and records the move as an entry.
+9. **Size.** Entry files are not archived. The archives of entries before P-0200 (1MM-LOG-05 to
+   1MM-LOG-08) stay as they are, linked from the log and from [1MM-INDEX](../1MM-INDEX.md).
 
 ## 7. How a reviewer uses the log
 
 A reviewer of a pull request checks that:
 
-- the entry exists and uses the form in section 3;
+- the entry file exists, is named by its id and uses the form in section 3 (`pnpm check:repo`
+  checks the form);
 - every claim in "What changed" is visible in the diff;
 - the evidence can be checked and matches the `verify` job;
-- a board change is justified by the entry and, for a gate, by section 5;
+- a change to `docs/log/module-states.json` is justified by the entry and, for a gate, by
+  section 5;
 - gaps named in the entry exist as rows in their documents.
 
 ## 8. Gaps raised
@@ -175,6 +189,7 @@ the other template changes as GAP-STD08-01 in [1MM-STD-08](1MM-STD-08-CONTRIBUTI
 
 ## Change log
 
-| Version | Date        | Change            |
-| ------- | ----------- | ----------------- |
-| v1.0    | 24 Nov 2026 | Approved baseline |
+| Version | Date        | Change                                                                                                                                                                                                                                                               |
+| ------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v1.0    | 24 Nov 2026 | Approved baseline                                                                                                                                                                                                                                                    |
+| v1.1    | 10 Dec 2026 | Entries are one file each in `docs/log/entries/` from P-0200; the board is generated from `docs/log/module-states.json` and the entries by `pnpm records:board`, and refreshed by records sweeps; §1, §2 rule 4, §3, §5 item 5, §6 rules 3, 6, 8 and 9, §7 (P-0206). |
