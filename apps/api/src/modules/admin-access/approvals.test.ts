@@ -12,6 +12,7 @@ import {
   adminUsers,
   remoteConfig,
 } from '@1minitman/db/schema';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
@@ -441,15 +442,18 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
           .where(eq(adminApprovals.requestedBy, requester.adminId))
       ).length;
     const before = await count();
-    try {
-      // Only this engine reads the key, so the moment it is out of range touches nothing else.
-      for (const bad of [0, 169, 'soon', 1.5]) {
-        await setValue(bad);
-        expect(await ask('rule 47')).toEqual({ ok: false, code: 'dependency_unavailable' });
+    // The db seeds test reads the seeded admin.* values under the shared lock, so it never sees
+    // the moment this key is out of range.
+    await withSharedTablesLock(async () => {
+      try {
+        for (const bad of [0, 169, 'soon', 1.5]) {
+          await setValue(bad);
+          expect(await ask('rule 47')).toEqual({ ok: false, code: 'dependency_unavailable' });
+        }
+      } finally {
+        await setValue(config?.value);
       }
-    } finally {
-      await setValue(config?.value);
-    }
+    }, url);
     expect(await count()).toBe(before);
   });
 
