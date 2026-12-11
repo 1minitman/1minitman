@@ -8,6 +8,7 @@ import {
   createConfigBootstrap,
   NO_PUBLISHES,
   type CatalogueVersions,
+  type OAuthClientIds,
   type ConfigBootstrapReader,
 } from './application/bootstrap';
 import { createPlatformConfig, type PlatformConfig } from './application/platform-config';
@@ -158,11 +159,14 @@ export const createConfigBootstrapModule = (deps: {
   database: Database;
   config: PlatformConfig;
   catalogueVersions?: CatalogueVersions;
+  /** The public OAuth client ids (TRX-171); absent, both read null. */
+  oauthClientIds?: OAuthClientIds;
 }): ConfigBootstrapReader =>
   createConfigBootstrap({
     config: deps.config,
     source: createPostgresBootstrapSource(deps.database),
     catalogueVersions: deps.catalogueVersions ?? NO_PUBLISHES,
+    ...(deps.oauthClientIds ? { oauthClientIds: deps.oauthClientIds } : {}),
   });
 
 /** Read-only mode for member writes (MOD-02-API-04, rule 12) on the member login. */
