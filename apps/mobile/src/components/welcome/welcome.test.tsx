@@ -1,0 +1,227 @@
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import type * as ReactNative from 'react-native';
+import { AccessibilityInfo } from 'react-native';
+import Welcome, { welcomeStep } from '@/app/(onboarding)/welcome/[step]';
+import SignUp from '@/app/(onboarding)/sign-up';
+import { AUTH_LINKS, linkTo, type AuthLink } from '@/lib/auth/links';
+import { RING_START_SECONDS, timeLabel } from './countdown-ring';
+import { SignUpStart, splitPlaces } from './sign-up-start';
+import { WelcomeFrame } from './welcome-frame';
+
+const mockPush = jest.fn();
+const mockBack = jest.fn();
+let mockStep: string | undefined = '1';
+jest.mock('expo-router', () => {
+  const { Text } = jest.requireActual<typeof ReactNative>('react-native');
+  return {
+    useRouter: () => ({ push: mockPush, back: mockBack }),
+    useLocalSearchParams: () => ({ step: mockStep }),
+    Redirect: ({ href }: { href: string }) => <Text testID="redirect">{href}</Text>,
+  };
+});
+const mockHaptic = jest.fn();
+jest.mock('@/lib/haptics', () => ({ useHaptic: () => mockHaptic }));
+
+const NONE: Record<AuthLink, string | null> = { ...AUTH_LINKS };
+const ALL: Record<AuthLink, string | null> = {
+  signIn: '/sign-in',
+  emailSignUp: '/email',
+  google: '/google',
+  apple: '/apple',
+  language: '/language',
+  terms: '/terms',
+  privacy: '/privacy',
+};
+
+let reduceMotion = true;
+beforeEach(() => {
+  mockPush.mockClear();
+  mockBack.mockClear();
+  mockHaptic.mockClear();
+  reduceMotion = true;
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+    .mockImplementation(async () => reduceMotion);
+});
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
+
+describe('AUTH_LINKS (GAP-MOD03-91)', () => {
+  it('shows no link to a screen this build does not have', () => {
+    expect(Object.values(AUTH_LINKS).every((route) => route === null)).toBe(true);
+    expect(linkTo('signIn')).toBeNull();
+    expect(linkTo('signIn', ALL)).toBe('/sign-in');
+  });
+});
+
+describe('welcome screens A1–A4', () => {
+  it('reads the step from the address, and only 1 to 4', () => {
+    expect(welcomeStep('2')).toBe(2);
+    expect(welcomeStep(['4'])).toBe(4);
+    expect(welcomeStep('0')).toBeNull();
+    expect(welcomeStep('5')).toBeNull();
+    expect(welcomeStep('1.5')).toBeNull();
+    expect(welcomeStep(undefined)).toBeNull();
+  });
+
+  it('sends an unknown step to A1', async () => {
+    mockStep = '9';
+    await render(<Welcome />);
+    expect(screen.getByTestId('redirect')).toHaveTextContent('/welcome/1');
+  });
+
+  it.each([
+    ['1', 'Meet real people who won’t waste your time.'],
+    ['2', 'Meet your specs'],
+    ['3', 'One minute. Then move on.'],
+    ['4', 'Verified. Real. Everywhere.'],
+  ])('draws step %s with its words', async (step, words) => {
+    mockStep = step;
+    await render(<Welcome />);
+    expect(screen.getByTestId(`welcome.${step}`)).toBeOnTheScreen();
+    expect(screen.getByText(words)).toBeOnTheScreen();
+  });
+
+  it('A1: the title is "Welcome to" and the wordmark, read as one heading', async () => {
+    await render(<WelcomeFrame step={1} links={NONE} />);
+    expect(screen.getByRole('header').props.accessibilityLabel).toBe('Welcome to 1minitman');
+  });
+
+  it('Get started and Skip open A5; the picture opens the next screen', async () => {
+    await render(<WelcomeFrame step={1} links={NONE} />);
+    await fireEvent.press(screen.getByTestId('welcome.cta.getStarted'));
+    await fireEvent.press(screen.getByTestId('welcome.skip'));
+    expect(screen.getByTestId('welcome.hero').props.accessibilityLabel).toBe(
+      'Next: Meet your specs',
+    );
+    await fireEvent.press(screen.getByTestId('welcome.hero'));
+    expect(mockPush.mock.calls).toEqual([['/sign-up'], ['/sign-up'], ['/welcome/2']]);
+    expect(mockHaptic).toHaveBeenCalledTimes(3);
+  });
+
+  it('the dots name each screen and open the others', async () => {
+    await render(<WelcomeFrame step={2} links={NONE} />);
+    const current = screen.getByTestId('welcome.dot.2');
+    expect(current.props.accessibilityLabel).toBe('Screen 2 of 4');
+    expect(current.props.accessibilityState).toEqual({ selected: true });
+    await fireEvent.press(current);
+    expect(mockPush).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('welcome.dot.4'));
+    expect(mockPush).toHaveBeenCalledWith('/welcome/4');
+  });
+
+  it('A4 has no Skip and its picture is not a link', async () => {
+    await render(<WelcomeFrame step={4} links={NONE} />);
+    expect(screen.queryByTestId('welcome.skip')).toBeNull();
+    expect(screen.getByTestId('welcome.hero').props.accessibilityRole).toBeUndefined();
+  });
+
+  it('shows "I already have an account" only once sign-in is built', async () => {
+    await render(<WelcomeFrame step={1} links={NONE} />);
+    expect(screen.queryByTestId('welcome.cta.signIn')).toBeNull();
+    await render(<WelcomeFrame step={1} links={ALL} />);
+    await fireEvent.press(screen.getByTestId('welcome.cta.signIn'));
+    expect(mockPush).toHaveBeenCalledWith('/sign-in');
+  });
+});
+
+describe('A3 intro sample', () => {
+  it('shows the ring at 0:42, the reactions, and opens A4 from the ring', async () => {
+    mockStep = '3';
+    await render(<Welcome />);
+    expect(screen.getByTestId('welcome.ring.time')).toHaveTextContent('0:42');
+    expect(screen.getByText('1-MINUTE INTRO')).toBeOnTheScreen();
+    for (const reaction of ['pass', 'somewhat', 'like']) {
+      await fireEvent.press(screen.getByTestId(`reaction.${reaction}`));
+    }
+    expect(mockPush).not.toHaveBeenCalled();
+    const ring = screen.getByTestId('welcome.hero');
+    expect(ring.props.accessibilityLabel).toBe('Next: Verified. Real. Everywhere.');
+    await fireEvent.press(ring);
+    expect(mockPush).toHaveBeenCalledWith('/welcome/4');
+  });
+
+  it('counts down once a second, buzzes at ten seconds, and starts again from 1:00', async () => {
+    reduceMotion = false;
+    jest.useFakeTimers();
+    mockStep = '3';
+    await render(<Welcome />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await act(async () => {
+      jest.advanceTimersByTime((RING_START_SECONDS - 10) * 1000);
+    });
+    expect(screen.getByTestId('welcome.ring.time')).toHaveTextContent('0:10');
+    expect(mockHaptic).toHaveBeenCalled();
+    await act(async () => {
+      jest.advanceTimersByTime(11 * 1000);
+    });
+    expect(screen.getByTestId('welcome.ring.time')).toHaveTextContent('1:00');
+  });
+
+  it('stands still with reduced motion', async () => {
+    jest.useFakeTimers();
+    mockStep = '3';
+    await render(<Welcome />);
+    await act(async () => {
+      jest.advanceTimersByTime(5000);
+    });
+    expect(screen.getByTestId('welcome.ring.time')).toHaveTextContent('0:42');
+  });
+
+  it('writes the time as the intro does', () => {
+    expect(timeLabel(60)).toBe('1:00');
+    expect(timeLabel(9)).toBe('0:09');
+    expect(timeLabel(42)).toBe('0:42');
+  });
+});
+
+describe('A5 sign-up choice', () => {
+  it('shows only the choices whose screens are built, and no sign-in line without sign-in', async () => {
+    await render(<SignUp />);
+    expect(screen.getByText('Create your account')).toBeOnTheScreen();
+    for (const id of ['signUp.email', 'signUp.google', 'signUp.apple', 'signUp.signIn']) {
+      expect(screen.queryByTestId(id)).toBeNull();
+    }
+    expect(screen.getByTestId('signUp.agree')).toHaveTextContent(
+      'By continuing you agree to our Terms and Privacy Policy.',
+    );
+    expect(screen.queryAllByRole('link')).toHaveLength(0);
+  });
+
+  it('opens each choice, the legal pages and sign-in once they are built', async () => {
+    await render(<SignUpStart links={ALL} />);
+    for (const id of ['signUp.email', 'signUp.google', 'signUp.apple', 'signUp.signIn']) {
+      await fireEvent.press(screen.getByTestId(id));
+    }
+    await fireEvent.press(screen.getByText('Terms'));
+    await fireEvent.press(screen.getByText('Privacy Policy'));
+    expect(mockPush.mock.calls.flat()).toEqual([
+      '/email',
+      '/google',
+      '/apple',
+      '/sign-in',
+      '/terms',
+      '/privacy',
+    ]);
+  });
+
+  it('goes back', async () => {
+    await render(<SignUpStart links={NONE} />);
+    await fireEvent.press(screen.getByTestId('nav.back'));
+    expect(mockBack).toHaveBeenCalled();
+  });
+
+  it('splits a message around its places', () => {
+    expect(splitPlaces('By {terms} and {privacy}.')).toEqual([
+      { text: 'By ' },
+      { text: '{terms}', place: 'terms' },
+      { text: ' and ' },
+      { text: '{privacy}', place: 'privacy' },
+      { text: '.' },
+    ]);
+  });
+});

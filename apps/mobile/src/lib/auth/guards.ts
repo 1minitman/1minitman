@@ -39,11 +39,12 @@ export const destinationFor = (member: SessionMember | null): Destination => {
 /** The route of each destination whose screens exist in this build. */
 const ROUTES: Partial<Record<Destination['area'], string>> = {
   home: '/specs',
+  welcome: '/welcome/1',
 };
 
 /**
- * The route a destination opens, or null while its screens are not built yet: welcome and
- * sign-in (MOD-03-MOB-02, -06), onboarding (MOD-03-MOB-03 to -05), H6 and AS5 (MOD-05). The entry
+ * The route a destination opens, or null while its screens are not built yet: sign-in
+ * (MOD-03-MOB-06), onboarding (MOD-03-MOB-03 to -05), H6 and AS5 (MOD-05). The entry
  * route keeps today's first screen for those until they exist (GAP-MOD03-91).
  */
 export const routeFor = (destination: Destination): string | null =>

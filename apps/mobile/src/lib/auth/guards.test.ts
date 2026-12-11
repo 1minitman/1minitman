@@ -32,10 +32,13 @@ describe('routeFor', () => {
     expect(routeFor({ area: 'home' })).toBe('/specs');
   });
 
+  it('opens the welcome flow at A1 (MOD-03-MOB-02)', () => {
+    expect(routeFor({ area: 'welcome' })).toBe('/welcome/1');
+  });
+
   // GAP-MOD03-91: these screens come with MOD-03-MOB-02 to -07 and MOD-05; each is one line in
   // ROUTES when it lands.
   it.each<Destination>([
-    { area: 'welcome' },
     { area: 'onboarding', step: 1 },
     { area: 'account_status', screen: 'H6' },
     { area: 'deletion_pending', screen: 'AS5' },
