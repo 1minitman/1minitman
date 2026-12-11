@@ -45,6 +45,7 @@ describe('createExpoPushSender', () => {
         body: 'There',
         data: { deep_link: 'D9-Chat', notification_id: 'n1' },
         priority: 'high',
+        sound: 'default',
       },
       { to: token(2), contentAvailable: true },
     ]);
@@ -62,6 +63,7 @@ describe('createExpoPushSender', () => {
         body: 'There',
         data: { deep_link: 'D9-Chat', notification_id: 'n1' },
         priority: 'high',
+        sound: 'default',
       },
       { to: token(2), _contentAvailable: true },
     ]);

@@ -64,6 +64,11 @@ export interface PushMessage {
   priority?: 'default' | 'normal' | 'high';
   /** iOS background delivery with no alert or sound (`_contentAvailable`). */
   contentAvailable?: boolean;
+  /**
+   * `default` plays the device's notification sound; left out, the push arrives without one
+   * (MOD-11 rule 7: a push in quiet hours is delivered silently).
+   */
+  sound?: 'default';
 }
 
 /**
