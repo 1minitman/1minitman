@@ -96,9 +96,12 @@ module "railway" {
       BACKUP_ENCRYPTION = "keypair"
     },
     var.backup_public_key == null ? {} : { BACKUP_PUBLIC_KEY = var.backup_public_key },
-    # notifications.deliver (MOD-11-WRK-01a, GAP-MOD11-14): the sender and the link bases of the
-    # e-mails, all plain. RESEND_API_KEY and FIELD_ENCRYPTION_KEY are sealed by hand, as on the api.
+    # notifications.deliver (MOD-11-WRK-01a, GAP-MOD11-14; MOD-11-WRK-01b, TRX-151): the senders
+    # and the link bases, all plain. RESEND_API_KEY, TERMII_API_KEY, FIELD_ENCRYPTION_KEY,
+    # REDIS_URL and the TWILIO_* settings (TRX-158) are sealed by hand, with the api's values.
     var.email_from == null ? {} : { EMAIL_FROM = var.email_from },
+    var.termii_sender_id == null ? {} : { TERMII_SENDER_ID = var.termii_sender_id },
+    var.termii_base_url == null ? {} : { TERMII_BASE_URL = var.termii_base_url },
     {
       ADMIN_CONSOLE_ORIGIN = module.pages.origins["admin"][0]
       PUBLIC_SITE_URL      = module.pages.origins["site"][0]
@@ -204,21 +207,26 @@ module "access" {
 
   # Order, so the website's host is never without Access: the site's own application exists
   # before the host leaves this one, and when the variable is turned off the host is back here
-  # before the site's application is destroyed. For a moment both list the host. If Cloudflare
-  # refuses that overlap the apply stops before this application changes, with the host still
-  # protected here; do not work around it (infra/README.md).
+  # before the site's application is destroyed. For a moment both cover the host: this one as
+  # the bare host, the site's as `<host>/*` (Cloudflare refused the same bare host in two
+  # applications, 409 code 12132, on 11 Dec 2026). If Cloudflare refuses this overlap too, the
+  # apply stops before this application changes, with the host still protected here; do not work
+  # around it (infra/README.md).
   depends_on = [module.access_site]
 }
 
 # The website's custom host alone, with the same e-mail allow list plus the Service Auth policy
-# of the deploy's header check (MOD-00-OPS-03 follow-up). Off by default.
+# of the deploy's header check (MOD-00-OPS-03 follow-up). Off by default. Its destination is the
+# host with every path, `<host>/*`: it covers what the bare host covers (the host and every path
+# under it, per Cloudflare's application paths), and is not the same destination as the bare host
+# the shared application lists until the switch completes (MOD-00-OPS-followup-site-access-overlap).
 module "access_site" {
   source = "../../modules/access_app"
   count  = var.access_header_check_token ? 1 : 0
 
   account_id            = var.cloudflare_account_id
   name                  = "1minitman ${local.env} site"
-  destinations          = local.site_access_hosts
+  destinations          = [for host in local.site_access_hosts : "${host}/*"]
   allowed_emails        = var.access_allowed_emails
   allowed_email_domains = var.access_allowed_email_domains
   session_duration      = var.access_session_duration
@@ -250,7 +258,17 @@ resource "cloudflare_workers_script" "admin_edge" {
   bindings = [
     { type = "plain_text", name = "API_ORIGIN", text = "https://${var.api_hostname}" },
     { type = "secret_text", name = "ADMIN_EDGE_SECRET", text = var.admin_edge_secret },
+    # The zone's Transform Rule (modules/cloudflare_edge) does not add X-Origin-Secret to this
+    # Worker's same-zone subrequest, so the Worker sends it (MOD-01-OPS-followup-admin-edge-origin-secret).
+    { type = "secret_text", name = "ORIGIN_SHARED_SECRET", text = var.origin_shared_secret },
   ]
+
+  lifecycle {
+    precondition {
+      condition     = var.origin_shared_secret != null
+      error_message = "The admin edge needs origin_shared_secret (TF_VAR_origin_shared_secret, the value Railway's ORIGIN_SHARED_SECRET holds): without it the API's origin lock refuses every admin request."
+    }
+  }
 }
 
 resource "cloudflare_workers_route" "admin_edge" {
@@ -266,4 +284,51 @@ resource "cloudflare_workers_route" "admin_edge" {
       error_message = "The admin host must be in the API's zone (zone_name) for the admin edge to pass the caller's address; put the API on a proxied host in the admin zone first."
     }
   }
+}
+
+# Website maintenance edge (MOD-02-WEB-02b, GAP-MOD00-56 (c), [WEB W39]): a real 503 with
+# Retry-After on the site's form pages while maintenance is on; every other path never reaches
+# the Worker. Only adds: a script and one route per listed path, none while the list is empty.
+# Off by default (site_maintenance_edge). Workers' free tier; token needs Workers Scripts Edit
+# and Workers Routes Edit (infra/README.md).
+locals {
+  site_zone        = try(coalesce(var.pages_hosts["site"].zone_name, var.zone_name), null)
+  site_maintenance = var.site_maintenance_edge && local.site_host != null
+}
+
+resource "cloudflare_workers_script" "site_maintenance" {
+  count = local.site_maintenance ? 1 : 0
+
+  account_id         = var.cloudflare_account_id
+  script_name        = "1minitman-${local.env}-site-maintenance"
+  content            = file("${path.module}/../../../workers/site-maintenance/worker.js")
+  main_module        = "worker.js"
+  compatibility_date = "2026-12-01"
+
+  bindings = [
+    { type = "plain_text", name = "CONFIG_URL", text = "https://${var.api_hostname}/public/v1/config" },
+    {
+      type = "plain_text"
+      name = "FORMS"
+      text = jsonencode({ for path, form in var.site_maintenance_paths : "${local.site_host}${path}" => form })
+    },
+    # The config read is a same-zone subrequest the zone's Transform Rule does not reach, so the
+    # Worker sends X-Origin-Secret itself, as the admin edge does (P-0280).
+    { type = "secret_text", name = "ORIGIN_SHARED_SECRET", text = var.origin_shared_secret },
+  ]
+
+  lifecycle {
+    precondition {
+      condition     = var.origin_shared_secret != null
+      error_message = "The website maintenance edge needs origin_shared_secret (TF_VAR_origin_shared_secret, the value Railway's ORIGIN_SHARED_SECRET holds): without it the API's origin lock refuses the config read and the Worker never pauses a page."
+    }
+  }
+}
+
+resource "cloudflare_workers_route" "site_maintenance" {
+  for_each = local.site_maintenance ? var.site_maintenance_paths : {}
+
+  zone_id = data.cloudflare_zone.pages[local.site_zone].zone_id
+  pattern = "${local.site_host}${each.key}"
+  script  = cloudflare_workers_script.site_maintenance[0].script_name
 }

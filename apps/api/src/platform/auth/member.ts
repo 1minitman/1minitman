@@ -61,10 +61,15 @@ export const DEFAULT_MEMBER_STATUSES: readonly AccountStatus[] = ['active', 'res
 /**
  * The answer for a status a route does not accept (GAP-MOD03-62, rule 26): `onboarding` resumes
  * sign-up, `suspended` and `banned` go to H6, `deletion_pending` to AS5, and a deleted or missing
- * account ends the session.
+ * account ends the session. An `active` or `restricted` member outside a narrower list gets 409
+ * `illegal_state`: the session is valid, so it must not be answered with a 401 that signs the
+ * member out (P-0203).
  */
 export const statusRefusal = (status: AccountStatus | null) => {
   switch (status) {
+    case 'active':
+    case 'restricted':
+      return 'illegal_state' as const;
     case 'onboarding':
       return 'onboarding_incomplete' as const;
     case 'suspended':

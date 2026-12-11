@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { contractBreaks } from '../../../scripts/check-contract-breaking.mjs';
+
+// CI's "No breaking API change" step (scripts/check-contract-breaking.mjs), tested here because
+// this workspace has the test runner. Unions (MOD-00-CI-followup-contract-checker-unions, P-0226):
+// a union that keeps the old schema as a branch keeps its fields; any other union is checked
+// against every branch; a plain removal still fails.
+
+const tokenPair = {
+  type: 'object',
+  properties: {
+    token_type: { type: 'string' },
+    access_token: { type: 'string' },
+    refresh_token: { type: 'string' },
+  },
+  required: ['token_type', 'access_token', 'refresh_token'],
+};
+const webToken = {
+  type: 'object',
+  properties: { token_type: { type: 'string' }, access_token: { type: 'string' } },
+  required: ['token_type', 'access_token'],
+};
+
+/** A member document whose `POST /v1/auth/refresh` answers 200 with `schema`. */
+const doc = (schema, schemas = {}) => ({
+  paths: {
+    '/v1/auth/refresh': {
+      post: { responses: { 200: { content: { 'application/json': { schema } } } } },
+    },
+  },
+  components: { schemas },
+});
+const ref = (name) => ({ $ref: `#/components/schemas/${name}` });
+const before = doc(ref('TokenPair'), { TokenPair: tokenPair });
+const breaks = (after) => contractBreaks('member', before, after);
+const removed = (...fields) =>
+  fields.map((f) => `member: POST /v1/auth/refresh: response field "${f}" was removed`);
+
+test("#169's shape passes: the old schema is a branch of the new union, unchanged", () => {
+  const schemas = { TokenPair: tokenPair, WebAccessToken: webToken };
+  assert.deepEqual(breaks(doc({ anyOf: [ref('TokenPair'), ref('WebAccessToken')] }, schemas)), []);
+  assert.deepEqual(breaks(doc({ oneOf: [ref('WebAccessToken'), ref('TokenPair')] }, schemas)), []);
+});
+
+test('a branch that is the old schema with additions only also keeps its fields', () => {
+  const grown = {
+    ...tokenPair,
+    properties: { ...tokenPair.properties, scope: { type: 'string' } },
+  };
+  assert.deepEqual(breaks(doc({ anyOf: [grown, webToken] })), []);
+});
+
+test('a union dropping a field from every branch fails, naming the field once', () => {
+  const noRefresh = { anyOf: [webToken, { ...webToken, properties: { ...webToken.properties } }] };
+  assert.deepEqual(breaks(doc(noRefresh)), removed('refresh_token'));
+});
+
+test('a union with no branch keeping every old field fails on what each branch drops', () => {
+  const noAccess = {
+    type: 'object',
+    properties: { token_type: { type: 'string' }, refresh_token: { type: 'string' } },
+  };
+  assert.deepEqual(
+    breaks(doc({ anyOf: [webToken, noAccess] })),
+    removed('refresh_token', 'access_token'),
+  );
+});
+
+test('a plain field removal still fails', () => {
+  assert.deepEqual(breaks(doc(webToken)), removed('refresh_token'));
+});
+
+test('a union nested in a field is followed the same way', () => {
+  const wrap = (inner) => ({ type: 'object', properties: { tokens: inner } });
+  const old = doc(wrap(tokenPair));
+  assert.deepEqual(contractBreaks('member', old, doc(wrap({ anyOf: [tokenPair, webToken] }))), []);
+  assert.deepEqual(contractBreaks('member', old, doc(wrap({ anyOf: [webToken] }))), [
+    'member: POST /v1/auth/refresh: response field "tokens.refresh_token" was removed',
+  ]);
+});
+
+test('a released union keeps every branch: adding a branch or nothing passes', () => {
+  const released = doc({ anyOf: [tokenPair, webToken] });
+  const third = { type: 'object', properties: { status: { type: 'string' } } };
+  assert.deepEqual(contractBreaks('member', released, doc({ anyOf: [tokenPair, webToken] })), []);
+  assert.deepEqual(
+    contractBreaks('member', released, doc({ oneOf: [webToken, third, tokenPair] })),
+    [],
+  );
+});
+
+test("a released union fails when a branch's field is dropped or the union collapses", () => {
+  const released = doc({ anyOf: [tokenPair, webToken] });
+  const noRefresh = { ...tokenPair, properties: { ...webToken.properties } };
+  const noAccess = {
+    type: 'object',
+    properties: { token_type: { type: 'string' }, refresh_token: { type: 'string' } },
+  };
+  // No new branch keeps the whole of tokenPair: each reports what it drops.
+  assert.deepEqual(
+    contractBreaks('member', released, doc({ anyOf: [noAccess, webToken] })),
+    removed('access_token', 'refresh_token'),
+  );
+  assert.deepEqual(
+    contractBreaks('member', released, doc({ anyOf: [noRefresh] })),
+    removed('refresh_token'),
+  );
+  // Collapsed to one of its branches: the other branch's fields are gone.
+  assert.deepEqual(contractBreaks('member', released, doc(webToken)), removed('refresh_token'));
+  assert.deepEqual(
+    contractBreaks('member', released, doc({ type: 'object' })),
+    removed('token_type', 'access_token', 'refresh_token'),
+  );
+});
+
+test('removed routes, removed responses and newly required request fields still fail', () => {
+  assert.deepEqual(contractBreaks('member', before, { paths: {} }), [
+    'member: POST /v1/auth/refresh was removed',
+  ]);
+  assert.deepEqual(
+    contractBreaks('member', before, {
+      paths: { '/v1/auth/refresh': { post: { responses: {} } } },
+    }),
+    ['member: POST /v1/auth/refresh: response 200 was removed'],
+  );
+  const body = (required) => ({
+    paths: {
+      '/x': {
+        post: {
+          requestBody: {
+            content: { 'application/json': { schema: { type: 'object', required } } },
+          },
+          responses: {},
+        },
+      },
+    },
+  });
+  assert.deepEqual(contractBreaks('member', body(['a']), body(['a', 'b'])), [
+    'member: POST /x: request field "b" is newly required',
+  ]);
+});

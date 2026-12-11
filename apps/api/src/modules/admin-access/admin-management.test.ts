@@ -8,6 +8,7 @@ import {
   adminUserRoles,
   adminUsers,
 } from '@1minitman/db/schema';
+import { plainValues, renderCopy } from '@1minitman/messaging';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
 import { createApp } from '../../app';
@@ -382,6 +383,14 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
              recipient_hash
       FROM notifications WHERE recipient_ref_id = ${adminId}::uuid ORDER BY created_at, id`);
 
+  const displayNameOf = async (adminId: string) => {
+    const [row] = await database.db
+      .select({ name: adminUsers.displayName })
+      .from(adminUsers)
+      .where(eq(adminUsers.id, adminId));
+    return row?.name;
+  };
+
   const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
   const hex = (bytes: Uint8Array | null | undefined) =>
     bytes ? Buffer.from(bytes).toString('hex') : null;
@@ -440,8 +449,17 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
       expect(mail?.template_code).toBe('N37');
       expect(mail?.recipient_kind).toBe('admin');
       expect(mail?.channel).toBe('email');
-      // No role details, no plain token (rules 45 and 48).
-      expect(Object.keys(mail?.params ?? {}).sort()).toEqual(['invite_expires_at', 'token_enc']);
+      // No role details, no plain token (rules 45 and 48); the copy's other arguments (TRX-176,
+      // P-0307): the inviter's display name and admin.invite_valid_hours.
+      expect(Object.keys(mail?.params ?? {}).sort()).toEqual([
+        'hours',
+        'invite_expires_at',
+        'name',
+        'token_enc',
+      ]);
+      const inviter = (await displayNameOf(manager.adminId)) ?? 'no inviter';
+      expect(mail?.params.name).toBe(inviter);
+      expect(mail?.params.hours).toBe(String(Math.round(hours)));
       const token = new TextDecoder().decode(
         await cipher.decrypt(
           INVITE_TOKEN_COLUMN,
@@ -450,6 +468,16 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
         ),
       );
       expect(sha256(token)).toBe(hex(row?.invite_token_hash) ?? '');
+      // The published copy renders with what the row carries, the link as delivery builds it.
+      const [copy] = await database.db.execute<{ value: string; is_icu: boolean }>(sql`
+        SELECT value, is_icu FROM i18n_strings
+        WHERE key = 'n37.body' AND locale = 'en' AND status = 'published'`);
+      const rendered = renderCopy(
+        { value: copy?.value ?? '', isIcu: copy?.is_icu ?? false },
+        { ...plainValues(mail?.params ?? {}), link: `https://console.test/invite/${token}` },
+      );
+      expect(rendered.ok).toBe(true);
+      expect(rendered.ok && rendered.text).toContain(inviter);
       const address = new TextDecoder().decode(
         await cipher.decrypt(INVITE_RECIPIENT_COLUMN, adminId, new Uint8Array(mail!.recipient_enc)),
       );
@@ -459,6 +487,12 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
         SELECT action, target_id FROM admin_audit_log
         WHERE action = 'admin.invite' AND approval_id = ${done.ok ? done.approval.id : ''}::uuid`);
       expect(verb?.action).toBe('admin.invite');
+      // The request and its audit row name the admin it made (GAP-MOD01-56).
+      expect(verb?.target_id).toBe(adminId);
+      expect(done.ok && done.approval.targetId).toBe(adminId);
+      const [stored] = await database.db.execute<{ target_id: string | null }>(sql`
+        SELECT target_id FROM admin_approvals WHERE id = ${done.ok ? done.approval.id : ''}::uuid`);
+      expect(stored?.target_id).toBe(adminId);
     });
 
     test('an address off the staff domains is refused, and so is one in use', async () => {
@@ -623,7 +657,15 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
       expect(done.ok).toBe(true);
       const after = await adminRow(adminId);
       expect(hex(after?.invite_token_hash)).not.toBe(hex(before?.invite_token_hash));
-      expect((await outbox(adminId)).length).toBe(2);
+      const [, again, ...more] = await outbox(adminId);
+      expect(more.length).toBe(0);
+      expect(again?.params.name).toBe(await displayNameOf(manager.adminId));
+      expect(Object.keys(again?.params ?? {}).sort()).toEqual([
+        'hours',
+        'invite_expires_at',
+        'name',
+        'token_enc',
+      ]);
       const active = await ask(manager, 'admin.invite.resend', decider.adminId, {});
       expect(active).toMatchObject({ ok: false, code: 'illegal_state' });
     });
@@ -853,6 +895,10 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
       expect('items' in waiting && waiting.items.some((i) => i.id === asked.approvalId)).toBe(
         false,
       );
+      // The waiting count leaves it out the same way (GAP-MOD01-48).
+      if (!('items' in waiting) || waiting.has_more) throw new Error('one page expected');
+      expect(await access.approvals.count(decider.adminId, 'waiting')).toBe(waiting.items.length);
+      expect(await access.approvals.count(superDecider.adminId, 'waiting')).toBeGreaterThan(0);
       const waitingSuper = await access.approvals.list(
         superDecider.adminId,
         { limit: 100, sort: 'requested_at:desc' },

@@ -85,6 +85,19 @@ const EnvSchema = z
     }),
     /** The public site's URL, the base of every other web link. */
     PUBLIC_SITE_URL: optional.pipe(z.url().optional()),
+    // SMS and the inbox signal (MOD-11-WRK-01b, TRX-151). Termii stays optional everywhere, as on
+    // the API: without it SMS rows stay queued. TERMII_SECRET_KEY is the API's (webhooks).
+    /** Termii (OD-06): the API key. */
+    TERMII_API_KEY: optional,
+    /** The sender name approved at Termii. */
+    TERMII_SENDER_ID: optional,
+    /** The account's own base URL, from the Termii dashboard. */
+    TERMII_BASE_URL: optional.pipe(z.url().optional()),
+    /**
+     * The API's Redis, where the worker clears `badge:{user_id}` and publishes `inbox.changed`
+     * (GAP-MOD11-16). Required in production; elsewhere, without it, the badge rebuilds on read.
+     */
+    REDIS_URL: optional.pipe(z.url().optional()),
   })
   .superRefine((env, ctx) => {
     if (env.APP_ENV === 'production' && env.BACKUP_ENCRYPTION === 'keypair') {
@@ -108,6 +121,13 @@ const EnvSchema = z
             message: 'required in production: the worker sends the outbox e-mail',
           });
         }
+      }
+      if (!env.REDIS_URL) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['REDIS_URL'],
+          message: 'required in production: the worker refreshes inbox badges',
+        });
       }
       if (env.FIELD_ENCRYPTION_KEY) {
         ctx.addIssue({

@@ -1,5 +1,5 @@
 import { enqueueNotification, type Database, type Tx } from '@1minitman/db';
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import type {
   AnswerOutcome,
   PasswordAccount,
@@ -26,7 +26,27 @@ const toMember = (row: {
   onboardingStep: row.onboarding_step,
 });
 
-export const createSignInStore = (database: Database): SignInRepository => {
+export interface SignInStoreOptions {
+  /**
+   * Production without a SIM-swap vendor (GAP-MOD03-77): a new-device code goes by e-mail alone
+   * when the member's e-mail is verified. A member without one keeps the phone channels, or they
+   * could not sign in on a new device at all (the residual risk GAP-MOD03-77 records).
+   */
+  phoneCodesBlocked?: boolean;
+}
+
+/**
+ * Rule 14: the published text of the key `key` (an SQL expression) in the member's locale
+ * (`u.locale`), else in `en`; null when neither exists.
+ */
+const copyIn = (key: SQL) => sql`(SELECT s.value FROM i18n_strings s
+  WHERE s.key = ${key} AND s.status = 'published' AND s.locale::text IN (u.locale::text, 'en')
+  ORDER BY (s.locale::text = u.locale::text) DESC LIMIT 1)`;
+
+export const createSignInStore = (
+  database: Database,
+  options: SignInStoreOptions = {},
+): SignInRepository => {
   const store: SignInStore = {
     async upsertDevice(tx, memberId, device) {
       const [row] = await tx.execute<{ id: string; trusted: boolean }>(sql`
@@ -72,22 +92,33 @@ export const createSignInStore = (database: Database): SignInRepository => {
       await tx.execute(sql`
         UPDATE devices SET trusted_at = now(), revoked_at = NULL
          WHERE id = ${input.deviceId}::uuid AND user_id = ${input.memberId}::uuid`);
-      const [challenge] = await tx.execute<{ platform: string; city: string | null }>(sql`
+      const [challenge] = await tx.execute<{
+        platform: string;
+        device: string | null;
+        city: string | null;
+      }>(sql`
         UPDATE new_device_challenges c
            SET confirmed_at = now(), otp_challenge_id = ${input.otpChallengeId}::uuid,
                alert_email_sent_at = now()
-          FROM devices d
+          FROM devices d, users u
          WHERE c.id = ${input.challengeId}::uuid AND c.user_id = ${input.memberId}::uuid
-           AND d.id = c.device_id
-        RETURNING d.platform::text AS platform, d.last_city AS city`);
+           AND d.id = c.device_id AND u.id = c.user_id
+        RETURNING d.platform::text AS platform,
+                  COALESCE(NULLIF(btrim(d.model), ''),
+                           ${copyIn(sql`'n18.device.unknown.' || CASE d.platform WHEN 'ios' THEN 'ios'
+                                         WHEN 'android' THEN 'android' ELSE 'other' END`)}) AS device,
+                  COALESCE(NULLIF(btrim(d.last_city), ''), ${copyIn(sql`'n18.city.unknown'`)}) AS city`);
       // N18 on a successful sign-in from an unseen device, with its e-mail (rule 11, plan §4.2),
-      // queued in the same transaction; `alert_email_sent_at` records that it was queued.
+      // queued in the same transaction; `alert_email_sent_at` records that it was queued. Its copy
+      // takes `device` and `city` (TRX-176): the device's model, else the platform's
+      // `n18.device.unknown.*`; its city, else `n18.city.unknown` (GAP-MOD03-89, -90).
       await enqueueNotification(tx, {
         templateCode: 'N18',
         recipient: { kind: 'member', userId: input.memberId },
         params: {
           sign_in_id: input.challengeId,
           platform: challenge?.platform ?? null,
+          device: challenge?.device ?? null,
           city: challenge?.city ?? null,
         },
         dedupeKey: `n18:${input.challengeId}`,
@@ -95,12 +126,18 @@ export const createSignInStore = (database: Database): SignInRepository => {
     },
 
     async channels(tx, memberId) {
-      const [phone] = await tx.execute<{ id: string }>(sql`
-        SELECT id::text AS id FROM phone_numbers
-         WHERE user_id = ${memberId}::uuid AND verified_at IS NOT NULL
-           AND released_at IS NULL AND sim_swap_detected_at IS NULL`);
+      const [row] = await tx.execute<{ phone: boolean; email_verified: boolean }>(sql`
+        SELECT EXISTS (SELECT 1 FROM phone_numbers
+                        WHERE user_id = ${memberId}::uuid AND verified_at IS NOT NULL
+                          AND released_at IS NULL AND sim_swap_detected_at IS NULL) AS phone,
+               EXISTS (SELECT 1 FROM users
+                        WHERE id = ${memberId}::uuid AND email_verified_at IS NOT NULL)
+                 AS email_verified`);
+      // GAP-MOD03-77: with no SIM-swap vendor, production keeps the code off the phone when a
+      // verified e-mail can take it.
+      if (options.phoneCodesBlocked && row?.email_verified) return ['email'];
       // E-mail always; SMS, WhatsApp and voice only to a verified number (GAP-MOD03-46).
-      return phone ? ['email', ...PHONE_CHANNELS] : ['email'];
+      return row?.phone ? ['email', ...PHONE_CHANNELS] : ['email'];
     },
   };
 

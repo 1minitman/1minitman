@@ -1,7 +1,7 @@
 import type { FieldCode, ProblemCode } from '@1minitman/contracts';
 import type { Database, Tx } from '@1minitman/db';
 import { adminApprovals, adminAuditLog, remoteConfig } from '@1minitman/db/schema';
-import { and, asc, eq, gt, gte, isNull, ne, notInArray, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, isNull, lt, ne, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
 import { defineKeysetList, type ListPage } from '../../../platform/pagination';
 import {
@@ -61,11 +61,26 @@ export interface ApprovalRow {
   approverId: string | null;
 }
 
+/**
+ * Why the reader cannot approve a request now (GAP-MOD01-44), in the order `approve` checks:
+ * the requester (rule 32); inactive, or barred by the action's executor; a permission not held
+ * at all (`permission` names it); held, but not in the target's scope; another admin named;
+ * not pending (decided, past its expiry, or its requester deactivated).
+ */
+export type DecisionRefusalReason =
+  'requester' | 'not_eligible' | 'permission' | 'scope' | 'named_approver' | 'not_pending';
+export interface DecisionRefusal {
+  reason: DecisionRefusalReason;
+  permission: string | null;
+}
+
 export interface ApprovalDetail extends ApprovalRow {
   /** The touched fields as they are now; null when the target is gone or has no executor. */
   current: ApprovalFields | null;
   /** The audit rows that carry this approval's id, oldest first. */
   audit: { id: string; action: string; adminId: string | null; createdAt: Date }[];
+  /** Null when the reader may approve it now (GAP-MOD01-44). */
+  refusal: DecisionRefusal | null;
 }
 
 /** Who acts, from the route: the session's admin and the request's caller details. */
@@ -83,6 +98,12 @@ export interface ApprovalListFilter {
   tab: ApprovalTab;
   status?: ApprovalStatus;
   permissionKey?: string;
+  /** GAP-MOD01-46. */
+  requesterId?: string;
+  targetType?: string;
+  /** `requested_at` from (inclusive) and to (exclusive). */
+  from?: Date;
+  to?: Date;
 }
 
 /** The key of rule 47; read on every request, never cached. */
@@ -92,7 +113,10 @@ export const DECIDE_PERMISSION = 'approvals.decide';
 /** The permission that shows every request, not only one's own (§4.1 A06). */
 export const READ_PERMISSION = 'approvals.read';
 
-/** `GET /approvals`: newest first, the id breaking ties. */
+/**
+ * `GET /approvals`: newest first by default, the id breaking ties. Sorts are `field:direction`
+ * (GAP-MOD01-45, [ADM §1.4]); the contract maps a bare field to its first listed direction.
+ */
 export const approvalList = defineKeysetList({
   list: 'admin.approvals',
   sorts: {
@@ -101,6 +125,9 @@ export const approvalList = defineKeysetList({
       kind: 'timestamp',
       direction: 'desc',
     },
+    'requested_at:asc': { column: adminApprovals.requestedAt, kind: 'timestamp', direction: 'asc' },
+    'expires_at:asc': { column: adminApprovals.expiresAt, kind: 'timestamp', direction: 'asc' },
+    'expires_at:desc': { column: adminApprovals.expiresAt, kind: 'timestamp', direction: 'desc' },
   },
   formerly: { 'requested_at:desc': 'requested_at' },
   id: adminApprovals.id,
@@ -214,6 +241,32 @@ export const createApprovalEngine = ({
    * and the request's own permission in a scope that covers the target. Not held at all: 403
    * `permission` with the missing key; held, but not for this target: 404 (rule 2).
    */
+  const eligibility = async (
+    tx: Tx,
+    adminId: string,
+    request: { permissionKey: string; targetId: string | null },
+    executor: ApprovalExecutor,
+    change: ApprovalFields,
+  ): Promise<{
+    why: 'inactive' | 'permission' | 'scope' | 'barred';
+    permission: string;
+  } | null> => {
+    if (!(await isActive(tx, adminId))) return { why: 'inactive', permission: DECIDE_PERMISSION };
+    const target = executor.scopeOf ? await executor.scopeOf(tx, request.targetId, change) : {};
+    for (const permission of [DECIDE_PERMISSION, request.permissionKey]) {
+      const scopes = await scopesIn(tx, adminId, permission);
+      if (scopes.length === 0) return { why: 'permission', permission };
+      if (!scopeAllows(scopes, target, adminId)) return { why: 'scope', permission };
+    }
+    if (executor.barred && (await executor.barred(tx, adminId, request.targetId, change))) {
+      return { why: 'barred', permission: request.permissionKey };
+    }
+    if (executor.mayDecide && !(await executor.mayDecide(tx, adminId))) {
+      return { why: 'barred', permission: request.permissionKey };
+    }
+    return null;
+  };
+
   const mayDecide = async (
     tx: Tx,
     adminId: string,
@@ -221,20 +274,40 @@ export const createApprovalEngine = ({
     executor: ApprovalExecutor,
     change: ApprovalFields,
   ): Promise<Refusal | null> => {
-    if (!(await isActive(tx, adminId)))
-      return { ok: false, code: 'permission', details: { permission: DECIDE_PERMISSION } };
-    const target = executor.scopeOf ? await executor.scopeOf(tx, request.targetId, change) : {};
-    for (const permission of [DECIDE_PERMISSION, request.permissionKey]) {
-      const scopes = await scopesIn(tx, adminId, permission);
-      if (scopes.length === 0) return { ok: false, code: 'permission', details: { permission } };
-      if (!scopeAllows(scopes, target, adminId)) return { ok: false, code: 'not_found' };
+    const found = await eligibility(tx, adminId, request, executor, change);
+    if (!found) return null;
+    if (found.why === 'scope') return { ok: false, code: 'not_found' };
+    return { ok: false, code: 'permission', details: { permission: found.permission } };
+  };
+
+  /**
+   * What `approve` would refuse this reader now, without locking or writing (GAP-MOD01-44): the
+   * same checks in the same order as `decidable` with approve's statuses.
+   */
+  const decisionFor = async (
+    tx: Tx,
+    adminId: string,
+    row: ApprovalRow,
+    executor: ApprovalExecutor | undefined,
+    change: ApprovalFields | null,
+  ): Promise<DecisionRefusal | null> => {
+    if (row.requestedBy === adminId) return { reason: 'requester', permission: null };
+    if (!executor || !change) return { reason: 'not_eligible', permission: null };
+    const found = await eligibility(tx, adminId, row, executor, change);
+    if (found) {
+      const reason =
+        found.why === 'inactive' || found.why === 'barred' ? 'not_eligible' : found.why;
+      return { reason, permission: found.why === 'permission' ? found.permission : null };
     }
-    if (executor.barred && (await executor.barred(tx, adminId, request.targetId, change))) {
-      return { ok: false, code: 'permission', details: { permission: request.permissionKey } };
+    if (row.approverId && row.approverId !== adminId) {
+      return { reason: 'named_approver', permission: null };
     }
-    if (executor.mayDecide && !(await executor.mayDecide(tx, adminId))) {
-      return { ok: false, code: 'permission', details: { permission: request.permissionKey } };
-    }
+    const notPending = { reason: 'not_pending', permission: null } as const;
+    if (row.status !== 'pending' && row.status !== 'failed') return notPending;
+    const [requester] = await tx.execute<{ status: string }>(sql`
+      SELECT status::text AS status FROM admin_users WHERE id = ${row.requestedBy}`);
+    if (requester?.status === 'deactivated') return notPending;
+    if (row.status === 'pending' && row.expiresAt <= now()) return notPending;
     return null;
   };
 
@@ -483,14 +556,21 @@ export const createApprovalEngine = ({
                 audit,
               });
               notify = done.afterCommit ?? null;
+              // A created target is named now: unknown when the request was filed.
+              const made = row.targetId === null ? done.createdId : undefined;
               await inner
                 .update(adminApprovals)
-                .set({ status: 'executed', executedAt: at, executionError: null })
+                .set({
+                  status: 'executed',
+                  executedAt: at,
+                  executionError: null,
+                  ...(made === undefined ? {} : { targetId: made }),
+                })
                 .where(eq(adminApprovals.id, row.id));
               await audit({
                 action: executor.action,
                 targetType: executor.targetType,
-                ...target,
+                ...(made === undefined ? target : { targetId: made }),
                 approvalId: row.id,
                 permissionKey: row.permissionKey,
                 reason: row.reason,
@@ -713,6 +793,25 @@ export const createApprovalEngine = ({
     });
   };
 
+  /** Waiting for this admin; an action whose `mayDecide` refuses them is not (rule 43). */
+  const waitingConditions = async (adminId: string): Promise<SQL> => {
+    const refused = await refusedActions(adminId);
+    return (
+      refused.length > 0
+        ? and(waitingFor(adminId, now()), notInArray(adminApprovals.action, refused))
+        : waitingFor(adminId, now())
+    ) as SQL;
+  };
+
+  /** `GET /approvals/count?tab=waiting` (GAP-MOD01-48): the same set as the waiting tab. */
+  const count = async (adminId: string, _tab: 'waiting'): Promise<number> => {
+    const [row] = await database.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(adminApprovals)
+      .where(await waitingConditions(adminId));
+    return row?.count ?? 0;
+  };
+
   /** `GET /approvals`: waiting for me, my requests, or all (`approvals.read`). */
   const list = async (
     adminId: string,
@@ -725,15 +824,14 @@ export const createApprovalEngine = ({
     const page = approvalList.plan(query);
     const conditions: (SQL | undefined)[] = [page.where];
     if (filter.tab === 'mine') conditions.push(eq(adminApprovals.requestedBy, adminId));
-    if (filter.tab === 'waiting') {
-      conditions.push(waitingFor(adminId, now()));
-      // An action whose `mayDecide` refuses this admin is not waiting for them (rule 43).
-      const refused = await refusedActions(adminId);
-      if (refused.length > 0) conditions.push(notInArray(adminApprovals.action, refused));
-    }
+    if (filter.tab === 'waiting') conditions.push(await waitingConditions(adminId));
     if (filter.status) conditions.push(eq(adminApprovals.status, filter.status));
     if (filter.permissionKey)
       conditions.push(eq(adminApprovals.permissionKey, filter.permissionKey));
+    if (filter.requesterId) conditions.push(eq(adminApprovals.requestedBy, filter.requesterId));
+    if (filter.targetType) conditions.push(eq(adminApprovals.targetType, filter.targetType));
+    if (filter.from) conditions.push(gte(adminApprovals.requestedAt, filter.from));
+    if (filter.to) conditions.push(lt(adminApprovals.requestedAt, filter.to));
     const rows = await database.db
       .select({ ...columns, cursor_key: page.key })
       .from(adminApprovals)
@@ -759,7 +857,7 @@ export const createApprovalEngine = ({
     if (!row) return { ok: false, code: 'not_found' };
     const executor = registry.get(row.action);
     const change = executor?.parse(row.payload.after) ?? null;
-    const { visible, current } = await database.db.transaction(async (tx) => {
+    const { visible, current, refusal } = await database.db.transaction(async (tx) => {
       const decider =
         executor !== undefined &&
         change !== null &&
@@ -775,6 +873,7 @@ export const createApprovalEngine = ({
         visible: shown,
         current:
           shown && executor && change ? await executor.current(tx, row.targetId, change) : null,
+        refusal: shown ? await decisionFor(tx, adminId, row, executor, change) : null,
       };
     });
     if (!visible) return { ok: false, code: 'not_found' };
@@ -813,6 +912,7 @@ export const createApprovalEngine = ({
       ...maskRow(row, reader),
       current: current && maskFields(current, hidden),
       audit,
+      refusal,
     };
   };
 
@@ -848,6 +948,7 @@ export const createApprovalEngine = ({
     reject: async (...args: Parameters<typeof reject>) => afterCommit(await reject(...args)),
     cancel: async (...args: Parameters<typeof cancel>) => afterCommit(await cancel(...args)),
     list,
+    count,
     get,
   };
 };

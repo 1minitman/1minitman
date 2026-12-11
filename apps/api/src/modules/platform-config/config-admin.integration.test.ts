@@ -30,8 +30,11 @@ import {
   createConfigAdminRepository,
   createPlatformConfig,
   createPostgresConfigSource,
+  createPostgresSiteConfigSource,
+  createSiteConfig,
   FLAG_KILL_NOTIFICATION,
   registerConfigExecutors,
+  remoteUpdateExecutor,
   type ConfigCache,
 } from './index';
 
@@ -39,7 +42,8 @@ import {
 // GAP-MOD02-22, TRX-133), the approval executors on the MOD-01 engine, and the production-mode
 // check of rule 5: the database refuses an unapproved flag or remote-config write and accepts
 // the approved one. Rows this file creates carry the run id and are removed afterwards; the four
-// rule-4 keys it touches are only read.
+// rule-4 keys it touches are only read. `site.help_cache_limit` (TRX-170) is changed through an
+// approval and put back to its seeded 50 in the same test.
 
 const url = process.env.ADMIN_DATABASE_URL;
 
@@ -533,11 +537,18 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
       [configChangedEvent({ kind: 'flag', key: flag, action: 'config.flag.create' })],
       [configChangedEvent({ kind: 'remote_config', key, action: 'config.remote.update' })],
     ]);
+    // Only the config notices this test can cause: a break-glass close in another suite notifies
+    // every super admin, this grant's admin too (`breakglass.closed`; P-0293).
     expect([
       await database.db
         .select({ type: adminNotifications.type })
         .from(adminNotifications)
-        .where(eq(adminNotifications.adminId, glassGrant.adminId)),
+        .where(
+          and(
+            eq(adminNotifications.adminId, glassGrant.adminId),
+            like(adminNotifications.type, 'config.%'),
+          ),
+        ),
       news.filter((item) => item.adminId === glassGrant.adminId),
     ]).toEqual([[], []]);
   });
@@ -662,6 +673,54 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
       }
     });
 
+    test('TRX-170: site.help_cache_limit is seeded 50, public, 1 to 500; an approved change reaches GET /public/v1/config', async () => {
+      const key = 'site.help_cache_limit';
+      const path = `/config/remote/${key}`;
+      const seeded = await json(await call(editor, 'GET', path));
+      expect(seeded).toMatchObject({
+        key,
+        value: 50,
+        value_type: 'int',
+        is_public: true,
+        min_value: 1,
+        max_value: 500,
+        unit: 'articles',
+        group_key: 'site',
+        permission_key: 'config.remote',
+      });
+      const put = async (value: unknown) =>
+        call(editor, 'PUT', path, { value, reason }, { 'if-match': await etagOf(path) });
+      for (const outside of [0, 501, 2.5, '120']) expect((await put(outside)).status).toBe(422);
+
+      // The website reads the database through the config reader; no cache, so the change shows
+      // at once (in service the 60 s cache bounds it, rule 3).
+      const noCache: ConfigCache = {
+        readRemoteConfig: () => Promise.resolve(null),
+        writeRemoteConfig: () => Promise.resolve(),
+        readFlags: () => Promise.resolve(null),
+        writeFlags: () => Promise.resolve(),
+      };
+      const config = createPlatformConfig({
+        source: createPostgresConfigSource(database),
+        cache: noCache,
+        logger: createLogger('error'),
+      });
+      const site = createSiteConfig({
+        source: createPostgresSiteConfigSource(database),
+        flags: config.flags,
+        remoteConfig: config.remoteConfig,
+      });
+      expect((await site.read()).help_cache_limit).toBe(50);
+      try {
+        await approve(await put(120));
+        expect((await site.read()).help_cache_limit).toBe(120);
+        expect((await config.remoteConfig.publicValues())[key]).toBe(120);
+      } finally {
+        await approve(await put(50));
+      }
+      expect((await site.read()).help_cache_limit).toBe(50);
+    });
+
     test("rule 6: the row's own permission decides who may ask and approve", async () => {
       const path = `/config/remote/${sanctionsKey}`;
       const etag = await etagOf(path);
@@ -685,6 +744,76 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
         'config.remote.update.sanctions_manage',
         'config.remote.update.sanctions_manage.request',
       ]);
+    });
+
+    test('MOD-01 rule 46: admin.* values are checked beyond their range', async () => {
+      const ask = async (key: string, value: unknown) => {
+        const path = `/config/remote/${key}`;
+        return call(editor, 'PUT', path, { value, reason }, { 'if-match': await etagOf(path) });
+      };
+      const refused = async (key: string, value: unknown, message: string) => {
+        const res = await ask(key, value);
+        expect(res.status).toBe(422);
+        expect(JSON.stringify(await json(res))).toContain(message);
+      };
+      /** A request the rule lets through; cancelled at once, so nothing is left pending. */
+      const accepted = async (key: string, value: unknown) => {
+        const res = await ask(key, value);
+        expect(res.status).toBe(202);
+        const id = (await json(res)).approval_id as string;
+        expect(await access.approvals.cancel(actor(editor), id)).toMatchObject({ ok: true });
+      };
+      const roles = 'admin.trusted_device_required_roles';
+      await refused(roles, [], 'MOD-01 rule 46: a non-empty list of role keys');
+      await refused(roles, ['super_admin', 'no_such_role'], 'no such role: no_such_role');
+      await accepted(roles, ['super_admin', 'finance']);
+
+      const domains = 'admin.allowed_email_domains';
+      await refused(domains, [], 'MOD-01 rule 46: a non-empty list of domain names');
+      await refused(domains, ['1minit.com', 'not a domain'], 'not a domain name: not a domain');
+      await accepted(domains, ['1minit.com']);
+
+      // Seeded: idle 30, warning 5. The warning's own range (1 to 5) keeps it below 30, so the
+      // HTTP case is the timeout; the warning's side is in the domain test.
+      await refused(
+        'admin.session_idle_minutes',
+        5,
+        'must stay above the idle warning (5 minutes)',
+      );
+      await accepted('admin.session_idle_warning_minutes', 4);
+    });
+
+    test('MOD-01 rule 46: two idle writes in flight run one after the other', async () => {
+      // From warning 2 and timeout 30, "warning to 5" and "timeout to 5" each pass alone; together
+      // they would leave the warning equal to the timeout. The second waits for the first's lock
+      // and is checked against what it wrote.
+      const executor = remoteUpdateExecutor('config.remote');
+      const setIdle = (key: string, value: number) =>
+        withAdminTx(database, (tx) =>
+          tx.execute(sql`UPDATE remote_config SET value = ${JSON.stringify(value)}::jsonb
+                          WHERE key = ${key}`),
+        );
+      await setIdle('admin.session_idle_warning_minutes', 2);
+      try {
+        let second: Promise<unknown> | undefined;
+        await withAdminTx(database, async (tx) => {
+          const key = 'admin.session_idle_warning_minutes';
+          expect(await executor.check?.(tx, key, { value: 5 })).toBeNull();
+          second = withAdminTx(
+            database,
+            async (other) =>
+              (await executor.check?.(other, 'admin.session_idle_minutes', { value: 5 })) ?? null,
+          );
+          await Bun.sleep(200);
+          await tx.execute(sql`UPDATE remote_config SET value = '5'::jsonb WHERE key = ${key}`);
+        });
+        expect(JSON.stringify(await second)).toContain(
+          'MOD-01 rule 46: must stay above the idle warning (5 minutes)',
+        );
+      } finally {
+        await setIdle('admin.session_idle_warning_minutes', 5);
+        await setIdle('admin.session_idle_minutes', 30);
+      }
     });
 
     test('the list filters by group and pages by key', async () => {
@@ -808,6 +937,14 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
       ).find((item) => item.approval_id === id);
       expect(created?.is_active).toBe(true);
       windowIds.push(created?.id ?? '');
+      // The request names the window it made, as does its audit row (TRX-178).
+      const [named] = await database.db.execute<{ approval: string | null; audit: string | null }>(
+        sql`SELECT a.target_id AS approval,
+                   (SELECT l.target_id FROM admin_audit_log l
+                     WHERE l.approval_id = a.id AND l.action = 'config.maintenance.start') AS audit
+              FROM admin_approvals a WHERE a.id = ${id}::uuid`,
+      );
+      expect(named).toEqual({ approval: created?.id ?? null, audit: created?.id ?? null });
     });
 
     test('a window already over, or ending before it starts, is 422', async () => {

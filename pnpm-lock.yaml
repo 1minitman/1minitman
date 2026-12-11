@@ -633,6 +633,9 @@ importers:
         specifier: 'catalog:'
         version: 3.4.9
     devDependencies:
+      '@1minitman/i18n':
+        specifier: workspace:*
+        version: link:../i18n
       '@types/bun':
         specifier: 'catalog:'
         version: 1.4.5
@@ -672,6 +675,9 @@ importers:
 
   packages/messaging:
     devDependencies:
+      '@1minitman/i18n':
+        specifier: workspace:*
+        version: link:../i18n
       '@types/bun':
         specifier: 'catalog:'
         version: 1.4.5

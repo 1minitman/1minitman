@@ -53,6 +53,25 @@ describe.skipIf(!redisUrl)('idempotent() on Redis', () => {
     return key;
   };
 
+  test('the store: a lapsed lease cannot store over a newer claim, nor release it', async () => {
+    const store = createRedisIdempotencyStore(redis);
+    const key = `idem:store-test:${crypto.randomUUID()}`;
+    written.push(key);
+    const response = { status: 201, headers: [], body: '' };
+    expect(await store.begin(key, 'fp', 'first', 30)).toEqual({ claimed: true });
+    await Bun.sleep(60);
+    // The first lease lapsed; a retry claims the key.
+    expect(await store.begin(key, 'fp', 'second', 60_000)).toEqual({ claimed: true });
+    expect(await store.complete(key, 'fp', 'first', response, 60_000)).toBe(false);
+    await store.release(key, 'first');
+    expect(await store.begin(key, 'fp', 'third', 60_000)).toEqual({
+      claimed: false,
+      record: { state: 'in_progress', fingerprint: 'fp', owner: 'second' },
+    });
+    // The owner can still finish it.
+    expect(await store.complete(key, 'fp', 'second', response, 60_000)).toBe(true);
+  });
+
   test('50 parallel hits on one key run the handler exactly once', async () => {
     const { app, calls } = appWith();
     const key = newKey();

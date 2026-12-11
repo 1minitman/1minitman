@@ -4,6 +4,7 @@ import {
   boundedText,
   codePointLength,
   maskEmail,
+  maskPhone,
   normalizeEmail,
   normalizeMultiLine,
   normalizePhoneInput,
@@ -68,6 +69,25 @@ describe('normalisation (1MM-STD-21 section 4)', () => {
     // The last @ splits, as in normalizeEmail.
     expect(maskEmail('"a@b"@Host.ORG')).toBe('"***@host.org');
     expect(maskEmail('no-at-sign')).toBe('***');
+  });
+
+  test('phone mask: dial code, ***, the last two digits (GAP-MOD11-25)', () => {
+    expect(maskPhone('+2348012345678', '+234')).toBe('+234***78');
+    expect(maskPhone(' +447700900123 ', '+44')).toBe('+44***23');
+    // The length of the number is not shown.
+    expect(maskPhone('+23480123456789', '+234')).toBe('+234***89');
+    // No dial code, or one the number does not start with: the code is not guessed.
+    expect(maskPhone('+2348012345678')).toBe('+***78');
+    expect(maskPhone('+2348012345678', null)).toBe('+***78');
+    expect(maskPhone('+2348012345678', '+44')).toBe('+***78');
+    // A dial code that is not one is ignored.
+    expect(maskPhone('+2348012345678', '234')).toBe('+***78');
+    // Too short after the dial code to hide anything: nothing shows.
+    expect(maskPhone('+23412', '+234')).toBe('***');
+    // Not `+` and digits: nothing of it shows.
+    expect(maskPhone('08012345678')).toBe('***');
+    expect(maskPhone('+12')).toBe('***');
+    expect(maskPhone('')).toBe('***');
   });
 
   test('phone: spaces, dashes, dots and brackets removed', () => {

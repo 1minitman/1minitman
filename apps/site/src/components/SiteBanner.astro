@@ -1,0 +1,194 @@
+---
+// W06 site banner (MOD-02-WEB-02): one slim message above the header, filled in the browser from
+// GET /public/v1/config (src/lib/site-config.ts). Built hidden, so a page without the config, or
+// without JavaScript, shows no banner. The same script pauses the forms that opt in.
+import { translate, type Locale } from '@1minitman/i18n';
+import { PUBLIC_API_URL } from 'astro:env/client';
+
+interface Props {
+  locale: Locale;
+}
+const { locale } = Astro.props;
+const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
+// Icon paths of the W06 board: info, warning, incident, offline.
+const ICONS = {
+  info: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 16v-4M12 8h.01',
+  maintenance:
+    'M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0zM12 9v4M12 17h.01',
+  incident: 'M7.86 2h8.28L22 7.86v8.28L16.14 22H7.86L2 16.14V7.86L7.86 2zM12 8v4M12 16h.01',
+  offline:
+    'M1 1l22 22M16.72 11.06A10.94 10.94 0 0 1 19 12.55M5 12.55a10.94 10.94 0 0 1 5.17-2.39M10.71 5.05A16 16 0 0 1 22.58 9M1.42 9a15.91 15.91 0 0 1 4.7-2.88M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01',
+};
+---
+
+<div
+  data-testid="banner"
+  data-site-banner
+  hidden
+  class="border-b border-border bg-surface"
+  data-api-url={PUBLIC_API_URL}
+  data-locale={locale}
+  data-copy-offline={t('site.banner.offline')}
+  data-copy-paused-until={t('site.forms.paused_until')}
+  data-copy-paused={t('site.forms.paused')}
+  data-copy-status={t('site.banner.status')}
+>
+  <div
+    data-banner-rule
+    class="mx-auto flex min-h-12 max-w-(--container-page) items-center gap-3 border-l-4 border-l-transparent px-4 text-body-sm font-semibold"
+  >
+    {
+      Object.entries(ICONS).map(([kind, d]) => (
+        <svg
+          data-banner-icon={kind}
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+          class:list={[
+            'hidden shrink-0',
+            kind === 'maintenance' ? 'text-warning' : kind === 'incident' ? 'text-error' : 'text-fg',
+          ]}
+        >
+          <path d={d} />
+        </svg>
+      ))
+    }
+    <p class="flex-1 py-3">
+      <span data-banner-message></span>
+      <a data-testid="banner.link" data-banner-link hidden class="font-extrabold underline underline-offset-3"></a>
+    </p>
+    <button
+      type="button"
+      data-testid="banner.dismiss"
+      data-banner-dismiss
+      hidden
+      aria-label={t('site.banner.dismiss')}
+      class="-mr-3 flex size-11 shrink-0 items-center justify-center"
+    >
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>
+      </svg>
+    </button>
+  </div>
+</div>
+
+<script>
+  import {
+    bannerToShow,
+    dismiss,
+    dismissedIds,
+    formPause,
+    helpLimit,
+    savedConfig,
+    type Copy,
+    type SiteConfig,
+  } from '../lib/site-config';
+  import { browserStorage as store, siteConfig } from '../lib/site-config-client';
+
+  const root = document.querySelector<HTMLElement>('[data-site-banner]');
+  if (root) {
+    const data = root.dataset;
+    const locale = data.locale ?? 'en';
+    const copy: Copy = {
+      offline: data.copyOffline ?? '',
+      pausedUntil: data.copyPausedUntil ?? '',
+      paused: data.copyPaused ?? '',
+      status: data.copyStatus ?? '',
+    };
+    const rule = root.querySelector<HTMLElement>('[data-banner-rule]')!;
+    const message = root.querySelector<HTMLElement>('[data-banner-message]')!;
+    const link = root.querySelector<HTMLAnchorElement>('[data-banner-link]')!;
+    const close = root.querySelector<HTMLButtonElement>('[data-banner-dismiss]')!;
+    const RULES: Record<string, string> = { maintenance: 'border-l-warning', incident: 'border-l-error' };
+    let config: SiteConfig | null = savedConfig(store('localStorage'));
+    let shownId: string | null = null;
+
+    const render = () => {
+      const view = bannerToShow({
+        config,
+        now: new Date(),
+        online: navigator.onLine,
+        locale,
+        dismissed: dismissedIds(store('sessionStorage')),
+        copy,
+      });
+      shownId = view?.id ?? null;
+      root.hidden = !view;
+      if (!view) return;
+      root.setAttribute('role', view.role);
+      root.dataset.kind = view.kind;
+      for (const icon of root.querySelectorAll<SVGElement>('[data-banner-icon]')) {
+        const kind = icon.dataset.bannerIcon;
+        icon.classList.toggle('hidden', kind !== (view.kind === 'offer' ? 'info' : view.kind));
+      }
+      rule.classList.remove('border-l-transparent', 'border-l-warning', 'border-l-error');
+      rule.classList.add(RULES[view.kind] ?? 'border-l-transparent');
+      message.textContent = `${view.message} `;
+      link.hidden = !(view.linkLabel && view.linkTarget);
+      if (view.linkLabel && view.linkTarget) {
+        link.textContent = view.linkLabel;
+        link.href = view.linkTarget;
+      }
+      close.hidden = !view.dismissible;
+    };
+
+    /** Submit buttons of a paused form are disabled, with the reason beside them [WEB W06]. */
+    const pauseForms = () => {
+      for (const form of document.querySelectorAll<HTMLFormElement>('form[data-form]')) {
+        const reason = formPause(config, form.dataset.form ?? '', locale, copy);
+        const id = `${form.dataset.form}-paused`;
+        let note = form.querySelector<HTMLElement>('[data-form-paused]');
+        if (reason && !note) {
+          note = document.createElement('p');
+          note.id = id;
+          note.dataset.formPaused = '';
+          note.dataset.testid = 'form.paused';
+          note.className = 'text-body-sm text-fg-2';
+          form.append(note);
+        }
+        if (note) {
+          note.textContent = reason ?? '';
+          note.hidden = !reason;
+        }
+        for (const button of form.querySelectorAll<HTMLButtonElement | HTMLInputElement>(
+          'button[type="submit"], button:not([type]), input[type="submit"]',
+        )) {
+          button.disabled = Boolean(reason);
+          if (reason) button.setAttribute('aria-describedby', id);
+          else button.removeAttribute('aria-describedby');
+        }
+      }
+    };
+
+    /** The service worker keeps this many help articles (GAP-MOD00-56 (h), TRX-170). */
+    const tellWorker = () => {
+      navigator.serviceWorker?.ready
+        .then((registration) =>
+          registration.active?.postMessage({ type: 'help-limit', limit: helpLimit(config) }),
+        )
+        .catch(() => {});
+    };
+
+    close.addEventListener('click', () => {
+      if (shownId) dismiss(store('sessionStorage'), shownId);
+      render();
+    });
+    window.addEventListener('online', render);
+    window.addEventListener('offline', render);
+    render();
+    pauseForms();
+
+    siteConfig().then((loaded) => {
+      config = loaded;
+      render();
+      pauseForms();
+      if (loaded) tellWorker();
+    });
+  }
+</script>
