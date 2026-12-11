@@ -629,16 +629,18 @@ tests run in the job `verify` under `pnpm test`, on the PostgreSQL service the j
 
 Queries checked so far (each test sits in the module that owns the query):
 
-| Query                                                                                                | Where                                                   | Must use                                             | Must not                           |
-| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | ---------------------------------------------------- | ---------------------------------- |
-| Admin session of a cookie (`resolve`)                                                                | `apps/api/src/modules/admin-access/hot-queries.test.ts` | `admin_sessions_token_hash_key`                      | Seq scan on `admin_sessions`       |
-| Admin status check of the pipeline                                                                   | same file                                               | `admin_sessions_pkey`                                | Seq scan on `admin_sessions`       |
-| An admin's live sessions (`listSessions`, `admin_id` and `live=true`)                                | same file                                               | `idx_admin_sessions_admin_created`                   | Seq scan on `admin_sessions`       |
-| Revoke all of an admin's live sessions (`revokeAllFor`, the `UPDATE`)                                | same file                                               | `idx_admin_sessions_admin_created`                   | Seq scan on `admin_sessions`       |
-| An admin's own sessions (`ownSessions`): the live ones, and the newest of all                        | same file                                               | `idx_admin_sessions_admin_created` (both statements) | Seq scan on `admin_sessions`       |
-| One admin's sessions, ended ones included (`listSessions`, `admin_id`, with or without `live=false`) | same file                                               | `idx_admin_sessions_admin_created`                   | Seq scan on `admin_sessions`       |
-| Every admin's sessions, first and later pages (`listSessions`, no `admin_id`)                        | same file                                               | `idx_admin_sessions_created` (with `live=true` too)  | Seq scan on `admin_sessions`       |
-| The sign-in log (`listLoginAttempts`)                                                                | same file                                               | `idx_admin_login_created`                            | Seq scan on `admin_login_attempts` |
+| Query                                                                                                      | Where                                                   | Must use                                             | Must not                           |
+| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | ---------------------------------------------------- | ---------------------------------- |
+| Admin session of a cookie (`resolve`)                                                                      | `apps/api/src/modules/admin-access/hot-queries.test.ts` | `admin_sessions_token_hash_key`                      | Seq scan on `admin_sessions`       |
+| Admin status check of the pipeline                                                                         | same file                                               | `admin_sessions_pkey`                                | Seq scan on `admin_sessions`       |
+| An admin's live sessions (`listSessions`, `admin_id` and `live=true`)                                      | same file                                               | `idx_admin_sessions_admin_created`                   | Seq scan on `admin_sessions`       |
+| Revoke all of an admin's live sessions (`revokeAllFor`, the `UPDATE`)                                      | same file                                               | `idx_admin_sessions_admin_created`                   | Seq scan on `admin_sessions`       |
+| An admin's own sessions (`ownSessions`): the live ones, and the newest of all                              | same file                                               | `idx_admin_sessions_admin_created` (both statements) | Seq scan on `admin_sessions`       |
+| One admin's sessions, ended ones included (`listSessions`, `admin_id`, with or without `live=false`)       | same file                                               | `idx_admin_sessions_admin_created`                   | Seq scan on `admin_sessions`       |
+| Every admin's sessions, first and later pages (`listSessions`, no `admin_id`)                              | same file                                               | `idx_admin_sessions_created` (with `live=true` too)  | Seq scan on `admin_sessions`       |
+| The sign-in log (`listLoginAttempts`)                                                                      | same file                                               | `idx_admin_login_created`                            | Seq scan on `admin_login_attempts` |
+| A member's older push tokens on one device (token rotation: `user_id`, `device_id`, `id <>`, the `DELETE`) | `packages/db/src/change-set-0035.test.ts`               | `idx_push_tokens_user_device`                        | Seq scan on `push_tokens`          |
+| A member's push tokens on one device (forgetting a device on sign-out or revoke, the `DELETE`)             | same file                                               | `idx_push_tokens_user_device`                        | Seq scan on `push_tokens`          |
 
 The checks explain with a principal that is in the fixture: one admin and one of its sessions
 under fixed ids, and most fixture sessions ended, as in the real table. With an admin id that is
@@ -730,8 +732,9 @@ detach).
 
 ## Change log
 
-| Version | Date        | Change                                                                                                                                                  |
-| ------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| v1.2    | 8 Dec 2026  | Section 12: the sessions list by admin id (live) and the revoke-all update are checked; lists that include ended sessions have no index (GAP-MOD01-21). |
-| v1.1    | 8 Dec 2026  | Section 12: the EXPLAIN check mechanism is built and two admin session lookups are checked (`MOD-00-OPS-05`); GAP-DB04-03 partly resolved.              |
-| v1.0    | 24 Nov 2026 | First issue: inventory counted from schema v3.4, hot paths, rules, budgets, planned EXPLAIN checks                                                      |
+| Version | Date        | Change                                                                                                                                                                                                                                      |
+| ------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v1.3    | 11 Dec 2026 | Section 12: the two deletes of a member's push tokens on one device (token rotation, forgetting a device) are checked against `idx_push_tokens_user_device`, migration 0035 (`MOD-11-DB-followup-push-token-index`, TRX-177, GAP-MOD11-69). |
+| v1.2    | 8 Dec 2026  | Section 12: the sessions list by admin id (live) and the revoke-all update are checked; lists that include ended sessions have no index (GAP-MOD01-21).                                                                                     |
+| v1.1    | 8 Dec 2026  | Section 12: the EXPLAIN check mechanism is built and two admin session lookups are checked (`MOD-00-OPS-05`); GAP-DB04-03 partly resolved.                                                                                                  |
+| v1.0    | 24 Nov 2026 | First issue: inventory counted from schema v3.4, hot paths, rules, budgets, planned EXPLAIN checks                                                                                                                                          |
