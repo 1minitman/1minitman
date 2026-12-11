@@ -72,6 +72,14 @@ counts the v3.4 baseline.
 | Tables             | 223                    | 224                    | `announcement_dismissals`                          |
 | Row-level security | 10 tables, 15 policies | 11 tables, 16 policies | `announcement_dismissals_own` (own rows, all uses) |
 
+**After migration `0033`** (`0033_notifications_schema_gaps.sql`, MOD-11-DB-01b). Counted on
+10 Dec 2026 in the same way, against a throwaway database migrated to `0033`. `0032` added no table.
+
+| Object             | At `0031`              | At `0033`              | What changed                                                               |
+| ------------------ | ---------------------- | ---------------------- | -------------------------------------------------------------------------- |
+| Tables             | 224                    | 225                    | `admin_test_destinations` (staff data; the member API login has no access) |
+| Row-level security | 11 tables, 16 policies | 11 tables, 16 policies | none                                                                       |
+
 ## 2. Engine and extensions
 
 | Item                | Value                                                                                                                                                                             | Source                                     |
@@ -870,3 +878,4 @@ touch database logic are listed in [1MM-DB-03](1MM-DB-03-SQL-STRUCTURE.md) secti
 | v1.1    | 24 Nov 2026 | Migration `0007_trx_schema_change_set.sql`: counts after 0007 added to section 1 (partitions 135, indexes 1,125, definer functions 6, config keys 97, worker jobs 70), partitions of `edge_security_events`, seeds after 0007, status of GAP-DB01-01 and GAP-DB01-02 |
 | v1.2    | 7 Dec 2026  | Migration `0009_admin_access.sql`: 110 config keys, 46 templates, the admin column and recipient kind (MOD-01-DB-01)                                                                                                                                                 |
 | v1.3    | 10 Dec 2026 | Migration `0031_announcement_dismissals.sql`: counts after 0031 added to section 1 (224 application tables, row-level security on 11 tables with 16 policies), counted from the catalogue, including the tables of 0015 and 0020 (MOD-11-API-05c-b)                  |
+| v1.4    | 10 Dec 2026 | Migration `0033_notifications_schema_gaps.sql`: counts after 0033 added to section 1 (225 application tables; row-level security unchanged) (MOD-11-DB-01b)                                                                                                          |
