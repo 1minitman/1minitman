@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import { PgBoss } from 'pg-boss';
 import { postgresCatalogue } from './catalogue';
@@ -7,7 +7,7 @@ import {
   databaseTestsReady,
   LOCK_WAIT_MS,
   locked,
-  lockedTest,
+  locking,
   queueUrl,
   testJobName,
   workerUrl,
@@ -35,7 +35,7 @@ describe.skipIf(!databaseTestsReady)('job_run_requests poller', () => {
 
   // processRunRequests takes every pending request in the table. The API's run and retry tests
   // file theirs under the shared lock and remove them before letting go; each test here files,
-  // passes over and checks its requests inside one lock span (`lockedTest`), so their requests stay
+  // passes over and checks its requests inside one lock span (`locking`), so their requests stay
   // out of these counts, and every request a test leaves is handled before the lock goes.
   beforeAll(async () => {
     database = createDatabase({ url: workerUrl ?? '', surface: 'worker', appEnv: 'local', max: 4 });
@@ -104,35 +104,39 @@ describe.skipIf(!databaseTestsReady)('job_run_requests poller', () => {
          AND action LIKE 'job.run_request.%'`),
   ];
 
-  lockedTest('a run is sent once, with the request id as the job id, and audited', async () => {
-    const id = await request(names.runnable);
-    expect(await processRunRequests(deps())).toMatchObject({ sent: 1 });
-    expect(await stateOf(id)).toEqual({
-      status: 'sent',
-      sent_job_id: id,
-      detail: null,
-      handled: true,
-    });
-    const job = await boss.getJobById(names.runnable, id);
-    expect(job?.state).toBe('created');
-    expect(await auditOf(id)).toEqual([
-      {
-        actor_kind: 'system',
-        action: RUN_REQUEST_ACTIONS.sent,
-        before: { status: 'pending' },
-        after: { status: 'sent', sent_job_id: id, detail: null },
-      },
-    ]);
-    // A repeat after a lost commit inserts nothing: the job id is taken.
-    expect(await boss.send(names.runnable, {}, { id })).toBeNull();
-    // The pending run is gone, so the next pass has nothing for this job.
-    expect(await processRunRequests(deps())).toEqual({ sent: 0, refused: 0, failed: 0 });
-    await boss.deleteJob(names.runnable, id);
-  });
+  test(
+    'a run is sent once, with the request id as the job id, and audited',
+    locking(async () => {
+      const id = await request(names.runnable);
+      expect(await processRunRequests(deps())).toMatchObject({ sent: 1 });
+      expect(await stateOf(id)).toEqual({
+        status: 'sent',
+        sent_job_id: id,
+        detail: null,
+        handled: true,
+      });
+      const job = await boss.getJobById(names.runnable, id);
+      expect(job?.state).toBe('created');
+      expect(await auditOf(id)).toEqual([
+        {
+          actor_kind: 'system',
+          action: RUN_REQUEST_ACTIONS.sent,
+          before: { status: 'pending' },
+          after: { status: 'sent', sent_job_id: id, detail: null },
+        },
+      ]);
+      // A repeat after a lost commit inserts nothing: the job id is taken.
+      expect(await boss.send(names.runnable, {}, { id })).toBeNull();
+      // The pending run is gone, so the next pass has nothing for this job.
+      expect(await processRunRequests(deps())).toEqual({ sent: 0, refused: 0, failed: 0 });
+      await boss.deleteJob(names.runnable, id);
+    }),
+    LOCK_WAIT_MS,
+  );
 
-  lockedTest(
+  test(
     'the catalogue refuses an inactive job; a missing queue fails by its label',
-    async () => {
+    locking(async () => {
       const inactive = await request(names.inactive);
       const queueless = await request(names.queueless);
       expect(await processRunRequests(deps())).toEqual({ sent: 0, refused: 1, failed: 1 });
@@ -147,12 +151,13 @@ describe.skipIf(!databaseTestsReady)('job_run_requests poller', () => {
       expect(failed?.detail).toStartWith('queue error: ');
       expect((await auditOf(inactive))[0]?.action).toBe(RUN_REQUEST_ACTIONS.refused);
       expect((await auditOf(queueless))[0]?.action).toBe(RUN_REQUEST_ACTIONS.failed);
-    },
+    }),
+    LOCK_WAIT_MS,
   );
 
-  lockedTest(
+  test(
     'a retry of a failed job is sent; once it is no longer failed it is refused',
-    async () => {
+    locking(async () => {
       const jobId = (await boss.send(names.runnable, {}, { retryLimit: 0 }))!;
       await boss.fail(names.runnable, jobId);
       const first = await request(names.runnable, jobId);
@@ -166,32 +171,37 @@ describe.skipIf(!databaseTestsReady)('job_run_requests poller', () => {
         detail: 'the job is no longer failed',
       });
       await boss.deleteJob(names.runnable, jobId);
-    },
+    }),
+    LOCK_WAIT_MS,
   );
 
-  lockedTest('two pollers at once take each request exactly once', async () => {
-    const failedIds: string[] = [];
-    for (let n = 0; n < 4; n += 1) {
-      const jobId = (await boss.send(names.runnable, {}, { retryLimit: 0 }))!;
-      await boss.fail(names.runnable, jobId);
-      failedIds.push(jobId);
-    }
-    const ids = await Promise.all(failedIds.map((jobId) => request(names.runnable, jobId)));
-    const [a, b] = await Promise.all([
-      processRunRequests({ ...deps(), batchSize: 4 }),
-      processRunRequests({ ...deps(), batchSize: 4 }),
-    ]);
-    expect(a.sent + b.sent).toBe(4);
-    for (const id of ids) {
-      expect((await stateOf(id))?.status).toBe('sent');
-      expect(await auditOf(id)).toHaveLength(1);
-    }
-    for (const jobId of failedIds) await boss.deleteJob(names.runnable, jobId);
-  });
+  test(
+    'two pollers at once take each request exactly once',
+    locking(async () => {
+      const failedIds: string[] = [];
+      for (let n = 0; n < 4; n += 1) {
+        const jobId = (await boss.send(names.runnable, {}, { retryLimit: 0 }))!;
+        await boss.fail(names.runnable, jobId);
+        failedIds.push(jobId);
+      }
+      const ids = await Promise.all(failedIds.map((jobId) => request(names.runnable, jobId)));
+      const [a, b] = await Promise.all([
+        processRunRequests({ ...deps(), batchSize: 4 }),
+        processRunRequests({ ...deps(), batchSize: 4 }),
+      ]);
+      expect(a.sent + b.sent).toBe(4);
+      for (const id of ids) {
+        expect((await stateOf(id))?.status).toBe('sent');
+        expect(await auditOf(id)).toHaveLength(1);
+      }
+      for (const jobId of failedIds) await boss.deleteJob(names.runnable, jobId);
+    }),
+    LOCK_WAIT_MS,
+  );
 
-  lockedTest(
+  test(
     'audit.verify_chain: a request without its range is refused; with it, the range and who asked are sent (TRX-181)',
-    async () => {
+    locking(async () => {
       const verify = 'audit.verify_chain';
       // One pending run per job: a request left by another file would be taken first.
       await database.sql`DELETE FROM job_run_requests WHERE job_name = ${verify} AND status = 'pending'`;
@@ -221,6 +231,7 @@ describe.skipIf(!databaseTestsReady)('job_run_requests poller', () => {
         await database.sql`DELETE FROM job_run_requests WHERE id = ANY(${ids}::uuid[])`;
         if (!hadQueue) await boss.deleteQueue(verify);
       }
-    },
+    }),
+    LOCK_WAIT_MS,
   );
 });

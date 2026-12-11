@@ -5,7 +5,7 @@ import {
   databaseTestsReady,
   LOCK_WAIT_MS,
   locked,
-  lockedTest,
+  locking,
   migrationUrl,
   workerUrl,
 } from '../platform/test-database';
@@ -69,8 +69,8 @@ describe.skipIf(!ready)('admin.break_glass.expire', () => {
   // all drive it. Each test here seals it, runs and seals it again inside one lock span, so the
   // account is suspended with no open grant whenever the lock is free (MOD-00-QA-followup-worker-
   // lock-spans; the whole-file hold of MOD-00-QA-followup-shared-db-sweep before it).
-  const sealedTest = (name: string, body: () => Promise<void>) =>
-    lockedTest(name, async () => {
+  const sealed = (body: () => Promise<void>) =>
+    locking(async () => {
       await seal();
       try {
         await body();
@@ -118,35 +118,43 @@ describe.skipIf(!ready)('admin.break_glass.expire', () => {
     });
   });
 
-  sealedTest('an ended grant is closed as the API closes it, by the system', async () => {
-    const id = await grant(-1);
-    const lines = await run();
-    const after = await state(id);
-    expect(after).toMatchObject({
-      status: 'suspended',
-      lock_reason: 'break_glass_close',
-      revoked: true,
-    });
-    expect(after.incident).not.toBeNull();
-    expect(lines).toEqual([
-      expect.objectContaining({
-        level: 'info',
-        message: 'break-glass closed at the end of its grant',
-        fields: expect.objectContaining({ grant_id: id, incident_id: after.incident }),
-      }),
-    ]);
-    const [row] = await owner<{ actor_kind: string; admin_id: string | null; after: unknown }[]>`
+  test(
+    'an ended grant is closed as the API closes it, by the system',
+    sealed(async () => {
+      const id = await grant(-1);
+      const lines = await run();
+      const after = await state(id);
+      expect(after).toMatchObject({
+        status: 'suspended',
+        lock_reason: 'break_glass_close',
+        revoked: true,
+      });
+      expect(after.incident).not.toBeNull();
+      expect(lines).toEqual([
+        expect.objectContaining({
+          level: 'info',
+          message: 'break-glass closed at the end of its grant',
+          fields: expect.objectContaining({ grant_id: id, incident_id: after.incident }),
+        }),
+      ]);
+      const [row] = await owner<{ actor_kind: string; admin_id: string | null; after: unknown }[]>`
       SELECT actor_kind::text AS actor_kind, admin_id, after FROM admin_audit_log
       WHERE action = 'breakglass.close' AND target_id = ${account} ORDER BY id DESC LIMIT 1`;
-    expect(row).toMatchObject({ actor_kind: 'system', admin_id: null });
-    expect(row!.after).toMatchObject({ cause: 'expired', grant_id: id, status: 'suspended' });
-    // A second run finds nothing to do.
-    expect(await run()).toEqual([]);
-  });
+      expect(row).toMatchObject({ actor_kind: 'system', admin_id: null });
+      expect(row!.after).toMatchObject({ cause: 'expired', grant_id: id, status: 'suspended' });
+      // A second run finds nothing to do.
+      expect(await run()).toEqual([]);
+    }),
+    LOCK_WAIT_MS,
+  );
 
-  sealedTest('a live grant is left alone', async () => {
-    const id = await grant(30);
-    expect(await run()).toEqual([]);
-    expect(await state(id)).toMatchObject({ status: 'active', revoked: false });
-  });
+  test(
+    'a live grant is left alone',
+    sealed(async () => {
+      const id = await grant(30);
+      expect(await run()).toEqual([]);
+      expect(await state(id)).toMatchObject({ status: 'active', revoked: false });
+    }),
+    LOCK_WAIT_MS,
+  );
 });

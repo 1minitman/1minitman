@@ -5,7 +5,7 @@ import {
   databaseTestsReady,
   LOCK_WAIT_MS,
   locked,
-  lockedTest,
+  locking,
   migrationUrl,
   workerUrl,
 } from '../platform/test-database';
@@ -151,7 +151,7 @@ const verifyWith = async (fixture: Fixture, options: Parameters<typeof verifyCha
 describe.skipIf(!ready)('audit.verify_chain: read-only runs', () => {
   let fixture: Fixture & { rows: string[] };
 
-  // Each walk holds the lock (`lockedTest`), which keeps it off a chain the break tests have
+  // Each walk holds the lock (`locking`), which keeps it off a chain the break tests have
   // broken for a moment; the clean-up deletes an admin, so it holds the lock as well.
   beforeAll(async () => {
     fixture = await setUp();
@@ -161,29 +161,33 @@ describe.skipIf(!ready)('audit.verify_chain: read-only runs', () => {
     if (fixture) await locked(() => tearDown(fixture));
   }, LOCK_WAIT_MS);
 
-  lockedTest('a clean chain verifies to its last row and records the last chain_seq', async () => {
-    const outcome = await verifyWith(fixture, { batchSize: 2 });
-    expect(outcome.result).toBe('ok');
-    expect(outcome.firstBad).toBeNull();
-    expect(BigInt(outcome.lastChainSeq ?? '0')).toBeGreaterThanOrEqual(BigInt(fixture.rows[2]!));
-    const [row] = await fixture.worker.sql<Record<string, unknown>[]>`
+  test(
+    'a clean chain verifies to its last row and records the last chain_seq',
+    locking(async () => {
+      const outcome = await verifyWith(fixture, { batchSize: 2 });
+      expect(outcome.result).toBe('ok');
+      expect(outcome.firstBad).toBeNull();
+      expect(BigInt(outcome.lastChainSeq ?? '0')).toBeGreaterThanOrEqual(BigInt(fixture.rows[2]!));
+      const [row] = await fixture.worker.sql<Record<string, unknown>[]>`
       SELECT result, finished_at, rows_checked::text, last_chain_seq::text,
              first_bad_chain_seq::text, incident_id, run_by
         FROM admin_audit_chain_runs WHERE id = ${outcome.runId}`;
-    expect(row).toMatchObject({
-      result: 'ok',
-      last_chain_seq: outcome.lastChainSeq,
-      rows_checked: String(outcome.rowsChecked),
-      first_bad_chain_seq: null,
-      incident_id: null,
-      run_by: null,
-    });
-    expect(row?.finished_at).not.toBeNull();
-  });
+      expect(row).toMatchObject({
+        result: 'ok',
+        last_chain_seq: outcome.lastChainSeq,
+        rows_checked: String(outcome.rowsChecked),
+        first_bad_chain_seq: null,
+        incident_id: null,
+        run_by: null,
+      });
+      expect(row?.finished_at).not.toBeNull();
+    }),
+    LOCK_WAIT_MS,
+  );
 
-  lockedTest(
+  test(
     'a walk stopped half-way is failed and keeps the last chain_seq it reached',
-    async () => {
+    locking(async () => {
       let reads = 0;
       const signal = {
         get aborted() {
@@ -201,7 +205,8 @@ describe.skipIf(!ready)('audit.verify_chain: read-only runs', () => {
       fixture.runs.push(row!.id);
       expect(row?.result).toBe('failed');
       expect(row?.last_chain_seq).not.toBeNull();
-    },
+    }),
+    LOCK_WAIT_MS,
   );
 
   test('an attempt may run 3 hours, past the 15-minute default', () => {
@@ -209,9 +214,9 @@ describe.skipIf(!ready)('audit.verify_chain: read-only runs', () => {
     expect(queuePolicy(auditVerifyChain)).toMatchObject({ expireInSeconds: 10_800 });
   });
 
-  lockedTest(
+  test(
     'a range check walks the rows written in the range, linked to the row before, and is stored with run_by',
-    async () => {
+    locking(async () => {
       const range = await rangeFrom(fixture, fixture.rows[0]!);
       const outcome = await verifyWith(fixture, { range, batchSize: 2 });
       expect(outcome.result).toBe('ok');
@@ -237,19 +242,24 @@ describe.skipIf(!ready)('audit.verify_chain: read-only runs', () => {
         from_as_asked: true,
         to_as_asked: true,
       });
-    },
+    }),
+    LOCK_WAIT_MS,
   );
 
-  lockedTest('a range with no rows is ok with none checked', async () => {
-    const outcome = await verifyWith(fixture, {
-      range: {
-        from: '2000-01-01T00:00:00.000Z',
-        to: '2000-01-02T00:00:00.000Z',
-        runBy: fixture.admin,
-      },
-    });
-    expect(outcome).toMatchObject({ result: 'ok', rowsChecked: 0, lastChainSeq: null });
-  });
+  test(
+    'a range with no rows is ok with none checked',
+    locking(async () => {
+      const outcome = await verifyWith(fixture, {
+        range: {
+          from: '2000-01-01T00:00:00.000Z',
+          to: '2000-01-02T00:00:00.000Z',
+          runBy: fixture.admin,
+        },
+      });
+      expect(outcome).toMatchObject({ result: 'ok', rowsChecked: 0, lastChainSeq: null });
+    }),
+    LOCK_WAIT_MS,
+  );
 
   test('the payload: nothing (nightly) or a range with who asked; anything in between fails', async () => {
     const range = {
@@ -270,28 +280,36 @@ describe.skipIf(!ready)('audit.verify_chain: read-only runs', () => {
     expect(auditVerifyChain.payload).toBe(VerifyChainPayloadSchema);
   });
 
-  lockedTest('the job handler with a range checks that range, as asked', async () => {
-    const logger = recordingLogger();
-    const range = await rangeFrom(fixture, fixture.rows[1]!);
-    await auditVerifyChain.handle(
-      { from: range.from, to: range.to, requested_by: fixture.admin },
-      { database: fixture.worker, logger },
-    );
-    const line = logger.lines.find((entry) => entry.message === 'audit chain verified');
-    expect(line?.fields).toMatchObject({ result: 'ok', range: `${range.from}/${range.to}` });
-    fixture.runs.push(String(line?.fields?.runId));
-    const [row] = await fixture.worker.sql<{ run_by: string }[]>`
+  test(
+    'the job handler with a range checks that range, as asked',
+    locking(async () => {
+      const logger = recordingLogger();
+      const range = await rangeFrom(fixture, fixture.rows[1]!);
+      await auditVerifyChain.handle(
+        { from: range.from, to: range.to, requested_by: fixture.admin },
+        { database: fixture.worker, logger },
+      );
+      const line = logger.lines.find((entry) => entry.message === 'audit chain verified');
+      expect(line?.fields).toMatchObject({ result: 'ok', range: `${range.from}/${range.to}` });
+      fixture.runs.push(String(line?.fields?.runId));
+      const [row] = await fixture.worker.sql<{ run_by: string }[]>`
       SELECT run_by FROM admin_audit_chain_runs WHERE id = ${String(line?.fields?.runId)}`;
-    expect(row?.run_by).toBe(fixture.admin);
-  });
+      expect(row?.run_by).toBe(fixture.admin);
+    }),
+    LOCK_WAIT_MS,
+  );
 
-  lockedTest('the job handler runs one verification and logs its result', async () => {
-    const logger = recordingLogger();
-    await auditVerifyChain.handle({}, { database: fixture.worker, logger });
-    const line = logger.lines.find((entry) => entry.message === 'audit chain verified');
-    expect(line?.fields?.result).toBe('ok');
-    fixture.runs.push(String(line?.fields?.runId));
-  });
+  test(
+    'the job handler runs one verification and logs its result',
+    locking(async () => {
+      const logger = recordingLogger();
+      await auditVerifyChain.handle({}, { database: fixture.worker, logger });
+      const line = logger.lines.find((entry) => entry.message === 'audit chain verified');
+      expect(line?.fields?.result).toBe('ok');
+      fixture.runs.push(String(line?.fields?.runId));
+    }),
+    LOCK_WAIT_MS,
+  );
 });
 
 describe.skipIf(!ready || !throwaway)(
@@ -359,9 +377,9 @@ describe.skipIf(!ready || !throwaway)(
       });
     }, LOCK_WAIT_MS);
 
-    lockedTest(
+    test(
       'an edited row is found at its chain_seq, opens an incident and raises chain.broken once',
-      async () => {
+      locking(async () => {
         await broken(
           (tx) => tx`
         UPDATE admin_audit_log SET reason = ${`tampered: ${original.reason}`}
@@ -407,12 +425,13 @@ describe.skipIf(!ready || !throwaway)(
           },
         );
         expect((await verifyWith(fixture)).result).toBe('ok');
-      },
+      }),
+      LOCK_WAIT_MS,
     );
 
-    lockedTest(
+    test(
       'a range check finds an edited row inside its range; a range after it does not',
-      async () => {
+      locking(async () => {
         await broken(
           (tx) => tx`
         UPDATE admin_audit_log SET reason = ${`tampered: ${original.reason}`}
@@ -442,12 +461,13 @@ describe.skipIf(!ready || !throwaway)(
             expect(after.result).toBe('ok');
           },
         );
-      },
+      }),
+      LOCK_WAIT_MS,
     );
 
-    lockedTest(
+    test(
       'a row re-hashed over a forged link is found at that row by the link alone',
-      async () => {
+      locking(async () => {
         // The row's own hash is recomputed over the forged prev_hash, so the hash check passes and
         // only the link to the row before is wrong.
         const forged = Buffer.alloc(32, 7);
@@ -467,12 +487,13 @@ describe.skipIf(!ready || !throwaway)(
           },
         );
         expect((await verifyWith(fixture)).result).toBe('ok');
-      },
+      }),
+      LOCK_WAIT_MS,
     );
 
-    lockedTest(
+    test(
       'a row written around the chain trigger breaks the run, which still walks the chain',
-      async () => {
+      locking(async () => {
         // With triggers off the row gets no chain_seq, prev_hash or row_hash.
         await rewrite(
           (tx) => tx`
@@ -516,7 +537,8 @@ describe.skipIf(!ready || !throwaway)(
           );
         }
         expect((await verifyWith(fixture)).result).toBe('ok');
-      },
+      }),
+      LOCK_WAIT_MS,
     );
   },
 );

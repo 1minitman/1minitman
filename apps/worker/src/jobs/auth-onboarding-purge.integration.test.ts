@@ -4,7 +4,7 @@ import {
   databaseTestsReady,
   LOCK_WAIT_MS,
   locked,
-  lockedTest,
+  locking,
   workerUrl,
 } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
@@ -126,7 +126,7 @@ describe.skipIf(!databaseTestsReady)('auth.onboarding.purge', () => {
 
   // Every purge deletes users, which cascades into partitioned `messages`, and two tests change the
   // shared `auth.onboarding_purge_days` row: each test holds the shared-tables lock for its own run
-  // (`lockedTest`), so it waits for partition DDL instead of deadlocking (40P01), and another suite
+  // (`locking`), so it waits for partition DDL instead of deadlocking (40P01), and another suite
   // waits for one test, not for this file.
   beforeAll(async () => {
     worker = createDatabase({ url: workerUrl ?? '', surface: 'worker', appEnv: 'local', max: 3 });
@@ -145,9 +145,9 @@ describe.skipIf(!databaseTestsReady)('auth.onboarding.purge', () => {
     await worker.close();
   }, LOCK_WAIT_MS);
 
-  lockedTest(
+  test(
     'an account in onboarding for 30 days is deleted with no orphan rows; consents stay pseudonymised',
-    async () => {
+    locking(async () => {
       const id = await account(31);
       const consents = await worker.sql<{ id: string }[]>`
       SELECT id FROM consent_records WHERE user_id = ${id}`;
@@ -162,12 +162,13 @@ describe.skipIf(!databaseTestsReady)('auth.onboarding.purge', () => {
       expect(kept.every((row) => row.user_id === null && row.subject_pseudonym !== null)).toBe(
         true,
       );
-    },
+    }),
+    LOCK_WAIT_MS,
   );
 
-  lockedTest(
+  test(
     'each purge writes one system audit row: the account id and the count, nothing personal',
-    async () => {
+    locking(async () => {
       const id = await account(40, { consents: ['terms'] });
       await purgeOnboardingAccounts(worker, { onlyUsers: [id] });
       expect(await auditOf(id)).toEqual([
@@ -183,12 +184,13 @@ describe.skipIf(!databaseTestsReady)('auth.onboarding.purge', () => {
           user_agent: null,
         },
       ]);
-    },
+    }),
+    LOCK_WAIT_MS,
   );
 
-  lockedTest(
+  test(
     'left alone: an account in onboarding for less than 30 days, and finished accounts of any age',
-    async () => {
+    locking(async () => {
       const young = await account(29);
       const active = await account(400, { status: 'active' });
       const outcome = await purgeOnboardingAccounts(worker, { onlyUsers: [young, active] });
@@ -196,12 +198,13 @@ describe.skipIf(!databaseTestsReady)('auth.onboarding.purge', () => {
       expect(await exists(young)).toBe(true);
       expect(await exists(active)).toBe(true);
       expect(await auditOf(young)).toEqual([]);
-    },
+    }),
+    LOCK_WAIT_MS,
   );
 
-  lockedTest(
+  test(
     'the age follows auth.onboarding_purge_days; an empty value purges nothing',
-    async () => {
+    locking(async () => {
       const id = await account(10);
       await withPurgeDays('null', async () => {
         expect(await purgeOnboardingAccounts(worker, { onlyUsers: [id] })).toEqual({
@@ -216,30 +219,39 @@ describe.skipIf(!databaseTestsReady)('auth.onboarding.purge', () => {
         expect((await purgeOnboardingAccounts(worker, { onlyUsers: [id] })).purged).toBe(1);
       });
       expect(await exists(id)).toBe(false);
-    },
+    }),
+    LOCK_WAIT_MS,
   );
 
-  lockedTest('an out-of-bounds value fails the run and purges nothing', async () => {
-    const id = await account(10);
-    await withPurgeDays('1', async () => {
-      await expect(purgeOnboardingAccounts(worker, { onlyUsers: [id] })).rejects.toThrow(
-        PURGE_DAYS_KEY,
-      );
-    });
-    expect(await exists(id)).toBe(true);
-  });
+  test(
+    'an out-of-bounds value fails the run and purges nothing',
+    locking(async () => {
+      const id = await account(10);
+      await withPurgeDays('1', async () => {
+        await expect(purgeOnboardingAccounts(worker, { onlyUsers: [id] })).rejects.toThrow(
+          PURGE_DAYS_KEY,
+        );
+      });
+      expect(await exists(id)).toBe(true);
+    }),
+    LOCK_WAIT_MS,
+  );
 
-  lockedTest('batches: five due accounts with a batch of two are all purged', async () => {
-    const ids = [];
-    for (const days of [31, 32, 33, 34, 35]) ids.push(await account(days, { consents: [] }));
-    expect(await purgeOnboardingAccounts(worker, { batchSize: 2, onlyUsers: ids })).toEqual({
-      days: 30,
-      purged: 5,
-      consentsKept: 0,
-      skipped: 0,
-    });
-    for (const id of ids) expect(await exists(id)).toBe(false);
-  });
+  test(
+    'batches: five due accounts with a batch of two are all purged',
+    locking(async () => {
+      const ids = [];
+      for (const days of [31, 32, 33, 34, 35]) ids.push(await account(days, { consents: [] }));
+      expect(await purgeOnboardingAccounts(worker, { batchSize: 2, onlyUsers: ids })).toEqual({
+        days: 30,
+        purged: 5,
+        consentsKept: 0,
+        skipped: 0,
+      });
+      for (const id of ids) expect(await exists(id)).toBe(false);
+    }),
+    LOCK_WAIT_MS,
+  );
 
   /**
    * Waits until some session is blocked by the backend `pid`, i.e. the run is inside
@@ -261,9 +273,9 @@ describe.skipIf(!databaseTestsReady)('auth.onboarding.purge', () => {
   // The lock-path proof: the run has scanned the account while it was still in onboarding and is
   // waiting on the sign-up's row lock when the sign-up commits; purge_onboarding_user() then reads
   // the committed 'active' and refuses (55000), so the account is skipped, never deleted.
-  lockedTest(
+  test(
     'an account that finishes onboarding during the run is skipped, not deleted',
-    async () => {
+    locking(async () => {
       const finishing = await account(31);
       const due = await account(31);
       let release!: () => void;
@@ -288,24 +300,29 @@ describe.skipIf(!databaseTestsReady)('auth.onboarding.purge', () => {
       expect(await run).toEqual({ days: 30, purged: 1, consentsKept: 2, skipped: 1 });
       expect(await exists(finishing)).toBe(true);
       expect(await exists(due)).toBe(false);
-    },
+    }),
+    LOCK_WAIT_MS,
   );
 
-  lockedTest('a second run changes nothing', async () => {
-    const id = await account(31, { consents: [] });
-    await purgeOnboardingAccounts(worker, { onlyUsers: [id] });
-    expect(await purgeOnboardingAccounts(worker, { onlyUsers: [id] })).toEqual({
-      days: 30,
-      purged: 0,
-      consentsKept: 0,
-      skipped: 0,
-    });
-    expect(await auditOf(id)).toHaveLength(1);
-  });
+  test(
+    'a second run changes nothing',
+    locking(async () => {
+      const id = await account(31, { consents: [] });
+      await purgeOnboardingAccounts(worker, { onlyUsers: [id] });
+      expect(await purgeOnboardingAccounts(worker, { onlyUsers: [id] })).toEqual({
+        days: 30,
+        purged: 0,
+        consentsKept: 0,
+        skipped: 0,
+      });
+      expect(await auditOf(id)).toHaveLength(1);
+    }),
+    LOCK_WAIT_MS,
+  );
 
-  lockedTest(
+  test(
     'the handler logs the counts, or that the purge is off, and stops once aborted',
-    async () => {
+    locking(async () => {
       const controller = new AbortController();
       controller.abort();
       const logger = recordingLogger();
@@ -323,6 +340,7 @@ describe.skipIf(!databaseTestsReady)('auth.onboarding.purge', () => {
       expect(off.lines.map((line) => line.message)).toEqual([
         'onboarding purge off: auth.onboarding_purge_days is empty',
       ]);
-    },
+    }),
+    LOCK_WAIT_MS,
   );
 });

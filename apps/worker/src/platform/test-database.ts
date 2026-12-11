@@ -1,7 +1,6 @@
 // Connection settings for the worker's database tests (1MM-STD-01 section 3.2). Away from CI a
 // file skips itself when a URL is missing; in CI a missing URL fails the file instead, so the
 // database tests can never be skipped silently (GAP-STD01-09).
-import { test } from 'bun:test';
 import { TEST_JOB_PREFIX, withSharedTablesLock } from '@1minitman/db/test-support';
 const ci = !['', 'false', '0'].includes(process.env.CI?.trim().toLowerCase() ?? '');
 
@@ -55,12 +54,11 @@ export const LOCK_WAIT_MS = 120_000;
 export const locked = <T>(run: () => Promise<T>): Promise<T> =>
   withSharedTablesLock(run, workerUrl);
 
-/** A test whose body, set-up to clean-up, holds the shared-tables lock (`locked`). */
-export const lockedTest = (name: string, body: () => Promise<unknown>, timeout = LOCK_WAIT_MS) =>
-  test(
-    name,
-    async () => {
-      await locked(body);
-    },
-    timeout,
-  );
+/**
+ * A test body that holds the shared-tables lock from set-up to clean-up (`locked`):
+ * `test('…', locking(async () => { … }), LOCK_WAIT_MS)`. The test stays a plain `test(` with its
+ * title in the file, as the gate checks that cite tests as proofs require.
+ */
+export const locking = (body: () => Promise<unknown>) => async (): Promise<void> => {
+  await locked(body);
+};

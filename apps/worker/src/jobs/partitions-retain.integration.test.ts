@@ -5,7 +5,7 @@ import {
   databaseTestsReady,
   LOCK_WAIT_MS,
   locked,
-  lockedTest,
+  locking,
   migrationUrl,
   workerUrl,
 } from '../platform/test-database';
@@ -97,9 +97,9 @@ describe.skipIf(!ready)('partitions.retain', () => {
     await Promise.all([owner.end(), worker.close()]);
   }, LOCK_WAIT_MS);
 
-  lockedTest(
+  test(
     'drops only partitions whose month is past retention, and a rerun changes nothing',
-    async () => {
+    locking(async () => {
       const logger = recordingLogger();
       await partitionsRetain.handle({}, { database: worker, logger });
 
@@ -127,7 +127,8 @@ describe.skipIf(!ready)('partitions.retain', () => {
       await partitionsRetain.handle({}, { database: worker, logger: again });
       for (const line of again.lines) expect(line.fields?.dropped).toEqual([]);
       expect(await exists(`api_request_rollups_p${suffix(monthsAgo(2))}`)).toBe(true);
-    },
+    }),
+    LOCK_WAIT_MS,
   );
 
   test('the function refuses the current month, a future month and a day that is not the first', async () => {
