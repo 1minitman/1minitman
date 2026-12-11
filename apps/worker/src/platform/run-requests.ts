@@ -1,3 +1,4 @@
+import { JOB_RUN_PARAMS } from '@1minitman/contracts';
 import type { Database } from '@1minitman/db';
 import type { PgBoss } from 'pg-boss';
 import type { Catalogue, CatalogueRow } from './catalogue';
@@ -30,6 +31,9 @@ export interface RunRequest {
   job_name: string;
   kind: 'run' | 'retry';
   source_job_id: string | null;
+  /** A run's parameters (migration 0040, TRX-181); null for a job that takes none. */
+  params: Record<string, unknown> | null;
+  requested_by: string;
 }
 
 export type Outcome =
@@ -46,6 +50,23 @@ export const refusalOf = (row: CatalogueRow | undefined): string | null => {
 };
 
 /**
+ * Why a request's parameters are refused, or null (TRX-181; the API's own check, again). A job in
+ * `JOB_RUN_PARAMS` needs a run whose parameters parse; every other job takes none.
+ */
+export const paramsRefusalOf = (request: RunRequest): string | null => {
+  const rule = JOB_RUN_PARAMS[request.job_name];
+  if (!rule) return request.params === null ? null : 'this job takes no parameters';
+  if (request.kind !== 'run' || request.params === null) {
+    return `this job runs only with parameters, from ${rule.filedBy}`;
+  }
+  return rule.schema.safeParse(request.params).success ? null : 'the parameters are not valid';
+};
+
+/** The run's payload: its parameters and who asked, or nothing for a job that takes none. */
+export const payloadOf = (request: RunRequest): object =>
+  request.params === null ? {} : { ...request.params, requested_by: request.requested_by };
+
+/**
  * Carries out one request (TRX-138 B). A run is sent with the request's id as the job id, so a
  * repeat after a lost commit inserts nothing; a retry touches only a job that is still failed. A
  * queue error is recorded by its label only, never its message (it can quote a payload).
@@ -55,11 +76,11 @@ export const carryOut = async (
   catalogue: Pick<Catalogue, 'get'>,
   queue: RunRequestQueue,
 ): Promise<Outcome> => {
-  const refusal = refusalOf(await catalogue.get(request.job_name));
+  const refusal = refusalOf(await catalogue.get(request.job_name)) ?? paramsRefusalOf(request);
   if (refusal) return { status: 'refused', sentJobId: null, detail: refusal };
   try {
     if (request.kind === 'run') {
-      await queue.send(request.job_name, {}, { id: request.id });
+      await queue.send(request.job_name, payloadOf(request), { id: request.id });
       return { status: 'sent', sentJobId: request.id, detail: null };
     }
     const sourceJobId = request.source_job_id ?? '';
@@ -86,7 +107,7 @@ export const processRunRequests = async (deps: RunRequestDeps) => {
   for (let n = 0; n < (deps.batchSize ?? RUN_REQUEST_BATCH); n += 1) {
     const outcome = await deps.database.sql.begin(async (tx) => {
       const [request] = await tx<RunRequest[]>`
-        SELECT id, job_name, kind, source_job_id FROM job_run_requests
+        SELECT id, job_name, kind, source_job_id, params, requested_by FROM job_run_requests
          WHERE status = 'pending'
          ORDER BY created_at, id
          LIMIT 1

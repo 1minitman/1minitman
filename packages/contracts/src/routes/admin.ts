@@ -72,6 +72,8 @@ import {
   AdminSecurityAlertPageSchema,
   AdminSecurityAlertRespondSchema,
   AdminSecurityAlertSchema,
+  AuditChainRunRequestedSchema,
+  AuditChainRunRequestSchema,
   AuditChainStatusSchema,
   AuditEntryDetailSchema,
   AuditEntryPageSchema,
@@ -764,15 +766,18 @@ export const auditChainStatusRoute = createRoute({
   method: 'get',
   path: '/audit/chain-status',
   tags: ['Admin access'],
-  summary: 'The latest audit chain verification',
-  description: 'The newest `admin_audit_chain_runs` row by start time, running or finished.',
+  summary: 'The latest audit chain verifications',
+  description:
+    'The newest nightly `admin_audit_chain_runs` row by start time (`run_by` null), running or ' +
+    'finished, and apart from it the newest range check (`run_by` set; TRX-181). A clean range ' +
+    'check never replaces a broken or failed nightly run.',
   security: ADMIN_SESSION_SECURITY,
   [ADMIN_PERMISSION_EXTENSION]: 'audit.read',
   [RATE_LIMIT_POLICY_EXTENSION]: null,
   responses: {
     ...problemResponses(...PERMISSION_PROBLEMS),
     200: {
-      description: 'The latest run, or null before the first.',
+      description: 'The latest nightly run and the latest range check, each null before the first.',
       content: { 'application/json': { schema: AuditChainStatusSchema } },
     },
   },
@@ -796,6 +801,37 @@ export const auditExportRoute = createRoute({
     202: {
       description: 'The queued export.',
       content: { 'application/json': { schema: AdminExportSchema } },
+    },
+  },
+});
+
+// "Verify range now" (GAP-MOD01-39, TRX-181).
+
+export const auditChainRunRequestRoute = createRoute({
+  method: 'post',
+  path: '/audit/chain-runs',
+  tags: ['Admin access'],
+  summary: 'Check a range of the audit chain now',
+  description:
+    '[ADM A07] "Verify range now": up to 7 days, `to` not in the future. Files a run of ' +
+    '`audit.verify_chain` for the worker, which checks that range only and stores the run with ' +
+    '`run_by` and the range; it shows as `range_run` in `GET /audit/chain-status`. One request ' +
+    'waits at a time (409 `duplicate`). The only way to file this job. Writes ' +
+    '`audit.chain.verify_request`.',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: 'audit.verify_chain',
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { headers: IdempotencyHeadersSchema, body: json(AuditChainRunRequestSchema) },
+  responses: {
+    ...problemResponses(
+      ...PERMISSION_PROBLEMS,
+      ...IDEMPOTENT_WRITE_PROBLEMS,
+      'duplicate',
+      'illegal_state',
+    ),
+    202: {
+      description: 'The request is filed.',
+      content: { 'application/json': { schema: AuditChainRunRequestedSchema } },
     },
   },
 });
