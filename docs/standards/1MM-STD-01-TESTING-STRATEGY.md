@@ -82,7 +82,7 @@ this section still apply.
 
 Locally `pnpm test` is unchanged: every package on the one database. `pnpm test:isolated` (opt in,
 `scripts/test-isolated.mjs`) runs the same suites as CI does, each of the three packages on a copy
-of its own (`<source>_local_db`, `_api`, `_worker`), passing on any turbo arguments after `--`. It
+of its own (`<source>_local_<run>_db`, `_api`, `_worker`; a suffix per run, so two runs never meet), passing on any turbo arguments after `--`. It
 copies the migrated database named in `DATABASE_MIGRATION_URL`, or the one `--from` names, which
 PostgreSQL allows only while nobody else is connected to it (stop `pnpm dev`, or use a database of
 your own). It deletes the per-package env files afterwards, on Ctrl-C and on failure too, so the

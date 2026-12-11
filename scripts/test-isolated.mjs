@@ -7,7 +7,8 @@
 //   pnpm test:isolated [--from <database>] [--keep] [-- <turbo arguments>]
 //
 // 1. Copies the migrated source database (default: the one in DATABASE_MIGRATION_URL of
-//    .env.development) once per package, as <source>_local_<package>. PostgreSQL copies a
+//    .env.development) once per package, as <source>_local_<run>_<package>, with FILE_COPY so
+//    no test pays the copies' checkpoint (P-0350). PostgreSQL copies a
 //    template only while nobody else is connected to it: stop `pnpm dev`, or name a database
 //    nobody uses with --from (it must be migrated, with roles applied).
 // 2. Writes each package's .env.ci-test-database, which its `test` script reads after
@@ -17,6 +18,7 @@
 //
 // Local only: CI has its own step (scripts/ci-test-databases.mjs).
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import postgres from 'postgres';
@@ -61,9 +63,12 @@ const withDatabase = (url, database) => {
   parsed.pathname = `/${database}`;
   return parsed.toString();
 };
+// One run's copies carry their own suffix, so two runs from the same source never drop each
+// other's databases (each drops only its own).
+const run = randomBytes(3).toString('hex');
 const copies = PACKAGES.map((pkg) => ({
   pkg,
-  database: `${source}_local_${pkg.split('/').pop()}`,
+  database: `${source}_local_${run}_${pkg.split('/').pop()}`,
 }));
 for (const { database } of copies) if (!NAME.test(database)) fail(`name too long: ${database}`);
 
@@ -83,7 +88,7 @@ try {
   for (const { pkg, database } of copies) {
     await admin`DROP DATABASE IF EXISTS ${admin(database)} WITH (FORCE)`;
     try {
-      await admin`CREATE DATABASE ${admin(database)} TEMPLATE ${admin(source)}`;
+      await admin`CREATE DATABASE ${admin(database)} TEMPLATE ${admin(source)} STRATEGY FILE_COPY`;
     } catch (error) {
       const busy = /being accessed by other users/.test(String(error?.message));
       throw new Error(
