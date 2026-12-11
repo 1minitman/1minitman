@@ -572,6 +572,11 @@ const PATTERNS: [RegExp, string][] = [
   [/^\/admin\/v1\/catalogues\/effects\/[a-z0-9_]+$/, '/admin/v1/catalogues/effects/{id}'],
   [/^\/admin\/v1\/catalogues\/options\/[a-z0-9_]+$/, '/admin/v1/catalogues/options/{id}'],
   [/^\/admin\/v1\/catalogues\/industries\/[a-z0-9_]+$/, '/admin/v1/catalogues/industries/{id}'],
+  [/^\/admin\/v1\/catalogues\/languages\/[A-Za-z0-9-]+$/, '/admin/v1/catalogues/languages/{id}'],
+  [
+    /^\/admin\/v1\/catalogues\/report-reasons\/[a-z0-9_]+$/,
+    '/admin/v1/catalogues/report-reasons/{id}',
+  ],
   [/^\/admin\/v1\/invites\/[^/]+\/accept$/, '/admin/v1/invites/{token}/accept'],
   [/^\/admin\/v1\/audit\/[^/]+\/\d+$/, '/admin/v1/audit/{created_at}/{id}'],
   [/^\/admin\/v1\/exports\/[0-9a-f-]{36}\/download-link$/, '/admin/v1/exports/{id}/download-link'],
