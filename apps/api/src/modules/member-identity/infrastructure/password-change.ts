@@ -1,4 +1,9 @@
-import { enqueueNotification, withMemberTx, type Database } from '@1minitman/db';
+import {
+  enqueueNotification,
+  forgetEndedSessionsPushTokens,
+  withMemberTx,
+  type Database,
+} from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import type { MemberPrincipal } from '../../../platform/auth/principals';
 import { ProblemError, type ProblemDetails } from '../../../platform/errors';
@@ -78,6 +83,8 @@ export const createPasswordChange = (deps: PasswordChangeDeps): PasswordChange =
             });
             throw new ProblemError('dependency_unavailable');
           }
+          // The ended devices' push tokens go too (GAP-MOD03-87).
+          await forgetEndedSessionsPushTokens(tx, memberId, ids);
           await deps.tokens.revoke(tx, { memberId, reason: 'password_changed', sessionIds: ids });
         }
       }
