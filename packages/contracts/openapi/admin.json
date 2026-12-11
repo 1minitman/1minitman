@@ -448,6 +448,9 @@
                   "null"
                 ],
                 "format": "date-time"
+              },
+              "device_required": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -455,7 +458,8 @@
               "kind",
               "idle_expires_at",
               "expires_at",
-              "reauth_until"
+              "reauth_until",
+              "device_required"
             ]
           },
           "enrolment": {
@@ -1496,7 +1500,8 @@
               "repeated_failures",
               "spray",
               "offhours_super_admin",
-              "passkey_anomaly"
+              "passkey_anomaly",
+              "new_trusted_device"
             ]
           },
           "admin_id": {
@@ -13152,7 +13157,8 @@
                 "repeated_failures",
                 "spray",
                 "offhours_super_admin",
-                "passkey_anomaly"
+                "passkey_anomaly",
+                "new_trusted_device"
               ]
             },
             "required": false,
