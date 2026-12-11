@@ -15,6 +15,7 @@ import { CLIENT_PLATFORM_HEADER } from '../../../platform/observability/observe'
 import { clientIp, rateLimit, type RateLimits } from '../../../platform/rate-limit';
 import type { CodeSent, MemberSignIn } from '../application/member-sign-in';
 import type { SignInOutcome } from '../application/sign-in';
+import { deviceDetails } from '../domain/device';
 import { answerTokens, webMode, type WebSessionOptions } from './web-session';
 
 /** Without the sign-in service (no signing key, database or Redis), every route answers 503. */
@@ -27,6 +28,16 @@ export interface SignInRoutesDeps {
 }
 
 const PLATFORMS = ['ios', 'android', 'web'] as const;
+
+/**
+ * The device's model and system version from the request body and its city from the edge,
+ * cleaned for display (TRX-182). The city is `edgeCity`, set only where the edge is trusted.
+ * Untrusted: shown in N18 and the device list, never used to decide.
+ */
+export const detailsOf = (
+  c: Context<AppEnv>,
+  sent: { model?: string; os_version?: string } | undefined,
+) => deviceDetails(sent, c.get('edgeCity'));
 
 /** A real address only: the edge's `unknown` placeholder is not stored. */
 export const ipOf = (c: Context<AppEnv>) => {
@@ -108,6 +119,7 @@ export const mountSignInRoutes = (router: Router, deps: SignInRoutesDeps): Route
       platform: platformOf(c),
       appVersion: null,
       ip: ipOf(c),
+      details: detailsOf(c, body.device),
     });
     // Tokens are never logged (rule 27) and the answer is not cached on the way.
     c.header('Cache-Control', 'no-store');
