@@ -4,11 +4,16 @@
  * (MOD-03-MOB-07), PM6 Secure your account (MOD-03-MOB-08) and H1 help (MOD-05). A screen shows a link only while its route is
  * listed here, so nothing leads to a screen that does not exist; each task adds its own entry.
  * The welcome flow's links (A1–A5) are MOD-03-MOB-02's own, in `links.ts`.
+ * MOD-03-MOB-07 adds R1; S1 and S2 moved to MOD-03-MOB-04 with the provider SDKs.
  */
 export type SignInLink =
   'signUp' | 'forgot' | 'phone' | 'google' | 'apple' | 'secureAccount' | 'help';
 
-export const SIGN_IN_LINKS: Partial<Record<SignInLink, string>> = {};
+export const SIGN_IN_LINKS: Partial<Record<SignInLink, string>> = {
+  forgot: '/reset',
+  // P1 (`/sign-in-phone`) is built, but L1 links to it only once the API says phone sign-in is
+  // on: production refuses it until a SIM-swap signal answers (GAP-MOD03-77, -99).
+};
 
 /** The route a link opens, or null while its screen is not built yet. */
 export const linkFor = (

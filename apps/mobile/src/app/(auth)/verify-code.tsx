@@ -5,6 +5,7 @@ import { ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText, useAnnounceChange } from '@/components/feedback';
+import { recoveryCalls } from '@/lib/auth/recovery';
 import { session } from '@/lib/auth/session';
 import {
   clock,
@@ -18,17 +19,25 @@ import { fillMessage } from '@/lib/format';
 import { messageOr, useTranslate } from '@/lib/i18n';
 import { useSignInStore } from '@/stores/sign-in';
 
+/** The screen renders only with a pending sign-in or a phone code, so one of them is set. */
+type Pending = NonNullable<ReturnType<typeof useSignInStore.getState>['pending']>;
+
 /**
  * L3 Enter the code (MOD-03-MOB-06; board M-L3). One input takes the six digits, so the phone's
  * one-time-code suggestion and a paste land whole (`OtpInput`). Resend waits for `resend_at`;
  * "Use another way" goes back to L2. The board's box offering WhatsApp or a voice call is shown
  * for a text message only when the API offers both channels for this account.
+ *
+ * A phone sign-in's code (P1, MOD-03-MOB-07) is taken here too: it is checked by
+ * `/auth/phone/verify`, a resend asks P1's number again, and as the text is the only way, "Use
+ * another way" and the box are not shown.
  */
 export default function VerifyCode() {
   const t = useTranslate();
   const router = useRouter();
   const pending = useSignInStore((state) => state.pending);
   const sent = useSignInStore((state) => state.sent);
+  const phone = useSignInStore((state) => state.phone);
   const store = useSignInStore();
   const [code, setCode] = useState('');
   const [error, setError] = useState<AppError | null>(null);
@@ -47,7 +56,7 @@ export default function VerifyCode() {
   // The countdown is not a live region (it would speak every second): its end is said once.
   useAnnounceChange(resendReady);
 
-  if (!pending || !sent) return null;
+  if ((!pending && !phone) || !sent) return null;
   const { channel } = sent;
   const minutes = minutesUntil(sent.code.expires_at, now);
   const sentKey = channel === 'sms' ? 'auth.enterCode.sentSms' : 'auth.enterCode.sent';
@@ -58,6 +67,7 @@ export default function VerifyCode() {
   const waitMs = new Date(sent.code.resend_at).getTime() - now;
   const offersAlternatives =
     channel === 'sms' &&
+    pending !== null &&
     pending.channels.includes('whatsapp') &&
     pending.channels.includes('voice');
 
@@ -77,7 +87,8 @@ export default function VerifyCode() {
     setError(null);
     setCode('');
     try {
-      store.codeSent(by, await signInCalls.startDevice(pending.token, by));
+      if (phone) store.phoneCodeSent(phone.e164, await recoveryCalls.startPhone(phone.e164));
+      else if (pending) store.codeSent(by, await signInCalls.startDevice(pending.token, by));
     } catch (thrown) {
       setError(toAppError(thrown));
     }
@@ -88,7 +99,9 @@ export default function VerifyCode() {
     setBusy(true);
     setError(null);
     try {
-      const result = await signInCalls.verifyDevice(pending.token, code);
+      const result = phone
+        ? await recoveryCalls.verifyPhone(phone.challengeId, code)
+        : await signInCalls.verifyDevice((pending as Pending).token, code);
       // The code is spent: a session that cannot begin leaves the entry route to decide.
       const begun = await session.begin(result.pair).then(
         () => true,
@@ -171,15 +184,17 @@ export default function VerifyCode() {
               {t('auth.enterCode.resend')}
             </Text>
           )}
-          <Text
-            variant="body-sm"
-            accessibilityRole="link"
-            className="font-title underline"
-            testID="verifyCode.changeMethod"
-            onPress={() => router.back()}
-          >
-            {t('auth.enterCode.useAnother')}
-          </Text>
+          {phone ? null : (
+            <Text
+              variant="body-sm"
+              accessibilityRole="link"
+              className="font-title underline"
+              testID="verifyCode.changeMethod"
+              onPress={() => router.back()}
+            >
+              {t('auth.enterCode.useAnother')}
+            </Text>
+          )}
         </View>
 
         {offersAlternatives ? (

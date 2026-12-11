@@ -47,7 +47,8 @@ export interface SignInCalls {
   verifyDevice: (pendingToken: string, code: string) => Promise<SignedInResult>;
 }
 
-const signedIn = (data: {
+/** A signed-in answer as the session takes it (L1, L3, and P1's code, MOD-03-MOB-07). */
+export const signedInFrom = (data: {
   access_token: string;
   access_token_expires_at: string;
   refresh_token_expires_at: string;
@@ -85,7 +86,7 @@ export const createSignInCalls = (post: Post, device = signInDevice): SignInCall
         channels: answer.channels,
       };
     }
-    return signedIn(answer);
+    return signedInFrom(answer);
   },
   startDevice: async (pendingToken, channel) => {
     const { data } = await post('/v1/auth/device/start', {
@@ -97,7 +98,7 @@ export const createSignInCalls = (post: Post, device = signInDevice): SignInCall
     const { data } = await post('/v1/auth/device/verify', {
       body: { pending_token: pendingToken, code },
     });
-    return signedIn(parseResponse(SignedInResponseSchema, data));
+    return signedInFrom(parseResponse(SignedInResponseSchema, data));
   },
 });
 
