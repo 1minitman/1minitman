@@ -66,6 +66,21 @@ resource "cloudflare_ruleset" "waf_custom" {
   ]
 }
 
+# Visitor location headers (DEC-009, GAP-MOD01-32, GAP-MOD01-58; P-0340): Cloudflare's managed
+# request transform "Add visitor location headers" adds cf-ipcity, cf-ipcontinent, coordinates,
+# region and time zone to every proxied request in the zone; CF-IPCountry is sent without it.
+# Zone-wide, so applied here once per zone. Off by default. Only the request transform is listed;
+# whether a client's forged value is overwritten is what scripts/edge-location-spoof-test.mjs
+# measures, and the API trusts the city only with TRUST_EDGE_CITY_HEADER (P-0316).
+resource "cloudflare_managed_transforms" "this" {
+  count = var.visitor_location_headers ? 1 : 0
+
+  zone_id = var.zone_id
+  managed_request_headers = [
+    { id = "add_visitor_location_headers", enabled = true },
+  ]
+}
+
 # Staff mail routing (MOD-01-OPS-followup-staff-mail-routing, P-0342; GAP-MOD01-55): one staff
 # address on a subdomain of the zone, forwarded by Cloudflare Email Routing to a destination the
 # owner gives (never in the repository). A subdomain, never the zone itself, so the zone's own MX

@@ -36,6 +36,12 @@ variable "waf_custom_rules" {
   }
 }
 
+variable "visitor_location_headers" {
+  description = "Turn on the managed request transform \"Add visitor location headers\" for the whole zone (GAP-MOD01-32). Off by default."
+  type        = bool
+  default     = false
+}
+
 variable "account_id" {
   description = "Cloudflare account id; needed only for staff mail routing (the destination address is account-wide)."
   type        = string

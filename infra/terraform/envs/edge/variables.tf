@@ -37,6 +37,12 @@ variable "waf_custom_rules" {
   default = []
 }
 
+variable "visitor_location_headers" {
+  description = "Cloudflare's managed transform \"Add visitor location headers\" on the zone (GAP-MOD01-32, GAP-MOD01-58; P-0340). Off by default; the owner turns it on for the spoof test and keeps it on only if the test passes (infra/README.md)."
+  type        = bool
+  default     = false
+}
+
 variable "staff_mail_subdomain" {
   description = "Subdomain of zone_name for the staff test mailbox (GAP-MOD01-55; P-0342), e.g. \"staff.<zone_name>\". Empty (default): no mail routing. Never the zone itself, so its MX records stay as they are."
   type        = string

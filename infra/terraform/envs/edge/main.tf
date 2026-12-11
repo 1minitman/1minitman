@@ -16,8 +16,9 @@ module "edge" {
   origin_secrets   = var.origin_secrets
   waf_custom_rules = var.waf_custom_rules
 
-  account_id             = data.cloudflare_zone.this.account.id
-  staff_mail_subdomain   = var.staff_mail_subdomain
-  staff_mail_local_part  = var.staff_mail_local_part
-  staff_mail_destination = var.staff_mail_destination
+  visitor_location_headers = var.visitor_location_headers
+  account_id               = data.cloudflare_zone.this.account.id
+  staff_mail_subdomain     = var.staff_mail_subdomain
+  staff_mail_local_part    = var.staff_mail_local_part
+  staff_mail_destination   = var.staff_mail_destination
 }
