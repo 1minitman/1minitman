@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { createLogger } from '../logger';
-import { requestContext } from './middleware';
+import { EDGE_CITY_HEADER, edgeCity, requestContext } from './middleware';
 import { createRouter } from './router';
 
 // MOD-00: a request id on every response and log line; a well-formed inbound id is kept, any
@@ -50,5 +50,26 @@ describe('requestContext', () => {
     const ids = [a.headers.get('X-Request-Id'), b.headers.get('X-Request-Id')];
     expect(ids.every((id) => UUID.test(id ?? ''))).toBe(true);
     expect(ids[0]).not.toBe(ids[1]);
+  });
+});
+
+describe('edgeCity (TRX-182)', () => {
+  const cityApp = (trusted: boolean) => {
+    const router = createRouter();
+    router.use('*', edgeCity({ trusted }));
+    router.get('/city', (c) => c.json({ city: c.get('edgeCity') ?? null }));
+    return router;
+  };
+  const city = async (trusted: boolean, headers: Record<string, string>) =>
+    ((await (await cityApp(trusted).request('/city', { headers })).json()) as { city: unknown })
+      .city;
+
+  test("untrusted: a client's own cf-ipcity is never read", async () => {
+    expect(await city(false, { [EDGE_CITY_HEADER]: 'Lagos' })).toBeNull();
+  });
+
+  test('trusted: the header is kept as it came; absent stays absent', async () => {
+    expect(await city(true, { [EDGE_CITY_HEADER]: 'Abuja' })).toBe('Abuja');
+    expect(await city(true, {})).toBeNull();
   });
 });

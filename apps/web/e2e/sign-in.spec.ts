@@ -181,13 +181,15 @@ test('a new device: L2 channel choice, L3 code with a wrong try, then signed in'
   await expectNoAxeViolations(page);
   await page.getByRole('radio', { name: 'Text message' }).check();
   await page.getByTestId('confirmDevice.send').click();
+
+  // L3
+  await expect(page.getByRole('heading', { level: 1, name: 'Enter the code' })).toBeFocused();
+  // L3 shows only once device/start has answered, so its request is recorded by now; read
+  // straight after the click, it could still be on its way (run 48796598717, P-0333).
   expect(sent(seen, 'POST /v1/auth/device/start')[0]?.body).toEqual({
     pending_token: 'pending-1',
     channel: 'sms',
   });
-
-  // L3
-  await expect(page.getByRole('heading', { level: 1, name: 'Enter the code' })).toBeFocused();
   await expect(
     page.getByText('We texted a 6-digit code to +234 ••• ••• 4521. It expires in 10 minutes.'),
   ).toBeVisible();

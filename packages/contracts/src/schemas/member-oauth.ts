@@ -4,7 +4,12 @@ import {
   SignedInSchema,
   WebSignedInSchema,
 } from './member-signin';
-import { DeviceIdSchema, IntegrityTokenSchema, SignupLocaleSchema } from './member-signup';
+import {
+  DeviceDetailsSchema,
+  DeviceIdSchema,
+  IntegrityTokenSchema,
+  SignupLocaleSchema,
+} from './member-signup';
 
 // Google and Apple sign-in (MOD-03-API-06a; plan §4.1 rows G1, AP1, S1, S2, OB4; rules 16, 18;
 // GAP-MOD03-26 to -29, -64 to -66; TRX-157).
@@ -33,6 +38,7 @@ export const OAuthSignInRequestSchema = z
         last: z.string().max(100).optional(),
       })
       .optional(),
+    device: DeviceDetailsSchema.optional(),
   })
   .openapi('OAuthSignInRequest');
 export type OAuthSignInRequest = z.infer<typeof OAuthSignInRequestSchema>;
