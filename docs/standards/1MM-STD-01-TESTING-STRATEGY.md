@@ -80,6 +80,14 @@ local run, which has none, is unchanged. One package's rows and advisory locks n
 package's tests; tests within a package still share their database, so the shared-table rules of
 this section still apply.
 
+Locally `pnpm test` is unchanged: every package on the one database. `pnpm test:isolated` (opt in,
+`scripts/test-isolated.mjs`) runs the same suites as CI does, each of the three packages on a copy
+of its own (`<source>_local_db`, `_api`, `_worker`), passing on any turbo arguments after `--`. It
+copies the migrated database named in `DATABASE_MIGRATION_URL`, or the one `--from` names, which
+PostgreSQL allows only while nobody else is connected to it (stop `pnpm dev`, or use a database of
+your own). It deletes the per-package env files afterwards, on Ctrl-C and on failure too, so the
+next plain `pnpm test` is unchanged, and drops the copies unless `--keep`.
+
 Tools the Technical Reference names for CI [TR §17.3]: unit tests, API integration tests against
 PostgreSQL 16 + PostGIS in a container, schema behaviour tests with parallel connections,
 Playwright (web, admin, site), Maestro (app), axe, bundle budgets, EXPLAIN checks on hot queries.
@@ -482,3 +490,4 @@ follow-ups).
 | v1.11   | 8 Dec 2026  | `MOD-00-OPS-05-bundletool-size`: the app size budget of section 4.2 is held in CI on `bundletool`'s figure per phone (1MM-ADR-0086); the estimate stays for local use; the universal APK's file size is recorded, not a budget                                                                                            |
 | v1.12   | 9 Dec 2026  | `MOD-00-OPS-05` (Lighthouse CI part): `apps/site/lighthouserc.json` holds the website's Lighthouse budgets of section 4.2 and the CI job `site` enforces them (GAP-STD01-06 closed). `@lhci/cli` 0.16.1 with Lighthouse 13.6.0, under the owner's trust-policy exception for `chromium-bidi@157.0.8090-0` (GAP-MOD00-64). |
 | v1.13   | 11 Dec 2026 | `MOD-00-OPS-followup-ci-db-per-package` (P-0329): section 3 says how CI gives `packages/db`, `apps/api` and `apps/worker` a database each (the owner's option A, 11 Dec 2026); local runs unchanged                                                                                                                       |
+| v1.14   | 11 Dec 2026 | `MOD-00-QA-followup-local-test-db-per-package` (P-0347): section 3 adds `pnpm test:isolated`, the opt-in local run with a database per package; plain `pnpm test` unchanged                                                                                                                                               |
