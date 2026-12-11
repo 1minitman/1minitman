@@ -299,7 +299,55 @@ describe.skipIf(!databaseTestsReady)('approvals.expire', () => {
       expireApprovals(worker, { batchSize: 2, events: a.events, onlyIds: ids }),
       expireApprovals(worker, { batchSize: 2, events: b.events, onlyIds: ids }),
     ]);
+    // Statuses first: a miss then says whether a request was left pending or closed unannounced.
+    const statuses = await Promise.all(ids.map(async (id) => (await statusOf(id))?.status));
+    expect(statuses).toEqual(ids.map(() => 'expired'));
     expect([...a.ids(), ...b.ids()].sort()).toEqual([...ids].sort());
+  });
+
+  test('P-0367: a short batch does not end the run; a request freed meanwhile is still closed', async () => {
+    // A decision holds one request while the run's first batch claims the other, so that batch is
+    // short; the decision then rolls back, leaving its request pending. A run that stopped on a
+    // short batch would leave it (as in the two-worker race); this one claims it next.
+    const held = await request(2);
+    const free = await request(1);
+    let release!: () => void;
+    const releasing = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let lockTaken!: () => void;
+    const taken = new Promise<void>((resolve) => {
+      lockTaken = resolve;
+    });
+    const deciding = worker.sql
+      .begin(async (tx) => {
+        await tx`SELECT id FROM admin_approvals WHERE id = ${held} FOR UPDATE`;
+        lockTaken();
+        await releasing;
+        throw new Error('decision rolled back');
+      })
+      .catch(() => undefined);
+    await taken;
+    const published: string[] = [];
+    const events = createAdminEvents({
+      publish: async (_channel, message) => {
+        const id = (JSON.parse(message) as { data: { approval_id: string } }).data.approval_id;
+        published.push(id);
+        // After the first batch's commit: the decision rolls back before the next batch.
+        if (id === free) {
+          release();
+          await deciding;
+        }
+        return 1;
+      },
+      close: () => {},
+    });
+    expect(await expireApprovals(worker, { batchSize: 2, events, onlyIds: [held, free] })).toEqual({
+      expired: 2,
+      batches: 2,
+    });
+    expect(published).toEqual([free, held]);
+    expect((await statusOf(held))?.status).toBe('expired');
   });
 
   test('GAP-MOD01-30: a failed publish is logged with the id and undoes nothing', async () => {
