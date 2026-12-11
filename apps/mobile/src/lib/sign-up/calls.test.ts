@@ -137,6 +137,8 @@ describe('routeForStep', () => {
   it('opens E3 and E5, and the fallback for a step not built yet', () => {
     expect(routeForStep(3)).toBe('/name');
     expect(routeForStep(4)).toBe('/password');
-    expect(routeForStep(5)).toBe('/specs');
+    expect(routeForStep(5)).toBe('/birthday');
+    // C6 (step 10) comes with the location module.
+    expect(routeForStep(10)).toBe('/specs');
   });
 });

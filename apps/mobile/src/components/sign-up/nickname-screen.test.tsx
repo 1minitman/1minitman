@@ -96,7 +96,8 @@ describe('E4 · Your nickname', () => {
   });
 
   it('goes to the fallback when the saved step has no screen yet', async () => {
-    useSessionStore.getState().setMember(member(8));
+    // Step 10 is C6, which comes with the location module (MOD-03-MOB-05).
+    useSessionStore.getState().setMember(member(10));
     await render(<NicknameScreen />);
     await type('Ada');
     await press();

@@ -37,6 +37,12 @@ describe('routeFor', () => {
   it.each<[number, string]>([
     [3, '/name'],
     [4, '/password'],
+    // MOD-03-MOB-05: C1–C5.
+    [5, '/birthday'],
+    [6, '/gender'],
+    [7, '/interested-in'],
+    [8, '/intention'],
+    [9, '/rules'],
   ])('opens onboarding step %i on %s', (step, route) => {
     expect(routeFor({ area: 'onboarding', step })).toBe(route);
   });
@@ -47,7 +53,6 @@ describe('routeFor', () => {
     { area: 'welcome' },
     { area: 'onboarding', step: 1 },
     { area: 'onboarding', step: 2 },
-    { area: 'onboarding', step: 5 },
     { area: 'onboarding', step: 10 },
     { area: 'account_status', screen: 'H6' },
     { area: 'deletion_pending', screen: 'AS5' },

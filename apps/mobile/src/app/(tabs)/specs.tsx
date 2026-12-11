@@ -6,6 +6,7 @@ import { healthQuery } from '@/lib/api';
 import { env } from '@/lib/env';
 import { useHaptic } from '@/lib/haptics';
 import { useTranslate } from '@/lib/i18n';
+import { FirstRunCoach } from '@/components/set-up/first-run-coach';
 import { useMenuStore } from '@/stores/menu';
 
 // D1 My Specs. For now it proves the chain: app -> typed client -> API.
@@ -51,6 +52,8 @@ export default function SpecsScreen() {
           }}
         />
       </View>
+      {/* C8: the first-run coach over My Specs, once (MOD-03-MOB-05). */}
+      <FirstRunCoach />
     </SafeAreaView>
   );
 }

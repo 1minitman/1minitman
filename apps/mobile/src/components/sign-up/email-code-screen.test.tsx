@@ -117,11 +117,11 @@ describe('E2 · Confirm your email', () => {
   });
 
   it('goes to the fallback when the saved step has no screen yet', async () => {
-    verify.mockResolvedValueOnce({ outcome: 'onboarding', onboarding_step: 6, tokens: pair });
+    verify.mockResolvedValueOnce({ outcome: 'onboarding', onboarding_step: 10, tokens: pair });
     begin.mockResolvedValueOnce({
       id: '0190a000-0000-7000-8000-000000000352',
       status: 'onboarding',
-      onboarding_step: 6,
+      onboarding_step: 10,
       onboarding_completed_at: null,
       locale: 'en',
     });

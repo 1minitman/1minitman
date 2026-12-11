@@ -106,8 +106,8 @@ describe('E5 · Create a password', () => {
     await fireEvent(screen.getByTestId('signUpPassword.confirm'), 'submitEditing');
 
     expect(save).toHaveBeenCalledWith({ step: 'password', password: 'Abcdef1!' });
-    // Step 5 is C1, MOD-03-MOB-05's: the entry route's fallback until it lands.
-    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/specs'));
+    // Step 5 is C1 · Your birthday (MOD-03-MOB-05).
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/birthday'));
   });
 
   it.each([
