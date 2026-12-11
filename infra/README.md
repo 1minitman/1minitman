@@ -33,14 +33,14 @@ the detail.
 
 **3. Tokens needed before Terraform** (password manager; where each is set)
 
-| Token                                                                                                                                                                                                                                             | Set as                                       | Where                          |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ------------------------------ |
-| Cloudflare, Terraform's: Zone Read, DNS Edit, Zone Settings Edit, Zone WAF Edit, Transform Rules Edit, Workers R2 Storage Edit, Cloudflare Pages Edit, Access: Apps and Policies Edit, Workers Scripts Edit, Workers Routes Edit (all zones used) | `CLOUDFLARE_API_TOKEN`                       | Owner's shell only             |
-| Cloudflare, CI's: Account, Cloudflare Pages, Edit and nothing else                                                                                                                                                                                | `CLOUDFLARE_PAGES_API_TOKEN`                 | GitHub `staging` and `preview` |
-| R2 state bucket token, Object Read & Write on that bucket only ("Terraform state")                                                                                                                                                                | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Owner's shell only             |
-| Neon API key                                                                                                                                                                                                                                      | `NEON_API_KEY`                               | Owner's shell only             |
-| Upstash management API key                                                                                                                                                                                                                        | `UPSTASH_EMAIL`, `UPSTASH_API_KEY`           | Owner's shell only             |
-| Railway account or workspace token                                                                                                                                                                                                                | `RAILWAY_TOKEN`                              | Owner's shell only             |
+| Token                                                                                                                                                                                                                                                                          | Set as                                       | Where                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- | ------------------------------ |
+| Cloudflare, Terraform's: Zone Read, DNS Edit, Zone Settings Edit, Zone WAF Edit, Transform Rules Edit, Workers R2 Storage Edit, Cloudflare Pages Edit, Access: Apps and Policies Edit, Access: Service Tokens Edit, Workers Scripts Edit, Workers Routes Edit (all zones used) | `CLOUDFLARE_API_TOKEN`                       | Owner's shell only             |
+| Cloudflare, CI's: Account, Cloudflare Pages, Edit and nothing else                                                                                                                                                                                                             | `CLOUDFLARE_PAGES_API_TOKEN`                 | GitHub `staging` and `preview` |
+| R2 state bucket token, Object Read & Write on that bucket only ("Terraform state")                                                                                                                                                                                             | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Owner's shell only             |
+| Neon API key                                                                                                                                                                                                                                                                   | `NEON_API_KEY`                               | Owner's shell only             |
+| Upstash management API key                                                                                                                                                                                                                                                     | `UPSTASH_EMAIL`, `UPSTASH_API_KEY`           | Owner's shell only             |
+| Railway account or workspace token                                                                                                                                                                                                                                             | `RAILWAY_TOKEN`                              | Owner's shell only             |
 
 **4. GitHub environments, before any secret goes in** (Settings, Environments)
 
@@ -664,14 +664,19 @@ and 4: the old token stops working on the site at step 3.
 1. Terraform's `CLOUDFLARE_API_TOKEN` also needs **Account, Access: Service Tokens, Edit**; add it
    if `plan` reports a permission error.
 2. Set `access_header_check_token = true` in `terraform.tfvars`.
-3. `terraform plan`: expect four resources to add (the site application, its allow-list policy,
-   the service token and its policy) and the shared Access application to change in place (the
-   website's host leaves its destinations; a policy added by hand in the dashboard leaves its
-   policies). Nothing else. Then `terraform apply`. The website's host is never without Access:
-   Terraform creates the site's application first and only then takes the host out of the shared
-   one, so for a moment both list it. If Cloudflare refuses a host in two applications, the
-   apply stops at the first step with nothing changed and the host still protected: stop there
-   and report it; do not remove the host from the shared application by hand to get past it.
+3. `terraform plan`: expect the site application to add, with the destination `<site host>/*`,
+   and the shared Access application to change in place (the website's host leaves its
+   destinations; a policy added by hand in the dashboard leaves its policies). On a first run
+   its allow-list policy, the service token and the token's policy add too; the attempt of
+   11 Dec 2026 already made those three, so they show no change now. Nothing else. Then
+   `terraform apply`. The website's host is never without Access: Terraform creates the site's
+   application first and only then takes the host out of the shared one, so for a moment both
+   cover it, the shared one as the bare host and the site's as `<site host>/*` (the host and
+   every path under it). Cloudflare refuses the same bare host in two applications (409, code
+   12132, on 11 Dec 2026); whether it takes this pair is not documented. If it refuses again,
+   the apply stops at the site application with the shared one unchanged and the host still
+   protected: stop there and report it; do not remove the host from the shared application by
+   hand to get past it.
 4. Copy the two values into the GitHub `staging` environment's secrets without printing them to
    a shared log, for example:
    `terraform output -raw access_header_check_client_id | gh secret set CF_ACCESS_CLIENT_ID --env staging`
