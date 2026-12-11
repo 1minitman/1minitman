@@ -55,14 +55,36 @@ describe.skipIf(!ready)('partitions.retain', () => {
     await ensure('api_request_samples', monthsAgo(2));
     await ensure('api_request_rollups', monthsAgo(2));
   });
-  afterAll(async () => {
-    // Detach first: tables referencing `messages` keep a constraint on each attached partition.
-    for (const [table, name] of made) {
-      const [row] = await owner<{ attached: boolean }[]>`
-        SELECT EXISTS (SELECT 1 FROM pg_inherits WHERE inhrelid = to_regclass(${name})) AS attached`;
-      if (row?.attached) await owner.unsafe(`ALTER TABLE "${table}" DETACH PARTITION "${name}"`);
-      await owner.unsafe(`DROP TABLE IF EXISTS "${name}"`);
+  // Detach first: tables referencing `messages` keep a constraint on each attached partition.
+  // The held tables' partitions cannot go through detach_monthly_partition(), so this drops them
+  // as that function does (migration 0036, TRX-179): every lock first, in one order, all by one
+  // deadline, up to 5 tries. Raw DETACH deadlocked with a test deleting an admin (P-0305).
+  const dropPartition = async (table: string, name: string) => {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await owner.begin(async (tx) => {
+          const [clock] = await tx<{ deadline: Date }[]>`
+            SELECT clock_timestamp() + interval '500 ms' AS deadline`;
+          if (!clock) throw new Error('no deadline');
+          const { deadline } = clock;
+          await tx`SELECT lock_partitioned_table_for_ddl(${table}::regclass, true, ${deadline})`;
+          await tx`SELECT lock_timeout_until(${deadline})`;
+          const [row] = await tx<{ attached: boolean }[]>`
+            SELECT EXISTS (SELECT 1 FROM pg_inherits WHERE inhrelid = to_regclass(${name})) AS attached`;
+          if (row?.attached) await tx.unsafe(`ALTER TABLE "${table}" DETACH PARTITION "${name}"`);
+          await tx.unsafe(`DROP TABLE IF EXISTS "${name}"`);
+        });
+        return;
+      } catch (error) {
+        const code = (error as { code?: string }).code;
+        if (attempt >= 5 || code !== '55P03') throw error;
+        await Bun.sleep(50 * attempt + Math.random() * 100);
+      }
     }
+  };
+
+  afterAll(async () => {
+    for (const [table, name] of made) await dropPartition(table, name);
     await Promise.all([owner.end(), worker.close()]);
     await release?.();
   });

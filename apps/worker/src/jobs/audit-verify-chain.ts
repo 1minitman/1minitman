@@ -1,4 +1,6 @@
+import { AuditChainRunParamsSchema } from '@1minitman/contracts';
 import type { Database } from '@1minitman/db';
+import { z } from 'zod';
 import { defineJob } from '../platform/job';
 
 /** Rows read per batch: each batch is one short read, never a long transaction (TRX-119). */
@@ -37,6 +39,13 @@ export interface VerifyOutcome {
   incidentId: string | null;
 }
 
+/** A range check ("Verify range now", TRX-181): the rows written in [from, to), and who asked. */
+export interface VerifyRange {
+  from: string;
+  to: string;
+  runBy: string;
+}
+
 /**
  * One full walk of the chain, from the lowest `chain_seq` to the highest at the start of the run.
  * Each row must point at the row before it (`prev_hash` equals the previous `row_hash`; the first
@@ -51,34 +60,25 @@ export interface VerifyOutcome {
  */
 export const verifyChain = async (
   database: Database,
-  { batchSize = CHAIN_BATCH_SIZE, signal }: { batchSize?: number; signal?: AbortSignal } = {},
+  {
+    batchSize = CHAIN_BATCH_SIZE,
+    signal,
+    range,
+  }: { batchSize?: number; signal?: AbortSignal; range?: VerifyRange } = {},
 ): Promise<VerifyOutcome> => {
   const sql = database.sql;
-  const [bounds] = await sql<{ max_seq: string | null; first_at: Date | null }[]>`
-    SELECT (SELECT max(chain_seq) FROM admin_audit_log)::text AS max_seq,
-           (SELECT min(created_at) FROM admin_audit_log WHERE chain_seq IS NOT NULL) AS first_at`;
-  const maxSeq = bounds?.max_seq ?? null;
-  const [nulls] = await sql<{ rows: string }[]>`
-    SELECT count(*)::text AS rows FROM admin_audit_log WHERE chain_seq IS NULL`;
-  const nullChainSeqRows = Number(nulls?.rows ?? '0');
-  // The range is the time the walk covers: the first chained row to the start of the run. An
-  // empty log still needs range_to > range_from (CHECK), hence the microsecond.
-  const [run] = await sql<{ id: string }[]>`
-    INSERT INTO admin_audit_chain_runs (range_from, range_to, null_chain_seq_rows)
-    VALUES (least(${bounds?.first_at ?? null}::timestamptz, now() - interval '1 microsecond'),
-            now(), ${nullChainSeqRows})
-    RETURNING id`;
-  const runId = run!.id;
+  const walk = range ? await rangeWalk(database, range) : await fullWalk(database);
+  const { maxSeq, nullChainSeqRows, runId } = walk;
 
   let rowsChecked = 0;
   let lastChainSeq: string | null = null;
-  let previousHash: string | null = null;
+  let previousHash: string | null = walk.previousHash;
   let firstBad: FirstBad | null = null;
   try {
     while (maxSeq !== null && firstBad === null) {
       if (signal?.aborted)
         throw new Error('audit.verify_chain stopped before the end of the chain');
-      const after: string = lastChainSeq ?? '-1';
+      const after: string = lastChainSeq ?? walk.afterSeq;
       const rows = await sql<ChainRow[]>`
         SELECT a.chain_seq::text AS chain_seq, a.created_at::text AS created_at,
                encode(a.prev_hash, 'hex') AS prev_hash, encode(a.row_hash, 'hex') AS row_hash,
@@ -163,6 +163,76 @@ export const verifyChain = async (
   };
 };
 
+interface Walk {
+  runId: string;
+  /** Walk the rows after this `chain_seq` up to `maxSeq`; `maxSeq` null: nothing to walk. */
+  afterSeq: string;
+  maxSeq: string | null;
+  /** The `row_hash` the first walked row must point at (null: it is the first row of all). */
+  previousHash: string | null;
+  nullChainSeqRows: number;
+}
+
+/** The whole chain: every row up to the highest `chain_seq` at the start of the run. */
+const fullWalk = async (database: Database): Promise<Walk> => {
+  const sql = database.sql;
+  const [bounds] = await sql<{ max_seq: string | null; first_at: Date | null }[]>`
+    SELECT (SELECT max(chain_seq) FROM admin_audit_log)::text AS max_seq,
+           (SELECT min(created_at) FROM admin_audit_log WHERE chain_seq IS NOT NULL) AS first_at`;
+  const [nulls] = await sql<{ rows: string }[]>`
+    SELECT count(*)::text AS rows FROM admin_audit_log WHERE chain_seq IS NULL`;
+  const nullChainSeqRows = Number(nulls?.rows ?? '0');
+  // The range is the time the walk covers: the first chained row to the start of the run. An
+  // empty log still needs range_to > range_from (CHECK), hence the microsecond.
+  const [run] = await sql<{ id: string }[]>`
+    INSERT INTO admin_audit_chain_runs (range_from, range_to, null_chain_seq_rows)
+    VALUES (least(${bounds?.first_at ?? null}::timestamptz, now() - interval '1 microsecond'),
+            now(), ${nullChainSeqRows})
+    RETURNING id`;
+  return {
+    runId: run!.id,
+    afterSeq: '-1',
+    maxSeq: bounds?.max_seq ?? null,
+    previousHash: null,
+    nullChainSeqRows,
+  };
+};
+
+/**
+ * The rows written in [from, to) (TRX-181): from the lowest `chain_seq` among them to the
+ * highest, so every row in between is walked even if its time is out of order. The first row
+ * must point at the row before it, so a range check proves the same links a full walk does. The
+ * run is stored with `run_by` and the range (the table's CHECK holds it to 7 days).
+ */
+const rangeWalk = async (database: Database, range: VerifyRange): Promise<Walk> => {
+  const sql = database.sql;
+  const [bounds] = await sql<{ min_seq: string | null; max_seq: string | null; nulls: string }[]>`
+    SELECT min(chain_seq)::text AS min_seq, max(chain_seq)::text AS max_seq,
+           count(*) FILTER (WHERE chain_seq IS NULL)::text AS nulls
+      FROM admin_audit_log
+     WHERE created_at >= ${range.from}::timestamptz AND created_at < ${range.to}::timestamptz`;
+  const minSeq = bounds?.min_seq ?? null;
+  const [previous] = minSeq
+    ? await sql<{ row_hash: string | null }[]>`
+        SELECT encode(row_hash, 'hex') AS row_hash FROM admin_audit_log
+         WHERE chain_seq < ${minSeq}::bigint
+         ORDER BY chain_seq DESC LIMIT 1`
+    : [];
+  const nullChainSeqRows = Number(bounds?.nulls ?? '0');
+  const [run] = await sql<{ id: string }[]>`
+    INSERT INTO admin_audit_chain_runs (range_from, range_to, run_by, null_chain_seq_rows)
+    VALUES (${range.from}::timestamptz, ${range.to}::timestamptz, ${range.runBy}::uuid,
+            ${nullChainSeqRows})
+    RETURNING id`;
+  return {
+    runId: run!.id,
+    afterSeq: minSeq === null ? '-1' : (BigInt(minSeq) - 1n).toString(),
+    maxSeq: bounds?.max_seq ?? null,
+    previousHash: previous?.row_hash ?? null,
+    nullChainSeqRows,
+  };
+};
+
 /**
  * One security incident per break, deduplicated by cause (TRX-119): per first bad `chain_seq`
  * for `chain_mismatch`, per count for `null_chain_seq`. A later run that finds the same break
@@ -230,11 +300,21 @@ const notifyBroken = async (database: Database, key: string, title: string): Pro
 };
 
 /**
+ * The payload: nothing (the nightly run, a full walk) or a range and who asked ("Verify range
+ * now", TRX-181), as the run-request poller sends it. Anything in between fails at once.
+ */
+export const VerifyChainPayloadSchema = z.union([
+  z.object({}).strict(),
+  AuditChainRunParamsSchema.extend({ requested_by: z.uuid() }).strict(),
+]);
+
+/**
  * `audit.verify_chain` ([TR §7.1], [TR §11], TRX-119): nightly, a full walk of the audit chain in
  * batches of 5,000, storing one `admin_audit_chain_runs` row with the last `chain_seq` checked.
  * A break records the first bad row, opens (or links) a security incident and raises
  * `chain.broken`; a walk that stops half-way is `failed` and keeps the rows it reached. Schedule:
- * `worker_jobs.cron` (migration 0013). Not run on demand (`run_now_allowed` is false).
+ * `worker_jobs.cron` (migration 0013). On demand only as a range check of up to 7 days, filed by
+ * `POST /audit/chain-runs` (migration 0040, TRX-181).
  *
  * A full walk can pass pg-boss's 15-minute default expiry, so an attempt may run 3 hours (TRX-119
  * (7)). A walk cut short at that point is `failed` with its `last_chain_seq`, and the rows after it
@@ -244,11 +324,17 @@ export const VERIFY_CHAIN_EXPIRE_SECONDS = 10_800;
 
 export const auditVerifyChain = defineJob({
   name: 'audit.verify_chain',
+  payload: VerifyChainPayloadSchema,
   expireInSeconds: VERIFY_CHAIN_EXPIRE_SECONDS,
-  async handle(_payload, { database, logger, signal }) {
-    const outcome = await verifyChain(database, { signal });
+  async handle(payload, { database, logger, signal }) {
+    const range =
+      'requested_by' in payload
+        ? { from: payload.from, to: payload.to, runBy: payload.requested_by }
+        : undefined;
+    const outcome = await verifyChain(database, { signal, ...(range ? { range } : {}) });
     logger.info('audit chain verified', {
       runId: outcome.runId,
+      range: range ? `${range.from}/${range.to}` : 'full',
       result: outcome.result,
       rowsChecked: outcome.rowsChecked,
       lastChainSeq: outcome.lastChainSeq,

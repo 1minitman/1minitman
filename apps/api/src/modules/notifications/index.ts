@@ -67,6 +67,12 @@ export {
   createMemberAnnouncements,
   type MemberAnnouncements,
 } from './infrastructure/member-announcements';
+// MOD-11-API-02: a member's push tokens.
+export {
+  mountPushTokenMemberRoutes,
+  type PushTokenMemberDeps,
+} from './http/push-token-member-routes';
+export { createMemberPushTokens, type MemberPushTokens } from './infrastructure/member-push-tokens';
 
 /** What other modules receive (`SurfaceDeps.notifications`). */
 export interface Notifications {

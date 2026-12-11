@@ -49,6 +49,13 @@ export interface ApprovalExecution {
   /** Fields of the target table known to hold no personal data (rule 37). */
   plain?: readonly string[];
   /**
+   * The key of the row the change created, for an action that creates its target (the request
+   * had no `targetId`): the engine writes it to `admin_approvals.target_id` and to the action's
+   * audit row, so the request names what it made (GAP-MOD01-56). Ignored when the request has a
+   * target.
+   */
+  createdId?: string;
+  /**
    * Runs once the change has committed, never inside it: news for other processes, such as
    * `session.revoked` to the tabs of an admin whose sessions the change ended (PostgreSQL first,
    * then pub/sub, [TR §4.2]). Its failure is swallowed: the change stands.
