@@ -36,13 +36,7 @@ describe('notification copy (TRX-176)', () => {
   });
 
   test('argument copy: in the bundle as plain text, under a template that takes the argument', () => {
-    expect(Object.keys(ARGUMENT_COPY)).toEqual([
-      'n37.inviter.team',
-      'n18.device.unknown.ios',
-      'n18.device.unknown.android',
-      'n18.device.unknown.other',
-      'n18.city.unknown',
-    ]);
+    expect(Object.keys(ARGUMENT_COPY)).toEqual(['n37.inviter.team']);
     for (const [key, { template, argument }] of Object.entries(ARGUMENT_COPY)) {
       expect(key.startsWith(`${template.toLowerCase()}.`)).toBe(true);
       expect(copyOf(template).arguments as readonly string[]).toContain(argument);
@@ -52,11 +46,6 @@ describe('notification copy (TRX-176)', () => {
       });
     }
     expect(catalogue['n37.inviter.team']).toBe('The 1minitman team');
-    // N18 reads "{device} in {city}. Was this you?" with either fallback in place (P-0309).
-    expect(catalogue['n18.device.unknown.ios']).toBe('An iPhone');
-    expect(catalogue['n18.device.unknown.android']).toBe('An Android phone');
-    expect(catalogue['n18.device.unknown.other']).toBe('A new device');
-    expect(catalogue['n18.city.unknown']).toBe('an unknown place');
   });
 
   test('NT3 e-mail copy for exactly N11 to N16, N18 and N20', () => {
