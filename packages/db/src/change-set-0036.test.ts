@@ -15,7 +15,12 @@ import { acquireSharedTablesLock, databaseReady } from './test-env';
 //
 // The lock cover check runs on every partitioned table of the schema, in transactions that are
 // rolled back: whatever the DDL locks on an existing table, lock_partitioned_table_for_ddl() has
-// already locked at least as strongly, so the DDL never waits while holding the parent.
+// already locked at least as strongly, so the DDL never waits while holding the parent. Those are
+// the real tables other suites write to at the same time, so the check takes its locks exactly as
+// the two functions do: one deadline per try, half the deadlock_timeout (P-0323). With the 2 s it
+// once used, it outwaited PostgreSQL's deadlock check against a live audit writer and was the
+// victim (40P01 on CI, 11 Dec 2026); race D below reproduces that and shows the real deadline
+// releases the writer instead.
 const urls = { migration: process.env.DATABASE_MIGRATION_URL };
 const ready = databaseReady(urls);
 const opts = { max: 1, onnotice: () => {} } as const;
@@ -67,8 +72,54 @@ const part = (table: string, month: string) => `${table}_p${month.slice(0, 7).re
 
 let release: (() => Promise<void>) | undefined;
 
+/** One try's wait, as ensure_monthly_partitions() and detach_monthly_partition() work it out. */
+let tryWaitMs = 500;
+
+/** A deadline `ms` from now, as text for the next statement (no rounding through a JS Date). */
+const deadline = async (tx: postgres.TransactionSql, ms: number) => {
+  const [row] = await tx<{ at: string }[]>`
+      SELECT (clock_timestamp() + ${ms}::int * interval '1 millisecond')::text AS at`;
+  return row?.at ?? '';
+};
+
+/**
+ * detach_monthly_partition()'s tries, run here because it holds tables without a retention
+ * period: per try, the helper (detach), then DETACH and DROP, every lock under one deadline `ms`
+ * away; a 55P03 or 40P01 ends the try, and the next one starts after a short pause. Each failed
+ * try's code goes into `failures`.
+ */
+const detachTries = async (
+  parent: string,
+  partition: string,
+  ms: number,
+  tries: number,
+  failures: string[],
+) => {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await owner.begin(async (tx) => {
+        const at = await deadline(tx, ms);
+        await tx`SELECT lock_partitioned_table_for_ddl(${parent}::regclass, true, ${at}::timestamptz)`;
+        await tx`SELECT lock_timeout_until(${at}::timestamptz)`;
+        await tx.unsafe(`ALTER TABLE ${parent} DETACH PARTITION ${partition}`);
+        await tx`SELECT lock_timeout_until(${at}::timestamptz)`;
+        await tx.unsafe(`DROP TABLE ${partition}`);
+      });
+      return 'ok';
+    } catch (error) {
+      const failed = code(error);
+      failures.push(failed);
+      if (attempt >= tries || !['55P03', '40P01'].includes(failed)) return failed;
+      await Bun.sleep(50 * attempt + Math.random() * 100);
+    }
+  }
+};
+
 beforeAll(async () => {
   if (!ready) return;
+  const [wait] = await owner<{ ms: number }[]>`
+      SELECT least(500, extract(epoch FROM current_setting('deadlock_timeout')::interval) * 500)::int AS ms`;
+  tryWaitMs = wait?.ms ?? tryWaitMs;
   await owner.unsafe(`
     CREATE TABLE ${aux} (id int PRIMARY KEY, n int NOT NULL DEFAULT 0);
     CREATE TABLE ${ref} (id int PRIMARY KEY, n int NOT NULL DEFAULT 0);
@@ -267,8 +318,56 @@ describe.skipIf(!ready)('migration 0036: partition DDL takes its locks first, in
     expect(row?.found).toBe(true);
   }, 30_000);
 
+  /**
+   * Race D, the shape CI hit on 11 Dec 2026 (P-0323): the writer has written its log row, so it
+   * holds the log and the referenced row's key share, but not aux. A detach try then holds aux and
+   * child and waits on ref; the writer turns to aux and waits on the try. The try waited first, so
+   * PostgreSQL's deadlock check runs in it once it has waited the deadlock_timeout.
+   */
+  const raceD = async (month: string, ms: number, tries: number) => {
+    await owner`SELECT ensure_monthly_partitions(${log}, ${month}::date, 1)`;
+    let made: Promise<string> = Promise.resolve('not started');
+    let writerWaitMs = 0;
+    const failures: string[] = [];
+    const written = await writer
+      .begin(async (tx) => {
+        await tx.unsafe(`INSERT INTO ${log} (ref_id, at) VALUES (1, '2039-12-15')`);
+        made = detachTries(log, part(log, month), ms, tries, failures);
+        await Bun.sleep(100);
+        const started = performance.now();
+        await tx.unsafe(`UPDATE ${aux} SET n = n + 1 WHERE id = 1`);
+        writerWaitMs = performance.now() - started;
+      })
+      .then(
+        () => 'ok',
+        (error) => code(error),
+      );
+    return { written, made: await made, writerWaitMs, failures };
+  };
+
+  test('race D: a detach try that waits past the deadlock_timeout is the 40P01 victim (as on CI)', async () => {
+    const out = await raceD('2041-05-01', 2_000, 1);
+    expect({ written: out.written, made: out.made }).toEqual({ written: 'ok', made: '40P01' });
+    const [row] = await owner<{ found: boolean }[]>`
+        SELECT to_regclass(${part(log, '2041-05-01')}) IS NOT NULL AS found`;
+    expect(row?.found).toBe(true);
+  }, 30_000);
+
+  test('race D with the functions’ deadline: the try gives up first, the writer goes on, the next try detaches', async () => {
+    const out = await raceD('2041-06-01', tryWaitMs, 5);
+    expect({ written: out.written, made: out.made }).toEqual({ written: 'ok', made: 'ok' });
+    // The first try timed out (55P03) before PostgreSQL's deadlock check could run in it: no 40P01.
+    expect(out.failures[0]).toBe('55P03');
+    expect(out.failures).not.toContain('40P01');
+    expect(out.writerWaitMs).toBeLessThan(1000);
+    const [row] = await owner<{ found: boolean }[]>`
+        SELECT to_regclass(${part(log, '2041-06-01')}) IS NOT NULL AS found`;
+    expect(row?.found).toBe(false);
+  }, 30_000);
+
   test('every partitioned table: the helper locks, before the DDL, every table the DDL locks', async () => {
-    // Partition DDL on the real tables, rolled back; the db clean-ups wait meanwhile.
+    // Partition DDL on the real tables, rolled back; the db clean-ups wait meanwhile. Other suites'
+    // writers do not take that lock, so every lock here keeps the functions' deadline per try.
     release = await acquireSharedTablesLock(urls.migration);
     const parents = await owner<{ parent: string; oldest: string | null }[]>`
         SELECT p.oid::regclass::text AS parent,
@@ -282,11 +381,13 @@ describe.skipIf(!ready)('migration 0036: partition DDL takes its locks first, in
       for (let attempt = 1; ; attempt += 1) {
         try {
           await owner.begin(async (tx) => {
-            await tx`SET LOCAL lock_timeout = '2s'`;
-            await tx`SELECT lock_partitioned_table_for_ddl(${parent}::regclass, ${detach}, clock_timestamp() + interval '2 seconds')`;
-            await tx`SET LOCAL lock_timeout = '2s'`;
+            const at = await deadline(tx, tryWaitMs);
+            await tx`SELECT lock_partitioned_table_for_ddl(${parent}::regclass, ${detach}, ${at}::timestamptz)`;
             const before = await tableLocks(tx);
-            for (const statement of ddl) await tx.unsafe(statement);
+            for (const statement of ddl) {
+              await tx`SELECT lock_timeout_until(${at}::timestamptz)`;
+              await tx.unsafe(statement);
+            }
             for (const [rel, mode] of await tableLocks(tx)) {
               // The parent's own partitions (new, detached, default) are reached through the
               // parent, which the helper locked last and most strongly.
@@ -299,7 +400,11 @@ describe.skipIf(!ready)('migration 0036: partition DDL takes its locks first, in
           });
         } catch (error) {
           if (error instanceof Rollback) return;
-          if (attempt < 5 && code(error) === '55P03') continue;
+          // The real tables are busy on CI: more tries than the functions' 5, each as short.
+          if (attempt < 20 && code(error) === '55P03') {
+            await Bun.sleep(50 + Math.random() * 100);
+            continue;
+          }
           throw error;
         }
       }
