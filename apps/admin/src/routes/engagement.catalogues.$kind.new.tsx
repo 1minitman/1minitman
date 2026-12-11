@@ -3,13 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useHolds } from '../access/rbac-queries';
 import { LoadFailed, Loading } from '../access/rbac-ui';
-import {
-  HANDLING_PERMISSION,
-  KIND_ADD,
-  KIND_TITLE,
-  isCatalogueKind,
-  type CatalogueKind,
-} from '../lib/catalogues';
+import { KIND_ADD, KIND_TITLE, isCatalogueKind, type CatalogueKind } from '../lib/catalogues';
 import { t } from '../lib/i18n';
 import { CatalogueEditor } from '../engagement/catalogue-editor';
 import { catalogueQuery, optionSetsQuery, useEnglishLabels } from '../engagement/catalogue-queries';
@@ -42,10 +36,7 @@ function NewRow() {
     <UnknownKind />
   ) : !wide ? (
     <Notice title={t('admin.catalogues.larger_screen')} />
-  ) : me &&
-    (!holds('catalogues.manage') ||
-      // A new report reason is a request under `abuse_rules.manage` (GAP-MOD02-119).
-      (kind === 'report-reasons' && !holds(HANDLING_PERMISSION))) ? (
+  ) : me && !holds('catalogues.manage') ? (
     <Notice tone="error" title={t('error.permission')} />
   ) : null;
   return (

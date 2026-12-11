@@ -22,12 +22,7 @@ import {
   pageRows,
   pagerText,
   parseAliases,
-  changePlan,
-  changesHandling,
-  displayLabel,
-  handlingText,
-  responseText,
-  textId,
+  patchBody,
   playsText,
   rowId,
   rowKey,
@@ -37,11 +32,9 @@ import {
   type AnyRow,
   type Effect,
   type Industry,
-  type Language,
   type Option,
   type OptionSet,
   type Prompt,
-  type ReportReason,
   type Vibe,
 } from './catalogues';
 
@@ -106,48 +99,16 @@ const set = (key: string, sort: number, change: Partial<OptionSet> = {}): Option
   ...change,
 });
 
-const language: Language = {
-  code: 'yo',
-  name_key: 'lang.yo',
-  native_name: 'Yorùbá',
-  aliases: ['Yoruba'],
-  is_app_locale: false,
-  popularity: 90,
-  is_active: true,
-  etag,
-};
-const reasonRow: ReportReason = {
-  key: 'money',
-  label_key: 'report.money',
-  severity: 4,
-  sla_minutes: 1440,
-  human_within_1h: false,
-  sort: 5,
-  is_active: true,
-  etag,
-};
-
-/** The direct body of a change, as 03a's tests read it. */
-const patchBody = (item: AnyRow, form: ReturnType<typeof formFromRow>) => {
-  const plan = changePlan(item, form);
-  if (plan && 'body' in plan) expect(plan.approval).toBe(false);
-  return plan && 'body' in plan ? plan.body : plan;
-};
-
 const P: AnyRow = { kind: 'prompts', row: prompt };
 const V: AnyRow = { kind: 'vibes', row: vibe };
 const E: AnyRow = { kind: 'effects', row: effect };
 const O: AnyRow = { kind: 'options', row: option };
 const I: AnyRow = { kind: 'industries', row: industry };
-const L: AnyRow = { kind: 'languages', row: language };
-const RR: AnyRow = { kind: 'report-reasons', row: reasonRow };
 
 describe('kinds and rows', () => {
-  it('knows the seven kinds (03a and 03b), and nothing else', () => {
+  it('knows the five kinds of this task', () => {
     expect(isCatalogueKind('vibes')).toBe(true);
-    expect(isCatalogueKind('languages')).toBe(true);
-    expect(isCatalogueKind('report-reasons')).toBe(true);
-    expect(isCatalogueKind('option-sets')).toBe(false);
+    expect(isCatalogueKind('languages')).toBe(false);
   });
 
   it('names the key and third columns per kind; industries have no third', () => {
@@ -415,148 +376,5 @@ describe('the form', () => {
       aliases: ['petroleum', 'energy'],
       reason,
     });
-  });
-});
-
-describe('languages and report reasons (MOD-02-ADM-03b)', () => {
-  const reason = 'Faster response for money scams.';
-
-  it('names and heads them', () => {
-    expect([rowId(L), rowId(RR), rowKey(L), rowLabelKey(L), rowLabelKey(RR)]).toEqual([
-      'yo',
-      'money',
-      'yo',
-      'lang.yo',
-      'report.money',
-    ]);
-    expect([textId('languages'), textId('report-reasons'), textId('prompts')]).toEqual([
-      true,
-      true,
-      false,
-    ]);
-    expect([keyHeader('languages'), keyHeader('report-reasons')]).toEqual([
-      'admin.catalogues.column_code',
-      'admin.catalogues.column_key',
-    ]);
-    expect(detailHeader('languages')).toBe('admin.catalogues.column_used_as');
-    expect(detailHeader('report-reasons')).toBe('admin.catalogues.column_handling');
-  });
-
-  it('shows a language by its English, else its own name', () => {
-    expect(displayLabel(L, new Map([['lang.yo', 'Yoruba (API)']]))).toBe('Yoruba (API)');
-    expect(displayLabel(L, undefined)).toBe('Yorùbá');
-    expect(displayLabel(P, undefined)).toBe(bundledText('prompt.perfect_sunday'));
-    expect(defaultLabelKey('languages', 'pt-BR')).toBe('lang.pt_br');
-    expect(defaultLabelKey('report-reasons', 'spam')).toBe('report.spam');
-  });
-
-  it('reads their third column', () => {
-    expect(detailText(L, String)).toBe('Profile only');
-    expect(
-      detailText({ kind: 'languages', row: { ...language, is_app_locale: true } }, String),
-    ).toBe('App language');
-    expect(detailText(RR, String)).toBe('4 · 24 h');
-    expect(handlingText({ severity: 5, sla_minutes: 60, human_within_1h: true })).toBe(
-      '5 · human within 1 h',
-    );
-    expect(responseText(90)).toBe('90 min');
-  });
-
-  it('fills, checks and builds a new language', () => {
-    expect(formFromRow(L)).toMatchObject({
-      nativeName: 'Yorùbá',
-      aliases: 'Yoruba',
-      popularity: '90',
-    });
-    const form = { ...emptyForm('languages'), key: 'pt-BR', labelKey: 'lang.pt_br', reason };
-    expect(formErrors('languages', form, 'create')).toEqual([
-      { field: 'nativeName', message: 'admin.catalogues.error_native' },
-    ]);
-    expect(formErrors('languages', { ...form, key: 'PT' }, 'create')[0]?.message).toBe(
-      'admin.catalogues.error_code',
-    );
-    expect(
-      createBody('languages', { ...form, nativeName: ' Português ', popularity: 'x' }, 0),
-    ).toEqual({
-      code: 'pt-BR',
-      name_key: 'lang.pt_br',
-      native_name: 'Português',
-      aliases: [],
-      popularity: 0,
-      reason,
-    });
-  });
-
-  it("changes a language's aliases, popularity and status, never its name", () => {
-    expect(
-      changePlan(L, {
-        ...formFromRow(L),
-        labelKey: 'lang.other',
-        aliases: 'Yoruba, Yooba',
-        popularity: '91',
-        isActive: false,
-        reason,
-      }),
-    ).toEqual({
-      body: { is_active: false, aliases: ['Yoruba', 'Yooba'], popularity: 91, reason },
-      approval: false,
-    });
-    expect(changePlan(L, { ...formFromRow(L), popularity: 'x', reason })).toBeNull();
-  });
-
-  it('checks severity and hours, but not a value left as the row has it', () => {
-    const original = { ...formFromRow(RR), hours: '1.5' };
-    const form = { ...original, reason };
-    expect(formErrors('report-reasons', form, 'edit', original)).toEqual([]);
-    expect(
-      formErrors('report-reasons', { ...form, severity: '6', hours: '169' }, 'edit', original).map(
-        (error) => error.field,
-      ),
-    ).toEqual(['severity', 'hours']);
-    expect(formErrors('report-reasons', { ...form, hours: '0' }, 'edit', original)[0]?.field).toBe(
-      'hours',
-    );
-  });
-
-  it('builds a new report reason in minutes, after the last', () => {
-    const form = {
-      ...emptyForm('report-reasons'),
-      key: 'spam',
-      labelKey: 'report.spam',
-      severity: '2',
-      hours: '48',
-      human: true,
-      reason,
-    };
-    expect(createBody('report-reasons', form, 80)).toEqual({
-      key: 'spam',
-      label_key: 'report.spam',
-      severity: 2,
-      sla_minutes: 2880,
-      human_within_1h: true,
-      sort: 80,
-      reason,
-    });
-    expect(createBody('report-reasons', { ...form, severity: 'x', hours: 'y' }, 0)).toMatchObject({
-      severity: 3,
-      sla_minutes: 1440,
-    });
-  });
-
-  it('sends handling alone as a request, refuses it mixed with other changes', () => {
-    const base = { ...formFromRow(RR), reason };
-    expect(changesHandling(RR, base)).toBe(false);
-    expect(changesHandling(P, base)).toBe(false);
-    expect(changePlan(RR, { ...base, severity: '5', hours: '1', human: true })).toEqual({
-      body: { severity: 5, sla_minutes: 60, human_within_1h: true, reason },
-      approval: true,
-    });
-    expect(changesHandling(RR, { ...base, hours: '12' })).toBe(true);
-    expect(changePlan(RR, { ...base, hours: '12', isActive: false })).toEqual({ mixed: true });
-    expect(changePlan(RR, { ...base, labelKey: 'report.cash', isActive: false })).toEqual({
-      body: { label_key: 'report.cash', is_active: false, reason },
-      approval: false,
-    });
-    expect(changePlan(RR, { ...base, severity: 'x', hours: 'y' })).toBeNull();
   });
 });

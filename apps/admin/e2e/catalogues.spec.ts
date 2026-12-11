@@ -1,15 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
 import { violations } from './support/axe';
-import { answerCatalogues, reasonRequest } from './support/catalogues';
+import { answerCatalogues } from './support/catalogues';
 import { fakeConsoleApi, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
 import { mockSystem } from './support/shell';
 
-// Admin spec A24 `/engagement/catalogues/*` (MOD-02-ADM-03a, -03b), boards A24d and A24e: seven
-// catalogues, each row turned off rather than deleted, saved with a reason and the `ETag` read.
-// A report reason's handling, and a new reason, go to a second admin (202). The fake answers as the API does (`support/catalogues.ts`).
+// Admin spec A24 `/engagement/catalogues/*` (MOD-02-ADM-03a), boards A24d and A24e: five
+// catalogues, each row turned off rather than deleted, saved at once with a reason and the
+// `ETag` read. The fake answers as the API does (`support/catalogues.ts`).
 const ALL = ['catalogues.manage', 'i18n.manage'];
-const ABUSE = [...ALL, 'abuse_rules.manage'];
 const REASON = 'Clearer wording for members.';
 
 const open = async (
@@ -188,7 +187,7 @@ test.describe('catalogues (A24d, A24e)', () => {
   });
 
   test('an unknown catalogue or row says so', async ({ page }) => {
-    await open(page, '/engagement/catalogues/zodiac');
+    await open(page, '/engagement/catalogues/languages');
     await expect(page.getByText('There is no such catalogue.')).toBeVisible();
     await page.goto('/engagement/catalogues/prompts/42');
     await expect(page.getByText('There is no such row in this catalogue.')).toBeVisible();
@@ -205,186 +204,6 @@ test.describe('catalogues (A24d, A24e)', () => {
     expect(await violations(page)).toEqual([]);
     await page.goto('/engagement/catalogues/effects/confetti');
     await expect(editor(page)).toBeVisible();
-    expect(await violations(page)).toEqual([]);
-    await page.evaluate(() => document.documentElement.classList.add('dark'));
-    expect(await violations(page)).toEqual([]);
-  });
-});
-
-test.describe('languages and report reasons (MOD-02-ADM-03b)', () => {
-  test.use({ viewport: { width: 1280, height: 900 } });
-
-  test('languages: used as, the native name when there is no English, native and aliases', async ({
-    page,
-  }) => {
-    await open(page, '/engagement/catalogues/languages');
-    await expect(table(page).getByRole('columnheader', { name: 'Used as' })).toBeVisible();
-    await expect(table(page).getByRole('columnheader', { name: 'Code' })).toBeVisible();
-    const yo = table(page).getByRole('row').filter({ hasText: 'lang.yo' });
-    await expect(yo).toContainText('Yorùbá');
-    await expect(yo).toContainText('Yorùbá · Yoruba');
-    await expect(yo).toContainText('Profile only');
-    await expect(table(page).getByRole('row').filter({ hasText: 'lang.en' })).toContainText(
-      'App language',
-    );
-  });
-
-  test("a language's code, name and app-language switch are read-only; the rest saves at once", async ({
-    page,
-  }) => {
-    const { console } = await open(page, '/engagement/catalogues/languages/yo');
-    await expect(page.getByTestId('catalogues.key')).toHaveText('yo');
-    await expect(page.getByTestId('catalogues.native')).toHaveText('Yorùbá');
-    await expect(page.getByTestId('catalogues.app-language')).toContainText('No');
-    await expect(page.getByTestId('catalogues.field-label-key')).toHaveCount(0);
-    await page.getByTestId('catalogues.field-aliases').fill('Yoruba, Yooba');
-    await page.getByTestId('catalogues.field-popularity').fill('85');
-    await page.getByTestId('rbac.reason').fill(REASON);
-    await page.getByRole('button', { name: 'Save language' }).click();
-    await expect(page).toHaveURL(/\/engagement\/catalogues\/languages$/);
-    const [write] = writes(console, 'PATCH');
-    expect(write?.path).toBe('/admin/v1/catalogues/languages/yo');
-    expect(write?.body).toEqual({ aliases: ['Yoruba', 'Yooba'], popularity: 85, reason: REASON });
-  });
-
-  test('adds a language with its code, name key and native name', async ({ page }) => {
-    const { console } = await open(page, '/engagement/catalogues/languages/new');
-    await page.getByRole('textbox', { name: 'Code', exact: true }).fill('pt-BR');
-    await expect(page.getByTestId('catalogues.field-label-key')).toHaveValue('lang.pt_br');
-    await page.getByTestId('rbac.reason').fill(REASON);
-    await page.getByRole('button', { name: 'Add language' }).click();
-    await expect(page.getByText('Give the native name.').first()).toBeVisible();
-    await page.getByTestId('catalogues.field-native').fill('Português');
-    await page.getByRole('button', { name: 'Add language' }).click();
-    await expect(page).toHaveURL(/\/engagement\/catalogues\/languages$/);
-    expect(writes(console, 'POST')[0]?.body).toEqual({
-      code: 'pt-BR',
-      name_key: 'lang.pt_br',
-      native_name: 'Português',
-      aliases: [],
-      popularity: 0,
-      reason: REASON,
-    });
-  });
-
-  test('report reasons: severity and response time, and requests waiting', async ({ page }) => {
-    await open(
-      page,
-      '/engagement/catalogues/report-reasons',
-      { permissions: ABUSE },
-      {
-        requests: [reasonRequest()],
-      },
-    );
-    await expect(
-      table(page).getByRole('columnheader', { name: 'Severity · response time' }),
-    ).toBeVisible();
-    await expect(table(page).getByRole('row').filter({ hasText: 'report.harass' })).toContainText(
-      '5 · human within 1 h',
-    );
-    await expect(table(page).getByRole('row').filter({ hasText: 'report.spam' })).toContainText(
-      '2 · 24 h',
-    );
-    await expect(page.getByTestId('flags.pending')).toBeVisible();
-    await expect(page.getByTestId('catalogues.add')).toBeVisible();
-  });
-
-  test('a handling change is sent for approval in minutes and waits', async ({ page }) => {
-    const { console } = await open(page, '/engagement/catalogues/report-reasons/spam', {
-      permissions: ABUSE,
-    });
-    await expect(page.getByRole('button', { name: 'Save report reason' })).toBeVisible();
-    await page.getByTestId('catalogues.field-hours').fill('12');
-    await expect(page.getByText('Was 24 h.')).toBeVisible();
-    await page.getByTestId('catalogues.field-human').check();
-    await page.getByTestId('rbac.reason').fill(REASON);
-    await page.getByRole('button', { name: 'Send for approval' }).click();
-    await expect(page.getByTestId('rbac.sent')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Send for approval' })).toBeDisabled();
-    await expect(page.getByText('Already sent · waiting for a second admin')).toBeVisible();
-    expect(writes(console, 'PATCH')[0]?.body).toEqual({
-      sla_minutes: 720,
-      human_within_1h: true,
-      reason: REASON,
-    });
-  });
-
-  test('handling mixed with other changes is refused before sending', async ({ page }) => {
-    const { console } = await open(page, '/engagement/catalogues/report-reasons/spam', {
-      permissions: ABUSE,
-    });
-    await page.getByTestId('catalogues.field-severity').fill('3');
-    await page.getByRole('button', { name: 'Off', exact: true }).click();
-    await page.getByTestId('rbac.reason').fill(REASON);
-    await page.getByRole('button', { name: 'Send for approval' }).click();
-    await expect(page.getByTestId('catalogues.refused')).toContainText(
-      'Send severity and response time on their own',
-    );
-    expect(writes(console, 'PATCH')).toEqual([]);
-  });
-
-  test('without abuse rules the handling is read-only; turning off saves at once', async ({
-    page,
-  }) => {
-    const { console } = await open(
-      page,
-      '/engagement/catalogues/report-reasons/spam',
-      {},
-      {
-        requests: [reasonRequest()],
-      },
-    );
-    await expect(page.getByTestId('flags.pending')).toBeVisible();
-    await expect(page.getByTestId('catalogues.field-hours')).toHaveCount(0);
-    await expect(page.getByTestId('catalogues.handling')).toContainText(
-      'Changing how a reason is handled needs the abuse rules permission.',
-    );
-    await expect(page.getByTestId('catalogues.handling')).toContainText('24 h');
-    await page.getByRole('button', { name: 'Off', exact: true }).click();
-    await page.getByTestId('rbac.reason').fill(REASON);
-    await page.getByRole('button', { name: 'Save report reason' }).click();
-    await expect(page).toHaveURL(/\/engagement\/catalogues\/report-reasons$/);
-    expect(writes(console, 'PATCH')[0]?.body).toEqual({ is_active: false, reason: REASON });
-    await expect(page.getByTestId('catalogues.add')).toHaveCount(0);
-  });
-
-  test('a direct visit to add a report reason needs abuse rules', async ({ page }) => {
-    const { console } = await open(page, '/engagement/catalogues/report-reasons/new');
-    await expect(
-      page.getByText("You don't have permission to do this. Ask an admin for access."),
-    ).toBeVisible();
-    await expect(editor(page)).toHaveCount(0);
-    expect(writes(console, 'POST')).toEqual([]);
-  });
-
-  test('a new report reason is a request, sorted after the last', async ({ page }) => {
-    const { console } = await open(page, '/engagement/catalogues/report-reasons/new', {
-      permissions: ABUSE,
-    });
-    await page.getByRole('textbox', { name: 'Key', exact: true }).fill('money');
-    await expect(page.getByTestId('catalogues.field-label-key')).toHaveValue('report.money');
-    await page.getByTestId('catalogues.field-severity').fill('4');
-    await page.getByTestId('catalogues.field-hours').fill('2');
-    await page.getByTestId('rbac.reason').fill(REASON);
-    await page.getByRole('button', { name: 'Send for approval' }).click();
-    await expect(page.getByTestId('rbac.sent')).toBeVisible();
-    expect(writes(console, 'POST')[0]?.body).toEqual({
-      key: 'money',
-      label_key: 'report.money',
-      severity: 4,
-      sla_minutes: 120,
-      human_within_1h: false,
-      sort: 30,
-      reason: REASON,
-    });
-  });
-
-  test('has no axe violations: languages list, report-reason form', async ({ page }) => {
-    await open(page, '/engagement/catalogues/languages', { permissions: ABUSE });
-    expect(await violations(page)).toEqual([]);
-    await page.goto('/engagement/catalogues/report-reasons/spam');
-    await expect(editor(page)).toBeVisible();
-    await page.getByTestId('catalogues.field-hours').fill('12');
     expect(await violations(page)).toEqual([]);
     await page.evaluate(() => document.documentElement.classList.add('dark'));
     expect(await violations(page)).toEqual([]);

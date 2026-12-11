@@ -10,20 +10,16 @@ import {
   type DataTableColumn,
 } from '@1minitman/ui-web';
 import { useState } from 'react';
-import { useAdminNames, useHolds } from '../access/rbac-queries';
-import { ErrorSummary, ReasonField, SentNotices, useSent } from '../access/rbac-ui';
+import { ErrorSummary, ReasonField } from '../access/rbac-ui';
 import {
   ANSWER_AS,
   ANSWER_LABEL,
-  HANDLING_PERMISSION,
   EFFECT_ROLES,
   KIND_ITEM,
   KIND_WHERE,
   ROLE_LABEL,
   VIBE_CATEGORIES,
   categoryText,
-  changePlan,
-  changesHandling,
   createBody,
   defaultLabelKey,
   emptyForm,
@@ -31,9 +27,8 @@ import {
   formErrors,
   formFromRow,
   nextSort,
+  patchBody,
   playsText,
-  responseText,
-  rowId,
   rowKey,
   rowLabelKey,
   type AnyRow,
@@ -43,14 +38,10 @@ import {
   type OptionSet,
   type VibeCategory,
 } from '../lib/catalogues';
-import type { SentRequest } from '../access/rbac-ui';
 import { t, type MessageKey } from '../lib/i18n';
 import { dataTableLabels } from '../lib/labels';
 import { problemMessage, problemOf } from '../lib/problem';
-import { FlagPendingNotices } from '../platform/flag-ui';
-import { usePendingRequests } from '../platform/network-queries';
 import {
-  REPORT_REASON_TARGET,
   useCatalogueChange,
   useCatalogueCreate,
   useLabelTable,
@@ -61,9 +52,7 @@ import {
 // Each kind shows its own fields; vibes, industries and options use the existing controls until
 // their boards are drawn (GAP-MOD02-101). Every write carries a reason; a change sends the
 // `ETag` it read, and a row changed meanwhile is refused (412) with "Load the latest"
-// (GAP-MOD02-111). A report reason's handling, and a new reason, go to a second admin (202) under
-// `abuse_rules.manage` (GAP-MOD02-117 to -119); a language's name and app-language switch are
-// read-only here (GAP-MOD02-122, -123).
+// (GAP-MOD02-111).
 
 const FIELD_ID: Record<FormField, string> = {
   key: 'catalogue-key',
@@ -72,28 +61,11 @@ const FIELD_ID: Record<FormField, string> = {
   popularity: 'catalogue-popularity',
   animationRef: 'catalogue-animation',
   setKey: 'catalogue-set',
-  nativeName: 'catalogue-native',
-  severity: 'catalogue-severity',
-  hours: 'catalogue-hours',
   reason: 'catalogue-reason',
   form: 'catalogue-form',
 };
 
 const isSlugKind = (kind: CatalogueKind) => kind === 'vibes' || kind === 'industries';
-
-const KEY_LABEL = (kind: CatalogueKind): MessageKey =>
-  kind === 'languages'
-    ? 'admin.catalogues.field_code'
-    : isSlugKind(kind)
-      ? 'admin.catalogues.field_slug'
-      : 'admin.catalogues.field_key';
-
-const KEY_HINT = (kind: CatalogueKind): MessageKey =>
-  kind === 'languages'
-    ? 'admin.catalogues.code_create_hint'
-    : isSlugKind(kind)
-      ? 'admin.catalogues.slug_create_hint'
-      : 'admin.catalogues.key_create_hint';
 
 export interface EditorProps {
   kind: CatalogueKind;
@@ -125,13 +97,6 @@ export function CatalogueEditor({
   const create = useCatalogueCreate();
   const change = useCatalogueChange();
   const toast = useToast();
-  const { holds } = useHolds();
-  const { names } = useAdminNames();
-  const { sent, add } = useSent();
-  const mayHandle = holds(HANDLING_PERMISSION);
-  const isReason = kind === 'report-reasons';
-  const waiting = usePendingRequests(REPORT_REASON_TARGET, isReason);
-  const [original] = useState(() => (read ? formFromRow(read.item) : undefined));
   const [form, setForm] = useState<CatalogueForm>(() => ({
     ...(read ? formFromRow(read.item) : emptyForm(kind)),
     reason,
@@ -140,7 +105,7 @@ export function CatalogueEditor({
   const [tried, setTried] = useState(false);
   const [stale, setStale] = useState(false);
   const [refusal, setRefusal] = useState<string>();
-  const errors = formErrors(kind, form, mode, original);
+  const errors = formErrors(kind, form, mode);
   const errorOf = (field: FormField) => {
     const found = errors.find((error) => error.field === field);
     return tried && found ? t(found.message) : undefined;
@@ -157,21 +122,7 @@ export function CatalogueEditor({
   const item = t(KIND_ITEM[kind]);
   const nameOf = (labelKey: string, fallback: string) =>
     englishLabel(labelKey, english) ?? fallback;
-  // After a request is sent, the form waits for the second admin (A24e "Already sent").
-  const pending = create.isPending || change.isPending || sent.length > 0;
-  const approval = isReason && (!read || changesHandling(read.item, form));
-
-  /** A 202 stays on the page with the sent notice; a save goes back to the list. */
-  const answered = (request: SentRequest | null, message: string) => {
-    if (request) {
-      add([request]);
-      set({ reason: '' });
-      onReason?.('');
-      return;
-    }
-    toast.show({ tone: 'success', message });
-    onDone();
-  };
+  const pending = create.isPending || change.isPending;
 
   const refused = (failure: unknown) => {
     const problem = problemOf(failure);
@@ -190,37 +141,40 @@ export function CatalogueEditor({
     setTried(true);
     setRefusal(undefined);
     if (errors.length > 0) return;
-    const name = nameOf(form.labelKey, kind === 'languages' ? form.nativeName : form.key);
+    const name = nameOf(form.labelKey, form.key);
     if (!read) {
       const sorts = rows.flatMap((row) =>
-        row.kind === 'prompts' ||
-        row.kind === 'report-reasons' ||
-        (row.kind === 'options' && row.row.set_key === form.setKey)
+        row.kind === 'prompts' || (row.kind === 'options' && row.row.set_key === form.setKey)
           ? [row.row.sort]
           : [],
       );
       create.mutate(
         { kind, body: createBody(kind, form, nextSort(sorts)) },
         {
-          onSuccess: (request) => answered(request, t('admin.catalogues.created', { label: name })),
+          onSuccess: () => {
+            toast.show({
+              tone: 'success',
+              message: t('admin.catalogues.created', { label: name }),
+            });
+            onDone();
+          },
           onError: refused,
         },
       );
       return;
     }
-    const plan = changePlan(read.item, form);
-    if (!plan) {
+    const body = patchBody(read.item, form);
+    if (!body) {
       setRefusal(t('admin.catalogues.unchanged'));
       return;
     }
-    if ('mixed' in plan) {
-      setRefusal(t('admin.catalogues.mixed'));
-      return;
-    }
     change.mutate(
-      { kind, id: rowId(read.item), etag: read.etag, body: plan.body },
+      { kind, id: idOf(read.item), etag: read.etag, body },
       {
-        onSuccess: (request) => answered(request, t('admin.catalogues.saved', { label: name })),
+        onSuccess: () => {
+          toast.show({ tone: 'success', message: t('admin.catalogues.saved', { label: name }) });
+          onDone();
+        },
         onError: refused,
       },
     );
@@ -236,14 +190,6 @@ export function CatalogueEditor({
 
   return (
     <div className="flex max-w-3xl flex-col gap-6" data-testid="catalogues.editor">
-      <SentNotices sent={sent} />
-      {read && isReason ? (
-        <FlagPendingNotices
-          requests={waiting.pendingFor(rowKey(read.item))}
-          names={names}
-          onlyMine={waiting.onlyMine}
-        />
-      ) : null}
       {stale ? (
         <div data-testid="catalogues.stale">
           <Notice
@@ -268,7 +214,9 @@ export function CatalogueEditor({
 
       {read ? (
         <div className="flex flex-col gap-1">
-          <span className="font-semibold">{t(KEY_LABEL(kind))}</span>
+          <span className="font-semibold">
+            {t(isSlugKind(kind) ? 'admin.catalogues.field_slug' : 'admin.catalogues.field_key')}
+          </span>
           <span className="font-mono break-all" data-testid="catalogues.key">
             {rowKey(read.item)}
           </span>
@@ -277,10 +225,14 @@ export function CatalogueEditor({
       ) : (
         <Field
           id={FIELD_ID.key}
-          label={t(KEY_LABEL(kind))}
+          label={t(isSlugKind(kind) ? 'admin.catalogues.field_slug' : 'admin.catalogues.field_key')}
           requirement={t('admin.common.required')}
           required
-          hint={t(KEY_HINT(kind))}
+          hint={t(
+            isSlugKind(kind)
+              ? 'admin.catalogues.slug_create_hint'
+              : 'admin.catalogues.key_create_hint',
+          )}
           error={errorOf('key')}
         >
           {(control) => (
@@ -329,47 +281,30 @@ export function CatalogueEditor({
         )
       ) : null}
 
-      {read && kind === 'languages' ? (
-        <div className="flex flex-col gap-1">
-          <span className="font-semibold">{t('admin.catalogues.field_label_key')}</span>
-          <span className="font-mono break-all">{form.labelKey}</span>
-          <span className="text-body-sm text-fg-2">{t('admin.catalogues.label_key_hint')}</span>
-        </div>
-      ) : (
-        <Field
-          id={FIELD_ID.labelKey}
-          label={t('admin.catalogues.field_label_key')}
-          requirement={t('admin.common.required')}
-          required
-          hint={t('admin.catalogues.label_key_hint')}
-          error={errorOf('labelKey')}
-        >
-          {(control) => (
-            <TextInput
-              {...control}
-              className="font-mono"
-              spellCheck={false}
-              value={form.labelKey}
-              onChange={(event) => {
-                setLabelTouched(true);
-                set({ labelKey: event.target.value });
-              }}
-              data-testid="catalogues.field-label-key"
-            />
-          )}
-        </Field>
-      )}
+      <Field
+        id={FIELD_ID.labelKey}
+        label={t('admin.catalogues.field_label_key')}
+        requirement={t('admin.common.required')}
+        required
+        hint={t('admin.catalogues.label_key_hint')}
+        error={errorOf('labelKey')}
+      >
+        {(control) => (
+          <TextInput
+            {...control}
+            className="font-mono"
+            spellCheck={false}
+            value={form.labelKey}
+            onChange={(event) => {
+              setLabelTouched(true);
+              set({ labelKey: event.target.value });
+            }}
+            data-testid="catalogues.field-label-key"
+          />
+        )}
+      </Field>
 
-      <KindFields
-        kind={kind}
-        mode={mode}
-        form={form}
-        original={original}
-        appLanguage={read?.item.kind === 'languages' && read.item.row.is_app_locale}
-        mayHandle={mayHandle}
-        set={set}
-        errorOf={errorOf}
-      />
+      <KindFields kind={kind} form={form} set={set} errorOf={errorOf} />
 
       {read ? (
         <div className="flex flex-col gap-1">
@@ -410,33 +345,24 @@ export function CatalogueEditor({
           {t('admin.common.cancel')}
         </Button>
         <Button onClick={submit} disabled={pending} data-testid="catalogues.save">
-          {approval
-            ? t('admin.catalogues.send_for_approval')
-            : t(read ? 'admin.catalogues.save' : 'admin.catalogues.create', { item })}
+          {t(read ? 'admin.catalogues.save' : 'admin.catalogues.create', { item })}
         </Button>
       </span>
-      {sent.length > 0 ? <p className="text-fg-2">{t('admin.catalogues.sent_waiting')}</p> : null}
     </div>
   );
 }
 
+const idOf = (item: AnyRow) => (item.kind === 'effects' ? item.row.key : String(item.row.id));
+
 /** The fields only one kind has. */
 function KindFields({
   kind,
-  mode,
   form,
-  original,
-  appLanguage,
-  mayHandle,
   set,
   errorOf,
 }: {
   kind: CatalogueKind;
-  mode: 'create' | 'edit';
   form: CatalogueForm;
-  appLanguage: boolean;
-  original: CatalogueForm | undefined;
-  mayHandle: boolean;
   set: (change: Partial<CatalogueForm>) => void;
   errorOf: (field: FormField) => string | undefined;
 }) {
@@ -500,7 +426,22 @@ function KindFields({
             )}
           </Field>
           <Aliases form={form} set={set} error={errorOf('aliases')} />
-          <Popularity form={form} set={set} error={errorOf('popularity')} />
+          <Field
+            id={FIELD_ID.popularity}
+            label={t('admin.catalogues.field_popularity')}
+            hint={t('admin.catalogues.popularity_hint')}
+            error={errorOf('popularity')}
+          >
+            {(control) => (
+              <TextInput
+                {...control}
+                inputMode="numeric"
+                value={form.popularity}
+                onChange={(event) => set({ popularity: event.target.value })}
+                data-testid="catalogues.field-popularity"
+              />
+            )}
+          </Field>
         </>
       );
     case 'industries':
@@ -518,205 +459,7 @@ function KindFields({
           {t('admin.catalogues.field_prefer_not')}
         </label>
       );
-    case 'languages':
-      return (
-        <LanguageFields
-          mode={mode}
-          form={form}
-          appLanguage={appLanguage}
-          set={set}
-          errorOf={errorOf}
-        />
-      );
-    case 'report-reasons':
-      return (
-        <HandlingFields
-          form={form}
-          original={original}
-          mayHandle={mayHandle}
-          set={set}
-          errorOf={errorOf}
-        />
-      );
   }
-}
-
-/**
- * A language's fields (GAP-MOD02-122): its native name is set when it is added and read-only
- * after; aliases and popularity change; "App language" is read-only (GAP-MOD02-123).
- */
-function LanguageFields({
-  mode,
-  form,
-  appLanguage,
-  set,
-  errorOf,
-}: {
-  mode: 'create' | 'edit';
-  form: CatalogueForm;
-  appLanguage: boolean;
-  set: (change: Partial<CatalogueForm>) => void;
-  errorOf: (field: FormField) => string | undefined;
-}) {
-  return (
-    <>
-      {mode === 'create' ? (
-        <Field
-          id={FIELD_ID.nativeName}
-          label={t('admin.catalogues.field_native')}
-          requirement={t('admin.common.required')}
-          required
-          hint={t('admin.catalogues.native_hint')}
-          error={errorOf('nativeName')}
-        >
-          {(control) => (
-            <TextInput
-              {...control}
-              value={form.nativeName}
-              onChange={(event) => set({ nativeName: event.target.value })}
-              data-testid="catalogues.field-native"
-            />
-          )}
-        </Field>
-      ) : (
-        <>
-          <div className="flex flex-col gap-1">
-            <span className="font-semibold">{t('admin.catalogues.field_native')}</span>
-            <span data-testid="catalogues.native">{form.nativeName}</span>
-          </div>
-          <div className="flex flex-col gap-1" data-testid="catalogues.app-language">
-            <span className="font-semibold">{t('admin.catalogues.field_app_language')}</span>
-            <span>{t(appLanguage ? 'admin.catalogues.yes' : 'admin.catalogues.no')}</span>
-          </div>
-        </>
-      )}
-      <Aliases form={form} set={set} error={errorOf('aliases')} />
-      <Popularity form={form} set={set} error={errorOf('popularity')} />
-    </>
-  );
-}
-
-/**
- * A report reason's handling (A24e; GAP-MOD02-115 to -118): severity, the response time in whole
- * hours and whether a human looks within the hour. Read-only without `abuse_rules.manage`.
- */
-function HandlingFields({
-  form,
-  original,
-  mayHandle,
-  set,
-  errorOf,
-}: {
-  form: CatalogueForm;
-  original: CatalogueForm | undefined;
-  mayHandle: boolean;
-  set: (change: Partial<CatalogueForm>) => void;
-  errorOf: (field: FormField) => string | undefined;
-}) {
-  if (!mayHandle) {
-    const minutes = Number(form.hours) * 60;
-    return (
-      <div className="flex flex-col gap-2" data-testid="catalogues.handling">
-        <span>
-          {t('admin.catalogues.field_severity')}: {form.severity}
-        </span>
-        <span>
-          {t('admin.catalogues.field_hours')}: {responseText(minutes)}
-        </span>
-        <span>
-          {t('admin.catalogues.field_human')}:{' '}
-          {t(form.human ? 'admin.catalogues.yes' : 'admin.catalogues.no')}
-        </span>
-        <span className="text-body-sm text-fg-2">
-          {t('admin.catalogues.handling_no_permission')}
-        </span>
-      </div>
-    );
-  }
-  // "Was 24 h." once the hours differ from the row (A24e).
-  const was =
-    original && form.hours !== original.hours
-      ? t('admin.catalogues.was', { value: responseText(Number(original.hours) * 60) })
-      : undefined;
-  return (
-    <div className="flex flex-col gap-4" data-testid="catalogues.handling">
-      <Field
-        id={FIELD_ID.severity}
-        label={t('admin.catalogues.field_severity')}
-        requirement={t('admin.common.required')}
-        required
-        error={errorOf('severity')}
-      >
-        {(control) => (
-          <TextInput
-            {...control}
-            inputMode="numeric"
-            value={form.severity}
-            onChange={(event) => set({ severity: event.target.value })}
-            data-testid="catalogues.field-severity"
-          />
-        )}
-      </Field>
-      <Field
-        id={FIELD_ID.hours}
-        label={t('admin.catalogues.field_hours')}
-        requirement={t('admin.common.required')}
-        required
-        hint={was}
-        error={errorOf('hours')}
-      >
-        {(control) => (
-          <TextInput
-            {...control}
-            inputMode="numeric"
-            value={form.hours}
-            onChange={(event) => set({ hours: event.target.value })}
-            data-testid="catalogues.field-hours"
-          />
-        )}
-      </Field>
-      <label className="flex min-h-6 items-center gap-2 font-semibold">
-        <input
-          type="checkbox"
-          className="size-5 cursor-pointer accent-fg"
-          checked={form.human}
-          onChange={(event) => set({ human: event.target.checked })}
-          data-testid="catalogues.field-human"
-        />
-        {t('admin.catalogues.field_human')}
-      </label>
-      <span className="text-body-sm text-fg-2">{t('admin.catalogues.handling_note')}</span>
-    </div>
-  );
-}
-
-function Popularity({
-  form,
-  set,
-  error,
-}: {
-  form: CatalogueForm;
-  set: (change: Partial<CatalogueForm>) => void;
-  error: string | undefined;
-}) {
-  return (
-    <Field
-      id={FIELD_ID.popularity}
-      label={t('admin.catalogues.field_popularity')}
-      hint={t('admin.catalogues.popularity_hint')}
-      error={error}
-    >
-      {(control) => (
-        <TextInput
-          {...control}
-          inputMode="numeric"
-          value={form.popularity}
-          onChange={(event) => set({ popularity: event.target.value })}
-          data-testid="catalogues.field-popularity"
-        />
-      )}
-    </Field>
-  );
 }
 
 function Aliases({
