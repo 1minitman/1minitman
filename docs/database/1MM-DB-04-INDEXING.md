@@ -474,6 +474,11 @@ Further rules:
    any row count above zero in a `*_default` partition.
 4. Partition creation needs the worker's one DDL right; detaching needs one it does not have yet
    (GAP-DB05-04 in [1MM-DB-05](1MM-DB-05-SECURITY.md)).
+5. Partition DDL takes its locks first, in the writers' order, with a bounded wait (migration
+   0036, TRX-179). Detaching and dropping a partition takes ACCESS EXCLUSIVE on every table
+   related to the parent by a foreign key; for `messages` that includes `users`. Only tables
+   without foreign keys are detached today. The task that makes such a table detachable must
+   revisit this first: it would block every read of `users` for the length of the DDL.
 
 ## 9. Materialised views
 
@@ -734,6 +739,7 @@ detach).
 
 | Version | Date        | Change                                                                                                                                                                                                                                      |
 | ------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v1.4    | 11 Dec 2026 | Section 8: partition DDL takes its locks first with a bounded wait (migration 0036, TRX-179, P-0305), and detaching a table with foreign keys locks the related tables exclusively.                                                         |
 | v1.3    | 11 Dec 2026 | Section 12: the two deletes of a member's push tokens on one device (token rotation, forgetting a device) are checked against `idx_push_tokens_user_device`, migration 0035 (`MOD-11-DB-followup-push-token-index`, TRX-177, GAP-MOD11-69). |
 | v1.2    | 8 Dec 2026  | Section 12: the sessions list by admin id (live) and the revoke-all update are checked; lists that include ended sessions have no index (GAP-MOD01-21).                                                                                     |
 | v1.1    | 8 Dec 2026  | Section 12: the EXPLAIN check mechanism is built and two admin session lookups are checked (`MOD-00-OPS-05`); GAP-DB04-03 partly resolved.                                                                                                  |
