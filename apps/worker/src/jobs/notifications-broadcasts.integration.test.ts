@@ -233,16 +233,18 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
     return row!;
   };
 
+  /** Every live broadcast but `id`, other suites' too: a fan-out must not take theirs. */
+  const othersThan = async (id: string) =>
+    (
+      await owner<{ id: string }[]>`
+        SELECT id FROM broadcast_campaigns WHERE id <> ${id}
+           AND status IN ('scheduled', 'sending')`
+    ).map((row) => row.id);
+
   /** Every batch of `id` (others skipped), until its fan-out is done. */
   const fanOut = async (id: string, batch = 1000) => {
-    const others = async () =>
-      (
-        await owner<{ id: string }[]>`
-          SELECT id FROM broadcast_campaigns WHERE id <> ${id}
-             AND status IN ('scheduled', 'sending')`
-      ).map((row) => row.id);
     for (let turn = 0; turn < 50; turn += 1) {
-      const skip = await others();
+      const skip = await othersThan(id);
       const mine = await inTx((tx) => fanOutNext(tx, skip, batch));
       if (!mine || (mine.kind === 'batch' && mine.done)) return mine;
     }
@@ -297,15 +299,19 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
     );
     expect(after.stats.by_channel.email?.fr?.queued).toBe(1);
     expect(after.stats.updated_at).toBeString();
-    // A done fan-out is not taken again.
-    expect(
-      await inTx((tx) =>
-        fanOutNext(
-          tx,
-          broadcasts.filter((b) => b !== id),
-        ),
-      ),
-    ).toBeNull();
+    // A done fan-out is not taken again. Every other live broadcast is skipped, other suites'
+    // too; one created since the skip list was read may still be taken, so only this
+    // broadcast's absence is asserted, and the check's transaction is rolled back so it never
+    // writes another suite's batch (P-0294).
+    const rollback = new Error('roll back the check');
+    let again: Awaited<ReturnType<typeof fanOutNext>> = null;
+    await inTx(async (tx) => {
+      again = await fanOutNext(tx, await othersThan(id));
+      throw rollback;
+    }).catch((error: unknown) => {
+      if (error !== rollback) throw error;
+    });
+    expect(again === null || (again as { id: string }).id !== id).toBe(true);
   });
 
   test('push: a member whose only active token has OS permission denied gets no push row', async () => {
