@@ -376,10 +376,19 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
              answer::text AS answer, otp_challenge_id IS NOT NULL AS otp
         FROM new_device_challenges WHERE user_id = ${id}::uuid`);
     expect(challenge).toEqual({ confirmed: true, alerted: true, answer: 'pending', otp: true });
-    const n18 = await admin.db.execute<{ id: string }>(sql`
-      SELECT id::text AS id FROM notifications
+    const n18 = await admin.db.execute<{ params: Record<string, unknown> }>(sql`
+      SELECT params FROM notifications
        WHERE user_id = ${id}::uuid AND template_code = 'N18'`);
     expect(n18.length).toBeGreaterThan(0);
+    // The request names no model and no city: N18's copy gets the fallbacks (P-0309), never a
+    // missing or null argument, which delivery could not render.
+    for (const row of n18) {
+      expect(row.params).toMatchObject({
+        platform: 'ios',
+        device: 'An iPhone',
+        city: 'an unknown place',
+      });
+    }
     const [session] = await admin.db.execute<{ method: string; device: boolean }>(sql`
       SELECT auth_method AS method, device_id IS NOT NULL AS device FROM sessions
        WHERE user_id = ${id}::uuid`);
@@ -505,6 +514,39 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
       code: lastCode(),
     });
     expect(verified.status).toBe(200);
+  });
+
+  test("N18 names the device's model and city when they are known", async () => {
+    const { id, email } = await newMember();
+    const device = `device-${run}-n18`;
+    // Its own test address: one more sign-in from the run's address would pass `login.ip`'s
+    // budget for the tests after it.
+    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
+    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+    const from = { 'cf-connecting-ip': ip };
+    const first = (await (
+      await post('/auth/password/login', { email, password: PASSWORD, device_id: device }, from)
+    ).json()) as { pending_token: string };
+    trackPending(first.pending_token);
+    await admin.db.execute(sql`
+      UPDATE devices SET model = 'Tecno Spark 10', last_city = 'Abuja'
+       WHERE user_id = ${id}::uuid AND fingerprint_hash = ${Buffer.from(sha(device), 'hex')}`);
+    expect((await post('/auth/device/start', { ...first, channel: 'email' }, from)).status).toBe(
+      202,
+    );
+    const verified = await post(
+      '/auth/device/verify',
+      { pending_token: first.pending_token, code: lastCode() },
+      from,
+    );
+    expect(verified.status).toBe(200);
+    const n18 = await admin.db.execute<{ params: Record<string, unknown> }>(sql`
+      SELECT params FROM notifications
+       WHERE user_id = ${id}::uuid AND template_code = 'N18'`);
+    expect(n18.length).toBeGreaterThan(0);
+    for (const row of n18) {
+      expect(row.params).toMatchObject({ device: 'Tecno Spark 10', city: 'Abuja' });
+    }
   });
 
   test('a failed integrity verdict is 403 and recorded; a missing platform is 422', async () => {
