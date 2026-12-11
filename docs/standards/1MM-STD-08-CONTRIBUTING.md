@@ -3,7 +3,7 @@
 |              |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Document** | 1MM-STD-08                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| **Status**   | Approved baseline · v1.0 · 24 Nov 2026                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| **Status**   | Approved baseline · v1.1 · 10 Dec 2026                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | **Audience** | Engineers and coding agents; outside contributors                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | **Owner**    | Engineering lead (code owners)                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | **Sources**  | [TR §17.2], [TR §17.3]; repo: `.github/rulesets/develop.json`, `.github/rulesets/production.json`, `.github/CODEOWNERS`, `.github/pull_request_template.md`, `.github/workflows/ci.yml`, `.github/dependabot.yml`, `SECURITY.md`, `pnpm-workspace.yaml`, `scripts/check-repo-rules.mjs`, `docs/USAGE.md` §8                                                                                                                                                                                      |
@@ -123,8 +123,9 @@ by the repository owner. Nobody weakens a rule to get a change through.
    status checks). Rebase or update, re-run the checks.
 10. **Merge:** a code owner squash-merges. The squash commit's subject is the pull-request title,
     so the title follows the commit convention ([1MM-STD-10](1MM-STD-10-COMMITS-AND-LOCAL-CI.md) §2).
-11. **After the merge:** delete the branch. If the merge passed a gate, the status board already
-    changed in the same pull request ([1MM-STD-07](1MM-STD-07-PROGRESS-UPDATES.md) §5).
+11. **After the merge:** delete the branch. If the merge passed a gate, the module's entry in
+    `docs/log/module-states.json` already changed in the same pull request
+    ([1MM-STD-07](1MM-STD-07-PROGRESS-UPDATES.md) §5); the board follows at the next records sweep.
 
 ### 5.1 Releasing to `production`
 
@@ -265,7 +266,7 @@ document is incomplete.
 | If the pull request…                    | It also…                                                                                                              |
 | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | Does any module work                    | Adds a progress-log entry ([1MM-STD-07](1MM-STD-07-PROGRESS-UPDATES.md))                                              |
-| Passes a gate                           | Adds a gate entry and changes the status board                                                                        |
+| Passes a gate                           | Adds a gate entry and changes its module in `docs/log/module-states.json`                                             |
 | Needs something no source has           | Adds a gap row; waits for the extension ([1MM-STD-02](1MM-STD-02-AGENTIC-OPERATIONS.md) §7, §8)                       |
 | Settles an engineering choice           | Adds an ADR and its index row ([1MM-STD-02](1MM-STD-02-AGENTIC-OPERATIONS.md) §6)                                     |
 | Changes scope, order or a task          | Updates the module plan and its change log                                                                            |
@@ -377,6 +378,7 @@ GAP-STD05-01 in [1MM-STD-05](1MM-STD-05-README-STANDARD.md).
 
 ## Change log
 
-| Version | Date        | Change            |
-| ------- | ----------- | ----------------- |
-| v1.0    | 24 Nov 2026 | Approved baseline |
+| Version | Date        | Change                                                                                                      |
+| ------- | ----------- | ----------------------------------------------------------------------------------------------------------- |
+| v1.0    | 24 Nov 2026 | Approved baseline                                                                                           |
+| v1.1    | 10 Dec 2026 | §8 step 11 and the gate row: a gate changes `docs/log/module-states.json`; the board is generated (P-0206). |
