@@ -12,7 +12,7 @@ import type { Router } from '../../../platform/http/router';
 import { rateLimit, type RateLimits } from '../../../platform/rate-limit';
 import type { OAuthOutcome, OAuthSignIn } from '../application/oauth-sign-in';
 import type { SignInOutcome } from '../application/sign-in';
-import { answerSignedIn, codeSent, ipOf, platformOf } from './sign-in-routes';
+import { answerSignedIn, codeSent, detailsOf, ipOf, platformOf } from './sign-in-routes';
 import { webMode, type WebSessionOptions } from './web-session';
 
 /** Without the service (no signing key, database or Redis), every route answers 503. */
@@ -82,6 +82,7 @@ export const mountOAuthRoutes = (router: Router, deps: OAuthRoutesDeps): Router 
       locale: input.locale ?? null,
       name: input.name ?? null,
       ip: ipOf(c),
+      details: detailsOf(c, input.device),
     });
     // Tokens are never logged (rule 27) and the answer is not cached on the way.
     c.header('Cache-Control', 'no-store');
