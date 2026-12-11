@@ -89,6 +89,18 @@ describe.skipIf(!ready)('the environment marker (TRX-187)', () => {
     expect(reported).toBe('production');
   });
 
+  test('a temporary table cannot stand in for the row, for any app role', async () => {
+    for (const role of ['app_api', 'app_admin_api', 'app_worker']) {
+      const seen = await marked('production', role, async (tx) => {
+        await tx`CREATE TEMPORARY TABLE app_environment (id boolean, env text) ON COMMIT DROP`;
+        await tx`INSERT INTO app_environment VALUES (true, 'development')`;
+        const [row] = await tx<{ env: string }[]>`SELECT app_env() AS env`;
+        return { env: row?.env, check: await checkAppEnv(tx, 'production', 'admin') };
+      });
+      expect(seen).toEqual({ env: 'production', check: 'production' });
+    }
+  });
+
   test('one row at most, of a known environment', async () => {
     const refused = (write: (tx: postgres.TransactionSql) => Promise<unknown>) =>
       migrator.begin(async (tx) => {

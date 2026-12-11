@@ -89,7 +89,7 @@ export const checkAppEnv = async (
   surface: DatabaseSurface,
 ): Promise<string> => {
   const [row] = await sql<{ env: string; marker: string | null }[]>`
-    SELECT app_env() AS env, (SELECT env FROM app_environment) AS marker`;
+    SELECT app_env() AS env, (SELECT env FROM public.app_environment) AS marker`;
   const reported = row?.env ?? '';
   const marker = row?.marker ?? null;
   if (marker !== null && marker !== expectedRow(appEnv)) {

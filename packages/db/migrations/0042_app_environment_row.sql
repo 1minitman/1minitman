@@ -14,7 +14,8 @@
 --    roles/roles.sql, which re-grants writes on every table when it runs.
 -- 3. app_env(): the row when there is one, which no login can override with SET; otherwise the
 --    `app.env` setting and then 'development', as before. With no row nothing changes: the
---    transaction helpers' APP_ENV fallback and the tests' SET still decide.
+--    transaction helpers' APP_ENV fallback and the tests' SET still decide. Its search path is
+--    pinned (public, then pg_temp), so a temporary table cannot stand in for the row.
 --
 -- Run notes
 --   * Additive; safe on a live database. With no row, app_env() answers as it did.
@@ -41,9 +42,13 @@ BEGIN
   END LOOP;
 END $$;
 
-CREATE OR REPLACE FUNCTION app_env() RETURNS text LANGUAGE sql STABLE AS $$
+-- The search path is pinned with pg_temp last and the table qualified: by default a session's
+-- temporary schema is searched first, so any login could otherwise shadow the row with a
+-- temporary table of the same name (as is_blocked_pair() in migration 0007).
+CREATE OR REPLACE FUNCTION app_env() RETURNS text LANGUAGE sql STABLE
+SET search_path = public, pg_temp AS $$
   SELECT coalesce(
-    (SELECT env FROM app_environment),
+    (SELECT env FROM public.app_environment),
     nullif(current_setting('app.env', true), ''),
     'development'
   );
