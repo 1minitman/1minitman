@@ -16,9 +16,21 @@ import type { AdminCheckInput } from '../../platform/auth/admin';
 import { testAppDeps } from '../../platform/observability/test-support';
 import { adminScopes, createAdminAccess, scopeAllows, type AdminAccess } from './index';
 import { sessionCookie } from './infrastructure/session-cookie';
+import { uuidTextArray } from './infrastructure/rbac-reader';
 
 // MOD-01-API-07: roles, permissions and grants (rules 25–31; [ADM A05]) through the approval
 // engine, and the coordinator's decisions of 8 Dec 2026 (TRX-115).
+
+describe('uuidTextArray (TRX-183)', () => {
+  test('binds uuids as one array literal and refuses anything else', () => {
+    const id = '01a263f4-e9de-7eee-8eab-0354767d5c21';
+    expect(() => uuidTextArray([id, crypto.randomUUID()])).not.toThrow();
+    expect(() => uuidTextArray([])).not.toThrow();
+    for (const bad of ['a,b', '{x}', `${id}"`, 'not-a-uuid']) {
+      expect(() => uuidTextArray([id, bad])).toThrow('uuidTextArray takes uuids only');
+    }
+  });
+});
 
 const url = process.env.ADMIN_DATABASE_URL;
 

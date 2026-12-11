@@ -208,7 +208,8 @@ describe.skipIf(!ready)('hot queries: the audit search (rule 39)', () => {
   test(
     "a role's history reads idx_audit_target in every partition, never a whole partition (TRX-183)",
     async () => {
-      // A committed role with one grant, so the statement has all three conditions; removed after.
+      // A committed role with three grants, so the statement has all three conditions and each
+      // list holds more than one id; removed after.
       const suffix = crypto
         .randomUUID()
         .slice(0, 8)
@@ -217,27 +218,43 @@ describe.skipIf(!ready)('hot queries: the audit search (rule 39)', () => {
         INSERT INTO admin_roles (key, name, description)
         VALUES (${`explain_history_${suffix}`}, 'Explain history', 'EXPLAIN fixture role')
         RETURNING id`;
-      const [grantee] = await owner<{ id: string }[]>`
+      const grantees = await owner<{ id: string }[]>`
         INSERT INTO admin_users (email, full_name, display_name, status, password_hash)
-        VALUES (${`explain-history-${suffix}@example.invalid`}, 'Explain Fixture', 'Fixture',
-                'active', 'x')
+        SELECT 'explain-history-' || ${suffix} || '-' || n || '@example.invalid',
+               'Explain Fixture', 'Fixture', 'active', 'x'
+        FROM generate_series(1, 3) AS n
         RETURNING id`;
       const roleId = made?.id ?? '';
-      const granteeId = grantee?.id ?? '';
+      const granteeIds = grantees.map((row) => row.id);
       let query: RecordedQuery | undefined;
+      let grantIds: string[] | undefined;
       try {
-        await owner`INSERT INTO admin_user_roles (admin_id, role_id) VALUES (${granteeId}, ${roleId})`;
+        grantIds = (
+          await owner<{ id: string }[]>`
+            INSERT INTO admin_user_roles (admin_id, role_id)
+            SELECT unnest(${granteeIds}::uuid[]), ${roleId}
+            RETURNING id`
+        ).map((row) => row.id);
         recorded.queries.length = 0;
         await createRbacReader(admin).roleHistory(roleId, { limit: 50, sort: 'created_at:desc' });
         query = recorded.queries.find((q) => q.text.includes('"admin_audit_log"'));
       } finally {
         await owner`DELETE FROM admin_user_roles WHERE role_id = ${roleId}`;
-        await owner`DELETE FROM admin_users WHERE id = ${granteeId}`;
+        await owner`DELETE FROM admin_users WHERE id = ANY(${granteeIds}::uuid[])`;
         await owner`DELETE FROM admin_roles WHERE id = ${roleId}`;
       }
       if (!query) throw new Error('the history sent no statement on admin_audit_log');
       expect(query.text).toContain("'admin_user_role'");
       expect(query.text).toContain("'admin_user'");
+      // Each list is one `text[]` parameter, never one parameter per id: a role with tens of
+      // thousands of grants would pass PostgreSQL's 65,535 parameters to a statement.
+      const bound = query.params.map(String);
+      if (!grantIds) throw new Error('the grants were not made');
+      for (const id of [...grantIds, ...granteeIds]) expect(bound).not.toContain(id);
+      const lists = bound
+        .filter((param) => param.startsWith('{'))
+        .map((param) => param.slice(1, -1).split(',').sort());
+      expect(lists).toEqual(expect.arrayContaining([[...grantIds].sort(), [...granteeIds].sort()]));
       const [plan] = await plansWithFixture([query]);
       // The history has no time range, so every partition is planned. Each partition holding
       // the fixture's rows is read by idx_audit_target alone; an empty one (a future month,

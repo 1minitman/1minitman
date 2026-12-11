@@ -136,11 +136,17 @@ export type RoleHistoryItem = {
   after: Record<string, unknown> | null;
 };
 
-const textArray = (values: readonly string[]) =>
-  sql`ARRAY[${sql.join(
-    values.map((value) => sql`${value}`),
-    sql`, `,
-  )}]::text[]`;
+/**
+ * A list of uuids as one `text[]` parameter (an array literal), so a role with many grants never
+ * meets PostgreSQL's 65,535 parameters to a statement. Only uuids are passed: no commas, quotes or
+ * braces to escape.
+ */
+export const uuidTextArray = (values: readonly string[]) => {
+  if (values.some((value) => !/^[0-9a-f-]{36}$/i.test(value))) {
+    throw new Error('uuidTextArray takes uuids only');
+  }
+  return sql`${`{${values.join(',')}}`}::text[]`;
+};
 
 const roleColumns = sql`
   r.id, r.key, r.name, r.description, r.is_system, r.max_holders, r.created_by, r.created_at,
@@ -318,7 +324,7 @@ export const createRbacReader = (database: Database) => {
       belongs.push(
         and(
           eq(adminAuditLog.targetType, 'admin_user_role'),
-          sql`${adminAuditLog.targetId} = ANY(${textArray(grantIds)})`,
+          sql`${adminAuditLog.targetId} = ANY(${uuidTextArray(grantIds)})`,
         ) as SQL,
       );
     }
@@ -327,7 +333,7 @@ export const createRbacReader = (database: Database) => {
       belongs.push(
         and(
           eq(adminAuditLog.targetType, 'admin_user'),
-          sql`${adminAuditLog.targetId} = ANY(${textArray(grantees)})`,
+          sql`${adminAuditLog.targetId} = ANY(${uuidTextArray(grantees)})`,
           eq(adminAuditLog.action, 'grant.create'),
           sql`${adminAuditLog.after} ->> 'role_id' = ${roleId}`,
         ) as SQL,
