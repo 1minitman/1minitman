@@ -33,6 +33,10 @@ access_allowed_emails = []
 # site_maintenance_edge  = true
 # site_maintenance_paths = { "/contact*" = "contact" }
 
+# Location echo for the spoof test (P-0340): needs access_header_check_token. Off again right
+# after the test (infra/README.md).
+# location_echo_edge = true
+
 # Messaging vendors (MOD-11-OPS-01). Nothing here is a secret: the API keys and signing secrets
 # are sealed variables on Railway. Copy each record exactly as the Resend dashboard shows it
 # (Domains, the domain, DNS records); names are full names inside zone_name.

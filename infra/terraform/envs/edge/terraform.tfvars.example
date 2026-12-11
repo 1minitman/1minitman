@@ -5,3 +5,7 @@ zone_name = ""
 origin_hosts = {
   staging = ""
 }
+
+# Visitor location headers (P-0340): off until the spoof test (infra/README.md).
+# visitor_location_headers = true
+

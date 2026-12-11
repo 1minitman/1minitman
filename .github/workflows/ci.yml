@@ -111,6 +111,9 @@ jobs:
       # MOD-02-WEB-02b: the website maintenance worker, likewise outside the workspaces.
       - name: Site maintenance worker tests
         run: node --test infra/workers/site-maintenance/worker.test.mjs
+      # P-0340: the staging location echo, likewise outside the workspaces.
+      - name: Location echo worker tests
+        run: node --test infra/workers/location-echo/worker.test.mjs
       - run: pnpm build
       - name: No server-only settings in client bundles
         run: pnpm check:client-bundles

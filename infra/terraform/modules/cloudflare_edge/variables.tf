@@ -35,3 +35,10 @@ variable "waf_custom_rules" {
     error_message = "The Cloudflare free plan allows at most five custom rules [OD-06]."
   }
 }
+
+variable "visitor_location_headers" {
+  description = "Turn on the managed request transform \"Add visitor location headers\" for the whole zone (GAP-MOD01-32). Off by default."
+  type        = bool
+  default     = false
+}
+

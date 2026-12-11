@@ -15,4 +15,6 @@ module "edge" {
   origin_hosts     = var.origin_hosts
   origin_secrets   = var.origin_secrets
   waf_custom_rules = var.waf_custom_rules
+
+  visitor_location_headers = var.visitor_location_headers
 }

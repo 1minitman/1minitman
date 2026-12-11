@@ -113,17 +113,17 @@ keys, Expo push credentials; then one test e-mail and one test SMS.
 resource: the KMS key and the Rekognition role are created only at production go-live
 (`MOD-19-OPS-01`, Rekognition with Black Badge), per 1MM-ADR-0083.
 
-| Path                                | What it is                                                                                                                  |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `terraform/modules/r2_buckets`      | The five private buckets (EU jurisdiction) with a name prefix; `exports` 7 days, `backups` `daily/` 30 days, `monthly/` 365 |
-| `terraform/modules/neon_project`    | One Neon project, PostgreSQL 16, aws-eu-central-1. Extensions come from migration 0001, roles from `pnpm db:roles`          |
-| `terraform/modules/upstash_redis`   | One Upstash Redis database, primary region eu-central-1, TLS                                                                |
-| `terraform/modules/cloudflare_edge` | Zone-wide: zone settings, WAF custom rules (none yet), the rule that sets `X-Origin-Secret` per API host                    |
-| `terraform/envs/edge`               | Root applied once per zone (Cloudflare keeps one entry-point ruleset per phase per zone)                                    |
-| `terraform/modules/railway_app`     | Railway project, `api` and `worker` services (EU West), the API's custom and origin-check domains, plain variables (OPS-02) |
-| `terraform/modules/pages_projects`  | Cloudflare Pages Direct Upload projects, optional custom host per project with its proxied record (OPS-04)                  |
-| `terraform/modules/access_app`      | One Cloudflare Access application and its allow-list policy (one-time PIN sign-in), for non-public hosts (OPS-04)           |
-| `terraform/envs/staging`            | Root for staging: buckets, Neon, Upstash, Railway, the API record, Pages, Access. Production becomes `envs/production`      |
+| Path                                | What it is                                                                                                                                   |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `terraform/modules/r2_buckets`      | The five private buckets (EU jurisdiction) with a name prefix; `exports` 7 days, `backups` `daily/` 30 days, `monthly/` 365                  |
+| `terraform/modules/neon_project`    | One Neon project, PostgreSQL 16, aws-eu-central-1. Extensions come from migration 0001, roles from `pnpm db:roles`                           |
+| `terraform/modules/upstash_redis`   | One Upstash Redis database, primary region eu-central-1, TLS                                                                                 |
+| `terraform/modules/cloudflare_edge` | Zone-wide: zone settings, WAF custom rules (none yet), the rule that sets `X-Origin-Secret` per API host, the visitor location headers (off) |
+| `terraform/envs/edge`               | Root applied once per zone (Cloudflare keeps one entry-point ruleset per phase per zone)                                                     |
+| `terraform/modules/railway_app`     | Railway project, `api` and `worker` services (EU West), the API's custom and origin-check domains, plain variables (OPS-02)                  |
+| `terraform/modules/pages_projects`  | Cloudflare Pages Direct Upload projects, optional custom host per project with its proxied record (OPS-04)                                   |
+| `terraform/modules/access_app`      | One Cloudflare Access application and its allow-list policy (one-time PIN sign-in), for non-public hosts (OPS-04)                            |
+| `terraform/envs/staging`            | Root for staging: buckets, Neon, Upstash, Railway, the API record, Pages, Access. Production becomes `envs/production`                       |
 
 IP Access Rules belong to MOD-17 (`ip_rules.sync`). Open choices and owner inputs are
 GAP-MOD00-41 (and, for Pages and Access, GAP-MOD00-44) in the MOD-00 plan.
@@ -360,6 +360,42 @@ before one exists. When one does:
 
 To turn it off: `site_maintenance_edge = false` and apply; the plan removes only the script and
 its routes.
+
+### Visitor location headers and the spoof test (owner, P-0340)
+
+DEC-009 takes the caller's location from Cloudflare's headers. Only `CF-IPCountry` reaches the
+API today; city, coordinates and time zone need the zone's managed transform "Add visitor
+location headers" (GAP-MOD01-32). Before the API trusts any of them, the test below shows whether
+Cloudflare overwrites a value a client forges (GAP-MOD01-32; the country alert, GAP-MOD01-58).
+Both switches are off by default. Agents never run this test: it reaches the hosted zone.
+
+1. Token: Terraform's Cloudflare token (table above) already holds what both switches need:
+   **Transform Rules Edit** (zone, the managed transform) and **Workers Scripts Edit** (account)
+   with **Workers Routes Edit** (zone, the echo). `access_header_check_token = true` must already
+   be applied in `envs/staging`: the echo sits behind the website host's own Access application.
+2. `envs/staging/terraform.tfvars`: `location_echo_edge = true`. `terraform plan` must show
+   **only additions**: `cloudflare_workers_script.location_echo` and
+   `cloudflare_workers_route.location_echo` (`<site host>/__edge-location`). Anything else: stop
+   and report it. Then `terraform apply`.
+3. First run, transform off. From `envs/staging`:
+   `export CF_ACCESS_CLIENT_ID="$(terraform output -raw access_header_check_client_id)"`,
+   `export CF_ACCESS_CLIENT_SECRET="$(terraform output -raw access_header_check_client_secret)"`,
+   `export EDGE_ECHO_URL="https://<site host>/__edge-location"`, then from the repository root
+   `node scripts/edge-location-spoof-test.mjs`. Keep the printed lines; they hold no address and
+   no real location.
+4. `envs/edge/terraform.tfvars`: `visitor_location_headers = true`. `terraform plan` must show
+   one addition, `module.edge.cloudflare_managed_transforms.this[0]`, and nothing else; apply.
+   Run the script again (step 3's exports).
+5. Read the second run:
+   - every header `overwritten` and `equals request.cf`: Cloudflare replaces forged values. Keep
+     the transform on; the API may read city and coordinates (GAP-MOD01-32) and staging may set
+     `TRUST_EDGE_CITY_HEADER=true`.
+   - any header `forged`: a client can set it. Set `visitor_location_headers = false` and apply;
+     keep `TRUST_EDGE_CITY_HEADER=false`; impossible travel stays deferred.
+   - `cf-ipcountry` `forged` in either run: the `new_country` alert can be fooled (GAP-MOD01-58).
+6. Turn the echo off at once: `location_echo_edge = false` in `envs/staging`; the plan shows only
+   the two destroys; apply.
+7. Send both runs' lines to api-coordinator, who closes or adjusts GAP-MOD01-32 and GAP-MOD01-58.
 
 ### One-time bootstrap (owner)
 
