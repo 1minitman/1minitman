@@ -42,6 +42,16 @@ const EnvSchema = z
      */
     ORIGIN_SHARED_SECRET: z.string().default(''),
     /**
+     * Whether Cloudflare's `cf-ipcity` header is the edge's own (TRX-182): only once the owner has
+     * turned on the zone's visitor location headers and checked that a client's own `cf-ipcity` is
+     * written over (GAP-MOD03-90). `false` in every environment until then: no city is recorded
+     * and N18 says "an unknown place". Exactly `true` or `false`.
+     */
+    TRUST_EDGE_CITY_HEADER: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
+    /**
      * The value the admin edge Worker sends in `X-Admin-Edge` (TRX-009, MOD-01-API-01): only
      * requests forwarded from the console's own origin reach `/admin/v1`. Empty outside `local`
      * closes the admin surface (404) instead of opening it. `openssl rand -hex 32`.
