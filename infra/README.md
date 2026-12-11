@@ -505,6 +505,31 @@ curl -sS "$TERMII_BASE_URL/api/sms/send" -H "Content-Type: application/json" \
 - [ ] Record the two vendor ids and the date in the progress log. Never paste a key, an
       address or a number there.
 
+## Product analytics: PostHog (`MOD-18-OPS-01`)
+
+One PostHog project per environment, `1minitman staging` and `1minitman production`, on EU
+Cloud. They capture as little as possible (MOD-18 §5, [WEB §8]): IP addresses dropped, and
+autocapture, session replay, heatmaps, console logs, performance, web vitals, exceptions and
+surveys all off. `apps/api/src/cli/posthog-bootstrap.ts` creates them and sets those settings.
+It finds a project by name, so it can be run again: it puts back any setting that drifted, and
+`--check` only reports. The owner runs it in their own shell, never CI:
+
+1. Sign up at `https://eu.posthog.com` (the EU region; a project stays in the region it was
+   made in).
+2. Personal settings, Personal API keys: create a key with the scopes `organization:read` and
+   `project:write`. Keep it in the password manager.
+3. In `apps/api`, without putting the key in shell history:
+   `read -rs POSTHOG_PERSONAL_API_KEY && export POSTHOG_PERSONAL_API_KEY`, then
+   `bun src/cli/posthog-bootstrap.ts --check`, then `bun src/cli/posthog-bootstrap.ts`. If the
+   key reads more than one organization, also set `POSTHOG_ORGANIZATION_ID`. Then
+   `unset POSTHOG_PERSONAL_API_KEY`.
+4. It prints each project's id and project API key, the public key clients send events with.
+   It never prints, logs or writes the personal key. Set each environment's project key for the
+   builds, for example `gh secret set EXPO_PUBLIC_POSTHOG_KEY --env staging` (it prompts for
+   the value), and the same for `VITE_POSTHOG_KEY` and `PUBLIC_POSTHOG_KEY`, with
+   `--env production` for production's key. `POSTHOG_HOST` stays `https://eu.i.posthog.com`
+   (`.env.example`).
+
 ## Continuous deployment (`MOD-00-OPS-03`)
 
 `.github/workflows/deploy.yml` runs on a push to `develop` (staging) or `production`, that is on a
