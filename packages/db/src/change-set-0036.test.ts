@@ -23,12 +23,16 @@ const owner = postgres(urls.migration ?? '', opts);
 const writer = postgres(urls.migration ?? '', opts);
 const reader = postgres(urls.migration ?? '', opts);
 const blocker = postgres(urls.migration ?? '', opts);
+const blocker2 = postgres(urls.migration ?? '', opts);
 
 const sfx = crypto.randomUUID().slice(0, 8);
 const aux = `t0036_aux_${sfx}`; // sorts before ref: the helper locks it first
 const ref = `t0036_ref_${sfx}`;
 const log = `t0036_log_${sfx}`;
 const child = `t0036_child_${sfx}`;
+// Race F: a log with three referenced tables, locked by the helper in this order.
+const [fa, fb, fc] = ['fa', 'fb', 'fc'].map((t) => `t0036_${t}_${sfx}`) as [string, string, string];
+const logF = `t0036_logf_${sfx}`;
 const code = (error: unknown) => (error as { code?: string }).code ?? String(error);
 
 class Rollback extends Error {}
@@ -73,17 +77,30 @@ beforeAll(async () => {
                          at timestamptz NOT NULL, PRIMARY KEY (id, at)) PARTITION BY RANGE (at);
     CREATE TABLE ${child} (log_id bigint, log_at timestamptz, FOREIGN KEY (log_id, log_at) REFERENCES ${log});
     INSERT INTO ${ref} (id) VALUES (1);
-    INSERT INTO ${aux} (id) VALUES (1);`);
+    INSERT INTO ${aux} (id) VALUES (1);
+    CREATE TABLE ${fa} (id int PRIMARY KEY, n int NOT NULL DEFAULT 0);
+    CREATE TABLE ${fb} (id int PRIMARY KEY, n int NOT NULL DEFAULT 0);
+    CREATE TABLE ${fc} (id int PRIMARY KEY, n int NOT NULL DEFAULT 0);
+    CREATE TABLE ${logF} (id bigint GENERATED ALWAYS AS IDENTITY, a int REFERENCES ${fa},
+                          b int REFERENCES ${fb}, c int REFERENCES ${fc},
+                          at timestamptz NOT NULL, PRIMARY KEY (id, at)) PARTITION BY RANGE (at);
+    INSERT INTO ${fa} (id) VALUES (1);
+    INSERT INTO ${fb} (id) VALUES (1);
+    INSERT INTO ${fc} (id) VALUES (1);`);
   await owner`SELECT ensure_monthly_partitions(${log}, '2039-12-01'::date, 1)`;
+  await owner`SELECT ensure_monthly_partitions(${logF}, '2039-12-01'::date, 1)`;
 });
 
 afterAll(async () => {
-  if (ready) await owner.unsafe(`DROP TABLE IF EXISTS ${child}, ${log}, ${ref}, ${aux} CASCADE`);
+  if (ready)
+    await owner.unsafe(
+      `DROP TABLE IF EXISTS ${child}, ${log}, ${ref}, ${aux}, ${logF}, ${fa}, ${fb}, ${fc} CASCADE`,
+    );
   await release?.();
-  await Promise.all([owner.end(), writer.end(), reader.end(), blocker.end()]);
+  await Promise.all([owner.end(), writer.end(), reader.end(), blocker.end(), blocker2.end()]);
 });
 
-type Race = 'A' | 'B' | 'C' | 'E';
+type Race = 'A' | 'B' | 'C' | 'E' | 'F';
 
 /**
  * One race. A: the writer changes the referenced row, then writes a log row (an admin action and
@@ -92,6 +109,9 @@ type Race = 'A' | 'B' | 'C' | 'E';
  * writer has written its log row; the DDL holds aux while it waits on ref (another writer has
  * it), the writer then waits on aux, and the DDL turns to the log last. The writer waited first,
  * so only the DDL's lock_timeout (shorter than the deadlock_timeout) keeps it from being the victim.
+ * F (found in review): on a log with three referenced tables, the DDL holds the first while it
+ * waits 450 ms on the second and 900 ms on the third, and the writer waits on the first. Each
+ * wait is under 500 ms, so only one deadline for all the locks of a try keeps the writer safe.
  */
 const race = async (kind: Race, month: string) => {
   let ddl: Promise<string> = Promise.resolve('not started');
@@ -104,15 +124,30 @@ const race = async (kind: Race, month: string) => {
     writerWaitMs = Math.max(writerWaitMs, performance.now() - started);
   };
   const startDdl = () => {
-    ddl = owner`SELECT ensure_monthly_partitions(${log}, ${month}::date, 1)`.then(
-      () => 'ok',
-      (error) => code(error),
-    );
+    ddl =
+      owner`SELECT ensure_monthly_partitions(${kind === 'F' ? logF : log}, ${month}::date, 1)`.then(
+        () => 'ok',
+        (error) => code(error),
+      );
   };
   const written = await writer
     .begin(async (tx) => {
       const touch = () => tx.unsafe(`UPDATE ${ref} SET n = n + 1 WHERE id = 1`);
       const write = () => tx.unsafe(`INSERT INTO ${log} (ref_id, at) VALUES (1, '2039-12-15')`);
+      if (kind === 'F') {
+        await tx.unsafe(`INSERT INTO ${logF} (a, b, c, at) VALUES (1, 1, 1, '2039-12-15')`);
+        const hold = (sql: postgres.Sql, table: string, ms: number) =>
+          sql.begin(async (b) => {
+            await b.unsafe(`UPDATE ${table} SET n = n + 1 WHERE id = 1`);
+            await Bun.sleep(ms);
+          });
+        blockerDone = Promise.all([hold(blocker, fb, 450), hold(blocker2, fc, 900)]);
+        await Bun.sleep(50);
+        startDdl();
+        await Bun.sleep(100);
+        await timed(() => tx.unsafe(`UPDATE ${fa} SET n = n + 1 WHERE id = 1`));
+        return;
+      }
       if (kind === 'E') {
         await write();
         blockerDone = blocker.begin(async (b) => {
@@ -165,12 +200,13 @@ describe.skipIf(!ready)('migration 0036: partition DDL takes its locks first, in
     ]);
     const roles = await owner<{ role: string; allowed: boolean }[]>`
       SELECT r AS role,
-             has_function_privilege(r, 'lock_partitioned_table_for_ddl(regclass, boolean)', 'EXECUTE') AS allowed
-        FROM unnest(ARRAY['app_api', 'app_admin_api', 'app_worker', 'app_queue', 'app_readonly', 'app_backup']) AS r`;
+             has_function_privilege(r, f, 'EXECUTE') AS allowed
+        FROM unnest(ARRAY['app_api', 'app_admin_api', 'app_worker', 'app_queue', 'app_readonly', 'app_backup']) AS r,
+             unnest(ARRAY['lock_partitioned_table_for_ddl(regclass, boolean, timestamptz)', 'lock_timeout_until(timestamptz)']) AS f`;
     expect(roles.filter((r) => r.allowed)).toEqual([]);
   });
 
-  test('races A, B, C and E: no deadlock, the writer never fails, the month is made', async () => {
+  test('races A, B, C, E and F: no deadlock, the writer never fails, the month is made', async () => {
     const months = [
       '2040-01',
       '2040-02',
@@ -180,8 +216,10 @@ describe.skipIf(!ready)('migration 0036: partition DDL takes its locks first, in
       '2040-06',
       '2040-08',
       '2040-09',
+      '2040-10',
+      '2040-11',
     ];
-    const kinds: Race[] = ['A', 'B', 'C', 'E', 'A', 'B', 'C', 'E'];
+    const kinds: Race[] = ['A', 'B', 'C', 'E', 'F', 'A', 'B', 'C', 'E', 'F'];
     for (const [i, kind] of kinds.entries()) {
       const month = `${months[i]}-01`;
       const out = await race(kind, month);
@@ -191,10 +229,10 @@ describe.skipIf(!ready)('migration 0036: partition DDL takes its locks first, in
         made: 'ok',
         writerWaitMs: undefined,
       });
-      // A writer waits for the DDL at most one lock_timeout (500 ms), never the deadlock_timeout.
+      // A writer waits for the DDL at most one try's deadline (500 ms), never the deadlock_timeout.
       expect(out.writerWaitMs).toBeLessThan(1000);
       const [row] = await owner<{ found: boolean }[]>`
-          SELECT to_regclass(${part(log, month)}) IS NOT NULL AS found`;
+          SELECT to_regclass(${part(kind === 'F' ? logF : log, month)}) IS NOT NULL AS found`;
       expect(row?.found).toBe(true);
     }
   }, 60_000);
@@ -245,7 +283,8 @@ describe.skipIf(!ready)('migration 0036: partition DDL takes its locks first, in
         try {
           await owner.begin(async (tx) => {
             await tx`SET LOCAL lock_timeout = '2s'`;
-            await tx`SELECT lock_partitioned_table_for_ddl(${parent}::regclass, ${detach})`;
+            await tx`SELECT lock_partitioned_table_for_ddl(${parent}::regclass, ${detach}, clock_timestamp() + interval '2 seconds')`;
+            await tx`SET LOCAL lock_timeout = '2s'`;
             const before = await tableLocks(tx);
             for (const statement of ddl) await tx.unsafe(statement);
             for (const [rel, mode] of await tableLocks(tx)) {

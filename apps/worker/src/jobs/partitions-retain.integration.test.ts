@@ -57,14 +57,18 @@ describe.skipIf(!ready)('partitions.retain', () => {
   });
   // Detach first: tables referencing `messages` keep a constraint on each attached partition.
   // The held tables' partitions cannot go through detach_monthly_partition(), so this drops them
-  // as that function does (migration 0036, TRX-179): every lock first, in one order, under a
-  // bounded wait, up to 5 tries. Raw DETACH deadlocked with a test deleting an admin (P-0305).
+  // as that function does (migration 0036, TRX-179): every lock first, in one order, all by one
+  // deadline, up to 5 tries. Raw DETACH deadlocked with a test deleting an admin (P-0305).
   const dropPartition = async (table: string, name: string) => {
     for (let attempt = 1; ; attempt += 1) {
       try {
         await owner.begin(async (tx) => {
-          await tx`SET LOCAL lock_timeout = '500ms'`;
-          await tx`SELECT lock_partitioned_table_for_ddl(${table}::regclass, true)`;
+          const [clock] = await tx<{ deadline: Date }[]>`
+            SELECT clock_timestamp() + interval '500 ms' AS deadline`;
+          if (!clock) throw new Error('no deadline');
+          const { deadline } = clock;
+          await tx`SELECT lock_partitioned_table_for_ddl(${table}::regclass, true, ${deadline})`;
+          await tx`SELECT lock_timeout_until(${deadline})`;
           const [row] = await tx<{ attached: boolean }[]>`
             SELECT EXISTS (SELECT 1 FROM pg_inherits WHERE inhrelid = to_regclass(${name})) AS attached`;
           if (row?.attached) await tx.unsafe(`ALTER TABLE "${table}" DETACH PARTITION "${name}"`);
