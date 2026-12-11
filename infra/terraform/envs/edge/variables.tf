@@ -37,9 +37,41 @@ variable "waf_custom_rules" {
   default = []
 }
 
-variable "visitor_location_headers" {
-  description = "Cloudflare's managed transform \"Add visitor location headers\" on the zone (GAP-MOD01-32, GAP-MOD01-58; P-0340). Off by default; the owner turns it on for the spoof test and keeps it on only if the test passes (infra/README.md)."
-  type        = bool
-  default     = false
+variable "staff_mail_subdomain" {
+  description = "Subdomain of zone_name for the staff test mailbox (GAP-MOD01-55; P-0342), e.g. \"staff.<zone_name>\". Empty (default): no mail routing. Never the zone itself, so its MX records stay as they are."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.staff_mail_subdomain == "" || (endswith(var.staff_mail_subdomain, ".${var.zone_name}") && can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", trimsuffix(var.staff_mail_subdomain, ".${var.zone_name}"))))
+    error_message = "staff_mail_subdomain is one label under zone_name (e.g. \"staff.<zone_name>\"), never zone_name itself."
+  }
+}
+
+variable "staff_mail_local_part" {
+  description = "Local part of the staff address (GAP-MOD01-55)."
+  type        = string
+  default     = "admin-c"
+
+  validation {
+    condition     = can(regex("^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$", var.staff_mail_local_part))
+    error_message = "staff_mail_local_part is lower-case letters, digits, dots and hyphens."
+  }
+}
+
+variable "staff_mail_destination" {
+  description = "Where the staff address forwards. Personal data: set only through TF_VAR_staff_mail_destination or the git-ignored terraform.tfvars, never committed. Required when staff_mail_subdomain is set."
+  type        = string
+  default     = null
+  sensitive   = true
+
+  validation {
+    condition     = var.staff_mail_destination == null || can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.staff_mail_destination))
+    error_message = "staff_mail_destination is one e-mail address."
+  }
+  validation {
+    condition     = var.staff_mail_subdomain == "" || var.staff_mail_destination != null
+    error_message = "staff_mail_subdomain needs staff_mail_destination (TF_VAR_staff_mail_destination)."
+  }
 }
 
