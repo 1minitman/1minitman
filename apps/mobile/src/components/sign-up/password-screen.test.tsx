@@ -135,5 +135,9 @@ describe('E5 · Create a password', () => {
         "You're offline. Check your connection and try again.",
       ),
     );
+    expect(screen.getByTestId('signUpPassword.error').props.accessibilityRole).toBe('alert');
+    expect(screen.getByTestId('signUpPassword.error').props.accessibilityLiveRegion).toBe(
+      'assertive',
+    );
   });
 });

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
 import { saveStep } from '@/lib/sign-up/calls';
 import { NameScreen } from './name-screen';
 import { refused, validation } from './test-errors';
@@ -97,5 +98,25 @@ describe('E3 · Your name', () => {
   it('draws no Back when the member resumed here', async () => {
     await render(<NameScreen />);
     expect(screen.queryByTestId('nav.back')).toBeNull();
+  });
+
+  it('on iOS, a form-level refusal is announced', async () => {
+    const os = Platform.OS;
+    Platform.OS = 'ios';
+    const announce = jest
+      .spyOn(AccessibilityInfo, 'announceForAccessibility')
+      .mockImplementation(() => {});
+    save.mockRejectedValueOnce(refused('illegal_state', { status: 409 }));
+    await render(<NameScreen />);
+    await fireEvent.changeText(screen.getByTestId('signUpName.first'), 'Ada');
+    await press();
+    await waitFor(() =>
+      expect(announce).toHaveBeenCalledWith(
+        'That has already changed. Refresh to see where it stands now.',
+      ),
+    );
+    expect(screen.getByTestId('signUpName.error').props.accessibilityLiveRegion).toBe('assertive');
+    announce.mockRestore();
+    Platform.OS = os;
   });
 });

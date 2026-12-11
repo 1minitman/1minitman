@@ -18,7 +18,14 @@ import {
   secondsUntil,
 } from '@/lib/sign-up/rules';
 import { useSignUpStore, type SentCode } from '@/stores/sign-up';
-import { AlertBox, errorMessage, SignUpFrame, TextLink } from './parts';
+import {
+  AlertBox,
+  ErrorText,
+  errorMessage,
+  SignUpFrame,
+  TextLink,
+  useAnnounceChange,
+} from './parts';
 
 type Status =
   | { kind: 'wrong'; triesLeft: number | null }
@@ -90,16 +97,26 @@ const EmailCode = ({ sent }: { sent: SentCode }) => {
   const confirm = async () => {
     tap();
     setBusy(true);
+    let verified = false;
     try {
       const answer = await verifyCode(sent.email, code);
       if (answer.outcome === 'account_exists') {
         setStatus({ kind: 'exists' });
         return;
       }
+      verified = true;
       const member = await session.begin(tokenPairOf(answer.tokens));
       useSignUpStore.getState().clear();
       router.replace(routeFor(destinationFor(member)) ?? FALLBACK_ROUTE);
     } catch (thrown) {
+      if (verified) {
+        // The code is used and the account exists, so neither Confirm nor Resend can help.
+        // `begin` saves the refresh token before it asks who the member is: the entry route's
+        // start-up restores the session from it and opens the saved step.
+        useSignUpStore.getState().clear();
+        router.replace('/');
+        return;
+      }
       const failure = toAppError(thrown);
       const refusal = codeRefusal(failure);
       setCode('');
@@ -135,6 +152,10 @@ const EmailCode = ({ sent }: { sent: SentCode }) => {
   };
 
   const locked = lockedFor > 0;
+  // The countdowns tick in no live region; the end of a wait is said once instead: "Resend code"
+  // when the resend wait ends, or when a lock ends with Resend already open. A lock that ends
+  // while the resend wait runs has no wording of its own, so nothing is said for it.
+  useAnnounceChange(resendIn === 0 && !locked ? t('auth.enterCode.resend') : null);
   const wrongText =
     status?.kind === 'wrong'
       ? status.triesLeft === null
@@ -190,43 +211,23 @@ const EmailCode = ({ sent }: { sent: SentCode }) => {
           autoFocus
           testID="signUpEmailCode.input"
         />
-        {wrongText ? (
-          <Text
-            variant="body-sm"
-            accessibilityRole="alert"
-            accessibilityLiveRegion="assertive"
-            className="text-error"
-            testID="signUpEmailCode.wrong"
-          >
-            {wrongText}
-          </Text>
-        ) : null}
+        {wrongText ? <ErrorText testID="signUpEmailCode.wrong">{wrongText}</ErrorText> : null}
         {status?.kind === 'message' ? (
-          <Text
-            variant="body-sm"
-            accessibilityRole="alert"
-            accessibilityLiveRegion="assertive"
-            className="text-error"
-            testID="signUpEmailCode.error"
-          >
-            {status.text}
-          </Text>
+          <ErrorText testID="signUpEmailCode.error">{status.text}</ErrorText>
         ) : null}
         {locked ? (
-          <AlertBox testID="signUpEmailCode.locked">
-            <Text variant="body-sm">{t('error.locked')}</Text>
+          // The lock's start is said once, with the box's message; the timer is not a live region.
+          <AlertBox message={t('error.locked')} testID="signUpEmailCode.locked">
             <Text
               variant="title"
               accessibilityLabel={`${t('auth.locked.timerLabel')} ${formatCountdown(lockedFor)}`}
-              accessibilityLiveRegion="polite"
             >
               {formatCountdown(lockedFor)}
             </Text>
           </AlertBox>
         ) : null}
         {status?.kind === 'exists' ? (
-          <AlertBox testID="signUpEmailCode.exists">
-            <Text variant="body-sm">{t('auth.signUp.exists.body')}</Text>
+          <AlertBox message={t('auth.signUp.exists.body')} testID="signUpEmailCode.exists">
             {EXISTS_LINKS.filter((link) => link.route !== null).map((link) => (
               <TextLink
                 key={link.key}
@@ -240,12 +241,7 @@ const EmailCode = ({ sent }: { sent: SentCode }) => {
       </View>
       <View className="gap-1">
         {resendIn > 0 ? (
-          <Text
-            muted
-            accessibilityLiveRegion="polite"
-            className="min-h-touch py-3"
-            testID="signUpEmailCode.resendIn"
-          >
+          <Text muted className="min-h-touch py-3" testID="signUpEmailCode.resendIn">
             {fillMessage(t('auth.enterCode.resendIn'), { time: formatCountdown(resendIn) })}
           </Text>
         ) : (

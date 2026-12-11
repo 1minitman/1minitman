@@ -10,12 +10,8 @@ import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
 import { useTranslate } from '@/lib/i18n';
 import { routeForStep, saveStep } from '@/lib/sign-up/calls';
-import {
-  passwordRefusal,
-  passwordStrength,
-  type PasswordStrength,
-} from '@/lib/sign-up/rules';
-import { errorMessage, SignUpFrame } from './parts';
+import { passwordRefusal, passwordStrength, type PasswordStrength } from '@/lib/sign-up/rules';
+import { ErrorText, errorMessage, SignUpFrame } from './parts';
 
 const STRENGTH: Record<PasswordStrength, { key: MessageKey; bars: number }> = {
   too_weak: { key: 'auth.signUp.password.strength.tooWeak', bars: 1 },
@@ -111,16 +107,7 @@ export const PasswordScreen = () => {
       testID="signUpPassword"
       footer={
         <>
-          {formError ? (
-            <Text
-              variant="body-sm"
-              accessibilityRole="alert"
-              className="text-error"
-              testID="signUpPassword.error"
-            >
-              {formError}
-            </Text>
-          ) : null}
+          {formError ? <ErrorText testID="signUpPassword.error">{formError}</ErrorText> : null}
           <Button
             label={t('auth.signUp.password.submit')}
             disabled={saving}

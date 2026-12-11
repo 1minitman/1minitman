@@ -128,5 +128,9 @@ describe('E4 · Your nickname', () => {
         'Someone else is using that nickname. Try another.',
       ),
     );
+    expect(screen.getByTestId('signUpNickname.error').props.accessibilityRole).toBe('alert');
+    expect(screen.getByTestId('signUpNickname.error').props.accessibilityLiveRegion).toBe(
+      'assertive',
+    );
   });
 });

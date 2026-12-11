@@ -17,7 +17,7 @@ import {
   type NicknameRefusal,
 } from '@/lib/sign-up/rules';
 import { useSessionStore } from '@/stores/session';
-import { errorMessage, SignUpFrame } from './parts';
+import { ErrorText, errorMessage, SignUpFrame } from './parts';
 
 /** The refusals shown under the field; any other is the form's message. */
 type Shown = Exclude<NicknameRefusal, 'other'>;
@@ -83,16 +83,7 @@ export const NicknameScreen = () => {
       testID="signUpNickname"
       footer={
         <>
-          {formError ? (
-            <Text
-              variant="body-sm"
-              accessibilityRole="alert"
-              className="text-error"
-              testID="signUpNickname.error"
-            >
-              {formError}
-            </Text>
-          ) : null}
+          {formError ? <ErrorText testID="signUpNickname.error">{formError}</ErrorText> : null}
           <Button
             label={t('auth.signUp.continue')}
             disabled={saving}

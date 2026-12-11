@@ -3,8 +3,15 @@ import { Text, useThemeColor } from '@1minitman/ui-native';
 import Feather from '@expo/vector-icons/Feather';
 import type { MessageKey } from '@1minitman/i18n';
 import { useRouter } from 'expo-router';
-import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
+import { useEffect, useRef, type ReactNode } from 'react';
+import {
+  AccessibilityInfo,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { messageKeyFor, type AppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
@@ -109,14 +116,79 @@ export const SignUpFrame = ({ step, title, body, children, footer, testID }: Sig
   );
 };
 
-/** A bordered message announced as an alert: the boards' boxed error states. */
-export const AlertBox = ({ children, testID }: { children: ReactNode; testID: string }) => (
-  <View
-    accessibilityRole="alert"
-    accessibilityLiveRegion="assertive"
-    className="gap-3 rounded-sm border border-error p-4"
-    testID={testID}
-  >
+/**
+ * Says a new error on iOS, which has no live regions and does not speak `alert` (as the network
+ * banner and `TextField` do). Android reads the assertive live region the text sits in, so
+ * nothing is announced by hand there. Fires when the text appears or changes, never again for
+ * the same text.
+ */
+export const useAnnounce = (text: string | null) => {
+  useEffect(() => {
+    if (text && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(text);
+  }, [text]);
+};
+
+/**
+ * Says a change of state that sits in no live region (a countdown that has ended), on both
+ * platforms, once when the text appears or changes. Nothing is said for the first render: the
+ * screen was read when it opened.
+ */
+export const useAnnounceChange = (text: string | null) => {
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    if (text) AccessibilityInfo.announceForAccessibility(text);
+  }, [text]);
+};
+
+/**
+ * An error or refusal: role alert and an assertive live region (Android), announced through
+ * `useAnnounce` (iOS). Every error the sign-up screens show outside a `TextField` uses this.
+ */
+export const ErrorText = ({
+  children,
+  className = 'text-error',
+  testID,
+}: {
+  children: string;
+  /** The colour: the error colour unless the text sits in a box that already says it. */
+  className?: string;
+  testID: string;
+}) => {
+  useAnnounce(children);
+  return (
+    <Text
+      variant="body-sm"
+      accessibilityRole="alert"
+      accessibilityLiveRegion="assertive"
+      className={className}
+      testID={testID}
+    >
+      {children}
+    </Text>
+  );
+};
+
+/**
+ * A bordered message: the boards' boxed error states. Only `message` is the alert; `children`
+ * (a ticking countdown, links) sit outside the live region, so a tick is never read out.
+ */
+export const AlertBox = ({
+  message,
+  children,
+  testID,
+}: {
+  message: string;
+  children?: ReactNode;
+  testID: string;
+}) => (
+  <View className="gap-3 rounded-sm border border-error p-4" testID={testID}>
+    <ErrorText className="text-fg" testID={`${testID}.message`}>
+      {message}
+    </ErrorText>
     {children}
   </View>
 );

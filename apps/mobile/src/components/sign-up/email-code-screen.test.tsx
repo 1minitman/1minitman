@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import type * as ReactNative from 'react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
 import { session } from '@/lib/auth/session';
 import { sendCode, verifyCode } from '@/lib/sign-up/calls';
 import { useSignUpStore } from '@/stores/sign-up';
@@ -171,9 +172,9 @@ describe('E2 · Confirm your email', () => {
 
     const box = await screen.findByTestId('signUpEmailCode.locked');
     expect(box).toHaveTextContent("Let's pause here. Try again after the countdown ends.1:30");
-    expect(screen.getByText('1:30').props.accessibilityLabel).toBe(
-      'Time until you can try again 1:30',
-    );
+    const timer = screen.getByText('1:30');
+    expect(timer.props.accessibilityLabel).toBe('Time until you can try again 1:30');
+    expect(timer.props.accessibilityLiveRegion).toBeUndefined();
     expect(screen.getByLabelText('6-digit code from your email').props.editable).toBe(false);
 
     await act(async () => {
@@ -193,7 +194,9 @@ describe('E2 · Confirm your email', () => {
     expect(box).toHaveTextContent(
       'We can’t create a new account with this email. If it’s yours, sign in or reset your password.',
     );
-    expect(box.props.accessibilityRole).toBe('alert');
+    const message = screen.getByTestId('signUpEmailCode.exists.message');
+    expect(message.props.accessibilityRole).toBe('alert');
+    expect(message.props.accessibilityLiveRegion).toBe('assertive');
     expect(begin).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Confirm email' })).toBeDisabled();
   });
@@ -214,7 +217,8 @@ describe('E2 · Confirm your email', () => {
     await render(<EmailCodeScreen />);
     const waiting = screen.getByTestId('signUpEmailCode.resendIn');
     expect(waiting).toHaveTextContent('Resend code in 0:48');
-    expect(waiting.props.accessibilityLiveRegion).toBe('polite');
+    // A tick is never read out: the countdown is in no live region.
+    expect(waiting.props.accessibilityLiveRegion).toBeUndefined();
 
     await act(async () => {
       jest.advanceTimersByTime(48_000);
@@ -265,5 +269,131 @@ describe('E2 · Confirm your email', () => {
     useSignUpStore.getState().clear();
     await render(<EmailCodeScreen />);
     expect(screen.getByTestId('redirect')).toHaveTextContent('/email');
+  });
+
+  describe('what is said out loud (review of #358)', () => {
+    const os = Platform.OS;
+    let announce: jest.SpyInstance;
+    beforeEach(() => {
+      announce = jest
+        .spyOn(AccessibilityInfo, 'announceForAccessibility')
+        .mockImplementation(() => {});
+    });
+    afterEach(() => {
+      Platform.OS = os;
+      announce.mockRestore();
+    });
+    const tick = async (ms: number) =>
+      act(async () => {
+        jest.advanceTimersByTime(ms);
+      });
+
+    it('on iOS, a wrong code is announced once, and again only for a new message', async () => {
+      Platform.OS = 'ios';
+      verify.mockRejectedValueOnce(refused('code_wrong', { triesLeft: 4 }));
+      await render(<EmailCodeScreen />);
+      await typeCode('111111');
+      await confirm();
+      await screen.findByTestId('signUpEmailCode.wrong');
+      await tick(3_000);
+      expect(announce.mock.calls).toEqual([
+        ['That code isn’t right. Check the newest email and try again. 4 tries left.'],
+      ]);
+
+      verify.mockRejectedValueOnce(refused('code_wrong', { triesLeft: 3 }));
+      await typeCode('222222');
+      await confirm();
+      await waitFor(() =>
+        expect(announce).toHaveBeenLastCalledWith(
+          'That code isn’t right. Check the newest email and try again. 3 tries left.',
+        ),
+      );
+      expect(announce).toHaveBeenCalledTimes(2);
+    });
+
+    it('on Android, a wrong code is an assertive alert and is not announced by hand', async () => {
+      Platform.OS = 'android';
+      verify.mockRejectedValueOnce(refused('code_wrong', { triesLeft: 4 }));
+      await render(<EmailCodeScreen />);
+      await typeCode('111111');
+      await confirm();
+      const wrong = await screen.findByTestId('signUpEmailCode.wrong');
+      expect(wrong.props.accessibilityRole).toBe('alert');
+      expect(wrong.props.accessibilityLiveRegion).toBe('assertive');
+      expect(announce).not.toHaveBeenCalled();
+    });
+
+    it('on iOS, other refusals and the boxed states are announced', async () => {
+      Platform.OS = 'ios';
+      verify.mockRejectedValueOnce(refused('code_expired', { status: 410 }));
+      await render(<EmailCodeScreen />);
+      await typeCode('123456');
+      await confirm();
+      await waitFor(() =>
+        expect(announce).toHaveBeenLastCalledWith('That code has expired. Ask for a new one.'),
+      );
+
+      verify.mockResolvedValueOnce({ outcome: 'account_exists' });
+      await typeCode('123456');
+      await confirm();
+      await waitFor(() =>
+        expect(announce).toHaveBeenLastCalledWith(
+          'We can’t create a new account with this email. If it’s yours, sign in or reset your password.',
+        ),
+      );
+    });
+
+    it('the lock is said when it starts, its ticks are not, and its end opens Resend', async () => {
+      Platform.OS = 'ios';
+      verify.mockRejectedValueOnce(refused('locked', { status: 423, until: at(90) }));
+      await render(<EmailCodeScreen />);
+      await typeCode('111111');
+      await confirm();
+      await screen.findByTestId('signUpEmailCode.locked');
+      expect(announce.mock.calls).toEqual([
+        ["Let's pause here. Try again after the countdown ends."],
+      ]);
+
+      // The resend wait (48 s) ends inside the lock: nothing is said for it, nor for a tick.
+      await tick(60_000);
+      expect(announce).toHaveBeenCalledTimes(1);
+
+      await tick(31_000);
+      expect(screen.queryByTestId('signUpEmailCode.locked')).toBeNull();
+      expect(announce.mock.calls).toEqual([
+        ["Let's pause here. Try again after the countdown ends."],
+        ['Resend code'],
+      ]);
+    });
+
+    it('the end of the resend wait is said once, on Android too, and no tick is', async () => {
+      Platform.OS = 'android';
+      await render(<EmailCodeScreen />);
+      await tick(47_000);
+      expect(announce).not.toHaveBeenCalled();
+      await tick(1_000);
+      expect(announce.mock.calls).toEqual([['Resend code']]);
+      await tick(5_000);
+      expect(announce).toHaveBeenCalledTimes(1);
+    });
+
+    it('says nothing on opening when Resend is already open', async () => {
+      useSignUpStore.getState().setSent({ ...useSignUpStore.getState().sent!, resendAt: at(-1) });
+      await render(<EmailCodeScreen />);
+      await tick(5_000);
+      expect(announce).not.toHaveBeenCalled();
+    });
+  });
+
+  it('a right code whose session cannot be opened goes to the entry route to restore it', async () => {
+    verify.mockResolvedValueOnce({ outcome: 'onboarding', onboarding_step: 3, tokens: pair });
+    begin.mockRejectedValueOnce(refused('no_connection', { status: null, retry: 'backoff' }));
+    await render(<EmailCodeScreen />);
+    await typeCode('123456');
+    await confirm();
+
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(useSignUpStore.getState().sent).toBeNull();
   });
 });

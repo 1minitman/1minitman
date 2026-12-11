@@ -10,7 +10,7 @@ import { useHaptic } from '@/lib/haptics';
 import { useTranslate } from '@/lib/i18n';
 import { routeForStep, saveStep } from '@/lib/sign-up/calls';
 import { nameRefusal } from '@/lib/sign-up/rules';
-import { errorMessage, SignUpFrame } from './parts';
+import { ErrorText, errorMessage, SignUpFrame } from './parts';
 
 /**
  * E3 · Your name (MOD-03-MOB-03), onboarding step 3. States: ready, blocked name. Continue →
@@ -66,16 +66,7 @@ export const NameScreen = () => {
       testID="signUpName"
       footer={
         <>
-          {formError ? (
-            <Text
-              variant="body-sm"
-              accessibilityRole="alert"
-              className="text-error"
-              testID="signUpName.error"
-            >
-              {formError}
-            </Text>
-          ) : null}
+          {formError ? <ErrorText testID="signUpName.error">{formError}</ErrorText> : null}
           <Button
             label={t('auth.signUp.continue')}
             disabled={saving}
