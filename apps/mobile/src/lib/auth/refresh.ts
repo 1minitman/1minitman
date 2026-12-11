@@ -44,31 +44,40 @@ const toAccess = (pair: TokenPair): AccessToken => ({
  * One refresh at a time (MOD-03 plan §4.1: a used refresh token sent again ends the session): a
  * call made while a refresh is running waits for that one and gets its answer.
  *
- * Resolves with the new access token, or null when there is no session any more: none was stored,
- * or the server ended it (`onSessionEnded` has then run). No answer, or a 5xx, rejects with the
- * `AppError` and leaves the session as it was, so the next call can try again.
+ * `refresh` resolves with the new access token, or null when there is no session any more: none
+ * was stored, or the server ended it (`onSessionEnded` has then run). No answer, or a 5xx, rejects
+ * with the `AppError` and leaves the session as it was, so the next call can try again.
+ *
+ * The newest refresh token is also kept in memory and used before the stored one: when secure
+ * storage fails to save it, storage still holds the token just used, and sending that again would
+ * end the session (`token_reuse`). `remember` sets it from outside (a sign-in's pair, or null at
+ * sign-out), so a token of an earlier session is never sent.
  */
-export const createRefresher = (deps: RefresherDeps): (() => Promise<AccessToken | null>) => {
+export const createRefresher = (deps: RefresherDeps) => {
   let running: Promise<AccessToken | null> | null = null;
+  let latest: string | null = null;
 
   const run = async (): Promise<AccessToken | null> => {
-    const stored = await deps.readRefreshToken();
-    if (!stored) return null;
+    const current = latest ?? (await deps.readRefreshToken());
+    if (!current) return null;
     let pair: TokenPair;
     try {
-      pair = await deps.exchange(stored);
+      pair = await deps.exchange(current);
     } catch (thrown) {
       const error = toAppError(thrown);
       if (!SESSION_ENDING_REASONS.has(error.reason)) throw error;
+      latest = null;
       await deps.onSessionEnded(error.reason);
       return null;
     }
-    // The token just used no longer works: the next one must replace it before anything else.
+    // The token just used no longer works: the next one replaces it, in memory first.
+    latest = pair.refresh_token;
     try {
       await deps.saveRefreshToken(pair.refresh_token);
     } catch (thrown) {
-      // The session still works in memory; the next cold start finds the used token, the server
-      // answers `token_reuse`, and the member signs in again. Nothing is sent twice meanwhile.
+      // The session goes on with the token in memory, and the next refresh saves its successor.
+      // Only a cold start before then finds the used token: the server answers `token_reuse` and
+      // the member signs in again.
       deps.onSaveFailed?.(thrown);
     }
     const access = toAccess(pair);
@@ -76,10 +85,15 @@ export const createRefresher = (deps: RefresherDeps): (() => Promise<AccessToken
     return access;
   };
 
-  return () => {
-    running ??= run().finally(() => {
-      running = null;
-    });
-    return running;
+  return {
+    refresh: (): Promise<AccessToken | null> => {
+      running ??= run().finally(() => {
+        running = null;
+      });
+      return running;
+    },
+    remember: (token: string | null) => {
+      latest = token;
+    },
   };
 };

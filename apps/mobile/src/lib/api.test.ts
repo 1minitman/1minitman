@@ -324,13 +324,35 @@ describe('createApiFetch with a refresh (MOD-03-MOB-01)', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it('sends unsigned when a token about to end cannot be renewed', async () => {
-    const { apiFetch, auth } = withRefresh(async () => json(200, {}), {
+  it('does not send a signed call whose session has ended', async () => {
+    const { apiFetch, fetch } = withRefresh(async () => json(200, {}), {
       expiresAt: 1_000_000,
       renewed: () => Promise.resolve(null),
     });
-    await apiFetch(request());
-    expect(auth(0)).toBeNull();
+    await expect(apiFetch(request())).rejects.toMatchObject({
+      status: 401,
+      reason: 'session_expired',
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('renews after an expired token (unauthenticated) as after a revoked one', async () => {
+    let calls = 0;
+    const { apiFetch, refresh } = withRefresh(async () => {
+      calls += 1;
+      return calls === 1 ? json(401, { ...expired, reason: 'unauthenticated' }) : json(200, {});
+    });
+    await expect(apiFetch(request())).resolves.toMatchObject({ status: 200 });
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('never sends a wrong current password twice: other 401s are not retried', async () => {
+    const { apiFetch, fetch, refresh } = withRefresh(async () =>
+      json(401, { ...expired, title: 'Wrong password', reason: 'invalid_credentials' }),
+    );
+    await expect(apiFetch(post())).rejects.toMatchObject({ reason: 'invalid_credentials' });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it('does not renew for other errors, or when no member is signed in', async () => {

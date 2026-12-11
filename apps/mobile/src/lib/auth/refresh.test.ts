@@ -36,7 +36,8 @@ const setUp = (overrides: Partial<RefresherDeps> = {}) => {
     onSaveFailed: jest.fn(),
     ...overrides,
   };
-  return { deps, refresh: createRefresher(deps), stored: () => stored };
+  const refresher = createRefresher(deps);
+  return { deps, refresh: refresher.refresh, remember: refresher.remember, stored: () => stored };
 };
 
 describe('createRefresher', () => {
@@ -106,6 +107,40 @@ describe('createRefresher', () => {
     });
     await expect(refresh()).resolves.toMatchObject({ token: 'access-1' });
     expect(deps.onSaveFailed).toHaveBeenCalledWith(failure);
+    // Storage still holds the used token; the next refresh must not send it (`token_reuse`).
+    await expect(refresh()).resolves.toMatchObject({ token: 'access-2' });
+    expect(deps.exchange).toHaveBeenLastCalledWith('refresh-1');
+  });
+
+  it('uses a token remembered from outside, and storage again once it is forgotten', async () => {
+    const { deps, refresh, remember } = setUp();
+    remember('refresh-signed-in');
+    await refresh();
+    expect(deps.exchange).toHaveBeenLastCalledWith('refresh-signed-in');
+    remember(null);
+    await refresh();
+    // Storage now holds refresh-1, saved by the first refresh.
+    expect(deps.exchange).toHaveBeenLastCalledWith('refresh-1');
+  });
+
+  it('forgets the token in memory when the server ends the session', async () => {
+    const exchange = jest
+      .fn<Promise<TokenPair>, [string]>()
+      .mockResolvedValueOnce(pair(1))
+      .mockRejectedValueOnce(refused('token_reuse'))
+      .mockResolvedValueOnce(pair(3));
+    const { refresh } = setUp({
+      exchange,
+      saveRefreshToken: jest.fn(async () => Promise.reject(new Error('locked'))),
+    });
+    await refresh();
+    await expect(refresh()).resolves.toBeNull();
+    await refresh();
+    expect(exchange.mock.calls.map(([token]) => token)).toEqual([
+      'refresh-0',
+      'refresh-1',
+      'refresh-0',
+    ]);
   });
 
   it('tries again after a failed refresh', async () => {

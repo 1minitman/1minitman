@@ -44,7 +44,7 @@ const isLocale = (value: string): value is Locale => (LOCALES as readonly string
 export const createSessionClient = (deps: SessionDeps) => {
   let ended: (reason: string) => Promise<void> = () => Promise.resolve();
 
-  const refresh = createRefresher({
+  const { refresh, remember } = createRefresher({
     readRefreshToken: deps.readRefreshToken,
     saveRefreshToken: deps.saveRefreshToken,
     exchange: deps.exchange,
@@ -90,6 +90,7 @@ export const createSessionClient = (deps: SessionDeps) => {
      */
     begin: async (pair: TokenPair, signal?: AbortSignal): Promise<SessionMember> => {
       await deps.saveRefreshToken(pair.refresh_token);
+      remember(pair.refresh_token);
       const access = {
         token: pair.access_token,
         expiresAt: Date.parse(pair.access_token_expires_at),
@@ -104,6 +105,7 @@ export const createSessionClient = (deps: SessionDeps) => {
     signOut: async (): Promise<void> => {
       const token = deps.store().accessToken;
       if (token) await deps.logout(token).catch(() => undefined);
+      remember(null);
       await ended('signed_out');
     },
 

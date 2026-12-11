@@ -147,6 +147,29 @@ describe('createSessionClient', () => {
     expect(refreshToken()).toBe('refresh-7');
   });
 
+  const failFirstSave = () =>
+    jest
+      .fn<Promise<void>, [string]>()
+      .mockRejectedValueOnce(new Error('locked'))
+      .mockResolvedValue(undefined);
+
+  it("renews a new sign-in with its own token, never an earlier session's", async () => {
+    const { client, deps } = setUp({ saveRefreshToken: failFirstSave() });
+    await client.restore(); // saving refresh-1 fails: it is kept in memory only
+    await client.begin(pair(7));
+    await client.refreshAccessToken();
+    expect(deps.exchange).toHaveBeenLastCalledWith('refresh-7');
+  });
+
+  it('forgets the token in memory at sign-out', async () => {
+    const { client, deps } = setUp({ saveRefreshToken: failFirstSave() });
+    await client.restore();
+    await client.signOut();
+    await client.refreshAccessToken();
+    // Only storage is left (in the app, sign-out has emptied it too).
+    expect(deps.exchange).toHaveBeenLastCalledWith('refresh-0');
+  });
+
   it('does not begin a session whose refresh token cannot be kept', async () => {
     const failure = new Error('keychain locked');
     const { client, deps, state } = setUp({
