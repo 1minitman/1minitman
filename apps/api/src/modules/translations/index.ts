@@ -33,6 +33,7 @@ export {
   createDirectorySnapshotStore,
   createMemorySnapshotStore,
 } from './infrastructure/snapshot-store';
+export { createR2SnapshotStore, snapshotStoreFromEnv } from './infrastructure/r2-snapshot-store';
 export { bundleText, importPlan, mergeBundle } from './domain/bundle';
 // The ICU syntax check, for MOD-11's template preview (MOD-11-API-04b).
 export { icuProblem } from './domain/messages';

@@ -35,3 +35,29 @@ variable "waf_custom_rules" {
     error_message = "The Cloudflare free plan allows at most five custom rules [OD-06]."
   }
 }
+
+variable "account_id" {
+  description = "Cloudflare account id; needed only for staff mail routing (the destination address is account-wide)."
+  type        = string
+  default     = null
+}
+
+variable "staff_mail_subdomain" {
+  description = "Subdomain of the zone that receives the staff address (GAP-MOD01-55), e.g. \"staff.<zone>\". Empty (default): no mail routing."
+  type        = string
+  default     = ""
+}
+
+variable "staff_mail_local_part" {
+  description = "Local part of the staff address on staff_mail_subdomain."
+  type        = string
+  default     = "admin-c"
+}
+
+variable "staff_mail_destination" {
+  description = "Where the staff address forwards. Personal data: set only through TF_VAR_staff_mail_destination or the git-ignored terraform.tfvars, never committed."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
