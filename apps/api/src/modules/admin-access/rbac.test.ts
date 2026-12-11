@@ -172,6 +172,16 @@ describe.skipIf(!url)('roles and grants on PostgreSQL (rules 25–31)', () => {
     return access.approvals.approve(actor(decider), asked.approvalId, null);
   };
 
+  /** The approval's `target_id` and its action's audit row's, after execution (TRX-178). */
+  const targetsOf = async (approvalId: string, action: string) => {
+    const [row] = await database.db.execute<{ approval: string | null; audit: string | null }>(sql`
+      SELECT a.target_id AS approval,
+             (SELECT l.target_id FROM admin_audit_log l
+               WHERE l.approval_id = a.id AND l.action = ${action}) AS audit
+        FROM admin_approvals a WHERE a.id = ${approvalId}::uuid`);
+    return row;
+  };
+
   const permissionsOf = async (roleId: string) =>
     (
       await database.db
@@ -230,6 +240,12 @@ describe.skipIf(!url)('roles and grants on PostgreSQL (rules 25–31)', () => {
       .where(eq(adminRoles.key, `c_reviewer_${letters}`));
     expect(copy?.isSystem).toBe(false);
     expect(await permissionsOf(copy?.id ?? '')).toEqual(await permissionsOf(reviewer));
+    // The clone's request names the role it made (TRX-178).
+    expect(clone.ok && clone.approval.targetId).toBe(copy?.id ?? null);
+    expect(await targetsOf(clone.ok ? clone.approval.id : '', 'role.clone')).toEqual({
+      approval: copy?.id ?? null,
+      audit: copy?.id ?? null,
+    });
   });
 
   test('create: a key in use is 409 duplicate; a missing dependency is 422 naming it', async () => {
@@ -251,6 +267,15 @@ describe.skipIf(!url)('roles and grants on PostgreSQL (rules 25–31)', () => {
       permissions: ['users.ban', 'users.read'],
     });
     expect(made.ok).toBe(true);
+    // The request names the role it made (TRX-178).
+    const [created] = await database.db
+      .select({ id: adminRoles.id })
+      .from(adminRoles)
+      .where(eq(adminRoles.key, key));
+    expect(await targetsOf(made.ok ? made.approval.id : '', 'role.create')).toEqual({
+      approval: created?.id ?? null,
+      audit: created?.id ?? null,
+    });
     expect(await ask(manager, 'role.create', null, { ...base, permissions: [] })).toMatchObject({
       ok: false,
       code: 'duplicate',

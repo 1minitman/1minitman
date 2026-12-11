@@ -459,6 +459,14 @@ describe.skipIf(!adminUrl || !memberUrl)('the catalogue API on PostgreSQL', () =
         .from(adminAuditLog)
         .where(eq(adminAuditLog.approvalId, approvalId));
       expect(actions.map((entry) => entry.action)).toContain('report_reason.create');
+      // Executed, the request names the reason by its key, as its audit row does (TRX-178).
+      const [named] = (await database.db.execute(
+        sql`SELECT a.target_id AS approval,
+                   (SELECT l.target_id FROM admin_audit_log l
+                     WHERE l.approval_id = a.id AND l.action = 'report_reason.create') AS audit
+              FROM admin_approvals a WHERE a.id = ${approvalId}::uuid`,
+      )) as unknown as { approval: string | null; audit: string | null }[];
+      expect(named).toEqual({ approval: reasonKey, audit: reasonKey });
     });
 
     test('a second create of the same key is refused when decided (duplicate)', async () => {

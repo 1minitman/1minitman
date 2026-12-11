@@ -397,7 +397,14 @@ export const cityCreateExecutor: ApprovalExecutor<CityCreate> = {
               ${point(change.latitude, change.longitude)}, ${change.timezone}, ${change.is_popular},
               ${change.market_status}, ${change.launch_note_key}, ${change.display_order},
               ${approvalId}::uuid)`);
-    return { before: null, after: { id, ...change }, plain: ['id', ...Object.keys(change)] };
+    // `target_id` is set above, for the trigger; reporting it names the city on the audit row too
+    // (TRX-178).
+    return {
+      before: null,
+      after: { id, ...change },
+      plain: ['id', ...Object.keys(change)],
+      createdId: String(id),
+    };
   },
 };
 
