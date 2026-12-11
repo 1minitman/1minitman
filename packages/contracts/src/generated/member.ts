@@ -4809,6 +4809,11 @@ export interface components {
             /** @description Install identifier, 8 to 128 printable ASCII characters. */
             device_id: string;
             integrity_token?: string | null;
+            device?: components["schemas"]["DeviceDetails"];
+        };
+        DeviceDetails: {
+            model?: string;
+            os_version?: string;
         };
         CodeSent: {
             destination_hint: string;
@@ -4867,6 +4872,7 @@ export interface components {
             integrity_token?: string | null;
             /** @enum {string} */
             locale: "en" | "pcm" | "fr";
+            device?: components["schemas"]["DeviceDetails"];
         };
         OAuthSignInResponse: components["schemas"]["MemberSignedIn"] | components["schemas"]["MemberWebSignedIn"] | components["schemas"]["DeviceConfirmationRequired"] | components["schemas"]["OAuthLinkRequired"] | components["schemas"]["OAuthNotLinked"] | components["schemas"]["OAuthAccountExists"];
         OAuthLinkRequired: {
@@ -4901,6 +4907,7 @@ export interface components {
                 first?: string;
                 last?: string;
             };
+            device?: components["schemas"]["DeviceDetails"];
         };
         OAuthLinkStartRequest: {
             link_token: string;
@@ -5065,6 +5072,7 @@ export interface components {
             /** @description Install identifier, 8 to 128 printable ASCII characters. */
             device_id: string;
             integrity_token?: string | null;
+            device?: components["schemas"]["DeviceDetails"];
         };
         SignInMethods: {
             methods: components["schemas"]["SignInMethod"][];

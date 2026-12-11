@@ -2,6 +2,7 @@ import { emailStartRoute, emailVerifyRoute } from '@1minitman/contracts/routes';
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
 import { clientIp, rateLimit, type RateLimits } from '../../../platform/rate-limit';
+import { detailsOf } from './sign-in-routes';
 import { answerTokens, webMode, type WebSessionOptions } from './web-session';
 import type { EmailSignup } from '../application/email-signup';
 
@@ -48,6 +49,7 @@ export const mountSignupRoutes = (router: Router, deps: SignupRoutesDeps): Route
       locale: body.locale,
       platform: c.req.valid('header')['x-client-platform'],
       ip: clientIp(c),
+      details: detailsOf(c, body.device),
     });
     // Tokens are never logged (rule 27); the answer must not be cached on the way.
     c.header('Cache-Control', 'no-store');

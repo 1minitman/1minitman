@@ -1504,6 +1504,9 @@
             ],
             "minLength": 1,
             "maxLength": 8192
+          },
+          "device": {
+            "$ref": "#/components/schemas/DeviceDetails"
           }
         },
         "required": [
@@ -1511,6 +1514,19 @@
           "password",
           "device_id"
         ]
+      },
+      "DeviceDetails": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "os_version": {
+            "type": "string",
+            "maxLength": 40
+          }
+        }
       },
       "CodeSent": {
         "type": "object",
@@ -1767,6 +1783,9 @@
               "pcm",
               "fr"
             ]
+          },
+          "device": {
+            "$ref": "#/components/schemas/DeviceDetails"
           }
         },
         "required": [
@@ -1932,6 +1951,9 @@
                 "maxLength": 100
               }
             }
+          },
+          "device": {
+            "$ref": "#/components/schemas/DeviceDetails"
           }
         },
         "required": [
@@ -2559,6 +2581,9 @@
             ],
             "minLength": 1,
             "maxLength": 8192
+          },
+          "device": {
+            "$ref": "#/components/schemas/DeviceDetails"
           }
         },
         "required": [
