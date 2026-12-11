@@ -537,11 +537,18 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
       [configChangedEvent({ kind: 'flag', key: flag, action: 'config.flag.create' })],
       [configChangedEvent({ kind: 'remote_config', key, action: 'config.remote.update' })],
     ]);
+    // Only the config notices this test can cause: a break-glass close in another suite notifies
+    // every super admin, this grant's admin too (`breakglass.closed`; P-0293).
     expect([
       await database.db
         .select({ type: adminNotifications.type })
         .from(adminNotifications)
-        .where(eq(adminNotifications.adminId, glassGrant.adminId)),
+        .where(
+          and(
+            eq(adminNotifications.adminId, glassGrant.adminId),
+            like(adminNotifications.type, 'config.%'),
+          ),
+        ),
       news.filter((item) => item.adminId === glassGrant.adminId),
     ]).toEqual([[], []]);
   });
