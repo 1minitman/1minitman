@@ -4070,6 +4070,7 @@ export interface components {
             contacts: {
                 [key: string]: string;
             };
+            oauth: components["schemas"]["ConfigOAuth"];
         };
         ConfigUpdate: {
             /** @enum {string} */
@@ -4093,6 +4094,10 @@ export interface components {
             until: string | null;
             status_page_url: string | null;
         } | null;
+        ConfigOAuth: {
+            google_web_client_id: string | null;
+            apple_services_id: string | null;
+        };
         MemberOptionsPage: {
             items: components["schemas"]["MemberOptionItem"][];
             next_cursor: string | null;
