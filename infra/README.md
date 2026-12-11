@@ -296,6 +296,14 @@ also sends the caller's address as `X-Real-IP` and `CF-Connecting-IP`; on a same
 Cloudflare sets the origin's `CF-Connecting-IP` from `X-Real-IP`, and the API takes the client
 address from `CF-Connecting-IP` alone (`originLock`).
 
+The Worker also sends the caller's country as `X-Admin-Edge-Country`, from `request.cf.country`,
+which Cloudflare's edge derives itself, after removing any copy the caller sent; with no edge
+country it sends none. The admin API reads the country from this header only, never from
+`CF-IPCountry`, which Cloudflare does not document overwriting when a client sends its own
+(TRX-185, GAP-MOD01-58): a spoofed country could otherwise suppress the `new_country` alert. A
+change to `workers/admin-edge/worker.js` reaches staging only with `terraform apply` (the script's
+`content` is the file), which waits for the owner.
+
 ### Rotating the origin and admin edge secrets
 
 `ORIGIN_SHARED_SECRET` lives in three places that must hold one value: Railway's sealed
