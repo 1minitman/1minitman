@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { api, installRequestGuard } from '../lib/api';
 import { syncCatalogue, type Published } from '../lib/catalogue';
 import { setPublished, lookup, t } from '../lib/i18n';
+import { clientIdsOf, type ClientIds } from '../lib/oauth';
 import { maintenanceOf, recheckNeeded, RECHECK_MS, type Maintenance } from '../lib/maintenance';
 
 /**
@@ -14,9 +15,16 @@ type ConfigState = {
   maintenance: Maintenance;
   /** The public config values (`config` in the answer), such as `auth.password_min_length`. */
   settings: Readonly<Record<string, unknown>>;
+  /** The public OAuth client ids (TRX-171); unset hides that provider's button. */
+  oauth: ClientIds;
 };
 
-let state: ConfigState = { loaded: false, maintenance: { mode: 'none' }, settings: {} };
+let state: ConfigState = {
+  loaded: false,
+  maintenance: { mode: 'none' },
+  settings: {},
+  oauth: { google: undefined, apple: undefined },
+};
 const listeners = new Set<() => void>();
 const set = (next: ConfigState) => {
   state = next;
@@ -54,7 +62,12 @@ export const readConfig = async (): Promise<boolean> => {
     fetchPublished,
     apply: setPublished,
   });
-  set({ loaded: true, maintenance: maintenanceOf(data.maintenance), settings: data.config });
+  set({
+    loaded: true,
+    maintenance: maintenanceOf(data.maintenance),
+    settings: data.config,
+    oauth: clientIdsOf(data.oauth),
+  });
   return true;
 };
 
