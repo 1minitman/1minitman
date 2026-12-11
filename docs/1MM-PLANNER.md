@@ -143,7 +143,8 @@ and merge the database and contracts tasks of a module first.
 2. Only when the gate is green, open stage 2 (MOD-00 clients): admin, web and mobile lanes may run
    side by side, merged in the order admin → web → mobile.
 3. When every item of the module's exit gate (module plan, section 10) is ticked, update the
-   status board in [1MM-LOG-01](1MM-LOG-01-PROGRESS.md) and move to the next stage in the master
+   module's entry in `docs/log/module-states.json` (the board in
+   [1MM-LOG-01](1MM-LOG-01-PROGRESS.md) is generated from it) and move to the next stage in the master
    plan, section 4.2.
 
 Every later module follows the same loop: decisions answered → API stage → API gate → client stage
@@ -184,6 +185,7 @@ Agents write code, tests, documents and pull requests. These stay with you:
 
 | Version | Date        | Change                                                                                   |
 | ------- | ----------- | ---------------------------------------------------------------------------------------- |
+| v1.3    | 10 Dec 2026 | Step 3: a state change goes in `docs/log/module-states.json` (P-0206)                    |
 | v1.2    | 29 Nov 2026 | Step 6: AWS is opened only at production go-live, not for `MOD-00-OPS-01` (1MM-ADR-0083) |
 | v1.1    | 26 Nov 2026 | Step 3 notes that the start decisions are answered; link to the deferred list            |
 | v1.0    | 25 Nov 2026 | First version                                                                            |
