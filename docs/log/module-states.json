@@ -2,30 +2,30 @@
   "MOD-00": {
     "title": "Foundations and platform runtime",
     "plan": "execution/1MM-EXE-MOD-00-FOUNDATIONS.md",
-    "state": "API gate passed",
-    "since": "10 Dec 2026",
-    "openGaps": 57
+    "state": "Mobile",
+    "since": "11 Dec 2026",
+    "openGaps": 60
   },
   "MOD-01": {
     "title": "Admin access and governance",
     "plan": "execution/1MM-EXE-MOD-01-ADMIN-ACCESS-AND-GOVERNANCE.md",
-    "state": "API in progress",
-    "since": "10 Dec 2026",
-    "openGaps": 26
+    "state": "API gate passed",
+    "since": "11 Dec 2026",
+    "openGaps": 0
   },
   "MOD-02": {
     "title": "Platform configuration, catalogues and localisation",
     "plan": "execution/1MM-EXE-MOD-02-PLATFORM-CONFIG-AND-CATALOGUES.md",
-    "state": "API in progress",
-    "since": "9 Dec 2026",
-    "openGaps": 6
+    "state": "Admin",
+    "since": "10 Dec 2026",
+    "openGaps": 7
   },
   "MOD-03": {
     "title": "Member identity and authentication",
     "plan": "execution/1MM-EXE-MOD-03-MEMBER-IDENTITY-AND-AUTH.md",
-    "state": "API in progress",
+    "state": "API gate passed",
     "since": "10 Dec 2026",
-    "openGaps": 10
+    "openGaps": 12
   },
   "MOD-04": {
     "title": "Profile, media and prompts",
@@ -87,8 +87,8 @@
     "title": "Notifications and communications",
     "plan": "execution/1MM-EXE-MOD-11-NOTIFICATIONS-AND-COMMUNICATIONS.md",
     "state": "API in progress",
-    "since": "9 Dec 2026",
-    "openGaps": 12
+    "since": "11 Dec 2026",
+    "openGaps": 13
   },
   "MOD-12": {
     "title": "Groups",
@@ -141,8 +141,8 @@
   "MOD-18": {
     "title": "Analytics, overview and research",
     "plan": "execution/1MM-EXE-MOD-18-ANALYTICS-OVERVIEW-AND-RESEARCH.md",
-    "state": "Not started",
-    "since": "24 Nov 2026",
+    "state": "API in progress",
+    "since": "10 Dec 2026",
     "openGaps": 13,
     "lastEntryBefore": "P-0005"
   },

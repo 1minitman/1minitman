@@ -81,7 +81,7 @@ Rules for the board:
 ## 3. The entry format
 
 Each entry is its own file, `docs/log/entries/P-nnnn.md`, named by its id and holding one
-level-3 heading and its table, in this form. Entries before P-0150 stay in the archives,
+level-3 heading and its table, in this form. Entries before P-0200 stay in the archives,
 unchanged.
 
 ```markdown
@@ -162,8 +162,8 @@ unchanged and the red check named.
    from the private spec pack beyond cited facts, no business figures.
 8. **One log.** 1MM-LOG-01 and its entry files. No per-module or per-agent progress files. Module plans record changes of plan in
    their own change logs; they do not record progress.
-9. **Size.** Entry files are not archived. The archives of entries before P-0150 (1MM-LOG-05 to
-   1MM-LOG-07) stay as they are, linked from the log and from [1MM-INDEX](../1MM-INDEX.md).
+9. **Size.** Entry files are not archived. The archives of entries before P-0200 (1MM-LOG-05 to
+   1MM-LOG-08) stay as they are, linked from the log and from [1MM-INDEX](../1MM-INDEX.md).
 
 ## 7. How a reviewer uses the log
 
@@ -192,4 +192,4 @@ the other template changes as GAP-STD08-01 in [1MM-STD-08](1MM-STD-08-CONTRIBUTI
 | Version | Date        | Change                                                                                                                                                                                                                                                               |
 | ------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | v1.0    | 24 Nov 2026 | Approved baseline                                                                                                                                                                                                                                                    |
-| v1.1    | 10 Dec 2026 | Entries are one file each in `docs/log/entries/` from P-0150; the board is generated from `docs/log/module-states.json` and the entries by `pnpm records:board`, and refreshed by records sweeps; §1, §2 rule 4, §3, §5 item 5, §6 rules 3, 6, 8 and 9, §7 (P-0206). |
+| v1.1    | 10 Dec 2026 | Entries are one file each in `docs/log/entries/` from P-0200; the board is generated from `docs/log/module-states.json` and the entries by `pnpm records:board`, and refreshed by records sweeps; §1, §2 rule 4, §3, §5 item 5, §6 rules 3, 6, 8 and 9, §7 (P-0206). |
