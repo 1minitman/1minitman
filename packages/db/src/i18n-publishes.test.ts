@@ -3,7 +3,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import postgres from 'postgres';
 import { createDatabase } from './client';
 import { i18nPublishes } from './schema';
-import { databaseReady } from './test-env';
+import { databaseReady, TEST_COUNTRY_CODES, TEST_DIAL_CODE, TEST_LANGUAGE_CODE } from './test-env';
 import { withAdminTx } from './transactions';
 
 // Proves migration 0015 (MOD-02-DB-02, TRX-127) on a real database: the publish record of TRX-082,
@@ -123,17 +123,47 @@ describe.skipIf(!ready)('migration 0015: translation publishes and English names
     }
   });
 
+  // Other suites add test countries and languages to the same database while this one runs
+  // (platform-admin, catalogues), with no English name. The checks leave out the reserved test
+  // codes, as seeds.test.ts does, and run here with one of each present, so they cannot pass only
+  // because no other suite was running (P-0308).
+  const testCountryKeys = TEST_COUNTRY_CODES.map((code) => `country.${code.toLowerCase()}`);
+  class Rollback extends Error {}
+  const withTestRows = async (run: (tx: postgres.TransactionSql) => Promise<void>) => {
+    await sql
+      .begin(async (tx) => {
+        await tx`INSERT INTO countries (iso2, name_key, dial_code)
+                 VALUES ('QZ', 'country.qz', ${TEST_DIAL_CODE})`;
+        await tx`INSERT INTO languages (code, name_key, native_name)
+                 VALUES ('qtz', 'language.p0308', 'Synthetic')`;
+        await tx`INSERT INTO i18n_strings (key, locale, value, status)
+                 VALUES ('country.qz', 'fr', 'Pays test', 'published')`;
+        await run(tx);
+        throw new Rollback();
+      })
+      .catch((error: unknown) => {
+        if (!(error instanceof Rollback)) throw error;
+      });
+  };
+
   test('every seeded language and country name has a published English row, and only English', async () => {
-    const missing = await sql<{ key: string }[]>`
-      SELECT key FROM (SELECT name_key AS key FROM languages UNION SELECT name_key FROM countries) k
-      WHERE NOT EXISTS (
-        SELECT 1 FROM i18n_strings s WHERE s.key = k.key AND s.locale = 'en' AND s.status = 'published'
-      )`;
-    expect(missing.map((row) => row.key)).toEqual([]);
-    const other = await sql<{ n: number }[]>`
-      SELECT count(*)::int AS n FROM i18n_strings
-      WHERE (key LIKE 'lang.%' OR key LIKE 'country.%') AND locale <> 'en'`;
-    expect(other[0]?.n).toBe(0);
+    await withTestRows(async (tx) => {
+      const missing = await tx<{ key: string }[]>`
+        SELECT key FROM (
+          SELECT name_key AS key FROM languages WHERE NOT (code ~ ${TEST_LANGUAGE_CODE.source})
+          UNION
+          SELECT name_key FROM countries WHERE NOT (iso2::text = ANY(${[...TEST_COUNTRY_CODES]}))
+        ) k
+        WHERE NOT EXISTS (
+          SELECT 1 FROM i18n_strings s WHERE s.key = k.key AND s.locale = 'en' AND s.status = 'published'
+        )`;
+      expect(missing.map((row) => row.key)).toEqual([]);
+      const other = await tx<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM i18n_strings
+        WHERE (key LIKE 'lang.%' OR key LIKE 'country.%') AND locale <> 'en'
+          AND NOT (key = ANY(${testCountryKeys}))`;
+      expect(other[0]?.n).toBe(0);
+    });
     const names = await sql<{ key: string; value: string }[]>`
       SELECT key, value FROM i18n_strings
       WHERE locale = 'en' AND key IN ('lang.pcm', 'lang.fr', 'lang.ijo', 'country.ng', 'country.ci')
