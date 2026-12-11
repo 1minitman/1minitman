@@ -796,6 +796,29 @@ describe.skipIf(!url || !queueUrl || !memberUrl)('the platform admin API on Post
       expect((await call(bare, 'POST', `/jobs/${jobOk}/run`, { reason })).status).toBe(403);
     });
 
+    test('audit.verify_chain is never filed here: a run is 422 params_required, a retry 409 (TRX-181)', async () => {
+      const verify = 'audit.verify_chain';
+      const pending = async () =>
+        (await database.db.execute(sql`
+          SELECT count(*)::int AS n FROM job_run_requests
+           WHERE job_name = ${verify} AND requested_by = ${editor.adminId}::uuid`)) as unknown as {
+          n: number;
+        }[];
+      const run = await call(editor, 'POST', `/jobs/${verify}/run`, { reason });
+      expect(run.status).toBe(422);
+      expect(await json(run)).toMatchObject({ reason: 'validation', cause: 'params_required' });
+      expect(
+        JSON.stringify(await json(await call(editor, 'POST', `/jobs/${verify}/run`, { reason }))),
+      ).toContain('POST /audit/chain-runs');
+      // A retry would repeat another admin's range: refused before the queue is read.
+      const retry = await createPlatformAdminRepository(database).requestRun(
+        { actorKind: 'admin', adminId: editor.adminId, permissionKey: 'jobs.run', reason },
+        { name: verify, kind: 'retry', sourceJobId: crypto.randomUUID() },
+      );
+      expect(retry).toMatchObject({ ok: false, code: 'illegal_state' });
+      expect(await pending()).toEqual([{ n: 0 }]);
+    });
+
     test('without a readable queue the catalogue still answers; runs are 503', async () => {
       // The member login has no access to the pgboss schema.
       const blind = createPlatformAdminRepository(member);
