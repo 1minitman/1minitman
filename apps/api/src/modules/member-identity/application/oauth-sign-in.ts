@@ -2,7 +2,7 @@ import { withMemberTx, type Database, type Tx } from '@1minitman/db';
 import { createHash } from 'node:crypto';
 import { ProblemError } from '../../../platform/errors';
 import type { Logger } from '../../../platform/logger';
-import { fingerprintHash, type IntegrityVerdict } from '../domain/device';
+import { fingerprintHash, type DeviceDetails, type IntegrityVerdict } from '../domain/device';
 import { destinationHint } from '../domain/otp';
 import {
   ProviderTokenInvalid,
@@ -62,7 +62,10 @@ export interface NewProviderAccount {
   firstName: string | null;
   lastName: string | null;
   locale: 'en' | 'pcm' | 'fr';
-  device: Pick<SignInDevice, 'fingerprintHash' | 'platform' | 'integrity' | 'ip'>;
+  device: Pick<
+    SignInDevice,
+    'fingerprintHash' | 'platform' | 'integrity' | 'ip' | 'model' | 'osVersion' | 'city'
+  >;
 }
 
 export interface LinkIdentityInput {
@@ -128,6 +131,8 @@ export interface OAuthSignInInput {
   locale: 'en' | 'pcm' | 'fr' | null;
   name: { first?: string; last?: string } | null;
   ip: string | null;
+  /** Display only, cleaned (TRX-182). */
+  details?: DeviceDetails;
 }
 
 type Session = Extract<
@@ -431,6 +436,9 @@ export const createOAuthSignIn = (deps: OAuthSignInDeps) => {
       platform: input.platform,
       integrity,
       ip: input.ip,
+      model: input.details?.model ?? null,
+      osVersion: input.details?.osVersion ?? null,
+      city: input.details?.city ?? null,
     };
     return decide(input, identity, device, true);
   };

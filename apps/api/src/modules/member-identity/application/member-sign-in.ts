@@ -4,7 +4,7 @@ import type { MemberPrincipal } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
 import type { Logger } from '../../../platform/logger';
 import { dummyPasswordHash, verifyPassword } from '../../../platform/passwords';
-import { fingerprintHash, type IntegrityVerdict } from '../domain/device';
+import { fingerprintHash, type DeviceDetails, type IntegrityVerdict } from '../domain/device';
 import type { SessionRevokeReason } from '@1minitman/db/schema';
 import type { CodeEmailSender, IntegrityVerifier } from './credential-ports';
 import { accountSubject, type LockoutService } from './lockout-service';
@@ -117,6 +117,8 @@ export interface LoginInput {
   platform: 'ios' | 'android' | 'web';
   appVersion: string | null;
   ip: string | null;
+  /** Display only, cleaned (TRX-182). */
+  details?: DeviceDetails;
 }
 
 export interface CodeSent {
@@ -233,6 +235,9 @@ export const createMemberSignIn = (deps: MemberSignInDeps) => {
           integrity,
           appVersion: input.appVersion,
           ip: input.ip,
+          model: input.details?.model ?? null,
+          osVersion: input.details?.osVersion ?? null,
+          city: input.details?.city ?? null,
         },
       }),
     );
