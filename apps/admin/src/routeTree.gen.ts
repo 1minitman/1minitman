@@ -26,10 +26,13 @@ import { Route as EnrolPasswordRouteImport } from './routes/enrol.password'
 import { Route as EnrolRecoveryCodesRouteImport } from './routes/enrol.recovery-codes'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as PlatformAppVersionsRouteImport } from './routes/platform.app-versions'
+import { Route as PlatformJobsRouteImport } from './routes/platform.jobs'
 import { Route as PlatformMaintenanceRouteImport } from './routes/platform.maintenance'
 import { Route as PlatformMarketsRouteImport } from './routes/platform.markets'
 import { Route as PlatformRateLimitsRouteImport } from './routes/platform.rate-limits'
 import { Route as PlatformRemoteConfigRouteImport } from './routes/platform.remote-config'
+import { Route as PlatformVendorsRouteImport } from './routes/platform.vendors'
+import { Route as PlatformWebhooksRouteImport } from './routes/platform.webhooks'
 import { Route as SignInIndexRouteImport } from './routes/sign-in.index'
 import { Route as SignInMfaRouteImport } from './routes/sign-in.mfa'
 import { Route as AccessAdminsIndexRouteImport } from './routes/access.admins.index'
@@ -133,6 +136,11 @@ const PlatformAppVersionsRoute = PlatformAppVersionsRouteImport.update({
   path: '/platform/app-versions',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PlatformJobsRoute = PlatformJobsRouteImport.update({
+  id: '/platform/jobs',
+  path: '/platform/jobs',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PlatformMaintenanceRoute = PlatformMaintenanceRouteImport.update({
   id: '/platform/maintenance',
   path: '/platform/maintenance',
@@ -151,6 +159,16 @@ const PlatformRateLimitsRoute = PlatformRateLimitsRouteImport.update({
 const PlatformRemoteConfigRoute = PlatformRemoteConfigRouteImport.update({
   id: '/platform/remote-config',
   path: '/platform/remote-config',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformVendorsRoute = PlatformVendorsRouteImport.update({
+  id: '/platform/vendors',
+  path: '/platform/vendors',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformWebhooksRoute = PlatformWebhooksRouteImport.update({
+  id: '/platform/webhooks',
+  path: '/platform/webhooks',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SignInIndexRoute = SignInIndexRouteImport.update({
@@ -258,10 +276,13 @@ export interface FileRoutesByFullPath {
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
   '/invite/$token': typeof InviteTokenRoute
   '/platform/app-versions': typeof PlatformAppVersionsRoute
+  '/platform/jobs': typeof PlatformJobsRoute
   '/platform/maintenance': typeof PlatformMaintenanceRoute
   '/platform/markets': typeof PlatformMarketsRoute
   '/platform/rate-limits': typeof PlatformRateLimitsRoute
   '/platform/remote-config': typeof PlatformRemoteConfigRoute
+  '/platform/vendors': typeof PlatformVendorsRoute
+  '/platform/webhooks': typeof PlatformWebhooksRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in/': typeof SignInIndexRoute
   '/access/admins/$adminId': typeof AccessAdminsAdminIdRoute
@@ -298,10 +319,13 @@ export interface FileRoutesByTo {
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
   '/invite/$token': typeof InviteTokenRoute
   '/platform/app-versions': typeof PlatformAppVersionsRoute
+  '/platform/jobs': typeof PlatformJobsRoute
   '/platform/maintenance': typeof PlatformMaintenanceRoute
   '/platform/markets': typeof PlatformMarketsRoute
   '/platform/rate-limits': typeof PlatformRateLimitsRoute
   '/platform/remote-config': typeof PlatformRemoteConfigRoute
+  '/platform/vendors': typeof PlatformVendorsRoute
+  '/platform/webhooks': typeof PlatformWebhooksRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in': typeof SignInIndexRoute
   '/access/admins/$adminId': typeof AccessAdminsAdminIdRoute
@@ -339,10 +363,13 @@ export interface FileRoutesById {
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
   '/invite/$token': typeof InviteTokenRoute
   '/platform/app-versions': typeof PlatformAppVersionsRoute
+  '/platform/jobs': typeof PlatformJobsRoute
   '/platform/maintenance': typeof PlatformMaintenanceRoute
   '/platform/markets': typeof PlatformMarketsRoute
   '/platform/rate-limits': typeof PlatformRateLimitsRoute
   '/platform/remote-config': typeof PlatformRemoteConfigRoute
+  '/platform/vendors': typeof PlatformVendorsRoute
+  '/platform/webhooks': typeof PlatformWebhooksRoute
   '/sign-in/mfa': typeof SignInMfaRoute
   '/sign-in/': typeof SignInIndexRoute
   '/access/admins/$adminId': typeof AccessAdminsAdminIdRoute
@@ -381,10 +408,13 @@ export interface FileRouteTypes {
     | '/enrol/recovery-codes'
     | '/invite/$token'
     | '/platform/app-versions'
+    | '/platform/jobs'
     | '/platform/maintenance'
     | '/platform/markets'
     | '/platform/rate-limits'
     | '/platform/remote-config'
+    | '/platform/vendors'
+    | '/platform/webhooks'
     | '/sign-in/mfa'
     | '/sign-in/'
     | '/access/admins/$adminId'
@@ -421,10 +451,13 @@ export interface FileRouteTypes {
     | '/enrol/recovery-codes'
     | '/invite/$token'
     | '/platform/app-versions'
+    | '/platform/jobs'
     | '/platform/maintenance'
     | '/platform/markets'
     | '/platform/rate-limits'
     | '/platform/remote-config'
+    | '/platform/vendors'
+    | '/platform/webhooks'
     | '/sign-in/mfa'
     | '/sign-in'
     | '/access/admins/$adminId'
@@ -461,10 +494,13 @@ export interface FileRouteTypes {
     | '/enrol/recovery-codes'
     | '/invite/$token'
     | '/platform/app-versions'
+    | '/platform/jobs'
     | '/platform/maintenance'
     | '/platform/markets'
     | '/platform/rate-limits'
     | '/platform/remote-config'
+    | '/platform/vendors'
+    | '/platform/webhooks'
     | '/sign-in/mfa'
     | '/sign-in/'
     | '/access/admins/$adminId'
@@ -502,10 +538,13 @@ export interface RootRouteChildren {
   EnrolRecoveryCodesRoute: typeof EnrolRecoveryCodesRoute
   InviteTokenRoute: typeof InviteTokenRoute
   PlatformAppVersionsRoute: typeof PlatformAppVersionsRoute
+  PlatformJobsRoute: typeof PlatformJobsRoute
   PlatformMaintenanceRoute: typeof PlatformMaintenanceRoute
   PlatformMarketsRoute: typeof PlatformMarketsRoute
   PlatformRateLimitsRoute: typeof PlatformRateLimitsRoute
   PlatformRemoteConfigRoute: typeof PlatformRemoteConfigRoute
+  PlatformVendorsRoute: typeof PlatformVendorsRoute
+  PlatformWebhooksRoute: typeof PlatformWebhooksRoute
   SignInMfaRoute: typeof SignInMfaRoute
   SignInIndexRoute: typeof SignInIndexRoute
   AccessAdminsAdminIdRoute: typeof AccessAdminsAdminIdRoute
@@ -646,6 +685,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlatformAppVersionsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/platform/jobs': {
+      id: '/platform/jobs'
+      path: '/platform/jobs'
+      fullPath: '/platform/jobs'
+      preLoaderRoute: typeof PlatformJobsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/platform/maintenance': {
       id: '/platform/maintenance'
       path: '/platform/maintenance'
@@ -672,6 +718,20 @@ declare module '@tanstack/react-router' {
       path: '/platform/remote-config'
       fullPath: '/platform/remote-config'
       preLoaderRoute: typeof PlatformRemoteConfigRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/vendors': {
+      id: '/platform/vendors'
+      path: '/platform/vendors'
+      fullPath: '/platform/vendors'
+      preLoaderRoute: typeof PlatformVendorsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/webhooks': {
+      id: '/platform/webhooks'
+      path: '/platform/webhooks'
+      fullPath: '/platform/webhooks'
+      preLoaderRoute: typeof PlatformWebhooksRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sign-in/': {
@@ -814,10 +874,13 @@ const rootRouteChildren: RootRouteChildren = {
   EnrolRecoveryCodesRoute: EnrolRecoveryCodesRoute,
   InviteTokenRoute: InviteTokenRoute,
   PlatformAppVersionsRoute: PlatformAppVersionsRoute,
+  PlatformJobsRoute: PlatformJobsRoute,
   PlatformMaintenanceRoute: PlatformMaintenanceRoute,
   PlatformMarketsRoute: PlatformMarketsRoute,
   PlatformRateLimitsRoute: PlatformRateLimitsRoute,
   PlatformRemoteConfigRoute: PlatformRemoteConfigRoute,
+  PlatformVendorsRoute: PlatformVendorsRoute,
+  PlatformWebhooksRoute: PlatformWebhooksRoute,
   SignInMfaRoute: SignInMfaRoute,
   SignInIndexRoute: SignInIndexRoute,
   AccessAdminsAdminIdRoute: AccessAdminsAdminIdRoute,
