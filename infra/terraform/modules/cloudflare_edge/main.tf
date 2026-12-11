@@ -65,3 +65,51 @@ resource "cloudflare_ruleset" "waf_custom" {
     }
   ]
 }
+
+# Staff mail routing (MOD-01-OPS-followup-staff-mail-routing, P-0342; GAP-MOD01-55): one staff
+# address on a subdomain of the zone, forwarded by Cloudflare Email Routing to a destination the
+# owner gives (never in the repository). A subdomain, never the zone itself, so the zone's own MX
+# records are left alone. Off while staff_mail_subdomain is empty. Cloudflare mails the
+# destination a verification link; nothing is forwarded until it is clicked.
+locals {
+  staff_mail         = var.staff_mail_subdomain != ""
+  staff_mail_address = "${var.staff_mail_local_part}@${var.staff_mail_subdomain}"
+}
+
+resource "cloudflare_email_routing_dns" "staff" {
+  count = local.staff_mail ? 1 : 0
+
+  zone_id = var.zone_id
+  name    = var.staff_mail_subdomain
+}
+
+resource "cloudflare_email_routing_address" "staff" {
+  count = local.staff_mail ? 1 : 0
+
+  account_id = var.account_id
+  email      = var.staff_mail_destination
+
+  lifecycle {
+    precondition {
+      condition     = var.account_id != null && var.staff_mail_destination != null
+      error_message = "Staff mail routing needs the account id and staff_mail_destination (TF_VAR_staff_mail_destination or the git-ignored terraform.tfvars)."
+    }
+  }
+}
+
+resource "cloudflare_email_routing_rule" "staff" {
+  count = local.staff_mail ? 1 : 0
+
+  zone_id = var.zone_id
+  name    = "Staff test mailbox (GAP-MOD01-55)"
+  enabled = true
+  matchers = [
+    { type = "literal", field = "to", value = local.staff_mail_address },
+  ]
+  actions = [
+    { type = "forward", value = [cloudflare_email_routing_address.staff[0].email] },
+  ]
+
+  depends_on = [cloudflare_email_routing_dns.staff]
+}
+

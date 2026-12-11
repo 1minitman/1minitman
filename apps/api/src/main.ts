@@ -86,11 +86,7 @@ import {
 import { createRedisIdempotencyStore } from './platform/idempotency';
 import { createLogger } from './platform/logger';
 import { createR2Storage, r2ConfigFromEnv } from './platform/storage';
-import {
-  createDirectorySnapshotStore,
-  createTranslationsModule,
-  icuProblem,
-} from './modules/translations';
+import { createTranslationsModule, snapshotStoreFromEnv, icuProblem } from './modules/translations';
 import {
   createRequestMetrics,
   createSentryTelemetry,
@@ -357,19 +353,19 @@ if (env.APP_ENV !== 'local' && !env.ADMIN_EDGE_SECRET) {
   });
 }
 
-// Translations (MOD-02-API-08): publish snapshots go to a directory until the owner creates an
-// R2 bucket for them (TRX-129). On a hosted service that directory does not outlive a deploy, so
-// there it is not durable and a publish is refused with 503 (GAP-MOD02-17).
+// Translations (MOD-02-API-08): publish snapshots go to the R2 bucket when
+// R2_BUCKET_I18N_SNAPSHOTS is set (P-0346), else to a directory (TRX-129). On a hosted service
+// that directory does not outlive a deploy, so there it is not durable and a publish is refused
+// with 503 (GAP-MOD02-17).
+const snapshots = snapshotStoreFromEnv(env);
 const translations = createTranslationsModule({
   adminDatabase,
   memberDatabase: database,
-  snapshots: createDirectorySnapshotStore(env.I18N_SNAPSHOT_DIR, {
-    durable: env.APP_ENV === 'local',
-  }),
+  snapshots,
 });
-if (env.APP_ENV !== 'local') {
-  logger.warn('translation publishing is off: no R2 bucket for snapshots yet', {
-    missing: ['an R2 bucket for i18n snapshots (owner item, TRX-129)'],
+if (!snapshots.durable) {
+  logger.warn('translation publishing is off: no R2 bucket for snapshots', {
+    missing: ['R2_BUCKET_I18N_SNAPSHOTS'],
   });
 }
 
