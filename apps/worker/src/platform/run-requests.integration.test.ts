@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
+import { acquireSharedTablesLock } from '@1minitman/db/test-support';
 import { PgBoss } from 'pg-boss';
 import { postgresCatalogue } from './catalogue';
 import { processRunRequests, RUN_REQUEST_ACTIONS, RUN_REQUEST_TARGET } from './run-requests';
@@ -25,7 +26,13 @@ describe.skipIf(!databaseTestsReady)('job_run_requests poller', () => {
     queue: boss,
   });
 
+  let releaseLock: (() => Promise<void>) | undefined;
+
   beforeAll(async () => {
+    // processRunRequests takes every pending request in the table. The API's run and retry tests
+    // file theirs under the shared lock and remove them before letting go; holding it for this
+    // whole run keeps their requests out of these counts, and these passes away from theirs.
+    releaseLock = await acquireSharedTablesLock(workerUrl);
     database = createDatabase({ url: workerUrl ?? '', surface: 'worker', appEnv: 'local', max: 4 });
     for (const [name, active] of [
       [names.runnable, true],
@@ -50,7 +57,7 @@ describe.skipIf(!databaseTestsReady)('job_run_requests poller', () => {
     started = true;
     await boss.createQueue(names.runnable);
     await boss.createQueue(names.inactive);
-  });
+  }, 120_000);
 
   afterAll(async () => {
     const all = Object.values(names);
@@ -63,6 +70,7 @@ describe.skipIf(!databaseTestsReady)('job_run_requests poller', () => {
     await database.sql`DELETE FROM admin_users WHERE id = ${admin}`;
     await database.sql`DELETE FROM worker_jobs WHERE name = ANY(${all})`;
     await database.close();
+    await releaseLock?.();
   });
 
   const request = async (name: string, sourceJobId: string | null = null) => {

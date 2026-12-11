@@ -9,11 +9,16 @@
 //   X-Real-IP and     the caller's address. On a same-zone subrequest Cloudflare sets the origin's
 //   CF-Connecting-IP  CF-Connecting-IP from X-Real-IP (Cloudflare, "HTTP headers", "CF-Connecting-
 //                     IP in Worker subrequests"); the API takes the client address from
-//                     CF-Connecting-IP and nowhere else (originLock), so both carry the caller's.
+//                     CF-Connecting-IP and nowhere else (originLock), so both carry the caller's;
+//   X-Admin-Edge-     the caller's country from `request.cf.country`, which Cloudflare's edge
+//   Country           derives itself (TRX-185, GAP-MOD01-58). Cloudflare does not document dropping
+//                     a client's own CF-IPCountry, so the admin API reads only this header; any copy
+//                     the client sent is removed first, and with no edge country it stays unset.
 // The API host must be in the same zone as the admin host for the address to hold.
 // Nothing is cached, nothing is logged, and the response (Set-Cookie included) passes through.
 
 const PREFIX = '/admin/v1';
+const COUNTRY_HEADER = 'X-Admin-Edge-Country';
 
 export default {
   async fetch(request, env) {
@@ -37,6 +42,9 @@ export default {
     headers.set('X-Real-IP', callerIp);
     headers.set('CF-Connecting-IP', callerIp);
     headers.set('X-Forwarded-Host', url.host);
+    headers.delete(COUNTRY_HEADER);
+    const country = request.cf?.country;
+    if (typeof country === 'string' && country !== '') headers.set(COUNTRY_HEADER, country);
     const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
     return fetch(target, {
       method: request.method,
