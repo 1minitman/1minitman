@@ -215,6 +215,8 @@ const newRoleExecutor = (action: 'role.create' | 'role.clone'): ApprovalExecutor
       before: null,
       after: { id: role?.id, ...change },
       plain: ['id', 'key', 'name', 'description', 'max_holders', 'permissions', 'source_role_id'],
+      // The request named no role: it names the one made (TRX-178).
+      ...(role ? { createdId: role.id } : {}),
     };
   },
 });
