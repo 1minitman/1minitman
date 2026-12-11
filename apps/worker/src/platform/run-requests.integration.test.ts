@@ -166,4 +166,36 @@ describe.skipIf(!databaseTestsReady)('job_run_requests poller', () => {
     }
     for (const jobId of failedIds) await boss.deleteJob(names.runnable, jobId);
   });
+
+  test('audit.verify_chain: a request without its range is refused; with it, the range and who asked are sent (TRX-181)', async () => {
+    const verify = 'audit.verify_chain';
+    // One pending run per job: a request left by another file would be taken first.
+    await database.sql`DELETE FROM job_run_requests WHERE job_name = ${verify} AND status = 'pending'`;
+    const hadQueue = (await boss.getQueue(verify)) !== null;
+    if (!hadQueue) await boss.createQueue(verify);
+    const ids: string[] = [];
+    try {
+      const bare = await request(verify);
+      ids.push(bare);
+      expect(await processRunRequests(deps())).toMatchObject({ sent: 0, refused: 1 });
+      expect(await stateOf(bare)).toMatchObject({
+        status: 'refused',
+        detail: 'this job runs only with parameters, from POST /audit/chain-runs',
+      });
+
+      const range = { from: '2026-12-01T00:00:00.000Z', to: '2026-12-02T00:00:00.000Z' };
+      const [row] = await database.sql<{ id: string }[]>`
+        INSERT INTO job_run_requests (job_name, kind, requested_by, params)
+        VALUES (${verify}, 'run', ${admin}, ${JSON.stringify(range)}::jsonb)
+        RETURNING id`;
+      ids.push(row!.id);
+      expect(await processRunRequests(deps())).toMatchObject({ sent: 1 });
+      const job = await boss.getJobById(verify, row!.id);
+      expect(job?.data).toEqual({ ...range, requested_by: admin });
+      await boss.deleteJob(verify, row!.id);
+    } finally {
+      await database.sql`DELETE FROM job_run_requests WHERE id = ANY(${ids}::uuid[])`;
+      if (!hadQueue) await boss.deleteQueue(verify);
+    }
+  });
 });
