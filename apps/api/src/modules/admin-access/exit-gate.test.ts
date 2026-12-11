@@ -145,7 +145,6 @@ const EXIT_GATE: Record<number, Row> = {
  * A gap that opens or closes fails the test until this list follows it.
  */
 const OPEN_GAPS: Record<string, string> = {
-  'GAP-MOD01-32': 'impossible travel, city and ASN on sessions wait on an owner edge setting',
   'GAP-MOD01-34': "device enforcement and device certificates are the owner's (production, guards)",
 };
 
@@ -154,7 +153,8 @@ type Status = 'open' | 'decided' | 'closed' | 'resolved' | 'deferred' | 'carried
 /**
  * How a §12 status cell reads, first match wins. `carried`: a named later task, module or test
  * builds it. `waits`: the cell names what waits on the gap and the row's decision is still open
- * or the owner's, so it counts as open. GAP-MOD01-33 (nothing until incident 10,000) is MOD-17's.
+ * or the owner's, so it counts as open. A re-homed gap is carried by the module named in its row
+ * (GAP-MOD01-33, MOD-17's since 11 Dec 2026, P-0311).
  */
 const STATUS_FORMS: [RegExp, Status][] = [
   [/^Open\b/, 'open'],
@@ -164,8 +164,7 @@ const STATUS_FORMS: [RegExp, Status][] = [
   [/^Resolved$/, 'resolved'],
   [/^No$/, 'resolved'],
   [/^Deferred: /, 'deferred'],
-  [/^Impossible travel; city and ASN on sessions$/, 'waits'],
-  [/^Nothing yet \(incident 10,000\)$/, 'carried'],
+  [/^Re-homed to MOD-\d\d §12$/, 'carried'],
   [/^Device enforcement; device certificates$/, 'waits'],
   [/^Audit contract test$/, 'carried'],
   [/^Owner: the module that creates each queue table$/, 'carried'],
@@ -256,6 +255,7 @@ describe("MOD-01's exit gate: items 1–10", () => {
     expect(classify('Owner decides; MOD-01-API-12 waits')).toBeUndefined();
     expect(classify('Part of MOD-01-API-04')).toBe('carried');
     expect(classify('`MOD-01-ADM-06b`')).toBe('carried');
+    expect(classify('Re-homed to MOD-17 §12')).toBe('carried');
   });
 
   test('item 8: what the scan does not reach is a decided §12 gap', async () => {
