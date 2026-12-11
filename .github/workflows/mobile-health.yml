@@ -88,18 +88,63 @@ jobs:
       # below stands in for that file. The budget is held on the two ARM types only: they are the
       # ones phones have; the x86 types are for emulators. The API address is the local default
       # of .env.example: it is only written into a build that is measured and thrown away.
+      # Gradle's wrapper and the downloaded plugins and libraries, so that a run does not depend on
+      # the Gradle Plugin Portal answering (MOD-00-CI-followup-app-size-foojay: on 11 Dec 2026 two
+      # runs were told the foojay-resolver plugin, which the portal does hold, was not there). Only
+      # downloads are kept, never build output, so the bundle measured is built afresh each time.
+      # The key follows the lockfile, which fixes React Native, Expo and so their Gradle versions.
+      - name: Restore the Gradle downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/wrapper/dists
+            ~/.gradle/caches/modules-2
+          key: gradle-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: gradle-${{ runner.os }}-
+      # A dependency that cannot be resolved (a plugin repository that does not answer, or answers
+      # "not found" for a while) is tried again, at most three times in all, a minute and then two
+      # apart; what the portal answers is written to the log each time. Any other failure, and a
+      # third failed resolve, fails the step at once: the build and the budget are never skipped.
       - name: Release bundle (Android, all processor types)
         working-directory: apps/mobile/android
         env:
           APP_ENV: local
           EXPO_PUBLIC_API_URL: http://localhost:4000
+          FOOJAY_MARKER: https://plugins.gradle.org/m2/org/gradle/toolchains/foojay-resolver-convention/org.gradle.toolchains.foojay-resolver-convention.gradle.plugin/1.0.0/org.gradle.toolchains.foojay-resolver-convention.gradle.plugin-1.0.0.pom
         run: |
-          JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew :app:bundleRelease --console=plain \
-            -PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86,x86_64
+          # The step's shell is `bash -e` without pipefail: without it, `tee` would hide a failure.
+          set -o pipefail
+          for attempt in 1 2 3; do
+            status=0
+            JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew :app:bundleRelease --console=plain \
+              -PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86,x86_64 \
+              2>&1 | tee "$RUNNER_TEMP/gradle.log" || status=$?
+            if [ "$status" -eq 0 ]; then exit 0; fi
+            if ! grep -qE 'was not found in any of the following sources|Could not resolve all|Could not (GET|HEAD) ' "$RUNNER_TEMP/gradle.log"; then
+              exit "$status"
+            fi
+            answer=$(curl -sS -o /dev/null -L -w '%{http_code}' "$FOOJAY_MARKER" || true)
+            if [ -z "$answer" ] || [ "$answer" = 000 ]; then answer='no answer'; fi
+            echo "Plugin Portal: ${answer} for the foojay-resolver marker."
+            if [ "$attempt" -eq 3 ]; then exit "$status"; fi
+            echo "::warning::A Gradle dependency could not be resolved (try $attempt of 3); trying again."
+            sleep $((attempt * 60))
+          done
       # bundletool is Google's tool for the store's split APKs (1MM-ADR-0086). It is the release
       # jar, checked against a pinned hash before it is run, as Trivy and gitleaks are: never an
       # action, never a moving tag. The version and the hash change together in one reviewed
       # pull request. It runs only here, in CI.
+      # Only develop's own runs (the weekly one, or one started by hand) write the cache, after a
+      # build that worked. A pull request reads it and writes nothing, so no branch's download
+      # reaches another run, and the 10 GB cache allowance holds one copy, not one per branch.
+      - name: Keep the Gradle downloads
+        if: github.ref == 'refs/heads/develop' && github.event_name != 'pull_request'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/wrapper/dists
+            ~/.gradle/caches/modules-2
+          key: gradle-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install bundletool
         env:
           BUNDLETOOL_VERSION: 1.18.3
