@@ -5,6 +5,7 @@ import type { SentRequest } from '../access/rbac-ui';
 import { isStepUpCancelled, useStepUp } from '../auth/step-up';
 import { api } from '../lib/api';
 import type { AppVersionBody, Platform } from '../lib/app-versions';
+import type { MaintenanceBody } from '../lib/maintenance';
 import { t } from '../lib/i18n';
 import { createActionKey, type ActionKey } from '../lib/idempotency';
 import { call, problemOf } from '../lib/problem';
@@ -213,6 +214,118 @@ export const useVersionCreate = () => {
         t('admin.step_up.action_save_version'),
       ),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['versions'] }),
+  });
+};
+
+/** Where maintenance requests are filed in approvals (`config-executors.ts`). */
+export const MAINTENANCE_TARGET = 'maintenance_windows';
+
+/** One page of windows, latest start first, at the API's own page size. */
+export const maintenanceQuery = (cursor?: string) =>
+  queryOptions({
+    queryKey: ['maintenance', 'list', cursor ?? ''],
+    queryFn: () =>
+      call(
+        api.GET('/admin/v1/config/maintenance', { params: { query: cursor ? { cursor } : {} } }),
+      ),
+    retry: false,
+  });
+
+/**
+ * The live window for the console header (GAP-MOD02-57): only for an admin who may read
+ * maintenance; read again every minute so the banner comes and goes with the window. The newest
+ * windows come first, so a live one is on the first page.
+ */
+export const useLiveMaintenance = () => {
+  const { holds, me } = useHolds();
+  return useQuery({
+    ...maintenanceQuery(),
+    enabled: me !== undefined && holds('config.maintenance'),
+    refetchInterval: 60_000,
+  });
+};
+
+/** Maintenance requests still waiting: all with `approvals.read`, else the admin's own. */
+export const useMaintenanceRequests = () => {
+  const { holds, me } = useHolds();
+  const tab = holds('approvals.read') ? 'all' : 'mine';
+  const query = useQuery({
+    queryKey: ['maintenance', 'requests', tab],
+    queryFn: () =>
+      collectPages((cursor) =>
+        call(
+          api.GET('/admin/v1/approvals', {
+            params: {
+              query: {
+                tab,
+                target_type: MAINTENANCE_TARGET,
+                status: 'pending',
+                limit: 100,
+                cursor,
+              },
+            },
+          }),
+        ),
+      ),
+    enabled: me !== undefined,
+    retry: false,
+  });
+  return { requests: query.data ?? [], onlyMine: tab === 'mine' };
+};
+
+/**
+ * The banner text's catalogue rows (GAP-MOD02-56): only with `i18n.manage`; `allowed` is false
+ * otherwise and the form shows the key alone.
+ */
+export const useBannerRows = (key: string) => {
+  const { holds } = useHolds();
+  const allowed = holds('i18n.manage');
+  const query = useQuery({
+    queryKey: ['maintenance', 'banner', key],
+    queryFn: () => call(api.GET('/admin/v1/i18n', { params: { query: { key, limit: 25 } } })),
+    enabled: allowed && /^[a-z0-9_.]{2,120}$/.test(key),
+    retry: false,
+  });
+  return { allowed, query };
+};
+
+export const useMaintenanceCreate = () => {
+  const stepUp = useStepUp();
+  const queryClient = useQueryClient();
+  const [keyFor] = useState(() => createKeyedActions());
+  return useMutation({
+    mutationFn: (body: MaintenanceBody): Promise<SentRequest> =>
+      stepUp.run(
+        () =>
+          keyFor('create').run(body, (header) =>
+            call(api.POST('/admin/v1/config/maintenance', { params: { header }, body })),
+          ),
+        t('admin.step_up.action_schedule_maintenance'),
+      ),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['maintenance'] }),
+  });
+};
+
+/** Ends a window now: no approval (TRX-028), a reason, and "Confirm it's you" when asked. */
+export const useMaintenanceEnd = () => {
+  const stepUp = useStepUp();
+  const queryClient = useQueryClient();
+  const [keyFor] = useState(() => createKeyedActions());
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      stepUp.run(
+        () =>
+          keyFor(id).run({ reason }, (header) =>
+            call(
+              api.POST('/admin/v1/config/maintenance/{id}/cancel', {
+                params: { path: { id }, header },
+                body: { reason: reason.trim() },
+              }),
+            ),
+          ),
+        t('admin.step_up.action_end_maintenance'),
+      ),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['maintenance'] }),
   });
 };
 

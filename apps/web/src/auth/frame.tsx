@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { BrandMark } from '../components/brand-mark';
 import { healthQuery } from '../lib/api';
+import { MaintenanceBanner } from '../maintenance/maintenance-banner';
 
 export interface FrameProps {
   /** The page's `<h1>`, and the tab title. */
@@ -42,6 +43,7 @@ export const Frame = ({ title, lead, step, back, children, ...rest }: FrameProps
         <BrandMark className="h-10 w-auto" />
         <span className="text-[20px] font-extrabold tracking-[-0.04em]">1minitman</span>
       </div>
+      <MaintenanceBanner />
       {back}
       <div className="flex flex-col gap-2">
         <h1
