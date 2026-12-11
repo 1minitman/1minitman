@@ -76,6 +76,26 @@ describe('buildLink (GAP-MOD11-14)', () => {
       name: 'token',
     });
   });
+
+  test('the base loses its trailing slashes, however many, and nothing else (P-0336)', () => {
+    const url = (base: string) => buildLink('/account/security', base, {});
+    for (const base of ['https://x.test', 'https://x.test/', 'https://x.test///']) {
+      expect(url(base)).toEqual({ kind: 'link', url: 'https://x.test/account/security' });
+    }
+    expect(url('https://x.test/app//')).toEqual({
+      kind: 'link',
+      url: 'https://x.test/app/account/security',
+    });
+  });
+
+  test('a long run of slashes inside the base takes linear time (code scanning alert #13)', () => {
+    const base = `https://x.test${'/'.repeat(200_000)}x`;
+    const started = performance.now();
+    const link = buildLink('/a', base, {});
+    // The regular expression this replaced took over a second on a quarter of this input.
+    expect(performance.now() - started).toBeLessThan(250);
+    expect(link).toEqual({ kind: 'link', url: `${base}/a` });
+  });
 });
 
 test('plainValues keeps text, numbers and booleans, never a sealed param or an object', () => {

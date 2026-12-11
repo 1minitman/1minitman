@@ -53,6 +53,17 @@ export type Link =
   | { kind: 'missing_value'; name: string };
 
 /**
+ * `text` without its trailing slashes, in one pass from the end. A regular expression such as
+ * `/\/+$/` retries from every slash and takes quadratic time on a long run of them that does not
+ * end the string (code scanning alert #13, P-0336).
+ */
+const withoutTrailingSlashes = (text: string): string => {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === '/') end -= 1;
+  return text.slice(0, end);
+};
+
+/**
  * The web link of a template (GAP-MOD11-14): a `deep_link` that is a path (`/invite/:token`) on
  * `base`, each `:name` filled from `values`, URL-encoded. Anything else is not a web link.
  */
@@ -70,7 +81,7 @@ export const buildLink = (
     return encodeURIComponent(value ?? '');
   });
   if (missing !== undefined) return { kind: 'missing_value', name: missing };
-  return { kind: 'link', url: `${base.replace(/\/+$/, '')}${path}` };
+  return { kind: 'link', url: `${withoutTrailingSlashes(base)}${path}` };
 };
 
 /** The template values of a row's plain params: strings, numbers and booleans as text. */
