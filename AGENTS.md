@@ -62,8 +62,8 @@ task and follow them without exception; work that breaks one is not merged.
 
 1. This file.
 2. [docs/1MM-INDEX.md](docs/1MM-INDEX.md): map of every document.
-3. [docs/1MM-LOG-01-PROGRESS.md](docs/1MM-LOG-01-PROGRESS.md): status board, newest entries, the
-   last "Next step".
+3. [docs/1MM-LOG-01-PROGRESS.md](docs/1MM-LOG-01-PROGRESS.md): status board; the newest entry
+   files in `docs/log/entries/` and the last "Next step".
 4. [docs/execution/1MM-EXE-00-MASTER-PLAN.md](docs/execution/1MM-EXE-00-MASTER-PLAN.md): order,
    dependencies, gates.
 5. Your module plan in `docs/execution/` (`1MM-EXE-MOD-nn-…`): §3 data, §4 API, §8 tasks, §12 gaps.
@@ -119,15 +119,18 @@ local check.
 ## Session start
 
 1. `git status` clean; `git fetch`; branch from `origin/develop`.
-2. Read the progress log's status board and newest entries for your module.
+2. Read the progress log's status board and the newest entry files for your module.
 3. Find your task id in the module plan; confirm dependencies, open gaps and (for client tasks)
    the API gate. Read the standards for the task. `pnpm preflight`.
 
 ## Session end
 
 1. Local checks green; work committed (signed) and pushed to its own branch.
-2. Add an entry to [docs/1MM-LOG-01-PROGRESS.md](docs/1MM-LOG-01-PROGRESS.md): what changed,
-   evidence, gate status, gaps raised or closed, next step.
+2. Add your progress entry as its own file, `docs/log/entries/P-nnnn.md` (format in
+   [1MM-STD-07](docs/standards/1MM-STD-07-PROGRESS-UPDATES.md)): what changed, evidence, gate
+   status, gaps raised or closed, next step. A changed module state goes in
+   `docs/log/module-states.json`; never edit the board in
+   [docs/1MM-LOG-01-PROGRESS.md](docs/1MM-LOG-01-PROGRESS.md).
 3. New gap → the document's "Gaps raised" table. New decision → an ADR and its index row.
    Scope or task change → the module plan's change log. New document → `docs/1MM-INDEX.md`.
 4. No scratch files, secrets or private spec content in the diff.

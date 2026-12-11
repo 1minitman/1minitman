@@ -129,6 +129,7 @@ Every derived document is named `1MM-<SERIES>-<NN>-<UPPER-KEBAB-TITLE>.md`.
 | [1MM-LOG-06](1MM-LOG-06-PROGRESS-ARCHIVE-P0051-P0099.md)   | Progress log archive: entries P-0051 to P-0099, moved unchanged from 1MM-LOG-01                                                  | Closed; nobody adds to it                       |
 | [1MM-LOG-07](1MM-LOG-07-PROGRESS-ARCHIVE-P0100-P0149.md)   | Progress log archive: entries P-0100 to P-0149, moved unchanged from 1MM-LOG-01                                                  | Closed; nobody adds to it                       |
 | [1MM-LOG-08](1MM-LOG-08-PROGRESS-ARCHIVE-P0150-P0199.md)   | Progress log archive: entries P-0150 to P-0199, moved unchanged from 1MM-LOG-01                                                  | Closed; nobody adds to it                       |
+| [docs/log/](log/)                                          | Progress entries from P-0200, one file each, and the module states the status board is generated from                            |
 
 ## Other documents
 
@@ -152,6 +153,7 @@ The product specification (Technical Reference, admin and website specifications
 
 | Version | Date        | Change                                                                                                     |
 | ------- | ----------- | ---------------------------------------------------------------------------------------------------------- |
+| v1.10   | 11 Dec 2026 | Added `docs/log/`: progress entries one file each from P-0200, and the module states (P-0206, P-0332).     |
 | v1.9    | 10 Dec 2026 | Added 1MM-LOG-08, the progress log archive for P-0150 to P-0199 (P-0253).                                  |
 | v1.8    | 9 Dec 2026  | Added 1MM-EXE-MOD-00-ARCHIVE, the MOD-00 plan archive for closed gaps and change log 1.0 to 1.60 (P-0186). |
 | v1.7    | 9 Dec 2026  | Added 1MM-LOG-07, the progress log archive for P-0100 to P-0149 (P-0184).                                  |
