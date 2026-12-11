@@ -93,18 +93,28 @@ function VerifyDialog({
   const request = useRequestCheck(onFiled);
   const set = (key: VerifyField, value: string) =>
     setDraft((current) => ({ ...current, [key]: value }));
+  // The body sent for these days: a retry of the same days sends it again, so it keeps its
+  // request key (the end is capped at the moment it was first sent).
+  const [sent, setSent] = useState<{ days: string; body: ReturnType<typeof verifyBody> }>();
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const found = verifyErrors(draft);
     setErrors(found);
     if (Object.keys(found).length > 0) return;
+    const days = `${draft.from}/${draft.to}`;
+    if (sent?.days === days) {
+      request.mutate(sent.body);
+      return;
+    }
     const now = new Date();
     const range = resolveDateRange(
       { preset: 'custom', from: draft.from, to: draft.to },
       now,
       timeZone,
     );
-    request.mutate(verifyBody(range, now));
+    const body = verifyBody(range, now);
+    setSent({ days, body });
+    request.mutate(body);
   };
 
   return (

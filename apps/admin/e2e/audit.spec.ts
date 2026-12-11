@@ -286,7 +286,7 @@ test.describe('tamper check', () => {
     await dialog.getByTestId('chain.verify-to').fill(lagosDay(0));
     await dialog.getByTestId('chain.verify-start').click();
     await expect(dialog.getByTestId('chain.verify-refusal')).toHaveText(
-      'Pick 7 days or fewer to check.',
+      'Pick 5 days or fewer to check.',
     );
 
     await dialog.getByTestId('chain.verify-from').fill(lagosDay(-3));
@@ -333,13 +333,23 @@ test.describe('tamper check', () => {
 
   test('a check already waiting is refused in words', async ({ page }) => {
     const rangeRuns = { next: 'waiting' as const, done: [] as ReturnType<typeof chainRun>[] };
-    await open(page, '/access/audit/chain', { permissions: VERIFIER }, { rangeRuns });
+    const console = await open(
+      page,
+      '/access/audit/chain',
+      { permissions: VERIFIER },
+      { rangeRuns },
+    );
     await page.getByTestId('chain.verify').click();
     const dialog = page.getByRole('dialog', { name: 'Check a period now' });
     await dialog.getByTestId('chain.verify-start').click();
     await expect(dialog.getByTestId('chain.verify-refusal')).toHaveText(
       "A check is already waiting to start. Its result shows here when it's done.",
     );
+    // Asking again for the same days sends the same body, so it keeps its request key.
+    await dialog.getByTestId('chain.verify-start').click();
+    await expect.poll(() => chainRunCalls(console).length).toBe(2);
+    const [first, again] = chainRunCalls(console);
+    expect(again).toEqual(first);
   });
 
   test("another admin's range check names them; one that didn't finish says to ask again", async ({

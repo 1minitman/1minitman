@@ -310,8 +310,8 @@ describe('verifyBody', () => {
 describe('verifyRefusal', () => {
   const onTo = [{ path: 'to', code: 'out_of_range' as const }];
   it("names the API's own limit for too long a period", () => {
-    expect(verifyRefusal(problem({ limit: 7, errors: onTo }))).toBe(
-      'Pick 7 days or fewer to check.',
+    expect(verifyRefusal(problem({ limit: 5, errors: onTo }))).toBe(
+      'Pick 5 days or fewer to check.',
     );
   });
   it('asks for days that have started when the API gives no limit', () => {

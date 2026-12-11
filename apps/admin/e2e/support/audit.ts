@@ -135,6 +135,7 @@ export const answerAudit = (
     chain = 'verified',
     run = chainRun('ok'),
     rangeRun = null,
+    rangeDays = 5,
     rangeRuns,
     rows: all = auditRows(),
   }: {
@@ -145,6 +146,8 @@ export const answerAudit = (
     run?: ReturnType<typeof chainRun> | null;
     /** The latest range check ("Verify range now", TRX-181); null before the first. */
     rangeRun?: ReturnType<typeof chainRun> | null;
+    /** The longest range check the fake API takes, in days. */
+    rangeDays?: number;
     /**
      * `POST /audit/chain-runs`: what the next one answers (`waiting` is a 409 `duplicate`), and
      * the range checks the worker has run for those filed so far, newest last.
@@ -193,7 +196,8 @@ export const answerAudit = (
     status: 200,
     json: { run, range_run: rangeRuns?.done.at(-1) ?? rangeRun },
   }));
-  // The API's checks, simplified: the permission, at most 7 days, `to` not in the future.
+  // The API's checks, simplified: the permission, at most `rangeDays` days, `to` not in the
+  // future. Not the API's 7, so a console that wrote 7 itself would show the wrong number.
   console.answer('POST /admin/v1/audit/chain-runs', (body, state) => {
     const refused = permitted(state, 'audit.verify_chain');
     if (refused) return refused;
@@ -202,10 +206,10 @@ export const answerAudit = (
     if (!(span > 0) || Date.parse(to) > Date.now() + state.clockAhead) {
       return problem(422, 'validation', { errors: [{ path: 'to', code: 'out_of_range' }] });
     }
-    if (span > 7 * 86_400_000) {
+    if (span > rangeDays * 86_400_000) {
       return problem(422, 'validation', {
         errors: [{ path: 'to', code: 'out_of_range' }],
-        limit: 7,
+        limit: rangeDays,
       });
     }
     if (rangeRuns?.next === 'waiting') return problem(409, 'duplicate');
