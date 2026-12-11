@@ -13,7 +13,7 @@ import {
   AUDIT_APPENDED_PERMISSION,
   onAuditCommitted,
 } from './modules/admin-access';
-import { createRangeBreachCheck } from './platform/passwords';
+import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
 import { createEntitlementResolver } from '@1minitman/entitlements';
 import {
@@ -576,6 +576,11 @@ const app = createApp({
     },
   },
 });
+
+// The dummy hash an unknown e-mail is checked against (admin and member sign-in), made before the
+// server listens: otherwise the first unknown e-mail after each start also pays for making it, a
+// timing difference rule 8 (MOD-01) forbids (P-0296).
+await dummyPasswordHash();
 
 // `fetch` passes the server on, so the WebSocket route can upgrade the request.
 const server = Bun.serve({

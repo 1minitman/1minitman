@@ -2,6 +2,7 @@ export {
   ARGON2_MEMORY_KIB,
   ARGON2_TIME_COST,
   dummyPasswordHash,
+  dummyPasswordHashReady,
   hashPassword,
   needsRehash,
   normalisePassword,
