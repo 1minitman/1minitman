@@ -39,3 +39,5 @@ export {
   TWILIO_PROVIDER,
 } from './twilio';
 export type { TwilioConfig, TwilioSender } from './twilio';
+export { escapeHtml, renderEmailLayout } from './email-layout';
+export type { EmailLayoutInput, EmailLegal } from './email-layout';

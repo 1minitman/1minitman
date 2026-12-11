@@ -674,6 +674,10 @@ importers:
         version: 6.0.3
 
   packages/messaging:
+    dependencies:
+      '@1minitman/tokens':
+        specifier: workspace:*
+        version: link:../tokens
     devDependencies:
       '@1minitman/i18n':
         specifier: workspace:*

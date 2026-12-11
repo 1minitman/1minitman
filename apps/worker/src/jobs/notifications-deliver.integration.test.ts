@@ -247,6 +247,7 @@ describe.skipIf(!ready)('notifications.deliver', () => {
         to: `staff.${run}@example.test`,
         subject: 'Hello Ada',
         text: `Open ${CONSOLE}/invite/tok%20en%2F1 to join. It's yours.`,
+        html: expect.any(String),
         idempotencyKey: `notification:${id}`,
       },
     ]);
@@ -373,6 +374,7 @@ describe.skipIf(!ready)('notifications.deliver', () => {
           to: `member.${run}@example.test`,
           subject: 'Likes',
           text: 'Someone liked you.',
+          html: expect.any(String),
           idempotencyKey: `notification:${on}`,
         },
       ]);
@@ -426,6 +428,45 @@ describe.skipIf(!ready)('notifications.deliver', () => {
       expect(emails).toHaveLength(1);
     } finally {
       await owner`DELETE FROM notification_preferences WHERE user_id = ${memberId}`;
+    }
+  });
+
+  test('the e-mail has the NT3 layout as its HTML twin; the legal line only with all three values', async () => {
+    // P-0339: the text part is unchanged; the HTML carries the heading, the body, the button to
+    // the built link and the footer. Fake legal values only (GAP-MOD11-70), restored after.
+    const keys = ['email.footer.legal_name', 'email.footer.registration', 'email.footer.address'];
+    const before = await owner<{ key: string; value: unknown }[]>`
+      SELECT key, value FROM remote_config WHERE key IN ${owner(keys)}`;
+    const set = (values: string[]) =>
+      Promise.all(
+        keys.map(
+          (key, index) =>
+            owner`UPDATE remote_config SET value = ${owner.json(values[index] ?? '')} WHERE key = ${key}`,
+        ),
+      );
+    try {
+      await set(['', '', '']);
+      await other('N91', { params: { name: 'Ada' }, token: 'tok 2' });
+      const first = deps();
+      expect((await deliver(first.deps))?.outcome).toEqual({ kind: 'sent' });
+      const html = first.emails[0]?.html ?? '';
+      expect(first.emails[0]?.text).toBe(`Open ${CONSOLE}/invite/tok%202 to join. It's yours.`);
+      expect(html).toContain('>Hello Ada</h1>');
+      expect(html).toContain(`href="${CONSOLE}/invite/tok%202"`);
+      expect(html).toContain('>Open 1minitman</a>');
+      expect(html).toContain('1minitman never asks for your password or card details by email.');
+      expect(html).not.toContain('text-transform:uppercase');
+
+      await set(['Example Test Ltd', 'No. 0000000', '1 Test Street, Testville']);
+      await other('N91', { params: { name: 'Ada' }, token: 'tok 3' });
+      const second = deps();
+      expect((await deliver(second.deps))?.outcome).toEqual({ kind: 'sent' });
+      expect(second.emails[0]?.html).toContain('Example Test Ltd</span> · No. 0000000');
+      expect(second.emails[0]?.html).toContain('1 Test Street, Testville');
+    } finally {
+      for (const row of before) {
+        await owner`UPDATE remote_config SET value = ${owner.json(row.value as string)} WHERE key = ${row.key}`;
+      }
     }
   });
 

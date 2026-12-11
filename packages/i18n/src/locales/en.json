@@ -2810,5 +2810,7 @@
   "admin.webhooks.name_daily": "daily.co",
   "admin.webhooks.what_daily": "Call events",
   "admin.webhooks.name_carrier": "Carrier check",
-  "admin.webhooks.what_carrier": "Phone check results"
+  "admin.webhooks.what_carrier": "Phone check results",
+  "email.safety_line": "1minitman never asks for your password or card details by email.",
+  "email.cta.open": "Open 1minitman"
 }
