@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withWorkerTx, type Database } from '@1minitman/db';
-import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { type TestTemplateCode, withSharedTablesLock } from '@1minitman/db/test-support';
 import { createRecordingSenders } from '@1minitman/messaging';
 import { createFieldCipher, localMasterKeySource } from '@1minitman/storage';
 import postgres from 'postgres';
@@ -42,7 +42,7 @@ interface Stats {
   by_channel: Record<string, Record<string, Record<string, number>>>;
   updated_at: string;
 }
-const TEMPLATE = 'N89';
+const TEMPLATE: TestTemplateCode = 'N89';
 
 describe.skipIf(!ready)('broadcast fan-out', () => {
   let worker: Database;
