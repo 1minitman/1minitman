@@ -366,6 +366,16 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       const [row] = await admin.db.execute<{ db: string }>(sql`
         SELECT coach_tips_done_at::text AS db FROM user_settings WHERE user_id = ${id}::uuid`);
       expect(new Date(row!.db).toISOString()).toBe(at);
+      // A repeat alone changes nothing, not even the row's updated_at.
+      const stamp = async () =>
+        (
+          await admin.db.execute<{ updated: string }>(sql`
+            SELECT updated_at::text AS updated FROM user_settings WHERE user_id = ${id}::uuid`)
+        )[0]!.updated;
+      const before = await stamp();
+      const repeat = await json(await call(pair, 'PUT', '/me/settings', { coach_tips_done: true }));
+      expect(repeat.coach_tips_done_at).toBe(at);
+      expect(await stamp()).toBe(before);
       // A repeat, alone or with another field, keeps the first time.
       const again = await json(
         await call(pair, 'PUT', '/me/settings', { coach_tips_done: true, theme: 'light' }),

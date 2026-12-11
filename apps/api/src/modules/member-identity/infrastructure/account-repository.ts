@@ -165,16 +165,14 @@ export const createAccountRepository = (database: Database): AccountRepository =
             SELECT id, ${values} FROM users WHERE id = ${memberId}::uuid
             ON CONFLICT (user_id) DO UPDATE SET ${sets}, updated_at = now()`);
         }
-        // C8's coach (TRX-196): the first time is kept; a repeat changes nothing.
+        // C8's coach (TRX-196): the first time is kept. A repeat updates no row, so the
+        // `trg_settings_upd` trigger leaves `updated_at` as it was.
         if (change.coach_tips_done === true) {
           await tx.execute(sql`
             INSERT INTO user_settings (user_id, coach_tips_done_at)
             SELECT id, now() FROM users WHERE id = ${memberId}::uuid
-            ON CONFLICT (user_id) DO UPDATE
-              SET coach_tips_done_at = COALESCE(user_settings.coach_tips_done_at,
-                                                EXCLUDED.coach_tips_done_at),
-                  updated_at = CASE WHEN user_settings.coach_tips_done_at IS NULL THEN now()
-                                    ELSE user_settings.updated_at END`);
+            ON CONFLICT (user_id) DO UPDATE SET coach_tips_done_at = EXCLUDED.coach_tips_done_at
+             WHERE user_settings.coach_tips_done_at IS NULL`);
         }
         return readSettings(tx, memberId);
       });
