@@ -1,0 +1,177 @@
+import { Button, Text, TextField } from '@1minitman/ui-native';
+import { useQueryClient } from '@tanstack/react-query';
+import { useRouter, type Href } from 'expo-router';
+import { useState } from 'react';
+import { Pressable, ScrollView, Switch, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { AuthHeader } from '@/components/auth/auth-header';
+import { ErrorText, useAnnounce } from '@/components/feedback';
+import { newPasswordRefusal } from '@/lib/auth/recovery';
+import { securityCalls, SESSIONS_KEY } from '@/lib/auth/security';
+import { linkFor } from '@/lib/auth/sign-in-links';
+import { messageKeyFor, toAppError } from '@/lib/errors';
+import { fillMessage } from '@/lib/format';
+import { messageOr, useTranslate } from '@/lib/i18n';
+
+/**
+ * PM7 Change password (MOD-03-MOB-08; board M-PM7). The current password, the new one and "Sign
+ * out of my other devices", on by default as the API asks (it has no default). The rule shown is
+ * the one the API applies besides the minimum length (unknown until `GET /v1/config` is read):
+ * the breached-password check. As on R3 (DEC-015, GAP-MOD03-11), no "Letters and numbers" rule
+ * and no meter. A password retired by "It wasn't me" changes only through reset (R1).
+ */
+export default function ChangePassword() {
+  const t = useTranslate();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [revealed, setRevealed] = useState(false);
+  const [signOutOthers, setSignOutOthers] = useState(true);
+  const [currentError, setCurrentError] = useState<string | null>(null);
+  const [nextError, setNextError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const forgot = linkFor('forgot');
+  // Android reads the polite live region; iOS has none, so the line is said once.
+  useAnnounce(saved ? t('changePassword.saved') : null);
+
+  const save = async () => {
+    if (busy) return;
+    setFailure(null);
+    setSaved(false);
+    const required = (label: string) => fillMessage(t('error.field.required'), { label });
+    const missingCurrent = current === '' ? required(t('changePassword.current')) : null;
+    const missingNext = next === '' ? required(t('changePassword.new')) : null;
+    setCurrentError(missingCurrent);
+    setNextError(missingNext);
+    if (missingCurrent || missingNext) return;
+    setBusy(true);
+    try {
+      await securityCalls.changePassword(current, next, signOutOthers);
+      setSaved(true);
+      setCurrent('');
+      setNext('');
+      if (signOutOthers) await queryClient.invalidateQueries({ queryKey: SESSIONS_KEY });
+    } catch (thrown) {
+      const error = toAppError(thrown);
+      const refusal = newPasswordRefusal(error);
+      if (error.reason === 'invalid_credentials') {
+        setCurrentError(t('changePassword.wrongCurrent'));
+      } else if (refusal === 'breached') {
+        setNextError(t('error.field.breached'));
+      } else if (refusal === 'too_short') {
+        setNextError(t('error.validation'));
+      } else {
+        setFailure(messageOr(t, messageKeyFor(error), 'error.internal'));
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggle = {
+    showText: t('auth.signIn.show'),
+    hideText: t('auth.signIn.hide'),
+    showLabel: t('auth.newPassword.showAll'),
+    hideLabel: t('auth.newPassword.hideAll'),
+    testID: 'changePassword.toggle',
+  };
+
+  return (
+    <SafeAreaView className="flex-1 bg-bg" testID="changePassword">
+      <ScrollView contentContainerClassName="grow px-4 pb-4" keyboardShouldPersistTaps="handled">
+        <AuthHeader onBack={() => router.back()} title={t('changePassword.title')} />
+
+        <View className="mt-4 gap-1.5">
+          <TextField
+            label={t('changePassword.current')}
+            value={current}
+            onChangeText={(value) => {
+              setCurrent(value);
+              setCurrentError(null);
+            }}
+            secure
+            revealed={revealed}
+            autoComplete="current-password"
+            textContentType="password"
+            maxLength={1024}
+            error={currentError}
+            testID="changePassword.current"
+          />
+          {forgot ? (
+            <Pressable
+              accessibilityRole="link"
+              testID="changePassword.forgot"
+              onPress={() => router.push(forgot as Href)}
+            >
+              <Text variant="body-sm" className="font-title text-fg-2 underline">
+                {t('changePassword.forgot')}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+
+        <View className="mt-4 gap-2">
+          <TextField
+            label={t('changePassword.new')}
+            value={next}
+            onChangeText={(value) => {
+              setNext(value);
+              setNextError(null);
+              setSaved(false);
+            }}
+            secure
+            toggle={toggle}
+            revealed={revealed}
+            onRevealedChange={setRevealed}
+            autoComplete="new-password"
+            textContentType="newPassword"
+            maxLength={1024}
+            error={nextError}
+            testID="changePassword.new"
+          />
+          <Text variant="body-sm" muted testID="changePassword.rules">
+            {t('auth.newPassword.ruleBreached')}
+          </Text>
+        </View>
+
+        <View className="mt-4 min-h-11 flex-row items-center gap-3">
+          <Switch
+            value={signOutOthers}
+            onValueChange={setSignOutOthers}
+            accessibilityLabel={t('changePassword.signOutOthers')}
+            testID="changePassword.signOutOthers"
+          />
+          <Text variant="body-sm" className="flex-1 font-title">
+            {t('changePassword.signOutOthers')}
+          </Text>
+        </View>
+
+        <View className="flex-1" />
+        {saved ? (
+          <Text
+            accessibilityRole="text"
+            accessibilityLiveRegion="polite"
+            className="mb-2.5 rounded border border-border p-3 font-title text-success"
+            testID="changePassword.saved"
+          >
+            {t('changePassword.saved')}
+          </Text>
+        ) : null}
+        {failure ? (
+          <View className="mb-2.5">
+            <ErrorText testID="changePassword.error">{failure}</ErrorText>
+          </View>
+        ) : null}
+        <Button
+          label={saved ? t('changePassword.savedButton') : t('changePassword.save')}
+          testID="changePassword.save"
+          disabled={busy}
+          onPress={() => void save()}
+        />
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
