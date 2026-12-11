@@ -117,6 +117,8 @@
   "error.reauth_required": "Confirm it's you to carry on.",
   "error.permission": "You don't have permission to do this. Ask an admin for access.",
   "error.entitlement": "This is part of a paid plan. Upgrade to use it.",
+  "error.consent_missing": "This needs your consent first. Turn it on in your privacy settings, then try again.",
+  "error.category_locked": "These alerts stay on, so you never miss something important about your account.",
   "error.quota_exhausted": "You've used today's allowance. Upgrade, or come back when it resets.",
   "error.restricted": "Your account can't do this right now. Open your account status to see why.",
   "error.suspended": "Your account is suspended. Open your account status to see what you can do.",

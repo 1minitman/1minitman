@@ -1,9 +1,13 @@
 import NetInfo from '@react-native-community/netinfo';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { runBootstrap, useBootstrap } from './bootstrap';
-import { BOOTSTRAP_STEPS, type BootstrapStep } from './bootstrap-steps';
+import { session } from './auth/session';
+import { BOOTSTRAP_STEPS, sessionStep, type BootstrapStep } from './bootstrap-steps';
 import { clientError } from './errors';
 import { useNetworkStore } from './network';
+
+// The session client loads the outbox and Sentry; its own tests cover it (`auth/session.test.ts`).
+jest.mock('./auth/session', () => ({ session: { restore: jest.fn(() => Promise.resolve(null)) } }));
 
 type NetState = Awaited<ReturnType<typeof NetInfo.refresh>>;
 const network = (isConnected: boolean, isInternetReachable: boolean | null = isConnected) =>
@@ -93,8 +97,11 @@ describe('runBootstrap', () => {
     await expect(runBootstrap()).rejects.toMatchObject({ reason: 'no_connection' });
   });
 
-  it('ships with no step of its own: the start-up call belongs to MOD-02', () => {
-    expect(BOOTSTRAP_STEPS).toEqual([]);
+  it('restores the session before the first screen (MOD-03-MOB-01)', async () => {
+    expect(BOOTSTRAP_STEPS).toEqual([sessionStep]);
+    const signal = new AbortController().signal;
+    await sessionStep.run(signal);
+    expect(session.restore).toHaveBeenCalledWith(signal);
   });
 });
 
