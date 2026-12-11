@@ -7,12 +7,18 @@ import {
   type DeliverySettings,
   type Outcome,
 } from '../notifications/deliver';
+import { checkReceipts, type ReceiptCounts } from '../notifications/receipts';
 import { defineJob } from '../platform/job';
 
 /** How long one run keeps polling for new rows; the next run starts on the minute (migration 0024). */
 export const RUN_MS = 50_000;
 /** The pause between polls when nothing is due. */
 export const POLL_MS = 2_000;
+/**
+ * The most one receipts pass may take (MOD-11-WRK-02c, TRX-193); it starts only when the queue is
+ * empty and at least this much of the run is left, so it never holds back a send.
+ */
+export const RECEIPTS_BUDGET_MS = 10_000;
 
 const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve) => {
@@ -28,6 +34,7 @@ export interface DeliverJobDeps {
   runMs?: number;
   pollMs?: number;
   now?: () => number;
+  receiptsBudgetMs?: number;
 }
 
 /**
@@ -42,7 +49,8 @@ export interface DeliverJobDeps {
  * summary counts the waiting rows by reason, so rows stuck for days stay visible. After an inbox
  * row commits, the member's clients are signalled (GAP-MOD11-16); a failure there is logged with
  * the row's id only, and the badge rebuilds on read. Only ids, counts, reasons and template codes
- * are logged (rule 23).
+ * are logged (rule 23). Once per run, the first time the queue is empty with enough of the run
+ * left, push receipts are read back (MOD-11-WRK-02c, TRX-193), within `RECEIPTS_BUDGET_MS`.
  */
 export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
   defineJob({
@@ -68,6 +76,15 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
       const waitingCounts: Record<string, number> = {};
       const run = <T>(fn: Parameters<typeof withWorkerTx<T>>[1]) => withWorkerTx(database, fn);
       const fanned = { batches: 0, written: 0, cancelled: 0, sent: 0 };
+      const budget = deps.receiptsBudgetMs ?? RECEIPTS_BUDGET_MS;
+      let receipts: ReceiptCounts | null | undefined;
+      const readReceipts = async () => {
+        if (receipts !== undefined || signal?.aborted || now() + budget > end) return;
+        receipts = await checkReceipts(run, settings.push, {
+          clock: settings.clock,
+          signal: AbortSignal.timeout(budget),
+        });
+      };
       const fanOut = async () => {
         const step = await fanOutBroadcasts(run, () => Boolean(signal?.aborted) || now() >= end);
         fanned.batches += step.batches;
@@ -83,6 +100,7 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
         while (!signal?.aborted && now() < end) {
           const delivered = await deliverOne(run, settings, skip);
           if (!delivered) {
+            await readReceipts();
             await sleep(deps.pollMs ?? POLL_MS, signal);
             if (!signal?.aborted && now() < end) await fanOut();
             continue;
@@ -116,6 +134,11 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
         }
       } finally {
         settings.inbox?.close();
+      }
+      if (receipts?.skipped) logger.warn('push receipts not read', { reason: receipts.skipped });
+      if (receipts && receipts.checked + receipts.expired > 0) {
+        const { skipped: _skipped, ...summary } = receipts;
+        logger.info('push receipts read', summary);
       }
       if (fanned.batches + fanned.cancelled + fanned.sent > 0) {
         logger.info('broadcasts fanned out', fanned);
