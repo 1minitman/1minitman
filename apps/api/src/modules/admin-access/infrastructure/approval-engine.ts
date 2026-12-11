@@ -556,14 +556,21 @@ export const createApprovalEngine = ({
                 audit,
               });
               notify = done.afterCommit ?? null;
+              // A created target is named now: unknown when the request was filed.
+              const made = row.targetId === null ? done.createdId : undefined;
               await inner
                 .update(adminApprovals)
-                .set({ status: 'executed', executedAt: at, executionError: null })
+                .set({
+                  status: 'executed',
+                  executedAt: at,
+                  executionError: null,
+                  ...(made === undefined ? {} : { targetId: made }),
+                })
                 .where(eq(adminApprovals.id, row.id));
               await audit({
                 action: executor.action,
                 targetType: executor.targetType,
-                ...target,
+                ...(made === undefined ? target : { targetId: made }),
                 approvalId: row.id,
                 permissionKey: row.permissionKey,
                 reason: row.reason,
