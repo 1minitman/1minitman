@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'bun:test';
-import { createTranslator, DEFAULT_LOCALE, isLocale, LOCALES, translate } from './index';
+import {
+  createTranslator,
+  DEFAULT_LOCALE,
+  isLocale,
+  LOCALES,
+  TEMPLATE_COPY,
+  translate,
+  type TemplateCode,
+} from './index';
 import en from './locales/en.json';
 import fr from './locales/fr.json';
 import pcm from './locales/pcm.json';
@@ -53,16 +61,20 @@ const SEEDED_PREFIXES = [
   'product.',
 ];
 /**
- * The only seeded keys with variables, and exactly which (simple `{name}` arguments). N39's body
- * carries the code and its life in minutes (MOD-11-DB-01a, TRX-146).
+ * The only seeded keys with variables are notification copy, and each takes only arguments its
+ * template declares (simple `{name}` arguments; MOD-11-DB-01c, TRX-176). The exact list per key
+ * is held by `notification-copy.test.ts`.
  */
-const VARIABLES: Record<string, string[]> = { 'n39.body': ['code', 'minutes'] };
+const templateArguments = (key: string): readonly string[] => {
+  const code = /^([nw]\d{2})\./.exec(key)?.[1]?.toUpperCase() as TemplateCode | undefined;
+  return code && TEMPLATE_COPY[code] ? TEMPLATE_COPY[code].arguments : [];
+};
 const placeholders = (value: string) => [...value.matchAll(/\{([a-z_]+)\}/g)].map((m) => m[1]);
 
 const seeded = Object.entries(en).filter(
   ([key]) =>
     SEEDED_PREFIXES.some((prefix) => key.startsWith(prefix)) ||
-    /^[nw]\d{2}\.(title|body)$/.test(key),
+    /^[nw]\d{2}\.(title|body|email\.subject|email\.body)$/.test(key),
 );
 
 describe('seeded keys (MOD-02-I18N-01)', () => {
@@ -81,11 +93,13 @@ describe('seeded keys (MOD-02-I18N-01)', () => {
   test('ICU-safe: only the named variables, no straight apostrophe', () => {
     expect(seeded.length).toBeGreaterThanOrEqual(298);
     for (const [key, value] of seeded) {
-      const named = VARIABLES[key] ?? [];
-      expect({ key, variables: placeholders(value).sort() }).toEqual({
-        key,
-        variables: [...named].sort(),
-      });
+      const allowed = templateArguments(key);
+      for (const name of placeholders(value))
+        expect({ key, name, declared: allowed.includes(name as never) }).toEqual({
+          key,
+          name,
+          declared: true,
+        });
       // Nothing else in braces: no plural, select or stray brace.
       const rest = value.replace(/\{[a-z_]+\}/g, '');
       expect({ key, brace: /[{}]/.test(rest) }).toEqual({ key, brace: false });
