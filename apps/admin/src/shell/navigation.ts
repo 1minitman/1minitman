@@ -251,6 +251,27 @@ export const NAVIGATION: NavGroup[] = [
         milestone: 'M7',
         permission: 'config.markets',
       },
+      {
+        label: 'admin.nav.platform_vendors',
+        to: '/platform/vendors',
+        module: 'A31',
+        milestone: 'M7',
+        permission: 'config.vendors',
+      },
+      {
+        label: 'admin.nav.platform_webhooks',
+        to: '/platform/webhooks',
+        module: 'A31',
+        milestone: 'M7',
+        permission: 'network.read',
+      },
+      {
+        label: 'admin.nav.platform_jobs',
+        to: '/platform/jobs',
+        module: 'A31',
+        milestone: 'M7',
+        permission: 'jobs.read',
+      },
     ],
   },
   {
