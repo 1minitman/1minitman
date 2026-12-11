@@ -2210,6 +2210,24 @@
             ],
             "format": "uuid"
           },
+          "requester_display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approver_display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_role_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "before": {
             "type": [
               "object",
@@ -2238,6 +2256,9 @@
           "grantee_display_name",
           "reason",
           "approval_id",
+          "requester_display_name",
+          "approver_display_name",
+          "source_role_name",
           "before",
           "after"
         ]
