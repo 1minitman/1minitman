@@ -104,10 +104,11 @@ export const createOAuthStore = (database: Database): OAuthStore => ({
     if (created.length === 0) return null;
     const [device] = await tx.execute<{ id: string }>(sql`
       INSERT INTO devices (user_id, fingerprint_hash, platform, integrity_verdict,
-                           integrity_checked_at, last_ip)
+                           integrity_checked_at, last_ip, model, os_version, last_city)
       VALUES (${input.memberId}::uuid, ${bytes(input.device.fingerprintHash)},
               ${input.device.platform}::platform_t, ${input.device.integrity}, now(),
-              ${input.device.ip}::inet)
+              ${input.device.ip}::inet, ${input.device.model ?? null},
+              ${input.device.osVersion ?? null}, ${input.device.city ?? null})
       RETURNING id::text AS id`);
     return { deviceId: device!.id };
   },

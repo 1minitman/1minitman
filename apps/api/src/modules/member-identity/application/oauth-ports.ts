@@ -35,6 +35,13 @@ export interface PendingLink {
     platform: 'ios' | 'android' | 'web';
     integrity: IntegrityVerdict;
     ip: string | null;
+    /**
+     * Display only, already cleaned and cut by the route (TRX-182, P-0316). Optional: a link
+     * created before these were carried reads without them.
+     */
+    model?: string | null;
+    osVersion?: string | null;
+    city?: string | null;
   };
   /** The S2 code sent for it, once one is. */
   otpChallengeId?: string;

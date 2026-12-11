@@ -1,0 +1,85 @@
+import { describe, expect, test } from 'bun:test';
+import {
+  adminChannel,
+  adminEventsFromEnv,
+  approvalDecidedMessage,
+  createAdminEvents,
+  type AdminEventRedis,
+} from './admin-events';
+
+// GAP-MOD01-30: the worker's admin stream event must be the message the API's hub publishes, or
+// the hub drops it as malformed. `AdminChannelMessageSchema` (apps/api/src/platform/realtime/
+// sse-hub.ts) is a strict object of exactly type, data, permission and at.
+
+const AT = new Date('2026-12-11T10:15:00.000Z');
+const ID = '0b8f3a52-6f0e-4c1e-9a77-2f1b8c9d0e11';
+const ADMIN = '5d1c2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
+
+describe('approvalDecidedMessage', () => {
+  test("the hub's message for a decided request, pinned", () => {
+    expect(JSON.parse(approvalDecidedMessage(ID, 'expired', AT))).toEqual({
+      type: 'approval.decided',
+      data: { approval_id: ID, status: 'expired' },
+      permission: null,
+      at: '2026-12-11T10:15:00.000Z',
+    });
+  });
+
+  test("on the admin's own channel, as `publishToAdmin` sends it", () => {
+    expect(adminChannel(ADMIN)).toBe(`ch:admin:${ADMIN}`);
+  });
+});
+
+describe('createAdminEvents', () => {
+  const redis = (publish: AdminEventRedis['publish']) => {
+    let closed = false;
+    return {
+      client: { publish, close: () => (closed = true) } satisfies AdminEventRedis,
+      closed: () => closed,
+    };
+  };
+
+  test('publishes one message on the admin channel and closes the client', async () => {
+    const sent: [string, string][] = [];
+    const fake = redis((channel, message) => {
+      sent.push([channel, message]);
+      return Promise.resolve(1);
+    });
+    const events = createAdminEvents(fake.client, { now: () => AT });
+    await events.approvalDecided(ADMIN, ID, 'expired');
+    expect(sent).toEqual([[adminChannel(ADMIN), approvalDecidedMessage(ID, 'expired', AT)]]);
+    events.close();
+    expect(fake.closed()).toBe(true);
+  });
+
+  test('a publish that hangs fails after the timeout instead of holding the run', async () => {
+    const fake = redis(() => new Promise(() => {}));
+    const events = createAdminEvents(fake.client, { timeoutMs: 20 });
+    await expect(events.approvalDecided(ADMIN, ID, 'expired')).rejects.toThrow(
+      /timed out after 20 ms/,
+    );
+  });
+});
+
+describe('adminEventsFromEnv', () => {
+  test('null without REDIS_URL, so a local worker sends no event', () => {
+    let connected = 0;
+    const connect = () => {
+      connected += 1;
+      return { publish: () => Promise.resolve(1), close: () => {} };
+    };
+    expect(adminEventsFromEnv({}, connect)).toBeNull();
+    expect(adminEventsFromEnv({ REDIS_URL: '  ' }, connect)).toBeNull();
+    expect(connected).toBe(0);
+  });
+
+  test('connects to REDIS_URL when set', () => {
+    const urls: string[] = [];
+    const events = adminEventsFromEnv({ REDIS_URL: 'redis://localhost:6379' }, (url) => {
+      urls.push(url);
+      return { publish: () => Promise.resolve(1), close: () => {} };
+    });
+    expect(events).not.toBeNull();
+    expect(urls).toEqual(['redis://localhost:6379']);
+  });
+});
