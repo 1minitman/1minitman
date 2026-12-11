@@ -777,6 +777,44 @@ export const AuditEntrySchema = z
 export const AuditEntryPageSchema = cursorPage(AuditEntrySchema).openapi('AuditEntryPage');
 
 /**
+ * `GET /roles/{role_id}/history` ([ADM A05] "History (audit rows for this role)"; TRX-183): the
+ * role's own rows (`admin_role`), the rows of its grants (`admin_user_role`) and the executed
+ * `grant.create` rows that gave it (`admin_user`, `after.role_id`). Served under `roles.read`, not
+ * `audit.read`, so a row carries no session, IP, user agent or request id, the grantee comes as a
+ * display name, and `before` and `after` keep only the role and grant fields.
+ */
+export const AdminRoleHistoryQuerySchema = directedListQuerySchema(
+  ['created_at:desc', 'created_at:asc'],
+  'created_at:desc',
+);
+
+export const ROLE_HISTORY_TARGET_TYPES = ['admin_role', 'admin_user_role', 'admin_user'] as const;
+
+export const AdminRoleHistoryEntrySchema = z
+  .object({
+    id: BigintTextSchema,
+    created_at: z.iso.datetime(),
+    actor_kind: z.enum(AUDIT_ACTOR_KINDS),
+    admin_id: z.uuid().nullable(),
+    admin_display_name: z.string().nullable(),
+    action: z.string(),
+    target_type: z.enum(ROLE_HISTORY_TARGET_TYPES),
+    target_id: z.string().nullable(),
+    /** The admin a grant row is about; null on the role's own rows. */
+    grantee_id: z.uuid().nullable(),
+    grantee_display_name: z.string().nullable(),
+    reason: z.string().nullable(),
+    approval_id: z.uuid().nullable(),
+    before: z.record(z.string(), z.unknown()).nullable(),
+    after: z.record(z.string(), z.unknown()).nullable(),
+  })
+  .openapi('AdminRoleHistoryEntry');
+
+export const AdminRoleHistoryPageSchema = cursorPage(AdminRoleHistoryEntrySchema).openapi(
+  'AdminRoleHistoryPage',
+);
+
+/**
  * Where a row stands in the chain (TRX-117 (5) as amended by TRX-119), read from the latest
  * finished nightly run (`run_by` null; a manual run covers 7 days at most): `broken` when that run
  * is broken at or before the row's `chain_seq`; else `verified` when the row's `chain_seq` is at
