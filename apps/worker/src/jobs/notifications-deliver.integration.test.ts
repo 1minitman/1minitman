@@ -93,6 +93,8 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     await copy('N94', 'en', 'News', 'News.');
     await template('N95', 'security', 'none');
     await copy('N95', 'en', 'Days', '{count, plural, one {# day} other {# days}}');
+    // Malformed ICU, as validation refuses it (GAP-MOD11-19): only a direct write publishes it.
+    await copy('N95', 'fr', 'Jours', '{count, plural, one {# jour}');
     await template('N96', 'security', 'none');
     await copy('N96', 'en', 'Missing', 'Hi {nobody}');
     // SMS: a body and no title, as an SMS has none.
@@ -438,16 +440,21 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     expect(emails).toHaveLength(1);
   });
 
-  test('marketing waits for its slice; copy beyond simple arguments waits; a missing value fails', async () => {
+  test('marketing waits for its slice; plural copy is sent; malformed copy waits; a missing value fails', async () => {
     await other('N94', { kind: 'contact' });
-    const d = deps().deps;
+    const { emails, deps: d } = deps();
     const marketing = await deliver(d);
     expect(marketing?.outcome).toEqual({ kind: 'waiting', reason: 'marketing_not_in_v1' });
-    await other('N95', { kind: 'contact' });
-    const plural = await deliver(d, [marketing!.id]);
-    expect(plural?.outcome).toEqual({ kind: 'waiting', reason: 'copy_unrenderable' });
+    // GAP-MOD11-19 (P-0337): plural copy renders, with the copy's plural rules.
+    await other('N95', { kind: 'contact', params: { count: 3 } });
+    expect((await deliver(d, [marketing!.id]))?.outcome).toEqual({ kind: 'sent' });
+    expect(emails.map(({ text }) => text)).toEqual(['3 days']);
+    const plural = await other('N95', { kind: 'contact', params: { count: 1 }, locale: 'fr' });
+    const malformed = await deliver(d, [marketing!.id]);
+    expect(malformed?.outcome).toEqual({ kind: 'waiting', reason: 'copy_unrenderable' });
+    expect(await state(plural)).toMatchObject({ status: 'queued', attempts: 0 });
     const missing = await other('N96', { kind: 'contact' });
-    expect((await deliver(d, [marketing!.id, plural!.id]))?.outcome).toEqual({
+    expect((await deliver(d, [marketing!.id, malformed!.id]))?.outcome).toEqual({
       kind: 'failed',
       error: 'render_failed:nobody',
     });

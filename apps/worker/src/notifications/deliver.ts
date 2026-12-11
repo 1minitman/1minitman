@@ -308,7 +308,7 @@ const copyOf = async (tx: Tx, row: Row & { title_key: string; body_key: string }
     const found =
       strings.find((s) => s.key === key && s.locale === row.locale) ??
       strings.find((s) => s.key === key && s.locale === FALLBACK_LOCALE);
-    return found && { value: found.value, isIcu: found.is_icu };
+    return found && { value: found.value, isIcu: found.is_icu, locale: found.locale };
   };
   return { title: pick(row.title_key), body: pick(row.body_key) };
 };
