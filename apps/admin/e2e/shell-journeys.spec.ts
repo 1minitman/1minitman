@@ -50,8 +50,8 @@ test.describe('navigation', () => {
           href: link.getAttribute('href') ?? '',
         })),
       );
-    expect(items).toHaveLength(40);
-    expect(new Set(items.map((item) => item.href)).size).toBe(40);
+    expect(items).toHaveLength(39);
+    expect(new Set(items.map((item) => item.href)).size).toBe(39);
     // A page that is built names itself as its board does (A03b: the item "Sessions &
     // security" opens the page "Sessions"); a page still to come carries the item's name.
     const headings: Record<string, string> = {
