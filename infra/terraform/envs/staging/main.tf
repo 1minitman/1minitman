@@ -253,7 +253,17 @@ resource "cloudflare_workers_script" "admin_edge" {
   bindings = [
     { type = "plain_text", name = "API_ORIGIN", text = "https://${var.api_hostname}" },
     { type = "secret_text", name = "ADMIN_EDGE_SECRET", text = var.admin_edge_secret },
+    # The zone's Transform Rule (modules/cloudflare_edge) does not add X-Origin-Secret to this
+    # Worker's same-zone subrequest, so the Worker sends it (MOD-01-OPS-followup-admin-edge-origin-secret).
+    { type = "secret_text", name = "ORIGIN_SHARED_SECRET", text = var.origin_shared_secret },
   ]
+
+  lifecycle {
+    precondition {
+      condition     = var.origin_shared_secret != null
+      error_message = "The admin edge needs origin_shared_secret (TF_VAR_origin_shared_secret, the value Railway's ORIGIN_SHARED_SECRET holds): without it the API's origin lock refuses every admin request."
+    }
+  }
 }
 
 resource "cloudflare_workers_route" "admin_edge" {
@@ -269,4 +279,51 @@ resource "cloudflare_workers_route" "admin_edge" {
       error_message = "The admin host must be in the API's zone (zone_name) for the admin edge to pass the caller's address; put the API on a proxied host in the admin zone first."
     }
   }
+}
+
+# Website maintenance edge (MOD-02-WEB-02b, GAP-MOD00-56 (c), [WEB W39]): a real 503 with
+# Retry-After on the site's form pages while maintenance is on; every other path never reaches
+# the Worker. Only adds: a script and one route per listed path, none while the list is empty.
+# Off by default (site_maintenance_edge). Workers' free tier; token needs Workers Scripts Edit
+# and Workers Routes Edit (infra/README.md).
+locals {
+  site_zone        = try(coalesce(var.pages_hosts["site"].zone_name, var.zone_name), null)
+  site_maintenance = var.site_maintenance_edge && local.site_host != null
+}
+
+resource "cloudflare_workers_script" "site_maintenance" {
+  count = local.site_maintenance ? 1 : 0
+
+  account_id         = var.cloudflare_account_id
+  script_name        = "1minitman-${local.env}-site-maintenance"
+  content            = file("${path.module}/../../../workers/site-maintenance/worker.js")
+  main_module        = "worker.js"
+  compatibility_date = "2026-12-01"
+
+  bindings = [
+    { type = "plain_text", name = "CONFIG_URL", text = "https://${var.api_hostname}/public/v1/config" },
+    {
+      type = "plain_text"
+      name = "FORMS"
+      text = jsonencode({ for path, form in var.site_maintenance_paths : "${local.site_host}${path}" => form })
+    },
+    # The config read is a same-zone subrequest the zone's Transform Rule does not reach, so the
+    # Worker sends X-Origin-Secret itself, as the admin edge does (P-0280).
+    { type = "secret_text", name = "ORIGIN_SHARED_SECRET", text = var.origin_shared_secret },
+  ]
+
+  lifecycle {
+    precondition {
+      condition     = var.origin_shared_secret != null
+      error_message = "The website maintenance edge needs origin_shared_secret (TF_VAR_origin_shared_secret, the value Railway's ORIGIN_SHARED_SECRET holds): without it the API's origin lock refuses the config read and the Worker never pauses a page."
+    }
+  }
+}
+
+resource "cloudflare_workers_route" "site_maintenance" {
+  for_each = local.site_maintenance ? var.site_maintenance_paths : {}
+
+  zone_id = data.cloudflare_zone.pages[local.site_zone].zone_id
+  pattern = "${local.site_host}${each.key}"
+  script  = cloudflare_workers_script.site_maintenance[0].script_name
 }

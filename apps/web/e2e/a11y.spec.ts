@@ -73,7 +73,8 @@ test.describe('accessibility of the shell', () => {
     await page.goto('/');
 
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-    await expect(page).toHaveTitle('Billing · 1minitman');
+    // Each page names itself; with no session that is L1 (MOD-03-WEB-01a).
+    await expect(page).toHaveTitle('Welcome back · 1minitman');
     await expect(page.getByRole('main')).toHaveCount(1);
     await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
     await expect(page.getByRole('heading')).toHaveCount(1);
@@ -151,15 +152,27 @@ test.describe('accessibility of the shell', () => {
     });
   }
 
-  test('has no hidden stop for the keyboard', async ({ page }) => {
+  test('the keyboard reaches each sign-in control once, in reading order', async ({ page }) => {
     await answerHealth(page, HEALTH);
     await page.goto('/');
     await expect(page.getByTestId('web.status.api')).toContainText(HEALTH.environment);
 
-    // The shell has nothing to press yet, so Tab must not land on anything inside it.
+    // Focus starts on the page title (MOD-03-WEB-01a); Tab then walks the form and the link.
+    // "Forgot password?" sits under the password, as on L1 (MOD-03-WEB-01b).
+    const order: (string | null)[] = [];
+    for (let stop = 0; stop < 6; stop += 1) {
+      await page.keyboard.press('Tab');
+      order.push(await focusedTestId(page));
+    }
+    expect(order).toEqual([
+      'signIn.email',
+      'signIn.password',
+      'signIn.password.toggle',
+      'signIn.forgot',
+      'signIn.submit',
+      'signIn.createAccount',
+    ]);
     await page.keyboard.press('Tab');
-    expect(await page.evaluate(() => document.activeElement?.closest('main'))).toBeNull();
-    await page.keyboard.press('Shift+Tab');
     expect(await page.evaluate(() => document.activeElement?.closest('main'))).toBeNull();
   });
 
