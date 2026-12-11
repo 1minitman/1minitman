@@ -290,11 +290,11 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     proof:
       'audit-log.test.ts › needs step-up; queues one row with hashes always on; audited once; replays by key',
   },
-  'POST /admin/v1/matrix/exports': {
+  'POST /admin/v1/audit/chain-runs': {
     module: 'MOD-01',
-    writes: [['role.matrix.export']],
+    writes: [['audit.chain.verify_request']],
     proof:
-      'audit-log.test.ts › matrix export (GAP-MOD01-42): step-up, one A05 row, role.matrix.export once, replays',
+      'audit-log.test.ts › needs audit.verify_chain; files one request with the range; audited once; one waits at a time',
   },
   'POST /admin/v1/exports/{id}/download-link': {
     module: 'MOD-01',

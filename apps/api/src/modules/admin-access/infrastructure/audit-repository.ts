@@ -1,4 +1,4 @@
-import type { AuditFilters } from '@1minitman/contracts';
+import { AUDIT_VERIFY_CHAIN_JOB, type AuditFilters } from '@1minitman/contracts';
 import { auditLogConditions, likePrefix, type Database } from '@1minitman/db';
 import {
   adminAuditChainRuns,
@@ -17,6 +17,7 @@ import type {
   AuditRange,
   QueuedExportRow,
 } from '../application/audit-log';
+import { ProblemError } from '../../../platform/errors';
 import { withAuditedAdminTx } from './audit-writer';
 import { EXPORT_COLUMNS } from './exports-repository';
 
@@ -25,9 +26,6 @@ import { EXPORT_COLUMNS } from './exports-repository';
 /** `admin_exports.module` and `kind` for an audit export (TRX-117). */
 export const AUDIT_EXPORT_MODULE = 'A07';
 export const AUDIT_EXPORT_KIND = 'audit_log';
-/** `admin_exports.module` and `kind` for the permission matrix export (GAP-MOD01-57, TRX-184). */
-export const MATRIX_EXPORT_MODULE = 'A05';
-export const MATRIX_EXPORT_KIND = 'role_matrix';
 
 /**
  * `GET /audit`: by `created_at` then the bigint id, newest first by default. Both keys are the
@@ -152,10 +150,15 @@ export const createAuditLogRepository = (database: Database): AuditLogRepository
       return (row as AuditChainRunRow | undefined) ?? null;
     },
 
-    async latestRun() {
+    async latestRun(kind) {
       const [row] = await db
         .select(runColumns)
         .from(adminAuditChainRuns)
+        .where(
+          kind === 'nightly'
+            ? isNull(adminAuditChainRuns.runBy)
+            : isNotNull(adminAuditChainRuns.runBy),
+        )
         .orderBy(desc(adminAuditChainRuns.startedAt), desc(adminAuditChainRuns.id))
         .limit(1);
       return (row as AuditChainRunRow | undefined) ?? null;
@@ -213,7 +216,9 @@ export const createAuditLogRepository = (database: Database): AuditLogRepository
       );
     },
 
-    async queueMatrixExport(authority, { format }) {
+    // "Verify range now" (TRX-181): the only route that files `audit.verify_chain`. The worker
+    // sends the range to the job, which stores the run with `run_by` and the range.
+    async queueChainRun(authority, range) {
       const { caller } = authority;
       return withAuditedAdminTx(
         database,
@@ -221,34 +226,45 @@ export const createAuditLogRepository = (database: Database): AuditLogRepository
           actorKind: 'admin',
           adminId: authority.adminId,
           sessionId: authority.sessionId,
-          permissionKey: 'audit.export',
-          reason: authority.reason,
+          permissionKey: 'audit.verify_chain',
           ...(caller.ip ? { ip: caller.ip } : {}),
           ...(caller.userAgent ? { userAgent: caller.userAgent } : {}),
           ...(caller.requestId ? { requestId: caller.requestId } : {}),
         },
         async (tx, audit) => {
-          // No range or filters: the file is the whole matrix at build time.
-          const [row] = await tx
-            .insert(adminExports)
-            .values({
-              requestedBy: authority.adminId,
-              permissionKey: 'audit.export',
-              module: MATRIX_EXPORT_MODULE,
-              kind: MATRIX_EXPORT_KIND,
-              filters: {},
-              format,
-            })
-            .returning(EXPORT_COLUMNS);
-          if (!row) throw new Error('admin_exports insert returned no row');
+          const [job] = (await tx.execute(sql`
+            SELECT run_now_allowed, is_destructive, is_active FROM worker_jobs
+             WHERE name = ${AUDIT_VERIFY_CHAIN_JOB} FOR SHARE`)) as unknown as {
+            run_now_allowed: boolean;
+            is_destructive: boolean;
+            is_active: boolean;
+          }[];
+          if (!job || !job.run_now_allowed || job.is_destructive || !job.is_active) {
+            throw new ProblemError('illegal_state', {
+              detail: 'The chain check cannot be run on demand now.',
+            });
+          }
+          const params = { from: range.from.toISOString(), to: range.to.toISOString() };
+          // One waiting run per job (the partial unique index of 0020): a second click is a 409.
+          const [created] = (await tx.execute(sql`
+            INSERT INTO job_run_requests (job_name, kind, requested_by, params)
+            VALUES (${AUDIT_VERIFY_CHAIN_JOB}, 'run', ${authority.adminId}::uuid,
+                    ${JSON.stringify(params)}::jsonb)
+            ON CONFLICT DO NOTHING
+            RETURNING id`)) as unknown as { id: string }[];
+          if (!created) {
+            throw new ProblemError('duplicate', {
+              detail: 'A chain check is still waiting to start.',
+            });
+          }
           await audit({
-            action: 'role.matrix.export',
-            targetType: 'admin_export',
-            targetId: row.id,
-            after: { format },
-            plain: ['format'],
+            action: 'audit.chain.verify_request',
+            targetType: 'job_run_requests',
+            targetId: created.id,
+            after: { job_name: AUDIT_VERIFY_CHAIN_JOB, ...params, status: 'pending' },
+            plain: ['job_name', 'from', 'to', 'status'],
           });
-          return row as QueuedExportRow;
+          return { requestId: created.id };
         },
       );
     },

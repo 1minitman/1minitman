@@ -1,4 +1,4 @@
-import type { AuditFilters } from '@1minitman/contracts';
+import { AUDIT_VERIFY_RANGE_MAX_DAYS, type AuditFilters } from '@1minitman/contracts';
 import { ProblemError } from '../../../platform/errors';
 import type { ListPage, ListQuery } from '../../../platform/pagination/keyset-list';
 import type { ExportRow } from './exports';
@@ -81,6 +81,13 @@ export interface ExportAuthority {
   reason: string;
 }
 
+/** Who asks for a range check (`audit.verify_chain`: no reason, approval or step-up). */
+export interface ChainRunAuthority {
+  caller: Caller;
+  adminId: string;
+  sessionId: string;
+}
+
 export interface AuditLogRepository {
   /** `admin.audit_query_max_days`, as stored; undefined when the row is missing. */
   queryMaxDays(): Promise<unknown>;
@@ -93,16 +100,14 @@ export interface AuditLogRepository {
   entry(createdAt: string, id: string): Promise<AuditEntryDetailRow | null>;
   /** The latest finished nightly run (`run_by` null), by start time (TRX-119). */
   latestNightlyRun(): Promise<AuditChainRunRow | null>;
-  latestRun(): Promise<AuditChainRunRow | null>;
+  /** The latest run by start time: a nightly one (`run_by` null) or a range check. */
+  latestRun(kind: 'nightly' | 'range'): Promise<AuditChainRunRow | null>;
   queueExport(
     authority: ExportAuthority,
     request: { range: AuditRange; filters: AuditFilters; format: 'csv' | 'jsonl' },
   ): Promise<QueuedExportRow>;
-  /** The permission matrix export ([ADM A05], GAP-MOD01-42, TRX-184). */
-  queueMatrixExport(
-    authority: ExportAuthority,
-    request: { format: 'csv' },
-  ): Promise<QueuedExportRow>;
+  /** Files a run of `audit.verify_chain` over `range`; the request's id (TRX-181). */
+  queueChainRun(authority: ChainRunAuthority, range: AuditRange): Promise<{ requestId: string }>;
 }
 
 export interface AuditLog {
@@ -113,7 +118,8 @@ export interface AuditLog {
     createdAt: string,
     id: string,
   ): Promise<(AuditEntryDetailRow & { chain: AuditRowChain }) | null>;
-  chainStatus(): Promise<AuditChainRunRow | null>;
+  /** The latest nightly run and, apart from it, the latest range check (TRX-181). */
+  chainStatus(): Promise<{ run: AuditChainRunRow | null; rangeRun: AuditChainRunRow | null }>;
   requestExport(
     authority: ExportAuthority,
     request: {
@@ -123,11 +129,12 @@ export interface AuditLog {
       format: 'csv' | 'jsonl';
     },
   ): Promise<QueuedExportRow>;
-  /** `POST /matrix/exports`: every permission against every live role, as A05 shows it. */
-  requestMatrixExport(
-    authority: ExportAuthority,
-    request: { format: 'csv' },
-  ): Promise<QueuedExportRow>;
+  /** "Verify range now" ([ADM A07], TRX-181): at most 7 days, `to` not in the future. */
+  requestChainRun(
+    authority: ChainRunAuthority,
+    request: { from: string; to: string },
+    now?: Date,
+  ): Promise<{ requestId: string }>;
 }
 
 const outOfRange = (message: string, limit?: number): never => {
@@ -204,7 +211,13 @@ export const createAuditLog = ({ repository }: { repository: AuditLogRepository 
     return { ...row, chain: rowChain(row.chainSeq, await repository.latestNightlyRun()) };
   },
 
-  chainStatus: () => repository.latestRun(),
+  async chainStatus() {
+    const [run, rangeRun] = await Promise.all([
+      repository.latestRun('nightly'),
+      repository.latestRun('range'),
+    ]);
+    return { run, rangeRun };
+  },
 
   async requestExport(authority, { from, to, filters, format }) {
     const range = orderedRange(from, to);
@@ -214,5 +227,15 @@ export const createAuditLog = ({ repository }: { repository: AuditLogRepository 
     return repository.queueExport(authority, { range, filters, format });
   },
 
-  requestMatrixExport: (authority, request) => repository.queueMatrixExport(authority, request),
+  async requestChainRun(authority, { from, to }, now = new Date()) {
+    const range = orderedRange(from, to);
+    if (range.to.getTime() > now.getTime()) outOfRange('`to` cannot be in the future');
+    if (range.to.getTime() - range.from.getTime() > AUDIT_VERIFY_RANGE_MAX_DAYS * DAY_MS) {
+      outOfRange(
+        `Pick ${AUDIT_VERIFY_RANGE_MAX_DAYS} days or fewer to check`,
+        AUDIT_VERIFY_RANGE_MAX_DAYS,
+      );
+    }
+    return repository.queueChainRun(authority, range);
+  },
 });
