@@ -459,6 +459,12 @@ describe.skipIf(!url)('admin user management on PostgreSQL (rules 41–45)', () 
         SELECT action, target_id FROM admin_audit_log
         WHERE action = 'admin.invite' AND approval_id = ${done.ok ? done.approval.id : ''}::uuid`);
       expect(verb?.action).toBe('admin.invite');
+      // The request and its audit row name the admin it made (GAP-MOD01-56).
+      expect(verb?.target_id).toBe(adminId);
+      expect(done.ok && done.approval.targetId).toBe(adminId);
+      const [stored] = await database.db.execute<{ target_id: string | null }>(sql`
+        SELECT target_id FROM admin_approvals WHERE id = ${done.ok ? done.approval.id : ''}::uuid`);
+      expect(stored?.target_id).toBe(adminId);
     });
 
     test('an address off the staff domains is refused, and so is one in use', async () => {
