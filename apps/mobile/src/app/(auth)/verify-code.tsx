@@ -1,0 +1,210 @@
+import { Button, OtpInput, Text } from '@1minitman/ui-native';
+import { useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { ScrollView, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { AuthHeader } from '@/components/auth/auth-header';
+import { session } from '@/lib/auth/session';
+import {
+  clock,
+  isCompleteCode,
+  minutesUntil,
+  signInCalls,
+  type CodeChannel,
+} from '@/lib/auth/sign-in';
+import { messageKeyFor, toAppError, type AppError } from '@/lib/errors';
+import { fillMessage } from '@/lib/format';
+import { messageOr, useTranslate } from '@/lib/i18n';
+import { useSignInStore } from '@/stores/sign-in';
+
+/**
+ * L3 Enter the code (MOD-03-MOB-06; board M-L3). One input takes the six digits, so the phone's
+ * one-time-code suggestion and a paste land whole (`OtpInput`). Resend waits for `resend_at`;
+ * "Use another way" goes back to L2. The board's box offering WhatsApp or a voice call is shown
+ * for a text message only when the API offers both channels for this account.
+ */
+export default function VerifyCode() {
+  const t = useTranslate();
+  const router = useRouter();
+  const pending = useSignInStore((state) => state.pending);
+  const sent = useSignInStore((state) => state.sent);
+  const store = useSignInStore();
+  const [code, setCode] = useState('');
+  const [error, setError] = useState<AppError | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  if (!pending || !sent) return null;
+  const { channel } = sent;
+  const minutes = minutesUntil(sent.code.expires_at, now);
+  const sentKey = channel === 'sms' ? 'auth.enterCode.sentSms' : 'auth.enterCode.sent';
+  const sentLine = fillMessage(t(`${sentKey}.${minutes === 1 ? 'one' : 'other'}`), {
+    destination: sent.code.destination_hint,
+    minutes,
+  });
+  const waitMs = new Date(sent.code.resend_at).getTime() - now;
+  const offersAlternatives =
+    channel === 'sms' &&
+    pending.channels.includes('whatsapp') &&
+    pending.channels.includes('voice');
+
+  const message = (() => {
+    if (!error) return null;
+    if (error.reason === 'code_wrong' && channel === 'sms' && error.triesLeft !== null) {
+      const count = error.triesLeft;
+      return fillMessage(
+        t(count === 1 ? 'auth.enterCode.wrongSms.one' : 'auth.enterCode.wrongSms.other'),
+        { count },
+      );
+    }
+    return messageOr(t, messageKeyFor(error), 'error.internal');
+  })();
+
+  const send = async (by: CodeChannel) => {
+    setError(null);
+    setCode('');
+    try {
+      store.codeSent(by, await signInCalls.startDevice(pending.token, by));
+    } catch (thrown) {
+      setError(toAppError(thrown));
+    }
+  };
+
+  const verify = async () => {
+    if (busy || !isCompleteCode(code)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await signInCalls.verifyDevice(pending.token, code);
+      await session.begin(result.pair);
+      store.signedIn(result.newDevice);
+      router.replace('/signed-in');
+    } catch (thrown) {
+      setError(toAppError(thrown));
+      setCode('');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // The box's sentence with its two channels as links, split on the catalogue's places.
+  const alternatives = t('auth.enterCode.noText.body')
+    .split(/(\{whatsapp\}|\{voice\})/)
+    .map((part, index) =>
+      part === '{whatsapp}' || part === '{voice}' ? (
+        <Text
+          key={index}
+          variant="body-sm"
+          accessibilityRole="link"
+          className="font-title"
+          testID={`verifyCode.alt.${part === '{whatsapp}' ? 'whatsapp' : 'voice'}`}
+          onPress={() => void send(part === '{whatsapp}' ? 'whatsapp' : 'voice')}
+        >
+          {part === '{whatsapp}' ? t('auth.channel.whatsapp') : t('auth.enterCode.noText.voice')}
+        </Text>
+      ) : (
+        part
+      ),
+    );
+
+  return (
+    <SafeAreaView className="flex-1 bg-bg" testID="verifyCode">
+      <ScrollView contentContainerClassName="grow px-4 pb-4" keyboardShouldPersistTaps="handled">
+        <AuthHeader onBack={() => router.back()} />
+        <View className="mt-6 gap-2">
+          <Text variant="h1" accessibilityRole="header">
+            {t('auth.enterCode.title')}
+          </Text>
+          <Text muted testID="verifyCode.sent">
+            {sentLine}
+          </Text>
+        </View>
+
+        <View className="mt-8">
+          <OtpInput
+            value={code}
+            onChangeText={(value) => {
+              setCode(value);
+              setError(null);
+            }}
+            error={message !== null}
+            editable={!busy}
+            accessibilityLabel={t('auth.enterCode.label')}
+            testID="verifyCode.input"
+          />
+        </View>
+        {message ? (
+          <Text
+            accessibilityRole="alert"
+            variant="body-sm"
+            className="mt-3 text-error"
+            testID="verifyCode.error"
+          >
+            {message}
+          </Text>
+        ) : null}
+
+        <View className="mt-5 min-h-11 flex-row items-center justify-between">
+          {waitMs > 0 ? (
+            <Text
+              className="text-fg-3"
+              accessibilityLiveRegion="polite"
+              testID="verifyCode.resendIn"
+            >
+              {fillMessage(t('auth.enterCode.resendIn'), { time: clock(waitMs) })}
+            </Text>
+          ) : (
+            <Text
+              accessibilityRole="button"
+              className="font-title underline"
+              testID="verifyCode.resend"
+              onPress={() => void send(channel)}
+            >
+              {t('auth.enterCode.resend')}
+            </Text>
+          )}
+          <Text
+            variant="body-sm"
+            accessibilityRole="link"
+            className="font-title underline"
+            testID="verifyCode.changeMethod"
+            onPress={() => router.back()}
+          >
+            {t('auth.enterCode.useAnother')}
+          </Text>
+        </View>
+
+        {offersAlternatives ? (
+          <View className="mt-2 gap-1 rounded bg-surface p-3" testID="verifyCode.noText">
+            <Text variant="body-sm" className="font-title">
+              {t('auth.enterCode.noText.title')}
+            </Text>
+            <Text variant="body-sm" muted>
+              {alternatives}
+            </Text>
+          </View>
+        ) : null}
+
+        <View className="flex-1" />
+        <View className="mt-6 gap-2">
+          <Button
+            label={t('auth.enterCode.verify')}
+            testID="verifyCode.submit"
+            disabled={busy || !isCompleteCode(code)}
+            onPress={() => void verify()}
+          />
+          {isCompleteCode(code) ? null : (
+            <Text variant="caption" className="text-center text-fg-3">
+              {t('auth.enterCode.incomplete')}
+            </Text>
+          )}
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}

@@ -1,0 +1,230 @@
+import { Button, Text, TextField } from '@1minitman/ui-native';
+import { useRouter, type Href } from 'expo-router';
+import { useState } from 'react';
+import { Pressable, ScrollView, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { AuthHeader } from '@/components/auth/auth-header';
+import { linkFor } from '@/lib/auth/links';
+import { session } from '@/lib/auth/session';
+import { signInCalls } from '@/lib/auth/sign-in';
+import { messageKeyFor, toAppError } from '@/lib/errors';
+import { messageOr, useTranslate } from '@/lib/i18n';
+import { useSignInStore } from '@/stores/sign-in';
+
+/**
+ * L1 Sign in, and L1·E Wrong password (MOD-03-MOB-06; boards M-L1, M-L1E). E-mail and password;
+ * a known device signs in (L4), an unseen one confirms by code (L2), a lockout opens X1. L1·E's
+ * line about tries left is not shown: the API's `invalid_credentials` carries no count (the web
+ * app does the same). Links to screens other tasks build (Forgot, phone, Google and Apple, Create
+ * an account) appear only once their route exists (`linkFor`).
+ */
+export default function SignIn() {
+  const t = useTranslate();
+  const router = useRouter();
+  const store = useSignInStore();
+  const [email, setEmail] = useState(store.email);
+  const [password, setPassword] = useState('');
+  const [revealed, setRevealed] = useState(false);
+  const [wrong, setWrong] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const forgot = linkFor('forgot');
+  const phone = linkFor('phone');
+  const google = linkFor('google');
+  const apple = linkFor('apple');
+  const signUp = linkFor('signUp');
+  const go = (route: string) => router.push(route as Href);
+
+  const submit = async () => {
+    if (busy) return;
+    setBusy(true);
+    setFailure(null);
+    store.setEmail(email.trim());
+    try {
+      const result = await signInCalls.login(email, password);
+      if (result.kind === 'confirm_device') {
+        store.confirmDevice({
+          token: result.pendingToken,
+          expiresAt: result.pendingExpiresAt,
+          channels: result.channels,
+        });
+        router.push('/verify-device');
+        return;
+      }
+      await session.begin(result.pair);
+      store.signedIn(result.newDevice);
+      router.replace('/signed-in');
+    } catch (thrown) {
+      const error = toAppError(thrown);
+      if (error.reason === 'locked' && error.until) {
+        store.locked(error.until);
+        router.replace('/locked');
+      } else if (error.reason === 'invalid_credentials') {
+        setPassword('');
+        setWrong(true);
+      } else {
+        setFailure(messageOr(t, messageKeyFor(error), 'error.internal'));
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggle = {
+    showText: t('auth.signIn.show'),
+    hideText: t('auth.signIn.hide'),
+    showLabel: t('auth.signIn.showPassword'),
+    hideLabel: t('auth.signIn.hidePassword'),
+    testID: 'signIn.password.toggle',
+  };
+
+  return (
+    <SafeAreaView className="flex-1 bg-bg" testID="signIn">
+      <ScrollView contentContainerClassName="grow px-4 pb-4" keyboardShouldPersistTaps="handled">
+        <AuthHeader onBack={router.canGoBack() ? () => router.back() : null} />
+        <View className="mt-6 gap-2">
+          <Text variant="h1" accessibilityRole="header">
+            {t('auth.signIn.title')}
+          </Text>
+          <Text muted>{t('auth.signIn.subtitle')}</Text>
+        </View>
+
+        <View className="mt-8 gap-5">
+          <TextField
+            label={t('auth.signIn.email')}
+            value={email}
+            onChangeText={setEmail}
+            autoComplete="email"
+            textContentType="emailAddress"
+            keyboardType="email-address"
+            autoCapitalize="none"
+            testID="signIn.email"
+          />
+          <View className="gap-2">
+            <TextField
+              label={t('auth.signIn.password')}
+              value={password}
+              onChangeText={(value) => {
+                setPassword(value);
+                setWrong(false);
+              }}
+              secure
+              toggle={toggle}
+              revealed={revealed}
+              onRevealedChange={setRevealed}
+              autoComplete="current-password"
+              textContentType="password"
+              error={wrong ? t('auth.signIn.wrongPassword') : null}
+              testID="signIn.password"
+            />
+            {forgot && !wrong ? (
+              <Pressable accessibilityRole="link" testID="signIn.forgot" onPress={() => go(forgot)}>
+                <Text variant="body-sm" className="font-title underline">
+                  {t('auth.signIn.forgot')}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+
+        {failure ? (
+          <Text accessibilityRole="alert" className="mt-4 text-error" testID="signIn.error">
+            {failure}
+          </Text>
+        ) : null}
+
+        <View className="mt-7 gap-3">
+          <Button
+            label={t('auth.signIn.submit')}
+            testID="signIn.submit"
+            disabled={busy || !email.trim() || !password}
+            onPress={() => void submit()}
+          />
+          {wrong && forgot ? (
+            <Button
+              label={t('auth.signIn.resetPassword')}
+              variant="secondary"
+              testID="signIn.reset"
+              onPress={() => go(forgot)}
+            />
+          ) : null}
+          {!wrong && (phone || google || apple) ? (
+            <>
+              <Text
+                variant="label"
+                className="mt-1 text-center text-fg-3"
+                accessibilityElementsHidden
+              >
+                {t('auth.signIn.orWith')}
+              </Text>
+              {phone ? (
+                <Button
+                  label={t('auth.signIn.phone')}
+                  variant="secondary"
+                  testID="signIn.phone"
+                  onPress={() => go(phone)}
+                />
+              ) : null}
+              <View className="flex-row gap-2">
+                {google ? (
+                  <View className="flex-1">
+                    <Button
+                      label={t('auth.provider.google')}
+                      variant="secondary"
+                      testID="signIn.google"
+                      onPress={() => go(google)}
+                    />
+                  </View>
+                ) : null}
+                {apple ? (
+                  <View className="flex-1">
+                    <Button
+                      label={t('auth.provider.apple')}
+                      variant="secondary"
+                      testID="signIn.apple"
+                      onPress={() => go(apple)}
+                    />
+                  </View>
+                ) : null}
+              </View>
+              <Text variant="caption" className="text-center text-fg-3">
+                {t('auth.signIn.providersNote')}
+              </Text>
+            </>
+          ) : null}
+        </View>
+
+        <View className="flex-1" />
+        {wrong && (google || apple) ? (
+          <Text variant="body-sm" muted className="mt-6 text-center">
+            {t('auth.signIn.providerInstead')}{' '}
+            <Text
+              variant="body-sm"
+              accessibilityRole="link"
+              className="font-title underline"
+              testID="signIn.useProvider"
+              onPress={() => setWrong(false)}
+            >
+              {t('auth.signIn.useThatInstead')}
+            </Text>
+          </Text>
+        ) : null}
+        {!wrong && signUp ? (
+          <Text variant="body-sm" muted className="mt-6 text-center">
+            {t('auth.signIn.newMember')}{' '}
+            <Text
+              variant="body-sm"
+              accessibilityRole="link"
+              className="font-title underline"
+              testID="signIn.createAccount"
+              onPress={() => go(signUp)}
+            >
+              {t('auth.signIn.createAccount')}
+            </Text>
+          </Text>
+        ) : null}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
