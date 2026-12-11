@@ -332,3 +332,41 @@ resource "cloudflare_workers_route" "site_maintenance" {
   pattern = "${local.site_host}${each.key}"
   script  = cloudflare_workers_script.site_maintenance[0].script_name
 }
+
+# Location echo (MOD-00-OPS-followup-location-headers, P-0340; GAP-MOD01-32, GAP-MOD01-58): for
+# the spoof test of the visitor-location headers. Staging only (this root), on the website host
+# behind its own Access application, so only the header-check service token or an allowed
+# sign-in reaches it. Answers only the location headers and request.cf fields. Off by default
+# (location_echo_edge); turned off again right after the test.
+locals {
+  location_echo = var.location_echo_edge && local.site_own_access
+}
+
+resource "cloudflare_workers_script" "location_echo" {
+  count = local.location_echo ? 1 : 0
+
+  account_id         = var.cloudflare_account_id
+  script_name        = "1minitman-${local.env}-location-echo"
+  content            = file("${path.module}/../../../workers/location-echo/worker.js")
+  main_module        = "worker.js"
+  compatibility_date = "2026-12-01"
+}
+
+resource "cloudflare_workers_route" "location_echo" {
+  count = local.location_echo ? 1 : 0
+
+  zone_id = data.cloudflare_zone.pages[local.site_zone].zone_id
+  pattern = "${local.site_host}/__edge-location"
+  script  = cloudflare_workers_script.location_echo[0].script_name
+
+  lifecycle {
+    precondition {
+      condition     = local.env == "staging" && contains(local.site_access_hosts, local.site_host)
+      error_message = "The location echo runs on staging only, on the website host its own Access application covers."
+    }
+    precondition {
+      condition     = local.site_zone == var.zone_name
+      error_message = "The website host must be in zone_name: the managed transform under test is set on that zone (envs/edge)."
+    }
+  }
+}
