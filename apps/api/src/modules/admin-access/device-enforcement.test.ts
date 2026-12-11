@@ -446,4 +446,114 @@ describe.skipIf(!url)('trusted-device enforcement on PostgreSQL (GAP-MOD01-59)',
     );
     expect(await required(onDevice)).toBe(true);
   });
+
+  /** A device row written directly, for states the flows reach (or should never reach). */
+  const deviceRow = async (
+    adminId: string,
+    factorId: string,
+    state: { approvedBy?: string; rejected?: true },
+  ) => {
+    await withAdminTx(database, (tx) =>
+      tx.insert(adminTrustedDevices).values({
+        adminId,
+        label: 'Test device',
+        platform: 'linux',
+        mfaFactorId: factorId,
+        ...(state.approvedBy ? { approvedBy: state.approvedBy } : {}),
+        ...(state.rejected ? { rejectedAt: new Date(), rejectReason: 'test' } : {}),
+      }),
+    );
+  };
+
+  test('on: a pending, a rejected, or an approved device whose passkey is revoked does not pass (403)', async () => {
+    await setConfig(REQUIRED_ROLES_KEY, [listedKey]);
+    await setConfig(ENFORCEMENT_KEY, true);
+    const listedRole = roleIds[0] ?? '';
+    // Pending: filed through the flow, not yet approved.
+    const pendingAdmin = await makeAdmin('pending', [listedRole]);
+    const pendingKey = await passkey(pendingAdmin);
+    const filer = await signIn(pendingAdmin);
+    await withAdminTx(database, (tx) =>
+      tx
+        .update(adminSessions)
+        .set({ reauthAt: new Date() })
+        .where(eq(adminSessions.id, filer.sessionId)),
+    );
+    const asked = await access.adminDevices.register(
+      {
+        caller: { ip: '203.0.113.43', userAgent: 'device-enforcement-test' },
+        adminId: pendingAdmin,
+        sessionId: filer.sessionId,
+      },
+      {
+        mfa_factor_id: pendingKey,
+        label: 'New laptop',
+        platform: 'linux',
+        reason: 'a test device',
+      },
+    );
+    expect(asked.ok).toBe(true);
+    const onPending = await signIn(pendingAdmin, pendingKey);
+    expect(await required(onPending)).toBe(true);
+    expect(((await (await get(onPending, '/approvals')).json()) as { reason: string }).reason).toBe(
+      'device_required',
+    );
+    // Rejected: closed rows have no approver, but the check also refuses one that has both.
+    const rejectedAdmin = await makeAdmin('rejected', [listedRole]);
+    const rejectedKey = await passkey(rejectedAdmin);
+    await deviceRow(rejectedAdmin, rejectedKey, { approvedBy: decider.adminId, rejected: true });
+    const onRejected = await signIn(rejectedAdmin, rejectedKey);
+    expect(await required(onRejected)).toBe(true);
+    expect((await get(onRejected, '/approvals')).status).toBe(403);
+    // Approved, but its passkey has since been revoked.
+    const revokedAdmin = await makeAdmin('keyrevoked', [listedRole]);
+    const revokedKey = await passkey(revokedAdmin);
+    await deviceRow(revokedAdmin, revokedKey, { approvedBy: decider.adminId });
+    const onRevokedKey = await signIn(revokedAdmin, revokedKey);
+    expect(await required(onRevokedKey)).toBe(false);
+    await withAdminTx(database, (tx) =>
+      tx
+        .update(adminMfaFactors)
+        .set({ revokedAt: new Date() })
+        .where(eq(adminMfaFactors.id, revokedKey)),
+    );
+    expect(await required(onRevokedKey)).toBe(true);
+    expect((await get(onRevokedKey, '/approvals')).status).toBe(403);
+  });
+
+  test('on: a holder whose only listed grant has expired, or whose listed role is archived, reaches everything', async () => {
+    await setConfig(ENFORCEMENT_KEY, true);
+    const expiring = await role('expiring', ['approvals.read']);
+    const archived = await role('archived', ['approvals.read']);
+    await setConfig(REQUIRED_ROLES_KEY, [listedKey, expiring.key, archived.key]);
+    // Expired: granted two days ago, ended yesterday.
+    const lapsedAdmin = await makeAdmin('lapsed');
+    await withAdminTx(database, (tx) =>
+      tx.insert(adminUserRoles).values({
+        adminId: lapsedAdmin,
+        roleId: expiring.id,
+        grantedAt: new Date(Date.now() - 2 * 86_400_000),
+        expiresAt: new Date(Date.now() - 86_400_000),
+      }),
+    );
+    const lapsed = await signIn(lapsedAdmin);
+    expect(await required(lapsed)).toBe(false);
+    // The same grant, live: the holder is restricted, so the expiry is what lets them through.
+    await withAdminTx(database, (tx) =>
+      tx
+        .update(adminUserRoles)
+        .set({ expiresAt: new Date(Date.now() + 86_400_000) })
+        .where(eq(adminUserRoles.adminId, lapsedAdmin)),
+    );
+    expect(await required(lapsed)).toBe(true);
+    // Archived role: no longer held (as `v_admin_effective_permissions` reads it).
+    const archivedAdmin = await makeAdmin('archived', [archived.id]);
+    const onArchived = await signIn(archivedAdmin);
+    expect(await required(onArchived)).toBe(true);
+    await withAdminTx(database, (tx) =>
+      tx.update(adminRoles).set({ archivedAt: new Date() }).where(eq(adminRoles.id, archived.id)),
+    );
+    expect(await required(onArchived)).toBe(false);
+    expect((await get(onArchived, '/approvals')).status).not.toBe(403);
+  });
 });
