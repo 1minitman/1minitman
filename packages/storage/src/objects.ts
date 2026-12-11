@@ -25,7 +25,7 @@ export const MAX_SINGLE_PUT_BYTES = 5 * 1024 ** 3 - 5 * 1024 ** 2;
 export class ObjectStoreError extends Error {
   override readonly name = 'ObjectStoreError';
   constructor(
-    readonly operation: 'head' | 'put' | 'delete',
+    readonly operation: 'head' | 'get' | 'put' | 'delete',
     readonly status: number,
   ) {
     super(`object store ${operation} answered ${status}`);
@@ -58,6 +58,33 @@ export const headObject = async (
   const length = res.headers.get('content-length') ?? '';
   if (!res.ok || !/^\d+$/.test(length)) throw new ObjectStoreError('head', res.status);
   return { bytes: Number(length), etag: res.headers.get('etag') ?? '' };
+};
+
+/**
+ * The object's text (UTF-8), or `null` when there is none: for small objects a caller reads
+ * whole, such as a translation snapshot. Any other answer is an `ObjectStoreError`.
+ */
+export const getObjectText = async (
+  target: ObjectTarget,
+  key: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<string | null> => {
+  const url = urlOf(target, key);
+  const headers = signRequest(target.credentials, {
+    method: 'GET',
+    url,
+    now: (target.now ?? (() => new Date()))(),
+  });
+  const res = await (target.fetch ?? fetch)(url, {
+    method: 'GET',
+    headers,
+    signal: options.signal,
+  });
+  // Read the answer either way, so the connection is released.
+  const text = await res.text();
+  if (res.status === 404) return null;
+  if (!res.ok) throw new ObjectStoreError('get', res.status);
+  return text;
 };
 
 export interface PutBody {
