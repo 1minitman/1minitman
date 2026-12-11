@@ -1,7 +1,7 @@
 import { isIP } from 'node:net';
 import { ProblemError } from '../../../platform/errors';
 import type { Logger } from '../../../platform/logger';
-import { fingerprintHash, type IntegrityVerdict } from '../domain/device';
+import { fingerprintHash, type DeviceDetails, type IntegrityVerdict } from '../domain/device';
 import { integrityNonce, isDisposableEmail, isEmailShape, normaliseEmail } from '../domain/email';
 import type { AbuseRuleEvaluator } from './abuse-rules';
 import type { CodeEmailSender, IntegrityVerifier, PolicyCounter } from './credential-ports';
@@ -45,6 +45,8 @@ export interface SignupAccounts {
     platform: ClientPlatform;
     verdict: IntegrityVerdict;
     ip: string | null;
+    /** Display only, cleaned (TRX-182). */
+    details?: DeviceDetails;
   }): Promise<SignupOutcome>;
 }
 
@@ -90,6 +92,8 @@ export interface EmailVerifyInput {
   locale: SignupLocale;
   platform: ClientPlatform;
   ip: string;
+  /** Display only, cleaned (TRX-182). */
+  details?: DeviceDetails;
 }
 
 /** Rule 9: the device policy counts every start, by the device id's hash. */
@@ -197,6 +201,7 @@ export const createEmailSignup = (deps: EmailSignupDeps) => {
       platform: input.platform,
       verdict,
       ip: inetOrNull(input.ip),
+      details: input.details,
     });
   };
 

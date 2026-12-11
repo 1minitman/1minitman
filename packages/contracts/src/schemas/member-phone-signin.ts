@@ -1,6 +1,6 @@
 import { z } from '@hono/zod-openapi';
 import { CodeSentSchema } from './member-signin';
-import { DeviceIdSchema, IntegrityTokenSchema } from './member-signup';
+import { DeviceDetailsSchema, DeviceIdSchema, IntegrityTokenSchema } from './member-signup';
 import { E164Schema } from './primitives';
 
 // Phone sign-in, P1 (MOD-03-API-07; GAP-MOD03-34 to -40; TRX-163).
@@ -32,6 +32,7 @@ export const PhoneVerifyRequestSchema = z
     device_id: DeviceIdSchema,
     /** Over SHA-256 of `{device_id}|{challenge_id}`. */
     integrity_token: IntegrityTokenSchema.optional(),
+    device: DeviceDetailsSchema.optional(),
   })
   .openapi('PhoneVerifyRequest');
 export type PhoneVerifyRequest = z.infer<typeof PhoneVerifyRequestSchema>;
