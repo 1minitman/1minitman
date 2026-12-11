@@ -135,7 +135,8 @@ export const reportReasonCreateExecutor: ApprovalExecutor<CreateChange> = {
         sql`, `,
       )})`);
     const after = await lockRow(tx, reasons, change.key);
-    return { before: null, after, plain: reasons.columns };
+    // A reason's target is its key, as for an update: the request names it now (TRX-178).
+    return { before: null, after, plain: reasons.columns, createdId: change.key };
   },
 };
 

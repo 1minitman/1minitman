@@ -282,6 +282,8 @@ export const maintenanceStartExecutor: ApprovalExecutor<WindowCreate> = {
     return {
       before: null,
       after: { id: created?.id, ...change },
+      // The request named no window: it names the one made (TRX-178).
+      ...(created ? { createdId: String(created.id) } : {}),
       plain: [
         'id',
         'kind',
