@@ -11,10 +11,14 @@ import {
   isSuperAdmin,
   prettyJson,
   rangeRefusal,
+  rangeRunAwaited,
   runResult,
   searchFilters,
   shortHash,
   timeIn,
+  verifyBody,
+  verifyErrors,
+  verifyRefusal,
 } from './audit';
 import type { ApiProblem } from './problem';
 
@@ -269,5 +273,79 @@ describe('isSuperAdmin', () => {
     expect(isSuperAdmin({ roles: [{ key: 'reviewer' }, { key: 'super_admin' }] })).toBe(true);
     expect(isSuperAdmin({ roles: [{ key: 'reviewer' }] })).toBe(false);
     expect(isSuperAdmin(undefined)).toBe(false);
+  });
+});
+
+describe('verifyErrors', () => {
+  it('needs both days, the last on or after the first', () => {
+    expect(verifyErrors({ from: '', to: '' })).toEqual({
+      from: 'admin.audit.verify_day_needed',
+      to: 'admin.audit.verify_day_needed',
+    });
+    expect(verifyErrors({ from: '2026-12-09', to: '2026-12-08' })).toEqual({
+      to: 'admin.audit.range_reversed',
+    });
+    expect(verifyErrors({ from: '2026-12-08', to: '2026-12-08' })).toEqual({});
+  });
+});
+
+describe('verifyBody', () => {
+  const range = {
+    from: new Date('2026-12-07T23:00:00.000Z'),
+    to: new Date('2026-12-11T23:00:00.000Z'),
+  };
+  it('sends the whole days as instants', () => {
+    expect(verifyBody(range, new Date('2026-12-12T10:00:00.000Z'))).toEqual({
+      from: '2026-12-07T23:00:00.000Z',
+      to: '2026-12-11T23:00:00.000Z',
+    });
+  });
+  it('ends at now when the last day is today, since the API refuses a future end', () => {
+    expect(verifyBody(range, new Date('2026-12-11T09:30:00.000Z')).to).toBe(
+      '2026-12-11T09:30:00.000Z',
+    );
+  });
+});
+
+describe('verifyRefusal', () => {
+  const onTo = [{ path: 'to', code: 'out_of_range' as const }];
+  it("names the API's own limit for too long a period", () => {
+    expect(verifyRefusal(problem({ limit: 5, errors: onTo }))).toBe(
+      'Pick 5 days or fewer to check.',
+    );
+  });
+  it('asks for days that have started when the API gives no limit', () => {
+    expect(verifyRefusal(problem({ errors: onTo }))).toBe('Pick days that have already started.');
+  });
+  it('says one is waiting, or that it cannot run now', () => {
+    expect(verifyRefusal(problem({ status: 409, reason: 'duplicate' }))).toBe(
+      "A check is already waiting to start. Its result shows here when it's done.",
+    );
+    expect(verifyRefusal(problem({ status: 409, reason: 'illegal_state' }))).toBe(
+      "The check can't be run on demand right now.",
+    );
+  });
+  it('leaves anything else to the general words', () => {
+    expect(verifyRefusal(problem({ status: 403, reason: 'permission' }))).toBeUndefined();
+    expect(
+      verifyRefusal(problem({ errors: [{ path: 'from', code: 'invalid_format' }] })),
+    ).toBeUndefined();
+  });
+});
+
+describe('rangeRunAwaited', () => {
+  const done = { id: 'run-1', finished_at: '2026-12-11T09:00:41.000Z' };
+  it('reads again while a range check is running', () => {
+    expect(rangeRunAwaited({ id: 'run-1', finished_at: null }, undefined)).toBe(true);
+  });
+  it('rests when nothing was asked and the last check is done', () => {
+    expect(rangeRunAwaited(done, undefined)).toBe(false);
+    expect(rangeRunAwaited(null, undefined)).toBe(false);
+  });
+  it('waits after asking until a new check shows, then until it is done', () => {
+    expect(rangeRunAwaited(null, null)).toBe(true);
+    expect(rangeRunAwaited(done, 'run-1')).toBe(true);
+    expect(rangeRunAwaited({ id: 'run-2', finished_at: null }, 'run-1')).toBe(true);
+    expect(rangeRunAwaited({ ...done, id: 'run-2' }, 'run-1')).toBe(false);
   });
 });
