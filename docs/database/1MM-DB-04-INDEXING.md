@@ -352,6 +352,14 @@ Notes on the admin paths:
 - Audit filters `action` (prefix), `permission_key`, `approval_id`, `actor_kind` and the exact
   `request_id` search have no index of their own. They are filters inside the mandatory date range,
   which is why [ADM A07] caps a query at 31 days. Do not add indexes for them without evidence.
+- The sign-in log ([ADM A03]) filters by admin, success, step, IP and date range, and reads
+  through `idx_admin_login_created`. The admin detail's Activity tab ([ADM A06]) lists one
+  admin's sign-in attempts, every step, newest first; `GET /admin-login-attempts` has no admin
+  filter yet. The task that adds it checks the read with EXPLAIN and adds
+  `idx_admin_login_admin ON admin_login_attempts (admin_id, created_at DESC)` if the plan needs
+  it. Migration 0037 dropped the two baseline indexes that looked like candidates and could not
+  serve it: `idx_admin_login_country` (successful attempts only) and `idx_admin_login_recent`
+  (by e-mail hash) (TRX-180).
 - Rate limiting itself is not a database path: counters live in Redis (`rl:{policy}:{subject}`
   [DD §14]). `rate_limit_policies` is a 15-row table read by primary key and cached.
 - The directory filters Gender and Intention raised in GAP-MOD05-03 need no new index.
@@ -641,6 +649,7 @@ Queries checked so far (each test sits in the module that owns the query):
 | The sign-in log (`listLoginAttempts`)                                                                      | same file                                               | `idx_admin_login_created`                            | Seq scan on `admin_login_attempts` |
 | A member's older push tokens on one device (token rotation: `user_id`, `device_id`, `id <>`, the `DELETE`) | `packages/db/src/change-set-0035.test.ts`               | `idx_push_tokens_user_device`                        | Seq scan on `push_tokens`          |
 | A member's push tokens on one device (forgetting a device on sign-out or revoke, the `DELETE`)             | same file                                               | `idx_push_tokens_user_device`                        | Seq scan on `push_tokens`          |
+| Deleting an admin's MFA factor (the foreign key's `ON DELETE SET NULL` on `admin_sessions`)                | `packages/db/src/change-set-0037.test.ts`               | `idx_admin_sessions_factor`                          | Seq scan on `admin_sessions`       |
 
 The checks explain with a principal that is in the fixture: one admin and one of its sessions
 under fixed ids, and most fixture sessions ended, as in the real table. With an admin id that is
@@ -732,9 +741,10 @@ detach).
 
 ## Change log
 
-| Version | Date        | Change                                                                                                                                                                                                                                      |
-| ------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| v1.3    | 11 Dec 2026 | Section 12: the two deletes of a member's push tokens on one device (token rotation, forgetting a device) are checked against `idx_push_tokens_user_device`, migration 0035 (`MOD-11-DB-followup-push-token-index`, TRX-177, GAP-MOD11-69). |
-| v1.2    | 8 Dec 2026  | Section 12: the sessions list by admin id (live) and the revoke-all update are checked; lists that include ended sessions have no index (GAP-MOD01-21).                                                                                     |
-| v1.1    | 8 Dec 2026  | Section 12: the EXPLAIN check mechanism is built and two admin session lookups are checked (`MOD-00-OPS-05`); GAP-DB04-03 partly resolved.                                                                                                  |
-| v1.0    | 24 Nov 2026 | First issue: inventory counted from schema v3.4, hot paths, rules, budgets, planned EXPLAIN checks                                                                                                                                          |
+| Version | Date        | Change                                                                                                                                                                                                                                                                                                                                                    |
+| ------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v1.4    | 11 Dec 2026 | Migration 0037 (`MOD-01-DB-followup-unused-index-review`, TRX-180): section 12 holds the foreign key `admin_sessions.mfa_factor_id` to `idx_admin_sessions_factor`; section 4.3 names the index the Activity tab's read of one admin's sign-in attempts will check, and records that `idx_admin_login_country` and `idx_admin_login_recent` were dropped. |
+| v1.3    | 11 Dec 2026 | Section 12: the two deletes of a member's push tokens on one device (token rotation, forgetting a device) are checked against `idx_push_tokens_user_device`, migration 0035 (`MOD-11-DB-followup-push-token-index`, TRX-177, GAP-MOD11-69).                                                                                                               |
+| v1.2    | 8 Dec 2026  | Section 12: the sessions list by admin id (live) and the revoke-all update are checked; lists that include ended sessions have no index (GAP-MOD01-21).                                                                                                                                                                                                   |
+| v1.1    | 8 Dec 2026  | Section 12: the EXPLAIN check mechanism is built and two admin session lookups are checked (`MOD-00-OPS-05`); GAP-DB04-03 partly resolved.                                                                                                                                                                                                                |
+| v1.0    | 24 Nov 2026 | First issue: inventory counted from schema v3.4, hot paths, rules, budgets, planned EXPLAIN checks                                                                                                                                                                                                                                                        |
