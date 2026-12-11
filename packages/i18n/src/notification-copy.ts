@@ -130,6 +130,13 @@ export const templateKeys = (code: TemplateCode): string[] => {
 export const ARGUMENT_COPY = {
   /** N37's `name` when the bootstrap invites the first admins: no admin asked for the invite. */
   'n37.inviter.team': { template: 'N37', argument: 'name' },
+  /** N18's `device` when the device sent no model, by platform (P-0309, GAP-MOD03-90). */
+  'n18.device.unknown.ios': { template: 'N18', argument: 'device' },
+  'n18.device.unknown.android': { template: 'N18', argument: 'device' },
+  /** Web, or a platform without a key of its own. */
+  'n18.device.unknown.other': { template: 'N18', argument: 'device' },
+  /** N18's `city` when the device's city is not known (P-0309, GAP-MOD03-90). */
+  'n18.city.unknown': { template: 'N18', argument: 'city' },
 } as const satisfies Record<string, { template: TemplateCode; argument: NotificationArgument }>;
 
 /** The sample value of each argument a template takes. */
