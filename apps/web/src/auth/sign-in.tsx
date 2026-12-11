@@ -5,11 +5,7 @@ import { api, deviceId } from '../lib/api';
 import { env } from '../lib/env';
 import { t } from '../lib/i18n';
 import { call, problemMessage, problemOf } from '../lib/problem';
-import type { ProviderToken } from './provider-buttons';
 import { signInMessage } from '../lib/sign-in';
-import { useConfig } from '../maintenance/store';
-import { outcomeOf } from './outcome';
-import { ProviderButtons } from './provider-buttons';
 import { Frame } from './frame';
 import { PasswordInput } from './password-input';
 import type { Signed, Step } from './steps';
@@ -24,9 +20,9 @@ export interface SignInProps {
 
 /**
  * L1 Sign in and L1·E Wrong password, from the mobile boards (GAP-MOD03-82). The web shows e-mail
- * and password, and Google and Apple when the config gives their client ids (MOD-03-WEB-01c,
- * TRX-171); no phone sign-in (Q3). "Forgot password?" and L1·E's "Reset password" open the reset
- * (MOD-03-WEB-01b). L1·E's "Use that instead" is left out: the provider row is on the same page.
+ * and password only: no phone sign-in (Q3), and Google and Apple come with MOD-03-WEB-01c, so
+ * L1·E's "Use that instead" waits for it. "Forgot password?" and L1·E's "Reset password" open the
+ * reset (MOD-03-WEB-01b).
  */
 export const SignIn = ({ notice, go, signed }: SignInProps) => {
   const online = useOnline();
@@ -36,39 +32,6 @@ export const SignIn = ({ notice, go, signed }: SignInProps) => {
   const [message, setMessage] = useState<string | undefined>(notice);
   const [wrongPassword, setWrongPassword] = useState(false);
   const reset = () => go({ kind: 'resetStart', email: email.trim() || undefined });
-  const { oauth } = useConfig();
-
-  const provider = useMutation({
-    mutationFn: (token: ProviderToken) =>
-      call(
-        api.POST(token.provider === 'google' ? '/v1/auth/oauth/google' : '/v1/auth/oauth/apple', {
-          body: {
-            id_token: token.idToken,
-            nonce: token.nonce,
-            intent: 'sign_in',
-            device_id: deviceId(),
-            integrity_token: null,
-            locale: 'en',
-            ...(token.name ? { name: token.name } : {}),
-          },
-        }),
-      ),
-    onSuccess: (answer, token) => {
-      const outcome = outcomeOf(answer, token.provider);
-      if ('signed' in outcome) signed(outcome.signed);
-      else if ('step' in outcome) go(outcome.step);
-      else setMessage(problemMessage({ status: 0, reason: 'bad_response' }));
-    },
-    onError: (error) => {
-      const problem = problemOf(error);
-      if (problem.reason === 'locked' && problem.until) {
-        go({ kind: 'locked', until: problem.until });
-        return;
-      }
-      setWrongPassword(false);
-      setMessage(problemMessage(problem));
-    },
-  });
 
   const signIn = useMutation({
     mutationFn: (body: { email: string; password: string }) =>
@@ -211,15 +174,6 @@ export const SignIn = ({ notice, go, signed }: SignInProps) => {
           {t('auth.signIn.submit')}
         </Button>
       </form>
-      <ProviderButtons
-        ids={oauth}
-        busy={provider.isPending}
-        onToken={(token) => {
-          setMessage(undefined);
-          provider.mutate(token);
-        }}
-        onUnavailable={() => setMessage(problemMessage({ status: 502, reason: 'provider_error' }))}
-      />
       {env.siteUrl ? (
         <p className="text-body-sm">
           {t('auth.signIn.newMember')}{' '}
