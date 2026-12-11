@@ -8,9 +8,7 @@ type Me = z.infer<typeof MeSchema>;
 export type SessionMember = Pick<
   Me,
   'id' | 'status' | 'onboarding_step' | 'onboarding_completed_at' | 'locale'
-> &
-  /** For greetings such as L4's "Welcome back, {name}" (MOD-03-MOB-06); never shown to others. */
-  Partial<Pick<Me, 'first_name'>>;
+>;
 
 /**
  * Who is signed in. The access token (15 minutes) lives in memory only and is never written to
