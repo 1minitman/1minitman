@@ -6,6 +6,7 @@ import Entry from '@/app/index';
 import { AppError } from '@/lib/errors';
 import { BOOTSTRAP_STEPS, type BootstrapStep } from '@/lib/bootstrap-steps';
 import { reportError } from '@/lib/sentry';
+import { useSessionStore } from '@/stores/session';
 
 jest.mock('expo-router', () => {
   const { Text } = jest.requireActual<typeof ReactNative>('react-native');
@@ -33,6 +34,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   mockSteps.length = 0;
+  useSessionStore.getState().clear();
   jest.restoreAllMocks();
 });
 
@@ -46,7 +48,20 @@ describe('A0 entry', () => {
     expect(screen.getByTestId('splash.slogan')).toHaveTextContent("Don't waste my time.");
   });
 
-  it('goes on to the first screen once the app has started', async () => {
+  it('goes on to the welcome flow once the app has started with no session', async () => {
+    refresh.mockResolvedValue(network(true));
+    await render(<Entry />);
+    await waitFor(() => expect(screen.getByTestId('redirect')).toHaveTextContent('/welcome/1'));
+  });
+
+  it('goes on to home for a signed-in active member', async () => {
+    useSessionStore.getState().setMember({
+      id: '0190a000-0000-7000-8000-000000000216',
+      status: 'active',
+      onboarding_step: 10,
+      onboarding_completed_at: '2026-12-01T00:00:00.000Z',
+      locale: 'en',
+    });
     refresh.mockResolvedValue(network(true));
     await render(<Entry />);
     await waitFor(() => expect(screen.getByTestId('redirect')).toHaveTextContent('/specs'));
