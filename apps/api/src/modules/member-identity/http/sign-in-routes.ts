@@ -29,15 +29,17 @@ export interface SignInRoutesDeps {
 
 const PLATFORMS = ['ios', 'android', 'web'] as const;
 
+/** Cloudflare's visitor city, sent once the zone adds visitor location headers (TRX-182). */
+export const EDGE_CITY_HEADER = 'cf-ipcity';
+
 /**
  * The device's model and system version from the request body and its city from the edge,
- * cleaned for display (TRX-182). The city is `edgeCity`, set only where the edge is trusted.
- * Untrusted: shown in N18 and the device list, never used to decide.
+ * cleaned for display (TRX-182). Untrusted: shown in N18 and the device list, never used to decide.
  */
 export const detailsOf = (
   c: Context<AppEnv>,
   sent: { model?: string; os_version?: string } | undefined,
-) => deviceDetails(sent, c.get('edgeCity'));
+) => deviceDetails(sent, c.req.header(EDGE_CITY_HEADER));
 
 /** A real address only: the edge's `unknown` placeholder is not stored. */
 export const ipOf = (c: Context<AppEnv>) => {
