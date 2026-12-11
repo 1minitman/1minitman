@@ -61,6 +61,7 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
         suppressed: 0,
         failed: 0,
         waiting: 0,
+        held: 0,
       };
       const channels: Partial<Record<Channel, number>> = {};
       const waiting = new Map<string, Set<string>>();
@@ -93,6 +94,8 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
               logger.warn('inbox signal failed', { notification_id: delivered.id });
             });
           }
+          // A held row moved its time ahead; skipped too, in case a moved clock put it behind.
+          if (delivered.outcome.kind === 'held') skip.push(delivered.id);
           if (delivered.outcome.kind === 'waiting') {
             const { reason } = delivered.outcome;
             skip.push(delivered.id);
@@ -120,7 +123,7 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
       for (const [reason, codes] of waiting) {
         logger.warn('notifications left queued', { reason, templates: [...codes].sort() });
       }
-      if (counts.sent + counts.suppressed + counts.failed + counts.waiting > 0) {
+      if (counts.sent + counts.suppressed + counts.failed + counts.waiting + counts.held > 0) {
         logger.info('notifications delivered', {
           ...counts,
           channels,
