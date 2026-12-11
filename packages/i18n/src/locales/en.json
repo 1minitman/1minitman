@@ -2207,6 +2207,7 @@
   "n36.body": "Open the app to see why and how to appeal.",
   "n37.title": "You’re invited to the 1minitman console",
   "n37.body": "{name} invited you to the 1minitman admin console. Accept within {hours} hours: {link}",
+  "n37.inviter.team": "The 1minitman team",
   "n38.title": "Security alert on your console account",
   "n38.body": "Something changed on your 1minitman console account. If this wasn’t you, tell a super admin now: {link}",
   "n39.title": "Your 1minitman code",
