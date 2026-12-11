@@ -97,6 +97,11 @@ jobs:
           echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
           /usr/lib/postgresql/16/bin/pg_dump --version
           /usr/lib/postgresql/16/bin/pg_restore --version
+      # One database per package (the owner's option A, 11 Dec 2026, P-0329): packages/db,
+      # apps/api and apps/worker each test on their own copy of the database built above, so
+      # suites running side by side never see each other's rows or locks. Same service, same job.
+      - name: One test database per package
+        run: node scripts/ci-test-databases.mjs
       # The database behaviour tests (parallel connections on the PostgreSQL service above) fail
       # instead of skipping when CI is set and a connection URL is missing (GAP-STD01-09).
       - run: pnpm test
