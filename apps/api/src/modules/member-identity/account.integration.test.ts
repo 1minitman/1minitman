@@ -321,6 +321,7 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       expect(await json(await call(pair, 'GET', '/me/settings'))).toEqual({
         ...SETTINGS_DEFAULTS,
         locale: 'en',
+        coach_tips_done_at: null,
       });
       const put = await call(pair, 'PUT', '/me/settings', {
         theme: 'dark',
@@ -333,6 +334,7 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
         theme: 'dark',
         reduce_motion: true,
         locale: 'fr',
+        coach_tips_done_at: null,
       });
       const again = await json(
         await call(pair, 'PUT', '/me/settings', { reduce_motion: null, data_saver: true }),
@@ -351,6 +353,33 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       expect((await call(pair, 'PUT', '/me/settings', { quiet_hours_start: '22:00' })).status).toBe(
         422,
       );
+    });
+
+    test("settings: C8's coach is recorded once, by the server's clock, and never cleared (TRX-196)", async () => {
+      const id = await newMember();
+      const pair = await signIn(id);
+      // A member with no settings row yet: the row is made with only the coach's time.
+      const first = await json(await call(pair, 'PUT', '/me/settings', { coach_tips_done: true }));
+      const at = first.coach_tips_done_at as string;
+      expect(typeof at).toBe('string');
+      expect(first).toMatchObject(SETTINGS_DEFAULTS);
+      const [row] = await admin.db.execute<{ db: string }>(sql`
+        SELECT coach_tips_done_at::text AS db FROM user_settings WHERE user_id = ${id}::uuid`);
+      expect(new Date(row!.db).toISOString()).toBe(at);
+      // A repeat, alone or with another field, keeps the first time.
+      const again = await json(
+        await call(pair, 'PUT', '/me/settings', { coach_tips_done: true, theme: 'light' }),
+      );
+      expect(again).toMatchObject({ theme: 'light', coach_tips_done_at: at });
+      // Only `true`; the time is the server's.
+      for (const body of [
+        { coach_tips_done: false },
+        { coach_tips_done_at: '2020-01-01T00:00:00.000Z' },
+        { coach_tips_done_at: null },
+      ]) {
+        expect((await call(pair, 'PUT', '/me/settings', body)).status).toBe(422);
+      }
+      expect((await json(await call(pair, 'GET', '/me/settings'))).coach_tips_done_at).toBe(at);
     });
 
     test('sessions: live ones, most recent first, this one marked, no IP address', async () => {

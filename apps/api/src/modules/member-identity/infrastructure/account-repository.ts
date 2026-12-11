@@ -67,7 +67,10 @@ const VALUE: Record<SettingsField, (value: unknown) => SQL> = {
   theme: (value) => sql`${value}::theme_t`,
 };
 
-export type MemberSettings = Record<SettingsField, unknown> & { locale: string };
+export type MemberSettings = Record<SettingsField, unknown> & {
+  locale: string;
+  coach_tips_done_at: string | null;
+};
 
 export interface MemberSessionRow {
   id: string;
@@ -95,14 +98,18 @@ export const createAccountRepository = (database: Database): AccountRepository =
       SELECT u.locale::text AS locale, s.user_id IS NOT NULL AS has_row,
              s.theme::text AS theme, s.data_saver, s.haptics_enabled, s.sounds_enabled,
              s.reduce_motion, s.show_active_status, s.discreet_mode, s.show_plan_ring,
-             s.send_read_receipts
+             s.send_read_receipts, s.coach_tips_done_at::text AS coach_tips_done_at
         FROM users u LEFT JOIN user_settings s ON s.user_id = u.id
        WHERE u.id = ${memberId}::uuid`);
     if (!row) return null;
     const values = row.has_row
       ? Object.fromEntries(SETTINGS_FIELDS.map((field) => [field, row[field]]))
       : { ...SETTINGS_DEFAULTS };
-    return { ...values, locale: row.locale as string } as MemberSettings;
+    return {
+      ...values,
+      locale: row.locale as string,
+      coach_tips_done_at: iso((row.coach_tips_done_at as string | null) ?? null),
+    } as MemberSettings;
   };
 
   return {
@@ -157,6 +164,17 @@ export const createAccountRepository = (database: Database): AccountRepository =
             INSERT INTO user_settings (user_id, ${columns})
             SELECT id, ${values} FROM users WHERE id = ${memberId}::uuid
             ON CONFLICT (user_id) DO UPDATE SET ${sets}, updated_at = now()`);
+        }
+        // C8's coach (TRX-196): the first time is kept; a repeat changes nothing.
+        if (change.coach_tips_done === true) {
+          await tx.execute(sql`
+            INSERT INTO user_settings (user_id, coach_tips_done_at)
+            SELECT id, now() FROM users WHERE id = ${memberId}::uuid
+            ON CONFLICT (user_id) DO UPDATE
+              SET coach_tips_done_at = COALESCE(user_settings.coach_tips_done_at,
+                                                EXCLUDED.coach_tips_done_at),
+                  updated_at = CASE WHEN user_settings.coach_tips_done_at IS NULL THEN now()
+                                    ELSE user_settings.updated_at END`);
         }
         return readSettings(tx, memberId);
       });
