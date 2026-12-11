@@ -3395,10 +3395,14 @@
         "properties": {
           "run": {
             "$ref": "#/components/schemas/AuditChainRun"
+          },
+          "range_run": {
+            "$ref": "#/components/schemas/AuditChainRun"
           }
         },
         "required": [
-          "run"
+          "run",
+          "range_run"
         ]
       },
       "AuditChainRun": {
@@ -3693,22 +3697,33 @@
           "reason"
         ]
       },
-      "RoleMatrixExportRequest": {
+      "AuditChainRunRequested": {
         "type": "object",
         "properties": {
-          "format": {
+          "request_id": {
             "type": "string",
-            "enum": [
-              "csv"
-            ]
-          },
-          "reason": {
-            "type": "string"
+            "format": "uuid"
           }
         },
         "required": [
-          "format",
-          "reason"
+          "request_id"
+        ]
+      },
+      "AuditChainRunRequest": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "from",
+          "to"
         ]
       },
       "AuditEntryDetail": {
@@ -19705,8 +19720,8 @@
         "tags": [
           "Admin access"
         ],
-        "summary": "The latest audit chain verification",
-        "description": "The newest `admin_audit_chain_runs` row by start time, running or finished.",
+        "summary": "The latest audit chain verifications",
+        "description": "The newest nightly `admin_audit_chain_runs` row by start time (`run_by` null), running or finished, and apart from it the newest range check (`run_by` set; TRX-181). A clean range check never replaces a broken or failed nightly run.",
         "security": [
           {
             "adminSession": []
@@ -19716,7 +19731,7 @@
         "x-rate-limit-policy": null,
         "responses": {
           "200": {
-            "description": "The latest run, or null before the first.",
+            "description": "The latest nightly run and the latest range check, each null before the first.",
             "content": {
               "application/json": {
                 "schema": {
@@ -19946,19 +19961,19 @@
         }
       }
     },
-    "/admin/v1/matrix/exports": {
+    "/admin/v1/audit/chain-runs": {
       "post": {
         "tags": [
           "Admin access"
         ],
-        "summary": "Ask for a permission matrix export",
-        "description": "[ADM A05] \"Export CSV\" (GAP-MOD01-42, TRX-184): a reason and step-up under `audit.export`. Queues a CSV of every permission against every live role for `exports.admin.build` (module `A05`, kind `role_matrix`); a granted cell holds the allowed scope kinds. Writes `role.matrix.export` (GAP-MOD01-57).",
+        "summary": "Check a range of the audit chain now",
+        "description": "[ADM A07] \"Verify range now\": up to 7 days, `to` not in the future. Files a run of `audit.verify_chain` for the worker, which checks that range only and stores the run with `run_by` and the range; it shows as `range_run` in `GET /audit/chain-status`. One request waits at a time (409 `duplicate`). The only way to file this job. Writes `audit.chain.verify_request`.",
         "security": [
           {
             "adminSession": []
           }
         ],
-        "x-admin-permission": "audit.export",
+        "x-admin-permission": "audit.verify_chain",
         "x-rate-limit-policy": null,
         "parameters": [
           {
@@ -19976,18 +19991,18 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RoleMatrixExportRequest"
+                "$ref": "#/components/schemas/AuditChainRunRequest"
               }
             }
           }
         },
         "responses": {
           "202": {
-            "description": "The queued export.",
+            "description": "The request is filed.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminExport"
+                  "$ref": "#/components/schemas/AuditChainRunRequested"
                 }
               }
             }
@@ -20038,10 +20053,12 @@
             }
           },
           "409": {
-            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `duplicate`: Duplicate; `illegal_state`: Illegal state",
             "x-problem-codes": [
               "idempotency_key_reused",
-              "idempotency_in_progress"
+              "idempotency_in_progress",
+              "duplicate",
+              "illegal_state"
             ],
             "content": {
               "application/problem+json": {
