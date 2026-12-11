@@ -1,5 +1,6 @@
-# The five private buckets of MOD-00 §3.1 [TR §4.3]. Base names match the R2_BUCKET_* defaults
-# in .env.example; each environment adds its own prefix so no bucket is shared [TR §4.4].
+# The five private buckets of MOD-00 §3.1 [TR §4.3], and the translation snapshots bucket
+# (GAP-MOD02-17, TRX-082, TRX-129). Base names match the R2_BUCKET_* defaults in .env.example;
+# each environment adds its own prefix so no bucket is shared [TR §4.4].
 locals {
   buckets = {
     quarantine = "media-quarantine"
@@ -7,6 +8,9 @@ locals {
     variants   = "media-variants"
     exports    = "exports"
     backups    = "backups"
+    # A published catalogue lives here until the next publish replaces it: never a lifecycle rule
+    # (GAP-MOD02-17); only R2's default abort of incomplete multipart uploads applies.
+    i18n_snapshots = "i18n-snapshots"
   }
 
   day = 86400
