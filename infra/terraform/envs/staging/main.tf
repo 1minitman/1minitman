@@ -207,21 +207,26 @@ module "access" {
 
   # Order, so the website's host is never without Access: the site's own application exists
   # before the host leaves this one, and when the variable is turned off the host is back here
-  # before the site's application is destroyed. For a moment both list the host. If Cloudflare
-  # refuses that overlap the apply stops before this application changes, with the host still
-  # protected here; do not work around it (infra/README.md).
+  # before the site's application is destroyed. For a moment both cover the host: this one as
+  # the bare host, the site's as `<host>/*` (Cloudflare refused the same bare host in two
+  # applications, 409 code 12132, on 11 Dec 2026). If Cloudflare refuses this overlap too, the
+  # apply stops before this application changes, with the host still protected here; do not work
+  # around it (infra/README.md).
   depends_on = [module.access_site]
 }
 
 # The website's custom host alone, with the same e-mail allow list plus the Service Auth policy
-# of the deploy's header check (MOD-00-OPS-03 follow-up). Off by default.
+# of the deploy's header check (MOD-00-OPS-03 follow-up). Off by default. Its destination is the
+# host with every path, `<host>/*`: it covers what the bare host covers (the host and every path
+# under it, per Cloudflare's application paths), and is not the same destination as the bare host
+# the shared application lists until the switch completes (MOD-00-OPS-followup-site-access-overlap).
 module "access_site" {
   source = "../../modules/access_app"
   count  = var.access_header_check_token ? 1 : 0
 
   account_id            = var.cloudflare_account_id
   name                  = "1minitman ${local.env} site"
-  destinations          = local.site_access_hosts
+  destinations          = [for host in local.site_access_hosts : "${host}/*"]
   allowed_emails        = var.access_allowed_emails
   allowed_email_domains = var.access_allowed_email_domains
   session_duration      = var.access_session_duration
