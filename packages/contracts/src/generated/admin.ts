@@ -4050,6 +4050,105 @@ export interface paths {
         };
         trace?: never;
     };
+    "/admin/v1/roles/{role_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The role's audit rows, newest first
+         * @description The role's own changes, its grants' revokes and extensions, and the grants that gave it (TRX-183). `sort=created_at:desc` (default) or `created_at:asc`; keyset pages of 25, 50 or 100. No session, IP or user agent: the full row is `GET /audit/{created_at}/{id}` under `audit.read`.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                    cursor?: string;
+                    sort?: "created_at:desc" | "created_at:asc" | "created_at";
+                };
+                header?: never;
+                path: {
+                    role_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of audit rows. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminRoleHistoryPage"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/matrix": {
         parameters: {
             query?: never;
@@ -19054,6 +19153,39 @@ export interface components {
                 allowed_scopes: ("global" | "country" | "city" | "queue" | "own")[];
                 scopable: boolean;
             }[];
+        };
+        AdminRoleHistoryPage: {
+            items: components["schemas"]["AdminRoleHistoryEntry"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminRoleHistoryEntry: {
+            id: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @enum {string} */
+            actor_kind: "system" | "member" | "admin";
+            /** Format: uuid */
+            admin_id: string | null;
+            admin_display_name: string | null;
+            action: string;
+            /** @enum {string} */
+            target_type: "admin_role" | "admin_user_role" | "admin_user";
+            target_id: string | null;
+            /** Format: uuid */
+            grantee_id: string | null;
+            grantee_display_name: string | null;
+            reason: string | null;
+            /** Format: uuid */
+            approval_id: string | null;
+            before: {
+                [key: string]: unknown;
+            } | null;
+            after: {
+                [key: string]: unknown;
+            } | null;
         };
         AdminRoleMatrix: {
             permissions: string[];
