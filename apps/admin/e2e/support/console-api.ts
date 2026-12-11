@@ -602,6 +602,12 @@ const PATTERNS: [RegExp, string][] = [
   ],
   [/^\/admin\/v1\/security\/rate-limits\/[a-z0-9_.]+$/, '/admin/v1/security/rate-limits/{key}'],
   [/^\/admin\/v1\/config\/markets\/cities\/[0-9]+$/, '/admin/v1/config/markets/cities/{id}'],
+  [
+    /^\/admin\/v1\/config\/vendors\/[a-z_]+\/rotate-secret$/,
+    '/admin/v1/config/vendors/{vendor}/rotate-secret',
+  ],
+  [/^\/admin\/v1\/jobs\/runs\/[0-9a-f-]{36}\/retry$/, '/admin/v1/jobs/runs/{id}/retry'],
+  [/^\/admin\/v1\/jobs\/[a-z_.]+\/run$/, '/admin/v1/jobs/{name}/run'],
   [/^\/admin\/v1\/approvals\/[0-9a-f-]{36}$/, '/admin/v1/approvals/{approval_id}'],
   [/^\/admin\/v1\/approvals\/[0-9a-f-]{36}\/approve$/, '/admin/v1/approvals/{approval_id}/approve'],
   [/^\/admin\/v1\/approvals\/[0-9a-f-]{36}\/reject$/, '/admin/v1/approvals/{approval_id}/reject'],
