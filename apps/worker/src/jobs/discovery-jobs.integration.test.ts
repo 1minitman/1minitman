@@ -110,8 +110,8 @@ describe.skipIf(!databaseTestsReady)('the MOD-07 discovery jobs on PostgreSQL (P
         INSERT INTO usage_counters (user_id, metric, period_start, period_kind, count, limit_snapshot)
         VALUES (${memberId}::uuid, 'specs_viewed', ${day}::date, 'day', ${count}, ${limit})`);
     const notices = async (memberId: string) =>
-      worker.db.execute<{ template_code: string; dedupe_key: string }>(sql`
-        SELECT template_code, dedupe_key FROM notifications WHERE user_id = ${memberId}::uuid`);
+      worker.db.execute<{ template_code: string; dedupe_key: string; params: unknown }>(sql`
+        SELECT template_code, dedupe_key, params FROM notifications WHERE user_id = ${memberId}::uuid`);
     const runAt = (at: Date) =>
       createQuotaReset({ now: () => at, onlyUsers: members }).handle(
         {},
@@ -123,22 +123,32 @@ describe.skipIf(!databaseTestsReady)('the MOD-07 discovery jobs on PostgreSQL (P
       await counter(capped, YESTERDAY, 25, 25);
       await runAt(LAGOS_SIX_PM);
       expect([...(await notices(capped))]).toEqual([
-        { template_code: 'N10', dedupe_key: `n10:${capped}:2026-12-12:push` },
+        {
+          template_code: 'N10',
+          dedupe_key: `n10:${capped}:2026-12-12:push`,
+          params: { count: 25 },
+        },
       ]);
       await runAt(LAGOS_SIX_PM);
       expect(await notices(capped)).toHaveLength(1);
     });
 
-    test('no N10: below the cap, no counter, an hour other than 18:00, or no cap for the role', async () => {
+    test('no N10: below the cap, no counter, an hour other than 18:00, not active, or no cap for the role', async () => {
       const below = await newMember();
       await counter(below, YESTERDAY, 10, 25);
       const none = await newMember();
       const early = await newMember({ zone: 'Europe/London' });
       await counter(early, YESTERDAY, 25, 25);
+      const suspended = await newMember();
+      await worker.db.execute(
+        sql`UPDATE users SET status = 'suspended' WHERE id = ${suspended}::uuid`,
+      );
+      await counter(suspended, YESTERDAY, 25, 25);
       const premium = await newMember({ role: 'CLASSIC', verified: true });
       await counter(premium, YESTERDAY, 30, 30);
       await runAt(LAGOS_SIX_PM);
-      for (const id of [below, none, early, premium]) expect(await notices(id)).toHaveLength(0);
+      for (const id of [below, none, early, suspended, premium])
+        expect(await notices(id)).toHaveLength(0);
     });
 
     test('a zone PostgreSQL does not know falls back to the country’s', async () => {

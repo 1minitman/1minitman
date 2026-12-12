@@ -5,7 +5,7 @@ import { defineJob } from '../platform/job';
 // MOD-07-WRK-01 (P-0435, TRX-239): `quota.reset`, hourly (MOD-07 plan §4.2): "N10 to capped
 // members, at most once a day, 18:00 local". Each hour it finds the members for whom it is now
 // 18:00 in their own zone, who have a daily cap (`daily_spec_cap` of their role) and who reached it
-// on the previous local day (GAP-MOD07-27, coordinator, 12 Dec 2026), and queues N10 with the key
+// on the previous local day (GAP-MOD07-27, coordinator, 12 Dec 2026), and queues N10 (`{count}`: today's cap) with the key
 // `n10:{user_id}:{local_date}`, so a rerun in the same hour sends nothing twice. The cap itself
 // resets by its local-day key: nothing is deleted here.
 
@@ -26,6 +26,8 @@ const MEMBER_ZONE = sql`COALESCE(
 export interface DueMember extends Record<string, unknown> {
   user_id: string;
   local_date: string;
+  /** Today's cap: the specs ready again (N10's `{count}`). */
+  count: number;
 }
 
 export interface QuotaResetOptions {
@@ -43,12 +45,13 @@ export const createQuotaReset = (deps: QuotaResetOptions = {}) =>
       const due = await withWorkerTx(database, (tx) =>
         tx.execute<DueMember>(sql`
           WITH zoned AS (
-            SELECT u.id, (${at}::timestamptz AT TIME ZONE ${MEMBER_ZONE}) AS local_now
+            SELECT u.id, daily_spec_cap(u.role) AS cap,
+                   (${at}::timestamptz AT TIME ZONE ${MEMBER_ZONE}) AS local_now
               FROM users u
               LEFT JOIN profiles p ON p.user_id = u.id
               LEFT JOIN countries c ON c.iso2 = u.country
              WHERE u.status = 'active' AND daily_spec_cap(u.role) IS NOT NULL ${scope})
-          SELECT z.id::text AS user_id, (z.local_now::date)::text AS local_date
+          SELECT z.id::text AS user_id, (z.local_now::date)::text AS local_date, z.cap AS count
             FROM zoned z
             JOIN usage_counters uc
               ON uc.user_id = z.id AND uc.metric = 'specs_viewed' AND uc.period_kind = 'day'
@@ -62,7 +65,7 @@ export const createQuotaReset = (deps: QuotaResetOptions = {}) =>
           enqueueNotification(tx, {
             templateCode: N10_TEMPLATE,
             recipient: { kind: 'member', userId: member.user_id },
-            params: {},
+            params: { count: Number(member.count) },
             dedupeKey: `n10:${member.user_id}:${member.local_date}`,
           }),
         );
