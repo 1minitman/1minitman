@@ -56,6 +56,7 @@ export const createBadgeReview = (deps: BadgeReviewDeps) => {
    * opens its own transaction. Whatever it answers, the decision stands.
    */
   const requestBan = async (
+    actor: BadgeActor,
     alsoBan: AlsoBanContext,
     target: { memberId: string; caseId: string | null; country: string | null },
     reason: string,
@@ -73,7 +74,7 @@ export const createBadgeReview = (deps: BadgeReviewDeps) => {
     if (!result.ok) return { requested: false, cause: result.code, approvalId: null };
     if (target.caseId) {
       await deps.store
-        .recordBanApproval(target.caseId, result.approvalId)
+        .recordBanApproval(actor, target.caseId, result.approvalId)
         .catch((error: unknown) => warn('recording the ban approval failed', error));
     }
     return { requested: true, cause: null, approvalId: result.approvalId };
@@ -126,7 +127,7 @@ export const createBadgeReview = (deps: BadgeReviewDeps) => {
       );
       if (!outcome.ban) return outcome.review;
       const ban = alsoBan
-        ? await requestBan(alsoBan, outcome.ban, input.reason)
+        ? await requestBan(actor, alsoBan, outcome.ban, input.reason)
         : { requested: false, cause: 'permission', approvalId: null };
       const review = outcome.review;
       return {

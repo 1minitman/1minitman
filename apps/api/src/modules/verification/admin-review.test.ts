@@ -155,7 +155,7 @@ describe('"Also ban" after the decision (rule 16; coordinator, 12 Dec 2026)', ()
           effects: { caseIds: [caseId], country: 'NG' },
           ban: { memberId, caseId, country: 'NG' },
         }),
-      recordBanApproval: (id: string, approvalId: string) => {
+      recordBanApproval: (_actor: unknown, id: string, approvalId: string) => {
         recorded.push(`${id}:${approvalId}`);
         return Promise.resolve();
       },

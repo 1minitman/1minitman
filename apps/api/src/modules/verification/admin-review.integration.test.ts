@@ -723,6 +723,8 @@ describe.skipIf(!url)('A12 badge review on PostgreSQL', () => {
     expect(await appState(asked.appId)).toMatchObject({ approval_id: approvalId });
     expect(await auditOf(asked.appId)).toEqual(['badge.not_approve']);
     expect(await auditOf(asked.userId)).toEqual(['member.ban.request']);
+    // Linking the approval to the case is an admin write of its own, audited (MOD-01 rule 37).
+    expect(await auditOf((answer.case as { id: string }).id)).toEqual(['badge.ban.link']);
     // A stale re-auth: `users.ban` needs MFA within the window, so nothing is asked.
     await database.db
       .update(adminSessions)
