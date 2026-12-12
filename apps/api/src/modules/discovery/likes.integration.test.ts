@@ -120,7 +120,8 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       await react(suspended, me, 'like', 1);
       await admin.db.execute(sql`
       INSERT INTO hidden_profiles (user_id, hidden_user_id) VALUES (${me}::uuid, ${hidden}::uuid)`);
-      // Shared answers: `far` holds two with me, `hidden` one, `near` none.
+      // Shared answers: `near` (the oldest like) holds two with me, `hidden` one, `far` (the newest)
+      // none, so the specs order differs from the newest-first order.
       const SET = `t_${run.replace(/[0-9]/g, (d) => 'abcdefghij'[Number(d)]!)}_lk`;
       await admin.db.execute(sql`
       INSERT INTO option_sets (key, label_key, needs_consent, multi_select, premium_only, can_be_dealbreaker)
@@ -131,7 +132,7 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       const [a, b] = opts.map((o) => Number(o.id));
       for (const [user, ids] of [
         [me, [a, b]],
-        [far, [a, b]],
+        [near, [a, b]],
         [hidden, [a]],
       ] as const) {
         for (const id of ids) {
@@ -143,7 +144,7 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
         (await likes().received(me, { ...page, sort })).rows.map((r) => r.userId);
       expect(await order('new')).toEqual([far, hidden, near]);
       expect(await order('near')).toEqual([near, hidden, far]);
-      expect(await order('specs')).toEqual([far, hidden, near]);
+      expect(await order('specs')).toEqual([near, hidden, far]);
       expect((await likes().summary(me)).counts.like).toBe(3);
       await admin.db.execute(sql`DELETE FROM profile_answers WHERE set_key = ${SET}`);
       await admin.db.execute(sql`DELETE FROM option_sets WHERE key = ${SET}`);
@@ -234,11 +235,26 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       };
       await reader.markSeen(stranger, m!.id);
       expect(await seenNow()).toEqual({ a: false, b: false });
-      // Each side marks only its own column, whichever of the two sorts first.
-      await reader.markSeen(a, m!.id);
-      expect(await seenNow()).toEqual({ a: true, b: false });
+      // Each side marks only its own column: b first (a's stays empty), then a.
       await reader.markSeen(b, m!.id);
+      expect(await seenNow()).toEqual({ a: false, b: true });
+      await reader.markSeen(a, m!.id);
       expect(await seenNow()).toEqual({ a: true, b: true });
+      // And the other order on a second match: a first (b's stays empty), then b.
+      const [x, y] = me < stranger ? [me, stranger] : [stranger, me];
+      const [m2] = await admin.db.execute<{ id: string }>(sql`
+        INSERT INTO matches (user_a, user_b, kind, intro_expires_at)
+        VALUES (${x}::uuid, ${y}::uuid, 'maybe', now() + interval '1 day')
+        RETURNING id::text AS id`);
+      const seen2 = async () => {
+        const [row] = await admin.db.execute<{ a: boolean; b: boolean }>(sql`
+          SELECT seen_by_a_at IS NOT NULL AS a, seen_by_b_at IS NOT NULL AS b FROM matches WHERE id = ${m2!.id}::uuid`);
+        return row;
+      };
+      await reader.markSeen(x, m2!.id);
+      expect(await seen2()).toEqual({ a: true, b: false });
+      await reader.markSeen(y, m2!.id);
+      expect(await seen2()).toEqual({ a: true, b: true });
       expect(await reader.config('discovery.distance_bands_km')).toBeDefined();
     });
 
