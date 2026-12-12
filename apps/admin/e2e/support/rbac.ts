@@ -347,6 +347,18 @@ export const roleHistory = () => [
     }),
   ],
   [
+    // A grant that reached its time limit (TRX-198): the system's row.
+    historyRow('1025', '2026-11-15T12:00:00.000Z', 'grant.expire', {
+      actor_kind: 'system',
+      admin_id: null,
+      admin_display_name: null,
+      target_type: 'admin_user_role',
+      target_id: '00000000-0000-4000-8000-0000000006aa',
+      grantee_id: OTHER_ADMIN_ID,
+      grantee_display_name: 'Bola Admin',
+      before: { expires_at: '2026-11-15T12:00:00.000Z', revoked_at: null },
+      after: { expires_at: '2026-11-15T12:00:00.000Z', ended: 'time_limit' },
+    }),
     historyRow('102', '2026-11-14T12:00:00.000Z', 'role.update', {
       admin_id: OTHER_ADMIN_ID,
       admin_display_name: 'Bola Admin',

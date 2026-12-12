@@ -137,6 +137,26 @@ describe('historyWhat: grants', () => {
     });
   });
 
+  it('a grant that reached its time limit ended too, by the system (TRX-198)', () => {
+    const expired = grantRow({
+      action: 'grant.expire',
+      actor_kind: 'system',
+      admin_id: null,
+      admin_display_name: null,
+      after: { expires_at: ENDS, ended: 'time_limit' },
+    });
+    expect(historyWhat(expired)).toEqual({
+      key: 'admin.role.history_ended',
+      values: { name: 'Tobi Admin' },
+    });
+    expect(historyLine(expired)).toEqual({
+      what: 'Grant to Tobi Admin ended',
+      who: 'System · time limit reached',
+    });
+    // Any other system row keeps the plain "System".
+    expect(historyWho({ ...expired, action: 'grant.revoke' })).toBe('System');
+  });
+
   it('names the grantee by the end of the id, or "An admin", when the row has no name', () => {
     expect(
       historyWhat(grantRow({ action: 'grant.revoke', grantee_display_name: null })).values,

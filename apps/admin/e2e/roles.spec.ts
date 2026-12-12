@@ -242,10 +242,13 @@ test.describe("a role's history", () => {
     expect(queries(console, HISTORY)).toEqual(['limit=25']);
 
     await panel.getByRole('button', { name: 'Show more' }).click();
-    await expect(rows).toHaveCount(5);
-    await expect(rows.nth(3)).toContainText('Role edited: Name');
-    await expect(rows.nth(4)).toContainText('Role created');
-    await expect(rows.nth(4)).toContainText('2 Nov 2026');
+    await expect(rows).toHaveCount(6);
+    // A grant that reached its time limit (TRX-198, board A05b).
+    await expect(rows.nth(3)).toContainText('Grant to Bola Admin ended');
+    await expect(rows.nth(3)).toContainText('System · time limit reached');
+    await expect(rows.nth(4)).toContainText('Role edited: Name');
+    await expect(rows.nth(5)).toContainText('Role created');
+    await expect(rows.nth(5)).toContainText('2 Nov 2026');
     await expect(panel.getByRole('button', { name: 'Show more' })).toHaveCount(0);
     expect(queries(console, HISTORY)).toEqual(['limit=25', `limit=25&cursor=${HISTORY_CURSOR}`]);
 
@@ -449,7 +452,8 @@ test.describe('accessibility', () => {
       await open(page, `/access/roles/${ROLE.lagos}`, {}, theme);
       await page.getByRole('tab', { name: 'History' }).click();
       await page.getByRole('button', { name: 'Show more' }).click();
-      await expect(page.getByTestId('role.history-list').getByRole('listitem')).toHaveCount(5);
+      // Six rows, the system's time-limit row (TRX-198) among them.
+      await expect(page.getByTestId('role.history-list').getByRole('listitem')).toHaveCount(6);
       for (const width of WIDTHS) {
         await page.setViewportSize({ width, height: 900 });
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible();

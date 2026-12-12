@@ -90,7 +90,9 @@ export const historyWhat = (
           }
         : { key: 'admin.role.history_granted', values: { name, scope } };
     }
+    // Removed by an admin, or ended by its time limit (TRX-198): the board's same line.
     case 'grant.revoke':
+    case 'grant.expire':
       return { key: 'admin.role.history_ended', values: { name: granteeOf(entry, names) } };
     case 'grant.extend': {
       const name = granteeOf(entry, names);
@@ -109,8 +111,13 @@ export const historyWhat = (
  * carries only `approval_id`, and a `roles.read` viewer may not read approvals, so the
  * approver is not shown (GAP-MOD01-60).
  */
-export const historyWho = (entry: Pick<RoleHistoryEntry, 'actor_kind' | 'admin_display_name'>) =>
-  actorText(entry);
+export const historyWho = (
+  entry: Pick<RoleHistoryEntry, 'actor_kind' | 'admin_display_name' | 'action'>,
+) =>
+  // A grant that reached its end time (TRX-198): board A05b's "System · time limit reached".
+  entry.action === 'grant.expire' && entry.actor_kind === 'system'
+    ? t('admin.role.history_time_limit')
+    : actorText(entry);
 
 /** The keys of the whole line, filled in. */
 export const historyLine = (
