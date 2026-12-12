@@ -1,3 +1,4 @@
+import { createMemberStatus, postgresStatusStore } from './modules/discovery';
 import { createAnalyticsModule } from './modules/analytics';
 import { assertAppEnv, createDatabase } from '@1minitman/db';
 import { INBOX_CHANGED_EVENT } from '@1minitman/contracts';
@@ -74,6 +75,9 @@ import {
   postgresAccountStatus,
   postgresEntitlementSource,
   redisEntitlementCache,
+  createAbuseRuleEvaluator,
+  postgresAbuseHitRecorder,
+  postgresAbuseRuleSource,
 } from './modules/member-identity';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
@@ -162,6 +166,16 @@ const rateLimits = { policies: rateLimitPolicies, limiter: createRedisRateLimite
 // WebSocket gateway and the admin SSE hub. Token checks deny by default until MOD-03; the admin
 // stream filter until MOD-01, which also mounts GET /admin/v1/stream.
 const realtimeSubscriber = new RedisClient(env.REDIS_URL);
+// The member's entitlements, cache first (DD §14): the account read (ruling R2) and D2's Invisible.
+const memberEntitlements = createEntitlementResolver({
+  source: postgresEntitlementSource(database),
+  cache: redisEntitlementCache(redis),
+  onCacheError: (operation, error) =>
+    logger.warn('entitlement cache unavailable, read from the database', {
+      operation,
+      error: error instanceof Error ? error.message : String(error),
+    }),
+});
 const relay = createRedisRelay({ subscriber: realtimeSubscriber, publisher: redis, logger });
 // Member tokens (MOD-03-API-02): with the Ed25519 key pair, access tokens verify, `M+` reads the
 // re-auth window and `POST /v1/auth/refresh` rotates. Without it (only `local` may start so)
@@ -517,21 +531,23 @@ const app = createApp({
         : {}),
       // MOD-03-API-08: the member's own account and the read-only entitlements (ruling R2).
       repository: createAccountRepository(database),
-      entitlements: createEntitlementResolver({
-        source: postgresEntitlementSource(database),
-        cache: redisEntitlementCache(redis),
-        onCacheError: (operation, error) =>
-          logger.warn('entitlement cache unavailable, read from the database', {
-            operation,
-            error: error instanceof Error ? error.message : String(error),
-          }),
-      }),
+      entitlements: memberEntitlements,
       ...(memberSignIn ? { signIn: memberSignIn } : {}),
     },
     memberSignup,
     ...(memberOAuth ? { memberOAuth } : {}),
     memberOnboarding,
     memberSetup,
+    // MOD-07-API-07: D2 status; the note passes the abuse rules for status_note.
+    memberStatus: createMemberStatus({
+      store: postgresStatusStore(database),
+      entitlements: memberEntitlements,
+      abuse: createAbuseRuleEvaluator({
+        source: postgresAbuseRuleSource(database),
+        hits: postgresAbuseHitRecorder(database),
+        logger,
+      }),
+    }),
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
     memberAnnouncements: createMemberAnnouncements(database),
