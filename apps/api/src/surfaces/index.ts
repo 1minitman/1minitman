@@ -78,7 +78,12 @@ import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
 import { mountConsoleRoutes, type ConsoleRepository } from '../modules/console';
-import { mountProfileRoutes, type ProfileService } from '../modules/member-profile';
+import {
+  mountMediaRoutes,
+  mountProfileRoutes,
+  type MediaService,
+  type ProfileService,
+} from '../modules/member-profile';
 import { mountWebhookRoutes, type WebhookIntake } from '../platform/webhooks';
 
 /**
@@ -208,6 +213,11 @@ export interface SurfaceDeps {
   /** MOD-04-API-01: the member's own profile (`GET /v1/me` blocks, `PATCH /v1/me/profile`). */
   memberProfile?: ProfileService;
   /**
+   * MOD-04-API-04: the member's media (`/v1/media/*`, `/v1/me/media/*`). Absent (no storage or
+   * no database), the routes answer 503 after their guards.
+   */
+  memberMedia?: MediaService;
+  /**
    * MOD-03-API-03a: email sign-up (`POST /v1/auth/email/start`, `/verify`). Absent, both answer
    * 503.
    */
@@ -256,6 +266,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountProfileRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberProfile ? { profile: deps.memberProfile } : {}),
+    });
+    mountMediaRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.memberMedia ? { media: deps.memberMedia } : {}),
     });
     mountSignInRoutes(router, {
       guards: deps.auth.member,
