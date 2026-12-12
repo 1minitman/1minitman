@@ -125,6 +125,12 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       await message(withBo, bo, 'meet tomorrow', 2);
       await message(withBo, bo, 'meet deleted', 1, true);
       await message(theirs, stranger, 'meet secretly', 1);
+      // A closed conversation of mine is not searched: neither its bodies nor the nickname.
+      const ended = await conversation(me, await member('Meetclosed'));
+      await message(ended, me, 'meet closed', 1);
+      await admin.db.execute(sql`
+        UPDATE conversations SET state = 'closed', closed_at = now(), closed_reason = 'declined'
+         WHERE id = ${ended}::uuid`);
       const meet = await reader().search(me, { pattern: containsPattern('meet'), limit: 10 });
       expect(meet!.map((h) => [h.matched, h.conversationId, h.messageBody])).toEqual([
         ['message', withBo, 'meet tomorrow'],
@@ -177,6 +183,14 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       await admin.db.execute(sql`
       INSERT INTO message_attachments (conversation_id, message_id, message_created_at, media_id)
       SELECT conversation_id, id, created_at, ${media!.id}::uuid FROM messages WHERE id = ${m1}::uuid`);
+      // An attachment on a deleted message is not listed in the media.
+      const [goneMedia] = await admin.db.execute<{ id: string }>(sql`
+      INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status)
+      VALUES (${ada}::uuid, 'chat_image', ${`c/${run}/${conv}/gone`}, 'image/jpeg', 100, 'active')
+      RETURNING id::text AS id`);
+      await admin.db.execute(sql`
+      INSERT INTO message_attachments (conversation_id, message_id, message_created_at, media_id)
+      SELECT conversation_id, id, created_at, ${goneMedia!.id}::uuid FROM messages WHERE id = ${gone}::uuid`);
       await admin.db.execute(sql`
       INSERT INTO message_reactions (conversation_id, message_id, message_created_at, user_id, emoji)
       SELECT conversation_id, id, created_at, ${me}::uuid, '👍' FROM messages WHERE id = ${m1}::uuid`);
