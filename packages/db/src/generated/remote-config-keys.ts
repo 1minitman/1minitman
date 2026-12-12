@@ -166,6 +166,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: 365,
     group: 'admin',
   },
+  'admin.trusted_device_enforcement': {
+    valueType: 'bool',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'admin',
+  },
   'admin.trusted_device_required_roles': {
     valueType: 'json',
     isPublic: false,

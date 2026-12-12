@@ -2,7 +2,9 @@ import type { Tx } from '@1minitman/db';
 import {
   argumentsOf,
   buildLink,
+  chooseEmailCopy,
   DEFAULT_SEND_TIMEOUT_MS,
+  emailCopyKeys,
   plainValues,
   renderCopy,
   SenderError,
@@ -293,11 +295,27 @@ const wanted = async (tx: Tx, row: Row) => {
   return preference?.enabled ?? row.default_email;
 };
 
-/** The published title and body in the row's locale, each falling back to English (rule 14). */
-const copyOf = async (tx: Tx, row: Row & { title_key: string; body_key: string }) => {
+/**
+ * The published title and body in the row's locale, each falling back to English (rule 14). An
+ * e-mail of a template is rendered from the template's own e-mail subject and body when both are
+ * published, else from its title and body (`chooseEmailCopy`, shared with the A25 preview, P-0285).
+ */
+const copyOf = async (
+  tx: Tx,
+  row: Row & { title_key: string; body_key: string },
+): Promise<{ title: Copy | undefined; body: Copy | undefined }> => {
+  const template =
+    row.channel === 'email' && row.template_code !== null
+      ? { code: row.template_code, titleKey: row.title_key, bodyKey: row.body_key }
+      : null;
+  const email = template && emailCopyKeys(template.code);
+  const keys = [row.title_key, row.body_key, ...(email ? [email.subject, email.body] : [])];
   const strings = (await tx.execute(sql`
     SELECT key, locale::text AS locale, value, is_icu FROM i18n_strings
-     WHERE key IN (${row.title_key}, ${row.body_key}) AND status = 'published'
+     WHERE key IN (${sql.join(
+       keys.map((key) => sql`${key}`),
+       sql`, `,
+     )}) AND status = 'published'
        AND locale::text IN (${row.locale}, ${FALLBACK_LOCALE})`)) as unknown as {
     key: string;
     locale: string;
@@ -308,9 +326,11 @@ const copyOf = async (tx: Tx, row: Row & { title_key: string; body_key: string }
     const found =
       strings.find((s) => s.key === key && s.locale === row.locale) ??
       strings.find((s) => s.key === key && s.locale === FALLBACK_LOCALE);
-    return found && { value: found.value, isIcu: found.is_icu };
+    return found && { value: found.value, isIcu: found.is_icu, locale: found.locale };
   };
-  return { title: pick(row.title_key), body: pick(row.body_key) };
+  if (!template) return { title: pick(row.title_key), body: pick(row.body_key) };
+  const chosen = chooseEmailCopy(template, (key) => pick(key) !== undefined);
+  return { title: pick(chosen.subjectKey), body: pick(chosen.bodyKey) };
 };
 
 /** Content written for a broadcast: plain text, the member's locale, else English (rule 14). */

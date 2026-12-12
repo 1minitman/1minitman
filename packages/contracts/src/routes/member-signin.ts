@@ -6,7 +6,7 @@ import {
   PasswordLoginRequestSchema,
   PasswordLoginResponseSchema,
   ReauthRequestSchema,
-  SignedInResponseSchema,
+  DeviceVerifyResponseSchema,
   SignInAnswerRequestSchema,
 } from '../schemas/member-signin';
 import { ClientModeHeadersSchema } from '../schemas/member-auth';
@@ -110,7 +110,7 @@ export const deviceVerifyRoute = createRoute({
     ),
     200: {
       description: 'Signed in on the confirmed device.',
-      content: { 'application/json': { schema: SignedInResponseSchema } },
+      content: { 'application/json': { schema: DeviceVerifyResponseSchema } },
     },
   },
 });
