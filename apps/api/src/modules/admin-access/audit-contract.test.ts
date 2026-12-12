@@ -16,11 +16,11 @@ import { createAdminAccess } from './index';
  * - `proof`: the tests that assert the row's sets with `toEqual` on the whole set (MOD-01's rows),
  *   as `file › title`; the title must be a plain `test(` in that file, not skipped. MOD-02's
  *   rows are mapped here only; their exact assertions are MOD-02's own gate (coordinator,
- *   9 Dec 2026), and MOD-11's are MOD-11's. MOD-00's console rows name their proofs as MOD-01's
+ *   9 Dec 2026), and MOD-05's and MOD-11's are theirs. MOD-00's console rows name their proofs as MOD-01's
  *   do, as paths from this folder.
  */
 interface Row {
-  module: 'MOD-00' | 'MOD-01' | 'MOD-02' | 'MOD-11';
+  module: 'MOD-00' | 'MOD-01' | 'MOD-02' | 'MOD-05' | 'MOD-11';
   writes: string[][];
   executes?: string;
   proof: string | string[];
@@ -36,6 +36,11 @@ const mod02 = (...writes: string[][]): Row => ({
   module: 'MOD-02',
   writes,
   proof: "MOD-02's gate",
+});
+const mod05 = (...writes: string[][]): Row => ({
+  module: 'MOD-05',
+  writes,
+  proof: "MOD-05's gate",
 });
 const catalogue = (resource: string, ...more: string[][]) => ({
   create: mod02([`catalogue.${resource}.create`]),
@@ -542,6 +547,17 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     executes: 'announcement.publish',
     proof: "MOD-11's gate",
   },
+
+  // MOD-05 member actions (MOD-05-API-04, P-0399): one row per change, in its transaction (rule 7);
+  // the bulk revoke writes one per member it reaches, none when it reaches none.
+  'PATCH /admin/v1/members/{id}': mod05(['member.update']),
+  'POST /admin/v1/members/{id}/nickname/reset': mod05(['member.nickname.reset']),
+  'POST /admin/v1/members/{id}/content/clear': mod05(['member.content.clear']),
+  'POST /admin/v1/members/{id}/profile/hide': mod05(['member.profile.hide']),
+  'POST /admin/v1/members/{id}/sessions/revoke': mod05(['member.sessions.revoke']),
+  'POST /admin/v1/members/sessions/revoke': mod05([], ['member.sessions.revoke']),
+  'POST /admin/v1/members/{id}/grants': mod05(['member.entitlement.grant']),
+  'POST /admin/v1/members/{id}/credits': mod05(['member.credit.create']),
 };
 
 /** Every write under `/admin/v1` in the built admin document, as `METHOD /path{template}`. */
@@ -559,7 +575,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    expect(writes.length).toBe(103);
+    expect(writes.length).toBe(111);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

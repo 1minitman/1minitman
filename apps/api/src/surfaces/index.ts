@@ -79,8 +79,10 @@ import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
 import { mountConsoleRoutes, type ConsoleRepository } from '../modules/console';
 import {
+  mountMemberActionRoutes,
   mountStandingRoutes,
   type AppealService,
+  type MemberActions,
   type StandingService,
 } from '../modules/member-administration';
 import { mountWebhookRoutes, type WebhookIntake } from '../platform/webhooks';
@@ -225,6 +227,8 @@ export interface SurfaceDeps {
   memberSignInMethods?: SignInMethods;
   /** MOD-05-API-07: standing (H6, AS1) and appeals. Absent, the routes answer 503. */
   memberStanding?: { standing?: StandingService; appeals?: AppealService };
+  /** MOD-05-API-04: non-sanction member actions. Absent, the routes answer 503. */
+  memberActions?: MemberActions;
   /** MOD-11-API-05c-b: the member's announcements. Absent, both routes answer 503. */
   memberAnnouncements?: MemberAnnouncements;
   memberPushTokens?: MemberPushTokens;
@@ -340,6 +344,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.console?.repository ? { repository: deps.console.repository } : {}),
+    });
+    mountMemberActionRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.memberActions ? { actions: deps.memberActions } : {}),
     });
     mountCatalogueAdminRoutes(router, {
       guards: deps.auth.admin,

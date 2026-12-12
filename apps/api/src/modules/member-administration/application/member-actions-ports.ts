@@ -1,0 +1,67 @@
+import type { AuditContext } from '../../admin-access';
+
+// Ports of the non-sanction member actions (MOD-05-API-04). One ports file per task.
+
+/** The admin acting, as the audit row records them. */
+export type Actor = Extract<AuditContext, { actorKind: 'admin' }>;
+
+export interface RectifyChange {
+  first_name?: string;
+  last_name?: string | null;
+  locale?: 'en' | 'pcm' | 'fr';
+  country?: string;
+}
+
+export type ClearableField = 'bio' | 'status_note' | 'job_title' | 'employer';
+
+/**
+ * Each method makes one change and its audit row in one admin transaction, and throws a
+ * `ProblemError` (`not_found` for an unknown or erased member, `illegal_state`, `validation`).
+ * The returned lists name the fields that changed.
+ */
+export interface MemberActionStore {
+  rectify(actor: Actor, memberId: string, change: RectifyChange): Promise<string[]>;
+  resetNickname(actor: Actor, memberId: string): Promise<string[]>;
+  clearContent(
+    actor: Actor,
+    memberId: string,
+    fields: readonly ClearableField[],
+    reasonCode: string,
+  ): Promise<string[]>;
+  hideProfile(actor: Actor, memberId: string): Promise<string[]>;
+  /** The ids of the sessions revoked; the caller puts them on the deny list after commit. */
+  revokeSessions(actor: Actor, memberId: string): Promise<string[]>;
+  grant(
+    actor: Actor,
+    memberId: string,
+    plan: 'premium' | 'gold',
+    endsAt: string,
+  ): Promise<{ grant_id: string; role: string }>;
+  credit(
+    actor: Actor,
+    memberId: string,
+    days: number,
+    reason: 'service_issue' | 'goodwill',
+  ): Promise<{ credit_id: string }>;
+  /** `admin.bulk_action_max`. */
+  bulkMax(): Promise<number>;
+}
+
+/** Rule 2: false for an unknown or erased member and for one outside the admin's scope. */
+export interface MemberScope {
+  inScope(adminId: string, permission: string, memberId: string): Promise<boolean>;
+}
+
+/** The sessions' deny list (`sess:deny:{session}`), set after the revoking transaction commits. */
+export interface SessionDenyList {
+  deny(sessionIds: string[]): Promise<void>;
+}
+
+/** Applies a credit to the member's billing (MOD-10). The adapter is a no-op until MOD-10. */
+export interface BillingPort {
+  applyCredit(creditId: string): Promise<{ applied: boolean }>;
+}
+
+export interface ActionLogger {
+  warn(message: string, fields?: Record<string, unknown>): void;
+}
