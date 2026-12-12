@@ -3,10 +3,6 @@ import type { JobDefinition } from '../platform/job';
 import { adminBreakGlassExpire } from './admin-break-glass-expire';
 import { approvalsExpire } from './approvals-expire';
 import { auditVerifyChain } from './audit-verify-chain';
-import { badgeReminders } from './badge-reminders';
-import { badgeRefundsFromProcess, createBadgeRefund } from './badge-refund';
-import { casesReleaseStale } from './cases-release-stale';
-import { createLivenessPurge, livenessVendorFromProcess } from './liveness-purge';
 import { authDeviceChallengesExpire } from './auth-device-challenges-expire';
 import { authOnboardingPurge } from './auth-onboarding-purge';
 import { createBackupsDump } from './backups-dump';
@@ -55,13 +51,6 @@ export const jobs: JobDefinition[] = [
   // whose bucket or directory is read when each run starts.
   createVendorHealth({ fetcher: fetch }),
   createI18nPublishCheck({ source: snapshotSourceFromProcess }),
-  // The shared stale-claim release of every review queue (MOD-04-API-05, TRX-206; R16, R29).
-  casesReleaseStale,
   // Rule 21 at the vendor after a biometric consent withdrawal (MOD-06-API-06, TRX-225).
-  createFaceTemplateDelete({ deps: () => faceTemplateDeleteFromProcess() }),
-  // Black Badge (MOD-06-WRK-02, TRX-231): the reminders, the refund of a refused application (the
-  // only refund path) and the liveness video purge; each port is read when each run starts.
-  badgeReminders,
-  createBadgeRefund({ refunds: badgeRefundsFromProcess }),
-  createLivenessPurge({ vendor: livenessVendorFromProcess }),
+  createFaceTemplateDelete({ deps: faceTemplateDeleteFromProcess }),
 ];
