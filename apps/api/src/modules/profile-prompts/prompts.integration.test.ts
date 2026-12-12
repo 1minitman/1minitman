@@ -19,14 +19,9 @@ import {
   type SessionTokens,
   type TokenPair,
 } from '../member-identity/infrastructure/token-sessions';
-import {
-  createAbuseRuleEvaluator,
-  postgresAbuseHitRecorder,
-  postgresAbuseRuleSource,
-} from '../member-identity';
-import { createPrompts } from './application/prompts';
+import { createPromptsModule } from './index';
+import type { PlatformConfig } from '../platform-config/application/platform-config';
 import { mountPromptRoutes } from './http/prompt-routes';
-import { createPromptStore } from './infrastructure/prompt-store';
 
 // PM8 · Your prompts on PostgreSQL (MOD-04-API-03; rules 13–15; TRX-203): the catalogue, a slot
 // written, replaced, removed and restored, the contact filter, and voice answers from the member's
@@ -52,6 +47,7 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
     })!;
     const access = createAccessTokens(keys, accessTokenIssuer('local'));
     const changed: string[] = [];
+    const configAsked: [string, unknown][] = [];
 
     const call = (pair: TokenPair, method: string, path: string, body?: unknown) =>
       app.request(`/v1${path}`, {
@@ -118,15 +114,18 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
         recentAuth: { isRecent: () => Promise.resolve(false) },
         accountStatus: postgresAccountStatus(database),
       });
-      const prompts = createPrompts({
-        store: createPromptStore(database),
-        abuse: createAbuseRuleEvaluator({
-          source: postgresAbuseRuleSource(database),
-          hits: postgresAbuseHitRecorder(database),
-          logger: createLogger('error'),
-        }),
-        undoSeconds: () => Promise.resolve(10),
-        voiceMaxSeconds: () => Promise.resolve(20),
+      // The module as main.ts builds it: the config stub answers every key with its default.
+      const prompts = createPromptsModule({
+        database,
+        config: {
+          remoteConfig: {
+            getOr: (key: string, fallback: unknown) => {
+              configAsked.push([key, fallback]);
+              return Promise.resolve(fallback);
+            },
+          },
+        } as unknown as PlatformConfig,
+        logger: createLogger('error'),
         onProfileChanged: (id) => {
           changed.push(id);
           return Promise.resolve();
@@ -365,6 +364,12 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       expect(answers.map((res) => res.status)).toEqual([200, 200]);
       const mine = await json(await call(pair, 'GET', '/me/prompts'));
       expect(mine.answered).toBe(1);
+    });
+
+    test('the module reads its two limits from config, with the defaults 10 and 20', () => {
+      expect(configAsked).toContainEqual(['prompts.remove_undo_seconds', 10]);
+      expect(configAsked).toContainEqual(['intro.voice_max_seconds', 20]);
+      expect(changed.length).toBeGreaterThan(0);
     });
   },
 );
