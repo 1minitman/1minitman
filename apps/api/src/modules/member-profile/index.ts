@@ -22,3 +22,14 @@ export {
   type StrengthInputs,
   type StrengthWeights,
 } from '@1minitman/db';
+
+// MOD-04-API-04: the member's media (upload URL, complete, order, main, delete, restore, review).
+export {
+  createMediaService,
+  pendingRowMediaQueue,
+  type MediaService,
+  type MediaServiceDeps,
+} from './application/media';
+export type { MediaJobQueue, MediaStore, MediaTx } from './application/ports';
+export { mediaTx, postgresMediaStore } from './infrastructure/media-store';
+export { mountMediaRoutes, type MediaRoutesDeps } from './http/media-routes';

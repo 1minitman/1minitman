@@ -79,7 +79,13 @@ import {
   postgresAbuseHitRecorder,
   postgresAbuseRuleSource,
 } from './modules/member-identity';
-import { createProfileService, postgresProfileStore } from './modules/member-profile';
+import {
+  createMediaService,
+  createProfileService,
+  pendingRowMediaQueue,
+  postgresMediaStore,
+  postgresProfileStore,
+} from './modules/member-profile';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
 import {
@@ -444,6 +450,23 @@ const memberProfile = createProfileService({
     logger,
   }),
 });
+// MOD-04-API-04: the member's media. Uploads go to the quarantine bucket with the same R2 token
+// as the export links; without storage the routes answer 503. `media.process` takes the
+// `processing` rows (MOD-04-WRK-01): the API's login cannot reach the pg-boss schema.
+const memberMedia = exportsStorage
+  ? createMediaService({
+      store: postgresMediaStore(database),
+      storage: exportsStorage,
+      entitlements: memberEntitlements,
+      queue: pendingRowMediaQueue,
+      logger,
+    })
+  : null;
+if (!memberMedia) {
+  logger.warn('member media is off: storage not set', {
+    missing: ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'],
+  });
+}
 // Product events (MOD-18-API-02). Answers 503 until the owner sets `analytics.batch_max_events`
 // (GAP-MOD18-18).
 const analytics = createAnalyticsModule({
@@ -522,6 +545,7 @@ const app = createApp({
     configBootstrap,
     readOnlyGate,
     memberProfile,
+    ...(memberMedia ? { memberMedia } : {}),
     memberIdentity: {
       reset: memberRecovery,
       // MOD-03-API-09: the billing web app's cookie session; writes only from allowed origins.
