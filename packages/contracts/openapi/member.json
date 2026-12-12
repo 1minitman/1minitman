@@ -3012,6 +3012,109 @@
           "vibe_tag_ids"
         ]
       },
+      "MyVerification": {
+        "type": "object",
+        "properties": {
+          "phone": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "masked": {
+                "type": "string"
+              },
+              "verified_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "masked",
+              "verified_at"
+            ]
+          },
+          "face_check": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "result": {
+                "type": "string",
+                "enum": [
+                  "pass",
+                  "fail",
+                  "review"
+                ]
+              },
+              "checked_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "result",
+              "checked_at"
+            ]
+          },
+          "template_held": {
+            "type": "object",
+            "properties": {
+              "held": {
+                "type": "boolean"
+              },
+              "since": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "held",
+              "since"
+            ]
+          },
+          "verified_since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "carrier": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "result": {
+                "type": "string"
+              },
+              "checked_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "result",
+              "checked_at"
+            ],
+            "description": "Present only while `verification.carrier_check` is on."
+          }
+        },
+        "required": [
+          "phone",
+          "face_check",
+          "template_held",
+          "verified_since"
+        ]
+      },
       "BadgePhoneChallenge": {
         "type": "object",
         "properties": {
@@ -3259,109 +3362,6 @@
           "state",
           "provider",
           "apple_guidance"
-        ]
-      },
-      "MyVerification": {
-        "type": "object",
-        "properties": {
-          "phone": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "masked": {
-                "type": "string"
-              },
-              "verified_at": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "format": "date-time"
-              }
-            },
-            "required": [
-              "masked",
-              "verified_at"
-            ]
-          },
-          "face_check": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "result": {
-                "type": "string",
-                "enum": [
-                  "pass",
-                  "fail",
-                  "review"
-                ]
-              },
-              "checked_at": {
-                "type": "string",
-                "format": "date-time"
-              }
-            },
-            "required": [
-              "result",
-              "checked_at"
-            ]
-          },
-          "template_held": {
-            "type": "object",
-            "properties": {
-              "held": {
-                "type": "boolean"
-              },
-              "since": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "format": "date-time"
-              }
-            },
-            "required": [
-              "held",
-              "since"
-            ]
-          },
-          "verified_since": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "carrier": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "result": {
-                "type": "string"
-              },
-              "checked_at": {
-                "type": "string",
-                "format": "date-time"
-              }
-            },
-            "required": [
-              "result",
-              "checked_at"
-            ],
-            "description": "Present only while `verification.carrier_check` is on."
-          }
-        },
-        "required": [
-          "phone",
-          "face_check",
-          "template_held",
-          "verified_since"
         ]
       },
       "PhoneCodeSent": {
@@ -8068,6 +8068,132 @@
         }
       }
     },
+    "/v1/me/verification": {
+      "get": {
+        "tags": [
+          "Black Badge"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "My verification (PM4)",
+        "responses": {
+          "200": {
+            "description": "The member’s checks.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyVerification"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/verification/face": {
+      "delete": {
+        "tags": [
+          "Black Badge"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Withdraw biometric consent (PM4)",
+        "description": "Needs a sign-in within the last 5 minutes. Deletes the face template, withdraws the consent and removes the badge. Naturally idempotent.",
+        "responses": {
+          "204": {
+            "description": "Withdrawn."
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/verification/phone/start": {
       "post": {
         "tags": [
@@ -8770,134 +8896,6 @@
               "badge_steps_incomplete",
               "idempotency_key_reused",
               "idempotency_in_progress"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/me/verification": {
-      "get": {
-        "tags": [
-          "Black Badge"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "My verification (PM4)",
-        "x-1mm-status": "not-built",
-        "responses": {
-          "200": {
-            "description": "The member’s checks.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MyVerification"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/me/verification/face": {
-      "delete": {
-        "tags": [
-          "Black Badge"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "Withdraw biometric consent (PM4)",
-        "description": "Needs a sign-in within the last 5 minutes. Deletes the face template, withdraws the consent and removes the badge. Naturally idempotent.",
-        "x-1mm-status": "not-built",
-        "responses": {
-          "204": {
-            "description": "Withdrawn."
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`reauth_required`: Re-authentication required",
-            "x-problem-codes": [
-              "reauth_required"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`illegal_state`: Illegal state",
-            "x-problem-codes": [
-              "illegal_state"
             ],
             "content": {
               "application/problem+json": {
