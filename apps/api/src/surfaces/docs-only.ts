@@ -1,7 +1,5 @@
 import {
   badgeFixRoute,
-  badgeLivenessResultRoute,
-  badgeLivenessSessionRoute,
   badgeStatusRoute,
   badgeSubmitRoute,
   BUILD_STATUS_EXTENSION,
@@ -20,9 +18,6 @@ import type { Router } from '../platform/http/router';
 
 /** The routes registered docs-only, by the task that builds each handler. */
 export const DOCS_ONLY_MEMBER_ROUTES = [
-  // MOD-06-API-04
-  badgeLivenessSessionRoute,
-  badgeLivenessResultRoute,
   // MOD-06-API-05
   badgeSubmitRoute,
   badgeStatusRoute,

@@ -33,3 +33,14 @@ export { placeholderNumberLookup } from './infrastructure/number-lookup';
 export { redisPendingPhones } from './infrastructure/pending-phones';
 export { postgresPhoneStepStore } from './infrastructure/phone-step-store';
 export { mountPhoneStepRoutes, type PhoneStepRoutesDeps } from './http/phone-step-routes';
+
+// MOD-06-API-04: the face check (B5).
+export {
+  createLivenessStep,
+  type LivenessStep,
+  type LivenessStepDeps,
+} from './application/liveness-step';
+export type { LivenessStore, LivenessTracking, LivenessVendor } from './application/liveness-ports';
+export { placeholderLivenessVendor } from './infrastructure/liveness-vendor';
+export { postgresLivenessStore } from './infrastructure/liveness-store';
+export { mountLivenessRoutes, type LivenessRoutesDeps } from './http/liveness-routes';
