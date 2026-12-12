@@ -100,6 +100,8 @@ export const mountAccountRoutes = (router: Router, deps: AccountRoutesDeps): Rou
     const blocks = deps.profile ? await deps.profile.readOwn(memberId) : NO_PROFILE;
     // The profile's version is the `ETag` a `PATCH /v1/me/profile` sends back (rule 1).
     if (blocks.profile) setETag(c, String(blocks.profile.version));
+    // The media slots carry short-lived signed URLs (P-0407): never cached past their expiry.
+    c.header('Cache-Control', 'no-store');
     return c.json({ ...me, ...blocks } as never, 200);
   });
 

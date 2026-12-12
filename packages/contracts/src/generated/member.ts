@@ -5560,6 +5560,9 @@ export interface components {
             moderation_status: "pending" | "approved" | "flagged" | "rejected";
             /** @enum {string|null} */
             hidden_reason: "plan_lapsed" | "moderation" | "member" | "pending_upgrade" | null;
+            url: string | null;
+            /** Format: date-time */
+            url_expires_at: string | null;
         };
         PromptsSummary: {
             count: number;
