@@ -203,10 +203,16 @@ BEGIN
        AND NEW.removed_by_kind IS DISTINCT FROM 'member' AND NEW.removed_by_kind IS NOT NULL THEN
       RAISE EXCEPTION 'a member removes only as the member' USING ERRCODE = '42501';
     END IF;
+    -- Changed content goes back to review: pending, with no labels.
+    IF (NEW.prompt_id, NEW.kind, NEW.text_answer, NEW.media_id, NEW.voice_duration_ms)
+         IS DISTINCT FROM (OLD.prompt_id, OLD.kind, OLD.text_answer, OLD.media_id, OLD.voice_duration_ms)
+       AND (NEW.moderation_status <> 'pending' OR NEW.moderation_labels <> '{}'::jsonb) THEN
+      RAISE EXCEPTION 'changed content is reviewed again' USING ERRCODE = '42501';
+    END IF;
   END IF;
   RETURN NEW;
 END $$;
-COMMENT ON FUNCTION prompt_answers_member_bounds() IS 'BEFORE UPDATE on prompt_answers: with a member context, moderation_status changes only back to pending, moderation_labels only back to empty, transcript only to null and removed_by_kind only to member or null; review and processing set the rest. Migration 0077 (TRX-252).';
+COMMENT ON FUNCTION prompt_answers_member_bounds() IS 'BEFORE UPDATE on prompt_answers: with a member context, moderation_status changes only back to pending, moderation_labels only back to empty, transcript only to null and removed_by_kind only to member or null, and changed content (prompt, kind, text, media, duration) is pending with no labels; review and processing set the rest. Migration 0077 (TRX-252).';
 REVOKE EXECUTE ON FUNCTION prompt_answers_member_bounds() FROM PUBLIC;
 DROP TRIGGER IF EXISTS trg_prompt_answers_member_bounds ON prompt_answers;
 CREATE TRIGGER trg_prompt_answers_member_bounds BEFORE UPDATE ON prompt_answers
@@ -251,19 +257,35 @@ CREATE POLICY profile_vibes_own_remove ON profile_vibes FOR DELETE
   USING (user_id = app_current_user_id());
 
 -- ---------------------------------------------------------------------------------------------
--- MOD-04 · nickname_history: own rows; rows still held, which the nickname-change check reads
--- (heldByOther). A member adds only their current nickname, as the change does before it renames.
+-- MOD-04 · nickname_history: own rows. Whether a nickname is still held by another member is
+-- answered by nickname_is_held() (heldByOther). A member adds only their current nickname, as the
+-- change does before it renames.
 -- ---------------------------------------------------------------------------------------------
 DROP POLICY IF EXISTS nickname_history_own_read ON nickname_history;
 DROP POLICY IF EXISTS nickname_history_held_read ON nickname_history;
 DROP POLICY IF EXISTS nickname_history_own_add ON nickname_history;
 CREATE POLICY nickname_history_own_read ON nickname_history FOR SELECT
   USING (user_id = app_current_user_id());
-CREATE POLICY nickname_history_held_read ON nickname_history FOR SELECT
-  USING (app_current_user_id() IS NOT NULL AND held_until > now());
 CREATE POLICY nickname_history_own_add ON nickname_history FOR INSERT
   WITH CHECK (user_id = app_current_user_id()
               AND nickname = (SELECT p.nickname FROM profiles p WHERE p.user_id = app_current_user_id()));
+
+CREATE OR REPLACE FUNCTION nickname_is_held(p_nickname text) RETURNS boolean
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  -- The 0007 actor guard: a member context, or the worker or owner login.
+  IF app_current_user_id() IS NULL
+     AND NOT (pg_has_role(session_user, current_user, 'MEMBER')
+              OR EXISTS (SELECT 1 FROM pg_catalog.pg_roles g WHERE g.rolname = session_user AND g.rolbypassrls)) THEN
+    RAISE EXCEPTION 'member context required' USING ERRCODE = '42501';
+  END IF;
+  RETURN EXISTS (SELECT 1 FROM nickname_history
+                  WHERE lower(nickname) = lower(p_nickname)
+                    AND user_id IS DISTINCT FROM app_current_user_id()
+                    AND held_until > now());
+END $$;
+COMMENT ON FUNCTION nickname_is_held(text) IS 'True when p_nickname is still held by a member other than the acting member (nickname_history.held_until in the future); returns a boolean only. The nickname change asks it before renaming (heldByOther). Migration 0077 (TRX-252).';
+REVOKE ALL ON FUNCTION nickname_is_held(text) FROM PUBLIC;
 
 -- ---------------------------------------------------------------------------------------------
 -- MOD-06 · face_templates: the member reads their own row and marks it deleted (PM4); a template
@@ -308,9 +330,13 @@ BEGIN
      AND NOT (OLD.status IN ('draft', 'needs_fix') AND NEW.status = 'submitted') THEN
     RAISE EXCEPTION 'a member only submits a draft or a needs-fix application' USING ERRCODE = '42501';
   END IF;
+  IF app_current_user_id() IS NOT NULL AND NEW.sla_due_at IS DISTINCT FROM OLD.sla_due_at
+     AND NOT (OLD.status IN ('draft', 'needs_fix') AND NEW.status = 'submitted') THEN
+    RAISE EXCEPTION 'the review deadline is set with the submit' USING ERRCODE = '42501';
+  END IF;
   RETURN NEW;
 END $$;
-COMMENT ON FUNCTION badge_applications_member_bounds() IS 'BEFORE UPDATE on badge_applications: with a member context, the status changes only from draft or needs_fix to submitted; review and the worker set the rest. Migration 0077 (TRX-252).';
+COMMENT ON FUNCTION badge_applications_member_bounds() IS 'BEFORE UPDATE on badge_applications: with a member context, the status changes only from draft or needs_fix to submitted, and sla_due_at only with that submit; review and the worker set the rest. Migration 0077 (TRX-252).';
 REVOKE EXECUTE ON FUNCTION badge_applications_member_bounds() FROM PUBLIC;
 DROP TRIGGER IF EXISTS trg_badge_member_bounds ON badge_applications;
 CREATE TRIGGER trg_badge_member_bounds BEFORE UPDATE ON badge_applications
@@ -330,6 +356,31 @@ CREATE POLICY liveness_sessions_own_add ON liveness_sessions FOR INSERT
   WITH CHECK (user_id = app_current_user_id() AND status = 'pending');
 CREATE POLICY liveness_sessions_own_update ON liveness_sessions FOR UPDATE
   USING (user_id = app_current_user_id()) WITH CHECK (user_id = app_current_user_id());
+
+CREATE OR REPLACE FUNCTION liveness_sessions_member_bounds() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+  IF app_current_user_id() IS NOT NULL THEN
+    -- A result is recorded once: from pending, with its completion time.
+    IF NEW.status IS DISTINCT FROM OLD.status
+       AND NOT (OLD.status = 'pending' AND NEW.status <> 'pending' AND NEW.completed_at IS NOT NULL) THEN
+      RAISE EXCEPTION 'a face check result is recorded once' USING ERRCODE = '42501';
+    END IF;
+    IF NEW.completed_at IS DISTINCT FROM OLD.completed_at AND NEW.status IS NOT DISTINCT FROM OLD.status THEN
+      RAISE EXCEPTION 'the completion time is set with the result' USING ERRCODE = '42501';
+    END IF;
+    -- Manual review is only ever asked for, never withdrawn.
+    IF NEW.sent_to_manual_review IS DISTINCT FROM OLD.sent_to_manual_review AND NOT NEW.sent_to_manual_review THEN
+      RAISE EXCEPTION 'manual review is not withdrawn' USING ERRCODE = '42501';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+COMMENT ON FUNCTION liveness_sessions_member_bounds() IS 'BEFORE UPDATE on liveness_sessions: with a member context, the status moves once from pending to a result together with completed_at, and sent_to_manual_review only to true; the worker sets the rest (GAP-MOD06-28 moves result recording to the server). Migration 0077 (TRX-252).';
+REVOKE EXECUTE ON FUNCTION liveness_sessions_member_bounds() FROM PUBLIC;
+DROP TRIGGER IF EXISTS trg_liveness_member_bounds ON liveness_sessions;
+CREATE TRIGGER trg_liveness_member_bounds BEFORE UPDATE ON liveness_sessions
+  FOR EACH ROW EXECUTE FUNCTION liveness_sessions_member_bounds();
 
 DROP POLICY IF EXISTS verification_records_own_read ON verification_records;
 DROP POLICY IF EXISTS verification_records_own_add ON verification_records;

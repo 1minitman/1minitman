@@ -116,6 +116,8 @@ GRANT EXECUTE ON FUNCTION unmatch(uuid, uuid) TO app_api, app_worker;
 -- consent-gated answers (definer, with the 0007 actor guard). Only the member API runs either.
 GRANT EXECUTE ON FUNCTION member_profile_shown(uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION dealbreaker_match_count(uuid, uuid[]) TO app_api;
+-- nickname_is_held() answers the nickname change's held check (definer, 0007 actor guard).
+GRANT EXECUTE ON FUNCTION nickname_is_held(text) TO app_api, app_worker;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;

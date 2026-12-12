@@ -681,6 +681,36 @@ describe.skipIf(!ready)('0077 · prompt_answers', () => {
   });
 });
 
+describe.skipIf(!ready)('0077 · prompt_answers content goes back to review', () => {
+  test('changed content is pending with no labels', async () => {
+    await worker`UPDATE prompt_answers SET moderation_labels = '{"x":1}' WHERE id = ${own.approvedPrompt}`;
+    try {
+      const seen = await asMember(a, async (tx) => ({
+        keepApproved: await attempt(
+          tx,
+          (i) =>
+            i`UPDATE prompt_answers SET voice_duration_ms = 6000 WHERE id = ${own.approvedPrompt}`,
+        ),
+        keepLabels: await attempt(
+          tx,
+          (i) => i`
+          UPDATE prompt_answers SET voice_duration_ms = 6000, moderation_status = 'pending'
+           WHERE id = ${own.approvedPrompt}`,
+        ),
+        backToReview: await attempt(
+          tx,
+          (i) => i`
+          UPDATE prompt_answers SET voice_duration_ms = 6000, moderation_status = 'pending',
+                 moderation_labels = '{}' WHERE id = ${own.approvedPrompt}`,
+        ),
+      }));
+      expect(seen).toEqual({ keepApproved: '42501', keepLabels: '42501', backToReview: 'ok' });
+    } finally {
+      await worker`UPDATE prompt_answers SET moderation_labels = '{}' WHERE id = ${own.approvedPrompt}`;
+    }
+  });
+});
+
 describe.skipIf(!ready)('0077 · partner_preferences, profile_languages, profile_vibes', () => {
   test('preferences and languages are own rows only; vibes also of a shown member', async () => {
     const seen = await asMember(a, async (tx) => ({
@@ -780,17 +810,35 @@ describe.skipIf(!ready)('0077 · partner_preferences, profile_languages, profile
 });
 
 describe.skipIf(!ready)('0077 · nickname_history', () => {
-  test('own history; another member’s rows only while still held', async () => {
+  test('own history only; nickname_is_held() answers for another member’s held nicknames', async () => {
+    const held = (tx: Tx, name: string) =>
+      tx<{ held: boolean }[]>`SELECT nickname_is_held(${name}) AS held`.then((r) => r[0]!.held);
     const seen = await asMember(a, async (tx) => ({
       own: await rows(tx`SELECT 1 FROM nickname_history WHERE user_id = ${a}`),
-      otherHeld: await rows(
-        tx`SELECT 1 FROM nickname_history WHERE user_id = ${b} AND held_until > now()`,
-      ),
-      otherLapsed: await rows(
-        tx`SELECT 1 FROM nickname_history WHERE user_id = ${b} AND held_until <= now()`,
-      ),
+      other: await rows(tx`SELECT 1 FROM nickname_history WHERE user_id = ${b}`),
+      otherHeld: await held(tx, `held-${b}`),
+      otherHeldCase: await held(tx, `HELD-${b}`.toUpperCase()),
+      otherLapsed: await held(tx, `lapsed-${b}`),
+      ownHeld: await held(tx, `held-${a}`),
+      unused: await held(tx, `free-${randomUUID()}`),
     }));
-    expect(seen).toEqual({ own: 2, otherHeld: 1, otherLapsed: 0 });
+    expect(seen).toEqual({
+      own: 2,
+      other: 0,
+      otherHeld: true,
+      otherHeldCase: true,
+      otherLapsed: false,
+      ownHeld: false,
+      unused: false,
+    });
+    const noContext = await api`SELECT nickname_is_held(${`held-${b}`}) AS held`.catch(
+      (error: { code?: string }) => error.code,
+    );
+    expect(noContext).toBe('42501');
+    const [byWorker] = await worker<
+      { held: boolean }[]
+    >`SELECT nickname_is_held(${`held-${b}`}) AS held`;
+    expect(byWorker?.held).toBe(true);
   });
 
   test('a member holds only their current nickname, and never edits history', async () => {
@@ -1157,6 +1205,72 @@ describe.skipIf(!ready)('0077 · liveness_sessions and verification_records', ()
       recordUpdate: '42501',
       recordRemove: '42501',
     });
+  });
+});
+
+describe.skipIf(!ready)('0077 · liveness_sessions results', () => {
+  test('a result is recorded once with its completion time; manual review is never withdrawn', async () => {
+    const [done] = await worker<{ id: string }[]>`
+      INSERT INTO liveness_sessions (user_id, vendor, vendor_session_id, attempt_no, status, completed_at,
+                                     sent_to_manual_review)
+      VALUES (${a}, 'test', ${`p0461-${randomUUID()}`}, 2, 'pass', now(), true) RETURNING id`;
+    const [open] = await worker<{ id: string }[]>`
+      INSERT INTO liveness_sessions (user_id, vendor, vendor_session_id, attempt_no)
+      VALUES (${a}, 'test', ${`p0461-${randomUUID()}`}, 3) RETURNING id`;
+    try {
+      const seen = await asMember(a, async (tx) => ({
+        changeResult: await attempt(
+          tx,
+          (i) =>
+            i`UPDATE liveness_sessions SET status = 'fail', completed_at = now() WHERE id = ${done!.id}`,
+        ),
+        noTime: await attempt(
+          tx,
+          (i) => i`UPDATE liveness_sessions SET status = 'pass' WHERE id = ${open!.id}`,
+        ),
+        timeOnly: await attempt(
+          tx,
+          (i) => i`UPDATE liveness_sessions SET completed_at = now() WHERE id = ${done!.id}`,
+        ),
+        withdrawReview: await attempt(
+          tx,
+          (i) =>
+            i`UPDATE liveness_sessions SET sent_to_manual_review = false WHERE id = ${done!.id}`,
+        ),
+        askReview: await attempt(
+          tx,
+          (i) =>
+            i`UPDATE liveness_sessions SET sent_to_manual_review = true WHERE id = ${open!.id}`,
+        ),
+        record: await attempt(
+          tx,
+          (i) =>
+            i`UPDATE liveness_sessions SET status = 'pass', completed_at = now() WHERE id = ${open!.id}`,
+        ),
+      }));
+      expect(seen).toEqual({
+        changeResult: '42501',
+        noTime: '42501',
+        timeOnly: '42501',
+        withdrawReview: '42501',
+        askReview: 'ok',
+        record: 'ok',
+      });
+    } finally {
+      await worker`DELETE FROM liveness_sessions WHERE id IN (${done!.id}, ${open!.id})`;
+    }
+  });
+});
+
+describe.skipIf(!ready)('0077 · badge review deadline', () => {
+  test('sla_due_at changes only with the submit', async () => {
+    const seen = await asMember(a, (tx) =>
+      attempt(
+        tx,
+        (i) => i`UPDATE badge_applications SET sla_due_at = now() WHERE id = ${own.application}`,
+      ),
+    );
+    expect(seen).toBe('42501');
   });
 });
 
