@@ -74,13 +74,19 @@ describe.skipIf(!memberUrl || !adminUrl)('the spec profile on PostgreSQL (MOD-07
               ${showDistance}, ${incognito})`);
     return row!.id;
   };
-  const photo = async (userId: string, status: string, isMain: boolean, position: number) => {
+  const photo = async (
+    userId: string,
+    status: string,
+    isMain: boolean,
+    position: number,
+    approved = status === 'active',
+  ) => {
     const active = status === 'active';
     const [media] = await admin.db.execute<{ id: string }>(sql`
       INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, face_match,
                                 moderation_status)
       VALUES (${userId}::uuid, 'photo', ${`s/${run}/${userId}/${position}`}, 'image/jpeg', 100,
-              ${status}, ${active ? 'match' : 'pending'}, ${active ? 'approved' : 'pending'})
+              ${status}, ${active ? 'match' : 'pending'}, ${approved ? 'approved' : 'pending'})
       RETURNING id::text AS id`);
     await admin.db.execute(sql`
       INSERT INTO profile_media (user_id, media_id, kind, position, is_main)
@@ -134,12 +140,26 @@ describe.skipIf(!memberUrl || !adminUrl)('the spec profile on PostgreSQL (MOD-07
     expect((await reader().profile(viewer, target))!.likedViewerOrMatched).toBe(true);
   });
 
+  test('a pass from them is not a like: an Incognito member who passed on the viewer stays hidden', async () => {
+    const viewer = await member();
+    const target = await member({ incognito: true });
+    await admin.db.execute(sql`
+      INSERT INTO reactions (actor_id, target_id, kind, client_reaction_id)
+      VALUES (${target}::uuid, ${viewer}::uuid, 'pass', ${crypto.randomUUID()}::uuid)`);
+    const row = await reader().profile(viewer, target);
+    expect(row!.incognito).toBe(true);
+    expect(row!.likedViewerOrMatched).toBe(false);
+  });
+
   test('photos: approved and active only, main first, then by position', async () => {
     const viewer = await member();
     const target = await member();
     // The main photo sits at position 1 (the profile_media CHECK); added last, it still comes first.
     const third = await photo(target, 'active', false, 3);
     await photo(target, 'processing', false, 2);
+    // Approved once, hidden since: approved is not enough, it must be active too. (Active but not
+    // approved cannot be stored: the media_assets CHECK ties an active photo to approval.)
+    await photo(target, 'hidden', false, 4, true);
     const main = await photo(target, 'active', true, 1);
     expect(await reader().photoIds(viewer, target)).toEqual([main, third]);
   });
