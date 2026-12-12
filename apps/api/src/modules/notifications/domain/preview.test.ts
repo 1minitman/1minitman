@@ -33,7 +33,7 @@ const noCheck: IcuCheck = () => null;
 describe('pickCopy', () => {
   test('the asked locale, else en, else nothing', () => {
     expect(pickCopy(strings, 't', 'fr')).toEqual({
-      copy: { value: 'Salut', isIcu: true },
+      copy: { value: 'Salut', isIcu: true, locale: 'fr' },
       locale: 'fr',
     });
     expect(pickCopy(strings, 'b', 'fr')?.locale).toBe('en');
@@ -71,7 +71,7 @@ describe('previewItems', () => {
   });
 
   test('a copy that does not render shows icu_syntax when the check finds one, else unrenderable', () => {
-    const broken = [row('t', 'en', '{n, plural, other {x}}'), row('b', 'en', 'B')];
+    const broken = [row('t', 'en', '{n, plural, one {x}'), row('b', 'en', 'B')];
     const input = { params: {}, locales: ['en'], channels: ['email'], linkBase: undefined };
     expect(previewItems(template, broken, input, noCheck)[0]?.title?.problem).toEqual({
       code: 'unrenderable',
@@ -107,12 +107,20 @@ describe('testEmail', () => {
       path: 'body',
       message: expect.stringContaining('GAP-MOD11-20'),
     });
-    const plural = [row('t', 'en', '{n, plural, other {x}}'), row('b', 'en', 'B')];
-    expect(refused(plural)).toMatchObject({
-      path: 'title',
-      message: expect.stringContaining('GAP-MOD11-19'),
+    // GAP-MOD11-19 (P-0337): a plural renders; its count is a value like any other.
+    const plural = [row('t', 'en', '{n, plural, one {# day} other {# days}}'), row('b', 'en', 'B')];
+    expect(refused(plural)).toMatchObject({ path: 'params.n' });
+    expect(testEmail(template, plural, { ...input, params: { n: 2 } }, noCheck)).toEqual({
+      ok: true,
+      subject: `${TEST_PREFIX}2 days`,
+      text: 'B',
     });
-    expect(refused(plural, {}, () => syntax)).toMatchObject({
+    const malformed = [row('t', 'en', '{n, plural, one {x}'), row('b', 'en', 'B')];
+    expect(refused(malformed)).toMatchObject({
+      path: 'title',
+      message: expect.stringContaining('cannot render'),
+    });
+    expect(refused(malformed, {}, () => syntax)).toMatchObject({
       path: 'title',
       message: 'The copy is not valid ICU: bad',
     });

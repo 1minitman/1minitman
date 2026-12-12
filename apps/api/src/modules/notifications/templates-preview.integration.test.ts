@@ -135,7 +135,7 @@ describe.skipIf(!url)('template preview and test send on PostgreSQL', () => {
     await clear();
     await withAdminTx(database, async (tx) => {
       // en has everything; pcm has its own title and no body (the body falls back to en); fr has
-      // a plural body that delivery v1 cannot render, and no title. `badtitle` is not valid ICU.
+      // a plural body (GAP-MOD11-19) and no title. `badtitle` is not valid ICU.
       await tx.execute(sql`
         INSERT INTO i18n_strings (key, locale, value, is_icu, status)
         VALUES (${key('title')}, 'en', 'Hello {name}', true, 'published'),
@@ -217,7 +217,7 @@ describe.skipIf(!url)('template preview and test send on PostgreSQL', () => {
   const fieldOf = async (res: Response) =>
     ((await json(res)).errors as { path: string }[] | undefined)?.[0]?.path;
   const reason = 'a synthetic test send for the preview test';
-  const params = { name: 'Ada', code: '123456', token: 't 1' };
+  const params = { name: 'Ada', code: '123456', token: 't 1', count: '2' };
   const audits = async (code: string) =>
     database.db
       .select({ action: adminAuditLog.action, after: adminAuditLog.after })
@@ -264,13 +264,13 @@ describe.skipIf(!url)('template preview and test send on PostgreSQL', () => {
       title: { text: 'How far Ada', copy_locale: 'pcm' },
       body: { copy_locale: 'en' },
     });
-    // fr: the plural body is valid ICU that delivery v1 cannot render (GAP-MOD11-19).
+    // fr: the plural body renders with French plural rules (GAP-MOD11-19, P-0337).
     expect(find(items, 'fr', 'sms')).toEqual({
       locale: 'fr',
       channel: 'sms',
       title: null,
-      body: { text: null, copy_locale: 'fr', problem: { code: 'unrenderable' } },
-      sms_segments: null,
+      body: { text: '2 codes', copy_locale: 'fr', problem: null },
+      sms_segments: 1,
     });
     expect(await audits('N83')).toEqual([]);
   });
@@ -417,8 +417,9 @@ describe.skipIf(!url)('template preview and test send on PostgreSQL', () => {
     expect([short.status, await fieldOf(short)]).toEqual([422, 'reason']);
     const missing = await call(editor, '/N83/test-send', { locale: 'en', params: {}, reason });
     expect([missing.status, await fieldOf(missing)]).toEqual([422, 'params.name']);
-    const plural = await call(editor, '/N83/test-send', { locale: 'fr', params, reason });
-    expect([plural.status, await fieldOf(plural)]).toEqual([422, 'body']);
+    const { count: _count, ...noCount } = params;
+    const plural = await call(editor, '/N83/test-send', { locale: 'fr', params: noCount, reason });
+    expect([plural.status, await fieldOf(plural)]).toEqual([422, 'params.count']);
     const noEmail = await call(editor, '/N84/test-send', { locale: 'en', params, reason });
     expect([noEmail.status, await fieldOf(noEmail)]).toEqual([422, 'code']);
     const noBase = await call(
