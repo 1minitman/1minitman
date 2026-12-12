@@ -1,0 +1,534 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { createDatabase, withAdminTx, type Database, type Tx } from '@1minitman/db';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
+import {
+  adminMfaFactors,
+  adminRolePermissions,
+  adminRoles,
+  adminSessions,
+  adminUserRoles,
+  adminUsers,
+} from '@1minitman/db/schema';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { createApp } from '../../app';
+import { createAdminGuards } from '../../platform/auth';
+import { testAppDeps } from '../../platform/observability/test-support';
+import { createAdminAccess, type AdminAccess } from '../admin-access';
+import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
+import {
+  createSanctions,
+  parseSanctionDurations,
+  postgresMemberScope,
+  postgresRestrictionReader,
+  postgresSanctionStore,
+  type MemberSessionRevoker,
+} from './index';
+import type { BillingPort, SessionDenyList } from './application/member-actions-ports';
+
+// MOD-05-API-05 on PostgreSQL: A11 restrict, suspend and lift (rules 9–12, 15; TRX-214). Every row
+// is this run's own (its members and admins); rows the append-only ledger points at stay.
+
+const url = process.env.ADMIN_DATABASE_URL;
+/** The member pool: the guard's restriction reader runs as the member, under row-level security. */
+const memberUrl = process.env.DATABASE_URL;
+
+type Who = { adminId: string; cookie: string; sessionId: string };
+type Json = Record<string, unknown>;
+
+describe.skipIf(!url || !memberUrl)('A11 sanctions on PostgreSQL', () => {
+  let database: Database;
+  let memberDatabase: Database;
+  let access: AdminAccess;
+  let app: ReturnType<typeof createApp>;
+  const run = crypto.randomUUID().slice(0, 8);
+  const letters = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'a');
+  const admins: string[] = [];
+  const roleIds: string[] = [];
+  const members: string[] = [];
+  const denied: string[] = [];
+  const signals: string[] = [];
+  const billing: string[] = [];
+  let lead: Who;
+  let ghana: Who;
+  let n = 0;
+
+  const revoker: MemberSessionRevoker = {
+    // MOD-03's `SessionTokens.revoke` in the caller's transaction, as main.ts wires it.
+    revoke: async (tx: Tx, input) =>
+      (
+        await tx.execute<{ id: string }>(sql`
+          UPDATE sessions SET revoked_at = now(), revoke_reason = ${input.reason}
+           WHERE user_id = ${input.memberId}::uuid AND revoked_at IS NULL
+          RETURNING id::text AS id`)
+      ).map((row) => row.id),
+  };
+  const denyList: SessionDenyList = {
+    deny: (ids) => {
+      denied.push(...ids);
+      return Promise.resolve();
+    },
+  };
+  const fakeBilling: BillingPort = {
+    applyCredit: () => Promise.resolve({ applied: false }),
+    pauseWebSubscription: (id) => {
+      billing.push(`pause:${id}`);
+      return Promise.resolve();
+    },
+    resumeWebSubscription: (id) => {
+      billing.push(`resume:${id}`);
+      return Promise.resolve();
+    },
+    lostPaidDays: () => Promise.resolve(3),
+  };
+
+  const makeAdmin = async (
+    label: string,
+    scope: { kind: string; value?: string },
+  ): Promise<Who> => {
+    const adminId = await withAdminTx(database, async (tx) => {
+      const [role] = await tx
+        .insert(adminRoles)
+        .values({
+          key: `t_san_${label}_${letters}`,
+          name: `Test ${label}`,
+          description: 'A11 sanctions test role',
+        })
+        .returning({ id: adminRoles.id });
+      roleIds.push(role!.id);
+      for (const permissionKey of ['users.restrict', 'users.suspend']) {
+        await tx.insert(adminRolePermissions).values({ roleId: role!.id, permissionKey });
+      }
+      const [user] = await tx
+        .insert(adminUsers)
+        .values({
+          email: `${label}.${run}@1minit.com`,
+          fullName: 'Synthetic Sanctions Admin',
+          displayName: label,
+          status: 'active',
+          passwordHash: 'synthetic-not-a-real-hash',
+          passwordSetAt: new Date(),
+        })
+        .returning({ id: adminUsers.id });
+      await tx.insert(adminUserRoles).values({
+        adminId: user!.id,
+        roleId: role!.id,
+        scopeKind: scope.kind as 'global',
+        ...(scope.value ? { scopeValue: scope.value } : {}),
+      });
+      await tx.insert(adminMfaFactors).values({
+        adminId: user!.id,
+        kind: 'totp',
+        label: 'test',
+        totpSecretEnc: new Uint8Array([1]),
+        confirmedAt: new Date(),
+      });
+      return user!.id;
+    });
+    const [factor] = await database.db
+      .select({ id: adminMfaFactors.id })
+      .from(adminMfaFactors)
+      .where(eq(adminMfaFactors.adminId, adminId));
+    const issued = await access.sessions.issue({
+      adminId,
+      mfaFactorId: factor!.id,
+      idleMinutes: 30,
+    });
+    admins.push(adminId);
+    const [session] = await database.db
+      .select({ id: adminSessions.id })
+      .from(adminSessions)
+      .where(and(eq(adminSessions.adminId, adminId), isNull(adminSessions.revokedAt)));
+    return {
+      adminId,
+      sessionId: session!.id,
+      cookie: sessionCookie('local', issued.token, new Date(Date.now() + 3_600_000)).split(';')[0]!,
+    };
+  };
+
+  /** A member with a profile and two live sessions. */
+  const member = async (country = 'NG') => {
+    n += 1;
+    const [row] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO users (email, first_name, last_name, country, status)
+      VALUES (${`san.${run}.${n}@example.test`}, 'Synthetic', 'Member', ${country}, 'active')
+      RETURNING id::text AS id`);
+    const id = row!.id;
+    await database.db.execute(sql`
+      INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
+      VALUES (${id}::uuid, ${`San${n}`}, DATE '1995-01-01', 'woman', 'men', 'long_term')`);
+    for (let s = 0; s < 2; s += 1) {
+      await database.db.execute(sql`
+        INSERT INTO sessions (user_id, auth_method, absolute_expires_at)
+        VALUES (${id}::uuid, 'password', now() + interval '30 days')`);
+    }
+    members.push(id);
+    return id;
+  };
+
+  beforeAll(async () => {
+    database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 4 });
+    memberDatabase = createDatabase({
+      url: memberUrl ?? '',
+      surface: 'member',
+      appEnv: 'local',
+      max: 2,
+    });
+    access = createAdminAccess({ appEnv: 'local', database });
+    lead = await makeAdmin('lead', { kind: 'global' });
+    ghana = await makeAdmin('ghana', { kind: 'country', value: 'GH' });
+    const base = testAppDeps();
+    app = createApp({
+      ...base,
+      surfaces: {
+        ...base.surfaces,
+        auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
+        adminAccess: { readMe: access.readMe },
+        memberSanctions: createSanctions({
+          store: postgresSanctionStore({ database, revoker }),
+          scope: postgresMemberScope(database),
+          durations: () => Promise.resolve({ restrict_hours: [24, 168], suspend_days: [7, 30] }),
+          denyList,
+          billing: fakeBilling,
+          signal: {
+            changed: (id, status) => {
+              signals.push(`${id}:${status}`);
+              return Promise.resolve();
+            },
+            entitlementsChanged: () => Promise.resolve(),
+          },
+        }),
+      },
+    });
+  });
+
+  afterAll(async () => {
+    await withSharedTablesLock(
+      () =>
+        withAdminTx(database, async (tx) => {
+          const ids = sql`${`{${members.join(',')}}`}::uuid[]`;
+          await tx.execute(sql`DELETE FROM notifications WHERE user_id = ANY(${ids})`);
+          await tx.execute(sql`DELETE FROM billing_credits WHERE user_id = ANY(${ids})`);
+          // `moderation_actions` is append-only (its trigger refuses even ON DELETE SET NULL), so a
+          // member it points at stays, synthetic and unread.
+          await tx.execute(sql`
+            DELETE FROM users u WHERE u.id = ANY(${ids})
+               AND NOT EXISTS (SELECT 1 FROM moderation_actions a WHERE a.target_user_id = u.id)`);
+          await tx.delete(adminUserRoles).where(inArray(adminUserRoles.adminId, admins));
+          await tx
+            .delete(adminRolePermissions)
+            .where(inArray(adminRolePermissions.roleId, roleIds));
+          await tx.delete(adminRoles).where(inArray(adminRoles.id, roleIds));
+          await tx
+            .update(adminSessions)
+            .set({ revokedAt: new Date(), revokeReason: 'test_cleanup' })
+            .where(and(inArray(adminSessions.adminId, admins), isNull(adminSessions.revokedAt)));
+        }),
+      url,
+    );
+    await database.close();
+    await memberDatabase.close();
+  });
+
+  const call = (who: Who, path: string, body: unknown) =>
+    app.request(`/admin/v1${path}`, {
+      method: 'POST',
+      headers: {
+        cookie: who.cookie,
+        'cf-connecting-ip': '203.0.113.9',
+        'idempotency-key': crypto.randomUUID(),
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+  const json = async (res: Response) => (await res.json()) as Json;
+  const reason = 'repeated money requests in chats';
+  const statusOf = async (id: string) => {
+    const [row] = await database.db.execute<{ status: string }>(sql`
+      SELECT status::text AS status FROM users WHERE id = ${id}::uuid`);
+    return row!.status;
+  };
+  const profileOf = async (id: string) => {
+    const [row] = await database.db.execute<{
+      is_hidden: boolean;
+      hidden_reason: string | null;
+    }>(sql`
+      SELECT is_hidden, hidden_reason FROM profiles WHERE user_id = ${id}::uuid`);
+    return row!;
+  };
+  const noticesOf = async (id: string) =>
+    (
+      await database.db.execute<{ template_code: string }>(sql`
+        SELECT DISTINCT template_code FROM notifications WHERE user_id = ${id}::uuid
+         ORDER BY template_code`)
+    ).map((row) => row.template_code);
+  const auditOf = async (id: string) =>
+    (
+      await database.db.execute<{ action: string }>(sql`
+        SELECT action FROM admin_audit_log WHERE target_id = ${id} ORDER BY id`)
+    ).map((row) => row.action);
+  const liveSessions = async (id: string) =>
+    (
+      await database.db.execute<{ n: number }>(sql`
+        SELECT count(*)::int AS n FROM sessions WHERE user_id = ${id}::uuid AND revoked_at IS NULL`)
+    )[0]!.n;
+
+  test('restrict: the row, its ledger action, the status, N21 and one audit row; the guard reads the scope (rule 9)', async () => {
+    const id = await member();
+    const res = await call(lead, `/members/${id}/restrictions`, {
+      scope: ['new_conversations', 'direct_specs'],
+      reason_code: 'money_request',
+      duration_hours: 24,
+      reason,
+    });
+    expect(res.status).toBe(200);
+    const body = await json(res);
+    expect(body).toMatchObject({
+      member_id: id,
+      kind: 'restricted',
+      scope: ['new_conversations', 'direct_specs'],
+      reason_code: 'money_request',
+      member_message_key: 'sanction.money_request',
+      lifted_at: null,
+      account_status: 'restricted',
+    });
+    expect(await statusOf(id)).toBe('restricted');
+    const [link] = await database.db.execute<{ action: string }>(sql`
+      SELECT a.action::text AS action FROM account_restrictions r
+        JOIN moderation_actions a ON a.id = r.action_id WHERE r.id = ${body.id as string}::uuid`);
+    expect(link!.action).toBe('restrict');
+    expect(await noticesOf(id)).toEqual(['N21']);
+    expect(await auditOf(id)).toEqual(['member.restriction.create']);
+    expect(signals).toContain(`${id}:restricted`);
+    expect(await liveSessions(id)).toBe(2);
+    expect(await postgresRestrictionReader(memberDatabase).liveRestriction(id)).toMatchObject({
+      scope: ['new_conversations', 'direct_specs'],
+    });
+  });
+
+  test("the guard's reader: only a live restriction counts, read as the member", async () => {
+    const reader = postgresRestrictionReader(memberDatabase);
+    const id = await member();
+    expect(await reader.liveRestriction(id)).toBeNull();
+    await call(lead, `/members/${id}/restrictions`, { reason_code: 'harassment', reason });
+    expect((await reader.liveRestriction(id))?.scope).toHaveLength(5);
+    // Past its end but not yet lifted by the expiry job: no longer live.
+    await database.db.execute(sql`
+      UPDATE account_restrictions SET starts_at = now() - interval '2 days',
+                                      ends_at = now() - interval '1 day'
+       WHERE user_id = ${id}::uuid`);
+    expect(await reader.liveRestriction(id)).toBeNull();
+  });
+
+  test('one live restriction; an ended row the expiry job has not reached is closed, not refused', async () => {
+    const id = await member();
+    const first = await call(lead, `/members/${id}/restrictions`, {
+      reason_code: 'harassment',
+      reason,
+    });
+    expect(first.status).toBe(200);
+    expect((await json(first)).scope).toHaveLength(5);
+    const second = await call(lead, `/members/${id}/restrictions`, {
+      reason_code: 'harassment',
+      reason,
+    });
+    expect(second.status).toBe(409);
+    await database.db.execute(sql`
+      UPDATE account_restrictions SET starts_at = now() - interval '2 days',
+                                      ends_at = now() - interval '1 day'
+       WHERE user_id = ${id}::uuid`);
+    expect(
+      (await call(lead, `/members/${id}/restrictions`, { reason_code: 'harassment', reason }))
+        .status,
+    ).toBe(200);
+  });
+
+  test('reasons and durations are checked (rule 15); out of scope is 404', async () => {
+    const id = await member();
+    const refuse = async (body: Json) =>
+      (await call(lead, `/members/${id}/restrictions`, { reason, ...body })).status;
+    expect(await refuse({ reason_code: 'not_a_reason' })).toBe(422);
+    // `no_breach` carries no message for the member.
+    expect(await refuse({ reason_code: 'no_breach' })).toBe(422);
+    expect(await refuse({ reason_code: 'harassment', duration_hours: 5 })).toBe(422);
+    expect(await refuse({ reason_code: 'harassment', ends_at: '2020-01-01T00:00:00Z' })).toBe(422);
+    expect(
+      (await call(lead, `/members/${id}/suspensions`, { reason_code: 'harassment', reason }))
+        .status,
+    ).toBe(422);
+    expect(
+      (await call(ghana, `/members/${id}/restrictions`, { reason_code: 'harassment', reason }))
+        .status,
+    ).toBe(404);
+    expect(await statusOf(id)).toBe('active');
+    expect(await noticesOf(id)).toEqual([]);
+  });
+
+  test('suspend: sessions ended, profile hidden, web billing paused, N36 (rule 11)', async () => {
+    const id = await member();
+    const res = await call(lead, `/members/${id}/suspensions`, {
+      reason_code: 'harassment',
+      days: 7,
+      reason,
+    });
+    expect(res.status).toBe(200);
+    expect(await json(res)).toMatchObject({ kind: 'suspended', account_status: 'suspended' });
+    expect(await statusOf(id)).toBe('suspended');
+    expect(await liveSessions(id)).toBe(0);
+    const [revoked] = await database.db.execute<{ reasons: string[] }>(sql`
+      SELECT array_agg(DISTINCT revoke_reason) AS reasons FROM sessions WHERE user_id = ${id}::uuid`);
+    expect(revoked!.reasons).toEqual(['suspended']);
+    expect(denied.length).toBeGreaterThanOrEqual(2);
+    expect(await profileOf(id)).toEqual({ is_hidden: true, hidden_reason: 'suspended' });
+    expect(billing).toContain(`pause:${id}`);
+    expect(await noticesOf(id)).toEqual(['N36']);
+    expect(await auditOf(id)).toEqual(['member.suspension.create']);
+  });
+
+  test('lift a suspension: status from what is still live, profile shown, billing resumed, lost days credited, N35 (rule 12)', async () => {
+    const id = await member();
+    await call(lead, `/members/${id}/restrictions`, { reason_code: 'harassment', reason });
+    const suspended = await json(
+      await call(lead, `/members/${id}/suspensions`, {
+        reason_code: 'harassment',
+        days: 30,
+        reason,
+      }),
+    );
+    const lifted = await call(lead, `/members/${id}/suspensions/${suspended.id as string}/lift`, {
+      reason: 'the report was mistaken',
+    });
+    expect(lifted.status).toBe(200);
+    // The restriction is still live, so the member is restricted, not active.
+    expect(await json(lifted)).toMatchObject({
+      account_status: 'restricted',
+      paid_days_credited: 3,
+    });
+    expect(await statusOf(id)).toBe('restricted');
+    expect(await profileOf(id)).toEqual({ is_hidden: false, hidden_reason: null });
+    expect(billing).toContain(`resume:${id}`);
+    const [credit] = await database.db.execute<{ days: number; reason: string }>(sql`
+      SELECT days, reason FROM billing_credits WHERE user_id = ${id}::uuid`);
+    expect(credit).toEqual({ days: 3, reason: 'suspension_overturned' });
+    expect(await noticesOf(id)).toEqual(['N21', 'N35', 'N36']);
+    const again = await call(lead, `/members/${id}/suspensions/${suspended.id as string}/lift`, {
+      reason: 'the report was mistaken',
+    });
+    expect(again.status).toBe(409);
+    expect(
+      (
+        await call(lead, `/members/${id}/restrictions/${suspended.id as string}/lift`, {
+          reason: 'wrong kind of row',
+        })
+      ).status,
+    ).toBe(404);
+  });
+
+  test('lift a restriction with credit days: back to active (rule 10)', async () => {
+    const id = await member();
+    const restricted = await json(
+      await call(lead, `/members/${id}/restrictions`, { reason_code: 'harassment', reason }),
+    );
+    const res = await call(lead, `/members/${id}/restrictions/${restricted.id as string}/lift`, {
+      credit_days: 2,
+      reason: 'cleared on review',
+    });
+    expect(await json(res)).toMatchObject({ account_status: 'active', paid_days_credited: 2 });
+    expect(await statusOf(id)).toBe('active');
+    expect(await auditOf(id)).toEqual(['member.restriction.create', 'member.restriction.lift']);
+  });
+
+  test('a suspension never takes over or lifts a hide it did not make', async () => {
+    const id = await member();
+    await database.db.execute(sql`
+      UPDATE profiles SET is_hidden = true, hidden_reason = 'restricted' WHERE user_id = ${id}::uuid`);
+    const suspended = await json(
+      await call(lead, `/members/${id}/suspensions`, {
+        reason_code: 'harassment',
+        days: 7,
+        reason,
+      }),
+    );
+    expect(await profileOf(id)).toEqual({ is_hidden: true, hidden_reason: 'restricted' });
+    await call(lead, `/members/${id}/suspensions/${suspended.id as string}/lift`, {
+      credit_days: 1,
+      reason: 'lifted early',
+    });
+    expect(await profileOf(id)).toEqual({ is_hidden: true, hidden_reason: 'restricted' });
+  });
+
+  test('lifting a suspension of a banned member keeps the profile hidden and the ban in force', async () => {
+    const id = await member();
+    const suspended = await json(
+      await call(lead, `/members/${id}/suspensions`, {
+        reason_code: 'harassment',
+        days: 7,
+        reason,
+      }),
+    );
+    // A ban arrives meanwhile (MOD-05-API-06's path, written directly here).
+    await database.db.execute(sql`
+      INSERT INTO account_restrictions (user_id, kind, source, reason_code)
+      VALUES (${id}::uuid, 'banned', 'moderator', 'ban_evasion')`);
+    await database.db.execute(sql`UPDATE users SET status = 'banned' WHERE id = ${id}::uuid`);
+    const lifted = await call(lead, `/members/${id}/suspensions/${suspended.id as string}/lift`, {
+      credit_days: 1,
+      reason: 'lifted while banned',
+    });
+    expect(await json(lifted)).toMatchObject({ account_status: 'banned' });
+    expect(await profileOf(id)).toEqual({ is_hidden: true, hidden_reason: 'suspended' });
+  });
+
+  test('suspend needs a fresh step-up; a banned account takes no new sanction', async () => {
+    const id = await member();
+    await database.db
+      .update(adminSessions)
+      .set({ reauthAt: new Date(Date.now() - 3_600_000) })
+      .where(eq(adminSessions.id, lead.sessionId));
+    const stale = await call(lead, `/members/${id}/suspensions`, {
+      reason_code: 'harassment',
+      days: 7,
+      reason,
+    });
+    expect(stale.status).toBe(403);
+    expect((await json(stale)).reason).toBe('reauth_required');
+    await database.db
+      .update(adminSessions)
+      .set({ reauthAt: new Date() })
+      .where(eq(adminSessions.id, lead.sessionId));
+    await database.db.execute(sql`UPDATE users SET status = 'banned' WHERE id = ${id}::uuid`);
+    expect(
+      (await call(lead, `/members/${id}/restrictions`, { reason_code: 'harassment', reason }))
+        .status,
+    ).toBe(409);
+  });
+
+  test('a write that rolls back sends nothing: no N21 and no restriction', async () => {
+    const id = await member();
+    const store = postgresSanctionStore({ database, revoker });
+    // An unknown permission makes the audit row, the last write, fail after the notice is queued.
+    const broken = {
+      context: {
+        actorKind: 'admin' as const,
+        adminId: lead.adminId,
+        permissionKey: 'no.such.permission',
+      },
+      adminId: lead.adminId,
+      permission: 'users.restrict',
+    };
+    expect(
+      store.create(
+        'restricted',
+        broken,
+        id,
+        { reasonCode: 'harassment', reason },
+        parseSanctionDurations({}),
+      ),
+    ).rejects.toThrow();
+    await Bun.sleep(200);
+    expect(await noticesOf(id)).toEqual([]);
+    const rows = await database.db.execute(sql`
+      SELECT 1 FROM account_restrictions WHERE user_id = ${id}::uuid`);
+    expect(rows).toHaveLength(0);
+    expect(await statusOf(id)).toBe('active');
+  });
+});

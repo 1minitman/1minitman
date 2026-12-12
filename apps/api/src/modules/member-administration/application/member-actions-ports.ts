@@ -57,9 +57,18 @@ export interface SessionDenyList {
   deny(sessionIds: string[]): Promise<void>;
 }
 
-/** Applies a credit to the member's billing (MOD-10). The adapter is a no-op until MOD-10. */
+/**
+ * The member's billing (MOD-10); every adapter is a no-op until MOD-10 builds it. Credits are
+ * applied by MOD-05-API-04; the web (Flutterwave) subscription is paused and resumed around a
+ * suspension by MOD-05-API-05 (rules 11–12, AD-25: store subscriptions keep billing), which also
+ * asks how many paid days a suspension cost (GAP-MOD05-10, PLACEHOLDER).
+ */
 export interface BillingPort {
   applyCredit(creditId: string): Promise<{ applied: boolean }>;
+  pauseWebSubscription(memberId: string): Promise<void>;
+  resumeWebSubscription(memberId: string): Promise<void>;
+  /** Paid days the member lost since `since` (the suspension's start). */
+  lostPaidDays(memberId: string, since: Date): Promise<number>;
 }
 
 export interface ActionLogger {

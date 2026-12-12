@@ -80,9 +80,11 @@ import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../pl
 import { mountConsoleRoutes, type ConsoleRepository } from '../modules/console';
 import {
   mountMemberActionRoutes,
+  mountSanctionRoutes,
   mountStandingRoutes,
   type AppealService,
   type MemberActions,
+  type Sanctions,
   type StandingService,
 } from '../modules/member-administration';
 import { mountWebhookRoutes, type WebhookIntake } from '../platform/webhooks';
@@ -229,6 +231,8 @@ export interface SurfaceDeps {
   memberStanding?: { standing?: StandingService; appeals?: AppealService };
   /** MOD-05-API-04: non-sanction member actions. Absent, the routes answer 503. */
   memberActions?: MemberActions;
+  /** MOD-05-API-05: A11 restrict, suspend and lift. Absent, the routes answer 503. */
+  memberSanctions?: Sanctions;
   /** MOD-11-API-05c-b: the member's announcements. Absent, both routes answer 503. */
   memberAnnouncements?: MemberAnnouncements;
   memberPushTokens?: MemberPushTokens;
@@ -379,6 +383,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.notificationLogs ? { logs: deps.notificationLogs } : {}),
+    });
+    mountSanctionRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.memberSanctions ? { sanctions: deps.memberSanctions } : {}),
     });
     mountBroadcastAdminRoutes(router, {
       guards: deps.auth.admin,

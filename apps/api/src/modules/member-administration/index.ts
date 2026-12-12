@@ -42,3 +42,20 @@ export {
 export { noopBillingPort } from './infrastructure/billing-port';
 export { postgresMemberScope } from './infrastructure/action-scope';
 export { mountMemberActionRoutes, type MemberActionRoutesDeps } from './http/member-action-routes';
+// MOD-05-API-05: restrict, suspend and lift; the guard's restriction reader; the billing port.
+export { createSanctions, type Sanctions, type SanctionsDeps } from './application/sanctions';
+export type { MemberSessionRevoker, SanctionActor } from './application/sanction-ports';
+export {
+  DEFAULT_SANCTION_DURATIONS,
+  parseSanctionDurations,
+  recomputedStatus,
+} from './domain/sanctions';
+export {
+  liveKinds,
+  postgresSanctionStore,
+  settleAccountStatus,
+  unhideProfile,
+  type SanctionStore,
+} from './infrastructure/sanction-store';
+export { postgresRestrictionReader } from './infrastructure/restriction-reader';
+export { mountSanctionRoutes, type SanctionRoutesDeps } from './http/sanction-routes';
