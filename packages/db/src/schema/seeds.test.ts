@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { and, count, eq, inArray, not, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, isNull, like, not, or, sql } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { createDatabase, type Database } from '../client';
 import {
   databaseReady,
   TEST_CATALOGUE_KEY_PREFIX,
+  TEST_ADMIN_AREA_PREFIX,
   TEST_COUNTRY_CODES,
   TEST_JOB_PREFIX,
   TEST_KEY_PREFIX,
@@ -200,7 +201,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       'fr',
       'pcm',
     ]);
-  });
+  }, 120_000);
 
   test('catalogues: option sets, options, prompts, message effects, report reasons', async () => {
     const counted = async (table: PgTable) =>
@@ -300,7 +301,13 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
           marketStatus: cities.marketStatus,
         })
         .from(cities)
-        .where(not(inArray(cities.country, [...TEST_COUNTRY_CODES])));
+        .where(
+          and(
+            not(inArray(cities.country, [...TEST_COUNTRY_CODES])),
+            // Cities API suites add in Nigeria (member setup, announcements) on the same database.
+            or(isNull(cities.adminArea), not(like(cities.adminArea, `${TEST_ADMIN_AREA_PREFIX}%`))),
+          ),
+        );
       const shown = rows.filter((row) => row.marketStatus !== null);
       expect(shown.filter((row) => row.marketStatus === 'live')).toEqual([
         { country: 'NG', name: 'Lagos', adminArea: expect.anything(), marketStatus: 'live' },

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { adminAuditLog, adminUsers } from '@1minitman/db/schema';
 import { and, eq, sql } from 'drizzle-orm';
 import { createRouter } from '../../platform/http/router';
@@ -396,13 +397,17 @@ describe.skipIf(!url)('audit writer on PostgreSQL (rules 37, 38)', () => {
       ),
     );
     // Each row's hash recomputes from the row and the previous row's hash, and links to the row
-    // before it in chain order, over every row written since this run began.
-    const [check] = await database.db.execute<{
-      rows: number;
-      bad_hash: number;
-      bad_link: number;
-      mine: number;
-    }>(sql`
+    // before it in chain order, over every row written since this run began. The worker's chain
+    // tests break a row for a moment under the shared lock and mend it before letting go: walk
+    // under the same lock.
+    const [check] = await withSharedTablesLock(
+      () =>
+        database.db.execute<{
+          rows: number;
+          bad_hash: number;
+          bad_link: number;
+          mine: number;
+        }>(sql`
       WITH since AS (
         SELECT min(chain_seq) AS first FROM admin_audit_log WHERE request_id = ${runTag}
       ), walk AS (
@@ -413,7 +418,9 @@ describe.skipIf(!url)('audit writer on PostgreSQL (rules 37, 38)', () => {
              count(*) FILTER (WHERE row_hash <> admin_audit_row_hash(prev_hash, to_jsonb(walk) - 'expected_prev'))::int AS bad_hash,
              count(*) FILTER (WHERE expected_prev IS NOT NULL AND prev_hash IS DISTINCT FROM expected_prev)::int AS bad_link,
              count(*) FILTER (WHERE request_id = ${tag})::int AS mine
-      FROM walk`);
+      FROM walk`),
+      url,
+    );
     expect(check).toMatchObject({ bad_hash: 0, bad_link: 0, mine: 1000 });
     expect(check?.rows).toBeGreaterThanOrEqual(1000);
   }, 120_000);

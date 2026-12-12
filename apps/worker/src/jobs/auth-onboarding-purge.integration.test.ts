@@ -1,7 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
-import { acquireSharedTablesLock } from '@1minitman/db/test-support';
-import { databaseTestsReady, workerUrl } from '../platform/test-database';
+import {
+  databaseTestsReady,
+  LOCK_WAIT_MS,
+  locked,
+  locking,
+  workerUrl,
+} from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import {
   authOnboardingPurge,
@@ -32,7 +37,6 @@ describe('parsePurgeDays', () => {
 // remote_config value is changed only inside a test and always put back.
 describe.skipIf(!databaseTestsReady)('auth.onboarding.purge', () => {
   let worker: Database;
-  let release: (() => Promise<void>) | undefined;
   const made: string[] = [];
 
   const digest = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32)));
@@ -120,106 +124,134 @@ describe.skipIf(!databaseTestsReady)('auth.onboarding.purge', () => {
     }
   };
 
+  // Every purge deletes users, which cascades into partitioned `messages`, and two tests change the
+  // shared `auth.onboarding_purge_days` row: each test holds the shared-tables lock for its own run
+  // (`locking`), so it waits for partition DDL instead of deadlocking (40P01), and another suite
+  // waits for one test, not for this file.
   beforeAll(async () => {
-    // Every purge deletes users, which cascades into partitioned `messages`: the whole suite holds
-    // the shared-tables lock, so it waits for partition DDL instead of deadlocking (40P01).
-    release = await acquireSharedTablesLock(workerUrl);
     worker = createDatabase({ url: workerUrl ?? '', surface: 'worker', appEnv: 'local', max: 3 });
   });
 
   afterAll(async () => {
     // Accounts the tests left alone; their consents are pseudonymised first, as only the purge
     // may detach a consent from its account.
-    for (const id of made) {
-      if (!(await exists(id))) continue;
-      await worker.sql`UPDATE users SET status = 'onboarding' WHERE id = ${id}`;
-      await worker.sql`SELECT purge_onboarding_user(${id})`;
-    }
+    await locked(async () => {
+      for (const id of made) {
+        if (!(await exists(id))) continue;
+        await worker.sql`UPDATE users SET status = 'onboarding' WHERE id = ${id}`;
+        await worker.sql`SELECT purge_onboarding_user(${id})`;
+      }
+    });
     await worker.close();
-    await release?.();
-  });
+  }, LOCK_WAIT_MS);
 
-  test('an account in onboarding for 30 days is deleted with no orphan rows; consents stay pseudonymised', async () => {
-    const id = await account(31);
-    const consents = await worker.sql<{ id: string }[]>`
+  test(
+    'an account in onboarding for 30 days is deleted with no orphan rows; consents stay pseudonymised',
+    locking(async () => {
+      const id = await account(31);
+      const consents = await worker.sql<{ id: string }[]>`
       SELECT id FROM consent_records WHERE user_id = ${id}`;
-    const outcome = await purgeOnboardingAccounts(worker, { onlyUsers: [id] });
-    expect(outcome).toEqual({ days: 30, purged: 1, consentsKept: 2, skipped: 0 });
-    expect(await exists(id)).toBe(false);
-    expect(await orphans(id)).toEqual([]);
-    const kept = await worker.sql<{ user_id: string | null; subject_pseudonym: string | null }[]>`
+      const outcome = await purgeOnboardingAccounts(worker, { onlyUsers: [id] });
+      expect(outcome).toEqual({ days: 30, purged: 1, consentsKept: 2, skipped: 0 });
+      expect(await exists(id)).toBe(false);
+      expect(await orphans(id)).toEqual([]);
+      const kept = await worker.sql<{ user_id: string | null; subject_pseudonym: string | null }[]>`
       SELECT user_id, subject_pseudonym FROM consent_records
        WHERE id = ANY(${consents.map((row) => row.id)}::uuid[])`;
-    expect(kept).toHaveLength(2);
-    expect(kept.every((row) => row.user_id === null && row.subject_pseudonym !== null)).toBe(true);
-  });
+      expect(kept).toHaveLength(2);
+      expect(kept.every((row) => row.user_id === null && row.subject_pseudonym !== null)).toBe(
+        true,
+      );
+    }),
+    LOCK_WAIT_MS,
+  );
 
-  test('each purge writes one system audit row: the account id and the count, nothing personal', async () => {
-    const id = await account(40, { consents: ['terms'] });
-    await purgeOnboardingAccounts(worker, { onlyUsers: [id] });
-    expect(await auditOf(id)).toEqual([
-      {
-        actor_kind: 'system',
-        admin_id: null,
-        action: ONBOARDING_PURGE_ACTION,
-        target_type: ONBOARDING_PURGE_TARGET,
-        target_id: id,
-        before: { status: 'onboarding' },
-        after: { consents_kept: 1 },
-        ip: null,
-        user_agent: null,
-      },
-    ]);
-  });
+  test(
+    'each purge writes one system audit row: the account id and the count, nothing personal',
+    locking(async () => {
+      const id = await account(40, { consents: ['terms'] });
+      await purgeOnboardingAccounts(worker, { onlyUsers: [id] });
+      expect(await auditOf(id)).toEqual([
+        {
+          actor_kind: 'system',
+          admin_id: null,
+          action: ONBOARDING_PURGE_ACTION,
+          target_type: ONBOARDING_PURGE_TARGET,
+          target_id: id,
+          before: { status: 'onboarding' },
+          after: { consents_kept: 1 },
+          ip: null,
+          user_agent: null,
+        },
+      ]);
+    }),
+    LOCK_WAIT_MS,
+  );
 
-  test('left alone: an account in onboarding for less than 30 days, and finished accounts of any age', async () => {
-    const young = await account(29);
-    const active = await account(400, { status: 'active' });
-    const outcome = await purgeOnboardingAccounts(worker, { onlyUsers: [young, active] });
-    expect(outcome).toEqual({ days: 30, purged: 0, consentsKept: 0, skipped: 0 });
-    expect(await exists(young)).toBe(true);
-    expect(await exists(active)).toBe(true);
-    expect(await auditOf(young)).toEqual([]);
-  });
+  test(
+    'left alone: an account in onboarding for less than 30 days, and finished accounts of any age',
+    locking(async () => {
+      const young = await account(29);
+      const active = await account(400, { status: 'active' });
+      const outcome = await purgeOnboardingAccounts(worker, { onlyUsers: [young, active] });
+      expect(outcome).toEqual({ days: 30, purged: 0, consentsKept: 0, skipped: 0 });
+      expect(await exists(young)).toBe(true);
+      expect(await exists(active)).toBe(true);
+      expect(await auditOf(young)).toEqual([]);
+    }),
+    LOCK_WAIT_MS,
+  );
 
-  test('the age follows auth.onboarding_purge_days; an empty value purges nothing', async () => {
-    const id = await account(10);
-    await withPurgeDays('null', async () => {
-      expect(await purgeOnboardingAccounts(worker, { onlyUsers: [id] })).toEqual({
-        days: null,
-        purged: 0,
+  test(
+    'the age follows auth.onboarding_purge_days; an empty value purges nothing',
+    locking(async () => {
+      const id = await account(10);
+      await withPurgeDays('null', async () => {
+        expect(await purgeOnboardingAccounts(worker, { onlyUsers: [id] })).toEqual({
+          days: null,
+          purged: 0,
+          consentsKept: 0,
+          skipped: 0,
+        });
+        expect(await exists(id)).toBe(true);
+      });
+      await withPurgeDays('7', async () => {
+        expect((await purgeOnboardingAccounts(worker, { onlyUsers: [id] })).purged).toBe(1);
+      });
+      expect(await exists(id)).toBe(false);
+    }),
+    LOCK_WAIT_MS,
+  );
+
+  test(
+    'an out-of-bounds value fails the run and purges nothing',
+    locking(async () => {
+      const id = await account(10);
+      await withPurgeDays('1', async () => {
+        await expect(purgeOnboardingAccounts(worker, { onlyUsers: [id] })).rejects.toThrow(
+          PURGE_DAYS_KEY,
+        );
+      });
+      expect(await exists(id)).toBe(true);
+    }),
+    LOCK_WAIT_MS,
+  );
+
+  test(
+    'batches: five due accounts with a batch of two are all purged',
+    locking(async () => {
+      const ids = [];
+      for (const days of [31, 32, 33, 34, 35]) ids.push(await account(days, { consents: [] }));
+      expect(await purgeOnboardingAccounts(worker, { batchSize: 2, onlyUsers: ids })).toEqual({
+        days: 30,
+        purged: 5,
         consentsKept: 0,
         skipped: 0,
       });
-      expect(await exists(id)).toBe(true);
-    });
-    await withPurgeDays('7', async () => {
-      expect((await purgeOnboardingAccounts(worker, { onlyUsers: [id] })).purged).toBe(1);
-    });
-    expect(await exists(id)).toBe(false);
-  });
-
-  test('an out-of-bounds value fails the run and purges nothing', async () => {
-    const id = await account(10);
-    await withPurgeDays('1', async () => {
-      await expect(purgeOnboardingAccounts(worker, { onlyUsers: [id] })).rejects.toThrow(
-        PURGE_DAYS_KEY,
-      );
-    });
-    expect(await exists(id)).toBe(true);
-  });
-
-  test('batches: five due accounts with a batch of two are all purged', async () => {
-    const ids = [];
-    for (const days of [31, 32, 33, 34, 35]) ids.push(await account(days, { consents: [] }));
-    expect(await purgeOnboardingAccounts(worker, { batchSize: 2, onlyUsers: ids })).toEqual({
-      days: 30,
-      purged: 5,
-      consentsKept: 0,
-      skipped: 0,
-    });
-    for (const id of ids) expect(await exists(id)).toBe(false);
-  });
+      for (const id of ids) expect(await exists(id)).toBe(false);
+    }),
+    LOCK_WAIT_MS,
+  );
 
   /**
    * Waits until some session is blocked by the backend `pid`, i.e. the run is inside
@@ -241,59 +273,74 @@ describe.skipIf(!databaseTestsReady)('auth.onboarding.purge', () => {
   // The lock-path proof: the run has scanned the account while it was still in onboarding and is
   // waiting on the sign-up's row lock when the sign-up commits; purge_onboarding_user() then reads
   // the committed 'active' and refuses (55000), so the account is skipped, never deleted.
-  test('an account that finishes onboarding during the run is skipped, not deleted', async () => {
-    const finishing = await account(31);
-    const due = await account(31);
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let lockTaken!: (pid: number) => void;
-    const taken = new Promise<number>((resolve) => {
-      lockTaken = resolve;
-    });
-    const completing = worker.sql.begin(async (tx) => {
-      await tx`UPDATE users SET status = 'active', onboarding_step = 8 WHERE id = ${finishing}`;
-      const [backend] = await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
-      lockTaken(backend!.pid);
-      await held;
-    });
-    const signUpPid = await taken;
-    const run = purgeOnboardingAccounts(worker, { onlyUsers: [finishing, due] });
-    await blockedBy(signUpPid);
-    release();
-    await completing;
-    expect(await run).toEqual({ days: 30, purged: 1, consentsKept: 2, skipped: 1 });
-    expect(await exists(finishing)).toBe(true);
-    expect(await exists(due)).toBe(false);
-  });
+  test(
+    'an account that finishes onboarding during the run is skipped, not deleted',
+    locking(async () => {
+      const finishing = await account(31);
+      const due = await account(31);
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let lockTaken!: (pid: number) => void;
+      const taken = new Promise<number>((resolve) => {
+        lockTaken = resolve;
+      });
+      const completing = worker.sql.begin(async (tx) => {
+        await tx`UPDATE users SET status = 'active', onboarding_step = 8 WHERE id = ${finishing}`;
+        const [backend] = await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        lockTaken(backend!.pid);
+        await held;
+      });
+      const signUpPid = await taken;
+      const run = purgeOnboardingAccounts(worker, { onlyUsers: [finishing, due] });
+      await blockedBy(signUpPid);
+      release();
+      await completing;
+      expect(await run).toEqual({ days: 30, purged: 1, consentsKept: 2, skipped: 1 });
+      expect(await exists(finishing)).toBe(true);
+      expect(await exists(due)).toBe(false);
+    }),
+    LOCK_WAIT_MS,
+  );
 
-  test('a second run changes nothing', async () => {
-    const id = await account(31, { consents: [] });
-    await purgeOnboardingAccounts(worker, { onlyUsers: [id] });
-    expect(await purgeOnboardingAccounts(worker, { onlyUsers: [id] })).toEqual({
-      days: 30,
-      purged: 0,
-      consentsKept: 0,
-      skipped: 0,
-    });
-    expect(await auditOf(id)).toHaveLength(1);
-  });
+  test(
+    'a second run changes nothing',
+    locking(async () => {
+      const id = await account(31, { consents: [] });
+      await purgeOnboardingAccounts(worker, { onlyUsers: [id] });
+      expect(await purgeOnboardingAccounts(worker, { onlyUsers: [id] })).toEqual({
+        days: 30,
+        purged: 0,
+        consentsKept: 0,
+        skipped: 0,
+      });
+      expect(await auditOf(id)).toHaveLength(1);
+    }),
+    LOCK_WAIT_MS,
+  );
 
-  test('the handler logs the counts, or that the purge is off, and stops once aborted', async () => {
-    const controller = new AbortController();
-    controller.abort();
-    const logger = recordingLogger();
-    await authOnboardingPurge.handle({}, { database: worker, logger, signal: controller.signal });
-    expect(
-      logger.lines.find((line) => line.message === 'onboarding accounts purged')?.fields,
-    ).toEqual({ purged: 0, consents_kept: 0, skipped: 0 });
-    const off = recordingLogger();
-    await withPurgeDays('null', () =>
-      authOnboardingPurge.handle({}, { database: worker, logger: off, signal: controller.signal }),
-    );
-    expect(off.lines.map((line) => line.message)).toEqual([
-      'onboarding purge off: auth.onboarding_purge_days is empty',
-    ]);
-  });
+  test(
+    'the handler logs the counts, or that the purge is off, and stops once aborted',
+    locking(async () => {
+      const controller = new AbortController();
+      controller.abort();
+      const logger = recordingLogger();
+      await authOnboardingPurge.handle({}, { database: worker, logger, signal: controller.signal });
+      expect(
+        logger.lines.find((line) => line.message === 'onboarding accounts purged')?.fields,
+      ).toEqual({ purged: 0, consents_kept: 0, skipped: 0 });
+      const off = recordingLogger();
+      await withPurgeDays('null', () =>
+        authOnboardingPurge.handle(
+          {},
+          { database: worker, logger: off, signal: controller.signal },
+        ),
+      );
+      expect(off.lines.map((line) => line.message)).toEqual([
+        'onboarding purge off: auth.onboarding_purge_days is empty',
+      ]);
+    }),
+    LOCK_WAIT_MS,
+  );
 });

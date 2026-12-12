@@ -18,6 +18,11 @@ export const TEST_CATALOGUE_KEY_PREFIX = 'test_';
 export const TEST_LANGUAGE_CODE = /^q[a-t][a-z](-[A-Z]{2})?$/;
 /** Countries tests add: ISO 3166-1 leaves `QM`–`QZ` to users; no seed takes one. */
 export const TEST_COUNTRY_CODES: readonly string[] = [...'MNOPQRSTUVWXYZ'].map((c) => `Q${c}`);
+/**
+ * `admin_area` prefix of the cities tests add in a real (seeded) country: no seeded city has an
+ * admin area starting `t-`, so the seeds test leaves these rows out (MOD-00-QA-followup-shared-db-sweep).
+ */
+export const TEST_ADMIN_AREA_PREFIX = 't-';
 /** Their dial code: +999 is reserved by the ITU and dials no country. */
 export const TEST_DIAL_CODE = '+999';
 /** Store URLs of the app versions tests add: the `.invalid` name never resolves (RFC 2606). */

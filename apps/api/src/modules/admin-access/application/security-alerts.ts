@@ -58,7 +58,7 @@ export interface AlertRow {
 export interface AlertListQuery {
   limit: 25 | 50 | 100;
   cursor?: string;
-  sort: 'created_at';
+  sort: 'created_at:desc';
 }
 
 export interface AlertListFilter {

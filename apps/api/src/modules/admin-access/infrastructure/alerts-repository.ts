@@ -51,12 +51,17 @@ const INCIDENT = {
   category: 'account_takeover',
 } as const;
 
-/** `GET /security-alerts`: newest first. */
+/** `GET /security-alerts`: newest first. Cursors issued as `created_at` keep paging (TRX-124). */
 export const securityAlertList = defineKeysetList({
   list: 'admin.security_alerts',
   sorts: {
-    created_at: { column: adminSecurityAlerts.createdAt, kind: 'timestamp', direction: 'desc' },
+    'created_at:desc': {
+      column: adminSecurityAlerts.createdAt,
+      kind: 'timestamp',
+      direction: 'desc',
+    },
   },
+  formerly: { 'created_at:desc': 'created_at' },
   id: adminSecurityAlerts.id,
 });
 

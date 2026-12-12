@@ -191,6 +191,22 @@ describe('phone sign-in, unit (MOD-03-API-07)', () => {
           expect((error as ProblemError).code).toBe('feature_disabled');
         }
         expect(calls).toEqual([]);
+        // GET /v1/config says so before a number is typed (GAP-MOD03-99).
+        expect(service.offered).toBe(false);
+      }
+    });
+
+    test('offered: a sender and no block; without a sender every start is a 503, so it is not', async () => {
+      expect(startWith([], {}).offered).toBe(true);
+      expect(startWith([], { appEnv: 'production', simSwap: signal(false, []) }).offered).toBe(
+        true,
+      );
+      // No SMS sender wired (GAP-MOD03-36), outside production too: not offered, and start says why.
+      for (const appEnv of ['local', 'staging']) {
+        const unwired = startWith([], { appEnv, sender: undefined } as Partial<PhoneSignInDeps>);
+        expect(unwired.offered).toBe(false);
+        const error = await unwired.start(startInput).catch((e: unknown) => e);
+        expect((error as ProblemError).code).toBe('dependency_unavailable');
       }
     });
 
