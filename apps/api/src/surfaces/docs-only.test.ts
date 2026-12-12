@@ -11,9 +11,6 @@ const EXPECTED = [
   'GET /v1/badge',
   'PUT /v1/me/vibes',
   'GET /v1/me/vibes/suggestions',
-  // MOD-06-API-03
-  'POST /v1/verification/phone/start',
-  'POST /v1/verification/phone/confirm',
   // MOD-06-API-04
   'POST /v1/verification/liveness/session',
   'POST /v1/verification/liveness/result',

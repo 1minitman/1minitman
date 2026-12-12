@@ -79,6 +79,7 @@ import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
 import { mountConsoleRoutes, type ConsoleRepository } from '../modules/console';
+import { mountPhoneStepRoutes, type PhoneStep } from '../modules/black-badge';
 import { mountWebhookRoutes, type WebhookIntake } from '../platform/webhooks';
 
 /**
@@ -219,6 +220,8 @@ export interface SurfaceDeps {
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
   memberSignInMethods?: SignInMethods;
+  /** MOD-06-API-03: the badge phone step. Absent, both routes answer 503. */
+  badgePhone?: PhoneStep;
   /** MOD-11-API-05c-b: the member's announcements. Absent, both routes answer 503. */
   memberAnnouncements?: MemberAnnouncements;
   memberPushTokens?: MemberPushTokens;
@@ -282,6 +285,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
       ...(deps.memberSignInMethods ? { methods: deps.memberSignInMethods } : {}),
+    });
+    mountPhoneStepRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.badgePhone ? { phone: deps.badgePhone } : {}),
     });
     mountAnnouncementMemberRoutes(router, {
       guards: deps.auth.member,

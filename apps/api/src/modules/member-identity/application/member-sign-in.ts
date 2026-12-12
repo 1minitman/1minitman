@@ -76,8 +76,8 @@ export interface CodePhoneSender {
     to: string;
     channel: Exclude<CodeChannel, 'email'>;
     code: string;
-    /** `phone_sign_in`: P1's code (API-07). */
-    purpose: 'new_device' | 'phone_sign_in';
+    /** `phone_sign_in`: P1's code (API-07); `phone_verify`: the Black Badge phone step (MOD-06-API-03). */
+    purpose: 'new_device' | 'phone_sign_in' | 'phone_verify';
     locale: 'en' | 'pcm' | 'fr';
     expiresAt: Date;
   }): Promise<void>;

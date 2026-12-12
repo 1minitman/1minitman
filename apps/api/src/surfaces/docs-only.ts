@@ -3,8 +3,6 @@ import {
   badgeLivenessResultRoute,
   badgeLivenessSessionRoute,
   badgeOverviewRoute,
-  badgePhoneConfirmRoute,
-  badgePhoneStartRoute,
   badgeStatusRoute,
   badgeSubmitRoute,
   BUILD_STATUS_EXTENSION,
@@ -29,9 +27,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   badgeOverviewRoute,
   vibesPutRoute,
   vibeSuggestionsRoute,
-  // MOD-06-API-03
-  badgePhoneStartRoute,
-  badgePhoneConfirmRoute,
   // MOD-06-API-04
   badgeLivenessSessionRoute,
   badgeLivenessResultRoute,
