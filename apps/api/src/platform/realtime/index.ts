@@ -3,6 +3,7 @@ export {
   adminChannel,
   connectionKey,
   conversationChannel,
+  presenceKey,
   userChannel,
 } from './channels';
 export {
