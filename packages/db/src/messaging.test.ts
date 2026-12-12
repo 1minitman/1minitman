@@ -335,6 +335,30 @@ describe.skipIf(!ready)('decide_intro() through decideIntro', () => {
     expect(rows).toEqual([{ decision: 'keep' }]);
   });
 
+  // Only the three known refusals are answered; anything else reaches the caller (review of #431).
+  test('any other failure propagates: another SQLSTATE, a plain error', async () => {
+    const a = await newMember();
+    // 22P02: not a uuid, raised before either function body runs.
+    for (const call of [
+      (tx: Tx) => decideIntro(tx, { sessionId: 'not-a-uuid', userId: a, decision: 'keep' }),
+      (tx: Tx) => unmatch(tx, { matchId: 'not-a-uuid', userId: a }),
+    ]) {
+      const failure = await withMemberTx(member, a, call).catch((error: unknown) => error);
+      expect(failure).not.toBeInstanceOf(MessagingGuardError);
+      expect((failure as { cause?: { code?: string } }).cause?.code).toBe('22P02');
+    }
+    const plain = new Error('connection lost');
+    const broken = { transaction: () => Promise.reject(plain) } as unknown as Tx;
+    expect(
+      await decideIntro(broken, { sessionId: randomUUID(), userId: a, decision: 'keep' }).catch(
+        (error: unknown) => error,
+      ),
+    ).toBe(plain);
+    expect(
+      await unmatch(broken, { matchId: randomUUID(), userId: a }).catch((error: unknown) => error),
+    ).toBe(plain);
+  });
+
   test('an outsider or an unknown session is refused; the actor guard throws', async () => {
     const [a, b, c] = [await newMember(), await newMember(), await newMember()];
     const { sessionId } = await newMatch(a, b);
