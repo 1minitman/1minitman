@@ -1,0 +1,50 @@
+name: Infra
+
+# Terraform in Actions for staging and edge (MOD-00-OPS-followup-terraform-actions, P-0344; the
+# owner chose it on 11 Dec 2026). On a push to `develop` that touches the Terraform of those
+# roots, or by hand on `develop`: plan each root, then apply it after the owner approves, in
+# infra-environment.yml. Production is not run here: it stays a manual apply (infra/README.md).
+# Pull requests are not run here either: plan needs the full provider credentials, so it never
+# runs branch code. ci.yml's terraform job checks every pull request without credentials.
+#
+# The called jobs read their GitHub environment's secrets; no repository secret is passed on.
+#
+# Off until the owner sets the repository variable INFRA_ACTIONS to `on` (infra/README.md,
+# "Terraform in Actions"), so nothing runs before the environments and secrets exist. Unset
+# means the jobs are skipped, not failed.
+on:
+  push:
+    branches: [develop]
+    paths:
+      - infra/terraform/envs/staging/**
+      - infra/terraform/envs/edge/**
+      - infra/terraform/modules/**
+      - .github/workflows/infra.yml
+      - .github/workflows/infra-environment.yml
+  workflow_dispatch:
+    inputs:
+      root:
+        description: The root to plan and apply.
+        required: true
+        type: choice
+        options: [staging, edge]
+
+permissions:
+  contents: read
+
+jobs:
+  staging:
+    if: >-
+      vars.INFRA_ACTIONS == 'on' && github.ref == 'refs/heads/develop' &&
+      (github.event_name == 'push' || inputs.root == 'staging')
+    uses: ./.github/workflows/infra-environment.yml
+    with:
+      root: staging
+
+  edge:
+    if: >-
+      vars.INFRA_ACTIONS == 'on' && github.ref == 'refs/heads/develop' &&
+      (github.event_name == 'push' || inputs.root == 'edge')
+    uses: ./.github/workflows/infra-environment.yml
+    with:
+      root: edge

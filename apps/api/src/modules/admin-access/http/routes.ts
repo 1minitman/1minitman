@@ -111,6 +111,7 @@ const unwiredRbac: RbacReader = {
   role: down,
   matrix: down,
   grants: down,
+  roleHistory: down,
   effectivePermissions: down,
 };
 

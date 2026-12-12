@@ -21,6 +21,8 @@ const mockRouter = {
   canGoBack: jest.fn(() => true),
 };
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
+// L1 holds the Google and Apple flow: its native sign-in modules are not in Jest.
+jest.mock('@/lib/auth/provider-tokens', () => ({ providerTokens: jest.fn() }));
 jest.mock('@/lib/auth/session', () => ({ session: { begin: jest.fn() } }));
 jest.mock('@/lib/auth/recovery', () => ({
   ...jest.requireActual('@/lib/auth/recovery'),

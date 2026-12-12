@@ -63,8 +63,10 @@ interface ExpiredRow {
  * closed it publishes. A failed publish is logged with the request's id and changes nothing else:
  * the bell row stands and the poll still catches up.
  *
- * Rows are claimed with `FOR UPDATE SKIP LOCKED` and re-checked by the UPDATE, so a request an
- * admin is deciding at that moment is left to them, and a second run changes nothing. The API
+ * Rows are claimed with `FOR UPDATE SKIP LOCKED`, in a materialized CTE so the rows locked are the
+ * rows closed, and re-checked by the UPDATE, so a request an admin is deciding at that moment is
+ * left to them, and a second run changes nothing. A run ends on its first empty batch: a short
+ * batch can mean only that rows were locked at that moment. The API
  * already refuses a decision once `expires_at` has passed; this makes the stored status agree.
  * Executors' `onClosed` hooks are not called: they take rejections and cancellations only, and
  * the device registration closes its lapsed rows itself (`closeLapsed`).
@@ -96,15 +98,21 @@ export const expireApprovals = async (
   for (;;) {
     if (signal?.aborted) break;
     const rows = await database.sql.begin(async (tx) => {
+      // The claim is a MATERIALIZED CTE: it runs once, so the rows it locks are exactly the rows
+      // the UPDATE closes. As a subquery in FROM, a plan could run it again (a nested loop
+      // rescans its inner side), locking rows the UPDATE never closes: held, so the other run
+      // skipped them, and then left pending (P-0367).
       const closed = await tx<ExpiredRow[]>`
+        WITH due AS MATERIALIZED (
+          SELECT id FROM admin_approvals
+           WHERE status = 'pending' AND expires_at <= now()
+             AND (${scope}::uuid[] IS NULL OR id = ANY(${scope}::uuid[]))
+           ORDER BY expires_at, id
+           LIMIT ${batchSize}
+           FOR UPDATE SKIP LOCKED)
         UPDATE admin_approvals a
            SET status = 'expired'
-          FROM (SELECT id FROM admin_approvals
-                 WHERE status = 'pending' AND expires_at <= now()
-                   AND (${scope}::uuid[] IS NULL OR id = ANY(${scope}::uuid[]))
-                 ORDER BY expires_at, id
-                 LIMIT ${batchSize}
-                 FOR UPDATE SKIP LOCKED) due
+          FROM due
          WHERE a.id = due.id AND a.status = 'pending'
         RETURNING a.id, a.action, a.requested_by`;
       if (closed.length === 0) return closed;
@@ -145,7 +153,9 @@ export const expireApprovals = async (
     }
     expired += rows.length;
     batches += 1;
-    if (rows.length < batchSize) break;
+    // Only an empty batch ends the run. A short one means only that some due rows were locked
+    // when it ran (another run's batch, or a decision in progress), and they may be free now: a
+    // decision that rolls back leaves its request pending (P-0367).
   }
   return { expired, batches };
 };

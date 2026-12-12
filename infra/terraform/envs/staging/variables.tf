@@ -79,12 +79,16 @@ variable "access_allowed_emails" {
   description = "E-mail addresses let through Cloudflare Access on staging. Personal data: terraform.tfvars only, never committed. Owner input (GAP-MOD00-44 (e))."
   type        = list(string)
   default     = []
+  # Never shown in plan output or a failed check's message: the Actions logs are public (P-0344).
+  sensitive = true
 }
 
 variable "access_allowed_email_domains" {
   description = "E-mail domains let through Cloudflare Access on staging. Owner input (GAP-MOD00-44 (e))."
   type        = list(string)
   default     = []
+  # Never shown in plan output or a failed check's message: the Actions logs are public (P-0344).
+  sensitive = true
 }
 
 variable "access_session_duration" {
