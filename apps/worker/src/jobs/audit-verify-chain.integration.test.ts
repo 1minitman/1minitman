@@ -1,8 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
-import { acquireSharedTablesLock } from '@1minitman/db/test-support';
 import postgres from 'postgres';
-import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
+import {
+  databaseTestsReady,
+  LOCK_WAIT_MS,
+  locked,
+  locking,
+  migrationUrl,
+  workerUrl,
+} from '../platform/test-database';
 import { queuePolicy } from '../platform/runner';
 import { recordingLogger } from '../platform/test-support';
 import {
@@ -20,8 +26,10 @@ import {
 // - Chain breaks rewrite audit rows, with triggers off for the migration login's own session.
 //   A broken chain would break every other audit test on the same database, so they run only on
 //   a throwaway database: one named `t_*`, or CI's database, which lives for one job (coordinator,
-//   8 Dec 2026). Elsewhere they are skipped with a message, never passed. They hold the shared-
-//   tables lock, restore the row in `finally`, and first repair any row a killed run left broken.
+//   8 Dec 2026). Elsewhere they are skipped with a message, never passed. Each break holds the
+//   shared-tables lock from the rewrite until the row is restored in `finally`, and the set-up
+//   first repairs any row a killed run left broken. Every walk holds the lock too, so none sees a
+//   chain broken for a moment; the lock is taken per test, never for a whole file.
 const ACTION = 'test.wrk.chain';
 const ready = databaseTestsReady && Boolean(migrationUrl);
 const ci = !['', 'false', '0'].includes(process.env.CI?.trim().toLowerCase() ?? '');
@@ -142,73 +150,78 @@ const verifyWith = async (fixture: Fixture, options: Parameters<typeof verifyCha
 
 describe.skipIf(!ready)('audit.verify_chain: read-only runs', () => {
   let fixture: Fixture & { rows: string[] };
-  let release: (() => Promise<void>) | undefined;
 
-  // The lock keeps these walks off a chain another copy of this file has broken for a moment.
+  // Each walk holds the lock (`locking`), which keeps it off a chain the break tests have
+  // broken for a moment; the clean-up deletes an admin, so it holds the lock as well.
   beforeAll(async () => {
-    release = await acquireSharedTablesLock(workerUrl);
     fixture = await setUp();
-    if (throwaway) await repairLeftovers(fixture.owner);
-  });
+    if (throwaway) await locked(() => repairLeftovers(fixture.owner));
+  }, LOCK_WAIT_MS);
   afterAll(async () => {
-    try {
-      if (fixture) await tearDown(fixture);
-    } finally {
-      await release?.();
-    }
-  });
+    if (fixture) await locked(() => tearDown(fixture));
+  }, LOCK_WAIT_MS);
 
-  test('a clean chain verifies to its last row and records the last chain_seq', async () => {
-    const outcome = await verifyWith(fixture, { batchSize: 2 });
-    expect(outcome.result).toBe('ok');
-    expect(outcome.firstBad).toBeNull();
-    expect(BigInt(outcome.lastChainSeq ?? '0')).toBeGreaterThanOrEqual(BigInt(fixture.rows[2]!));
-    const [row] = await fixture.worker.sql<Record<string, unknown>[]>`
+  test(
+    'a clean chain verifies to its last row and records the last chain_seq',
+    locking(async () => {
+      const outcome = await verifyWith(fixture, { batchSize: 2 });
+      expect(outcome.result).toBe('ok');
+      expect(outcome.firstBad).toBeNull();
+      expect(BigInt(outcome.lastChainSeq ?? '0')).toBeGreaterThanOrEqual(BigInt(fixture.rows[2]!));
+      const [row] = await fixture.worker.sql<Record<string, unknown>[]>`
       SELECT result, finished_at, rows_checked::text, last_chain_seq::text,
              first_bad_chain_seq::text, incident_id, run_by
         FROM admin_audit_chain_runs WHERE id = ${outcome.runId}`;
-    expect(row).toMatchObject({
-      result: 'ok',
-      last_chain_seq: outcome.lastChainSeq,
-      rows_checked: String(outcome.rowsChecked),
-      first_bad_chain_seq: null,
-      incident_id: null,
-      run_by: null,
-    });
-    expect(row?.finished_at).not.toBeNull();
-  });
+      expect(row).toMatchObject({
+        result: 'ok',
+        last_chain_seq: outcome.lastChainSeq,
+        rows_checked: String(outcome.rowsChecked),
+        first_bad_chain_seq: null,
+        incident_id: null,
+        run_by: null,
+      });
+      expect(row?.finished_at).not.toBeNull();
+    }),
+    LOCK_WAIT_MS,
+  );
 
-  test('a walk stopped half-way is failed and keeps the last chain_seq it reached', async () => {
-    let reads = 0;
-    const signal = {
-      get aborted() {
-        reads += 1;
-        return reads > 1;
-      },
-    } as AbortSignal;
-    await expect(verifyWith(fixture, { batchSize: 1, signal })).rejects.toThrow('stopped');
-    const [row] = await fixture.worker.sql<
-      { id: string; result: string; rows_checked: string; last_chain_seq: string }[]
-    >`
+  test(
+    'a walk stopped half-way is failed and keeps the last chain_seq it reached',
+    locking(async () => {
+      let reads = 0;
+      const signal = {
+        get aborted() {
+          reads += 1;
+          return reads > 1;
+        },
+      } as AbortSignal;
+      await expect(verifyWith(fixture, { batchSize: 1, signal })).rejects.toThrow('stopped');
+      const [row] = await fixture.worker.sql<
+        { id: string; result: string; rows_checked: string; last_chain_seq: string }[]
+      >`
       SELECT id, result, rows_checked::text, last_chain_seq::text FROM admin_audit_chain_runs
        WHERE result = 'failed' AND rows_checked = 1
        ORDER BY started_at DESC, id DESC LIMIT 1`;
-    fixture.runs.push(row!.id);
-    expect(row?.result).toBe('failed');
-    expect(row?.last_chain_seq).not.toBeNull();
-  });
+      fixture.runs.push(row!.id);
+      expect(row?.result).toBe('failed');
+      expect(row?.last_chain_seq).not.toBeNull();
+    }),
+    LOCK_WAIT_MS,
+  );
 
   test('an attempt may run 3 hours, past the 15-minute default', () => {
     expect(auditVerifyChain.expireInSeconds).toBe(10_800);
     expect(queuePolicy(auditVerifyChain)).toMatchObject({ expireInSeconds: 10_800 });
   });
 
-  test('a range check walks the rows written in the range, linked to the row before, and is stored with run_by', async () => {
-    const range = await rangeFrom(fixture, fixture.rows[0]!);
-    const outcome = await verifyWith(fixture, { range, batchSize: 2 });
-    expect(outcome.result).toBe('ok');
-    // Every row from the lowest chain_seq in the range to the highest, and none before it.
-    const [span] = await fixture.worker.sql<{ first: string; last: string; rows: string }[]>`
+  test(
+    'a range check walks the rows written in the range, linked to the row before, and is stored with run_by',
+    locking(async () => {
+      const range = await rangeFrom(fixture, fixture.rows[0]!);
+      const outcome = await verifyWith(fixture, { range, batchSize: 2 });
+      expect(outcome.result).toBe('ok');
+      // Every row from the lowest chain_seq in the range to the highest, and none before it.
+      const [span] = await fixture.worker.sql<{ first: string; last: string; rows: string }[]>`
       WITH b AS (SELECT min(chain_seq) AS lo, max(chain_seq) AS hi FROM admin_audit_log
                   WHERE created_at >= ${range.from}::timestamptz
                     AND created_at < ${range.to}::timestamptz)
@@ -216,31 +229,37 @@ describe.skipIf(!ready)('audit.verify_chain: read-only runs', () => {
              (SELECT count(*) FROM admin_audit_log a, b
                WHERE a.chain_seq BETWEEN b.lo AND b.hi)::text AS rows
         FROM b`;
-    expect(BigInt(span!.first)).toBeLessThanOrEqual(BigInt(fixture.rows[0]!));
-    expect(outcome.rowsChecked).toBe(Number(span!.rows));
-    expect(BigInt(outcome.lastChainSeq ?? '0')).toBeGreaterThanOrEqual(BigInt(fixture.rows[2]!));
-    const [row] = await fixture.worker.sql<Record<string, unknown>[]>`
+      expect(BigInt(span!.first)).toBeLessThanOrEqual(BigInt(fixture.rows[0]!));
+      expect(outcome.rowsChecked).toBe(Number(span!.rows));
+      expect(BigInt(outcome.lastChainSeq ?? '0')).toBeGreaterThanOrEqual(BigInt(fixture.rows[2]!));
+      const [row] = await fixture.worker.sql<Record<string, unknown>[]>`
       SELECT result, run_by, range_from = ${range.from}::timestamptz AS from_as_asked,
              range_to = ${range.to}::timestamptz AS to_as_asked
         FROM admin_audit_chain_runs WHERE id = ${outcome.runId}`;
-    expect(row).toEqual({
-      result: 'ok',
-      run_by: fixture.admin,
-      from_as_asked: true,
-      to_as_asked: true,
-    });
-  });
+      expect(row).toEqual({
+        result: 'ok',
+        run_by: fixture.admin,
+        from_as_asked: true,
+        to_as_asked: true,
+      });
+    }),
+    LOCK_WAIT_MS,
+  );
 
-  test('a range with no rows is ok with none checked', async () => {
-    const outcome = await verifyWith(fixture, {
-      range: {
-        from: '2000-01-01T00:00:00.000Z',
-        to: '2000-01-02T00:00:00.000Z',
-        runBy: fixture.admin,
-      },
-    });
-    expect(outcome).toMatchObject({ result: 'ok', rowsChecked: 0, lastChainSeq: null });
-  });
+  test(
+    'a range with no rows is ok with none checked',
+    locking(async () => {
+      const outcome = await verifyWith(fixture, {
+        range: {
+          from: '2000-01-01T00:00:00.000Z',
+          to: '2000-01-02T00:00:00.000Z',
+          runBy: fixture.admin,
+        },
+      });
+      expect(outcome).toMatchObject({ result: 'ok', rowsChecked: 0, lastChainSeq: null });
+    }),
+    LOCK_WAIT_MS,
+  );
 
   test('the payload: nothing (nightly) or a range with who asked; anything in between fails', async () => {
     const range = {
@@ -261,35 +280,42 @@ describe.skipIf(!ready)('audit.verify_chain: read-only runs', () => {
     expect(auditVerifyChain.payload).toBe(VerifyChainPayloadSchema);
   });
 
-  test('the job handler with a range checks that range, as asked', async () => {
-    const logger = recordingLogger();
-    const range = await rangeFrom(fixture, fixture.rows[1]!);
-    await auditVerifyChain.handle(
-      { from: range.from, to: range.to, requested_by: fixture.admin },
-      { database: fixture.worker, logger },
-    );
-    const line = logger.lines.find((entry) => entry.message === 'audit chain verified');
-    expect(line?.fields).toMatchObject({ result: 'ok', range: `${range.from}/${range.to}` });
-    fixture.runs.push(String(line?.fields?.runId));
-    const [row] = await fixture.worker.sql<{ run_by: string }[]>`
+  test(
+    'the job handler with a range checks that range, as asked',
+    locking(async () => {
+      const logger = recordingLogger();
+      const range = await rangeFrom(fixture, fixture.rows[1]!);
+      await auditVerifyChain.handle(
+        { from: range.from, to: range.to, requested_by: fixture.admin },
+        { database: fixture.worker, logger },
+      );
+      const line = logger.lines.find((entry) => entry.message === 'audit chain verified');
+      expect(line?.fields).toMatchObject({ result: 'ok', range: `${range.from}/${range.to}` });
+      fixture.runs.push(String(line?.fields?.runId));
+      const [row] = await fixture.worker.sql<{ run_by: string }[]>`
       SELECT run_by FROM admin_audit_chain_runs WHERE id = ${String(line?.fields?.runId)}`;
-    expect(row?.run_by).toBe(fixture.admin);
-  });
+      expect(row?.run_by).toBe(fixture.admin);
+    }),
+    LOCK_WAIT_MS,
+  );
 
-  test('the job handler runs one verification and logs its result', async () => {
-    const logger = recordingLogger();
-    await auditVerifyChain.handle({}, { database: fixture.worker, logger });
-    const line = logger.lines.find((entry) => entry.message === 'audit chain verified');
-    expect(line?.fields?.result).toBe('ok');
-    fixture.runs.push(String(line?.fields?.runId));
-  });
+  test(
+    'the job handler runs one verification and logs its result',
+    locking(async () => {
+      const logger = recordingLogger();
+      await auditVerifyChain.handle({}, { database: fixture.worker, logger });
+      const line = logger.lines.find((entry) => entry.message === 'audit chain verified');
+      expect(line?.fields?.result).toBe('ok');
+      fixture.runs.push(String(line?.fields?.runId));
+    }),
+    LOCK_WAIT_MS,
+  );
 });
 
 describe.skipIf(!ready || !throwaway)(
   'audit.verify_chain: chain breaks (throwaway database only)',
   () => {
     let fixture: Fixture & { rows: string[] };
-    let release: (() => Promise<void>) | undefined;
     /** The middle row as written, to put back after each break. */
     let original: { chainSeq: string; reason: string; prevHash: Buffer; rowHash: Buffer };
 
@@ -325,172 +351,194 @@ describe.skipIf(!ready || !throwaway)(
        WHERE admin_id = ${fixture.admin} AND type = ${CHAIN_BROKEN_TYPE}`;
 
     beforeAll(async () => {
-      release = await acquireSharedTablesLock(workerUrl);
       fixture = await setUp();
-      await repairLeftovers(fixture.owner);
-      const [middle] = await fixture.worker.sql<
-        { chain_seq: string; reason: string; prev_hash: Buffer; row_hash: Buffer }[]
-      >`
+      await locked(async () => {
+        await repairLeftovers(fixture.owner);
+        const [middle] = await fixture.worker.sql<
+          { chain_seq: string; reason: string; prev_hash: Buffer; row_hash: Buffer }[]
+        >`
       SELECT chain_seq::text AS chain_seq, reason, prev_hash, row_hash FROM admin_audit_log
        WHERE chain_seq = ${fixture.rows[1]!}::bigint`;
-      original = {
-        chainSeq: middle!.chain_seq,
-        reason: middle!.reason,
-        prevHash: middle!.prev_hash,
-        rowHash: middle!.row_hash,
-      };
-      expect((await verifyWith(fixture)).result).toBe('ok');
-    });
+        original = {
+          chainSeq: middle!.chain_seq,
+          reason: middle!.reason,
+          prevHash: middle!.prev_hash,
+          rowHash: middle!.row_hash,
+        };
+        expect((await verifyWith(fixture)).result).toBe('ok');
+      });
+    }, LOCK_WAIT_MS);
 
     afterAll(async () => {
-      try {
+      if (!fixture) return;
+      await locked(async () => {
         if (original) await restore();
-        if (fixture) await tearDown(fixture);
-      } finally {
-        await release?.();
-      }
-    });
+        await tearDown(fixture);
+      });
+    }, LOCK_WAIT_MS);
 
-    test('an edited row is found at its chain_seq, opens an incident and raises chain.broken once', async () => {
-      await broken(
-        (tx) => tx`
+    test(
+      'an edited row is found at its chain_seq, opens an incident and raises chain.broken once',
+      locking(async () => {
+        await broken(
+          (tx) => tx`
         UPDATE admin_audit_log SET reason = ${`tampered: ${original.reason}`}
          WHERE chain_seq = ${original.chainSeq}::bigint`,
-        async () => {
-          const outcome = await verifyWith(fixture);
-          expect(outcome.result).toBe('broken');
-          expect(outcome.firstBad?.chainSeq).toBe(original.chainSeq);
-          expect(outcome.lastChainSeq).toBe(original.chainSeq);
-          const [run] = await fixture.worker.sql<
-            { result: string; first_bad_chain_seq: string; incident_id: string }[]
-          >`
+          async () => {
+            const outcome = await verifyWith(fixture);
+            expect(outcome.result).toBe('broken');
+            expect(outcome.firstBad?.chainSeq).toBe(original.chainSeq);
+            expect(outcome.lastChainSeq).toBe(original.chainSeq);
+            const [run] = await fixture.worker.sql<
+              { result: string; first_bad_chain_seq: string; incident_id: string }[]
+            >`
           SELECT result, first_bad_chain_seq::text, incident_id FROM admin_audit_chain_runs
            WHERE id = ${outcome.runId}`;
-          expect(run).toEqual({
-            result: 'broken',
-            first_bad_chain_seq: original.chainSeq,
-            incident_id: outcome.incidentId!,
-          });
-          const [incident] = await fixture.worker.sql<
-            { severity: number; category: string; status: string }[]
-          >`
+            expect(run).toEqual({
+              result: 'broken',
+              first_bad_chain_seq: original.chainSeq,
+              incident_id: outcome.incidentId!,
+            });
+            const [incident] = await fixture.worker.sql<
+              { severity: number; category: string; status: string }[]
+            >`
           SELECT severity, category, status FROM security_incidents
            WHERE id = ${outcome.incidentId}`;
-          expect(incident).toEqual({ severity: 1, category: 'admin_access_abuse', status: 'open' });
-          const bellRow = {
-            type: CHAIN_BROKEN_TYPE,
-            priority: 1,
-            link: '/audit',
-            dedupe_key: `${CHAIN_BROKEN_TYPE}:${original.chainSeq}`,
-          };
-          expect([...(await bell())]).toEqual([bellRow]);
+            expect(incident).toEqual({
+              severity: 1,
+              category: 'admin_access_abuse',
+              status: 'open',
+            });
+            const bellRow = {
+              type: CHAIN_BROKEN_TYPE,
+              priority: 1,
+              link: '/audit',
+              dedupe_key: `${CHAIN_BROKEN_TYPE}:${original.chainSeq}`,
+            };
+            expect([...(await bell())]).toEqual([bellRow]);
 
-          // Found again the next night: the same incident, no second bell row.
-          const again = await verifyWith(fixture);
-          expect(again.result).toBe('broken');
-          expect(again.incidentId).toBe(outcome.incidentId);
-          expect([...(await bell())]).toEqual([bellRow]);
-        },
-      );
-      expect((await verifyWith(fixture)).result).toBe('ok');
-    });
+            // Found again the next night: the same incident, no second bell row.
+            const again = await verifyWith(fixture);
+            expect(again.result).toBe('broken');
+            expect(again.incidentId).toBe(outcome.incidentId);
+            expect([...(await bell())]).toEqual([bellRow]);
+          },
+        );
+        expect((await verifyWith(fixture)).result).toBe('ok');
+      }),
+      LOCK_WAIT_MS,
+    );
 
-    test('a range check finds an edited row inside its range; a range after it does not', async () => {
-      await broken(
-        (tx) => tx`
+    test(
+      'a range check finds an edited row inside its range; a range after it does not',
+      locking(async () => {
+        await broken(
+          (tx) => tx`
         UPDATE admin_audit_log SET reason = ${`tampered: ${original.reason}`}
          WHERE chain_seq = ${original.chainSeq}::bigint`,
-        async () => {
-          const inside = await verifyWith(fixture, {
-            range: await rangeFrom(fixture, fixture.rows[0]!),
-          });
-          expect(inside.result).toBe('broken');
-          expect(inside.breakCause).toBe('chain_mismatch');
-          expect(inside.firstBad?.chainSeq).toBe(original.chainSeq);
-          const [run] = await fixture.worker.sql<{ run_by: string; first_bad_chain_seq: string }[]>`
+          async () => {
+            const inside = await verifyWith(fixture, {
+              range: await rangeFrom(fixture, fixture.rows[0]!),
+            });
+            expect(inside.result).toBe('broken');
+            expect(inside.breakCause).toBe('chain_mismatch');
+            expect(inside.firstBad?.chainSeq).toBe(original.chainSeq);
+            const [run] = await fixture.worker.sql<
+              { run_by: string; first_bad_chain_seq: string }[]
+            >`
             SELECT run_by, first_bad_chain_seq::text FROM admin_audit_chain_runs
              WHERE id = ${inside.runId}`;
-          expect(run).toEqual({ run_by: fixture.admin, first_bad_chain_seq: original.chainSeq });
-          // The row after it still points at the stored hash of the edited row, so a range that
-          // starts after the edit is clean: the check covers its range, nothing more.
-          // From the next row's exact time (microseconds), so the edited row is not inside.
-          const [next] = await fixture.worker.sql<{ at: string }[]>`
+            expect(run).toEqual({ run_by: fixture.admin, first_bad_chain_seq: original.chainSeq });
+            // The row after it still points at the stored hash of the edited row, so a range that
+            // starts after the edit is clean: the check covers its range, nothing more.
+            // From the next row's exact time (microseconds), so the edited row is not inside.
+            const [next] = await fixture.worker.sql<{ at: string }[]>`
             SELECT created_at::text AS at FROM admin_audit_log
              WHERE chain_seq = ${fixture.rows[2]!}::bigint`;
-          const after = await verifyWith(fixture, {
-            range: { ...(await rangeFrom(fixture, fixture.rows[2]!)), from: next!.at },
-          });
-          expect(after.result).toBe('ok');
-        },
-      );
-    });
+            const after = await verifyWith(fixture, {
+              range: { ...(await rangeFrom(fixture, fixture.rows[2]!)), from: next!.at },
+            });
+            expect(after.result).toBe('ok');
+          },
+        );
+      }),
+      LOCK_WAIT_MS,
+    );
 
-    test('a row re-hashed over a forged link is found at that row by the link alone', async () => {
-      // The row's own hash is recomputed over the forged prev_hash, so the hash check passes and
-      // only the link to the row before is wrong.
-      const forged = Buffer.alloc(32, 7);
-      await broken(
-        (tx) => tx`
+    test(
+      'a row re-hashed over a forged link is found at that row by the link alone',
+      locking(async () => {
+        // The row's own hash is recomputed over the forged prev_hash, so the hash check passes and
+        // only the link to the row before is wrong.
+        const forged = Buffer.alloc(32, 7);
+        await broken(
+          (tx) => tx`
         UPDATE admin_audit_log a
            SET prev_hash = ${forged}, row_hash = admin_audit_row_hash(${forged}, to_jsonb(a))
          WHERE chain_seq = ${original.chainSeq}::bigint`,
-        async () => {
-          const [row] = await fixture.worker.sql<{ hash_ok: boolean }[]>`
+          async () => {
+            const [row] = await fixture.worker.sql<{ hash_ok: boolean }[]>`
           SELECT admin_audit_row_hash(prev_hash, to_jsonb(a)) = row_hash AS hash_ok
             FROM admin_audit_log a WHERE chain_seq = ${original.chainSeq}::bigint`;
-          expect(row?.hash_ok).toBe(true);
-          const outcome = await verifyWith(fixture);
-          expect(outcome.result).toBe('broken');
-          expect(outcome.firstBad?.chainSeq).toBe(original.chainSeq);
-        },
-      );
-      expect((await verifyWith(fixture)).result).toBe('ok');
-    });
+            expect(row?.hash_ok).toBe(true);
+            const outcome = await verifyWith(fixture);
+            expect(outcome.result).toBe('broken');
+            expect(outcome.firstBad?.chainSeq).toBe(original.chainSeq);
+          },
+        );
+        expect((await verifyWith(fixture)).result).toBe('ok');
+      }),
+      LOCK_WAIT_MS,
+    );
 
-    test('a row written around the chain trigger breaks the run, which still walks the chain', async () => {
-      // With triggers off the row gets no chain_seq, prev_hash or row_hash.
-      await rewrite(
-        (tx) => tx`
+    test(
+      'a row written around the chain trigger breaks the run, which still walks the chain',
+      locking(async () => {
+        // With triggers off the row gets no chain_seq, prev_hash or row_hash.
+        await rewrite(
+          (tx) => tx`
           INSERT INTO admin_audit_log (actor_kind, action, target_type, target_id, reason)
           VALUES ('system', ${ACTION}, 'test', ${fixture.admin}, 'written around the trigger')`,
-      );
-      try {
-        const outcome = await verifyWith(fixture);
-        expect(outcome).toMatchObject({
-          result: 'broken',
-          breakCause: 'null_chain_seq',
-          nullChainSeqRows: 1,
-          firstBad: null,
-        });
-        // The walk ran to the end all the same.
-        expect(BigInt(outcome.lastChainSeq ?? '0')).toBeGreaterThanOrEqual(
-          BigInt(fixture.rows[2]!),
         );
-        const [run] = await fixture.worker.sql<Record<string, unknown>[]>`
+        try {
+          const outcome = await verifyWith(fixture);
+          expect(outcome).toMatchObject({
+            result: 'broken',
+            breakCause: 'null_chain_seq',
+            nullChainSeqRows: 1,
+            firstBad: null,
+          });
+          // The walk ran to the end all the same.
+          expect(BigInt(outcome.lastChainSeq ?? '0')).toBeGreaterThanOrEqual(
+            BigInt(fixture.rows[2]!),
+          );
+          const [run] = await fixture.worker.sql<Record<string, unknown>[]>`
           SELECT result, break_cause, null_chain_seq_rows::int AS null_chain_seq_rows,
                  first_bad_chain_seq, last_chain_seq::text, incident_id
             FROM admin_audit_chain_runs WHERE id = ${outcome.runId}`;
-        expect(run).toEqual({
-          result: 'broken',
-          break_cause: 'null_chain_seq',
-          null_chain_seq_rows: 1,
-          first_bad_chain_seq: null,
-          last_chain_seq: outcome.lastChainSeq,
-          incident_id: outcome.incidentId,
-        });
-        const key = `${CHAIN_BROKEN_TYPE}:null_chain_seq:1`;
-        const bellRow = { type: CHAIN_BROKEN_TYPE, priority: 1, link: '/audit', dedupe_key: key };
-        expect([...(await bell())].filter((row) => row.dedupe_key === key)).toEqual([bellRow]);
-        // The same count found again: the same incident, no second bell row.
-        const again = await verifyWith(fixture);
-        expect(again.incidentId).toBe(outcome.incidentId);
-        expect([...(await bell())].filter((row) => row.dedupe_key === key)).toEqual([bellRow]);
-      } finally {
-        await rewrite(
-          (tx) => tx`DELETE FROM admin_audit_log WHERE action = ${ACTION} AND chain_seq IS NULL`,
-        );
-      }
-      expect((await verifyWith(fixture)).result).toBe('ok');
-    });
+          expect(run).toEqual({
+            result: 'broken',
+            break_cause: 'null_chain_seq',
+            null_chain_seq_rows: 1,
+            first_bad_chain_seq: null,
+            last_chain_seq: outcome.lastChainSeq,
+            incident_id: outcome.incidentId,
+          });
+          const key = `${CHAIN_BROKEN_TYPE}:null_chain_seq:1`;
+          const bellRow = { type: CHAIN_BROKEN_TYPE, priority: 1, link: '/audit', dedupe_key: key };
+          expect([...(await bell())].filter((row) => row.dedupe_key === key)).toEqual([bellRow]);
+          // The same count found again: the same incident, no second bell row.
+          const again = await verifyWith(fixture);
+          expect(again.incidentId).toBe(outcome.incidentId);
+          expect([...(await bell())].filter((row) => row.dedupe_key === key)).toEqual([bellRow]);
+        } finally {
+          await rewrite(
+            (tx) => tx`DELETE FROM admin_audit_log WHERE action = ${ACTION} AND chain_seq IS NULL`,
+          );
+        }
+        expect((await verifyWith(fixture)).result).toBe('ok');
+      }),
+      LOCK_WAIT_MS,
+    );
   },
 );

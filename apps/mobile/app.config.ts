@@ -49,6 +49,31 @@ const appId = (name: 'APP_IOS_BUNDLE_ID' | 'APP_ANDROID_PACKAGE'): string => {
 // one the native build must not call Sentry at all, or it fails.
 const SENTRY_UPLOAD = Boolean(process.env.SENTRY_AUTH_TOKEN);
 
+/**
+ * The iOS URL scheme Google sign-in returns to: the iOS client id with its parts reversed
+ * (`123-abc.apps.googleusercontent.com` → `com.googleusercontent.apps.123-abc`). Null when no
+ * iOS client id is set: the Google plugin is then left out and the Google buttons stay hidden
+ * (GAP-MOD03-105, PLACEHOLDER). Client ids are not secret, but they are never committed: they come
+ * from the build's environment.
+ */
+export const googleIosUrlScheme = (clientId: string | undefined): string | null => {
+  const id = clientId?.trim();
+  if (!id) return null;
+  const suffix = '.apps.googleusercontent.com';
+  return id.endsWith(suffix) ? `com.googleusercontent.apps.${id.slice(0, -suffix.length)}` : null;
+};
+const GOOGLE_IOS_URL_SCHEME = googleIosUrlScheme(
+  process.env.EXPO_PUBLIC_GOOGLE_OAUTH_IOS_CLIENT_ID,
+);
+
+/**
+ * The system prompt's reason for location, iOS NSLocationWhenInUseUsageDescription (C6, OB3).
+ * Native config, not the catalogue, by necessity; provisional wording from board C6's primer
+ * until the owner's copy review (GAP-MOD03-103, PLACEHOLDER).
+ */
+export const LOCATION_PURPOSE =
+  '1minitman uses your location to show people nearby. Others only ever see a rounded distance, never your exact spot.';
+
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: '1minitman',
@@ -87,6 +112,29 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-router',
     'expo-font',
     'expo-secure-store',
+    // Foreground location only (C6): no background or "always" permission, on either platform.
+    [
+      'expo-location',
+      {
+        locationWhenInUsePermission: LOCATION_PURPOSE,
+        isIosBackgroundLocationEnabled: false,
+        isAndroidBackgroundLocationEnabled: false,
+        isAndroidForegroundServiceEnabled: false,
+      },
+    ],
+    // C7's permission prompt and the Expo push token (MOD-03-MOB-05).
+    'expo-notifications',
+    // Sign in with Apple (AP1, MOD-03-MOB-04): adds the iOS capability.
+    'expo-apple-authentication',
+    // Google sign-in (G1): only with an iOS client id (`googleIosUrlScheme`).
+    ...(GOOGLE_IOS_URL_SCHEME
+      ? [
+          [
+            '@react-native-google-signin/google-signin',
+            { iosUrlScheme: GOOGLE_IOS_URL_SCHEME },
+          ] as [string, object],
+        ]
+      : []),
     [
       '@sentry/react-native/expo',
       {

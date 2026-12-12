@@ -41,6 +41,11 @@ const EnvSchema = z
     R2_ACCESS_KEY_ID: optional,
     R2_SECRET_ACCESS_KEY: optional,
     R2_BUCKET_EXPORTS: optional,
+    /**
+     * The translation snapshots bucket (`<env>-i18n-snapshots`, P-0346): set, `i18n.publish` checks
+     * the snapshots there with the media token above (P-0348); unset, it reads I18N_SNAPSHOT_DIR.
+     */
+    R2_BUCKET_I18N_SNAPSHOTS: optional,
     AWS_REGION: optional,
     AWS_ACCESS_KEY_ID: optional,
     AWS_SECRET_ACCESS_KEY: optional,

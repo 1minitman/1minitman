@@ -4545,6 +4545,7 @@ export interface components {
                 [key: string]: string;
             };
             oauth: components["schemas"]["ConfigOAuth"];
+            sign_in: components["schemas"]["ConfigSignIn"];
         };
         ConfigUpdate: {
             /** @enum {string} */
@@ -4571,6 +4572,9 @@ export interface components {
         ConfigOAuth: {
             google_web_client_id: string | null;
             apple_services_id: string | null;
+        };
+        ConfigSignIn: {
+            phone: boolean;
         };
         MemberOptionsPage: {
             items: components["schemas"]["MemberOptionItem"][];
