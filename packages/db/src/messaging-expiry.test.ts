@@ -197,6 +197,17 @@ describe.skipIf(!databaseReady || !workerUrl)('intro and request expiry writes',
     expect(
       (await withWorkerTx(db, (tx) => expireDmRequest(tx, closed.id)))?.conversationClosed,
     ).toBe(false);
+    // A conversation already open (a stale pending row) stays open.
+    const open = await make('pending');
+    await db.db.execute(
+      sql`UPDATE conversations SET state = 'open' WHERE id = ${open.conversation}::uuid`,
+    );
+    expect((await withWorkerTx(db, (tx) => expireDmRequest(tx, open.id)))?.conversationClosed).toBe(
+      false,
+    );
+    const [stillOpen] = await db.db.execute<{ state: string }>(sql`
+      SELECT state::text AS state FROM conversations WHERE id = ${open.conversation}::uuid`);
+    expect(stillOpen!.state).toBe('open');
     const accepted = await make('accepted');
     expect(await withWorkerTx(db, (tx) => expireDmRequest(tx, accepted.id))).toBeNull();
   });

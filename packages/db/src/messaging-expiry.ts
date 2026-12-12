@@ -112,13 +112,15 @@ export interface ExpiredDmRequest {
   conversationId: string;
   senderId: string;
   recipientId: string;
-  /** False when the conversation was already closed. */
+  /** False when the conversation was no longer a request (already open or closed). */
   conversationClosed: boolean;
 }
 
 /**
  * Expires an unanswered Direct Spec or group DM request (plan §6 `dm.expire`): `pending` or
- * `filtered` becomes `expired`, and its conversation is closed `expired`.
+ * `filtered` becomes `expired`, and its conversation is closed `expired` while it is still a
+ * request. A conversation holds one request at most (`dm_requests.conversation_id` is UNIQUE), so
+ * the close never ends anyone else's thread; one already open or closed is left as it is.
  */
 export const expireDmRequest = async (
   tx: Tx,
@@ -139,7 +141,7 @@ export const expireDmRequest = async (
     UPDATE conversations
        SET state = 'closed', closed_at = now(), closed_reason = ${EXPIRED_CLOSE_REASON},
            updated_at = now()
-     WHERE id = ${request.conversation_id}::uuid AND state <> 'closed'
+     WHERE id = ${request.conversation_id}::uuid AND state = 'request'
     RETURNING id`);
   return {
     requestId: request.id,
