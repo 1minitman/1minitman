@@ -13,7 +13,6 @@ import {
   conversationThreadRoute,
   directSpecCreateRoute,
   discoveryDeckRoute,
-  introDecisionRoute,
   introSkipRoute,
   matchesListRoute,
   matchUnmatchRoute,
@@ -74,7 +73,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   // MOD-08-API-02
   matchesListRoute,
   // MOD-08-API-04
-  introDecisionRoute,
   introSkipRoute,
   // MOD-08-API-05
   conversationsListRoute,
