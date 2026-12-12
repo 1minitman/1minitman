@@ -2330,6 +2330,8 @@
   "help.cat.safety": "Safety and reporting",
   "help.cat.verification": "Black Badge and verification",
   "help.cta.start_verification": "Start verification",
+  "notif.discreet.title": "1minitman",
+  "notif.discreet.body": "You have a new notification",
   "ncat.account": "Account",
   "ncat.billing": "Billing",
   "ncat.groups": "Group events",
