@@ -3943,7 +3943,7 @@ export interface paths {
         put?: never;
         /**
          * Undo removing a prompt answer (PM8)
-         * @description Restores the latest answer removed from the slot while its undo window is open. 410 `window_closed` after it; 409 `slot_taken` when the slot has a live answer again or its prompt is live in another slot; 404 when nothing was removed there.
+         * @description Restores the latest answer removed from the slot while its undo window is open. 410 `window_closed` after it; 409 `slot_taken` when the slot has a live answer again, 409 `prompt_already_used` when its prompt is live in another slot; 404 when nothing was removed there.
          */
         post: {
             parameters: {
@@ -3983,7 +3983,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `slot_taken`: Slot taken */
+                /** @description `slot_taken`: Slot taken; `prompt_already_used`: Prompt already used */
                 409: {
                     headers: {
                         [name: string]: unknown;
