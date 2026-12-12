@@ -175,7 +175,9 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     });
   });
 
-  test('worker_jobs: 75 jobs, none both destructive and runnable now', async () => {
+  // The title names no count, so MOD-02's gate proof (rule 17) still matches when a migration adds a
+  // job; the count is asserted below.
+  test('worker_jobs: none both destructive and runnable now', async () => {
     // 66 in the baseline (54 + 12 in v3.4), 4 added by 0007, `i18n.publish` by 0015 (TRX-127),
     // `admin.break_glass.expire` by 0016 (TRX-123), 2 by 0018 (TRX-131) and
     // `admin.grants.expire_audit` by 0047 (TRX-198).
