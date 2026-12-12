@@ -5,11 +5,26 @@ import {
   adminSessions,
   adminUsers,
 } from '@1minitman/db/schema';
-import { and, desc, eq, gt, isNotNull, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
+import {
+  and,
+  desc,
+  eq,
+  gt,
+  gte,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  ne,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import { defineKeysetList } from '../../../platform/pagination';
 import type {
   AdminSessionRow,
   Authority,
+  LoginAttemptFilter,
   LoginAttemptRow,
   OwnSessionRow,
   SessionRepository,
@@ -54,6 +69,26 @@ export const adminLoginAttemptList = defineKeysetList({
   id: adminLoginAttempts.id,
   idKind: 'bigint',
 });
+
+/**
+ * The sign-in log's filters as conditions (GAP-MOD01-64, TRX-201). `success` is written as a
+ * literal, never a parameter, so the planner can match the partial index on failures
+ * (`idx_admin_login_failed_recent ... WHERE success = false`) in a generic plan too. `network`
+ * has been checked as an address or CIDR block by the contract, so the cast cannot fail.
+ */
+export const loginAttemptConditions = (filter: LoginAttemptFilter): SQL[] => {
+  const conditions: SQL[] = [];
+  if (filter.adminId) conditions.push(eq(adminLoginAttempts.adminId, filter.adminId));
+  if (filter.success === true) conditions.push(sql`${adminLoginAttempts.success} = true`);
+  if (filter.success === false) conditions.push(sql`${adminLoginAttempts.success} = false`);
+  if (filter.step) conditions.push(eq(adminLoginAttempts.step, filter.step));
+  if (filter.from) conditions.push(gte(adminLoginAttempts.createdAt, filter.from));
+  if (filter.to) conditions.push(lt(adminLoginAttempts.createdAt, filter.to));
+  if (filter.network) {
+    conditions.push(sql`${adminLoginAttempts.ip} <<= ${filter.network}::inet`);
+  }
+  return conditions;
+};
 
 const sessionColumns = {
   id: adminSessions.id,
@@ -334,13 +369,18 @@ export const createSessionRepository = (database: Database): SessionRepository =
       return page.toResponse(rows, (row) => row as AdminSessionRow);
     },
 
-    async listLoginAttempts(query) {
+    async listLoginAttempts(query, filter) {
       const page = adminLoginAttemptList.plan(query);
       const rows = await db
         .select({
           id: sql<string>`(${adminLoginAttempts.id})::text`,
           createdAt: adminLoginAttempts.createdAt,
           adminId: adminLoginAttempts.adminId,
+          // A subquery, as role history reads its names (P-0368): null with no admin id, and
+          // the admin row is gone only with the id (ON DELETE SET NULL).
+          adminDisplayName: sql<
+            string | null
+          >`(SELECT u.display_name FROM admin_users u WHERE u.id = ${adminLoginAttempts.adminId})`,
           step: adminLoginAttempts.step,
           success: adminLoginAttempts.success,
           failureReason: adminLoginAttempts.failureReason,
@@ -351,7 +391,7 @@ export const createSessionRepository = (database: Database): SessionRepository =
           cursor_key: page.key,
         })
         .from(adminLoginAttempts)
-        .where(page.where)
+        .where(and(page.where, ...loginAttemptConditions(filter)))
         .orderBy(...page.orderBy)
         .limit(page.fetch);
       return page.toResponse(rows, ({ cursor_key: _key, ...row }) => row as LoginAttemptRow);

@@ -328,6 +328,11 @@ export const AdminLoginAttemptSchema = z
     created_at: z.iso.datetime(),
     /** Null when the attempt named no known admin, or the admin has since been deleted. */
     admin_id: z.uuid().nullable(),
+    /**
+     * `admin_users.display_name` of that admin (GAP-MOD01-66, TRX-201); null whenever `admin_id`
+     * is null.
+     */
+    admin_display_name: z.string().nullable(),
     step: z.enum(ADMIN_LOGIN_STEPS),
     success: z.boolean(),
     failure_reason: z.string().nullable(),
@@ -341,11 +346,36 @@ export const AdminLoginAttemptSchema = z
 export const AdminLoginAttemptPageSchema =
   cursorPage(AdminLoginAttemptSchema).openapi('AdminLoginAttemptPage');
 
-/** `GET /admin-login-attempts`: newest first. */
+/**
+ * A network to search the sign-in log by: one IPv4 or IPv6 address, or a CIDR block
+ * (`102.89.34.0/24`, `2001:db8::/48`). An address alone matches that address only.
+ */
+export const AdminLoginNetworkSchema = z
+  .union([z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()])
+  .openapi({ description: 'An IPv4 or IPv6 address, or a CIDR block such as 102.89.34.0/24.' });
+
+/**
+ * `GET /admin-login-attempts`: newest first. Filters (GAP-MOD01-64, TRX-201) are joined with
+ * "and" and combine with the cursor: `from` inclusive and `to` exclusive, on `created_at`;
+ * `network` keeps the attempts whose address lies in it. The cursor carries only the position,
+ * so a cursor sent with other filters continues from that position through the new filters.
+ */
 export const AdminLoginAttemptListQuerySchema = directedListQuerySchema(
   ['created_at:desc'],
   'created_at:desc',
-);
+)
+  .extend({
+    success: z.enum(['true', 'false']).optional(),
+    step: z.enum(ADMIN_LOGIN_STEPS).optional(),
+    from: z.iso.datetime({ offset: true }).optional(),
+    to: z.iso.datetime({ offset: true }).optional(),
+    admin_id: z.uuid().optional(),
+    network: AdminLoginNetworkSchema.optional(),
+  })
+  .refine((query) => !query.from || !query.to || Date.parse(query.to) > Date.parse(query.from), {
+    path: ['to'],
+    message: 'Must be after from',
+  });
 
 /** Rule 5: the reason is 5 to 2,000 characters and goes into `admin_audit_log.reason`. */
 export const AdminReasonSchema = boundedText({ min: 5, max: 2000, multiline: true });

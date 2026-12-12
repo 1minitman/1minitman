@@ -364,7 +364,10 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
   test('the sign-in log reads its index on time and id (GAP-MOD01-19 c)', async () => {
     const query = await statementOf(
       () =>
-        createSessionRepository(admin).listLoginAttempts({ limit: 25, sort: 'created_at:desc' }),
+        createSessionRepository(admin).listLoginAttempts(
+          { limit: 25, sort: 'created_at:desc' },
+          {},
+        ),
       'admin_login_attempts',
     );
     expect(
@@ -372,6 +375,39 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
         uses: ['idx_admin_login_created'],
         noSeqScanOn: ['admin_login_attempts'],
       }),
+    ).toEqual([]);
+  });
+
+  // The sign-in log's filters (GAP-MOD01-64, TRX-201). One admin over a period reads that
+  // admin's range of `idx_admin_login_admin` (admin_id, created_at DESC, id DESC, migration 0050),
+  // the list order itself; the failures over a period read the partial index on failures, which
+  // the literal `success = false` matches. The period is the fixture's last two hours: a twentieth
+  // of the rows are one admin's, a seventh are failures. Committed rows of other tests do not
+  // move either plan: with 10,000 more in the period, half of them failures, both held (P-0380);
+  // only when failures are most of a period does walking the list order become the cheaper read.
+  test.each([
+    [
+      'one admin over a period',
+      { adminId: FIXTURE_ADMIN, from: -2, to: 1 },
+      'idx_admin_login_admin',
+    ],
+    [
+      'the failures over a period',
+      { success: false, from: -2, to: 1 },
+      'idx_admin_login_failed_recent',
+    ],
+  ] as const)('the sign-in log of %s reads its index', async (_, filter, index) => {
+    const hours = (n: number) => new Date(Date.now() + n * 3_600_000);
+    const query = await statementOf(
+      () =>
+        createSessionRepository(admin).listLoginAttempts(
+          { limit: 25, sort: 'created_at:desc' },
+          { ...filter, from: hours(filter.from), to: hours(filter.to) },
+        ),
+      'admin_login_attempts',
+    );
+    expect(
+      await problemsWithFixture(query, { uses: [index], noSeqScanOn: ['admin_login_attempts'] }),
     ).toEqual([]);
   });
 
