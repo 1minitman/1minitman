@@ -949,6 +949,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: null,
   },
+  'prompts.remove_undo_seconds': {
+    valueType: 'int',
+    isPublic: true,
+    permissionKey: 'config.remote',
+    unit: 'seconds',
+    min: 5,
+    max: 60,
+    group: 'prompts',
+  },
   'safety.ack_target_minutes': {
     valueType: 'int',
     isPublic: false,
