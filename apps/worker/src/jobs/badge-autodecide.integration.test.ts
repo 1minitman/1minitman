@@ -43,6 +43,9 @@ describe.skipIf(!databaseTestsReady)('badge.autodecide', () => {
     await db.db.execute(sql`
       DELETE FROM moderation_cases WHERE source_table = 'badge_applications'
          AND source_id IN (SELECT id FROM badge_applications WHERE user_id IN ${free})`);
+    await db.db.execute(sql`
+      DELETE FROM moderation_cases WHERE source_table = 'new_device_challenges'
+         AND subject_user_id IN ${free}`);
     await db.db.execute(
       sql`DELETE FROM identity_links WHERE user_id IN ${free} OR linked_user_id IN ${free}`,
     );
@@ -99,10 +102,17 @@ describe.skipIf(!databaseTestsReady)('badge.autodecide', () => {
                                      badge_application_id, sent_to_manual_review)
       VALUES (${userId}::uuid, 'synthetic', ${crypto.randomUUID()}, 1,
               ${status}::verification_result_t, ${appId}::uuid, ${manual})`);
-  const device = (userId: string, verdict: string) =>
+  const device = (
+    userId: string,
+    verdict: string,
+    extra: { revoked?: boolean; daysAgo?: number } = {},
+  ) =>
     db.db.execute(sql`
-      INSERT INTO devices (user_id, fingerprint_hash, platform, integrity_verdict)
-      VALUES (${userId}::uuid, sha256(${crypto.randomUUID()}::bytea), 'ios', ${verdict})`);
+      INSERT INTO devices (user_id, fingerprint_hash, platform, integrity_verdict, last_seen_at,
+                           revoked_at)
+      VALUES (${userId}::uuid, sha256(${crypto.randomUUID()}::bytea), 'ios', ${verdict},
+              now() - make_interval(days => ${extra.daysAgo ?? 0}),
+              ${extra.revoked ? sql`now()` : sql`NULL`})`);
   const faceLink = (a: string, b: string, confidence: number, review = 'unreviewed') =>
     db.db.execute(sql`
       INSERT INTO identity_links (user_id, linked_user_id, link_type, confidence, review_status)
@@ -268,6 +278,35 @@ describe.skipIf(!databaseTestsReady)('badge.autodecide', () => {
     expect(await decide([appId])).toMatchObject({ approved: 1 });
   });
 
+  test('a device verdict of unavailable is unknown: a reviewer, not an approval', async () => {
+    await setConfig('badge.autodecide_rules', RULES);
+    const userId = await member();
+    const appId = await submitted(userId);
+    await liveness(userId, appId, 'pass');
+    await device(userId, 'unavailable');
+    expect(await decide([appId])).toMatchObject({ evaluated: 1, approved: 0 });
+    expect((await state(appId)).status).toBe('submitted');
+  });
+
+  test('a revoked device is ignored: the newest active one decides', async () => {
+    await setConfig('badge.autodecide_rules', RULES);
+    const userId = await member();
+    const appId = await submitted(userId);
+    await liveness(userId, appId, 'pass');
+    await device(userId, 'meets_strong', { daysAgo: 10 });
+    await device(userId, 'failed', { revoked: true });
+    expect(await decide([appId])).toMatchObject({ approved: 1 });
+  });
+
+  test('a queued case still carrying a claimer is not taken', async () => {
+    await setConfig('badge.autodecide_rules', RULES);
+    const { appId } = await clean();
+    await db.db.execute(sql`
+      UPDATE moderation_cases SET claimed_by = ${staffId}::uuid WHERE source_id = ${appId}::uuid`);
+    expect(await decide([appId])).toMatchObject({ evaluated: 0 });
+    expect((await state(appId)).risk).toBeNull();
+  });
+
   test('hard stop 1: a face link to a banned account, or manual review, whatever the rules', async () => {
     // The most lenient rules: any face link confidence below 1 would pass.
     await setConfig('badge.autodecide_rules', { max_duplicate_face_confidence: 1 });
@@ -277,11 +316,16 @@ describe.skipIf(!databaseTestsReady)('badge.autodecide', () => {
     await liveness(manual.userId, manual.appId, 'pass', true);
     const confirmed = await clean();
     await faceLink(confirmed.userId, await member(), 0.1, 'confirmed');
-    expect(await decide([banned.appId, manual.appId, confirmed.appId])).toMatchObject({
-      evaluated: 3,
-      approved: 0,
-    });
-    for (const id of [banned.appId, manual.appId, confirmed.appId]) {
+    // An active account whose face template is kept for a ban.
+    const retained = await clean();
+    const kept = await member();
+    await db.db.execute(sql`
+      INSERT INTO face_templates (user_id, vendor, vendor_template_ref_enc, retained_for_ban)
+      VALUES (${kept}::uuid, 'synthetic', decode('00', 'hex'), true)`);
+    await faceLink(retained.userId, kept, 0.1);
+    const ids = [banned.appId, manual.appId, confirmed.appId, retained.appId];
+    expect(await decide(ids)).toMatchObject({ evaluated: 4, approved: 0 });
+    for (const id of ids) {
       expect((await state(id)).status).toBe('submitted');
     }
   });
@@ -294,6 +338,20 @@ describe.skipIf(!databaseTestsReady)('badge.autodecide', () => {
       VALUES (${userId}::uuid, 'withdrawn', now() - interval '60 days', ${await paid(userId)}::uuid, true)`);
     expect(await decide([appId])).toMatchObject({ approved: 0 });
     expect((await state(appId)).status).toBe('submitted');
+    // A fraud review case opened from a device challenge ("not me") counts too.
+    const other = await clean();
+    const [fraudCase] = await db.db.execute<{ id: string }>(sql`
+      INSERT INTO moderation_cases (kind, subject_user_id, source_table, source_id, status,
+                                    sla_due_at)
+      VALUES ('safety_escalation', ${other.userId}::uuid, 'new_device_challenges',
+              ${crypto.randomUUID()}::uuid, 'queued', now() + interval '24 hours')
+      RETURNING id::text AS id`);
+    await db.db.execute(sql`
+      INSERT INTO new_device_challenges (user_id, device_id, fraud_review_case_id)
+      SELECT ${other.userId}::uuid, id, ${fraudCase!.id}::uuid FROM devices
+       WHERE user_id = ${other.userId}::uuid LIMIT 1`);
+    expect(await decide([other.appId])).toMatchObject({ approved: 0 });
+    expect((await state(other.appId)).status).toBe('submitted');
   });
 
   test('QA sampling follows badge.qa_sample_percent; an error leaves that application for the next run', async () => {
