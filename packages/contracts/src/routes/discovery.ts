@@ -12,7 +12,6 @@ import {
   LikesQuerySchema,
   LikesSummarySchema,
   MatchIdParamsSchema,
-  MatchViewSchema,
   MemberStatusSavedSchema,
   MemberStatusSchema,
   ReactionRequestSchema,
@@ -25,6 +24,7 @@ import {
   UserIdParamsSchema,
 } from '../schemas/discovery';
 import { IdempotencyHeadersSchema } from '../schemas/headers';
+import { MatchSummarySchema } from '../schemas/messaging';
 import {
   ADMIN_PERMISSION_EXTENSION,
   ADMIN_SESSION_PROBLEMS,
@@ -239,11 +239,11 @@ export const matchViewRoute = createRoute({
   path: '/matches/{id}',
   summary: 'A match or maybe match (D5, MF1)',
   description:
-    'The match, the other member’s card, `intro_expires_at` and the intro session id. Reading it sets the reader’s `seen_by_*_at` (rule 21). 404 when the reader is not a participant.',
+    'The match, the other member’s card, `intro_expires_at`, the intro session id, and (MOD-08-API-02, GAP-MOD07-16) the session’s `intro_status` and `decide_by`, null before a session exists. Reading it sets the reader’s `seen_by_*_at` (rule 21). 404 when the reader is not a participant.',
   request: { params: MatchIdParamsSchema },
   responses: {
     ...problemResponses(...SESSION, 'entitlement', 'not_found'),
-    200: { description: 'The match.', content: json(MatchViewSchema) },
+    200: { description: 'The match.', content: json(MatchSummarySchema) },
   },
 });
 
