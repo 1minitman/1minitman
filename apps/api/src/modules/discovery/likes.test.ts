@@ -230,6 +230,42 @@ describe('the likes list', () => {
       { sort: 'near', kinds: ['somewhat'] },
     ]);
   });
+  test('a saved filter is ignored once likes.sort_filter has lapsed: the defaults apply and the saved one is not read', async () => {
+    let read = 0;
+    const { reader, calls } = fakeReader({
+      saved: () => {
+        read += 1;
+        return Promise.resolve({ sort: 'specs', kinds: ['direct'] });
+      },
+    });
+    const lapsed = createLikes({
+      reader,
+      signer,
+      entitlements: entitled({ 'likes.see_who': true }),
+      badge: badge().store,
+    });
+    await lapsed.list(ME, { direction: 'received' });
+    expect(read).toBe(0);
+    expect((calls[0] as unknown[])[2]).toMatchObject({
+      sort: 'new',
+      kinds: ['like', 'somewhat', 'direct'],
+    });
+  });
+
+  test('the cursor carries on across pages and stops at the end', async () => {
+    const { reader, calls } = fakeReader({ total: 5 });
+    const likes = createLikes({ reader, signer, entitlements: entitled({}), badge: badge().store });
+    const first = await likes.list(ME, { direction: 'received' });
+    const second = await likes.list(ME, { direction: 'received', cursor: first.next_cursor! });
+    expect(decodeLikesCursor(second.next_cursor!)).toBe(4);
+    const third = await likes.list(ME, { direction: 'received', cursor: second.next_cursor! });
+    // Rows 4 and 5 of 5 (the fake returns two rows a page): this page reaches the end.
+    expect(third).toMatchObject({ next_cursor: null, has_more: false, count: 5 });
+    const offsets = calls
+      .filter((c) => (c as unknown[])[0] === 'received')
+      .map((c) => ((c as unknown[])[2] as { offset: number }).offset);
+    expect(offsets).toEqual([0, 2, 4]);
+  });
 
   test('a page cursor: more rows give a next cursor; an unknown cursor is 422', async () => {
     const { reader, calls } = fakeReader({ total: 45 });

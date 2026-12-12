@@ -40,12 +40,12 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       await admin.close();
     });
 
-    const member = async (east = 0) => {
+    const member = async (east = 0, status = 'active') => {
       n += 1;
       const [row] = await admin.db.execute<{ id: string }>(sql`
       INSERT INTO users (email, first_name, last_name, status, onboarding_step, is_verified,
                          verified_at, role)
-      VALUES (${`likes.${run}.${n}@example.test`}, 'Synthetic', 'Member', 'active', 10, true, now(),
+      VALUES (${`likes.${run}.${n}@example.test`}, 'Synthetic', 'Member', ${status}::account_status_t, 10, true, now(),
               'ACTIVE')
       RETURNING id::text AS id`);
       await admin.db.execute(sql`
@@ -107,6 +107,46 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       ).toEqual([old]);
       const past = await likes().received(me, { ...page, offset: 10 });
       expect(past).toEqual({ rows: [], total: 2 });
+    });
+    test('near and specs order differently from new; an inactive sender is neither listed nor counted; a hidden one still is (rule 22)', async () => {
+      const me = await member();
+      const far = await member(40);
+      const near = await member(5);
+      const suspended = await member(0, 'suspended');
+      const hidden = await member(20);
+      await react(near, me, 'like', 30);
+      await react(far, me, 'like', 10);
+      await react(hidden, me, 'like', 20);
+      await react(suspended, me, 'like', 1);
+      await admin.db.execute(sql`
+      INSERT INTO hidden_profiles (user_id, hidden_user_id) VALUES (${me}::uuid, ${hidden}::uuid)`);
+      // Shared answers: `far` holds two with me, `hidden` one, `near` none.
+      const SET = `t_${run.replace(/[0-9]/g, (d) => 'abcdefghij'[Number(d)]!)}_lk`;
+      await admin.db.execute(sql`
+      INSERT INTO option_sets (key, label_key, needs_consent, multi_select, premium_only, can_be_dealbreaker)
+      VALUES (${SET}, 'test.set', NULL, true, false, false)`);
+      const opts = await admin.db.execute<{ id: number }>(sql`
+      INSERT INTO options (set_key, key, label_key, sort) VALUES (${SET}, 'a', 'test.a', 1), (${SET}, 'b', 'test.b', 2)
+      RETURNING id`);
+      const [a, b] = opts.map((o) => Number(o.id));
+      for (const [user, ids] of [
+        [me, [a, b]],
+        [far, [a, b]],
+        [hidden, [a]],
+      ] as const) {
+        for (const id of ids) {
+          await admin.db.execute(sql`
+          INSERT INTO profile_answers (user_id, option_id, set_key) VALUES (${user}::uuid, ${id!}, ${SET})`);
+        }
+      }
+      const order = async (sort: 'new' | 'near' | 'specs') =>
+        (await likes().received(me, { ...page, sort })).rows.map((r) => r.userId);
+      expect(await order('new')).toEqual([far, hidden, near]);
+      expect(await order('near')).toEqual([near, hidden, far]);
+      expect(await order('specs')).toEqual([far, hidden, near]);
+      expect((await likes().summary(me)).counts.like).toBe(3);
+      await admin.db.execute(sql`DELETE FROM profile_answers WHERE set_key = ${SET}`);
+      await admin.db.execute(sql`DELETE FROM option_sets WHERE key = ${SET}`);
     });
 
     test('seen marks only my received reactions, once; the summary counts per kind and what is new', async () => {
@@ -183,13 +223,22 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
           sharedSpecs: [],
         },
       });
+      // 0.1° of longitude at 72° S is about 3.4 km: kilometres, never metres.
       expect(row!.other.distanceKm).toBeGreaterThan(2);
+      expect(row!.other.distanceKm).toBeLessThan(5);
       expect(await reader.match(stranger, m!.id)).toBeNull();
-      await reader.markSeen(me, m!.id);
+      const seenNow = async () => {
+        const [seen] = await admin.db.execute<{ a: boolean; b: boolean }>(sql`
+          SELECT seen_by_a_at IS NOT NULL AS a, seen_by_b_at IS NOT NULL AS b FROM matches WHERE id = ${m!.id}::uuid`);
+        return seen;
+      };
       await reader.markSeen(stranger, m!.id);
-      const [seen] = await admin.db.execute<{ a: boolean; b: boolean }>(sql`
-      SELECT seen_by_a_at IS NOT NULL AS a, seen_by_b_at IS NOT NULL AS b FROM matches WHERE id = ${m!.id}::uuid`);
-      expect(seen).toEqual(me === a ? { a: true, b: false } : { a: false, b: true });
+      expect(await seenNow()).toEqual({ a: false, b: false });
+      // Each side marks only its own column, whichever of the two sorts first.
+      await reader.markSeen(a, m!.id);
+      expect(await seenNow()).toEqual({ a: true, b: false });
+      await reader.markSeen(b, m!.id);
+      expect(await seenNow()).toEqual({ a: true, b: true });
       expect(await reader.config('discovery.distance_bands_km')).toBeDefined();
     });
 
