@@ -1,4 +1,9 @@
-import { mountBadgeRoutes, type BadgeStore } from '../modules/verification';
+import {
+  mountBadgeRoutes,
+  mountPhoneStepRoutes,
+  type BadgeStore,
+  type PhoneStep,
+} from '../modules/verification';
 import { registerDocsOnlyMemberRoutes } from './docs-only';
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
 import { mountAdminAccessRoutes, type AdminAccessRoutesDeps } from '../modules/admin-access';
@@ -218,6 +223,8 @@ export interface SurfaceDeps {
   memberSetup?: MemberSetup;
   /** MOD-06-API-02: the badge overview and the member's vibes. Absent, the routes answer 503. */
   memberBadge?: BadgeStore;
+  /** MOD-06-API-03: the badge phone step (B1, B2). Absent, both routes answer 503. */
+  badgePhone?: PhoneStep;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
@@ -275,6 +282,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.memberSetup ? { setup: deps.memberSetup } : {}),
     });
     // MOD-06-API-02: B0 and B7.
+    mountPhoneStepRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.badgePhone ? { phone: deps.badgePhone } : {}),
+    });
     mountBadgeRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberBadge ? { badge: deps.memberBadge } : {}),

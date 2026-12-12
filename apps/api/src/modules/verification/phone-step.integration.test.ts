@@ -2,6 +2,9 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { sql } from 'drizzle-orm';
+import { destinationHash } from '../member-identity';
+import { createPhoneStep } from './application/phone-step';
+import { ensureDraft, markStepDone, readApplicationView } from './infrastructure/application-store';
 import { postgresPhoneStepStore } from './infrastructure/phone-step-store';
 import type { PhoneStepStore } from './application/phone-step-ports';
 
@@ -99,6 +102,51 @@ describe.skipIf(!memberUrl || !adminUrl)(
       expect(await save(other, number(3))).toBeNull();
       // The member's transaction survives the refusal (a savepoint): the other's rows are unchanged.
       expect(await current(other)).toEqual([]);
+    });
+
+    test('the whole step with MOD-06-API-02: start opens the draft, confirm marks phone done', async () => {
+      const id = await newMember();
+      const e164 = number(9);
+      const challengeId = crypto.randomUUID();
+      const pending = new Map<string, unknown>();
+      const step = createPhoneStep({
+        otp: {
+          issue: () =>
+            Promise.resolve({
+              challengeId,
+              code: '123456',
+              hint: '+234***09',
+              expiresAt: new Date(Date.now() + 600_000),
+              resendAt: new Date(Date.now() + 60_000),
+            }),
+          verifyChallenge: () =>
+            Promise.resolve({
+              id: challengeId,
+              userId: id,
+              destinationHash: destinationHash('sms', e164),
+            } as never),
+        },
+        store,
+        lookup: { lookup: () => Promise.resolve({ type: 'mobile', carrier: null }) },
+        pending: {
+          put: (key, value) => (pending.set(key, value), Promise.resolve()),
+          get: (key) => Promise.resolve((pending.get(key) as never) ?? null),
+          drop: (key) => (pending.delete(key), Promise.resolve()),
+        },
+        tracking: { ensureDraft, markStepDone, readApplicationView },
+        sender: { send: () => Promise.resolve() },
+      });
+      await step.start(id, { e164, channel: 'sms', badgeContext: { trigger_surface: 'like' } });
+      const [draft] = await admin.db.execute<{ status: string; trigger_surface: string }>(sql`
+      SELECT status::text AS status, trigger_surface FROM badge_applications WHERE user_id = ${id}::uuid`);
+      expect(draft).toEqual({ status: 'draft', trigger_surface: 'like' });
+      const done = await step.confirm(id, { challengeId, code: '123456' });
+      expect(done.application?.steps_done).toContain('phone');
+      expect(done.application?.current_step).not.toBe('phone');
+      const [record] = await admin.db.execute<{ linked: boolean }>(sql`
+      SELECT badge_application_id IS NOT NULL AS linked FROM verification_records
+       WHERE user_id = ${id}::uuid AND kind = 'phone'`);
+      expect(record!.linked).toBe(true);
     });
 
     test('the check is recorded as a phone verification, linked to the application when one is open', async () => {
