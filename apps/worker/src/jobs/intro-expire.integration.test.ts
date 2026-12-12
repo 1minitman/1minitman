@@ -1,7 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
-import { databaseTestsReady, locked, workerUrl } from '../platform/test-database';
+import {
+  databaseTestsReady,
+  locked,
+  locking,
+  LOCK_WAIT_MS,
+  workerUrl,
+} from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import type { MemberEvents, MemberFrame } from '../realtime/member-events';
 import { createIntroExpire, expireIntros } from './intro-expire';
@@ -177,6 +183,57 @@ describe.skipIf(!databaseTestsReady)('intro expiry job', () => {
     });
     expect((await sessionState(deciding.sessionId)).status).toBe('ended');
     expect((await sessionState(noDeadline.sessionId)).status).toBe('ended');
+  });
+
+  test(
+    'decide_by follows intro.decision_window_hours; an unusable value falls back to 24',
+    locking(async () => {
+      const setHours = (value: unknown) =>
+        db.db.execute(sql`
+          UPDATE remote_config SET value = ${JSON.stringify(value)}::jsonb
+           WHERE key = 'intro.decision_window_hours'`);
+      try {
+        await setHours(48);
+        const longer = await intro('live', { endsIn: -1 });
+        await expireIntros(db, {
+          logger: recordingLogger(),
+          now: NOW,
+          onlyIds: [longer.sessionId],
+        });
+        expect((await sessionState(longer.sessionId)).decide_by).toBe(
+          new Date(NOW.getTime() - 60_000 + 48 * 3_600_000).toISOString(),
+        );
+        await setHours(0);
+        const fallback = await intro('live', { endsIn: -1 });
+        await expireIntros(db, {
+          logger: recordingLogger(),
+          now: NOW,
+          onlyIds: [fallback.sessionId],
+        });
+        expect((await sessionState(fallback.sessionId)).decide_by).toBe(
+          new Date(NOW.getTime() - 60_000 + 24 * 3_600_000).toISOString(),
+        );
+      } finally {
+        await setHours(24);
+      }
+    }),
+    LOCK_WAIT_MS,
+  );
+
+  test('more sessions than one batch: every batch runs', async () => {
+    const sessions = [
+      await intro('waiting', { expiresIn: -1 }),
+      await intro('waiting', { expiresIn: -1 }),
+      await intro('waiting', { expiresIn: -1 }),
+    ];
+    expect(
+      await expireIntros(db, {
+        logger: recordingLogger(),
+        now: NOW,
+        batchSize: 2,
+        onlyIds: sessions.map((s) => s.sessionId),
+      }),
+    ).toMatchObject({ expired: 3 });
   });
 
   test('a second run changes nothing; a failed publish is logged, the rows stay written', async () => {

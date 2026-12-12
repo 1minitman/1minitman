@@ -64,7 +64,7 @@ describe.skipIf(!databaseReady || !workerUrl)('intro and request expiry writes',
   const state = async (sessionId: string) => {
     const [row] = await db.db.execute<Record<string, unknown>>(sql`
       SELECT s.status::text AS session, s.outcome, m.status::text AS match, m.ended_reason,
-             m.ended_by, m.ended_at IS NOT NULL AS ended
+             m.ended_by::text AS ended_by, m.ended_at IS NOT NULL AS ended
         FROM intro_sessions s JOIN matches m ON m.id = s.match_id WHERE s.id = ${sessionId}::uuid`);
     return row!;
   };
@@ -96,6 +96,29 @@ describe.skipIf(!databaseReady || !workerUrl)('intro and request expiry writes',
       SELECT count(*)::int AS n FROM pair_cooldowns WHERE user_id IN (${i.a}::uuid, ${i.b}::uuid)`);
     expect(cool!.n).toBe(0);
     expect(await withWorkerTx(db, (tx) => expireIntroSession(tx, i.sessionId))).toBeNull();
+  });
+
+  test('a match already ended, and a conversation already closed, keep their own end', async () => {
+    const i = await intro('waiting');
+    await db.db.execute(sql`
+      UPDATE matches SET status = 'unmatched', ended_at = now(), ended_reason = 'unmatch',
+             ended_by = ${i.a}::uuid
+       WHERE id = ${i.matchId}::uuid`);
+    const conversation = await conversationFor(i.a, i.b, 'match', i.matchId);
+    await db.db.execute(sql`
+      UPDATE conversations SET state = 'closed', closed_at = now(), closed_reason = 'unmatched'
+       WHERE id = ${conversation}::uuid`);
+    const out = await withWorkerTx(db, (tx) => expireIntroSession(tx, i.sessionId));
+    expect(out?.conversationId).toBeNull();
+    expect(await state(i.sessionId)).toMatchObject({
+      session: 'expired',
+      match: 'unmatched',
+      ended_reason: 'unmatch',
+      ended_by: i.a,
+    });
+    const [c] = await db.db.execute<{ closed_reason: string }>(sql`
+      SELECT closed_reason FROM conversations WHERE id = ${conversation}::uuid`);
+    expect(c!.closed_reason).toBe('unmatched');
   });
 
   test('an ended intro expires too (decision lapse); a live or decided one does not', async () => {
