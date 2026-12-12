@@ -188,6 +188,10 @@ export type {
   AbuseVerdict,
 } from './application/abuse-rules';
 export { mountSignupRoutes, type SignupRoutesDeps } from './http/signup-routes';
+// The evaluator and its PostgreSQL ports, for the other modules that check member text
+// (MOD-04-API-01: bio, job title and employer).
+export { createAbuseRuleEvaluator } from './application/abuse-rules';
+export { postgresAbuseHitRecorder, postgresAbuseRuleSource } from './infrastructure/signup-store';
 
 // GAP-MOD03-62, GAP-MOD03-63: the account status the member guard reads.
 export { postgresAccountStatus } from './infrastructure/account-status';
