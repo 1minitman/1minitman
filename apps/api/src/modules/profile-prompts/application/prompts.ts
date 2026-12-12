@@ -115,6 +115,7 @@ export const createPrompts = (deps: PromptsDeps): Prompts => {
       if (result === 'none') throw new ProblemError('not_found');
       if (result === 'window_closed') throw new ProblemError('window_closed');
       if (result === 'slot_taken') throw new ProblemError('slot_taken');
+      if (result === 'prompt_in_use') throw new ProblemError('prompt_already_used');
       await changed(memberId);
       return result;
     },

@@ -329,7 +329,42 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       await call(pair, 'PUT', '/me/prompts/1', { prompt_id: a, kind: 'text', text: 'Kind' });
       await call(pair, 'DELETE', '/me/prompts/1');
       await call(pair, 'PUT', '/me/prompts/2', { prompt_id: a, kind: 'text', text: 'Honest' });
-      expect((await call(pair, 'POST', '/me/prompts/1/restore')).status).toBe(409);
+      const undo = await call(pair, 'POST', '/me/prompts/1/restore');
+      expect(undo.status).toBe(409);
+      expect((await json(undo)).type).toContain('prompt_already_used');
+    });
+
+    test('an edited answer that was approved is pending moderation again', async () => {
+      const { id, pair } = await member();
+      const prompt = await promptId('weekends');
+      await call(pair, 'PUT', '/me/prompts/1', { prompt_id: prompt, kind: 'text', text: 'Beach' });
+      await admin.db.execute(sql`
+        UPDATE prompt_answers SET moderation_status = 'approved'
+         WHERE user_id = ${id}::uuid AND position = 1 AND removed_at IS NULL`);
+      expect((await json(await call(pair, 'GET', '/me/prompts'))).items).toMatchObject([
+        { moderation_status: 'approved' },
+      ]);
+      const edited = await call(pair, 'PUT', '/me/prompts/1', {
+        prompt_id: prompt,
+        kind: 'text',
+        text: 'Market runs',
+      });
+      expect(await json(edited)).toMatchObject({
+        text: 'Market runs',
+        moderation_status: 'pending',
+      });
+    });
+
+    test('two first answers into one empty slot at once: both succeed, one answer stays', async () => {
+      const { pair } = await member();
+      const [a, b] = [await promptId('win_me_over'), await promptId('green_flag')];
+      const answers = await Promise.all([
+        call(pair, 'PUT', '/me/prompts/2', { prompt_id: a, kind: 'text', text: 'First' }),
+        call(pair, 'PUT', '/me/prompts/2', { prompt_id: b, kind: 'text', text: 'Second' }),
+      ]);
+      expect(answers.map((res) => res.status)).toEqual([200, 200]);
+      const mine = await json(await call(pair, 'GET', '/me/prompts'));
+      expect(mine.answered).toBe(1);
     });
   },
 );

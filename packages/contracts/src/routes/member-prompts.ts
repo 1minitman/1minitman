@@ -94,11 +94,19 @@ export const myPromptRestoreRoute = createRoute({
   summary: 'Undo removing a prompt answer (PM8)',
   description:
     'Restores the latest answer removed from the slot while its undo window is open. 410 ' +
-    '`window_closed` after it; 409 `slot_taken` when the slot has a live answer again or its ' +
-    'prompt is live in another slot; 404 when nothing was removed there.',
+    '`window_closed` after it; 409 `slot_taken` when the slot has a live answer again, 409 ' +
+    '`prompt_already_used` when its prompt is live in another slot; 404 when nothing was ' +
+    'removed there.',
   request: { params: PromptPositionParamSchema },
   responses: {
-    ...problemResponses(...AUTH_PROBLEMS, 'validation', 'not_found', 'window_closed', 'slot_taken'),
+    ...problemResponses(
+      ...AUTH_PROBLEMS,
+      'validation',
+      'not_found',
+      'window_closed',
+      'slot_taken',
+      'prompt_already_used',
+    ),
     200: { description: 'The restored answer.', content: json(PromptAnswerSchema) },
   },
 });

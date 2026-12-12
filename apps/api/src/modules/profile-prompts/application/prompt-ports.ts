@@ -56,5 +56,5 @@ export interface PromptStore {
   restore(
     memberId: string,
     position: number,
-  ): Promise<AnswerRow | 'none' | 'window_closed' | 'slot_taken'>;
+  ): Promise<AnswerRow | 'none' | 'window_closed' | 'slot_taken' | 'prompt_in_use'>;
 }

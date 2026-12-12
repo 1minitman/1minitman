@@ -126,6 +126,12 @@ describe('PM8 prompts: what the schema cannot see', () => {
     expect(refused.changed).toEqual([]);
   });
 
+  test("restore names the clash: the answer's prompt is live elsewhere", async () => {
+    const clash = service({ store: { restore: () => Promise.resolve('prompt_in_use' as const) } });
+    expect(await code(clash.prompts.restore('m', 1))).toEqual(['prompt_already_used']);
+    expect(clash.changed).toEqual([]);
+  });
+
   test('without the hook (API-01 not wired yet) a change still succeeds', async () => {
     const prompts = createPrompts({
       store: {

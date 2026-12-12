@@ -83,8 +83,8 @@ export const createPromptStore = (database: Database): PromptStore => {
       const text = write.kind === 'text' ? write.text : null;
       const mediaId = write.kind === 'voice' ? write.mediaId : null;
       const duration = write.kind === 'voice' ? write.durationMs : null;
-      try {
-        return await tx(memberId, async (t) => {
+      const attempt = () =>
+        tx(memberId, async (t) => {
           // A replaced answer is written over in place: a new prompt or kind starts `pending` again.
           const [updated] = await t.execute<{ position: number }>(sql`
             UPDATE prompt_answers
@@ -103,9 +103,17 @@ export const createPromptStore = (database: Database): PromptStore => {
           }
           return (await answerIn(t, memberId, position))!;
         });
-      } catch (error) {
-        if (uniqueViolation(error) === 'uq_prompt_once') return 'prompt_in_use';
-        throw error;
+      for (let tries = 1; ; tries += 1) {
+        try {
+          return await attempt();
+        } catch (error) {
+          const clash = uniqueViolation(error);
+          if (clash === 'uq_prompt_once') return 'prompt_in_use';
+          // Two first answers into one empty slot at once: the other was written first, so this
+          // one is written over it, as a replacement would be.
+          if (clash === 'uq_prompt_slot' && tries < 2) continue;
+          throw error;
+        }
       }
     },
 
@@ -142,8 +150,10 @@ export const createPromptStore = (database: Database): PromptStore => {
           return (await answerIn(t, memberId, position))!;
         });
       } catch (error) {
-        // The prompt went live in another slot meanwhile.
-        if (uniqueViolation(error) !== null) return 'slot_taken';
+        // Meanwhile the answer's prompt went live in another slot, or the slot itself was answered.
+        const clash = uniqueViolation(error);
+        if (clash === 'uq_prompt_once') return 'prompt_in_use';
+        if (clash === 'uq_prompt_slot') return 'slot_taken';
         throw error;
       }
     },
