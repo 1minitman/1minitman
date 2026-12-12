@@ -29,4 +29,5 @@ export * from './member-me';
 export * from './member-setup';
 export * from './admin-console';
 export * from './admin-members';
+export * from './admin-member-directory';
 export * from './events';

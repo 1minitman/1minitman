@@ -27,6 +27,14 @@ import {
   matrixExportKey,
   type MatrixData,
 } from '../exports/matrix-file';
+import {
+  MEMBERS_KIND,
+  MEMBERS_MODULE,
+  memberIdsOf,
+  membersCsv,
+  membersExportKey,
+  readMembers,
+} from '../exports/members-file';
 import type { ExportStorage } from '../exports/settings';
 import { defineJob } from '../platform/job';
 import { errorLabel, type Logger } from '../platform/logger';
@@ -227,8 +235,14 @@ export const writeAuditFile = async (
   return { rowCount, bytes, sha256: hash.digest('hex') };
 };
 
-/** What a claim builds: an audit export, a matrix export, or a refusal (`ExportRefused`). */
-export type Plan = { kind: 'audit'; request: ReturnType<typeof requestOf> } | { kind: 'matrix' };
+/**
+ * What a claim builds: an audit export, a matrix export, a member export (MOD-05-API-02, TRX-211),
+ * or a refusal (`ExportRefused`).
+ */
+export type Plan =
+  | { kind: 'audit'; request: ReturnType<typeof requestOf> }
+  | { kind: 'matrix' }
+  | { kind: 'members'; ids: string[] };
 
 export const planOf = (claim: Claim): Plan => {
   if (claim.module === AUDIT_MODULE && claim.kind === AUDIT_KIND) {
@@ -237,6 +251,12 @@ export const planOf = (claim: Claim): Plan => {
   if (claim.module === MATRIX_MODULE && claim.kind === MATRIX_KIND) {
     if (claim.format !== 'csv') throw new ExportRefused('format');
     return { kind: 'matrix' };
+  }
+  if (claim.module === MEMBERS_MODULE && claim.kind === MEMBERS_KIND) {
+    if (claim.format !== 'csv') throw new ExportRefused('format');
+    const ids = memberIdsOf(claim.filters);
+    if (!ids) throw new ExportRefused('filters');
+    return { kind: 'members', ids };
   }
   throw new ExportRefused('kind');
 };
@@ -257,6 +277,18 @@ export const readMatrix = async (database: Database): Promise<MatrixData> => {
 /** Writes the matrix file; its row count, size and SHA-256. */
 const writeMatrixFile = async (database: Database, path: string) => {
   const { text, rowCount } = matrixCsv(await readMatrix(database));
+  const body = Buffer.from(text, 'utf8');
+  await Bun.write(path, body);
+  return {
+    rowCount,
+    bytes: body.byteLength,
+    sha256: createHash('sha256').update(body).digest('hex'),
+  };
+};
+
+/** Writes the member file (the selected members' directory columns); its row count, size, hash. */
+const writeMembersFile = async (database: Database, path: string, ids: readonly string[]) => {
+  const { text, rowCount } = membersCsv(await readMembers(database, ids));
   const body = Buffer.from(text, 'utf8');
   await Bun.write(path, body);
   return {
@@ -306,7 +338,7 @@ const fail = async (database: Database, claim: Claim, error: string, logger: Log
 /**
  * `exports.admin.build` (MOD-01-WRK-02, rule 40; TRX-117, TRX-118, TRX-184). Every minute
  * (migration 0011): claims one export, writes it to a temporary file (an audit export as CSV or
- * JSONL with the hashes; the permission matrix as CSV), PUTs it to the `exports` bucket and marks
+ * JSONL with the hashes; the permission matrix and a member selection as CSV), PUTs it to the `exports` bucket and marks
  * it `ready` with `expires_at` = now + the link life, and the requester's `export.ready`
  * notification, in one short transaction. A kind it cannot build fails as `invalid_request:kind`.
  */
@@ -335,7 +367,11 @@ export const createExportsAdminBuild = (deps: ExportsBuildDeps) =>
       }
       const format = plan.kind === 'audit' ? plan.request.format : 'csv';
       const key =
-        plan.kind === 'audit' ? auditExportKey(claim.id, format) : matrixExportKey(claim.id);
+        plan.kind === 'audit'
+          ? auditExportKey(claim.id, format)
+          : plan.kind === 'members'
+            ? membersExportKey(claim.id)
+            : matrixExportKey(claim.id);
       const dir = await mkdtemp(join(tmpdir(), 'admin-export-'));
       try {
         const path = join(dir, `export.${format}`);
@@ -345,7 +381,9 @@ export const createExportsAdminBuild = (deps: ExportsBuildDeps) =>
                 batchRows: deps.batchRows ?? EXPORT_BATCH_ROWS,
                 ...(signal ? { signal } : {}),
               })
-            : await writeMatrixFile(database, path);
+            : plan.kind === 'members'
+              ? await writeMembersFile(database, path, plan.ids)
+              : await writeMatrixFile(database, path);
         await putObject(
           storage.target,
           key,

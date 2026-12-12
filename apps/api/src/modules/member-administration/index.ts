@@ -28,3 +28,18 @@ export { memberInScope } from './infrastructure/member-scope';
 export { MEMBER_VIEW_ACTION, recordMemberView } from './infrastructure/member-view';
 export { mountMemberAdminRoutes, type MemberAdminRoutesDeps } from './http/member-admin-routes';
 export { assertNoUnmaskedPii, findUnmaskedPii, type PiiSubject } from './testing/no-unmasked-pii';
+
+// MOD-05-API-02: the member directory and "export selected" (P-0396; TRX-211, GAP-MOD05-08).
+export { directoryScope, searchOf, type DirectoryFilters } from './domain/directory';
+export {
+  createMemberDirectory,
+  DIRECTORY_PERMISSION,
+  IDENTIFIER_SEARCH_ACTION,
+  type MemberDirectory,
+} from './infrastructure/directory-store';
+export {
+  MEMBER_EXPORT_ACTION,
+  memberExportExecutor,
+  registerMemberExportExecutors,
+} from './infrastructure/member-export-executor';
+export { mountMemberDirectoryRoutes, type DirectoryRoutesDeps } from './http/directory-routes';
