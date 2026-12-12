@@ -15,6 +15,8 @@ import { createNotificationsDeliver } from './notifications-deliver';
 import { partitionsEnsure } from './partitions-ensure';
 import { partitionsRetain } from './partitions-retain';
 import { createVendorHealth } from './vendor-health';
+import { cooldownsPurge } from './cooldowns-purge';
+import { quotaReset } from './quota-reset';
 
 export { pendingJobs } from './pending';
 
@@ -24,6 +26,9 @@ export { pendingJobs } from './pending';
  * `worker_jobs` (A31), not here. Nothing else changes (the runner is closed to modification).
  */
 export const jobs: JobDefinition[] = [
+  // MOD-07-WRK-01 (P-0435): feed.refill waits for the deck's wiring follow-up (pending).
+  cooldownsPurge,
+  quotaReset,
   partitionsEnsure,
   partitionsRetain,
   // Settings are read when the job runs, so a worker without them still starts.
