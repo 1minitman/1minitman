@@ -210,7 +210,7 @@ describe.skipIf(!memberUrl || !adminUrl)('member identity and profile grants (P-
     ).toEqual({ a: 70, b: 0 });
   });
 
-  test('H2: writeStrength (packages/db) stores the score in the member’s transaction and on the worker login', async () => {
+  test('H2: writeStrength (packages/db) stores the score in the member’s transaction and on the worker and admin logins', async () => {
     await withMemberTx(api, b, (tx) => writeStrength(tx, b, 55));
     expect(await codeOf(withMemberTx(api, a, (tx) => writeStrength(tx, b, 99)))).toBe('42501');
     const worker = createDatabase({
@@ -224,6 +224,9 @@ describe.skipIf(!memberUrl || !adminUrl)('member identity and profile grants (P-
     } finally {
       await worker.close();
     }
+    // The admin login after an A13 moderation decision (it has BYPASSRLS, as the worker does).
+    await admin.db.transaction((tx) => writeStrength(tx, b, 45));
+    await admin.db.transaction((tx) => writeStrength(tx, b, 55));
     expect(
       await one(
         admin.db.execute(sql`
@@ -255,6 +258,34 @@ describe.skipIf(!memberUrl || !adminUrl)('member identity and profile grants (P-
             FROM users u WHERE u.id = ${verified}::uuid`),
       ),
     ).toEqual({ role: 'BASIC', is_verified: false, verified_at: null, history: 1 });
+  });
+
+  test('refresh_member_role: the member recomputes only its own role, recorded as its own', async () => {
+    const paid = await newMember();
+    // Gold without a subscription: a role the facts do not support, so the recompute takes it back.
+    await admin.db.execute(
+      sql`UPDATE users SET role = 'SUPER', plan = 'gold', is_verified = true, verified_at = now() WHERE id = ${paid}::uuid`,
+    );
+    expect(
+      await codeOf(asMember(a, sql`SELECT refresh_member_role(${paid}::uuid, 'test', 'admin')`)),
+    ).toBe('42501');
+    expect(
+      await codeOf(api.db.execute(sql`SELECT refresh_member_role(${paid}::uuid, 'test')`)),
+    ).toBe('42501');
+    await asMember(paid, sql`SELECT refresh_member_role(${paid}::uuid, 'grants_test', 'admin')`);
+    expect(
+      await one(
+        admin.db.execute(sql`
+          SELECT u.role::text AS role, h.actor_kind::text AS actor, h.admin_id
+            FROM users u JOIN role_history h ON h.user_id = u.id AND h.reason = 'grants_test'
+           WHERE u.id = ${paid}::uuid`),
+      ),
+    ).toMatchObject({ actor: 'member', admin_id: null });
+    expect(
+      await one(
+        admin.db.execute(sql`SELECT role::text AS role FROM users WHERE id = ${paid}::uuid`),
+      ),
+    ).not.toEqual({ role: 'SUPER' });
   });
 
   test('H7: app_api holds no INSERT on admin_audit_log, its partitions or the chain sequence', async () => {

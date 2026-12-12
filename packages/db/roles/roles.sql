@@ -96,8 +96,9 @@ GRANT INSERT (user_id, nickname, nickname_is_default, birth_date, birth_date_loc
 REVOKE ALL ON admin_users, admin_sessions, admin_mfa_factors, admin_trusted_devices,
               admin_login_attempts, admin_security_alerts, admin_user_roles, admin_roles,
               admin_role_permissions, admin_permissions, admin_approvals, admin_exports,
-              admin_macros, admin_saved_views, admin_notifications, admin_audit_chain_runs,
-              pending_actions FROM app_api;
+              admin_macros, admin_saved_views, admin_notifications, admin_audit_chain_runs
+  FROM app_api;
+-- (`pending_actions` is the member's own resume state, B0's gates, MOD-06: it stays with app_api.)
 REVOKE INSERT ON admin_audit_log FROM app_api;
 REVOKE SELECT ON v_admin_effective_permissions, v_admin_mfa_gaps, v_role_drift, v_offer_pool_stock
   FROM app_api;
@@ -132,8 +133,9 @@ GRANT EXECUTE ON FUNCTION unmatch(uuid, uuid) TO app_api, app_worker;
 GRANT EXECUTE ON FUNCTION member_id_by_email(citext) TO app_api;
 GRANT EXECUTE ON FUNCTION member_email(uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION complete_onboarding(uuid) TO app_api;
-GRANT EXECUTE ON FUNCTION set_profile_strength(uuid, smallint) TO app_api, app_worker;
+GRANT EXECUTE ON FUNCTION set_profile_strength(uuid, smallint) TO app_api, app_admin_api, app_worker;
 GRANT EXECUTE ON FUNCTION withdraw_verification(uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION refresh_member_role(uuid, text, actor_kind_t, uuid) TO app_api, app_admin_api, app_worker;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;

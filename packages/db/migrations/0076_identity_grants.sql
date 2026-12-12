@@ -16,11 +16,18 @@
 --     role_history row; only for an account still onboarding.
 --   * set_profile_strength(user, score): the recomputed strength after a profile edit or a media
 --     change (the score is computed from the owner's weights, TRX-069), from 0 to 100; also run by
---     the worker (app_worker, BYPASSRLS) after media.process.
+--     the worker after media.process and by the admin API after an A13 moderation decision (both
+--     logins have BYPASSRLS and already write `profiles` directly).
 --   * withdraw_verification(user): a member's withdrawal of biometric consent (MOD-06, PM4): a paid
 --     or verified-Free role falls back to BASIC with its role_history row, the Black Badge flag is
 --     cleared, and the role is recomputed (refresh_member_role), under the reason
 --     'biometric_consent_withdrawn'. Granted to app_api only.
+--   * refresh_member_role(user, reason, actor, admin) (baseline): the role recompute that billing,
+--     verification and moderation call (MOD-06's badge submission on the member API among them).
+--     It writes users.role and plan, which app_api no longer may, so it now runs as definer with the
+--     actor guard; in a member context the role_history row is always the member's own (actor
+--     'member', no admin). The role itself comes from compute_member_role, never from the caller.
+--     EXECUTE for the three app logins only.
 
 CREATE OR REPLACE FUNCTION member_id_by_email(p_email citext)
 RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -119,5 +126,32 @@ BEGIN
   PERFORM public.refresh_member_role(p_user, 'biometric_consent_withdrawn', 'member');
 END $$;
 
+CREATE OR REPLACE FUNCTION refresh_member_role(p_user uuid, p_reason text, p_actor actor_kind_t DEFAULT 'system', p_admin uuid DEFAULT NULL)
+RETURNS member_role_t LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_old_role member_role_t; v_old_plan plan_t; v_new_role member_role_t; v_new_plan plan_t;
+        v_actor actor_kind_t := p_actor; v_admin uuid := p_admin;
+BEGIN
+  -- 0007 actor guard; a member records only its own change.
+  IF app_current_user_id() IS NOT NULL THEN
+    IF p_user IS DISTINCT FROM app_current_user_id() THEN
+      RAISE EXCEPTION 'actor mismatch' USING ERRCODE = '42501';
+    END IF;
+    v_actor := 'member';
+    v_admin := NULL;
+  ELSIF NOT (pg_has_role(session_user, current_user, 'MEMBER')
+             OR EXISTS (SELECT 1 FROM pg_catalog.pg_roles g WHERE g.rolname = session_user AND g.rolbypassrls)) THEN
+    RAISE EXCEPTION 'member context required' USING ERRCODE = '42501';
+  END IF;
+  SELECT u.role, u.plan INTO v_old_role, v_old_plan FROM public.users u WHERE u.id = p_user FOR UPDATE;
+  SELECT c.role, c.plan INTO v_new_role, v_new_plan FROM public.compute_member_role(p_user) c;
+  IF v_new_role IS DISTINCT FROM v_old_role OR v_new_plan IS DISTINCT FROM v_old_plan THEN
+    UPDATE public.users SET role = v_new_role, plan = v_new_plan, role_recomputed_at = now() WHERE id = p_user;
+    INSERT INTO public.role_history (user_id, from_role, to_role, from_plan, to_plan, reason, actor_kind, admin_id)
+    VALUES (p_user, v_old_role, v_new_role, v_old_plan, v_new_plan, p_reason, v_actor, v_admin);
+  END IF;
+  RETURN v_new_role;
+END $$;
+
+REVOKE ALL ON FUNCTION refresh_member_role(uuid, text, actor_kind_t, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION set_profile_strength(uuid, smallint) FROM PUBLIC;
 REVOKE ALL ON FUNCTION withdraw_verification(uuid) FROM PUBLIC;
