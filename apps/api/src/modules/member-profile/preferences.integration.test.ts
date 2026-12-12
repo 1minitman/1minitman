@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { createDatabase, type Database } from '@1minitman/db';
+import { createDatabase, type Database, type Tx } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import { sql } from 'drizzle-orm';
@@ -7,7 +7,7 @@ import postgres from 'postgres';
 import { ProblemError } from '../../platform/errors';
 import { createPreferencesService, type PreferencesService } from './application/preferences';
 import { DEFAULT_PREFERENCES, type PreferencesDocument } from './domain/preferences';
-import { postgresPreferencesStore } from './infrastructure/preferences-store';
+import { countMatches, postgresPreferencesStore } from './infrastructure/preferences-store';
 
 // MOD-04-API-02 on PostgreSQL (P-0385; TRX-068, TRX-202, GAP-MOD04-09). Every candidate sits at a
 // point unique to this run, and the option sets are this run's own, so rows other suites leave
@@ -23,6 +23,7 @@ const tag = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)]!);
 const SMOKING = `t_${tag}_smoking`;
 const FAITH = `t_${tag}_faith`;
 const DRINKING = `t_${tag}_drinking`;
+const GENOTYPE = `t_${tag}_genotype`;
 // A run-unique spot in the Southern Ocean: no seeded or other-suite profile is near it.
 const LON = -170 + (parseInt(run.slice(0, 4), 16) % 3400) / 10;
 const LAT0 = -60 - (parseInt(run.slice(4, 8), 16) % 100) / 10;
@@ -49,14 +50,16 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       INSERT INTO option_sets (key, label_key, needs_consent, multi_select, premium_only, can_be_dealbreaker)
       VALUES (${SMOKING}, 'test.smoking', NULL, false, false, true),
              (${FAITH}, 'test.faith', 'faith', false, false, false),
-             (${DRINKING}, 'test.drinking', NULL, false, true, true)`);
+             (${DRINKING}, 'test.drinking', NULL, false, true, true),
+             (${GENOTYPE}, 'test.genotype', 'genotype', false, false, true)`);
       await admin.db.execute(sql`
       INSERT INTO options (set_key, key, label_key, sort, is_prefer_not_to_say)
       VALUES (${SMOKING}, 'never', 'test.never', 1, false),
              (${SMOKING}, 'sometimes', 'test.sometimes', 2, false),
              (${SMOKING}, 'prefer_not_to_say', 'test.pnts', 9, true),
              (${FAITH}, 'christian', 'test.christian', 1, false),
-             (${DRINKING}, 'never', 'test.never', 1, false)`);
+             (${DRINKING}, 'never', 'test.never', 1, false),
+             (${GENOTYPE}, 'aa', 'test.aa', 1, false)`);
     });
     afterAll(async () => {
       const owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
@@ -73,7 +76,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       );
       await admin.db.execute(sql`DELETE FROM cities WHERE name = ${`Test ${run}`}`);
       await admin.db.execute(
-        sql`DELETE FROM option_sets WHERE key IN (${SMOKING}, ${FAITH}, ${DRINKING})`,
+        sql`DELETE FROM option_sets WHERE key IN (${SMOKING}, ${FAITH}, ${DRINKING}, ${GENOTYPE})`,
       );
       await database.close();
       await admin.close();
@@ -94,6 +97,8 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       lastActive?: 'now' | 'old';
       status?: 'active' | 'suspended';
       hidden?: boolean;
+      incognito?: boolean;
+      intention?: 'long_term' | 'friends';
     }
     const person = async (values: Person = {}) => {
       n += 1;
@@ -111,12 +116,12 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       const lon = LON + (offset ?? 0) / (111_320 * Math.cos((LAT * Math.PI) / 180));
       await admin.db.execute(sql`
       INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention,
-                            country, location, city_id, is_hidden)
+                            country, location, city_id, is_hidden, incognito)
       VALUES (${id}::uuid, ${`Syn${n}`}, ${values.birthDate ?? '1995-01-01'}::date,
               ${values.gender ?? 'woman'}::gender_t, ${values.interestedIn ?? 'men'}::interest_t,
-              'long_term', ${values.country ?? 'NG'},
+              ${values.intention ?? 'long_term'}::intention_t, ${values.country ?? 'NG'},
               ${offset === null ? null : sql`ST_SetSRID(ST_MakePoint(${lon}, ${LAT}), 4326)::geography`},
-              ${values.cityId ?? null}, ${values.hidden ?? false})`);
+              ${values.cityId ?? null}, ${values.hidden ?? false}, ${values.incognito ?? false})`);
       return id;
     };
     /** A man looking for women 18–45 within 25 km, at the run's spot. */
@@ -249,6 +254,65 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         prefs({ age_min: 25, age_max: 35, max_distance_km: 10, active_this_week: false }),
       );
       expect((await service.discoveryCount(me)).count).toBe(3);
+    });
+
+    test('each filter alone excludes an otherwise perfect candidate, with and without row-level security (TRX-202)', async () => {
+      held = {};
+      const me = await seeker();
+      const saved = prefs({ age_min: 25, age_max: 35, max_distance_km: 10, verified_only: true });
+      await service.savePreferences(me, saved);
+      const perfect = { birthDate: '1996-06-01', verified: true } satisfies Person;
+      await person(perfect); // the one match
+      const theyBlockMe = await person(perfect);
+      const iBlockThem = await person(perfect);
+      await block(theyBlockMe, me);
+      await block(me, iBlockThem);
+      await person({ ...perfect, hidden: true });
+      await person({ ...perfect, incognito: true });
+      await person({ ...perfect, intention: 'friends' });
+      await person({ ...perfect, verified: false });
+      await person({ ...perfect, status: 'suspended' });
+      await person({ ...perfect, lastActive: 'old' });
+      // Through the service: the member's transaction, where `profiles_read` also hides hidden
+      // profiles and blocked pairs.
+      expect(await service.discoveryCount(me)).toEqual({ count: 1, more: false });
+      // The store's SQL alone, as the admin role (no row-level security): every filter must hold
+      // by itself, so a policy change can never let a blocked or hidden member into the count.
+      const { options: _o, dealbreakers: _d, languages: _l, ...preferences } = saved;
+      const direct = await admin.db.transaction((tx) =>
+        countMatches(tx as unknown as Tx, me, {
+          preferences,
+          dealbreakers: [],
+          international: false,
+          limit: 1000,
+        }),
+      );
+      expect(direct).toBe(1);
+    });
+
+    test('a sensitive deal-breaker counts only under the candidate’s current consent, changing the moment it is withdrawn (TRX-208)', async () => {
+      const me = await seeker({ verified: true });
+      await service.savePreferences(
+        me,
+        prefs({
+          age_min: 25,
+          age_max: 35,
+          max_distance_km: 10,
+          options: { [GENOTYPE]: ['aa'] },
+          dealbreakers: [GENOTYPE],
+        }),
+      );
+      const candidate = await person({ birthDate: '1996-06-01' });
+      await grantConsent(candidate, 'genotype');
+      await service.saveAnswers(candidate, { [GENOTYPE]: ['aa'] });
+      held = { 'profile.premium_sections': true };
+      expect((await service.discoveryCount(me)).count).toBe(1);
+      // The answer row is still there (LG6 allows 30 days), but it no longer decides the count.
+      await grantConsent(candidate, 'genotype', 'withdrawn');
+      expect((await service.discoveryCount(me)).count).toBe(0);
+      await grantConsent(candidate, 'genotype');
+      expect((await service.discoveryCount(me)).count).toBe(1);
+      held = {};
     });
 
     test('a blocked pair never counts, either way, including a block made after preferences were saved', async () => {

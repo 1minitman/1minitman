@@ -217,16 +217,23 @@ const GENDER_OF_SHOW_ME = { men: ['man'], women: ['woman'], both: ['man', 'woman
  * the candidate's age in range, an intention in common, verified and active-this-week when asked,
  * the member's country unless international applies, within the distance of the member's point
  * (or in the member's city without one) unless international applies, and every deal-breaker
- * met by the candidate's own answer.
+ * met by the candidate's own answer, a sensitive one only under a current consent (TRX-208).
  */
 export const countMatches = async (tx: Tx, memberId: string, query: CountQuery) => {
   const p = query.preferences;
   const genders = arrayLiteral(GENDER_OF_SHOW_ME[p.show_me]);
   const intentions = arrayLiteral(p.intentions);
+  // A sensitive answer (faith, genotype) counts only while the candidate's latest consent for its
+  // kind is a grant: after a withdrawal the row may remain up to 30 days (LG6), unused. The member
+  // cannot read others' consents, so has_current_consent() (migration 0054, TRX-208) answers it;
+  // this is its one caller.
   const dealbreakers = query.dealbreakers.map(
-    (d) => sql`AND EXISTS (SELECT 1 FROM profile_answers a
-                            WHERE a.user_id = c.user_id
-                              AND a.option_id = ANY(${arrayLiteral(d.ids.map(String))}::smallint[]))`,
+    (d) => sql`AND EXISTS (
+                 SELECT 1 FROM profile_answers a JOIN option_sets os ON os.key = a.set_key
+                  WHERE a.user_id = c.user_id
+                    AND a.option_id = ANY(${arrayLiteral(d.ids.map(String))}::smallint[])
+                    AND (os.needs_consent IS NULL
+                         OR has_current_consent(c.user_id, os.needs_consent)))`,
   );
   const place = query.international
     ? sql``

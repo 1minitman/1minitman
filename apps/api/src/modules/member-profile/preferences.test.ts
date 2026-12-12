@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import { createMemberGuards, type MemberAuthPorts } from '../../platform/auth';
 import { ProblemError } from '../../platform/errors';
@@ -402,5 +404,29 @@ describe('the routes', () => {
     expect((await call(appWith(), 'GET', '/v1/discovery/count')).status).toBe(503);
     const anonymous = await appWith(service()).request('/v1/discovery/count');
     expect(anonymous.status).toBe(401);
+  });
+});
+
+describe('has_current_consent() (TRX-208)', () => {
+  test('only the discovery count calls it: no other API file names it', () => {
+    const root = join(import.meta.dir, '../../..');
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const path = join(dir, name);
+        if (statSync(path).isDirectory()) walk(path);
+        else if (/\.ts$/.test(name) && !/\.test\.ts$/.test(name)) files.push(path);
+      }
+    };
+    walk(join(root, 'src'));
+    const naming = files
+      .filter((path) => readFileSync(path, 'utf8').includes('has_current_consent'))
+      .map((path) => relative(root, path));
+    expect(naming).toEqual(['src/modules/member-profile/infrastructure/preferences-store.ts']);
+    const store = readFileSync(join(root, naming[0]!), 'utf8');
+    const count = store.slice(store.indexOf('export const countMatches'));
+    expect(store.split('has_current_consent(').length - 1).toBe(
+      count.split('has_current_consent(').length - 1,
+    );
   });
 });
