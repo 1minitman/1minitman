@@ -829,8 +829,17 @@ export const overviewQuery = (memberId: string): SQL => sql`
 /** Thrown inside the transaction so it rolls back with nothing written. */
 class OutOfScope extends Error {}
 
-/** Every read is matched against the admin's `users.read` scope (rule 2): 404 outside it. */
-const SCOPE_PERMISSION = 'users.read';
+/**
+ * Rule 2: every read is matched against the admin's scopes for the permission that guards it
+ * (the route puts it in the audit context: `users.read`, or `audit.read` for the audit tab), so
+ * a narrower grant of the tab's own permission is never widened by a broader `users.read`
+ * (review of #396). 404 outside it.
+ */
+const scopePermissionOf = (context: AdminAuditContext): string => {
+  if (!context.permissionKey)
+    throw new Error('a Member 360 read needs its permission in the context');
+  return context.permissionKey;
+};
 
 const readOverview = async (tx: Tx, memberId: string, today: Date): Promise<Member360> => {
   const [head] = await tx.execute<Row>(headerQuery(memberId));
@@ -896,7 +905,7 @@ const inScope = async (
   memberId: string,
   tx: Tx,
 ) => {
-  if (!(await memberInScope(database, context.adminId, SCOPE_PERMISSION, memberId, tx))) {
+  if (!(await memberInScope(database, context.adminId, scopePermissionOf(context), memberId, tx))) {
     throw new OutOfScope();
   }
 };

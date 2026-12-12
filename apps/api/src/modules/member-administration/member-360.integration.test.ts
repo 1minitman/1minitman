@@ -79,6 +79,10 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
   let auditor: Who;
   let revealer: Who;
   let ghana: Who;
+  /** users.read everywhere, audit.read only in Ghana (review of #396). */
+  let mixedAuditor: Who;
+  /** users.read and users.pii.read, both only in Ghana. */
+  let ghanaRevealer: Who;
 
   interface Member {
     id: string;
@@ -515,6 +519,21 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
       kind: 'country',
       value: 'GH',
     });
+    mixedAuditor = await makeAdmin('m360-mixed', await role('mixedread', ['users.read']));
+    const ghanaAudit = await role('ghaudit', ['audit.read']);
+    await withAdminTx(database, (tx) =>
+      tx.insert(adminUserRoles).values({
+        adminId: mixedAuditor.adminId,
+        roleId: ghanaAudit,
+        scopeKind: 'country',
+        scopeValue: 'GH',
+      }),
+    );
+    ghanaRevealer = await makeAdmin(
+      'm360-gh-pii',
+      await role('ghpii', ['users.read', 'users.pii.read']),
+      { kind: 'country', value: 'GH' },
+    );
     // Seeded cities: 1 Lagos (NG), 3 Accra (GH).
     nigerian = await makeMember('ng', 'NG', 1);
     ghanaian = await makeMember('gh', 'GH', 3);
@@ -774,6 +793,16 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
     expect((await get(ghana, `/members/${ghanaian.id}/profile`)).status).toBe(200);
   });
 
+  // A tab is scoped by the permission that guards it: a broad users.read never widens a narrower
+  // audit.read (review of #396).
+  test('the audit tab is scoped by audit.read, not by users.read', async () => {
+    expect((await get(mixedAuditor, `/members/${nigerian.id}/profile`)).status).toBe(200);
+    const outside = await get(mixedAuditor, `/members/${nigerian.id}/audit`);
+    expect(outside.status).toBe(404);
+    expect(await problem(outside)).toBe('not_found');
+    expect((await get(mixedAuditor, `/members/${ghanaian.id}/audit`)).status).toBe(200);
+  });
+
   test('the devices tab writes exactly one member.tab.view; the other tabs write none', async () => {
     const count = async () =>
       (await auditRows(auditor.adminId, MEMBER_TAB_VIEW_ACTION, nigerian.id)).length;
@@ -901,6 +930,21 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
       .map((after) => after.device_id ?? after.consent_id);
     expect(targets).not.toContain(seeded.otherDeviceId);
     expect(targets).not.toContain(seeded.otherConsentId);
+  });
+
+  // The row reveal checks scope with users.pii.read in its own transaction: a holder of the
+  // permission outside the member's country gets 404 and no audit row (review of #396).
+  test('row-level reveal outside the scope of users.pii.read: 404 and no audit row', async () => {
+    const res = await reveal(ghanaRevealer, nigerian.id, {
+      target: { device_id: seeded.deviceId },
+      fields: ['last_ip'],
+      reason: REASON,
+    });
+    expect(res.status).toBe(404);
+    expect(await problem(res)).toBe('not_found');
+    expect(await auditRows(ghanaRevealer.adminId, 'member.pii.reveal', nigerian.id)).toHaveLength(
+      0,
+    );
   });
 
   test('without Member 360 wired its routes answer 503 after their guard', async () => {
