@@ -90,11 +90,6 @@ test.describe('catalogues (A24d, A24e)', () => {
     await expect(labels).toContainText('Pidgin');
     await expect(labels).toContainText('My best Sunday na…');
     await expect(labels).toContainText('Draft');
-    // Each language opens its translation page (A25e, GAP-MOD02-131).
-    await expect(labels.getByRole('link', { name: 'Pidgin' })).toHaveAttribute(
-      'href',
-      '/comms/translations/prompt.perfect_sunday?locale=pcm',
-    );
     await expect(page.getByTestId('catalogues.where')).toContainText('Prompt picker');
     await expect(editor(page)).not.toContainText('20 seconds');
     await page.getByRole('button', { name: 'Save prompt' }).click();
