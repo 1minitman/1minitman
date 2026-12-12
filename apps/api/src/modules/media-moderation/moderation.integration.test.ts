@@ -562,22 +562,24 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
       await tx.execute(sql`
         SELECT pg_advisory_xact_lock(hashtextextended(${`media:${single.userId}`}, 0)),
                pg_advisory_xact_lock(hashtextextended(${`media:${bulk.userId}`}, 0))`);
+      const track = async (which: 'single' | 'bulk', request: Response | Promise<Response>) => {
+        const res = await request;
+        settled[which] = true;
+        return res;
+      };
       pending = Promise.all([
-        call(global, 'POST', `/media/${single.mediaId}/decide`, {
-          decision: 'approve',
-          reason,
-        }).then((res) => {
-          settled.single = true;
-          return res;
-        }),
-        call(global, 'POST', '/media/bulk-decide', {
-          decision: 'approve',
-          media_ids: [bulk.mediaId],
-          reason,
-        }).then((res) => {
-          settled.bulk = true;
-          return res;
-        }),
+        track(
+          'single',
+          call(global, 'POST', `/media/${single.mediaId}/decide`, { decision: 'approve', reason }),
+        ),
+        track(
+          'bulk',
+          call(global, 'POST', '/media/bulk-decide', {
+            decision: 'approve',
+            media_ids: [bulk.mediaId],
+            reason,
+          }),
+        ),
       ]);
       await Bun.sleep(750);
       expect(settled).toEqual({ single: false, bulk: false });
