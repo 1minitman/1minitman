@@ -34,12 +34,21 @@ import {
 export const LIVENESS_TEMPLATE_JOB = 'liveness.template';
 export const LivenessTemplateJobSchema = z.strictObject({ session_id: z.uuid() });
 
-/** Passed sessions whose template is not stored yet (no template at least as new as the pass). */
+/**
+ * Passed sessions whose template is not stored yet (no template at least as new as the pass), for a
+ * member whose latest biometric consent is a grant given no later than the pass: a withdrawal
+ * (which deletes the template, P-0416) is never undone by an older pass, and a pass from before a
+ * new grant does not count (review on #413).
+ */
 export const TEMPLATE_DUE = sql`
   ls.status = 'pass' AND ls.completed_at IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM face_templates f
                    WHERE f.user_id = ls.user_id AND f.deleted_at IS NULL
-                     AND COALESCE(f.rotated_at, f.created_at) >= ls.completed_at)`;
+                     AND COALESCE(f.rotated_at, f.created_at) >= ls.completed_at)
+  AND EXISTS (SELECT 1 FROM (SELECT c.action, c.created_at FROM consent_records c
+                              WHERE c.user_id = ls.user_id AND c.kind = 'biometric'
+                              ORDER BY c.created_at DESC, c.id DESC LIMIT 1) latest
+               WHERE latest.action = 'granted' AND latest.created_at <= ls.completed_at)`;
 
 interface SessionRow {
   id: string;
@@ -128,8 +137,8 @@ export const createLivenessTemplate = (deps: LivenessTemplateDeps) =>
                                       consent_record_id)
           VALUES (${session.user_id}::uuid, ${session.vendor}, ${Buffer.from(sealed)}, ${fingerprint},
                   (SELECT id FROM consent_records
-                    WHERE user_id = ${session.user_id}::uuid AND kind = 'biometric'
-                    ORDER BY created_at DESC LIMIT 1))
+                    WHERE user_id = ${session.user_id}::uuid AND kind = 'biometric' AND action = 'granted'
+                    ORDER BY created_at DESC, id DESC LIMIT 1))
           ON CONFLICT (user_id) DO UPDATE
              SET vendor = EXCLUDED.vendor, vendor_template_ref_enc = EXCLUDED.vendor_template_ref_enc,
                  dedupe_fingerprint = EXCLUDED.dedupe_fingerprint,

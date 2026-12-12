@@ -143,6 +143,16 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
     });
   });
 
+  test('a deleted template is not a live one: no match is required', async () => {
+    const member = await newMember();
+    await worker.db.execute(
+      sql`UPDATE face_templates SET deleted_at = now() WHERE user_id = ${member}::uuid`,
+    );
+    const id = await upload(member, 'photo');
+    await runJob(id, providers({ face: 'no_match' }));
+    expect(await asset(id)).toMatchObject({ status: 'active', face_match: 'not_required' });
+  });
+
   test('a matched, approved photo becomes active: metadata stripped, rendition stored, strength recomputed', async () => {
     const member = await newMember();
     const id = await upload(member, 'photo');

@@ -64,8 +64,8 @@ describe.skipIf(!databaseTestsReady)('liveness.template on PostgreSQL and S3 (P-
       INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
       VALUES (${id}::uuid, ${`Liv${n}x`}, DATE '1995-01-01', 'woman', 'men', 'long_term')`);
     await worker.db.execute(sql`
-      INSERT INTO consent_records (user_id, kind, action, version, screen_code)
-      VALUES (${id}::uuid, 'biometric', 'granted', '1.0', 'B3')`);
+      INSERT INTO consent_records (user_id, kind, action, version, screen_code, created_at)
+      VALUES (${id}::uuid, 'biometric', 'granted', '1.0', 'B3', now() - interval '1 hour')`);
     return id;
   };
   const passed = async (memberId: string, minutesAgo = 1) => {
@@ -210,6 +210,35 @@ describe.skipIf(!databaseTestsReady)('liveness.template on PostgreSQL and S3 (P-
     expect(links).toHaveLength(0);
   });
 
+  test('each trigger alone sends the session to manual review: a ban-retained template, a banned account', async () => {
+    const manual = async (sessionId: string) => {
+      const [row] = await worker.db.execute<{ manual: boolean }>(
+        sql`SELECT sent_to_manual_review AS manual FROM liveness_sessions WHERE id = ${sessionId}::uuid`,
+      );
+      return row!.manual;
+    };
+    // A template kept for a ban, on an account not (or no longer) marked banned.
+    const kept = await newMember();
+    const keptFp = fingerprint();
+    await worker.db.execute(sql`
+      INSERT INTO face_templates (user_id, vendor, vendor_template_ref_enc, dedupe_fingerprint, deleted_at, retained_for_ban)
+      VALUES (${kept}::uuid, 'test', '\\x01'::bytea, ${Buffer.from(keptFp)}, now(), true)`);
+    const first = await newMember();
+    const firstSession = await passed(first);
+    await runJob(firstSession, { fingerprint: keptFp });
+    expect(await manual(firstSession)).toBe(true);
+    // A live template on an account marked banned.
+    const banned = await newMember('banned');
+    const bannedFp = fingerprint();
+    await worker.db.execute(sql`
+      INSERT INTO face_templates (user_id, vendor, vendor_template_ref_enc, dedupe_fingerprint)
+      VALUES (${banned}::uuid, 'test', '\\x01'::bytea, ${Buffer.from(bannedFp)})`);
+    const second = await newMember();
+    const secondSession = await passed(second);
+    await runJob(secondSession, { fingerprint: bannedFp });
+    expect(await manual(secondSession)).toBe(true);
+  });
+
   test('a photo accepted before the face check is hidden when it then fails the match (rule 10)', async () => {
     const member = await newMember();
     const main = await activeMedia(member, 'photo', 1, true);
@@ -266,6 +295,51 @@ describe.skipIf(!databaseTestsReady)('liveness.template on PostgreSQL and S3 (P-
       vendorSessionId: 's1',
     });
     expect(local.dedupeFingerprint).toBeNull();
+  });
+
+  test('after a withdrawal an older pass stores nothing; a pass after a new grant does', async () => {
+    const member = await newMember();
+    const before = await passed(member, 30);
+    await runJob(before);
+    expect(await template(member)).toBeDefined();
+    // Consent withdrawn (P-0416): the template deleted and a withdrawn consent row.
+    await worker.db.execute(
+      sql`UPDATE face_templates SET deleted_at = now() WHERE user_id = ${member}::uuid`,
+    );
+    await worker.db.execute(sql`
+      INSERT INTO consent_records (user_id, kind, action, version, screen_code, created_at)
+      VALUES (${member}::uuid, 'biometric', 'withdrawn', '1.0', 'PM4', now() - interval '10 minutes')`);
+    const sent: string[] = [];
+    const queue = {
+      send: (_name: string, data: { session_id: string }) => (
+        sent.push(data.session_id),
+        Promise.resolve('job')
+      ),
+    };
+    await pollLivenessTemplates({ database: worker, queue: queue as never, batchSize: 500 });
+    expect(sent).not.toContain(before);
+    await runJob(before);
+    const [after] = await worker.db.execute<{ deleted: boolean }>(
+      sql`SELECT deleted_at IS NOT NULL AS deleted FROM face_templates WHERE user_id = ${member}::uuid`,
+    );
+    expect(after!.deleted).toBe(true);
+    // A pass from before a new grant still does not count; one after it does.
+    await worker.db.execute(sql`
+      INSERT INTO consent_records (user_id, kind, action, version, screen_code, created_at)
+      VALUES (${member}::uuid, 'biometric', 'granted', '1.0', 'B3', now() - interval '5 minutes')`);
+    const stale = await passed(member, 8);
+    await runJob(stale);
+    expect((await template(member))!.consented).toBe(true);
+    const [still] = await worker.db.execute<{ deleted: boolean }>(
+      sql`SELECT deleted_at IS NOT NULL AS deleted FROM face_templates WHERE user_id = ${member}::uuid`,
+    );
+    expect(still!.deleted).toBe(true);
+    await runJob(await passed(member, 1));
+    const [stored] = await worker.db.execute<{ deleted: boolean; consent_action: string }>(sql`
+      SELECT f.deleted_at IS NOT NULL AS deleted, c.action::text AS consent_action
+        FROM face_templates f JOIN consent_records c ON c.id = f.consent_record_id
+       WHERE f.user_id = ${member}::uuid`);
+    expect(stored).toEqual({ deleted: false, consent_action: 'granted' });
   });
 
   test('the poller sends passed sessions without a template, once each', async () => {
