@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
 import { createDatabase, type Database } from './client';
-import { endLiveIntro, expireIntroSession } from './messaging-expiry';
+import { endLiveIntro, expireDmRequest, expireIntroSession } from './messaging-expiry';
 import { databaseReady, withSharedTablesLock } from './test-env';
 import { withWorkerTx } from './transactions';
 
-// The intro expiry writes (MOD-08-WRK-01; P-0440; TRX-242; GAP-MOD08-05, GAP-MOD08-20). Every row is this run's own and removed after.
+// The intro and DM request expiry writes (MOD-08-WRK-01, -03; P-0440, P-0441; TRX-242;
+// GAP-MOD08-05, GAP-MOD08-20). Every row is this run's own and removed after.
 
 const workerUrl = process.env.WORKER_DATABASE_URL;
 const run = crypto.randomUUID().slice(0, 8);
@@ -135,5 +136,45 @@ describe.skipIf(!databaseReady || !workerUrl)('intro and request expiry writes',
     const untimed = await intro('live', { untimed: true });
     expect(await withWorkerTx(db, (tx) => endLiveIntro(tx, untimed.sessionId, 24))).toBeNull();
     expect(await withWorkerTx(db, (tx) => endLiveIntro(tx, i.sessionId, 24))).toBeNull();
+  });
+
+  test('a pending or filtered request expires and closes its conversation; an answered one does not', async () => {
+    const make = async (status: string) => {
+      const [x, y] = [await user(), await user()].sort();
+      const conversation = await conversationFor(x!, y!, 'direct_spec', null);
+      const [row] = await db.db.execute<{ id: string }>(sql`
+        INSERT INTO dm_requests (conversation_id, sender_id, recipient_id, kind, note, status,
+                                 responded_at, expires_at)
+        VALUES (${conversation}::uuid, ${x}::uuid, ${y}::uuid, 'direct_spec', 'Hello there',
+                ${status}::dm_status_t,
+                ${['accepted', 'declined'].includes(status) ? sql`now()` : sql`NULL`},
+                now() - interval '1 minute')
+        RETURNING id::text AS id`);
+      return { id: row!.id, conversation, sender: x!, recipient: y! };
+    };
+    for (const status of ['pending', 'filtered']) {
+      const r = await make(status);
+      expect(await withWorkerTx(db, (tx) => expireDmRequest(tx, r.id))).toEqual({
+        requestId: r.id,
+        conversationId: r.conversation,
+        senderId: r.sender,
+        recipientId: r.recipient,
+        conversationClosed: true,
+      });
+      const [c] = await db.db.execute<{ state: string; closed_reason: string; status: string }>(sql`
+        SELECT c.state::text AS state, c.closed_reason, d.status::text AS status
+          FROM conversations c JOIN dm_requests d ON d.conversation_id = c.id WHERE d.id = ${r.id}::uuid`);
+      expect(c).toEqual({ state: 'closed', closed_reason: 'expired', status: 'expired' });
+    }
+    // Conversation already closed: the request still expires.
+    const closed = await make('pending');
+    await db.db.execute(sql`
+      UPDATE conversations SET state = 'closed', closed_at = now(), closed_reason = 'blocked'
+       WHERE id = ${closed.conversation}::uuid`);
+    expect(
+      (await withWorkerTx(db, (tx) => expireDmRequest(tx, closed.id)))?.conversationClosed,
+    ).toBe(false);
+    const accepted = await make('accepted');
+    expect(await withWorkerTx(db, (tx) => expireDmRequest(tx, accepted.id))).toBeNull();
   });
 });

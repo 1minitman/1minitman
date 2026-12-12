@@ -119,6 +119,12 @@ export type {
   UnmatchInput,
   UnmatchResult,
 } from './messaging';
-// MOD-08-WRK-01 (P-0440, TRX-242): the intro expiry writes, shared with MOD-08-API-04.
-export { endLiveIntro, EXPIRED_CLOSE_REASON, expireIntroSession } from './messaging-expiry';
-export type { EndedIntro, ExpiredIntro } from './messaging-expiry';
+// MOD-08-WRK-01 and -03 (P-0440, P-0441, TRX-242, TRX-245): the intro and DM request expiry
+// writes, shared with MOD-08-API-04.
+export {
+  endLiveIntro,
+  EXPIRED_CLOSE_REASON,
+  expireDmRequest,
+  expireIntroSession,
+} from './messaging-expiry';
+export type { EndedIntro, ExpiredDmRequest, ExpiredIntro } from './messaging-expiry';

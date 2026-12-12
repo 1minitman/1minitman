@@ -1,9 +1,9 @@
 import { sql } from 'drizzle-orm';
 import type { Tx } from './transactions';
 
-// Expiry writes shared by the worker's `intro.expire` (MOD-08-WRK-01, P-0440, TRX-242) and
-// MOD-08-API-04, so a system expiry and an API one leave the session, the match and the
-// conversation the same. Each runs in the caller's transaction and
+// Expiry writes shared by the worker's `intro.expire` and `dm.expire` (MOD-08-WRK-01 and -03,
+// P-0440, P-0441, TRX-242, TRX-245) and MOD-08-API-04, so a system expiry and an API one leave
+// the session, the match, the request and the conversation the same. Each runs in the caller's transaction and
 // changes a row only from the state it expects, answering null when there was nothing to change.
 
 /** The close reason of a conversation ended by an expiry (GAP-MOD08-20, migration 0072). */
@@ -105,4 +105,47 @@ export const endLiveIntro = async (
         decideBy: row.decide_by,
       }
     : null;
+};
+
+export interface ExpiredDmRequest {
+  requestId: string;
+  conversationId: string;
+  senderId: string;
+  recipientId: string;
+  /** False when the conversation was already closed. */
+  conversationClosed: boolean;
+}
+
+/**
+ * Expires an unanswered Direct Spec or group DM request (plan §6 `dm.expire`): `pending` or
+ * `filtered` becomes `expired`, and its conversation is closed `expired`.
+ */
+export const expireDmRequest = async (
+  tx: Tx,
+  requestId: string,
+): Promise<ExpiredDmRequest | null> => {
+  const [request] = await tx.execute<{
+    id: string;
+    conversation_id: string;
+    sender_id: string;
+    recipient_id: string;
+  }>(sql`
+    UPDATE dm_requests SET status = 'expired'
+     WHERE id = ${requestId}::uuid AND status IN ('pending', 'filtered')
+    RETURNING id::text AS id, conversation_id::text AS conversation_id,
+              sender_id::text AS sender_id, recipient_id::text AS recipient_id`);
+  if (!request) return null;
+  const closed = await tx.execute<{ id: string }>(sql`
+    UPDATE conversations
+       SET state = 'closed', closed_at = now(), closed_reason = ${EXPIRED_CLOSE_REASON},
+           updated_at = now()
+     WHERE id = ${request.conversation_id}::uuid AND state <> 'closed'
+    RETURNING id`);
+  return {
+    requestId: request.id,
+    conversationId: request.conversation_id,
+    senderId: request.sender_id,
+    recipientId: request.recipient_id,
+    conversationClosed: closed.length > 0,
+  };
 };
