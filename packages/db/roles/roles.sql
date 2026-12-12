@@ -85,13 +85,29 @@ BEGIN
 END $$;
 -- What a member may change on their own rows (migration 0071, TRX-243; the row policies
 -- cp_member_update and messages_sender_update pick the row): on a participant row, their read
--- position, unread count, mute, archive, hide and read-receipt choice; on a message they sent, its
--- body, edited_at and deleted_at (the soft delete). Slot, read-only and safety columns are set by
--- definer functions and the worker. Same pattern: table UPDATE taken back, columns granted by name.
+-- position, unread count, mute, archive and read-receipt choice; on a message they sent, its
+-- body and deleted_at (the soft delete). Slot, read-only, hidden and safety columns are set by
+-- definer functions and the worker; hidden_at is set by the block and unmatch flows and
+-- messages.edited_at has no member action (MOD-08 plan §3.2), so neither is granted (migration
+-- 0074, TRX-250). Same pattern: table UPDATE taken back, columns granted by name.
 REVOKE UPDATE ON conversation_participants, messages FROM app_api;
-GRANT UPDATE (last_read_message_id, last_read_at, unread_count, muted_until, archived_at, hidden_at,
+GRANT UPDATE (last_read_message_id, last_read_at, unread_count, muted_until, archived_at,
               send_read_receipts) ON conversation_participants TO app_api;
-GRANT UPDATE (body, edited_at, deleted_at) ON messages TO app_api;
+GRANT UPDATE (body, deleted_at) ON messages TO app_api;
+-- What a member writes on insert (migration 0074, TRX-250; the row policies messages_send,
+-- intro_messages_send and dm_requests_send pick the row): the member-chosen columns only. Server
+-- columns take their defaults (created_at, safety_flags, safety_verdict, status, spam_score,
+-- is_cross_border, expires_at, delete_after, kept) or are set by definer functions and the worker
+-- (transcript, edited_at, deleted_at, responded_at). Messages are inserted through the parent, so
+-- the parent's column grant is the one checked. A column named in an INSERT needs the grant even
+-- when its value is DEFAULT, so the member API names its columns. A table-wide REVOKE takes the
+-- column grants with it, so each run starts from the names below.
+REVOKE INSERT ON messages, intro_messages, dm_requests FROM app_api;
+GRANT INSERT (conversation_id, id, sender_id, kind, body, reply_to_id, effect_key, meetup_id)
+  ON messages TO app_api;
+GRANT INSERT (id, intro_session_id, sender_id, kind, body, media_id, duration_ms) ON intro_messages TO app_api;
+GRANT INSERT (id, conversation_id, sender_id, recipient_id, kind, note, group_id, replied_prompt_answer_id)
+  ON dm_requests TO app_api;
 -- The environment marker (migration 0042, TRX-187): every login reads it, only the migration role
 -- writes it, so no app login can change what app_env() reports.
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON app_environment FROM app_api, app_admin_api, app_worker;
@@ -114,6 +130,9 @@ GRANT EXECUTE ON FUNCTION record_reaction(uuid, uuid, reaction_t, uuid, feed_sur
 GRANT EXECUTE ON FUNCTION undo_reaction(uuid, uuid, text) TO app_api, app_worker;
 GRANT EXECUTE ON FUNCTION decide_intro(uuid, uuid, intro_decision_t) TO app_api, app_worker;
 GRANT EXECUTE ON FUNCTION unmatch(uuid, uuid) TO app_api, app_worker;
+-- The intro message write path (migration 0074, TRX-250), same actor guard.
+GRANT EXECUTE ON FUNCTION send_intro_message(uuid, uuid, prompt_answer_kind_t, text, uuid, int, safety_verdict_t)
+  TO app_api, app_worker;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;
