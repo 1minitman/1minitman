@@ -4831,14 +4831,43 @@ export interface components {
             /** @enum {string} */
             channel: "email" | "sms" | "whatsapp" | "voice";
         };
-        DeviceVerifyResponse: (components["schemas"]["MemberSignedIn"] & {
+        DeviceVerifyResponse: components["schemas"]["MemberConfirmedSignedIn"] | components["schemas"]["MemberWebConfirmedSignedIn"];
+        MemberConfirmedSignedIn: {
+            /** @enum {string} */
+            status: "signed_in";
+            /** @enum {string} */
+            token_type: "Bearer";
+            access_token: string;
+            /** Format: date-time */
+            access_token_expires_at: string;
+            refresh_token: string;
+            /** Format: date-time */
+            refresh_token_expires_at: string;
+            /** @enum {string} */
+            account_status: "onboarding" | "active" | "restricted" | "suspended" | "banned" | "deletion_pending";
+            onboarding_step: number | null;
+            new_device: boolean;
             device: components["schemas"]["ConfirmedDevice"];
-        }) | (components["schemas"]["MemberWebSignedIn"] & {
-            device: components["schemas"]["ConfirmedDevice"];
-        });
+        };
         ConfirmedDevice: {
             name: string | null;
             city: string | null;
+        };
+        MemberWebConfirmedSignedIn: {
+            /** @enum {string} */
+            status: "signed_in";
+            /** @enum {string} */
+            token_type: "Bearer";
+            access_token: string;
+            /** Format: date-time */
+            access_token_expires_at: string;
+            /** Format: date-time */
+            refresh_token_expires_at: string;
+            /** @enum {string} */
+            account_status: "onboarding" | "active" | "restricted" | "suspended" | "banned" | "deletion_pending";
+            onboarding_step: number | null;
+            new_device: boolean;
+            device: components["schemas"]["ConfirmedDevice"];
         };
         DeviceVerifyRequest: {
             pending_token: string;

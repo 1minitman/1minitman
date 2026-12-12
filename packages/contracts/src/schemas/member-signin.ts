@@ -76,12 +76,19 @@ export const ConfirmedDeviceSchema = z
   .object({ name: z.string().nullable(), city: z.string().nullable() })
   .openapi('ConfirmedDevice');
 
-/** `POST /v1/auth/device/verify` (L3): signed in on the confirmed device, and that device. */
+/**
+ * `POST /v1/auth/device/verify` (L3): signed in on the confirmed device, and that device. Each
+ * branch lists the signed-in fields itself (not by reference), so every field of the answer it
+ * replaces stays visible to the contract checks.
+ */
+export const ConfirmedSignedInSchema = z
+  .object({ ...SignedInSchema.shape, device: ConfirmedDeviceSchema })
+  .openapi('MemberConfirmedSignedIn');
+export const WebConfirmedSignedInSchema = z
+  .object({ ...WebSignedInSchema.shape, device: ConfirmedDeviceSchema })
+  .openapi('MemberWebConfirmedSignedIn');
 export const DeviceVerifyResponseSchema = z
-  .union([
-    SignedInSchema.extend({ device: ConfirmedDeviceSchema }),
-    WebSignedInSchema.extend({ device: ConfirmedDeviceSchema }),
-  ])
+  .union([ConfirmedSignedInSchema, WebConfirmedSignedInSchema])
   .openapi('DeviceVerifyResponse');
 export type DeviceVerifyResponse = z.infer<typeof DeviceVerifyResponseSchema>;
 
