@@ -739,6 +739,75 @@ describe.skipIf(!url)('A12 badge review on PostgreSQL', () => {
     });
   });
 
+  // The ban authority is checked in a scope covering the member (review of #412): users.ban held
+  // only for another country never lends the reviewer a ban for this member.
+  test('also ban with users.ban scoped to another country: decision kept, cause permission, no approval', async () => {
+    const reviewer = await makeAdmin('ghbanner', { kind: 'global' });
+    await withAdminTx(database, async (tx) => {
+      const [role] = await tx
+        .insert(adminRoles)
+        .values({
+          key: `t_badge_ghban_${letters}`,
+          name: 'Test Ghana ban',
+          description: 'A12 badge review test role',
+        })
+        .returning({ id: adminRoles.id });
+      roleIds.push(role!.id);
+      await tx
+        .insert(adminRolePermissions)
+        .values({ roleId: role!.id, permissionKey: 'users.ban' });
+      await tx.insert(adminUserRoles).values({
+        adminId: reviewer.adminId,
+        roleId: role!.id,
+        scopeKind: 'country',
+        scopeValue: 'GH',
+      });
+    });
+    const { appId, userId } = await application(); // a Nigerian member
+    const res = await call(reviewer, 'POST', `/badges/${appId}/decide`, fraud, { on: banApp });
+    expect(res.status).toBe(200);
+    expect(await json(res)).toMatchObject({
+      ban_requested: false,
+      ban_cause: 'permission',
+      ban_approval_id: null,
+    });
+    expect(await appState(appId)).toMatchObject({
+      status: 'not_approved',
+      is_fraud: true,
+      approval_id: null,
+    });
+    expect(await auditOf(userId)).toEqual([]);
+  });
+
+  // A decided application is not reviewable (review of #412): a second decision, with another
+  // Idempotency-Key, is refused and changes nothing.
+  test('a second decide on a decided application: 409 illegal_state, nothing changes', async () => {
+    const { appId, userId } = await application();
+    const first = await call(global, 'POST', `/badges/${appId}/decide`, refusal);
+    expect(first.status).toBe(200);
+    const second = await call(global, 'POST', `/badges/${appId}/decide`, {
+      decision: 'approve',
+      reason,
+    });
+    expect(second.status).toBe(409);
+    expect(await json(second)).toMatchObject({ reason: 'illegal_state' });
+    expect(await appState(appId)).toMatchObject({ status: 'not_approved' });
+    expect(await auditOf(appId)).toEqual(['badge.not_approve']);
+    expect(await actionsOf(appId)).toHaveLength(1);
+    expect(await noticesOf(userId)).toEqual(['N29']);
+
+    // The application's own status guards decide, even when a case is still open (a decided
+    // application next to a queued case): the case alone does not make it reviewable.
+    const stale = await application({ status: 'approved', caseStatus: 'queued' });
+    const again = await call(global, 'POST', `/badges/${stale.appId}/decide`, refusal);
+    expect(again.status).toBe(409);
+    expect(await json(again)).toMatchObject({ reason: 'illegal_state' });
+    expect(await appState(stale.appId)).toMatchObject({ status: 'approved' });
+    expect(await auditOf(stale.appId)).toEqual([]);
+    expect(await actionsOf(stale.appId)).toHaveLength(0);
+    expect(await noticesOf(stale.userId)).toEqual([]);
+  });
+
   test('decide refuses while a vendor result is pending (409) or the payment is missing (402)', async () => {
     const pending = await application({ livenessPending: true });
     const waiting = await call(global, 'POST', `/badges/${pending.appId}/decide`, {
