@@ -12,6 +12,10 @@ export const ROLE = {
 export const THIRD_ADMIN_ID = '00000000-0000-4000-8000-0000000000a2';
 export const PENDING_ID = '00000000-0000-4000-8000-00000000c41e';
 export const REJECTED_ID = '00000000-0000-4000-8000-00000000d7a3';
+/** Approved requests named only by the history rows (TRX-195). */
+const GRANT_APPROVAL_ID = '00000000-0000-4000-8000-00000000e1a1';
+const EDIT_APPROVAL_ID = '00000000-0000-4000-8000-00000000e1a2';
+const CLONE_APPROVAL_ID = '00000000-0000-4000-8000-00000000e1a3';
 
 const perm = (
   key: string,
@@ -293,6 +297,9 @@ const historyRow = (
     grantee_display_name: string | null;
     reason: string | null;
     approval_id: string | null;
+    requester_display_name: string | null;
+    approver_display_name: string | null;
+    source_role_name: string | null;
     before: Record<string, unknown> | null;
     after: Record<string, unknown> | null;
   }> = {},
@@ -309,12 +316,19 @@ const historyRow = (
   grantee_display_name: null,
   reason: null,
   approval_id: null,
+  requester_display_name: null,
+  approver_display_name: null,
+  source_role_name: null,
   before: null,
   after: null,
   ...change,
 });
 
-/** The Lagos role's audit rows, newest first, in two pages (TRX-183). */
+/**
+ * The Lagos role's audit rows, newest first, in two pages (TRX-183). The pending request has a
+ * requester and no approver; each executed row is written by its approver and names who asked
+ * (TRX-195); the role was cloned from the reviewer role.
+ */
 export const roleHistory = () => [
   [
     historyRow('105', '2026-11-21T12:00:00.000Z', 'role.permissions.set.request', {
@@ -322,6 +336,7 @@ export const roleHistory = () => [
       admin_display_name: 'Bola Admin',
       reason: 'Night shift cover',
       approval_id: PENDING_ID,
+      requester_display_name: 'Bola Admin',
       after: { status: 'pending', expires_at: '2026-11-24T12:00:00.000Z' },
     }),
     historyRow('104', '2026-11-18T12:00:00.000Z', 'grant.create', {
@@ -329,7 +344,9 @@ export const roleHistory = () => [
       target_id: THIRD_ADMIN_ID,
       grantee_id: THIRD_ADMIN_ID,
       grantee_display_name: 'Tobi Admin',
-      approval_id: REJECTED_ID,
+      approval_id: GRANT_APPROVAL_ID,
+      requester_display_name: 'Femi Ojo',
+      approver_display_name: 'Kemi Admin',
       after: {
         id: '00000000-0000-4000-8000-0000000006a4',
         role_id: ROLE.lagos,
@@ -361,12 +378,24 @@ export const roleHistory = () => [
     }),
     historyRow('102', '2026-11-14T12:00:00.000Z', 'role.update', {
       admin_id: OTHER_ADMIN_ID,
-      admin_display_name: 'Bola Admin',
+      admin_display_name: 'Kemi Admin',
+      approval_id: EDIT_APPROVAL_ID,
+      requester_display_name: 'Bola Admin',
+      approver_display_name: 'Kemi Admin',
       before: { name: 'Lagos reviewer' },
       after: { name: 'Lagos night reviewer' },
     }),
-    historyRow('101', '2026-11-02T12:00:00.000Z', 'role.create', {
-      after: { id: ROLE.lagos, key: 'lagos_night_reviewer', name: 'Lagos reviewer' },
+    historyRow('101', '2026-11-02T12:00:00.000Z', 'role.clone', {
+      approval_id: CLONE_APPROVAL_ID,
+      requester_display_name: 'Bola Admin',
+      approver_display_name: 'Kemi Admin',
+      source_role_name: 'Badge and media reviewer',
+      after: {
+        id: ROLE.lagos,
+        key: 'lagos_night_reviewer',
+        name: 'Lagos reviewer',
+        source_role_id: ROLE.reviewer,
+      },
     }),
   ],
 ];
