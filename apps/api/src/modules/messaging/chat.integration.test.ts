@@ -131,6 +131,12 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       await admin.db.execute(sql`
         UPDATE conversations SET state = 'closed', closed_at = now(), closed_reason = 'declined'
          WHERE id = ${ended}::uuid`);
+      // A conversation the caller has hidden is not searched either (body or nickname).
+      const hidden = await conversation(me, await member('Meethidden'));
+      await message(hidden, me, 'meet hidden', 1);
+      await admin.db.execute(sql`
+        UPDATE conversation_participants SET hidden_at = now()
+         WHERE conversation_id = ${hidden}::uuid AND user_id = ${me}::uuid`);
       const meet = await reader().search(me, { pattern: containsPattern('meet'), limit: 10 });
       expect(meet!.map((h) => [h.matched, h.conversationId, h.messageBody])).toEqual([
         ['message', withBo, 'meet tomorrow'],
