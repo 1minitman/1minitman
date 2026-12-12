@@ -1,7 +1,7 @@
 -- 0065 · MOD-07-DB-followup-config-groups (P-0426; GAP-MOD07-11, decided by the coordinator on
 -- 12 Dec 2026): the config keys that 0062's prefix map (GAP-MOD07-09) left without a group. A24
--- lists every key in its group, so each of the remaining 15 prefixes takes the group decided for
--- it. A key that already has a group keeps it (`otp.%` and `nickname.%` stay as 0018 set them).
+-- lists every key in its group, so each of the remaining 15 prefixes, and `profile.%`, takes the
+-- group decided for it. A key that already has a group keeps it (`otp.%` and `nickname.%` stay as 0018 set them).
 -- Phase: expand; data only.
 --
 -- Run notes
@@ -24,3 +24,6 @@ UPDATE remote_config SET group_key = 'notifications' WHERE key LIKE 'email.%' AN
 UPDATE remote_config SET group_key = 'notifications' WHERE key LIKE 'newsletter.%' AND group_key IS NULL;
 UPDATE remote_config SET group_key = 'privacy' WHERE key LIKE 'privacy.%' AND group_key IS NULL;
 UPDATE remote_config SET group_key = 'auth' WHERE key LIKE 'security.%' AND group_key IS NULL;
+-- `profile.%` (0049's profile.strength_weights, MOD-04-API-01) joins the member profile group, with
+-- nickname.% and media.% (coordinator, 12 Dec 2026; review of #421).
+UPDATE remote_config SET group_key = 'presence' WHERE key LIKE 'profile.%' AND group_key IS NULL;

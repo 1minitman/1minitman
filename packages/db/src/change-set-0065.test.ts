@@ -64,7 +64,36 @@ describe.skipIf(!ready)('migration 0065: the remaining A24 config groups', () =>
     const [row] = await owner<{ ungrouped: string[] }[]>`
       SELECT coalesce(array_agg(key ORDER BY key), '{}') AS ungrouped FROM remote_config
        WHERE group_key IS NULL AND NOT starts_with(key, 'test.')`;
-    expect(row?.ungrouped).toEqual([]);
+    const ungrouped = row?.ungrouped ?? [];
+    if (ungrouped.length > 0) {
+      throw new Error(
+        `remote_config keys without a group: ${ungrouped.join(', ')}. A24 lists every key in its ` +
+          'group: a seed INSERT sets group_key explicitly (coordinator, 12 Dec 2026; GAP-MOD07-11).',
+      );
+    }
+  });
+
+  // 0049 (MOD-04-API-01) seeds profile.strength_weights on another branch: a profile key with no
+  // group, inserted here and rolled back, takes `presence` when the file runs (review of #421).
+  test('a profile.% key takes the presence group', async () => {
+    const file = await Bun.file(
+      new URL('../migrations/0065_config_groups_remaining.sql', import.meta.url),
+    ).text();
+    const rollback = new Error('rollback');
+    await owner
+      .begin(async (tx) => {
+        await tx`
+          INSERT INTO remote_config (key, value, value_type, description, is_public, source_ref)
+          VALUES ('profile.test_0065', '1', 'int', 'A test key with no group', false, 'test')`;
+        await tx.unsafe(file);
+        const [row] = await tx<{ group_key: string | null }[]>`
+          SELECT group_key FROM remote_config WHERE key = 'profile.test_0065'`;
+        expect(row?.group_key).toBe('presence');
+        throw rollback;
+      })
+      .catch((error: unknown) => {
+        if (error !== rollback) throw error;
+      });
   });
 
   test('run a second time, the file changes nothing', async () => {
