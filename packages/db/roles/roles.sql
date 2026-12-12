@@ -88,7 +88,7 @@ GRANT SELECT (id, purpose, channel, user_id, destination_hash, destination_hint,
               provider_msg_id, device_id, ip, created_at)
   ON otp_challenges TO app_admin_api;
 GRANT SELECT (id, user_id, device_id, provider, platform, os_permission, is_active, last_success_at,
-              invalidated_at, created_at)
+              invalidated_at, created_at, token_last4)
   ON push_tokens TO app_admin_api;
 GRANT SELECT (id, user_id, provider, method, card_brand, exp_month, exp_year, is_default, created_at,
               updated_at, removed_at)

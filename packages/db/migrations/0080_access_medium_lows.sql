@@ -13,7 +13,9 @@
 --      by SMS), edits the descriptive fields, and removes by setting removed_at. (roles.sql.)
 -- M6 · The admin API reads every column of the member credential, token and payment tables except
 --      the secret ones: password_hash, token_hash, code_hash, push_tokens.token and
---      provider_token_ref. Column grants only: roles.sql.
+--      provider_token_ref. Column grants only: roles.sql. The Member 360 devices tab shows a push
+--      token's last four characters: they are the generated column push_tokens.token_last4, so the
+--      admin API reads them without the token (coordinator, 12 Dec 2026).
 -- L2 · Partitions carry exactly the table privileges of their parent, never more, and none for the
 --      two API roles where the parent has row security (the rows are reached through the parent):
 --      match_partition_privileges() applies that to one partition; roles.sql applies it to every
@@ -57,6 +59,12 @@ CREATE POLICY trusted_member_add ON trusted_contacts FOR INSERT
               AND opted_in_at IS NULL AND opted_out_at IS NULL AND removed_at IS NULL);
 CREATE POLICY trusted_member_edit ON trusted_contacts FOR UPDATE
   USING (user_id = app_current_user_id()) WITH CHECK (user_id = app_current_user_id());
+
+-- M6 -------------------------------------------------------------------------------------------
+-- The masking the Member 360 store applied in its query, kept by the table instead.
+ALTER TABLE push_tokens ADD COLUMN IF NOT EXISTS token_last4 text
+  GENERATED ALWAYS AS (CASE WHEN char_length(token) > 4 THEN right(token, 4) ELSE '' END) STORED;
+COMMENT ON COLUMN push_tokens.token_last4 IS 'The token''s last four characters, empty for a token of four or fewer; what the admin API reads instead of token (migration 0080, M6).';
 
 -- L2 -------------------------------------------------------------------------------------------
 -- Gives one partition the table privileges its parent holds for each app role, and nothing else.

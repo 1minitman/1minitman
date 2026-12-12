@@ -189,6 +189,27 @@ describe.skipIf(!ready)('migration 0080: member and admin access', () => {
     ).toBe('ok');
   });
 
+  test('M6: the admin API reads a push token’s last four characters, kept by the table', async () => {
+    const member = me;
+    const token = `ExponentPushToken[${crypto.randomUUID()}]`;
+    await owner.begin(async (tx) => {
+      await tx`
+        INSERT INTO push_tokens (user_id, token, platform)
+        VALUES (${member}::uuid, ${token}, 'ios'), (${member}::uuid, ${`ab${run}`.slice(0, 4)}, 'android')`;
+    });
+    const rows = await admin<{ token_last4: string }[]>`
+      SELECT token_last4 FROM push_tokens WHERE user_id = ${member}::uuid ORDER BY token_last4 DESC`;
+    expect(rows.map((r) => r.token_last4)).toEqual([token.slice(-4), '']);
+    // Generated: nobody writes it.
+    expect(
+      await attempt(
+        owner,
+        null,
+        (tx) => tx`UPDATE push_tokens SET token_last4 = 'x' WHERE user_id = ${member}::uuid`,
+      ),
+    ).toBe('428C9');
+  });
+
   test('L2: partitions carry their parent’s table privileges, also when created later', async () => {
     // Partitions in `public` only: pg-boss partitions its own tables in `pgboss` once a worker has
     // run (pgboss.job_common), and those are not 0080's (see roles.sql).
