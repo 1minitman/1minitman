@@ -12,7 +12,8 @@ import { derivedState, readApplicationView, type BadgeApplicationView } from './
 //   (`BadgePayment`) becomes `submitted` with `sla_due_at = now + badge.sla_hours`, opens the A12
 //   review case and refreshes the role to PENDING_REVIEW.
 // - fix (B10): a `needs_fix` whose one `fix_step` is redone goes back to `submitted` with a new SLA
-//   and its case re-queued; no new charge.
+//   and its case re-queued; no new charge. `reminder_sent_at` is cleared, so the review reminder
+//   (`badge.reminders`) can follow, as the needs-fix decision clears it for its own reminder.
 // - status (B10): the open application, else the latest.
 // The submit and fix notices have no template yet (GAP-MOD06-20, PLACEHOLDER): none is sent.
 
@@ -153,7 +154,7 @@ export const postgresSubmissionStore = (
       const hours = await slaHours(tx);
       await tx.execute(sql`
         UPDATE badge_applications
-           SET status = 'submitted', current_step = 'pay',
+           SET status = 'submitted', current_step = 'pay', reminder_sent_at = NULL,
                sla_due_at = now() + make_interval(hours => ${hours}::int), updated_at = now()
          WHERE id = ${open.id}::uuid`);
       await queueCase(tx, open.id);

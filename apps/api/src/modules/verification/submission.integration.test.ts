@@ -152,7 +152,7 @@ describe.skipIf(!memberUrl || !adminUrl)('badge submit, status and fix on Postgr
       UPDATE badge_applications
          SET status = 'needs_fix', fix_step = ${fixStep}::badge_step_t,
              steps_done = array_remove(steps_done, ${fixStep}::badge_step_t),
-             current_step = ${fixStep}::badge_step_t, decided_at = now(),
+             current_step = ${fixStep}::badge_step_t, decided_at = now(), reminder_sent_at = now(),
              decision_reason_code = 'synthetic', member_message_key = 'badge.fix.synthetic'
        WHERE id = ${app.id}::uuid`);
     await admin.db.execute(sql`
@@ -302,6 +302,10 @@ describe.skipIf(!memberUrl || !adminUrl)('badge submit, status and fix on Postgr
     const [count] = await admin.db.execute<{ n: number }>(sql`
       SELECT count(*)::int AS n FROM transactions WHERE user_id = ${userId}::uuid`);
     expect(count!.n).toBe(1);
+    // The needs-fix reminder was sent; back in review, the review reminder may follow.
+    const [reminder] = await admin.db.execute<{ sent: boolean }>(sql`
+      SELECT reminder_sent_at IS NOT NULL AS sent FROM badge_applications WHERE id = ${appId}::uuid`);
+    expect(reminder!.sent).toBe(false);
     // Back in review: the old fix step and message are not shown, and fixing again is refused.
     expect(await sandbox().status(userId)).toMatchObject({
       status: 'submitted',
