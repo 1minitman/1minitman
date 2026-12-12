@@ -189,19 +189,30 @@ describe('D17 settings', () => {
 
   it('a refusal puts back only its own field; a quick change that succeeded stays', async () => {
     let refuse!: (error: Error) => void;
+    let accept!: (settings: MemberSettings) => void;
     calls.update
       .mockReturnValueOnce(
         new Promise((_resolve, reject) => {
           refuse = reject;
         }),
       )
-      .mockResolvedValueOnce({ ...SETTINGS, show_active_status: false });
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          accept = resolve;
+        }),
+      );
     await open();
     await fireEvent(screen.getByTestId('settings.planRing'), 'valueChange', false);
     await fireEvent(screen.getByTestId('settings.activeNow'), 'valueChange', false);
+    await waitFor(() => expect(calls.update).toHaveBeenCalledTimes(2));
+    // The second change is saved first, and its answer is in place before the first is refused.
+    accept({ ...SETTINGS, show_active_status: false });
     await waitFor(() => expect(screen.getByTestId('settings.activeNow').props.value).toBe(false));
     refuse(refusal('dependency_unavailable'));
-    await waitFor(() => expect(screen.getByTestId('settings.planRing').props.value).toBe(true));
+    await waitFor(() => expect(screen.getByTestId('settings.error')).toBeOnTheScreen());
+    // Only the refused field goes back: putting back the whole earlier snapshot would turn
+    // "Active now" on again.
+    expect(screen.getByTestId('settings.planRing').props.value).toBe(true);
     expect(screen.getByTestId('settings.activeNow').props.value).toBe(false);
   });
 
