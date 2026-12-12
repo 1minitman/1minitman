@@ -696,6 +696,9 @@ importers:
 
   packages/messaging:
     dependencies:
+      '@1minitman/tokens':
+        specifier: workspace:*
+        version: link:../tokens
       '@formatjs/icu-messageformat-parser':
         specifier: 3.5.23
         version: 3.5.23
