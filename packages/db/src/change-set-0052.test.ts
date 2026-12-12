@@ -31,7 +31,7 @@ describe.skipIf(!ready)('migration 0052: media upload limits', () => {
         min: null,
         max: null,
         unit: 'bytes',
-        group_key: 'media',
+        group_key: 'presence',
       },
       {
         key: 'media.upload.mime_types',
@@ -40,7 +40,7 @@ describe.skipIf(!ready)('migration 0052: media upload limits', () => {
         min: null,
         max: null,
         unit: null,
-        group_key: 'media',
+        group_key: 'presence',
       },
       {
         key: 'media.upload.url_ttl_seconds',
@@ -49,7 +49,7 @@ describe.skipIf(!ready)('migration 0052: media upload limits', () => {
         min: 60,
         max: 3600,
         unit: 'seconds',
-        group_key: 'media',
+        group_key: 'presence',
       },
     ]);
   });
