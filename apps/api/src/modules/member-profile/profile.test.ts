@@ -226,7 +226,7 @@ describe('PATCH /v1/me/profile', () => {
   });
 
   test('a stale, weak or non-version If-Match is 412 and changes nothing', async () => {
-    for (const tag of ['"2"', 'W/"3"', '"abc"']) {
+    for (const tag of ['"2"', 'W/"3"', '"abc"', '"5a"']) {
       const h = harness();
       const res = await patch(appWith(h.service), { bio: 'Hello' }, { 'If-Match': tag });
       expect(res.status).toBe(412);

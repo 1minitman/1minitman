@@ -87,7 +87,8 @@ export const readStrengthInputs = async (
   const [row] = await tx.execute<Record<string, unknown>>(sql`
     SELECT
       (SELECT count(*) FROM profile_media pm JOIN media_assets a ON a.id = pm.media_id
-        WHERE pm.user_id = ${memberId}::uuid AND pm.kind = 'photo' AND pm.hidden_reason IS NULL
+        WHERE pm.user_id = ${memberId}::uuid AND a.user_id = ${memberId}::uuid
+          AND pm.kind = 'photo' AND pm.hidden_reason IS NULL
           AND a.status = 'active' AND a.moderation_status = 'approved' AND a.deleted_at IS NULL)
         AS approved_photos,
       (SELECT count(*) FROM prompt_answers
