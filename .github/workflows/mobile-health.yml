@@ -30,6 +30,16 @@ on:
       - pnpm-lock.yaml
       - budgets.json
       - .github/workflows/mobile-health.yml
+  # develop's own pushes that change what Gradle downloads keep the Gradle cache current
+  # (MOD-00-CI-followup-gradle-cache, P-0466): the cache key follows the lockfile, which changes on
+  # develop most days, and a pull request that restores an older cache downloads the difference
+  # from Maven Central, which throttles the shared runners (HTTP 429).
+  push:
+    branches: [develop]
+    paths:
+      - pnpm-lock.yaml
+      - apps/mobile/android/**
+      - .github/workflows/mobile-health.yml
   schedule:
     - cron: '0 6 * * 1'
   workflow_dispatch:
@@ -109,6 +119,9 @@ jobs:
       # goes to a file, and only the lines naming what each repository answered, and the end of the
       # build, are written to the log. Any other failure, and a third failed resolve, fails the step
       # at once: the build and the budget are never skipped.
+      # A repository that throttled the runner (HTTP 429, Maven Central on 12 Dec 2026, P-0466) is
+      # waited out longer and asked again without --refresh-dependencies: refreshing would ask
+      # again for every library the cache already holds, which is what the throttle counts.
       - name: Release bundle (Android, all processor types)
         working-directory: apps/mobile/android
         env:
@@ -123,10 +136,16 @@ jobs:
             JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew :app:bundleRelease --console=plain \
               -PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86,x86_64 "$@"
           }
+          throttled=false
           for attempt in 1 2 3; do
             status=0
             if [ "$attempt" -eq 1 ]; then
               build 2>&1 | tee "$gradle_log" || status=$?
+            elif [ "$throttled" = true ]; then
+              build --info > "$gradle_log" 2>&1 || status=$?
+              echo "What the repositories answered (try $attempt, after a throttle):"
+              grep -E 'foojay|Resource missing|status code|Could not (GET|HEAD)|Received status' "$gradle_log" | head -n 60 || true
+              tail -n 40 "$gradle_log"
             else
               build --refresh-dependencies --info > "$gradle_log" 2>&1 || status=$?
               echo "What the repositories answered (try $attempt):"
@@ -145,8 +164,15 @@ jobs:
             if [ -z "$answer" ] || [ "$answer" = 000 ]; then answer='no answer'; fi
             echo "Plugin Portal: ${answer} for the foojay-resolver marker."
             if [ "$attempt" -eq 3 ]; then exit "$status"; fi
-            echo "::warning::A Gradle dependency could not be resolved (try $attempt of 3); trying again."
-            sleep $((attempt * 60))
+            if grep -qE 'status code 429|HTTP 429' "$gradle_log"; then
+              throttled=true
+              echo "::warning::A Gradle repository throttled the runner (HTTP 429, try $attempt of 3); waiting, then trying again without refreshing the cache."
+              sleep $((attempt * 120))
+            else
+              throttled=false
+              echo "::warning::A Gradle dependency could not be resolved (try $attempt of 3); trying again."
+              sleep $((attempt * 60))
+            fi
           done
       # bundletool is Google's tool for the store's split APKs (1MM-ADR-0086). It is the release
       # jar, checked against a pinned hash before it is run, as Trivy and gitleaks are: never an
