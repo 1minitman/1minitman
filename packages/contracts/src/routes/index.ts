@@ -29,6 +29,7 @@ export * from './member-recovery';
 export * from './member-me';
 export * from './member-prompts';
 export * from './member-profile';
+export * from './member-preferences';
 export * from './member-media';
 export * from './member-setup';
 export * from './admin-console';

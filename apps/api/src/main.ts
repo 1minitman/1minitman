@@ -84,9 +84,11 @@ import {
 } from './modules/member-identity';
 import {
   createMediaService,
+  createPreferencesService,
   createProfileService,
   pendingRowMediaQueue,
   postgresMediaStore,
+  postgresPreferencesStore,
   postgresProfileStore,
 } from './modules/member-profile';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
@@ -443,6 +445,11 @@ const memberEntitlements = createEntitlementResolver({
       error: error instanceof Error ? error.message : String(error),
     }),
 });
+// MOD-04-API-02: answers, partner preferences and the pool count (P-0385).
+const profilePreferences = createPreferencesService({
+  store: postgresPreferencesStore(database),
+  entitlements: memberEntitlements,
+});
 // MOD-04-API-01: the member's own profile; bio, job title and employer through the abuse rules.
 const memberProfile = createProfileService({
   store: postgresProfileStore(database),
@@ -562,6 +569,7 @@ const app = createApp({
     configBootstrap,
     readOnlyGate,
     memberProfile,
+    profilePreferences,
     ...(memberMedia ? { memberMedia } : {}),
     mediaModeration: {
       moderation: mediaModeration,
