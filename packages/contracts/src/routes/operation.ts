@@ -16,6 +16,8 @@ export const PROBLEM_CONTENT_TYPE = 'application/problem+json';
 /** OpenAPI extension that lists the registry codes a response can carry. */
 export const PROBLEM_CODES_EXTENSION = 'x-problem-codes';
 export const RATE_LIMIT_POLICY_EXTENSION = 'x-rate-limit-policy';
+/** Marks a path in an OpenAPI document whose handler is not built yet (value `not-built`). */
+export const BUILD_STATUS_EXTENSION = 'x-1mm-status';
 
 /** `security: []`: the operation is open (probes, the public website surface). */
 export const NO_AUTH: Record<string, string[]>[] = [];
