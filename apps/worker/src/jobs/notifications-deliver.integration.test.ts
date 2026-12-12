@@ -14,6 +14,13 @@ import {
   type EmailSender,
   type SmsSender,
 } from '@1minitman/messaging';
+import {
+  EMAIL_COPY_FIXTURE_CODES,
+  EMAIL_COPY_FIXTURE_EXPECTED,
+  EMAIL_COPY_FIXTURE_FALLBACK,
+  EMAIL_COPY_FIXTURE_PARAMS,
+  emailCopyFixture,
+} from '@1minitman/messaging/testing/email-copy';
 import { createFieldCipher, localMasterKeySource } from '@1minitman/storage';
 import postgres from 'postgres';
 import {
@@ -36,6 +43,9 @@ import { createNotificationsDeliver } from './notifications-deliver';
 // they are the oldest due rows whatever else the database holds. Every address is synthetic.
 const ready = databaseTestsReady && Boolean(migrationUrl);
 
+// N87: the template whose e-mail must match the A25 preview's (P-0285), from the shared fixture.
+const FIXTURE = EMAIL_COPY_FIXTURE_CODES.worker;
+const fixture = emailCopyFixture(FIXTURE);
 const CODES = [
   'N91',
   'N92',
@@ -46,6 +56,7 @@ const CODES = [
   'N97',
   'N98',
   'N99',
+  FIXTURE,
 ] as const satisfies readonly TestTemplateCode[];
 const CONSOLE = 'https://admin.example.test';
 const SITE = 'https://www.example.test';
@@ -62,6 +73,8 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     await owner`DELETE FROM notifications WHERE template_code IN ${owner(CODES)}`;
     await owner`DELETE FROM notification_templates WHERE code IN ${owner(CODES)}`;
     await owner`DELETE FROM i18n_strings WHERE key LIKE 'test.wrk01a.%'`;
+    await owner`DELETE FROM i18n_strings
+      WHERE key IN ${owner(Object.values(fixture.strings).map((string) => string.key))}`;
     await owner`DELETE FROM email_suppressions WHERE email LIKE ${`%.${run}@example.test`}`;
   };
 
@@ -97,6 +110,8 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     await copy('N94', 'en', 'News', 'News.');
     await template('N95', 'security', 'none');
     await copy('N95', 'en', 'Days', '{count, plural, one {# day} other {# days}}');
+    // Malformed ICU, as validation refuses it (GAP-MOD11-19): only a direct write publishes it.
+    await copy('N95', 'fr', 'Jours', '{count, plural, one {# jour}');
     await template('N96', 'security', 'none');
     await copy('N96', 'en', 'Missing', 'Hi {nobody}');
     // SMS: a body and no title, as an SMS has none.
@@ -109,6 +124,17 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     // A required e-mail in a category whose e-mail is off by default.
     await template('N99', 'likes', 'none');
     await copy('N99', 'en', 'Required', 'Always sent.');
+    await owner`
+      INSERT INTO notification_templates
+        (code, category_key, channels, required_channels, trigger_desc, title_key, body_key,
+         deep_link, throttle_rule)
+      VALUES (${FIXTURE}, 'security', '{email}', '{email}', 'synthetic e-mail copy test',
+              ${fixture.titleKey}, ${fixture.bodyKey}, 'none', 'none')`;
+    for (const string of Object.values(fixture.strings)) {
+      await owner`
+        INSERT INTO i18n_strings (key, locale, value, is_icu, status)
+        VALUES (${string.key}, 'en', ${string.value}, true, 'published')`;
+    }
     const [member] = await owner<{ id: string }[]>`
       INSERT INTO users (email) VALUES (${`member.${run}@example.test`}) RETURNING id`;
     memberId = member!.id;
@@ -286,6 +312,32 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     expect((await state(id)).status).toBe('sent');
   });
 
+  test("e-mail copy: the template's e-mail pair, as the A25 preview shows it (P-0285)", async () => {
+    const id = await other(FIXTURE, { params: EMAIL_COPY_FIXTURE_PARAMS, locale: 'fr' });
+    const { emails, deps: d } = deps();
+    expect((await deliver(d))?.outcome).toEqual({ kind: 'sent' });
+    // fr has no copy: the English e-mail pair (rule 14), not the title and body.
+    expect({ subject: emails[0]?.subject, text: emails[0]?.text }).toEqual(
+      EMAIL_COPY_FIXTURE_EXPECTED,
+    );
+    expect((await state(id)).status).toBe('sent');
+
+    // Half the pair unpublished: both fall back to the title and body.
+    await owner`UPDATE i18n_strings SET status = 'draft'
+                 WHERE key = ${fixture.strings.emailSubject.key} AND locale = 'en'`;
+    try {
+      await other(FIXTURE, { params: EMAIL_COPY_FIXTURE_PARAMS });
+      const second = deps();
+      expect((await deliver(second.deps))?.outcome).toEqual({ kind: 'sent' });
+      expect({ subject: second.emails[0]?.subject, text: second.emails[0]?.text }).toEqual(
+        EMAIL_COPY_FIXTURE_FALLBACK,
+      );
+    } finally {
+      await owner`UPDATE i18n_strings SET status = 'published'
+                   WHERE key = ${fixture.strings.emailSubject.key} AND locale = 'en'`;
+    }
+  });
+
   test('(b) no copy, and (d) no link base: the row stays queued, untouched', async () => {
     const noCopy = await other('N92', { kind: 'contact' });
     const { emails, deps: d } = deps({ consoleOrigin: undefined });
@@ -453,16 +505,21 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     expect(emails).toHaveLength(1);
   });
 
-  test('marketing waits for its slice; copy beyond simple arguments waits; a missing value fails', async () => {
+  test('marketing waits for its slice; plural copy is sent; malformed copy waits; a missing value fails', async () => {
     await other('N94', { kind: 'contact' });
-    const d = deps().deps;
+    const { emails, deps: d } = deps();
     const marketing = await deliver(d);
     expect(marketing?.outcome).toEqual({ kind: 'waiting', reason: 'marketing_not_in_v1' });
-    await other('N95', { kind: 'contact' });
-    const plural = await deliver(d, [marketing!.id]);
-    expect(plural?.outcome).toEqual({ kind: 'waiting', reason: 'copy_unrenderable' });
+    // GAP-MOD11-19 (P-0337): plural copy renders, with the copy's plural rules.
+    await other('N95', { kind: 'contact', params: { count: 3 } });
+    expect((await deliver(d, [marketing!.id]))?.outcome).toEqual({ kind: 'sent' });
+    expect(emails.map(({ text }) => text)).toEqual(['3 days']);
+    const plural = await other('N95', { kind: 'contact', params: { count: 1 }, locale: 'fr' });
+    const malformed = await deliver(d, [marketing!.id]);
+    expect(malformed?.outcome).toEqual({ kind: 'waiting', reason: 'copy_unrenderable' });
+    expect(await state(plural)).toMatchObject({ status: 'queued', attempts: 0 });
     const missing = await other('N96', { kind: 'contact' });
-    expect((await deliver(d, [marketing!.id, plural!.id]))?.outcome).toEqual({
+    expect((await deliver(d, [marketing!.id, malformed!.id]))?.outcome).toEqual({
       kind: 'failed',
       error: 'render_failed:nobody',
     });
