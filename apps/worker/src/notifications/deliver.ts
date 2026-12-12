@@ -11,15 +11,20 @@ import {
   SenderError,
   type Copy,
   type EmailSender,
+  type PushMessage,
+  type PushSender,
+  type PushTicket,
   type SmsSender,
 } from '@1minitman/messaging';
+import { DISCREET_COPY } from '@1minitman/i18n';
 import type { BroadcastContent } from '@1minitman/contracts';
 import { FieldEncryptionUnavailableError, type FieldCipher } from '@1minitman/storage';
 import { sql } from 'drizzle-orm';
 import { BROADCAST_CANCELLED } from './broadcasts';
+import { pushIsSilent, ticketsOutcome } from './push';
 
 // One row of `notifications.deliver` v1: e-mail (MOD-11-WRK-01a, TRX-149), SMS and in-app
-// (MOD-11-WRK-01b, TRX-151); push waits for slice C. Broadcast rows (MOD-11-API-05b, TRX-167) are
+// (MOD-11-WRK-01b, TRX-151), push (MOD-11-WRK-02a, TRX-191). Broadcast rows (MOD-11-API-05b, TRX-167) are
 // delivered as their template's rows are, or, for content written for the broadcast, as that
 // content: an e-mail as written in the member's locale, else English (GAP-MOD11-54); an in-app row
 // waits, as the inbox holds templates only (GAP-MOD11-53). A row of a cancelled broadcast ends
@@ -38,6 +43,13 @@ import { BROADCAST_CANCELLED } from './broadcasts';
 // again, whichever vendor is active by then: it ends `failed` with `send_outcome_unknown`. That
 // covers a run that died after the send, a timeout after the vendor accepted, and a failover in
 // between. The member's resend, after the cool-down, is a new row.
+//
+// Push (TRX-191) goes to every active token of the member whose phone allows it, in one vendor
+// call, at most once like SMS: the marker commits first, and a marked row is never sent again. The
+// vendor's ticket for each device is kept in `notification_push_tickets` for the receipts job
+// (MOD-11-WRK-02c); a device the vendor reports as gone is deactivated at once (rule 12). Inside
+// the member's quiet hours a push goes silently (rule 7), and in discreet mode its words are the
+// fixed discreet text (rule 9).
 //
 // Nothing about the message reaches a log or the `error` column: no address, body, code or token
 // (rule 23). `error` holds a reason word, or the vendor's failure kind and HTTP status.
@@ -63,11 +75,20 @@ export const SMS_SEND_TIMEOUT_MS = DEFAULT_SEND_TIMEOUT_MS;
 export const SMS_LEASE_MS = 5 * 60_000;
 /** The end of an SMS row whose send may or may not have reached the member: never sent again. */
 export const SEND_OUTCOME_UNKNOWN = 'send_outcome_unknown';
+/** The bound on one push call, and its lease, as for SMS (TRX-191 (6)). */
+export const PUSH_SEND_TIMEOUT_MS = DEFAULT_SEND_TIMEOUT_MS;
+export const PUSH_LEASE_MS = SMS_LEASE_MS;
+/** A member with no token that may be sent to (TRX-191 (1)). */
+export const NO_PUSH_TOKEN = 'no_push_token';
+/** Expo's batch size: the newest tokens of a member, at most this many, get the push. */
+export const PUSH_TOKENS_MAX = 100;
 
 export interface DeliveryDeps {
   sender: EmailSender;
   /** The SMS sender of each vendor code this worker can send through. */
   smsSenders: Readonly<Record<string, SmsSender>>;
+  /** Expo (TRX-191); null or absent: push rows wait (`sender_not_configured`). */
+  push?: PushSender | null;
   /** The vendor code that sends one-time codes now (`otpSmsVendor`, GAP-MOD02-33), or null. */
   smsVendor: () => Promise<string | null>;
   /** Null without REDIS_URL: the inbox row is still written; the badge rebuilds on read. */
@@ -117,7 +138,7 @@ export interface Delivered {
   inboxOf?: string;
 }
 
-export type Channel = 'email' | 'sms' | 'in_app';
+export type Channel = 'email' | 'sms' | 'in_app' | 'push';
 
 interface Row {
   id: string;
@@ -137,6 +158,8 @@ interface Row {
   deep_link: string;
   required: string[];
   default_email: boolean;
+  default_push: boolean;
+  bypass_quiet_hours: boolean;
   is_marketing: boolean;
   /** Set on a queued SMS row once its send was marked (TRX-158). */
   provider: string | null;
@@ -151,7 +174,7 @@ const decoder = new TextDecoder();
 const one = async <T>(tx: Tx, query: ReturnType<typeof sql>) =>
   ((await tx.execute(query)) as unknown as T[])[0];
 
-/** The oldest due e-mail, SMS or in-app row not in `skip`, locked; undefined when there is none. */
+/** The oldest due e-mail, SMS, in-app or push row not in `skip`, locked; undefined when none is. */
 const claim = (tx: Tx, skip: readonly string[]) =>
   one<Row>(
     tx,
@@ -161,12 +184,14 @@ const claim = (tx: Tx, skip: readonly string[]) =>
                c.key AS category_key, t.title_key, t.body_key,
                coalesce(b.deep_link, t.deep_link, '') AS deep_link,
                coalesce(t.required_channels::text[], '{}') AS required, c.default_email,
+               c.default_push, coalesce(t.bypass_quiet_hours, false) AS bypass_quiet_hours,
                c.is_marketing, n.provider
           FROM notifications n
           LEFT JOIN notification_templates t ON t.code = n.template_code
           LEFT JOIN broadcast_campaigns b ON b.id = n.broadcast_id
           JOIN notification_categories c ON c.key = coalesce(t.category_key, b.category_key)
-         WHERE n.channel IN ('email', 'sms', 'in_app') AND n.status = 'queued' AND n.scheduled_for <= now()
+         WHERE n.channel IN ('email', 'sms', 'in_app', 'push') AND n.status = 'queued'
+           AND n.scheduled_for <= now()
            AND NOT (n.id = ANY(${`{${skip.join(',')}}`}::uuid[]))
          ORDER BY n.scheduled_for, n.id
          LIMIT 1
@@ -343,6 +368,13 @@ interface RenderedMessage {
 }
 
 const contentOf = (row: Row, content: Content): Step<RenderedMessage> => {
+  if (row.channel === 'push') {
+    const byLocale = content?.push as Record<string, { title: string; body: string }> | undefined;
+    const push = byLocale?.[row.locale] ?? byLocale?.[FALLBACK_LOCALE];
+    return push
+      ? { ok: true, value: { subject: push.title, text: push.body } }
+      : wait('copy_missing');
+  }
   const byLocale = content?.email as Record<string, { subject: string; body: string }> | undefined;
   const message = byLocale?.[row.locale] ?? byLocale?.[FALLBACK_LOCALE];
   return message
@@ -510,7 +542,7 @@ const deliverEmail = async (
   );
 };
 
-/** The second step of an SMS: the send, after the marker committed (TRX-158). */
+/** The second step of an SMS or a push: the send, after the marker committed (TRX-158, TRX-191). */
 export interface PendingSms {
   id: string;
   send(run: RunTx): Promise<Delivered>;
@@ -599,6 +631,189 @@ const deliverSms = async (
   };
 };
 
+/** The member's tokens a push may go to: active, not invalidated, allowed by the phone. */
+const pushTargets = (tx: Tx, userId: string) =>
+  tx.execute(sql`
+    SELECT id, token FROM push_tokens
+     WHERE user_id = ${userId} AND is_active AND invalidated_at IS NULL
+       AND os_permission IN ('granted', 'provisional')
+     ORDER BY created_at DESC, id DESC
+     LIMIT ${PUSH_TOKENS_MAX}`) as unknown as Promise<{ id: string; token: string }[]>;
+
+/**
+ * Quiet hours and discreet mode (rules 7, 9; TRX-191 (3), (4)): the member's settings, else the
+ * column defaults; the local time in the member's own time zone (`profiles.timezone`), else their
+ * market's (`countries.timezone_default` for `users.country`); null when neither names a zone
+ * PostgreSQL knows.
+ */
+const pushSettings = async (tx: Tx, userId: string) => {
+  const found = await one<{
+    discreet: boolean;
+    enabled: boolean;
+    start: string;
+    end: string;
+    local_time: string | null;
+  }>(
+    tx,
+    sql`SELECT coalesce(s.discreet_mode, false) AS discreet,
+               coalesce(s.quiet_hours_enabled, true) AS enabled,
+               coalesce(s.quiet_hours_start, time '23:00')::text AS start,
+               coalesce(s.quiet_hours_end, time '07:00')::text AS "end",
+               to_char(now() AT TIME ZONE z.name, 'HH24:MI') AS local_time
+          FROM users u
+          LEFT JOIN user_settings s ON s.user_id = u.id
+          LEFT JOIN profiles p ON p.user_id = u.id
+          LEFT JOIN countries c ON c.iso2 = u.country
+          LEFT JOIN LATERAL (SELECT name FROM pg_timezone_names
+                              WHERE name = coalesce(p.timezone, c.timezone_default)) z ON true
+         WHERE u.id = ${userId}`,
+  );
+  return {
+    discreet: found?.discreet ?? false,
+    quiet: {
+      enabled: found?.enabled ?? true,
+      start: found?.start ?? '23:00',
+      end: found?.end ?? '07:00',
+      localTime: found?.local_time ?? null,
+    },
+  };
+};
+
+/** Rule 9: the discreet title and body, in the row's locale, else English. */
+const discreetCopy = async (tx: Tx, row: Row): Promise<Step<{ subject: string; text: string }>> => {
+  const copy = await copyOf(tx, {
+    ...row,
+    title_key: DISCREET_COPY.title,
+    body_key: DISCREET_COPY.body,
+  });
+  if (!copy.title || !copy.body) return wait('copy_missing');
+  return { ok: true, value: { subject: copy.title.value, text: copy.body.value } };
+};
+
+/** Rules 4 and 5 for push: a required channel is always sent; else the switch, else the default. */
+const pushWanted = async (tx: Tx, row: Row & { user_id: string }) => {
+  if (row.required.includes('push')) return true;
+  const preference = await one<{ enabled: boolean }>(
+    tx,
+    sql`SELECT enabled FROM notification_preferences
+         WHERE user_id = ${row.user_id} AND category_key = ${row.category_key} AND channel = 'push'`,
+  );
+  return preference?.enabled ?? row.default_push;
+};
+
+/**
+ * Push (TRX-191): the member's switch, their tokens, quiet hours and discreet mode, then the
+ * words; the marker (vendor, one more attempt, a lease, `silent`) is written in this transaction
+ * and the send waits for its commit. A row marked by an earlier run is never sent again.
+ */
+const deliverPush = async (
+  tx: Tx,
+  deps: DeliveryDeps,
+  row: Row & { user_id: string },
+  done: Done,
+  content: Content,
+): Promise<Delivered | PendingSms> => {
+  if (row.provider !== null) {
+    await finish(tx, row, { status: 'failed', error: SEND_OUTCOME_UNKNOWN, marked: true });
+    return done({ kind: 'failed', error: SEND_OUTCOME_UNKNOWN });
+  }
+  if (!(await pushWanted(tx, row))) {
+    await finish(tx, row, { status: 'suppressed', error: 'preference_off' });
+    return done({ kind: 'suppressed', reason: 'preference_off' });
+  }
+  const targets = await pushTargets(tx, row.user_id);
+  if (targets.length === 0) {
+    await finish(tx, row, { status: 'suppressed', error: NO_PUSH_TOKEN });
+    return done({ kind: 'suppressed', reason: NO_PUSH_TOKEN });
+  }
+  const settings = await pushSettings(tx, row.user_id);
+  const message = settings.discreet
+    ? await discreetCopy(tx, row)
+    : await render(tx, deps, row, content);
+  if (!message.ok) return settle(tx, row, done, message.outcome);
+  const sender = deps.push;
+  if (!sender) return done({ kind: 'waiting', reason: 'sender_not_configured' });
+  const silent = pushIsSilent(settings.quiet, row.bypass_quiet_hours);
+  const marked = await one<{ attempts: number }>(
+    tx,
+    sql`UPDATE notifications
+           SET provider = ${sender.provider}, attempts = attempts + 1, silent = ${silent},
+               scheduled_for = now() + ${`${PUSH_LEASE_MS} milliseconds`}::interval
+         WHERE id = ${row.id}
+     RETURNING attempts`,
+  );
+  const attempts = marked?.attempts ?? 0;
+  const sealed = sealedNames(row.params);
+  const messages: PushMessage[] = targets.map((target) => ({
+    to: target.token,
+    title: message.value.subject,
+    body: message.value.text,
+    data: { deep_link: row.deep_link, notification_id: row.id },
+    priority: silent ? 'normal' : 'high',
+    ...(silent ? {} : { sound: 'default' as const }),
+  }));
+  // The result, unless the row moved on meanwhile (only possible past the lease).
+  const result = (run: RunTx, tickets: readonly PushTicket[] | null, failure?: string) =>
+    run(async (next) => {
+      const outcome = tickets
+        ? ticketsOutcome(tickets)
+        : { status: 'failed' as const, error: failure ?? 'send_failed' };
+      const written = (await next.execute(sql`
+        UPDATE notifications
+           SET status = ${outcome.status}::delivery_status_t,
+               error = ${outcome.status === 'failed' ? outcome.error : null},
+               provider_msg_id = ${outcome.status === 'sent' ? outcome.id : null},
+               sent_at = ${outcome.status === 'sent' ? sql`now()` : sql`NULL`},
+               params = params - ${`{${sealed.join(',')}}`}::text[]
+         WHERE id = ${row.id} AND attempts = ${attempts} AND provider_msg_id IS NULL
+           AND status = 'queued'
+     RETURNING id`)) as unknown as { id: string }[];
+      if (written.length > 0 && tickets) {
+        for (const [index, ticket] of tickets.entries()) {
+          const target = targets[index];
+          if (!target) continue;
+          await next.execute(sql`
+            INSERT INTO notification_push_tickets (notification_id, push_token_id, ticket_id, ticket_status)
+            VALUES (${row.id}, ${target.id}, ${ticket.status === 'ok' ? ticket.id : null},
+                    ${ticket.status === 'ok' ? 'ok' : ticket.error})
+            ON CONFLICT (notification_id, push_token_id) DO NOTHING`);
+          if (ticket.status === 'ok') {
+            await next.execute(
+              sql`UPDATE push_tokens SET last_success_at = now() WHERE id = ${target.id}`,
+            );
+          } else if (ticket.error === 'device_not_registered') {
+            // Rule 12: the vendor says the device is gone; never sent to again.
+            await next.execute(sql`
+              UPDATE push_tokens SET is_active = false, invalidated_at = coalesce(invalidated_at, now())
+               WHERE id = ${target.id}`);
+          }
+        }
+      }
+      return outcome;
+    });
+  return {
+    id: row.id,
+    send: async (run) => {
+      // Only the send is caught: a failed write of an accepted send leaves the row marked, and it
+      // ends `send_outcome_unknown` later, never sent twice.
+      let tickets: PushTicket[];
+      try {
+        tickets = await sender.send(messages, {
+          signal: AbortSignal.timeout(PUSH_SEND_TIMEOUT_MS),
+        });
+      } catch (error) {
+        const reason = failureOf(error);
+        await result(run, null, reason);
+        return done({ kind: 'failed', error: reason });
+      }
+      const outcome = await result(run, tickets);
+      return done(
+        outcome.status === 'sent' ? { kind: 'sent' } : { kind: 'failed', error: outcome.error },
+      );
+    },
+  };
+};
+
 /**
  * In-app: the D16 row, which the client renders from the template's keys and the params
  * [SQL `inbox_items`]. No sealed param is copied into it. `group_key` (collapse) and
@@ -621,9 +836,10 @@ const deliverInApp = async (
 };
 
 /**
- * Takes the oldest due e-mail, SMS or in-app row not in `skip` and carries it as far as one
- * transaction goes: sent, suppressed, failed, or left queued with a reason; or, for an SMS, marked
- * and ready to send once this transaction commits (`PendingSms`). Null when no row is due.
+ * Takes the oldest due e-mail, SMS, in-app or push row not in `skip` and carries it as far as one
+ * transaction goes: sent, suppressed, failed, or left queued with a reason; or, for an SMS or a
+ * push, marked and ready to send once this transaction commits (`PendingSms`). Null when no row
+ * is due.
  */
 export const deliverNext = async (
   tx: Tx,
@@ -656,6 +872,10 @@ export const deliverNext = async (
   // Marketing needs a current consent and an unsubscribe link (rule 6); v1 sends no marketing.
   if (row.is_marketing) return done({ kind: 'waiting', reason: 'marketing_not_in_v1' });
   if (row.channel === 'sms') return deliverSms(tx, deps, row, done);
+  // `ck_notifications_recipient`: a push row always names a member.
+  if (row.channel === 'push' && row.user_id !== null) {
+    return deliverPush(tx, deps, { ...row, user_id: row.user_id }, done, content);
+  }
   // `ck_notifications_recipient`: only e-mail, SMS and WhatsApp rows go to non-members.
   if (row.channel === 'in_app' && row.user_id !== null) {
     if (row.template_code === null) {
@@ -671,8 +891,8 @@ export const deliverNext = async (
 };
 
 /**
- * One row, start to end: `deliverNext` in one transaction, then, for a marked SMS, the send after
- * that commit and its result in a second transaction.
+ * One row, start to end: `deliverNext` in one transaction, then, for a marked SMS or push, the send
+ * after that commit and its result in a second transaction.
  */
 export const deliverOne = async (
   run: RunTx,
