@@ -94,14 +94,12 @@ describe.skipIf(!adminUrl)('Spotlight admin routes through the pipeline (MOD-07-
         })
         .returning({ id: adminUsers.id });
       // The permission in one city's scope only.
-      await tx
-        .insert(adminUserRoles)
-        .values({
-          adminId: user!.id,
-          roleId: role!.id,
-          scopeKind: 'city',
-          scopeValue: String(mine),
-        });
+      await tx.insert(adminUserRoles).values({
+        adminId: user!.id,
+        roleId: role!.id,
+        scopeKind: 'city',
+        scopeValue: String(mine),
+      });
       await tx.insert(adminMfaFactors).values({
         adminId: user!.id,
         kind: 'totp',
