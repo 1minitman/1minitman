@@ -2,7 +2,12 @@ import { describe, expect, test } from 'bun:test';
 import { startLocalS3 } from '@1minitman/storage/testing';
 import { getObjectBytes } from '@1minitman/storage';
 import { decide, lengthLimitMs, type DecideInput } from './decide';
-import { placeholderProviders, PlaceholderProviderError, stripJpegMetadata } from './placeholders';
+import {
+  placeholderProviders,
+  placeholderProvidersFromProcess,
+  PlaceholderProviderError,
+  stripJpegMetadata,
+} from './placeholders';
 import { mediaStorageFromEnv } from './settings';
 import { storableDuration } from '../jobs/media-process';
 
@@ -226,5 +231,21 @@ describe('storableDuration', () => {
     expect(storableDuration('voice_prompt', 20_001)).toBeNull();
     expect(storableDuration('photo', 99_999)).toBe(99_999);
     expect(storableDuration('clip', null)).toBeNull();
+  });
+});
+
+describe('placeholderProvidersFromProcess', () => {
+  test("follows the process's APP_ENV, local by default", async () => {
+    const rendition = { name: 'x', mime: 'image/jpeg', bytes: new Uint8Array() };
+    expect(() =>
+      placeholderProvidersFromProcess({ APP_ENV: 'production' }).moderator.review({
+        kind: 'photo',
+        rendition,
+      }),
+    ).toThrow(PlaceholderProviderError);
+    expect(
+      (await placeholderProvidersFromProcess({}).moderator.review({ kind: 'photo', rendition }))
+        .result,
+    ).toBe('approved');
   });
 });

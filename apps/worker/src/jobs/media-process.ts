@@ -152,6 +152,7 @@ export const createMediaProcess = (deps: MediaProcessDeps) =>
           moderation: moderation.result,
           colourFilterDetected: transcoded.colourFilterDetected,
         });
+        // moderation_labels is merged, never replaced: other jobs add their own (WRK-02's transcription).
         await tx.execute(sql`
           UPDATE media_assets
              SET variants = ${JSON.stringify(variants)}::jsonb,
@@ -160,7 +161,6 @@ export const createMediaProcess = (deps: MediaProcessDeps) =>
                  face_match = ${face.result}::face_match_t, face_match_score = ${face.score},
                  face_count = ${face.faceCount},
                  moderation_status = ${moderation.result === 'rejected' ? 'rejected' : moderation.result}::moderation_status_t,
-                 // Merged, never replaced: other jobs add their own labels (WRK-02's transcription).
                  moderation_labels = moderation_labels || ${JSON.stringify(moderation.labels)}::jsonb,
                  ai_generated_score = ${moderation.aiGeneratedScore},
                  colour_filter_detected = ${transcoded.colourFilterDetected},

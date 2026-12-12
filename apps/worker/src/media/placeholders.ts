@@ -90,3 +90,8 @@ export const placeholderProviders = (appEnv: string): MediaProviders => {
   };
   return { transcoder, faceMatcher, moderator };
 };
+
+/** The placeholders for the process's `APP_ENV`, read when a job runs. */
+export const placeholderProvidersFromProcess = (
+  source: Record<string, string | undefined> = process.env,
+): MediaProviders => placeholderProviders(source.APP_ENV ?? 'local');

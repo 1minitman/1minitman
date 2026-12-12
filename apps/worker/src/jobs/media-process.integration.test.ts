@@ -201,6 +201,67 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
     expect(sent).not.toContain(second);
   });
 
+  test('a main photo for review waits with its case, still main and not hidden (CHECK)', async () => {
+    const member = await newMember();
+    const id = await upload(member, 'photo', 1);
+    await worker.db.execute(
+      sql`UPDATE profile_media SET is_main = true WHERE media_id = ${id}::uuid`,
+    );
+    await runJob(id, providers({ moderation: 'flagged' }));
+    expect(await asset(id)).toMatchObject({
+      status: 'processing',
+      moderation_status: 'flagged',
+      hidden_reason: null,
+      cases: ['media_review'],
+    });
+    const [slot] = await worker.db.execute<{ is_main: boolean }>(
+      sql`SELECT is_main FROM profile_media WHERE media_id = ${id}::uuid`,
+    );
+    expect(slot!.is_main).toBe(true);
+  });
+
+  test('an asset settled or deleted while it was being processed is left as it is', async () => {
+    const member = await newMember();
+    const id = await upload(member, 'photo');
+    // The moderator answers after someone else has already settled the asset.
+    const racing: MediaProviders = {
+      ...providers({ moderation: 'rejected' }),
+      moderator: {
+        review: async () => {
+          await worker.db.execute(sql`
+            UPDATE media_assets SET status = 'active', face_match = 'match', moderation_status = 'approved'
+             WHERE id = ${id}::uuid`);
+          return { result: 'rejected', labels: {}, aiGeneratedScore: null };
+        },
+      },
+    };
+    await runJob(id, racing);
+    expect(await asset(id)).toMatchObject({
+      status: 'active',
+      moderation_status: 'approved',
+      slotted: true,
+      cases: null,
+    });
+    const deleted = await upload(member, 'photo', 2);
+    const deleting: MediaProviders = {
+      ...providers({ moderation: 'rejected' }),
+      moderator: {
+        review: async () => {
+          await worker.db.execute(
+            sql`UPDATE media_assets SET deleted_at = now() WHERE id = ${deleted}::uuid`,
+          );
+          return { result: 'rejected', labels: {}, aiGeneratedScore: null };
+        },
+      },
+    };
+    await runJob(deleted, deleting);
+    expect(await asset(deleted)).toMatchObject({
+      status: 'processing',
+      moderation_status: 'pending',
+      slotted: true,
+    });
+  });
+
   test('a face that does not match loses its slot and waits (rule 10)', async () => {
     const member = await newMember();
     const id = await upload(member, 'photo');

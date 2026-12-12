@@ -10,7 +10,7 @@ import { createExportsAdminBuild } from './exports-admin-build';
 import { createExportsAdminPurge } from './exports-admin-purge';
 import { createI18nPublishCheck, snapshotSourceFromProcess } from './i18n-publish';
 import { exportStorageFromProcess } from '../exports/settings';
-import { placeholderProviders } from '../media/placeholders';
+import { placeholderProvidersFromProcess } from '../media/placeholders';
 import { mediaStorageFromProcess } from '../media/settings';
 import { createMediaProcess } from './media-process';
 import { deliverySettingsFromProcess } from '../notifications/settings';
@@ -30,7 +30,7 @@ export const jobs: JobDefinition[] = [
   // MOD-04-WRK-01: PLACEHOLDER providers (GAP-MOD04-15) until the owner chooses them (GAP-MOD04-04).
   createMediaProcess({
     storage: mediaStorageFromProcess,
-    providers: () => placeholderProviders(process.env.APP_ENV ?? 'local'),
+    providers: placeholderProvidersFromProcess,
   }) as JobDefinition,
   partitionsEnsure,
   partitionsRetain,
