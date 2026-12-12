@@ -72,7 +72,12 @@ export const pickCopy = (
   const found =
     strings.find((s) => s.key === key && s.locale === locale) ??
     strings.find((s) => s.key === key && s.locale === FALLBACK_LOCALE);
-  return found ? { copy: { value: found.value, isIcu: found.isIcu }, locale: found.locale } : null;
+  return found
+    ? {
+        copy: { value: found.value, isIcu: found.isIcu, locale: found.locale },
+        locale: found.locale,
+      }
+    : null;
 };
 
 /**
@@ -155,7 +160,7 @@ const partMessage = (problem: PartProblem): string => {
     case 'missing_value':
       return `No value for ${problem.name}`;
     case 'unrenderable':
-      return 'Delivery cannot render this copy yet (plural or select, GAP-MOD11-19)';
+      return 'Delivery cannot render this copy (not valid ICU, or a date or time argument)';
     case 'icu_syntax':
       return `The copy is not valid ICU: ${problem.message}`;
     case 'link_base_missing':
