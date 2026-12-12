@@ -19,6 +19,7 @@ import { Route as AccessGrantsRouteImport } from './routes/access.grants'
 import { Route as AccessMatrixRouteImport } from './routes/access.matrix'
 import { Route as AccessPermissionsRouteImport } from './routes/access.permissions'
 import { Route as AccessSessionsRouteImport } from './routes/access.sessions'
+import { Route as AccessSignInLogRouteImport } from './routes/access.sign-in-log'
 import { Route as AccountPreferencesRouteImport } from './routes/account.preferences'
 import { Route as AccountSecurityRouteImport } from './routes/account.security'
 import { Route as CommsTranslationsRouteImport } from './routes/comms.translations'
@@ -104,6 +105,11 @@ const AccessPermissionsRoute = AccessPermissionsRouteImport.update({
 const AccessSessionsRoute = AccessSessionsRouteImport.update({
   id: '/access/sessions',
   path: '/access/sessions',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccessSignInLogRoute = AccessSignInLogRouteImport.update({
+  id: '/access/sign-in-log',
+  path: '/access/sign-in-log',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AccountPreferencesRoute = AccountPreferencesRouteImport.update({
@@ -303,6 +309,7 @@ export interface FileRoutesByFullPath {
   '/access/matrix': typeof AccessMatrixRoute
   '/access/permissions': typeof AccessPermissionsRoute
   '/access/sessions': typeof AccessSessionsRoute
+  '/access/sign-in-log': typeof AccessSignInLogRoute
   '/account/preferences': typeof AccountPreferencesRoute
   '/account/security': typeof AccountSecurityRoute
   '/comms/translations': typeof CommsTranslationsRoute
@@ -351,6 +358,7 @@ export interface FileRoutesByTo {
   '/access/matrix': typeof AccessMatrixRoute
   '/access/permissions': typeof AccessPermissionsRoute
   '/access/sessions': typeof AccessSessionsRoute
+  '/access/sign-in-log': typeof AccessSignInLogRoute
   '/account/preferences': typeof AccountPreferencesRoute
   '/account/security': typeof AccountSecurityRoute
   '/comms/translations': typeof CommsTranslationsRoute
@@ -400,6 +408,7 @@ export interface FileRoutesById {
   '/access/matrix': typeof AccessMatrixRoute
   '/access/permissions': typeof AccessPermissionsRoute
   '/access/sessions': typeof AccessSessionsRoute
+  '/access/sign-in-log': typeof AccessSignInLogRoute
   '/account/preferences': typeof AccountPreferencesRoute
   '/account/security': typeof AccountSecurityRoute
   '/comms/translations': typeof CommsTranslationsRoute
@@ -450,6 +459,7 @@ export interface FileRouteTypes {
     | '/access/matrix'
     | '/access/permissions'
     | '/access/sessions'
+    | '/access/sign-in-log'
     | '/account/preferences'
     | '/account/security'
     | '/comms/translations'
@@ -498,6 +508,7 @@ export interface FileRouteTypes {
     | '/access/matrix'
     | '/access/permissions'
     | '/access/sessions'
+    | '/access/sign-in-log'
     | '/account/preferences'
     | '/account/security'
     | '/comms/translations'
@@ -546,6 +557,7 @@ export interface FileRouteTypes {
     | '/access/matrix'
     | '/access/permissions'
     | '/access/sessions'
+    | '/access/sign-in-log'
     | '/account/preferences'
     | '/account/security'
     | '/comms/translations'
@@ -595,6 +607,7 @@ export interface RootRouteChildren {
   AccessMatrixRoute: typeof AccessMatrixRoute
   AccessPermissionsRoute: typeof AccessPermissionsRoute
   AccessSessionsRoute: typeof AccessSessionsRoute
+  AccessSignInLogRoute: typeof AccessSignInLogRoute
   AccountPreferencesRoute: typeof AccountPreferencesRoute
   AccountSecurityRoute: typeof AccountSecurityRoute
   CommsTranslationsRoute: typeof CommsTranslationsRoute
@@ -703,6 +716,13 @@ declare module '@tanstack/react-router' {
       path: '/access/sessions'
       fullPath: '/access/sessions'
       preLoaderRoute: typeof AccessSessionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/access/sign-in-log': {
+      id: '/access/sign-in-log'
+      path: '/access/sign-in-log'
+      fullPath: '/access/sign-in-log'
+      preLoaderRoute: typeof AccessSignInLogRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/account/preferences': {
@@ -971,6 +991,7 @@ const rootRouteChildren: RootRouteChildren = {
   AccessMatrixRoute: AccessMatrixRoute,
   AccessPermissionsRoute: AccessPermissionsRoute,
   AccessSessionsRoute: AccessSessionsRoute,
+  AccessSignInLogRoute: AccessSignInLogRoute,
   AccountPreferencesRoute: AccountPreferencesRoute,
   AccountSecurityRoute: AccountSecurityRoute,
   CommsTranslationsRoute: CommsTranslationsRoute,

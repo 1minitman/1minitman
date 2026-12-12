@@ -30,5 +30,6 @@ export * from './member-me';
 export * from './member-profile';
 export * from './member-media';
 export * from './member-setup';
+export * from './badge';
 export * from './admin-console';
 export * from './events';

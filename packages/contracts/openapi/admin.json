@@ -448,6 +448,9 @@
                   "null"
                 ],
                 "format": "date-time"
+              },
+              "device_required": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -455,7 +458,8 @@
               "kind",
               "idle_expires_at",
               "expires_at",
-              "reauth_until"
+              "reauth_until",
+              "device_required"
             ]
           },
           "enrolment": {
@@ -1496,7 +1500,8 @@
               "repeated_failures",
               "spray",
               "offhours_super_admin",
-              "passkey_anomaly"
+              "passkey_anomaly",
+              "new_trusted_device"
             ]
           },
           "admin_id": {
@@ -2210,6 +2215,24 @@
             ],
             "format": "uuid"
           },
+          "requester_display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approver_display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_role_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "before": {
             "type": [
               "object",
@@ -2238,6 +2261,9 @@
           "grantee_display_name",
           "reason",
           "approval_id",
+          "requester_display_name",
+          "approver_display_name",
+          "source_role_name",
           "before",
           "after"
         ]
@@ -3869,6 +3895,24 @@
         "required": [
           "from",
           "to"
+        ]
+      },
+      "RoleMatrixExportRequest": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "csv"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "format",
+          "reason"
         ]
       },
       "AuditEntryDetail": {
@@ -14233,7 +14277,8 @@
                 "repeated_failures",
                 "spray",
                 "offhours_super_admin",
-                "passkey_anomaly"
+                "passkey_anomaly",
+                "new_trusted_device"
               ]
             },
             "required": false,
@@ -21299,6 +21344,166 @@
               "idempotency_in_progress",
               "duplicate",
               "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/matrix/exports": {
+      "post": {
+        "tags": [
+          "Admin access"
+        ],
+        "summary": "Ask for a permission matrix export",
+        "description": "[ADM A05] \"Export CSV\" (GAP-MOD01-42, TRX-184): a reason and step-up under `audit.export`. Queues a CSV of every permission against every live role for `exports.admin.build` (module `A05`, kind `role_matrix`); a granted cell holds the allowed scope kinds. Writes `role.matrix.export` (GAP-MOD01-57).",
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "audit.export",
+        "x-rate-limit-policy": null,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleMatrixExportRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The queued export.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminExport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "x-problem-codes": [
+              "idempotency_key_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress"
             ],
             "content": {
               "application/problem+json": {

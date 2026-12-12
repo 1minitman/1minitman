@@ -102,12 +102,21 @@ const settingsFields = {
   locale: AppLocaleSchema,
 };
 
-/** D17 settings, with the app language (`users.locale`). Quiet hours belong to MOD-11 (NT1). */
-export const MemberSettingsSchema = z.object(settingsFields).openapi('MemberSettings');
+/**
+ * D17 settings, with the app language (`users.locale`). Quiet hours belong to MOD-11 (NT1).
+ * `coach_tips_done_at`: when C8's first-run coach was finished or skipped, null before (TRX-196).
+ */
+export const MemberSettingsSchema = z
+  .object({ ...settingsFields, coach_tips_done_at: z.iso.datetime().nullable() })
+  .openapi('MemberSettings');
 
-/** `PUT /v1/me/settings`: any subset of the fields; the rest stay as they are (GAP-MOD03-22). */
+/**
+ * `PUT /v1/me/settings`: any subset of the fields; the rest stay as they are (GAP-MOD03-22).
+ * `coach_tips_done: true` records that C8's coach is done: the server sets `coach_tips_done_at` the
+ * first time and keeps it after; it cannot be cleared or dated by the client (TRX-196).
+ */
 export const MemberSettingsUpdateSchema = z
-  .object(settingsFields)
+  .object({ ...settingsFields, coach_tips_done: z.literal(true) })
   .partial()
   .strict()
   .refine((body) => Object.keys(body).length > 0, { message: 'change at least one field' })
