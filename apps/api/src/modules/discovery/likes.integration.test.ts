@@ -258,6 +258,103 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       expect(await reader.config('discovery.distance_bands_km')).toBeDefined();
     });
 
+    /** A match between two members, made `minutesAgo`, with an intro session in `status` or none. */
+    const matchOf = async (
+      one: string,
+      two: string,
+      options: {
+        minutesAgo?: number;
+        intro?: string | null;
+        expiresIn?: string;
+        decideBy?: string;
+      } = {},
+    ) => {
+      const [a, b] = one < two ? [one, two] : [two, one];
+      const [m] = await admin.db.execute<{ id: string }>(sql`
+        INSERT INTO matches (user_a, user_b, kind, intro_expires_at, created_at)
+        VALUES (${a}::uuid, ${b}::uuid, 'match', now() + ${options.expiresIn ?? '1 day'}::interval,
+                now() - make_interval(mins => ${options.minutesAgo ?? 0}::int))
+        RETURNING id::text AS id`);
+      const intro = options.intro === undefined ? 'waiting' : options.intro;
+      if (intro) {
+        await admin.db.execute(sql`
+          INSERT INTO intro_sessions (match_id, user_a, user_b, status, expires_at, decide_by)
+          VALUES (${m!.id}::uuid, ${a}::uuid, ${b}::uuid, ${intro}::intro_status_t,
+                  now() + interval '1 day', ${options.decideBy ?? null}::timestamptz)`);
+      }
+      return m!.id;
+    };
+
+    test('MOD-08-API-02: fresh matches are mine with an intro still to come, newest first, paged by cursor', async () => {
+      const me = await member();
+      const [w, l, e, d, x, none, hidden, gone] = await Promise.all(
+        [1, 2, 3, 4, 5, 6, 7, 8].map((i) => member(i)),
+      );
+      const waiting = await matchOf(me, w!, { minutesAgo: 3, intro: 'waiting' });
+      const live = await matchOf(me, l!, { minutesAgo: 2, intro: 'live' });
+      const ended = await matchOf(me, e!, {
+        minutesAgo: 1,
+        intro: 'ended',
+        decideBy: '2026-12-31T10:00:00Z',
+      });
+      await matchOf(me, d!, { minutesAgo: 4, intro: 'decided' });
+      await matchOf(me, x!, { minutesAgo: 5, intro: 'waiting', expiresIn: '-1 hour' });
+      await matchOf(me, none!, { minutesAgo: 6, intro: null });
+      await matchOf(me, hidden!, { minutesAgo: 7, intro: 'waiting' });
+      await admin.db.execute(
+        sql`UPDATE profiles SET is_hidden = true, hidden_reason = 'suspended' WHERE user_id = ${hidden!}::uuid`,
+      );
+      await matchOf(gone!, w!, { minutesAgo: 1, intro: 'waiting' });
+      const reader = postgresMatchReader(database);
+      const all = await reader.fresh(me, null, 10);
+      expect(all.map((row) => row.id)).toEqual([ended, live, waiting]);
+      expect(all[0]).toMatchObject({
+        introStatus: 'ended',
+        decideBy: '2026-12-31T10:00:00.000Z',
+        other: { userId: e },
+      });
+      expect(all[1]).toMatchObject({ introStatus: 'live', decideBy: null });
+      const first = await reader.fresh(me, null, 1);
+      expect(first.map((row) => row.id)).toEqual([ended]);
+      const rest = await reader.fresh(me, { createdAt: first[0]!.createdAt, id: first[0]!.id }, 10);
+      expect(rest.map((row) => row.id)).toEqual([live, waiting]);
+    });
+
+    test('MOD-08-API-02: two matches made in one millisecond are both paged, in id order', async () => {
+      const me = await member();
+      const [p, q] = [await member(1), await member(2)];
+      const one = await matchOf(me, p!);
+      const two = await matchOf(me, q!);
+      // The same millisecond, different microseconds: the cursor carries milliseconds only.
+      await admin.db.execute(sql`
+        UPDATE matches SET created_at = CASE WHEN id = ${one}::uuid
+                                             THEN TIMESTAMPTZ '2026-12-12 09:00:00.000400+00'
+                                             ELSE TIMESTAMPTZ '2026-12-12 09:00:00.000100+00' END
+         WHERE id IN (${one}::uuid, ${two}::uuid)`);
+      const reader = postgresMatchReader(database);
+      const [higher, lower] = one > two ? [one, two] : [two, one];
+      const first = await reader.fresh(me, null, 1);
+      expect(first.map((row) => row.id)).toEqual([higher]);
+      const next = await reader.fresh(me, { createdAt: first[0]!.createdAt, id: first[0]!.id }, 5);
+      expect(next.map((row) => row.id)).toEqual([lower]);
+    });
+
+    test('MOD-08-API-02: the single read carries the intro status and deadline; the intro entitlement follows the role', async () => {
+      const me = await member();
+      const other = await member(10);
+      const id = await matchOf(me, other, { intro: 'ended', decideBy: '2026-12-31T10:00:00Z' });
+      const reader = postgresMatchReader(database);
+      expect(await reader.match(me, id)).toMatchObject({
+        introStatus: 'ended',
+        decideBy: '2026-12-31T10:00:00.000Z',
+      });
+      expect(await reader.introEntitled(me)).toBe(true);
+      await admin.db.execute(
+        sql`UPDATE users SET role = 'BASIC', is_verified = false, verified_at = NULL WHERE id = ${me}::uuid`,
+      );
+      expect(await reader.introEntitled(me)).toBe(false);
+    });
+
     test('the tab badge key goes', async () => {
       const id = crypto.randomUUID();
       await redis.send('SET', [unreadBadgeKey(id), '3', 'EX', '60']);

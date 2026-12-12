@@ -30,6 +30,12 @@ import {
   type SpecConsent,
   type UnreadBadge,
 } from './index';
+import {
+  decodeMatchCursor,
+  encodeMatchCursor,
+  FRESH_PAGE_SIZE,
+  type MatchCursor,
+} from './domain/matches';
 
 // Likes, the filter and the match read (MOD-07-API-06, P-0432; rules 19–21; TRX-246): the rules,
 // the services against fakes, and the routes.
@@ -354,6 +360,8 @@ describe('the match read', () => {
     introSessionId: null,
     introExpiresAt: '2026-12-13T09:00:00.000Z',
     createdAt: '2026-12-12T09:00:00.000Z',
+    introStatus: null,
+    decideBy: null,
     other: {
       userId: ADA,
       nickname: 'Ada',
@@ -379,6 +387,8 @@ describe('the match read', () => {
         return Promise.resolve();
       },
       config: () => Promise.resolve([2, 5, 10]),
+      fresh: () => Promise.resolve([]),
+      introEntitled: () => Promise.resolve(true),
       ...over,
     };
     return { reader, seen };
@@ -401,6 +411,8 @@ describe('the match read', () => {
       intro_session_id: null,
       intro_expires_at: '2026-12-13T09:00:00.000Z',
       created_at: '2026-12-12T09:00:00.000Z',
+      intro_status: null,
+      decide_by: null,
       other: {
         user_id: ADA,
         nickname: 'Ada',
@@ -413,6 +425,88 @@ describe('the match read', () => {
       },
     });
     expect(seen).toEqual(['mt-1']);
+  });
+
+  test('MOD-08-API-02: the intro session’s status and choice deadline are on the single read', async () => {
+    const { reader } = matchReader({
+      match: () =>
+        Promise.resolve({
+          ...MATCH,
+          introSessionId: 's-1',
+          introStatus: 'ended',
+          decideBy: '2026-12-13T10:00:00.000Z',
+        }),
+    });
+    expect(await views(reader).view(ME, 'mt-1')).toMatchObject({
+      intro_session_id: 's-1',
+      intro_status: 'ended',
+      decide_by: '2026-12-13T10:00:00.000Z',
+    });
+  });
+
+  test('MOD-08-API-02: fresh matches page newest first with a cursor, mark nothing seen, and need the intro', async () => {
+    const rows = Array.from({ length: FRESH_PAGE_SIZE + 1 }, (_, i) => ({
+      ...MATCH,
+      id: `0190a000-0000-7000-8000-${String(100 - i).padStart(12, '0')}`,
+      createdAt: new Date(Date.UTC(2026, 11, 12, 9, 0, 0) - i * 60_000).toISOString(),
+      introStatus: 'waiting',
+    }));
+    const asked: (MatchCursor | null)[] = [];
+    const { reader, seen } = matchReader({
+      fresh: (_m, after, limit) => {
+        asked.push(after);
+        return Promise.resolve(
+          after ? rows.slice(FRESH_PAGE_SIZE, FRESH_PAGE_SIZE + limit) : rows.slice(0, limit),
+        );
+      },
+    });
+    const first = await views(reader).fresh(ME);
+    expect(first.items).toHaveLength(FRESH_PAGE_SIZE);
+    expect(first.items[0]).toMatchObject({
+      id: rows[0]!.id,
+      intro_status: 'waiting',
+      other: { user_id: ADA },
+    });
+    expect(first.has_more).toBe(true);
+    const last = rows[FRESH_PAGE_SIZE - 1]!;
+    expect(decodeMatchCursor(first.next_cursor!)).toEqual({
+      createdAt: last.createdAt,
+      id: last.id,
+    });
+    const second = await views(reader).fresh(ME, first.next_cursor!);
+    expect(second.items.map((item) => item.id)).toEqual([rows[FRESH_PAGE_SIZE]!.id]);
+    expect(second).toMatchObject({ has_more: false, next_cursor: null });
+    expect(asked).toEqual([null, { createdAt: last.createdAt, id: last.id }]);
+    // Exactly one page: no more, no cursor.
+    const exact = matchReader({ fresh: () => Promise.resolve(rows.slice(0, FRESH_PAGE_SIZE)) });
+    expect(await views(exact.reader).fresh(ME)).toMatchObject({
+      has_more: false,
+      next_cursor: null,
+    });
+    expect(seen).toEqual([]);
+    const free = matchReader({ introEntitled: () => Promise.resolve(false) });
+    expect(views(free.reader).fresh(ME)).rejects.toMatchObject({
+      code: 'entitlement',
+      details: { entitlement: 'intro.one_minute', upsell: 'B0' },
+    });
+    expect(views(reader).fresh(ME, 'not-a-cursor')).rejects.toMatchObject({ code: 'validation' });
+  });
+
+  test('the match cursor: our own format only', () => {
+    const cursor = {
+      createdAt: '2026-12-12T09:00:00.000Z',
+      id: '0190a000-0000-7000-8000-000000000001',
+    };
+    expect(decodeMatchCursor(encodeMatchCursor(cursor))).toEqual(cursor);
+    expect(
+      decodeMatchCursor(
+        Buffer.from('m:yesterday|0190a000-0000-7000-8000-000000000001').toString('base64url'),
+      ),
+    ).toBeNull();
+    expect(
+      decodeMatchCursor(Buffer.from('m:2026-12-12T09:00:00Z|not-a-uuid').toString('base64url')),
+    ).toBeNull();
+    expect(decodeMatchCursor(Buffer.from('o:5').toString('base64url'))).toBeNull();
   });
 
   test('an invisible member is never active now; a photo that will not sign is null; a failing badge clear does not fail the read', async () => {
@@ -491,6 +585,10 @@ describe('the likes routes', () => {
           calls.push(['match', id, matchId]);
           return Promise.reject(Object.assign(new Error('x'), {}));
         },
+        fresh: (id, cursor) => {
+          calls.push(['fresh', id, cursor]);
+          return Promise.resolve({ items: [], next_cursor: null, has_more: false });
+        },
       },
     });
     expect((await app.request('/v1/likes/summary')).status).toBe(200);
@@ -502,11 +600,17 @@ describe('the likes routes', () => {
     expect(await put.json()).toEqual({ sort: 'near', kinds: ['like'] });
     expect((await app.request('/v1/likes?direction=received&kinds=like')).status).toBe(200);
     await app.request(`/v1/matches/${MATCH_ID}`);
+    expect(await (await app.request('/v1/matches?cursor=abc')).json()).toEqual({
+      items: [],
+      next_cursor: null,
+      has_more: false,
+    });
     expect(calls).toEqual([
       ['summary', ME],
       ['save', ME, { sort: 'near', kinds: ['like'] }],
       ['list', ME, { direction: 'received', kinds: 'like' }],
       ['match', ME, MATCH_ID],
+      ['fresh', ME, 'abc'],
     ]);
   });
 
@@ -526,6 +630,7 @@ describe('the likes routes', () => {
     expect((await app.request('/v1/likes/summary')).status).toBe(503);
     expect((await app.request('/v1/likes?direction=sent')).status).toBe(503);
     expect((await app.request(`/v1/matches/${MATCH_ID}`)).status).toBe(503);
+    expect((await app.request('/v1/matches')).status).toBe(503);
     const put = await app.request('/v1/me/likes-filter', {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
