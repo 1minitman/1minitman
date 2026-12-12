@@ -96,7 +96,8 @@ describe('E4 · Your nickname', () => {
   });
 
   it('goes to the fallback when the saved step has no screen yet', async () => {
-    useSessionStore.getState().setMember(member(8));
+    // Every step from 3 has its screen now; step 2 (E2) never comes back from the API.
+    useSessionStore.getState().setMember(member(2));
     await render(<NicknameScreen />);
     await type('Ada');
     await press();

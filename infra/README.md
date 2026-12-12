@@ -185,6 +185,52 @@ stops two applies at once. R2 keeps no object versions, so save `terraform state
 the repo) before each apply. State holds secrets (the origin secret, database and Redis
 passwords): never copy it into the repository.
 
+### Terraform in Actions (`MOD-00-OPS-followup-terraform-actions`)
+
+The owner chose this on 11 Dec 2026. `.github/workflows/infra.yml` plans and applies the
+`staging` and `edge` roots from GitHub Actions; production stays a manual apply. On a push to
+`develop` that touches their Terraform, or by hand (Actions, Infra, Run workflow, on
+`develop`), each root runs:
+
+1. **plan**, in environment `infra-<root>-plan`. Terraform's output is not printed, because the
+   logs of this public repository are public. The run page lists only the resource addresses
+   and actions. The saved plan is encrypted with `TF_PLAN_KEY` before it leaves the job.
+2. **apply**, in environment `infra-<root>`, only when the plan has changes. The job waits for
+   the owner's approval. It applies exactly the plan made in that run, after checking its digest,
+   and Terraform refuses it if anything changed in between.
+
+Pull requests never run with these credentials: ci.yml's `terraform` job checks them without
+any. The plan job runs merged `develop` code with full credentials, so the code-owner review of
+`/infra/` and `/.github/` changes on pull requests is the gate.
+
+One-time setup (owner; repository settings and secrets):
+
+1. Settings, Environments: create `infra-staging-plan`, `infra-staging`, `infra-edge-plan`
+   and `infra-edge`. For each, Deployment branches and tags, **Selected branches**, `develop`
+   only. For `infra-staging` and `infra-edge` also: Required reviewers, yourself, and
+   "Prevent self-review" off (you approve your own runs).
+2. Generate one plan key and keep it in the password manager: `openssl rand -hex 32`.
+3. Set the secrets on each environment of a root, the `-plan` one and the other alike, with
+   `gh secret set <NAME> --env <environment>` (it prompts for the value; nothing goes in shell
+   history):
+   - both roots: `TF_BACKEND_HCL` (the root's filled-in `backend.hcl`, from a file:
+     `gh secret set TF_BACKEND_HCL --env <environment> < backend.hcl`), `TF_VARS` (the root's
+     `terraform.tfvars`, the same way), `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (the
+     state bucket token), `CLOUDFLARE_API_TOKEN`, `TF_PLAN_KEY`;
+   - `staging` only: `NEON_API_KEY`, `UPSTASH_EMAIL`, `UPSTASH_API_KEY`, `RAILWAY_TOKEN`,
+     `TF_VAR_admin_edge_secret`, `TF_VAR_origin_shared_secret`;
+   - `edge` only: `TF_VAR_origin_secrets` (the map, as Terraform's HCL or JSON).
+     A secret left unset is not passed to Terraform at all, so a variable with a default keeps it.
+4. Settings, Variables: set the repository variable `INFRA_ACTIONS` to `on`. Until then the
+   workflow's jobs are skipped.
+5. Run it once by hand for each root (Actions, Infra, Run workflow) and read the plan summary
+   before approving the apply.
+
+These environments are separate from `staging`, which deploys the apps and holds no Terraform
+credential (the checklist above keeps them out of it). R2 keeps no object versions: before
+approving a change to a resource that holds data, save `terraform state pull` outside the
+repository from your own shell, as for a manual apply.
+
 ## Staging on Railway (`MOD-00-OPS-02`)
 
 Staging is the only hosted environment before production. There is **no hosted dev environment**
@@ -425,26 +471,33 @@ Terraform's Cloudflare token already has **Workers R2 Storage Edit**.
 
 Admin C's acceptance on staging was not walked because no staff mailbox received the invite
 (GAP-MOD01-55). Cloudflare Email Routing can give one staff address on a **subdomain** of the zone
-and forward it to an inbox the owner already reads. The zone's own MX records are never touched:
-the plan refuses the zone itself, another zone and deeper names. The destination is personal data
-and never goes in the repository.
+and forward it to an inbox the owner already reads. The zone already has Email Routing on at its
+apex (set up outside Terraform), so the subdomain gets only its own MX and SPF records, as plain DNS
+records. The zone's own MX records are never touched: the plan refuses the zone itself, another
+zone and deeper names. Terraform never manages the zone's Email Routing switch
+(`cloudflare_email_routing_dns`): destroying that resource disables Email Routing for the whole
+zone and removes the apex MX records (P-0360), and a test refuses it. The destination is personal
+data and never goes in the repository.
 
 1. Token: Terraform's Cloudflare token needs **Email Routing Rules Edit** (zone) and **Email
-   Routing Addresses Edit** (account), beside the **Zone Settings Edit** it already has.
+   Routing Addresses Edit** (account), beside the **DNS Edit** it already has.
 2. Pick a subdomain no one uses for mail (not the Resend sending subdomain, MOD-11-OPS-01), e.g.
    `staff.<zone>`. In `envs/edge/terraform.tfvars`: `staff_mail_subdomain = "staff.<zone>"`
    (and `staff_mail_local_part` if not `admin-c`). In the shell only:
    `export TF_VAR_staff_mail_destination="<your inbox>"`.
-3. `terraform plan` in `envs/edge` must show **three additions** and nothing else:
-   `module.edge.cloudflare_email_routing_dns.staff[0]` (MX and SPF records on the subdomain only),
-   `module.edge.cloudflare_email_routing_address.staff[0]` and
-   `module.edge.cloudflare_email_routing_rule.staff[0]`. Anything else: stop and report it.
+3. `terraform plan` in `envs/edge` must show **six additions** and nothing else:
+   `module.edge.cloudflare_dns_record.staff_mail_mx["route1"]`, `["route2"]` and `["route3"]`
+   and `module.edge.cloudflare_dns_record.staff_mail_spf[0]` (MX and SPF records on the subdomain
+   only), `module.edge.cloudflare_email_routing_address.staff[0]` and
+   `module.edge.cloudflare_email_routing_rule.staff[0]`. Anything else, above all any
+   `cloudflare_email_routing_dns`: stop and report it.
 4. `terraform apply`. Cloudflare mails the destination a verification link: click it; nothing is
    forwarded before. `terraform output` is not needed: the address is `admin-c@staff.<zone>`.
 5. Send a test message to the address and see it arrive; then invite Admin C on staging with
    that address and walk the link (GAP-MOD01-55). Report the result to api-coordinator.
-6. To remove it later: `staff_mail_subdomain = ""` and apply; the plan shows only the three
-   destroys.
+6. To remove it later: `staff_mail_subdomain = ""` and apply. The plan must show only those six
+   destroys, which touch the subdomain's records, the destination address and the rule; the apex
+   routing and its MX records stay.
 
 ### One-time bootstrap (owner)
 

@@ -275,6 +275,89 @@ export const admins = () =>
   }));
 
 const page = <T>(items: T[]) => ({ items, next_cursor: null, prev_cursor: null, has_more: false });
+
+/** The history cursor of the second page of the Lagos role's rows. */
+export const HISTORY_CURSOR = 'history-page-2';
+
+const historyRow = (
+  id: string,
+  created_at: string,
+  action: string,
+  change: Partial<{
+    actor_kind: 'admin' | 'system' | 'member';
+    admin_id: string | null;
+    admin_display_name: string | null;
+    target_type: 'admin_role' | 'admin_user_role' | 'admin_user';
+    target_id: string | null;
+    grantee_id: string | null;
+    grantee_display_name: string | null;
+    reason: string | null;
+    approval_id: string | null;
+    before: Record<string, unknown> | null;
+    after: Record<string, unknown> | null;
+  }> = {},
+) => ({
+  id,
+  created_at,
+  actor_kind: 'admin' as const,
+  admin_id: ADMIN_ID,
+  admin_display_name: 'Kemi Admin',
+  action,
+  target_type: 'admin_role' as const,
+  target_id: ROLE.lagos,
+  grantee_id: null,
+  grantee_display_name: null,
+  reason: null,
+  approval_id: null,
+  before: null,
+  after: null,
+  ...change,
+});
+
+/** The Lagos role's audit rows, newest first, in two pages (TRX-183). */
+export const roleHistory = () => [
+  [
+    historyRow('105', '2026-11-21T12:00:00.000Z', 'role.permissions.set.request', {
+      admin_id: OTHER_ADMIN_ID,
+      admin_display_name: 'Bola Admin',
+      reason: 'Night shift cover',
+      approval_id: PENDING_ID,
+      after: { status: 'pending', expires_at: '2026-11-24T12:00:00.000Z' },
+    }),
+    historyRow('104', '2026-11-18T12:00:00.000Z', 'grant.create', {
+      target_type: 'admin_user',
+      target_id: THIRD_ADMIN_ID,
+      grantee_id: THIRD_ADMIN_ID,
+      grantee_display_name: 'Tobi Admin',
+      approval_id: REJECTED_ID,
+      after: {
+        id: '00000000-0000-4000-8000-0000000006a4',
+        role_id: ROLE.lagos,
+        scope_kind: 'city',
+        scope_value: '17',
+        expires_at: '2026-12-31T00:00:00.000Z',
+      },
+    }),
+    historyRow('103', '2026-11-16T12:00:00.000Z', 'grant.revoke', {
+      target_type: 'admin_user_role',
+      target_id: '00000000-0000-4000-8000-0000000006a9',
+      grantee_id: OTHER_ADMIN_ID,
+      grantee_display_name: 'Bola Admin',
+      after: { revoked_at: '2026-11-16T12:00:00.000Z', revoked_by: ADMIN_ID },
+    }),
+  ],
+  [
+    historyRow('102', '2026-11-14T12:00:00.000Z', 'role.update', {
+      admin_id: OTHER_ADMIN_ID,
+      admin_display_name: 'Bola Admin',
+      before: { name: 'Lagos reviewer' },
+      after: { name: 'Lagos night reviewer' },
+    }),
+    historyRow('101', '2026-11-02T12:00:00.000Z', 'role.create', {
+      after: { id: ROLE.lagos, key: 'lagos_night_reviewer', name: 'Lagos reviewer' },
+    }),
+  ],
+];
 const strip = ({ keys: _keys, ...rest }: ReturnType<typeof roles>[number]) => rest;
 
 /** Answers the A05 reads, and the admin, city and request lists the pages name things with. */
@@ -302,6 +385,22 @@ export const answerRbac = (console: FakeConsole) => {
         })),
       },
     };
+  });
+  // Only the Lagos role has rows; the others have none (no audit row is written for a seed).
+  console.answer('GET /admin/v1/roles/{role_id}/history', (_body, state, path, query) => {
+    const refused = permitted({ ...state, recentlyVerified: true }, 'roles.read');
+    if (refused) return refused;
+    if (!roles().some((item) => path.endsWith(`${item.id}/history`))) {
+      return { status: 404, json: { reason: 'not_found', status: 404 } };
+    }
+    const [first, second] = roleHistory();
+    if (!path.endsWith(`${ROLE.lagos}/history`)) return { status: 200, json: page([]) };
+    return query.get('cursor') === HISTORY_CURSOR
+      ? { status: 200, json: { ...page(second ?? []), prev_cursor: 'history-page-1' } }
+      : {
+          status: 200,
+          json: { ...page(first ?? []), next_cursor: HISTORY_CURSOR, has_more: true },
+        };
   });
   console.answer('GET /admin/v1/matrix', () => ({
     status: 200,

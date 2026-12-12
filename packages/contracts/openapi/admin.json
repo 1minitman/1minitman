@@ -13256,9 +13256,10 @@
             "schema": {
               "type": "string",
               "enum": [
+                "created_at:desc",
                 "created_at"
               ],
-              "default": "created_at"
+              "default": "created_at:desc"
             },
             "required": false,
             "name": "sort",
@@ -17134,7 +17135,9 @@
               "type": "string",
               "enum": [
                 "created_at:desc",
-                "display_name:asc"
+                "display_name:asc",
+                "created_at",
+                "display_name"
               ],
               "default": "created_at:desc"
             },
@@ -18938,7 +18941,8 @@
             "schema": {
               "type": "string",
               "enum": [
-                "registered_at:desc"
+                "registered_at:desc",
+                "registered_at"
               ],
               "default": "registered_at:desc"
             },
@@ -19797,7 +19801,8 @@
               "type": "string",
               "enum": [
                 "created_at:desc",
-                "created_at:asc"
+                "created_at:asc",
+                "created_at"
               ],
               "default": "created_at:desc"
             },
@@ -20592,7 +20597,8 @@
             "schema": {
               "type": "string",
               "enum": [
-                "created_at:desc"
+                "created_at:desc",
+                "created_at"
               ],
               "default": "created_at:desc"
             },

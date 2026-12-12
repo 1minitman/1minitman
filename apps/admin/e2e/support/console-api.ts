@@ -598,6 +598,7 @@ const PATTERNS: [RegExp, string][] = [
   [/^\/admin\/v1\/roles\/[0-9a-f-]{36}\/retire$/, '/admin/v1/roles/{role_id}/retire'],
   [/^\/admin\/v1\/roles\/[0-9a-f-]{36}\/restore$/, '/admin/v1/roles/{role_id}/restore'],
   [/^\/admin\/v1\/roles\/[0-9a-f-]{36}\/permissions$/, '/admin/v1/roles/{role_id}/permissions'],
+  [/^\/admin\/v1\/roles\/[0-9a-f-]{36}\/history$/, '/admin/v1/roles/{role_id}/history'],
   [/^\/admin\/v1\/grants\/[0-9a-f-]{36}\/revoke$/, '/admin/v1/grants/{grant_id}/revoke'],
   [/^\/admin\/v1\/grants\/[0-9a-f-]{36}\/extend$/, '/admin/v1/grants/{grant_id}/extend'],
   [

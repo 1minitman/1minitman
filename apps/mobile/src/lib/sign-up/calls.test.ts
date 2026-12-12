@@ -137,6 +137,9 @@ describe('routeForStep', () => {
   it('opens E3 and E5, and the fallback for a step not built yet', () => {
     expect(routeForStep(3)).toBe('/name');
     expect(routeForStep(4)).toBe('/password');
-    expect(routeForStep(5)).toBe('/specs');
+    expect(routeForStep(5)).toBe('/birthday');
+    expect(routeForStep(10)).toBe('/location');
+    // A step with no screen (E2 comes before the account exists): the fallback.
+    expect(routeForStep(2)).toBe('/specs');
   });
 });
