@@ -12,4 +12,6 @@ export const noopBillingPort: BillingPort = {
   pauseWebSubscription: () => Promise.resolve(),
   resumeWebSubscription: () => Promise.resolve(),
   lostPaidDays: () => Promise.resolve(0),
+  // GAP-MOD05-10 (PLACEHOLDER): a banned member's web subscription is not cancelled until MOD-10.
+  cancelWebSubscriptionAtPeriodEnd: () => Promise.resolve(),
 };

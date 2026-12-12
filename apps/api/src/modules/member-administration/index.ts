@@ -59,3 +59,13 @@ export {
 } from './infrastructure/sanction-store';
 export { postgresRestrictionReader } from './infrastructure/restriction-reader';
 export { mountSanctionRoutes, type SanctionRoutesDeps } from './http/sanction-routes';
+
+// MOD-05-API-06: ban, unban and duplicate resolution through approvals.
+export {
+  memberBanExecutor,
+  memberDuplicateExecutor,
+  memberUnbanExecutor,
+  registerMemberAdminExecutors,
+  type BanExecutorDeps,
+} from './infrastructure/ban-executors';
+export { mountBanRoutes, type BanRoutesDeps } from './http/ban-routes';

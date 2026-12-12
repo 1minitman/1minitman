@@ -120,6 +120,7 @@ import {
   noopBillingPort,
   postgresMemberActionStore,
   postgresMemberScope,
+  registerMemberAdminExecutors,
   postgresRestrictionReader,
   postgresSanctionStore,
   postgresStandingStore,
@@ -416,6 +417,18 @@ const memberSanctions = sessionTokens
       warn: (message, fields) => logger.warn(message, fields),
     })
   : null;
+// MOD-05-API-06: ban, unban and duplicate resolution, executed by a second admin's approval. A ban
+// ends the member's sessions through MOD-03's session tokens, so without them the routes answer 503.
+if (sessionTokens) {
+  registerMemberAdminExecutors(adminAccess.approvalRegistry, {
+    sessions: sessionTokens,
+    deny: sessionTokens,
+    signal: accountSignal,
+    billing: noopBillingPort,
+    logger,
+    appEnv: env.APP_ENV,
+  });
+}
 // `i18n` in the bootstrap is each locale's published catalogue version (TRX-035, TRX-142).
 const configBootstrap = createConfigBootstrapModule({
   database,
@@ -583,6 +596,7 @@ const app = createApp({
         }
       : {}),
     ...(memberSanctions ? { memberSanctions } : {}),
+    ...(sessionTokens ? { memberBans: { scope: postgresMemberScope(adminDatabase) } } : {}),
     memberStanding: {
       standing: createStandingService({ store: postgresStandingStore(database) }),
       appeals: createAppealService({ store: postgresStandingStore(database) }),

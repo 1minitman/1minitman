@@ -558,6 +558,14 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'POST /admin/v1/members/sessions/revoke': mod05([], ['member.sessions.revoke']),
   'POST /admin/v1/members/{id}/grants': mod05(['member.entitlement.grant']),
   'POST /admin/v1/members/{id}/credits': mod05(['member.credit.create']),
+  // MOD-05-API-06: asked here, executed by a second admin's approval (rules 13, 14, 16).
+  'POST /admin/v1/members/{id}/bans': gated('member.ban', "MOD-05's gate", 'MOD-05'),
+  'POST /admin/v1/members/{id}/bans/{rid}/lift': gated('member.unban', "MOD-05's gate", 'MOD-05'),
+  'POST /admin/v1/members/duplicates/resolve': gated(
+    'member.duplicate.resolve',
+    "MOD-05's gate",
+    'MOD-05',
+  ),
   // MOD-05 sanctions (MOD-05-API-05, P-0401, TRX-214): one row per write, in its transaction.
   'POST /admin/v1/members/{id}/restrictions': mod05(['member.restriction.create']),
   'POST /admin/v1/members/{id}/restrictions/{rid}/lift': mod05(['member.restriction.lift']),
@@ -580,7 +588,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    expect(writes.length).toBe(115);
+    expect(writes.length).toBe(118);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

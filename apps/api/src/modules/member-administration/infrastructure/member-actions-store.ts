@@ -30,12 +30,24 @@ interface UserRow extends Record<string, unknown> {
   country: string | null;
 }
 
-const lockMember = async (tx: Tx, memberId: string): Promise<UserRow> => {
-  const [row] = await tx.execute<UserRow>(sql`
-    SELECT first_name, last_name, locale::text AS locale, country::text AS country
+const lockMember = async (
+  tx: Tx,
+  memberId: string,
+  options: { allowBanned?: boolean } = {},
+): Promise<UserRow> => {
+  const [row] = await tx.execute<UserRow & { status: string }>(sql`
+    SELECT first_name, last_name, locale::text AS locale, country::text AS country,
+           status::text AS status
       FROM users WHERE id = ${memberId}::uuid AND status <> 'deleted' FOR UPDATE`);
   if (!row) throw new ProblemError('not_found');
-  return row;
+  // Rule 18: a banned record allows only an unban and data requests (signing out stays allowed).
+  if (row.status === 'banned' && !options.allowBanned) {
+    throw new ProblemError('illegal_state', {
+      detail: 'This account is banned; only an unban or a data request applies.',
+    });
+  }
+  const { status: _status, ...user } = row;
+  return user;
 };
 
 const lockProfile = async (tx: Tx, memberId: string) => {
@@ -206,7 +218,7 @@ export const postgresMemberActionStore = ({
 
   revokeSessions: (actor, memberId) =>
     withAuditedAdminTx(database, actor, async (tx, audit) => {
-      await lockMember(tx, memberId);
+      await lockMember(tx, memberId, { allowBanned: true });
       const ids = await sessions.revoke(tx, { memberId, reason: 'admin' });
       await audit({
         action: 'member.sessions.revoke',
