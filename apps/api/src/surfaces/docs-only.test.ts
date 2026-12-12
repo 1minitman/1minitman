@@ -34,8 +34,6 @@ const EXPECTED = [
   'POST /v1/intros/:id/decision',
   'POST /v1/intros/:id/skip',
   // MOD-08-API-05
-  'GET /v1/conversations',
-  'GET /v1/conversations/search',
   'GET /v1/conversations/:id/messages',
   'GET /v1/conversations/:id/media',
   // MOD-08-API-06
