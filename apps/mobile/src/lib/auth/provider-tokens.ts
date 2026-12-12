@@ -2,6 +2,7 @@ import * as AppleAuthentication from 'expo-apple-authentication';
 import { CryptoDigestAlgorithm, digestStringAsync, getRandomBytes } from 'expo-crypto';
 import { Platform } from 'react-native';
 import type { Provider, ProviderToken, ProviderTokenSource } from './oauth';
+import { googleIdToken, googleSignInConfig } from './providers';
 
 /**
  * The providers' own sheets on the phone (MOD-03-MOB-04, P-0364's SDKs), as the token source the
@@ -9,8 +10,9 @@ import type { Provider, ProviderToken, ProviderTokenSource } from './oauth';
  * value, and checks it against the token's `nonce` claim (Apple writes the SHA-256 of what it was
  * given, so Apple is given that hash).
  *
- * Google is not offered yet: the Google SDK of P-0364 cannot put a nonce in its id token, which the
- * API requires (GAP-MOD03-107), so no Google token is asked for until that is settled.
+ * Google (P-0364): `googleIdToken` puts the raw nonce in Google's request (expo-auth-session on iOS,
+ * Credential Manager on Android), and is offered only where the build has Google's client ids
+ * (`googleSignInConfig`, GAP-MOD03-105).
  */
 
 const hex = (bytes: Uint8Array) =>
@@ -52,19 +54,31 @@ export const appleToken = async (
   }
 };
 
-/** The token source the screens use: Apple's sheet; no Google token until GAP-MOD03-107. */
+/** Google's sheet for a fresh nonce; a closed sheet is null. */
+export const googleToken = async (
+  google: typeof googleIdToken = googleIdToken,
+  nonce: () => string = rawNonce,
+  platform: string = Platform.OS,
+): Promise<ProviderToken | null> => {
+  const raw = nonce();
+  const answer = await google({ nonce: raw, platform });
+  return 'cancelled' in answer ? null : { idToken: answer.idToken, nonce: raw };
+};
+
+/** The token source the screens use: the provider's own sheet. */
 export const providerTokens: ProviderTokenSource = (provider) =>
-  provider === 'apple' ? appleToken() : Promise.resolve(null);
+  provider === 'apple' ? appleToken() : googleToken();
 
 /**
- * Whether a provider's button may show on this phone: Apple on an iPhone whose system offers Sign
- * in with Apple; Google not until GAP-MOD03-107 is settled.
+ * Whether a provider's button may show on this phone: Google where the build has its client ids
+ * (GAP-MOD03-105); Apple on an iPhone whose system offers Sign in with Apple.
  */
 export const providerAvailable = async (
   provider: Provider,
   platform: string = Platform.OS,
   apple: Pick<typeof AppleAuthentication, 'isAvailableAsync'> = AppleAuthentication,
+  google: typeof googleSignInConfig = googleSignInConfig,
 ): Promise<boolean> => {
-  if (provider === 'google') return false;
+  if (provider === 'google') return google(platform) !== null;
   return platform === 'ios' && (await apple.isAvailableAsync());
 };

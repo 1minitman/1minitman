@@ -1,9 +1,20 @@
-import { appleToken, providerAvailable, providerTokens, rawNonce } from './provider-tokens';
+import {
+  appleToken,
+  googleToken,
+  providerAvailable,
+  providerTokens,
+  rawNonce,
+} from './provider-tokens';
+import { googleIdToken } from './providers';
 
 jest.mock('expo-apple-authentication', () => ({
   AppleAuthenticationScope: { FULL_NAME: 0, EMAIL: 1 },
   signInAsync: jest.fn(),
   isAvailableAsync: jest.fn(() => Promise.resolve(true)),
+}));
+jest.mock('./providers', () => ({
+  googleIdToken: jest.fn(),
+  googleSignInConfig: jest.fn(() => null),
 }));
 jest.mock('expo-crypto', () => ({
   CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
@@ -68,21 +79,53 @@ describe("Apple's sheet", () => {
   });
 });
 
+describe("Google's sheet", () => {
+  it('asks with a fresh raw nonce for this platform, and gives it back with the token', async () => {
+    const google = jest.fn().mockResolvedValue({ idToken: 'google-id-token' });
+    await expect(googleToken(google, () => 'raw-nonce', 'android')).resolves.toEqual({
+      idToken: 'google-id-token',
+      nonce: 'raw-nonce',
+    });
+    expect(google).toHaveBeenCalledWith({ nonce: 'raw-nonce', platform: 'android' });
+  });
+
+  it('a closed sheet is null; a failure is thrown', async () => {
+    await expect(
+      googleToken(jest.fn().mockResolvedValue({ cancelled: true }), () => 'n', 'ios'),
+    ).resolves.toBeNull();
+    await expect(
+      googleToken(jest.fn().mockRejectedValue(new Error('no settings')), () => 'n', 'ios'),
+    ).rejects.toThrow('no settings');
+  });
+});
+
 describe('the token source and availability', () => {
-  it('asks Apple; gives no Google token until GAP-MOD03-107', async () => {
+  it("asks the provider's own sheet", async () => {
     const apple = jest.requireMock('expo-apple-authentication') as { signInAsync: jest.Mock };
     apple.signInAsync.mockResolvedValue(credential());
     await expect(providerTokens('apple')).resolves.toMatchObject({ idToken: 'apple-id-token' });
-    await expect(providerTokens('google')).resolves.toBeNull();
+    jest.mocked(googleIdToken).mockResolvedValue({ idToken: 'google-id-token' });
+    await expect(providerTokens('google')).resolves.toMatchObject({ idToken: 'google-id-token' });
   });
 
-  it('Apple on an iPhone that offers it; Google not yet', async () => {
+  it('Google where the build has its client ids, on any platform (GAP-MOD03-105)', async () => {
+    const yes = jest.fn(() => ({ webClientId: 'web' }));
+    const no = jest.fn(() => null);
+    const apple = { isAvailableAsync: jest.fn(() => Promise.resolve(false)) };
+    await expect(providerAvailable('google', 'android', apple, yes)).resolves.toBe(true);
+    await expect(providerAvailable('google', 'ios', apple, yes)).resolves.toBe(true);
+    await expect(providerAvailable('google', 'android', apple, no)).resolves.toBe(false);
+    expect(yes).toHaveBeenCalledWith('android');
+    // By default the build's own settings: none in tests.
+    await expect(providerAvailable('google', 'android')).resolves.toBe(false);
+  });
+
+  it('Apple on an iPhone that offers it', async () => {
     const yes = { isAvailableAsync: jest.fn(() => Promise.resolve(true)) };
     const no = { isAvailableAsync: jest.fn(() => Promise.resolve(false)) };
     await expect(providerAvailable('apple', 'ios', yes)).resolves.toBe(true);
     await expect(providerAvailable('apple', 'ios', no)).resolves.toBe(false);
     await expect(providerAvailable('apple', 'android', yes)).resolves.toBe(false);
-    await expect(providerAvailable('google', 'android', yes)).resolves.toBe(false);
     // By default this phone and its system: Jest runs as iOS, and the mock offers it.
     await expect(providerAvailable('apple')).resolves.toBe(true);
   });

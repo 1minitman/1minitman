@@ -124,6 +124,22 @@ describe('L1 with Google and Apple listed', () => {
     expect(mockRouter.replace).not.toHaveBeenCalled();
   });
 
+  it('Cancel while the API is answering: the late answer is ignored too', async () => {
+    let answer!: (result: { kind: 'not_linked' }) => void;
+    calls.signIn.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await openL1();
+    await fireEvent.press(screen.getByTestId('signIn.google'));
+    await waitFor(() => expect(calls.signIn).toHaveBeenCalled());
+    await fireEvent.press(screen.getByTestId('providerSheet.cancel'));
+    await act(async () => answer({ kind: 'not_linked' }));
+    expect(mockRouter.push).not.toHaveBeenCalled();
+    expect(useSignInStore.getState().notLinked).toBeNull();
+  });
+
   it('a closed provider sheet changes nothing', async () => {
     tokens.mockResolvedValue(null);
     await openL1();
