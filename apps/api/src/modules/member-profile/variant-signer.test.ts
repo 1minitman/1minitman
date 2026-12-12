@@ -86,6 +86,13 @@ describe('createVariantSigner', () => {
     ]);
   });
 
+  test('a member link lives as long as the key says, beyond the console cap', async () => {
+    const { calls, storage } = recordingStorage();
+    const signer = createVariantSigner({ storage, ttlSeconds: () => Promise.resolve(600) });
+    await signer.sign({ variants: { review }, userId: USER, mediaId: MEDIA, audience: 'member' });
+    expect(calls[0]?.seconds).toBe(600);
+  });
+
   test('the console gets at most 300 seconds; nothing processed or nothing valid is null', async () => {
     const { calls, storage } = recordingStorage();
     const signer = createVariantSigner({ storage, ttlSeconds: () => Promise.resolve(3600) });

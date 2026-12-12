@@ -544,6 +544,8 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         const { member, p1, p2, p3, c1 } = await gallery();
         const res = await call(member, 'PATCH', '/v1/me/media/order', { order: [c1, p1, p3, p2] });
         expect(res.status).toBe(200);
+        // Slots carry short-lived signed URLs (P-0407): the media answers are never cached.
+        expect(res.headers.get('cache-control')).toBe('no-store');
         // By position; a photo and a clip at the same position may come in either order.
         const media = (await json(res)).media as { media_id: string; kind: string }[];
         expect(media.filter((m) => m.kind === 'photo').map((m) => m.media_id)).toEqual([
