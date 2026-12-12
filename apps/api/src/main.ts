@@ -111,6 +111,7 @@ import {
 } from './platform/rate-limit';
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
+import { createMemberReveals, createRevealStore } from './modules/member-administration';
 import {
   createWebhookIntake,
   pendingRowWebhookQueue,
@@ -585,6 +586,8 @@ const app = createApp({
     notificationAnnouncements: { repository: createAnnouncementRepository(adminDatabase) },
     notificationLogs: createDeliveryLogs({ database: adminDatabase }),
     console: { repository: createConsoleRepository(adminDatabase) },
+    // MOD-05-API-01: the PII reveal on the admin pool.
+    memberAdmin: { reveals: createMemberReveals({ store: createRevealStore(adminDatabase) }) },
     configAdmin: {
       repository: createConfigAdminRepository(adminDatabase),
       dropFlagCache: async () => {

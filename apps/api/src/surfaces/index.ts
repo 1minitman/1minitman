@@ -7,6 +7,7 @@ import {
   type MemberOptionsSource,
 } from '../modules/catalogues';
 import { mountEventRoutes, type EventIngest } from '../modules/analytics';
+import { mountMemberAdminRoutes, type MemberReveals } from '../modules/member-administration';
 import {
   mountAccountRoutes,
   mountMemberSetupRoutes,
@@ -230,6 +231,11 @@ export interface SurfaceDeps {
   inboxChanged?: (memberId: string) => Promise<void>;
   /** MOD-18-API-02: `POST /v1/events`. Absent, it answers 503 after its guards. */
   analyticsEvents?: EventIngest;
+  /**
+   * MOD-05 member administration on the admin login. API-01: the PII reveal
+   * (`POST /admin/v1/members/{id}/pii/reveal`). Absent, it answers 503 after its guard.
+   */
+  memberAdmin?: { reveals?: MemberReveals };
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
@@ -386,6 +392,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
         ? { repository: deps.notificationAnnouncements.repository }
         : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    mountMemberAdminRoutes(router, {
+      guards: deps.auth.admin,
+      ...(deps.memberAdmin?.reveals ? { reveals: deps.memberAdmin.reveals } : {}),
     });
     mountPlatformAdminRoutes(router, {
       guards: deps.auth.admin,

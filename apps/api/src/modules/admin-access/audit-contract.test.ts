@@ -17,10 +17,10 @@ import { createAdminAccess } from './index';
  *   as `file › title`; the title must be a plain `test(` in that file, not skipped. MOD-02's
  *   rows are mapped here only; their exact assertions are MOD-02's own gate (coordinator,
  *   9 Dec 2026), and MOD-11's are MOD-11's. MOD-00's console rows name their proofs as MOD-01's
- *   do, as paths from this folder.
+ *   do, as paths from this folder, and so do MOD-05's.
  */
 interface Row {
-  module: 'MOD-00' | 'MOD-01' | 'MOD-02' | 'MOD-11';
+  module: 'MOD-00' | 'MOD-01' | 'MOD-02' | 'MOD-05' | 'MOD-11';
   writes: string[][];
   executes?: string;
   proof: string | string[];
@@ -60,6 +60,8 @@ const testTitles = async (file: string): Promise<Set<string>> => {
 
 const CONSOLE_READ =
   "../console/console.test.ts › notifications: read one, read all, and another admin's id is an unknown id";
+const MEMBER_REVEAL =
+  '../member-administration/member-admin.integration.test.ts › the audit row names the fields only, never a value (rule 3)';
 const CONSOLE_VIEWS =
   '../console/console.test.ts › saved views: create, list, change with If-Match, delete; each write audited';
 
@@ -504,6 +506,17 @@ const AUDIT_CONTRACT: Record<string, Row> = {
       'logs-admin.integration.test.ts › a removal deletes the row and is audited with only the masked address',
   },
 
+  // MOD-05 member administration (MOD-05-API-01): a reveal writes one row naming the fields;
+  // a refusal (out of scope, unknown, erased) writes none.
+  'POST /admin/v1/members/{id}/pii/reveal': {
+    module: 'MOD-05',
+    writes: [['member.pii.reveal'], []],
+    proof: [
+      MEMBER_REVEAL,
+      '../member-administration/member-admin.integration.test.ts › 404 out of scope (country and city grants), unknown or erased; nothing audited',
+    ],
+  },
+
   // MOD-11 broadcasts (MOD-11-API-05a): drafts and estimates are direct writes; scheduling is an
   // approval request (rule 15); a cancel also withdraws the requester's own open request.
   'POST /admin/v1/broadcasts': {
@@ -559,7 +572,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    expect(writes.length).toBe(103);
+    expect(writes.length).toBe(104);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
@@ -581,7 +594,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test("each of MOD-01's rows names its proofs as plain, non-skipped tests", async () => {
     const problems: string[] = [];
     for (const [write, row] of Object.entries(AUDIT_CONTRACT)) {
-      if (row.module !== 'MOD-01' && row.module !== 'MOD-00') continue;
+      if (row.module !== 'MOD-01' && row.module !== 'MOD-00' && row.module !== 'MOD-05') continue;
       for (const proof of [row.proof].flat()) {
         const [file, name] = proof.split(' › ');
         if (!file?.endsWith('.test.ts') || !name) {
