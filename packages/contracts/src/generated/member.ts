@@ -3132,6 +3132,85 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set presence and the status note (D2)
+         * @description `invisible` needs `presence.invisible` (403 `entitlement`, upsell `D15` Gold). The note is at most 40 characters and passes the contact-detail filter (422 `validation`, field codes `too_long`, `contact_details`; rule 24). Naturally idempotent.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["MemberStatus"];
+                };
+            };
+            responses: {
+                /** @description Saved. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberStatusSaved"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `entitlement`: Entitlement required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/discovery/deck": {
         parameters: {
             query?: never;
@@ -3984,85 +4063,6 @@ export interface paths {
             };
         };
         put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/me/status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Set presence and the status note (D2)
-         * @description `invisible` needs `presence.invisible` (403 `entitlement`, upsell `D15` Gold). The note is at most 40 characters and passes the contact-detail filter (422 `validation`, field codes `too_long`, `contact_details`; rule 24). Naturally idempotent.
-         */
-        put: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["MemberStatus"];
-                };
-            };
-            responses: {
-                /** @description Saved. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["MemberStatusSaved"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `entitlement`: Entitlement required */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
         post?: never;
         delete?: never;
         options?: never;
@@ -6201,6 +6201,16 @@ export interface components {
         };
         /** @enum {string} */
         LegalKind: "terms" | "privacy" | "guidelines" | "biometric_notice" | "cookies" | "accessibility" | "offer_terms" | "refund_policy";
+        MemberStatusSaved: {
+            presence: components["schemas"]["Presence"];
+            note: string | null;
+        };
+        /** @enum {string} */
+        Presence: "online" | "away" | "dnd" | "invisible";
+        MemberStatus: {
+            presence: components["schemas"]["Presence"];
+            note?: string | null;
+        };
         Deck: {
             tab: components["schemas"]["DeckTab"];
             cards: components["schemas"]["SpecCard"][];
@@ -6356,16 +6366,6 @@ export interface components {
         };
         /** @enum {string} */
         MatchStatus: "active" | "intro_expired" | "moved_on" | "unmatched" | "blocked" | "closed";
-        MemberStatusSaved: {
-            presence: components["schemas"]["Presence"];
-            note: string | null;
-        };
-        /** @enum {string} */
-        Presence: "online" | "away" | "dnd" | "invisible";
-        MemberStatus: {
-            presence: components["schemas"]["Presence"];
-            note?: string | null;
-        };
         SpotlightView: {
             turn: components["schemas"]["SpotlightTurn"];
             opt_out: boolean;
