@@ -16,11 +16,11 @@ import { createAdminAccess } from './index';
  * - `proof`: the tests that assert the row's sets with `toEqual` on the whole set (MOD-01's rows),
  *   as `file › title`; the title must be a plain `test(` in that file, not skipped. MOD-02's
  *   rows are mapped here only; their exact assertions are MOD-02's own gate (coordinator,
- *   9 Dec 2026), and MOD-11's are MOD-11's. MOD-00's console rows name their proofs as MOD-01's
- *   do, as paths from this folder.
+ *   9 Dec 2026), and MOD-11's and MOD-04's are their own. MOD-00's console rows name their proofs as MOD-01's
+ *   do, as paths from this folder; so do MOD-06's (MOD-06-API-07).
  */
 interface Row {
-  module: 'MOD-00' | 'MOD-01' | 'MOD-02' | 'MOD-11';
+  module: 'MOD-00' | 'MOD-01' | 'MOD-02' | 'MOD-04' | 'MOD-06' | 'MOD-11';
   writes: string[][];
   executes?: string;
   proof: string | string[];
@@ -36,6 +36,11 @@ const mod02 = (...writes: string[][]): Row => ({
   module: 'MOD-02',
   writes,
   proof: "MOD-02's gate",
+});
+const mod04 = (...writes: string[][]): Row => ({
+  module: 'MOD-04',
+  writes,
+  proof: "MOD-04's own tests (media-moderation/moderation.integration.test.ts)",
 });
 const catalogue = (resource: string, ...more: string[][]) => ({
   create: mod02([`catalogue.${resource}.create`]),
@@ -57,6 +62,13 @@ const testTitles = async (file: string): Promise<Set<string>> => {
   }
   return titles;
 };
+
+const BADGE = '../verification/admin-review.integration.test.ts › ';
+const mod06 = (proof: string[], ...writes: string[][]): Row => ({
+  module: 'MOD-06',
+  writes,
+  proof: proof.map((title) => `${BADGE}${title}`),
+});
 
 const CONSOLE_READ =
   "../console/console.test.ts › notifications: read one, read all, and another admin's id is an unknown id";
@@ -438,6 +450,53 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'POST /admin/v1/i18n/{key}/{locale}/review': mod02(['i18n.review']),
   'POST /admin/v1/i18n/publish': mod02(['i18n.publish']),
 
+  // MOD-04 A13 (MOD-04-API-05, TRX-206): each write one audit action; a bulk decision one row for
+  // the request (each item has its `moderation_actions` row instead).
+  'POST /admin/v1/media/{id}/claim': mod04(['media.claim']),
+  'POST /admin/v1/media/{id}/release': mod04(['media.release']),
+  'POST /admin/v1/media/{id}/decide': mod04(
+    ['media.approve'],
+    ['media.escalate'],
+    ['media.hide'],
+    ['media.reject'],
+  ),
+  'POST /admin/v1/media/bulk-decide': mod04(['media.bulk_decide']),
+
+  // MOD-06 A12 (MOD-06-API-07, TRX-222): each write one audit action. "Also ban" (rule 16) asks
+  // A11's approval after the decision commits, in its own transaction: `member.ban.request` with
+  // the approval's id, written only for a decider who holds `users.ban` and once the `member.ban`
+  // executor is registered (MOD-05-API-06, GAP-MOD06-13).
+  'POST /admin/v1/badges/{id}/claim': mod06(
+    ['claim: in review and audited badge.claim; another reviewer gets 409 naming the holder'],
+    ['badge.claim'],
+  ),
+  'POST /admin/v1/badges/claim-next': mod06(
+    ['claim next takes the oldest unclaimed application in scope'],
+    ['badge.claim'],
+  ),
+  'POST /admin/v1/badges/{id}/release': mod06(
+    ['release: back to the queue and audited badge.release; only the holder releases'],
+    ['badge.release'],
+  ),
+  'POST /admin/v1/badges/{id}/decide': mod06(
+    [
+      'approve: approved, verified, ACTIVE, badge grant, case decided, ledger, N12, audited',
+      'needs fix: one step to redo, no charge, N13, audited badge.needs_fix; bad input refused',
+      'not approved: BASIC, N29, case decided, audited badge.not_approve; refund_id left null',
+      'also ban with users.ban: the member.ban approval is asked, or unavailable while no executor is registered',
+    ],
+    ['badge.approve'],
+    ['badge.needs_fix'],
+    ['badge.not_approve'],
+    ['badge.ban.link', 'badge.not_approve', 'member.ban.request'],
+  ),
+  'POST /admin/v1/badges/qa/{case_id}/verdict': mod06(
+    ['QA list and verdict: sampled auto-decisions; disagree needs a reason; audited badge.qa.*'],
+    ['badge.qa.agree'],
+    ['badge.qa.disagree'],
+  ),
+  'POST /admin/v1/prompts/{id}/decide': mod04(['prompt.approve'], ['prompt.remove']),
+
   // MOD-11 templates (MOD-11-API-04a, TRX-152): a create, and a PATCH that is either a direct
   // edit or, for `required_channels` alone, an approval request (GAP-MOD11-17).
   'POST /admin/v1/templates': {
@@ -559,7 +618,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    expect(writes.length).toBe(103);
+    expect(writes.length).toBe(113);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
@@ -581,7 +640,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test("each of MOD-01's rows names its proofs as plain, non-skipped tests", async () => {
     const problems: string[] = [];
     for (const [write, row] of Object.entries(AUDIT_CONTRACT)) {
-      if (row.module !== 'MOD-01' && row.module !== 'MOD-00') continue;
+      if (row.module !== 'MOD-01' && row.module !== 'MOD-00' && row.module !== 'MOD-06') continue;
       for (const proof of [row.proof].flat()) {
         const [file, name] = proof.split(' › ');
         if (!file?.endsWith('.test.ts') || !name) {

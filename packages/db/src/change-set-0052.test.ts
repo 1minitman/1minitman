@@ -1,0 +1,72 @@
+import { afterAll, describe, expect, test } from 'bun:test';
+import postgres from 'postgres';
+import { databaseReady } from './test-env';
+
+// Proves migration 0052_media_upload_limits.sql (MOD-04-API-04, TRX-204, GAP-MOD04-10): the three
+// upload limits `POST /v1/media/upload-url` reads, with their types, flags and ranges, and values
+// that the schema accepts (every media type fits the `media_assets.mime_type` CHECK and no size
+// is above `media_assets.bytes <= 104857600`). The API's use of them is proven in apps/api.
+const urls = { api: process.env.DATABASE_URL };
+const ready = databaseReady(urls);
+const api = postgres(urls.api ?? '', { max: 1, onnotice: () => {} });
+
+afterAll(async () => {
+  await api.end();
+});
+
+const KINDS = ['photo', 'clip', 'voice_prompt'];
+/** The `media_assets.mime_type` CHECK [SQL]. */
+const MIME_CHECK = /^(image|video|audio)\/[a-z0-9.+-]+$/;
+
+describe.skipIf(!ready)('migration 0052: media upload limits', () => {
+  test('the three keys, as seeded', async () => {
+    const rows = await api<Record<string, unknown>[]>`
+      SELECT key, value_type, is_public, min_value::float8 AS min, max_value::float8 AS max, unit,
+             group_key FROM remote_config WHERE key LIKE 'media.upload.%' ORDER BY key`;
+    expect([...rows]).toEqual([
+      {
+        key: 'media.upload.max_bytes',
+        value_type: 'json',
+        is_public: true,
+        min: null,
+        max: null,
+        unit: 'bytes',
+        group_key: 'media',
+      },
+      {
+        key: 'media.upload.mime_types',
+        value_type: 'json',
+        is_public: true,
+        min: null,
+        max: null,
+        unit: null,
+        group_key: 'media',
+      },
+      {
+        key: 'media.upload.url_ttl_seconds',
+        value_type: 'int',
+        is_public: false,
+        min: 60,
+        max: 3600,
+        unit: 'seconds',
+        group_key: 'media',
+      },
+    ]);
+  });
+
+  test('each upload kind has a list of types the schema accepts and a size within its ceiling', async () => {
+    const [row] = await api<{ types: Record<string, string[]>; sizes: Record<string, number> }[]>`
+      SELECT (SELECT value FROM remote_config WHERE key = 'media.upload.mime_types') AS types,
+             (SELECT value FROM remote_config WHERE key = 'media.upload.max_bytes') AS sizes`;
+    expect(Object.keys(row!.types).sort()).toEqual([...KINDS].sort());
+    expect(Object.keys(row!.sizes).sort()).toEqual([...KINDS].sort());
+    for (const kind of KINDS) {
+      expect(row!.types[kind]!.length).toBeGreaterThan(0);
+      for (const type of row!.types[kind]!) expect(type).toMatch(MIME_CHECK);
+      expect(Number.isInteger(row!.sizes[kind])).toBe(true);
+      expect(row!.sizes[kind]!).toBeGreaterThan(0);
+      expect(row!.sizes[kind]!).toBeLessThanOrEqual(104_857_600);
+    }
+    expect(row!.sizes).toEqual({ photo: 15_728_640, clip: 104_857_600, voice_prompt: 2_097_152 });
+  });
+});

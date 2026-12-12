@@ -1,0 +1,75 @@
+import {
+  mediaCompleteRoute,
+  mediaDeleteRoute,
+  mediaMainRoute,
+  mediaOrderRoute,
+  mediaRestoreRoute,
+  mediaReviewRequestRoute,
+  mediaUploadUrlRoute,
+} from '@1minitman/contracts/routes';
+import { currentMember, type MemberGuards } from '../../../platform/auth/member';
+import { ProblemError } from '../../../platform/errors';
+import type { Router } from '../../../platform/http/router';
+import { rateLimit, type RateLimits } from '../../../platform/rate-limit';
+import type { MediaService } from '../application/media';
+
+export interface MediaRoutesDeps {
+  guards: MemberGuards;
+  rateLimits: RateLimits;
+  media?: MediaService;
+}
+
+/**
+ * The member's media (MOD-04-API-04; plan §4.1). Active and restricted members (the default
+ * guard). The analytics names of §4.1 are client events (`POST /v1/events`), sent by the app with
+ * these calls; the API does not send them itself.
+ */
+export const mountMediaRoutes = (router: Router, deps: MediaRoutesDeps): Router => {
+  const need = () => {
+    if (!deps.media) throw new ProblemError('dependency_unavailable');
+    return deps.media;
+  };
+  const member = deps.guards.requireMember();
+  const memberId = (c: Parameters<typeof currentMember>[0]) => currentMember(c).memberId;
+
+  // The rate limit is the first check after sign-in (rule order of the upload-url row).
+  router.on('POST', '/media/upload-url', member, rateLimit(deps.rateLimits, 'media.upload'));
+  router.openapi(mediaUploadUrlRoute, async (c) =>
+    c.json(await need().uploadUrl(memberId(c), c.req.valid('json')), 200),
+  );
+
+  router.on('POST', '/media/:id/complete', member);
+  router.openapi(mediaCompleteRoute, async (c) =>
+    c.json((await need().complete(memberId(c), c.req.valid('param').id)) as never, 200),
+  );
+
+  router.on('POST', '/media/:id/review-request', member);
+  router.openapi(mediaReviewRequestRoute, async (c) =>
+    c.json(await need().requestReview(memberId(c), c.req.valid('param').id), 200),
+  );
+
+  router.on('PATCH', '/me/media/order', member);
+  router.openapi(mediaOrderRoute, async (c) =>
+    c.json({ media: await need().order(memberId(c), c.req.valid('json').order) } as never, 200),
+  );
+
+  router.on('PUT', '/me/media/main', member);
+  router.openapi(mediaMainRoute, async (c) =>
+    c.json(
+      { media: await need().setMain(memberId(c), c.req.valid('json').media_id) } as never,
+      200,
+    ),
+  );
+
+  router.on('DELETE', '/me/media/:id', member);
+  router.openapi(mediaDeleteRoute, async (c) =>
+    c.json(await need().remove(memberId(c), c.req.valid('param').id), 200),
+  );
+
+  router.on('POST', '/me/media/:id/restore', member);
+  router.openapi(mediaRestoreRoute, async (c) =>
+    c.json((await need().restore(memberId(c), c.req.valid('param').id)) as never, 200),
+  );
+
+  return router;
+};

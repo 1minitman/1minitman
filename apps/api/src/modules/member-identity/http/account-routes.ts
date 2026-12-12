@@ -17,6 +17,7 @@ import {
   type AccountStatus,
   type MemberGuards,
 } from '../../../platform/auth/member';
+import { setETag } from '../../../platform/concurrency/if-match';
 import { ProblemError } from '../../../platform/errors';
 import type { AppEnv } from '../../../platform/http/context';
 import type { Router } from '../../../platform/http/router';
@@ -34,7 +35,27 @@ export interface AccountRoutesDeps {
   passwordChange?: PasswordChange;
   /** The web app's cookie session: sign-out clears its refresh cookie (MOD-03-API-09). */
   web?: WebSessionOptions;
+  /**
+   * MOD-04-API-01: the profile, media slots, prompts summary and upgrade progress `GET /v1/me`
+   * adds (plan §4.1). Absent, those blocks answer empty.
+   */
+  profile?: { readOwn(memberId: string): Promise<OwnProfileBlocks> };
 }
+
+/** The blocks of `GET /v1/me` that MOD-04 owns. */
+export interface OwnProfileBlocks {
+  profile: { version: number } | null;
+  media: unknown[];
+  prompts: { count: number; positions: number[] };
+  upgrade_progress: { premium: string[]; gold: string[] };
+}
+
+const NO_PROFILE: OwnProfileBlocks = {
+  profile: null,
+  media: [],
+  prompts: { count: 0, positions: [] },
+  upgrade_progress: { premium: [], gold: [] },
+};
 
 const need = <T>(dep: T | undefined): T => {
   if (!dep) throw new ProblemError('dependency_unavailable');
@@ -74,8 +95,12 @@ export const mountAccountRoutes = (router: Router, deps: AccountRoutesDeps): Rou
   router.use('/me/password', deps.guards.requireRecentAuth());
 
   router.openapi(meRoute, async (c) => {
-    const me = found(await need(deps.repository).me(currentMember(c).memberId));
-    return c.json(me as never, 200);
+    const memberId = currentMember(c).memberId;
+    const me = found(await need(deps.repository).me(memberId));
+    const blocks = deps.profile ? await deps.profile.readOwn(memberId) : NO_PROFILE;
+    // The profile's version is the `ETag` a `PATCH /v1/me/profile` sends back (rule 1).
+    if (blocks.profile) setETag(c, String(blocks.profile.version));
+    return c.json({ ...me, ...blocks } as never, 200);
   });
 
   router.openapi(meEntitlementsRoute, async (c) => {

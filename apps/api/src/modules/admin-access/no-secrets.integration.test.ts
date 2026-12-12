@@ -53,6 +53,8 @@ import {
   createTranslationsModule,
   icuProblem,
 } from '../translations';
+import { createModerationModule } from '../media-moderation';
+import { createBadgeReviewModule } from '../verification';
 import { newRecoveryCodes } from './domain/recovery-codes';
 import { base32Decode, base32Encode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
 import {
@@ -62,6 +64,7 @@ import {
   newInviteToken,
   TOTP_SECRET_COLUMN,
 } from './index';
+import { adminScopes } from './infrastructure/admin-reader';
 import { softwareAuthenticator } from './software-authenticator.test-support';
 
 // MOD-01 exit gate, item 8 (plan §10; MOD-01-QA-followup-no-secrets-in-responses, P-0219): no
@@ -136,6 +139,9 @@ export const leaksIn = (answer: Answer, needles: ReadonlyMap<string, string[]>):
 const CONFIG_WRITE =
   'a MOD-02 configuration write: its answer carries no admin, session, factor, approval or recovery data (P-0219 review ruling); it answers here with its validation or precondition problem';
 
+const A13_WRITE =
+  'a MOD-04 A13 decision: it needs a member’s media or prompt answer waiting in a review queue, which the scan does not create; its answer carries media, case and answer fields only, never admin, session or factor data (MOD-04’s own tests drive each to success); it answers here with 404';
+
 /**
  * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
  * that exactly these, and no other write, never answered 2xx: a new operation, or a write that
@@ -182,6 +188,11 @@ export const NO_SUCCESS: Record<string, string> = {
   'PUT /i18n/{key}/{locale}': CONFIG_WRITE,
   'POST /i18n/{key}/{locale}/review': CONFIG_WRITE,
   'POST /i18n/publish': CONFIG_WRITE,
+  'POST /media/{id}/claim': A13_WRITE,
+  'POST /media/{id}/release': A13_WRITE,
+  'POST /media/{id}/decide': A13_WRITE,
+  'POST /media/bulk-decide': A13_WRITE,
+  'POST /prompts/{id}/decide': A13_WRITE,
 };
 
 /** One argon2 hash of the test password for every fixture in this file: each hash costs
@@ -642,6 +653,32 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       platformAdmin: { repository: createPlatformAdminRepository(database) },
       catalogues: { repository: createCatalogueRepository(database) },
       console: { repository: createConsoleRepository(database) },
+      // MOD-04-API-05: A13 on the real store; config at its fallbacks, no stream, no storage.
+      mediaModeration: {
+        moderation: createModerationModule({
+          database,
+          config: {
+            getOr: (_key: string, fallback: unknown) => Promise.resolve(fallback),
+          } as never,
+          appEnv: 'local',
+          logger: base.logger,
+        }),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+      },
+      // MOD-06-API-07: A12 on the real store.
+      badgeReview: {
+        review: createBadgeReviewModule({
+          database,
+          config: {
+            getOr: (_key: string, fallback: unknown) => Promise.resolve(fallback),
+          } as never,
+          logger: base.logger,
+        }),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+        adminChecks: access.ports,
+      },
       ...(memberDatabase
         ? {
             translations: createTranslationsModule({
@@ -1431,6 +1468,108 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             await withTag('DELETE', viewPath, changed.headers.get('etag') ?? ''),
           );
           expect(removed.status).toBe(204);
+
+          // A12 (MOD-06-API-07): a synthetic member's paid, submitted application with its case,
+          // a liveness session and a check whose vendor references are needles (rule 19: never in
+          // an answer), and a sampled auto-decision for the QA verdict. Every badge write is
+          // driven to success: claim, release, claim next, decide, verdict.
+          const badgeCase = async (options: { slaHours: number; sampled?: boolean }) => {
+            const [user] = await database.db.execute<{ id: string }>(sql`
+              INSERT INTO users (email, country)
+              VALUES (${`scan-badge.${run}.${crypto.randomUUID()}@example.test`}, 'NG')
+              RETURNING id::text AS id`);
+            await database.db.execute(sql`
+              INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
+              VALUES (${user!.id}::uuid, 'ScanBadge', DATE '1995-01-01', 'woman', 'men', 'long_term')`);
+            const [paid] = await database.db.execute<{ id: string }>(sql`
+              INSERT INTO transactions (user_id, product_id, price_id, provider,
+                                        provider_transaction_id, idempotency_key, kind, status,
+                                        amount_usd_cents, payment_method, environment)
+              SELECT ${user!.id}::uuid, p.id, pr.id, 'google_play',
+                     ${`scan-${crypto.randomUUID()}`}, ${`scan-${crypto.randomUUID()}`}, 'purchase',
+                     'succeeded', 100, 'store', 'sandbox'
+                FROM products p JOIN prices pr ON pr.product_id = p.id AND pr.provider = 'google_play'
+               WHERE p.code = 'black_badge' LIMIT 1
+              RETURNING id::text AS id`);
+            const decided = options.sampled === true;
+            const [application] = await database.db.execute<{ id: string }>(sql`
+              INSERT INTO badge_applications (user_id, status, steps_done, current_step,
+                                              payment_transaction_id, submitted_at, sla_due_at,
+                                              auto_decided, decided_at)
+              VALUES (${user!.id}::uuid, ${decided ? 'approved' : 'submitted'}::badge_status_t,
+                      '{phone,consent,photo,face_check,about,vibe,media,pay}'::badge_step_t[], 'pay',
+                      ${paid!.id}::uuid, now() - interval '1 hour',
+                      now() + make_interval(hours => ${options.slaHours}), ${decided},
+                      ${decided ? sql`now()` : sql`NULL`})
+              RETURNING id::text AS id`);
+            const [kase] = await database.db.execute<{ id: string }>(sql`
+              INSERT INTO moderation_cases (kind, subject_user_id, source_table, source_id, country,
+                                            sla_due_at, status, decided_at, decision, auto_decided,
+                                            sampled_for_qa)
+              VALUES ('badge_review', ${user!.id}::uuid, 'badge_applications',
+                      ${application!.id}::uuid, 'NG',
+                      now() + make_interval(hours => ${options.slaHours}),
+                      ${decided ? 'decided' : 'queued'}::case_status_t,
+                      ${decided ? sql`now()` : sql`NULL`},
+                      ${decided ? sql`'approve_badge'::moderation_action_t` : sql`NULL`},
+                      ${decided}, ${decided})
+              RETURNING id::text AS id`);
+            const sessionRef = `scan-liveness-session-${crypto.randomUUID()}`;
+            const vendorRef = `scan-liveness-ref-${crypto.randomUUID()}`;
+            add('liveness vendor session id (rule 19)', [sessionRef]);
+            add('liveness vendor reference (rule 19)', [vendorRef]);
+            await database.db.execute(sql`
+              INSERT INTO liveness_sessions (user_id, vendor, vendor_session_id, attempt_no, status,
+                                             badge_application_id, completed_at)
+              VALUES (${user!.id}::uuid, 'aws_rekognition', ${sessionRef}, 1, 'pass',
+                      ${application!.id}::uuid, now())`);
+            await database.db.execute(sql`
+              INSERT INTO verification_records (user_id, kind, vendor, vendor_ref, result,
+                                                badge_application_id)
+              VALUES (${user!.id}::uuid, 'liveness', 'aws_rekognition', ${vendorRef}, 'pass',
+                      ${application!.id}::uuid)`);
+            return { applicationId: application!.id, caseId: kase!.id };
+          };
+          const reviewed = await badgeCase({ slaHours: 23 });
+          // The oldest in the database's queue, so "Claim next" takes it whatever else waits.
+          const next = await badgeCase({ slaHours: -50_000 });
+          const sampled = await badgeCase({ slaHours: 23, sampled: true });
+          expect(
+            (await call('GET /badges/{id}', 'GET', `/badges/${reviewed.applicationId}`, session))
+              .status,
+          ).toBe(200);
+          for (const [route, path] of [
+            ['POST /badges/{id}/claim', `/badges/${reviewed.applicationId}/claim`],
+            ['POST /badges/{id}/release', `/badges/${reviewed.applicationId}/release`],
+            ['POST /badges/claim-next', '/badges/claim-next'],
+          ] as const) {
+            expect((await call(route, 'POST', path, session)).status).toBe(200);
+          }
+          expect(
+            (
+              await call(
+                'POST /badges/{id}/decide',
+                'POST',
+                `/badges/${next.applicationId}/decide`,
+                session,
+                {
+                  decision: 'approve',
+                  reason: 'checked by the no-secrets scan',
+                },
+              )
+            ).status,
+          ).toBe(200);
+          expect(
+            (
+              await call(
+                'POST /badges/qa/{case_id}/verdict',
+                'POST',
+                `/badges/qa/${sampled.caseId}/verdict`,
+                session,
+                { verdict: 'agree' },
+              )
+            ).status,
+          ).toBe(200);
 
           await storedSecrets([
             a.adminId,

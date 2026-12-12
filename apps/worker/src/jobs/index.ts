@@ -3,6 +3,7 @@ import type { JobDefinition } from '../platform/job';
 import { adminBreakGlassExpire } from './admin-break-glass-expire';
 import { approvalsExpire } from './approvals-expire';
 import { auditVerifyChain } from './audit-verify-chain';
+import { casesReleaseStale } from './cases-release-stale';
 import { authDeviceChallengesExpire } from './auth-device-challenges-expire';
 import { authOnboardingPurge } from './auth-onboarding-purge';
 import { createBackupsDump } from './backups-dump';
@@ -50,4 +51,6 @@ export const jobs: JobDefinition[] = [
   // whose bucket or directory is read when each run starts.
   createVendorHealth({ fetcher: fetch }),
   createI18nPublishCheck({ source: snapshotSourceFromProcess }),
+  // The shared stale-claim release of every review queue (MOD-04-API-05, TRX-206; R16, R29).
+  casesReleaseStale,
 ];

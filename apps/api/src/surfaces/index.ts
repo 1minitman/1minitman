@@ -74,11 +74,27 @@ import {
 } from '../modules/translations';
 import type { AdminGuards, MemberGuards } from '../platform/auth';
 import { createRouter, type Router } from '../platform/http/router';
+import {
+  mountModerationRoutes,
+  type Moderation,
+  type ModerationRoutesDeps,
+} from '../modules/media-moderation';
 import type { IdempotencyStore } from '../platform/idempotency';
+import {
+  mountBadgeAdminRoutes,
+  type BadgeReview,
+  type BadgeRoutesDeps,
+} from '../modules/verification';
 import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
 import { mountConsoleRoutes, type ConsoleRepository } from '../modules/console';
+import {
+  mountMediaRoutes,
+  mountProfileRoutes,
+  type MediaService,
+  type ProfileService,
+} from '../modules/member-profile';
 import { mountWebhookRoutes, type WebhookIntake } from '../platform/webhooks';
 
 /**
@@ -169,6 +185,23 @@ export interface SurfaceDeps {
    */
   adminSearch?: AdminSearch;
   /**
+   * MOD-04-API-05: A13 media and prompt moderation. Left out, the routes exist and answer 503;
+   * `scopesOf` reads an admin's scopes for a permission (`adminScopes`).
+   */
+  mediaModeration?: {
+    moderation: Moderation;
+    scopesOf: ModerationRoutesDeps['scopesOf'];
+  };
+  /**
+   * MOD-06-API-07: A12, the Black Badge review. Left out, the routes exist and answer 503;
+   * `adminChecks` (the admin pipeline's ports) decides whether "Also ban" may be asked.
+   */
+  badgeReview?: {
+    review: BadgeReview;
+    scopesOf: NonNullable<BadgeRoutesDeps['scopesOf']>;
+    adminChecks?: BadgeRoutesDeps['adminChecks'];
+  };
+  /**
    * MOD-00 stage B: the shell's notifications and saved views (GAP-MOD00-07). Left out, those
    * routes answer 503.
    */
@@ -205,6 +238,13 @@ export interface SurfaceDeps {
    */
   memberIdentity?: TokenRoutesDeps & { signIn?: SignInModule } & ResetRoutesDeps &
     Omit<AccountRoutesDeps, 'guards'>;
+  /** MOD-04-API-01: the member's own profile (`GET /v1/me` blocks, `PATCH /v1/me/profile`). */
+  memberProfile?: ProfileService;
+  /**
+   * MOD-04-API-04: the member's media (`/v1/media/*`, `/v1/me/media/*`). Absent (no storage or
+   * no database), the routes answer 503 after their guards.
+   */
+  memberMedia?: MediaService;
   /**
    * MOD-03-API-03a: email sign-up (`POST /v1/auth/email/start`, `/verify`). Absent, both answer
    * 503.
@@ -246,7 +286,20 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     });
     mountTokenRoutes(router, deps.memberIdentity ?? {});
     mountResetRoutes(router, deps.memberIdentity ?? {});
-    mountAccountRoutes(router, { ...deps.memberIdentity, guards: deps.auth.member });
+    mountAccountRoutes(router, {
+      ...deps.memberIdentity,
+      guards: deps.auth.member,
+      ...(deps.memberProfile ? { profile: deps.memberProfile } : {}),
+    });
+    mountProfileRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberProfile ? { profile: deps.memberProfile } : {}),
+    });
+    mountMediaRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.memberMedia ? { media: deps.memberMedia } : {}),
+    });
     mountSignInRoutes(router, {
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
@@ -365,6 +418,19 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.notificationLogs ? { logs: deps.notificationLogs } : {}),
+    });
+    mountModerationRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      scopesOf: deps.mediaModeration?.scopesOf ?? (() => Promise.resolve([])),
+      ...(deps.mediaModeration ? { moderation: deps.mediaModeration.moderation } : {}),
+    });
+    mountBadgeAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.badgeReview ? { scopesOf: deps.badgeReview.scopesOf } : {}),
+      ...(deps.badgeReview?.adminChecks ? { adminChecks: deps.badgeReview.adminChecks } : {}),
+      ...(deps.badgeReview ? { review: deps.badgeReview.review } : {}),
     });
     mountBroadcastAdminRoutes(router, {
       guards: deps.auth.admin,
