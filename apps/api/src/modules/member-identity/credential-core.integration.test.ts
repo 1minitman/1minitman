@@ -285,7 +285,8 @@ describe.skipIf(!ready)('createCredentialCore end to end', () => {
     });
     expect(issued.code).toMatch(/^[0-9]{6}$/);
     expect(issued.hint).toBe('e•••@example.test');
-    const [row] = await admin!.db
+    // The code hash is read on the member login: the admin login reads no credential hash (TRX-253).
+    const [row] = await database!.db
       .select()
       .from(otpChallenges)
       .where(eq(otpChallenges.id, issued.challengeId));
@@ -310,7 +311,7 @@ describe.skipIf(!ready)('createCredentialCore end to end', () => {
       code: issued.code,
     });
     expect(challenge.id).toBe(issued.challengeId);
-    const [after] = await admin!.db
+    const [after] = await database!.db
       .select()
       .from(otpChallenges)
       .where(eq(otpChallenges.id, issued.challengeId));

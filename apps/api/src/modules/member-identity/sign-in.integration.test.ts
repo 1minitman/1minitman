@@ -877,7 +877,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
       sign_out_others: signOutOthers,
     });
     const credential = async (memberId: string) => {
-      const [row] = await admin.db.execute<{ hash: string; must_change: boolean }>(sql`
+      const [row] = await database.db.execute<{ hash: string; must_change: boolean }>(sql`
         SELECT password_hash AS hash, must_change FROM password_credentials
          WHERE user_id = ${memberId}::uuid`);
       return row!;
