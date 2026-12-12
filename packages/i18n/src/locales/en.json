@@ -228,7 +228,7 @@
   "error.illegal_state": "That has already changed. Refresh to see where it stands now.",
   "error.dependency_unavailable": "We can't reach our servers right now. Try again in a moment.",
   "error.provider_error": "A service we use isn't responding properly. Try again in a moment.",
-  "error.main_photo_required": "Add a main photo first. We compare your face check with it.",
+  "error.main_photo_required": "This needs your main photo. Add one, or keep the one you have as your main photo, then try again.",
   "error.payment_required": "Your payment hasn't gone through yet. Finish paying to carry on.",
   "error.badge_steps_incomplete": "A few verification steps are still open. Finish them to submit.",
   "error.badge_already_submitted": "You've already sent this for review. We'll let you know the result.",
