@@ -24,6 +24,7 @@ export {
   type ChatReadsDeps,
 } from './application/chat';
 export { nullChatSigner, type ChatReader, type ChatSigner } from './application/chat-ports';
+export { ChatStoreError, driverCode, scrubbed } from './application/scrub';
 export {
   CHAT_PAGE_SIZE,
   containsPattern,

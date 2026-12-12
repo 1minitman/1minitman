@@ -10,7 +10,10 @@ import { createRouter } from '../../platform/http/router';
 import type { Logger } from '../../platform/logger';
 import {
   CHAT_PAGE_SIZE,
+  ChatStoreError,
   chatCodecs,
+  driverCode,
+  scrubbed,
   containsPattern,
   createChatReads,
   mountChatListRoutes,
@@ -255,6 +258,20 @@ describe('the chat service', () => {
   });
 });
 
+describe('rule 24: store failures', () => {
+  test('a failure is rethrown naming the driver code only, never the query parameters', async () => {
+    const leak = new Error('Failed query: select … params: %topsecretword%');
+    const coded = await scrubbed('chat search', () =>
+      Promise.reject(Object.assign(leak, { cause: { code: '57014' } })),
+    ).catch((error: unknown) => error as Error);
+    expect(coded).toBeInstanceOf(ChatStoreError);
+    expect(coded.message).toBe('chat search failed (57014)');
+    expect(driverCode(new TypeError('topsecretword'))).toBe('TypeError');
+    expect(driverCode('not an error')).toBe('unknown');
+    expect(await scrubbed('x', () => Promise.resolve(7))).toBe(7);
+  });
+});
+
 describe('the chat routes', () => {
   const guards: MemberGuards = {
     requireMember: () =>
@@ -295,7 +312,16 @@ describe('the chat routes', () => {
     expect((await app.request(`/v1/conversations/${CONV}/media`)).status).toBe(200);
     // A failing search still logs nothing of its text.
     const broken = appWith(
-      service(fakeReader({ search: () => Promise.reject(new Error('db down')) }).reader),
+      service(
+        fakeReader({
+          search: () =>
+            Promise.reject(
+              Object.assign(new Error('Failed query: select … params: %topsecretword%'), {
+                cause: { code: '57014' },
+              }),
+            ),
+        }).reader,
+      ),
       logger,
     );
     expect((await broken.request('/v1/conversations/search?q=topsecretword')).status).toBe(500);

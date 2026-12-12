@@ -9,6 +9,7 @@ import {
   watermarkAsked,
 } from '../domain/chat';
 import type { ChatReader, ChatSigner, MessageRow, Position } from './chat-ports';
+import { scrubbed } from './scrub';
 
 // `GET /v1/conversations`, `/conversations/search`, `/conversations/{id}/messages` and
 // `/conversations/{id}/media` (MOD-08-API-05, P-0449; rules 12 and 24; TRX-255). Every read runs as
@@ -127,12 +128,15 @@ export const createChatReads = (deps: ChatReadsDeps) => {
       input: { q: string; conversation_id?: string | undefined; cursor?: string | undefined },
     ) {
       const after = position(deps.codecs.search, input.cursor);
-      const found = await deps.reader.search(memberId, {
-        pattern: containsPattern(input.q),
-        ...(input.conversation_id ? { conversationId: input.conversation_id } : {}),
-        ...(after ? { after } : {}),
-        limit: CHAT_PAGE_SIZE + 1,
-      });
+      // Rule 24: the pattern is a query parameter; a failure must not log it.
+      const found = await scrubbed('chat search', () =>
+        deps.reader.search(memberId, {
+          pattern: containsPattern(input.q),
+          ...(input.conversation_id ? { conversationId: input.conversation_id } : {}),
+          ...(after ? { after } : {}),
+          limit: CHAT_PAGE_SIZE + 1,
+        }),
+      );
       if (found === null) throw new ProblemError('not_found');
       const { rows, more } = pageOf(found, CHAT_PAGE_SIZE);
       const last = rows.at(-1);
