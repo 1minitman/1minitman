@@ -50,6 +50,8 @@ import {
   AdminPermissionListSchema,
   AdminRoleListSchema,
   AdminRoleDetailSchema,
+  AdminRoleHistoryPageSchema,
+  AdminRoleHistoryQuerySchema,
   AdminRoleMatrixSchema,
   AdminGrantPageSchema,
   AdminGrantListQuerySchema,
@@ -79,6 +81,7 @@ import {
   AuditEntryPageSchema,
   AuditExportRequestSchema,
   AuditListQuerySchema,
+  RoleMatrixExportRequestSchema,
 } from '../schemas/admin';
 import { IdempotencyHeadersSchema } from '../schemas/headers';
 import { AdminStreamEventSchema } from '../schemas/realtime';
@@ -836,6 +839,29 @@ export const auditChainRunRequestRoute = createRoute({
   },
 });
 
+export const roleMatrixExportRoute = createRoute({
+  method: 'post',
+  path: '/matrix/exports',
+  tags: ['Admin access'],
+  summary: 'Ask for a permission matrix export',
+  description:
+    '[ADM A05] "Export CSV" (GAP-MOD01-42, TRX-184): a reason and step-up under `audit.export`. ' +
+    'Queues a CSV of every permission against every live role for `exports.admin.build` ' +
+    '(module `A05`, kind `role_matrix`); a granted cell holds the allowed scope kinds. Writes ' +
+    '`role.matrix.export` (GAP-MOD01-57).',
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: 'audit.export',
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  request: { headers: IdempotencyHeadersSchema, body: json(RoleMatrixExportRequestSchema) },
+  responses: {
+    ...problemResponses(...PERMISSION_PROBLEMS, ...IDEMPOTENT_WRITE_PROBLEMS),
+    202: {
+      description: 'The queued export.',
+      content: { 'application/json': { schema: AdminExportSchema } },
+    },
+  },
+});
+
 // Console exports (GAP-MOD01-05 (d), rule 40, TRX-118): the caller's own files.
 
 const ExportIdParamsSchema = z.object({ id: z.uuid() });
@@ -1197,6 +1223,19 @@ export const adminRoleRoute = createRoute({
   summary: 'One role and its permissions',
   request: { params: roleParams },
   responses: readResponses('The role.', AdminRoleDetailSchema),
+});
+
+export const adminRoleHistoryRoute = createRoute({
+  ...readBase,
+  path: '/roles/{role_id}/history',
+  summary: "The role's audit rows, newest first",
+  description:
+    "The role's own changes, its grants' revokes and extensions, and the grants that gave it " +
+    '(TRX-183). `sort=created_at:desc` (default) or `created_at:asc`; keyset pages of 25, 50 or ' +
+    '100. No session, IP or user agent: the full row is `GET /audit/{created_at}/{id}` under ' +
+    '`audit.read`.',
+  request: { params: roleParams, query: AdminRoleHistoryQuerySchema },
+  responses: readResponses('One page of audit rows.', AdminRoleHistoryPageSchema),
 });
 
 export const adminRoleMatrixRoute = createRoute({

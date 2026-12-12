@@ -79,12 +79,16 @@ variable "access_allowed_emails" {
   description = "E-mail addresses let through Cloudflare Access on staging. Personal data: terraform.tfvars only, never committed. Owner input (GAP-MOD00-44 (e))."
   type        = list(string)
   default     = []
+  # Never shown in plan output or a failed check's message: the Actions logs are public (P-0344).
+  sensitive = true
 }
 
 variable "access_allowed_email_domains" {
   description = "E-mail domains let through Cloudflare Access on staging. Owner input (GAP-MOD00-44 (e))."
   type        = list(string)
   default     = []
+  # Never shown in plan output or a failed check's message: the Actions logs are public (P-0344).
+  sensitive = true
 }
 
 variable "access_session_duration" {
@@ -180,6 +184,17 @@ variable "site_maintenance_edge" {
   validation {
     condition     = !var.site_maintenance_edge || (try(var.pages_hosts["site"].hostname, null) != null && trimspace(var.api_hostname) != "")
     error_message = "site_maintenance_edge needs the website's custom host (pages_hosts.site) and api_hostname."
+  }
+}
+
+variable "location_echo_edge" {
+  description = "Deploy the location echo Worker on the staging website host, path /__edge-location, behind the website's Access application (MOD-00-OPS-followup-location-headers, P-0340). It answers only the visitor-location headers and request.cf fields, for scripts/edge-location-spoof-test.mjs. Off by default; turn it off again right after the test (infra/README.md)."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.location_echo_edge || (var.access_header_check_token && try(var.pages_hosts["site"].hostname, null) != null)
+    error_message = "location_echo_edge needs access_header_check_token (the website's own Access application and its service token) and pages_hosts.site: the echo is never an open endpoint."
   }
 }
 

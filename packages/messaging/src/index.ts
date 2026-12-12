@@ -14,6 +14,8 @@ export type {
   SmsMessage,
   SmsSender,
 } from './ports';
+export { chooseEmailCopy, emailCopyKeys } from './email-copy';
+export type { EmailCopyChoice } from './email-copy';
 export { argumentsOf, buildLink, plainValues, renderCopy } from './render';
 export type { Copy, Link, Rendered } from './render';
 export { smsSegments } from './sms-segments';
@@ -48,3 +50,5 @@ export {
   TWILIO_PROVIDER,
 } from './twilio';
 export type { TwilioConfig, TwilioSender } from './twilio';
+export { escapeHtml, renderEmailLayout } from './email-layout';
+export type { EmailLayoutInput, EmailLegal } from './email-layout';

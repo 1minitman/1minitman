@@ -79,7 +79,7 @@ describe('security alerts use case (MOD-01-API-09 (a))', () => {
 
   test('a viewer without admins.manage sees only their own alerts', async () => {
     const alerts = createSecurityAlerts({ repository: fakeRepo(), state: noState });
-    const query = { limit: 25, sort: 'created_at' } as const;
+    const query = { limit: 25, sort: 'created_at:desc' } as const;
     expect((await alerts.list('me', query, {})).items[0]!.adminId).toBe('me');
     expect((await alerts.list('me', query, { adminId: 'other' })).items).toEqual([]);
   });

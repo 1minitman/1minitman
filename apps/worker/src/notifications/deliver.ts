@@ -2,9 +2,12 @@ import type { Tx } from '@1minitman/db';
 import {
   argumentsOf,
   buildLink,
+  chooseEmailCopy,
   DEFAULT_SEND_TIMEOUT_MS,
+  emailCopyKeys,
   plainValues,
   renderCopy,
+  renderEmailLayout,
   SenderError,
   type Copy,
   type EmailSender,
@@ -336,11 +339,27 @@ const wanted = async (tx: Tx, row: Row) => {
   return preference?.enabled ?? row.default_email;
 };
 
-/** The published title and body in the row's locale, each falling back to English (rule 14). */
-const copyOf = async (tx: Tx, row: Row & { title_key: string; body_key: string }) => {
+/**
+ * The published title and body in the row's locale, each falling back to English (rule 14). An
+ * e-mail of a template is rendered from the template's own e-mail subject and body when both are
+ * published, else from its title and body (`chooseEmailCopy`, shared with the A25 preview, P-0285).
+ */
+const copyOf = async (
+  tx: Tx,
+  row: Row & { title_key: string; body_key: string },
+): Promise<{ title: Copy | undefined; body: Copy | undefined }> => {
+  const template =
+    row.channel === 'email' && row.template_code !== null
+      ? { code: row.template_code, titleKey: row.title_key, bodyKey: row.body_key }
+      : null;
+  const email = template && emailCopyKeys(template.code);
+  const keys = [row.title_key, row.body_key, ...(email ? [email.subject, email.body] : [])];
   const strings = (await tx.execute(sql`
     SELECT key, locale::text AS locale, value, is_icu FROM i18n_strings
-     WHERE key IN (${row.title_key}, ${row.body_key}) AND status = 'published'
+     WHERE key IN (${sql.join(
+       keys.map((key) => sql`${key}`),
+       sql`, `,
+     )}) AND status = 'published'
        AND locale::text IN (${row.locale}, ${FALLBACK_LOCALE})`)) as unknown as {
     key: string;
     locale: string;
@@ -351,13 +370,22 @@ const copyOf = async (tx: Tx, row: Row & { title_key: string; body_key: string }
     const found =
       strings.find((s) => s.key === key && s.locale === row.locale) ??
       strings.find((s) => s.key === key && s.locale === FALLBACK_LOCALE);
-    return found && { value: found.value, isIcu: found.is_icu };
+    return found && { value: found.value, isIcu: found.is_icu, locale: found.locale };
   };
-  return { title: pick(row.title_key), body: pick(row.body_key) };
+  if (!template) return { title: pick(row.title_key), body: pick(row.body_key) };
+  const chosen = chooseEmailCopy(template, (key) => pick(key) !== undefined);
+  return { title: pick(chosen.subjectKey), body: pick(chosen.bodyKey) };
 };
 
 /** Content written for a broadcast: plain text, the member's locale, else English (rule 14). */
-const contentOf = (row: Row, content: Content): Step<{ subject: string; text: string }> => {
+/** A rendered e-mail: its subject and text, and the web link the copy was given, if any. */
+interface RenderedMessage {
+  subject: string;
+  text: string;
+  link?: string;
+}
+
+const contentOf = (row: Row, content: Content): Step<RenderedMessage> => {
   if (row.channel === 'push') {
     const byLocale = content?.push as Record<string, { title: string; body: string }> | undefined;
     const push = byLocale?.[row.locale] ?? byLocale?.[FALLBACK_LOCALE];
@@ -377,7 +405,7 @@ const render = async (
   deps: DeliveryDeps,
   row: Row,
   content: Content = null,
-): Promise<Step<{ subject: string; text: string }>> => {
+): Promise<Step<RenderedMessage>> => {
   if (row.title_key === null || row.body_key === null) return contentOf(row, content);
   const copy = await copyOf(tx, { ...row, title_key: row.title_key, body_key: row.body_key });
   // An SMS is its body alone; an e-mail needs both.
@@ -416,7 +444,11 @@ const render = async (
   }
   return {
     ok: true,
-    value: { subject: (subject as { text: string }).text, text: (text as { text: string }).text },
+    value: {
+      subject: (subject as { text: string }).text,
+      text: (text as { text: string }).text,
+      ...(values.link === undefined ? {} : { link: values.link }),
+    },
   };
 };
 
@@ -484,6 +516,51 @@ const throttled = async (
   return null;
 };
 
+/**
+ * The NT3 layout of an e-mail (P-0339): the rendered title as the heading, the rendered body, the
+ * button when the copy was given a web link, and the footer from config and the catalogue
+ * (`email.*`, migration 0043), in the member's locale, else English. The text part is sent as
+ * it always was; this is its HTML twin. A piece whose value is not set is left out.
+ */
+const htmlOf = async (tx: Tx, row: Row, message: RenderedMessage): Promise<string> => {
+  const copy = (key: string) => sql`
+    (SELECT value FROM i18n_strings
+      WHERE key = ${key} AND status = 'published' AND locale::text IN (${row.locale}, ${FALLBACK_LOCALE})
+      ORDER BY locale::text = ${row.locale} DESC LIMIT 1)`;
+  const setting = (key: string) =>
+    sql`(SELECT value #>> '{}' FROM remote_config WHERE key = ${key})`;
+  const [found] = (await tx.execute(sql`
+    SELECT ${setting('email.footer.legal_name')} AS legal_name,
+           ${setting('email.footer.registration')} AS registration,
+           ${setting('email.footer.address')} AS address,
+           ${setting('email.logo_url')} AS logo_url,
+           ${copy('email.safety_line')} AS safety_line,
+           ${copy('email.cta.open')} AS cta_open`)) as unknown as {
+    legal_name: string | null;
+    registration: string | null;
+    address: string | null;
+    logo_url: string | null;
+    safety_line: string | null;
+    cta_open: string | null;
+  }[];
+  return renderEmailLayout({
+    lang: row.locale,
+    subject: message.subject,
+    heading: message.subject,
+    paragraphs: [message.text],
+    ...(message.link && found?.cta_open
+      ? { cta: { label: found.cta_open, url: message.link } }
+      : {}),
+    ...(found?.safety_line ? { safetyLine: found.safety_line } : {}),
+    legal: {
+      name: found?.legal_name ?? '',
+      registration: found?.registration ?? '',
+      address: found?.address ?? '',
+    },
+    ...(found?.logo_url ? { logoUrl: found.logo_url } : {}),
+  });
+};
+
 const deliverEmail = async (
   tx: Tx,
   deps: DeliveryDeps,
@@ -503,11 +580,13 @@ const deliverEmail = async (
   if (held) return held;
   const message = await render(tx, deps, row, content);
   if (!message.ok) return settle(tx, row, done, message.outcome);
+  const html = await htmlOf(tx, row, message.value);
   return attempt(tx, row, done, () =>
     deps.sender.send({
       to: address.value,
       subject: message.value.subject,
       text: message.value.text,
+      html,
       idempotencyKey: `notification:${row.id}`,
     }),
   );

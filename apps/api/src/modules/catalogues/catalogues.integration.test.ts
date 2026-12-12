@@ -681,18 +681,21 @@ describe.skipIf(!adminUrl || !memberUrl)('the catalogue API on PostgreSQL', () =
       expect((await ask('en', { is_app_locale: false, reason })).status).toBe(409);
       expect((await ask(languageCode, { is_app_locale: true, reason })).status).toBe(422);
       expect((await ask('zz', { is_app_locale: true, reason }, '"x"')).status).toBe(404);
-      const res = await ask('pcm', { is_app_locale: false, reason });
-      expect(res.status).toBe(202);
-      await approve((await json(res)).approval_id as string);
-      expect((await json(await call(markets, 'GET', path))).is_app_locale).toBe(false);
-      expect(await lastAudit('pcm')).toMatchObject({
-        action: 'language.app_locale.update',
-        permissionKey: 'config.markets',
-      });
-      const back = await ask('pcm', { is_app_locale: true, reason });
-      expect(back.status).toBe(202);
-      await approve((await json(back)).approval_id as string);
-      expect((await json(await call(markets, 'GET', path))).is_app_locale).toBe(true);
+      // `pcm` is seeded: off and on again under the lock the db seeds test reads it under.
+      await withSharedTablesLock(async () => {
+        const res = await ask('pcm', { is_app_locale: false, reason });
+        expect(res.status).toBe(202);
+        await approve((await json(res)).approval_id as string);
+        expect((await json(await call(markets, 'GET', path))).is_app_locale).toBe(false);
+        expect(await lastAudit('pcm')).toMatchObject({
+          action: 'language.app_locale.update',
+          permissionKey: 'config.markets',
+        });
+        const back = await ask('pcm', { is_app_locale: true, reason });
+        expect(back.status).toBe(202);
+        await approve((await json(back)).approval_id as string);
+        expect((await json(await call(markets, 'GET', path))).is_app_locale).toBe(true);
+      }, adminUrl);
       // There is no create here: a new language is added in the catalogue (TRX-027).
       expect((await call(markets, 'POST', base, { code: 'xx', reason })).status).toBe(404);
     });

@@ -1,4 +1,4 @@
-import { queryOptions, useQuery } from '@tanstack/react-query';
+import { infiniteQueryOptions, queryOptions, useQuery } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { call } from '../lib/problem';
 import { collectPages } from '../lib/rbac';
@@ -27,6 +27,25 @@ export const roleQuery = (roleId: string) =>
     queryKey: ['rbac', 'roles', roleId],
     queryFn: () =>
       call(api.GET('/admin/v1/roles/{role_id}', { params: { path: { role_id: roleId } } })),
+    retry: false,
+  });
+
+/** `GET /roles/{role_id}/history` (TRX-183): newest first, a page at a time ("Show more"). */
+export const ROLE_HISTORY_PAGE_SIZE = 25;
+export const roleHistoryQuery = (roleId: string) =>
+  infiniteQueryOptions({
+    queryKey: ['rbac', 'roles', roleId, 'history'],
+    queryFn: ({ pageParam }) =>
+      call(
+        api.GET('/admin/v1/roles/{role_id}/history', {
+          params: {
+            path: { role_id: roleId },
+            query: { limit: ROLE_HISTORY_PAGE_SIZE, ...(pageParam ? { cursor: pageParam } : {}) },
+          },
+        }),
+      ),
+    initialPageParam: '',
+    getNextPageParam: (page) => page.next_cursor ?? undefined,
     retry: false,
   });
 

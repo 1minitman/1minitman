@@ -11,7 +11,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import type { Env } from './config/env';
 import { createSystemRouter, type CheckReadiness } from './modules/system';
 import { bodyLimits } from './platform/body-limit';
-import { requestContext } from './platform/http/middleware';
+import { edgeCity, requestContext } from './platform/http/middleware';
 import { errorHandler, notFoundHandler } from './platform/http/problem';
 import { createRouter } from './platform/http/router';
 import type { Logger } from './platform/logger';
@@ -31,7 +31,7 @@ export const CLIENT_HEADERS = ['X-Client-Platform', 'X-Client-Version'] as const
 
 export interface AppDeps {
   env: Pick<Env, 'APP_ENV' | 'APP_VERSION' | 'CORS_ALLOWED_ORIGINS' | 'ORIGIN_SHARED_SECRET'> &
-    Partial<Pick<Env, 'ADMIN_EDGE_SECRET'>>;
+    Partial<Pick<Env, 'ADMIN_EDGE_SECRET' | 'TRUST_EDGE_CITY_HEADER'>>;
   logger: Logger;
   checkReadiness: CheckReadiness;
   surfaces: SurfaceDeps;
@@ -76,6 +76,8 @@ export const createApp = (deps: AppDeps) => {
   // Rule 9: outside local only Cloudflare traffic is served, and the client IP comes from
   // CF-Connecting-IP alone (MOD-00-API-05). Right after the request id, so a refusal is logged.
   app.use('*', originLock({ appEnv: deps.env.APP_ENV, secret: deps.env.ORIGIN_SHARED_SECRET }));
+  // TRX-182: the visitor city only where the deployment trusts the edge to have written it.
+  app.use('*', edgeCity({ trusted: deps.env.TRUST_EDGE_CITY_HEADER === true }));
   app.use('*', secureHeaders());
   app.use(
     '*',

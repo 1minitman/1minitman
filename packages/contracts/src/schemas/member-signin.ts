@@ -1,5 +1,5 @@
 import { z } from '@hono/zod-openapi';
-import { DeviceIdSchema, IntegrityTokenSchema } from './member-signup';
+import { DeviceDetailsSchema, DeviceIdSchema, IntegrityTokenSchema } from './member-signup';
 
 // Member sign-in (MOD-03-API-04; plan §4.1 rows L1, L2, L3, reauth and PM6; rules 4, 8, 10, 11,
 // 12, 25, 26; GAP-MOD03-41 to -46, -48).
@@ -18,6 +18,7 @@ export const PasswordLoginRequestSchema = z
     device_id: DeviceIdSchema,
     /** Play Integrity / App Attest token; the web app sends none. */
     integrity_token: IntegrityTokenSchema.optional(),
+    device: DeviceDetailsSchema.optional(),
   })
   .openapi('PasswordLoginRequest');
 export type PasswordLoginRequest = z.infer<typeof PasswordLoginRequestSchema>;
@@ -65,6 +66,31 @@ export type WebSignedIn = z.infer<typeof WebSignedInSchema>;
 export const SignedInResponseSchema = z
   .union([SignedInSchema, WebSignedInSchema])
   .openapi('MemberSignedInResponse');
+
+/**
+ * The device a code just confirmed (TRX-197), for L4's notice: its model as the phone named it
+ * (`devices.model`) and its last city (`devices.last_city`, city-level, IP-derived). Either is null
+ * when unknown. Shown to the member who just proved the code; never used to decide.
+ */
+export const ConfirmedDeviceSchema = z
+  .object({ name: z.string().nullable(), city: z.string().nullable() })
+  .openapi('ConfirmedDevice');
+
+/**
+ * `POST /v1/auth/device/verify` (L3): signed in on the confirmed device, and that device. Each
+ * branch lists the signed-in fields itself (not by reference), so every field of the answer it
+ * replaces stays visible to the contract checks.
+ */
+export const ConfirmedSignedInSchema = z
+  .object({ ...SignedInSchema.shape, device: ConfirmedDeviceSchema })
+  .openapi('MemberConfirmedSignedIn');
+export const WebConfirmedSignedInSchema = z
+  .object({ ...WebSignedInSchema.shape, device: ConfirmedDeviceSchema })
+  .openapi('MemberWebConfirmedSignedIn');
+export const DeviceVerifyResponseSchema = z
+  .union([ConfirmedSignedInSchema, WebConfirmedSignedInSchema])
+  .openapi('DeviceVerifyResponse');
+export type DeviceVerifyResponse = z.infer<typeof DeviceVerifyResponseSchema>;
 
 /** Unseen device (rule 11): prove it with a code (L2 / L3) before a session is opened. */
 export const DeviceConfirmationRequiredSchema = z

@@ -2,8 +2,11 @@ import { Spinner } from '@1minitman/ui-web';
 import { useEffect, useState } from 'react';
 import { ConfirmDevice } from './auth/confirm-device';
 import { EnterCode } from './auth/enter-code';
+import { LinkAccount } from './auth/link-account';
+import { LinkCode } from './auth/link-code';
 import { Locked } from './auth/locked';
 import { NewPassword } from './auth/new-password';
+import { NotLinked } from './auth/not-linked';
 import { PasswordUpdated } from './auth/password-updated';
 import { ResetCode } from './auth/reset-code';
 import { ResetStart } from './auth/reset-start';
@@ -102,5 +105,19 @@ export const App = () => {
       );
     case 'resetDone':
       return <PasswordUpdated go={setStep} />;
+    case 'notLinked':
+      return <NotLinked provider={step.provider} go={setStep} />;
+    case 'linkAccount':
+      return (
+        <LinkAccount
+          key={step.notice ?? ''}
+          link={step.link}
+          notice={step.notice}
+          go={setStep}
+          signed={signed}
+        />
+      );
+    case 'linkCode':
+      return <LinkCode link={step.link} sent={step.sent} go={setStep} signed={signed} />;
   }
 };
