@@ -84,8 +84,9 @@ describe('the generated registry', () => {
   test('the public keys are the ones marked public', () => {
     // 47 until 0018 removed the public login.lockout_minutes (TRX-131); 0030 adds the public
     // site.help_cache_limit (TRX-170); 0055 adds the public appeals.restricted_text_max
-    // (GAP-MOD05-05).
+    // (GAP-MOD05-05); 0057's admin.member360_overview_items is not public (GAP-MOD05-11).
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toHaveLength(48);
+    expect(PUBLIC_REMOTE_CONFIG_KEYS).not.toContain('admin.member360_overview_items');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('appeals.restricted_text_max');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('site.help_cache_limit');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('app.recommended_update_snooze_days');

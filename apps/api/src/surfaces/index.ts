@@ -9,6 +9,11 @@ import {
 import { mountEventRoutes, type EventIngest } from '../modules/analytics';
 import { mountMemberAdminRoutes, type MemberReveals } from '../modules/member-administration';
 import {
+  mountMember360Routes,
+  type Member360Reads,
+  type RowReveals,
+} from '../modules/member-administration';
+import {
   mountAccountRoutes,
   mountMemberSetupRoutes,
   mountOAuthRoutes,
@@ -236,6 +241,12 @@ export interface SurfaceDeps {
    * (`POST /admin/v1/members/{id}/pii/reveal`). Absent, it answers 503 after its guard.
    */
   memberAdmin?: { reveals?: MemberReveals };
+  /**
+   * MOD-05-API-03a: Member 360 (`GET /admin/v1/members/{id}` and its 03a tabs) and the row-level
+   * reveal on the reveal route. Absent, the reads answer 503 after their guard, and so does a
+   * reveal naming a row.
+   */
+  member360?: { reads?: Member360Reads; rowReveals?: RowReveals };
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
@@ -396,6 +407,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountMemberAdminRoutes(router, {
       guards: deps.auth.admin,
       ...(deps.memberAdmin?.reveals ? { reveals: deps.memberAdmin.reveals } : {}),
+      ...(deps.member360?.rowReveals ? { rowReveals: deps.member360.rowReveals } : {}),
+    });
+    mountMember360Routes(router, {
+      guards: deps.auth.admin,
+      ...(deps.member360?.reads ? { reads: deps.member360.reads } : {}),
     });
     mountPlatformAdminRoutes(router, {
       guards: deps.auth.admin,

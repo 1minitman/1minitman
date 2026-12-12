@@ -28,3 +28,20 @@ export { memberInScope } from './infrastructure/member-scope';
 export { MEMBER_VIEW_ACTION, recordMemberView } from './infrastructure/member-view';
 export { mountMemberAdminRoutes, type MemberAdminRoutesDeps } from './http/member-admin-routes';
 export { assertNoUnmaskedPii, findUnmaskedPii, type PiiSubject } from './testing/no-unmasked-pii';
+// MOD-05-API-03a: Member 360 (header, overview, the first tabs) and the row-level reveal.
+export {
+  AUDITED_TABS,
+  headerBanners,
+  MEMBER_TAB_VIEW_ACTION,
+  OVERVIEW_ITEMS_KEY,
+  overviewItems,
+  PLAN_ROWS,
+  SEEDED_OVERVIEW_ITEMS,
+  TAB_SOURCES,
+  type Member360Part,
+} from './domain/member-360';
+export type { Member360Reads, RowRevealStore, RowReveals } from './application/member-360-ports';
+export { createRowReveals } from './application/row-reveal';
+export { createMember360Store, SECTION_SPECS } from './infrastructure/member-360-store';
+export { createRowRevealStore } from './infrastructure/row-reveal-store';
+export { mountMember360Routes, type Member360RoutesDeps } from './http/member-360-routes';
