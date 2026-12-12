@@ -13,8 +13,11 @@ import {
   SECURITY_ALERT_EVENT,
   AUDIT_APPENDED_EVENT,
   AUDIT_APPENDED_PERMISSION,
+  adminScopes,
   onAuditCommitted,
 } from './modules/admin-access';
+import { createModerationModule } from './modules/media-moderation';
+import { createQueueRegistry, moderationCaseReassigner } from './modules/review-queue';
 import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
 import { createEntitlementResolver } from '@1minitman/entitlements';
@@ -467,6 +470,20 @@ if (!memberMedia) {
     missing: ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'],
   });
 }
+// MOD-04-API-05: the shared review queue and A13 moderation. A deactivated admin's claims go back
+// to the queue (MOD-01 rule 41). The preview links need storage; without it they are null.
+// Profile strength is recomputed in each decision's transaction.
+const reviewQueues = createQueueRegistry();
+adminAccess.queueReassigners.register(moderationCaseReassigner);
+const mediaModeration = createModerationModule({
+  database: adminDatabase,
+  config: platformConfig.remoteConfig,
+  appEnv: env.APP_ENV,
+  adminStream,
+  ...(exportsStorage ? { storage: exportsStorage } : {}),
+  logger,
+  registry: reviewQueues,
+});
 // Product events (MOD-18-API-02). Answers 503 until the owner sets `analytics.batch_max_events`
 // (GAP-MOD18-18).
 const analytics = createAnalyticsModule({
@@ -546,6 +563,10 @@ const app = createApp({
     readOnlyGate,
     memberProfile,
     ...(memberMedia ? { memberMedia } : {}),
+    mediaModeration: {
+      moderation: mediaModeration,
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+    },
     memberIdentity: {
       reset: memberRecovery,
       // MOD-03-API-09: the billing web app's cookie session; writes only from allowed origins.
