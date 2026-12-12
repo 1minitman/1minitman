@@ -158,7 +158,7 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
   };
 
   beforeAll(async () => {
-    database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 4 });
+    database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 6 });
     access = createAdminAccess({ appEnv: 'local', database });
     global = await makeAdmin('global', { kind: 'global' });
     other = await makeAdmin('other', { kind: 'global' });
@@ -609,6 +609,46 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
       is_hidden: true,
       hidden_reason: 'restricted',
     });
+  });
+
+  // Every decision takes the member's media lock first (#385's rule), so a member reorder never
+  // interleaves with it. Racing requests does not overlap reliably, so the lock is held from another
+  // connection: a decision and a bulk decision must both wait for it, then go through.
+  test("a decision and a bulk decision wait for the member's media lock, then go through", async () => {
+    const single = await waiting();
+    const bulk = await waiting();
+    const settled = { single: false, bulk: false };
+    let pending: Promise<Response[]> | undefined;
+    await database.db.transaction(async (tx) => {
+      await tx.execute(sql`
+        SELECT pg_advisory_xact_lock(hashtextextended(${`media:${single.userId}`}, 0)),
+               pg_advisory_xact_lock(hashtextextended(${`media:${bulk.userId}`}, 0))`);
+      const track = async (which: 'single' | 'bulk', request: Response | Promise<Response>) => {
+        const res = await request;
+        settled[which] = true;
+        return res;
+      };
+      pending = Promise.all([
+        track(
+          'single',
+          call(global, 'POST', `/media/${single.mediaId}/decide`, { decision: 'approve', reason }),
+        ),
+        track(
+          'bulk',
+          call(global, 'POST', '/media/bulk-decide', {
+            decision: 'approve',
+            media_ids: [bulk.mediaId],
+            reason,
+          }),
+        ),
+      ]);
+      await Bun.sleep(750);
+      expect(settled).toEqual({ single: false, bulk: false });
+    });
+    const [one, many] = await pending!;
+    expect([one!.status, many!.status]).toEqual([200, 200]);
+    expect((await mediaOf(single.mediaId)).status).toBe('active');
+    expect((await mediaOf(bulk.mediaId)).status).toBe('active');
   });
 
   test('escalate: back to the queue at priority 1, the media unchanged', async () => {
