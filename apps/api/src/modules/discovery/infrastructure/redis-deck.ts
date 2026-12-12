@@ -1,0 +1,88 @@
+import type { DeckCandidate } from '../domain/deck';
+import type { DeckCache, DeckTab, PresenceReader } from '../application/deck-ports';
+
+// Redis side of the deck (MOD-07-API-02; [DD §14]): `feed:{user_id}:{tab}` holds the ranked
+// candidates for 15 minutes; `presence:{user_id}` (MOD-00's transport, 120 s) says who is present.
+
+export const DECK_CACHE_TTL_SECONDS = 15 * 60;
+export const DECK_REDIS_TIMEOUT_MS = 300;
+
+export const deckCacheKey = (memberId: string, tab: DeckTab) => `feed:${memberId}:${tab}`;
+export const presenceKey = (memberId: string) => `presence:${memberId}`;
+
+/** The part of Bun's `RedisClient` this needs. */
+export interface DeckRedis {
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string, mode: 'EX', seconds: number): Promise<unknown>;
+  exists(key: string): Promise<boolean | number>;
+}
+
+const timed = async <T>(work: Promise<T>, ms: number): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('deck cache timed out')), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+const isCandidate = (value: unknown): value is DeckCandidate => {
+  const c = value as Partial<DeckCandidate> | null;
+  return (
+    !!c &&
+    typeof c.userId === 'string' &&
+    typeof c.spotlight === 'boolean' &&
+    Array.isArray(c.sharedSpecs) &&
+    c.sharedSpecs.every((key) => typeof key === 'string') &&
+    (c.lastActiveAt === null || typeof c.lastActiveAt === 'string') &&
+    (c.distanceKm === null || typeof c.distanceKm === 'number')
+  );
+};
+
+/** A list that does not parse is treated as absent: the deck is rebuilt, never served from junk. */
+export const redisDeckCache = (redis: DeckRedis, timeoutMs = DECK_REDIS_TIMEOUT_MS): DeckCache => ({
+  async get(memberId, tab) {
+    const raw = await timed(redis.get(deckCacheKey(memberId, tab)), timeoutMs);
+    if (!raw) return null;
+    try {
+      const value: unknown = JSON.parse(raw);
+      return Array.isArray(value) && value.every(isCandidate) ? value : null;
+    } catch {
+      return null;
+    }
+  },
+  async set(memberId, tab, candidates) {
+    await timed(
+      redis.set(
+        deckCacheKey(memberId, tab),
+        JSON.stringify(candidates),
+        'EX',
+        DECK_CACHE_TTL_SECONDS,
+      ),
+      timeoutMs,
+    );
+  },
+});
+
+/** Present when `presence:{user_id}` exists; a Redis failure shows nobody as present. */
+export const redisPresence = (
+  redis: DeckRedis,
+  timeoutMs = DECK_REDIS_TIMEOUT_MS,
+): PresenceReader => ({
+  async present(ids) {
+    const present = new Set<string>();
+    for (const id of ids) {
+      try {
+        if (await timed(redis.exists(presenceKey(id)), timeoutMs)) present.add(id);
+      } catch {
+        // Presence is a nicety on a card: missing it never fails the deck.
+      }
+    }
+    return present;
+  },
+});

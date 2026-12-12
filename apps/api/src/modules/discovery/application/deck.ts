@@ -1,0 +1,161 @@
+import { ProblemError } from '../../../platform/errors';
+import {
+  DECK_CACHE_SIZE,
+  DECK_PAGE_SIZE,
+  DEFAULT_SCARCITY_THRESHOLD,
+  distanceBand,
+  emptyReason,
+  needsRefill,
+  parseDistanceBands,
+  positiveIntOr,
+  rankCandidates,
+  servePage,
+  showScarcity,
+  type DeckCandidate,
+} from '../domain/deck';
+import type {
+  CandidateSource,
+  DeckCache,
+  DeckReader,
+  DeckTab,
+  EntitlementCheck,
+  PresenceReader,
+  QuotaPort,
+} from './deck-ports';
+import type { ServedSet } from './served-set';
+import {
+  visibleSpecKeys,
+  type CardPhotoSigner,
+  type RestrictionCheck,
+  type SpecConsent,
+} from './shared-ports';
+
+// MOD-07-API-02 (P-0428, TRX-233): `GET /v1/discovery/deck` (MOD-07 plan §4.1, rules 12–17). The
+// ranked candidate ids are cached per tab; each page serves up to 10 not served today and adds
+// them to the served set; the cache is rebuilt in the request when it runs low (refilled inline:
+// `feed.refill` is not built, flagged in TRX-233).
+
+export interface DeckDeps {
+  candidates: CandidateSource;
+  consent: SpecConsent;
+  cache: DeckCache;
+  served: ServedSet;
+  reader: DeckReader;
+  signer: CardPhotoSigner;
+  presence: PresenceReader;
+  restriction: RestrictionCheck;
+  entitlements: EntitlementCheck;
+  quota: QuotaPort;
+}
+
+export const createDeck = (deps: DeckDeps) => {
+  return {
+    async deck(memberId: string, tab: DeckTab) {
+      if (await deps.restriction.restrictedFrom(memberId, 'discovery')) {
+        throw new ProblemError('restricted');
+      }
+      const quota = await deps.quota.peek(memberId);
+      if (tab === 'international') {
+        if (!(await deps.entitlements.international(memberId))) {
+          throw new ProblemError('entitlement', { entitlement: 'discovery.international' });
+        }
+        // Rule 17: never an empty list while no other market is open.
+        if (!(await deps.reader.otherMarketOpen(memberId))) {
+          return {
+            tab,
+            cards: [],
+            quota,
+            next_cursor: null,
+            opening_soon: { waitlist_count: await deps.reader.waitlistCount(memberId) },
+          };
+        }
+      }
+      const localDay = await deps.reader.localDay(memberId);
+      const servedOf = async (candidates: readonly DeckCandidate[]) => {
+        const seen = new Set<string>();
+        for (const { userId } of candidates) {
+          if (await deps.served.has(memberId, userId, localDay)) seen.add(userId);
+        }
+        return seen;
+      };
+
+      let cached = await deps.cache.get(memberId, tab);
+      let seen = await servedOf(cached ?? []);
+      if (!cached || needsRefill(cached.length - seen.size)) {
+        cached = rankCandidates(await deps.candidates.candidates(memberId, tab, DECK_CACHE_SIZE));
+        seen = await servedOf(cached);
+      }
+      const { page, rest } = servePage(cached, seen, DECK_PAGE_SIZE);
+      await deps.cache.set(memberId, tab, rest);
+      if (page.length > 0) {
+        await deps.served.add(
+          memberId,
+          page.map((candidate) => candidate.userId),
+          localDay,
+        );
+      }
+
+      const bands = parseDistanceBands(await deps.reader.config('discovery.distance_bands_km'));
+      const rows = new Map(
+        (
+          await deps.reader.cards(
+            memberId,
+            page.map((candidate) => candidate.userId),
+          )
+        ).map((row) => [row.userId, row]),
+      );
+      const present = await deps.presence.present(page.map((candidate) => candidate.userId));
+      const cards = [];
+      for (const candidate of page) {
+        const row = rows.get(candidate.userId);
+        // A member who left the pool since the cache was built is skipped, never shown.
+        if (!row) continue;
+        cards.push({
+          user_id: candidate.userId,
+          nickname: row.nickname,
+          age: row.age,
+          is_verified: row.isVerified,
+          photo_url: row.mainPhotoMediaId
+            ? ((await deps.signer.sign({ userId: candidate.userId, mediaId: row.mainPhotoMediaId }))
+                ?.url ?? null)
+            : null,
+          distance_band: distanceBand(candidate.distanceKm, bands),
+          shared_specs: await visibleSpecKeys(
+            deps.consent,
+            memberId,
+            candidate.userId,
+            candidate.sharedSpecs,
+          ),
+          active_now: !row.invisible && present.has(candidate.userId),
+        });
+      }
+
+      const result: Record<string, unknown> = { tab, cards, quota, next_cursor: null };
+      if (cards.length === 0) {
+        result.empty = {
+          reason: emptyReason(cached.length),
+          filters: await deps.reader.filters(memberId),
+        };
+      }
+      const cityId = await deps.reader.cityOf(memberId);
+      if (cityId !== null) {
+        const joined = await deps.reader.joinedThisWeek(memberId, cityId);
+        const threshold = positiveIntOr(
+          await deps.reader.config('discovery.scarcity_threshold'),
+          DEFAULT_SCARCITY_THRESHOLD,
+        );
+        if (showScarcity(joined, threshold)) {
+          result.scarcity = {
+            specs_left: rest.length,
+            joined_this_week: joined,
+            city_id: cityId,
+            suggested_distance_km: null,
+          };
+        }
+      }
+      return result;
+    },
+  };
+};
+
+export type Deck = ReturnType<typeof createDeck>;

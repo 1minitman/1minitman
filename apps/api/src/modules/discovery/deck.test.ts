@@ -1,0 +1,385 @@
+import { describe, expect, test } from 'bun:test';
+import { ProblemError } from '../../platform/errors';
+import { createDeck, type DeckDeps } from './application/deck';
+import type { CardRow, DeckCache, DeckTab } from './application/deck-ports';
+import { visibleSpecKeys, type SpecConsent } from './application/shared-ports';
+import {
+  distanceBand,
+  emptyReason,
+  needsRefill,
+  parseDistanceBands,
+  positiveIntOr,
+  rankCandidates,
+  servePage,
+  showScarcity,
+  type DeckCandidate,
+} from './domain/deck';
+import {
+  deckCacheKey,
+  presenceKey,
+  redisDeckCache,
+  redisPresence,
+} from './infrastructure/redis-deck';
+
+// MOD-07-API-02 (P-0428): the deck without a database (rules 12–17), the coordinator's sensitive
+// spec guard, and the Redis adapters. The reader's SQL is deck.integration.test.ts.
+
+const VIEWER = '0190a000-0000-7000-8000-000000000428';
+const id = (n: number) => `0190a000-0000-7000-8000-${String(n).padStart(12, '0')}`;
+const candidate = (n: number, over: Partial<DeckCandidate> = {}): DeckCandidate => ({
+  userId: id(n),
+  spotlight: false,
+  sharedSpecs: [],
+  lastActiveAt: '2026-12-12T08:00:00.000Z',
+  distanceKm: 3,
+  ...over,
+});
+
+const problemOf = async (work: Promise<unknown>) => {
+  try {
+    await work;
+  } catch (error) {
+    if (error instanceof ProblemError) return error;
+    throw error;
+  }
+  throw new Error('expected a problem');
+};
+
+describe('domain', () => {
+  test('rule 13: Spotlight, then shared specs, then recently active, then distance; stable', () => {
+    const ranked = rankCandidates([
+      candidate(1, { distanceKm: 1 }),
+      candidate(2, { sharedSpecs: ['a:1', 'b:2'] }),
+      candidate(3, { spotlight: true }),
+      candidate(4, { lastActiveAt: '2026-12-12T09:00:00.000Z' }),
+      candidate(5, { distanceKm: null }),
+      candidate(6, { lastActiveAt: null }),
+    ]);
+    expect(ranked.map((c) => c.userId)).toEqual([id(3), id(2), id(4), id(1), id(5), id(6)]);
+  });
+
+  test('a page skips what was served today; refill under 15', () => {
+    const cached = [1, 2, 3, 4].map((n) => candidate(n));
+    const { page, rest } = servePage(cached, new Set([id(2)]), 2);
+    expect(page.map((c) => c.userId)).toEqual([id(1), id(3)]);
+    expect(rest.map((c) => c.userId)).toEqual([id(4)]);
+    expect(needsRefill(14)).toBe(true);
+    expect(needsRefill(15)).toBe(false);
+  });
+
+  test('rule 15: a band, never a distance; the bands come from config, else the seed', () => {
+    const bands = parseDistanceBands([10, 2, 5, 5, -1, 2.5, 'x']);
+    expect(bands).toEqual([2, 5, 10]);
+    expect(parseDistanceBands(null)).toEqual([2, 5, 10, 25, 50, 100]);
+    expect(parseDistanceBands([])).toEqual([2, 5, 10, 25, 50, 100]);
+    expect(distanceBand(0.4, bands)).toBe('2');
+    expect(distanceBand(5, bands)).toBe('5');
+    expect(distanceBand(5.1, bands)).toBe('10');
+    expect(distanceBand(42, bands)).toBe('10+');
+    expect(distanceBand(null, bands)).toBeNull();
+    expect(distanceBand(-1, bands)).toBeNull();
+  });
+
+  test('scarcity below the threshold; ES1 reasons; config integers', () => {
+    expect(showScarcity(4, 5)).toBe(true);
+    expect(showScarcity(5, 5)).toBe(false);
+    expect(emptyReason(0)).toBe('no_candidates');
+    expect(emptyReason(7)).toBe('seen_all_today');
+    expect(positiveIntOr(3, 9)).toBe(3);
+    expect(positiveIntOr('3', 9)).toBe(9);
+  });
+});
+
+describe('sensitive specs (the coordinator’s guard)', () => {
+  const consent = (held: Record<string, string[]>): SpecConsent => ({
+    sensitiveSets: () =>
+      Promise.resolve(
+        new Map([
+          ['faith', 'faith'],
+          ['genotype', 'genotype'],
+        ]),
+      ),
+    hasConsent: (member, kind) => Promise.resolve((held[member] ?? []).includes(kind)),
+  });
+
+  test('a sensitive key is dropped unless both members consent now; others pass', async () => {
+    const keys = ['faith:christian', 'genotype:aa', 'diet:vegan'];
+    expect(await visibleSpecKeys(consent({ [VIEWER]: ['faith'] }), VIEWER, id(1), keys)).toEqual([
+      'diet:vegan',
+    ]);
+    expect(
+      await visibleSpecKeys(
+        consent({ [VIEWER]: ['faith'], [id(1)]: ['faith', 'genotype'] }),
+        VIEWER,
+        id(1),
+        keys,
+      ),
+    ).toEqual(['faith:christian', 'diet:vegan']);
+  });
+});
+
+interface Options {
+  restricted?: boolean;
+  international?: boolean;
+  otherMarket?: boolean;
+  candidates?: DeckCandidate[];
+  served?: string[];
+  cached?: DeckCandidate[] | null;
+  joined?: number;
+  city?: number | null;
+  present?: string[];
+  invisible?: string[];
+  consentHeld?: Record<string, string[]>;
+  gone?: string[];
+}
+
+const harness = (options: Options = {}) => {
+  const calls: string[] = [];
+  const store = new Map<string, DeckCandidate[]>();
+  if (options.cached) store.set('for_you', options.cached);
+  const served = new Set(options.served ?? []);
+  const cache: DeckCache = {
+    get: (_m, tab) => Promise.resolve(store.get(tab) ?? null),
+    set: (_m, tab, list) => (store.set(tab, [...list]), Promise.resolve()),
+  };
+  const deps: DeckDeps = {
+    candidates: {
+      candidates: (_v, tab, limit) => (
+        calls.push(`query ${tab} ${limit}`),
+        Promise.resolve(options.candidates ?? [])
+      ),
+    },
+    consent: {
+      sensitiveSets: () => Promise.resolve(new Map([['faith', 'faith']])),
+      hasConsent: (m, k) => Promise.resolve((options.consentHeld?.[m] ?? []).includes(k)),
+    },
+    cache,
+    served: {
+      has: (_m, target) => Promise.resolve(served.has(target)),
+      add: (_m, targets, day) => (
+        calls.push(`served ${targets.length} ${day}`),
+        targets.forEach((t) => served.add(t)),
+        Promise.resolve()
+      ),
+    },
+    reader: {
+      localDay: () => Promise.resolve('2026-12-12'),
+      cityOf: () => Promise.resolve(options.city === undefined ? 7 : options.city),
+      filters: () => Promise.resolve({ max_distance_km: 30, age_min: 25, age_max: 40 }),
+      cards: (_v, ids) =>
+        Promise.resolve(
+          ids
+            .filter((i) => !(options.gone ?? []).includes(i))
+            .map((i): CardRow => ({
+              userId: i,
+              nickname: `N${i.slice(-2)}`,
+              age: 30,
+              isVerified: true,
+              mainPhotoMediaId: `m-${i.slice(-2)}`,
+              invisible: (options.invisible ?? []).includes(i),
+            })),
+        ),
+      joinedThisWeek: () => Promise.resolve(options.joined ?? 20),
+      otherMarketOpen: () => Promise.resolve(options.otherMarket ?? false),
+      waitlistCount: () => Promise.resolve(12),
+      config: (key) => Promise.resolve(key === 'discovery.scarcity_threshold' ? 5 : undefined),
+    },
+    signer: {
+      sign: ({ mediaId }) =>
+        Promise.resolve({ url: `https://cdn.test/${mediaId}`, expiresAt: 'x' }),
+    },
+    presence: {
+      present: (ids) =>
+        Promise.resolve(new Set(ids.filter((i) => (options.present ?? []).includes(i)))),
+    },
+    restriction: {
+      restrictedFrom: (_m, scope) =>
+        Promise.resolve(options.restricted === true && scope === 'discovery'),
+    },
+    entitlements: { international: () => Promise.resolve(options.international ?? false) },
+    quota: { peek: () => Promise.resolve({ used: 3, limit: 25 }) },
+  };
+  return { deck: createDeck(deps), calls, store, served };
+};
+
+describe('deck', () => {
+  const tab: DeckTab = 'for_you';
+
+  test('serves 10 ranked cards, adds them to the served set, caches the rest', async () => {
+    const candidates = Array.from({ length: 30 }, (_, i) => candidate(i + 1, { distanceKm: i }));
+    const { deck, calls, store, served } = harness({
+      candidates,
+      present: [id(1), id(2)],
+      invisible: [id(2)],
+    });
+    const page = (await deck.deck(VIEWER, tab)) as {
+      cards: Record<string, unknown>[];
+      quota: unknown;
+      next_cursor: null;
+    };
+    expect(page.cards).toHaveLength(10);
+    expect(page.cards[0]).toEqual({
+      user_id: id(1),
+      nickname: 'N01',
+      age: 30,
+      is_verified: true,
+      photo_url: 'https://cdn.test/m-01',
+      distance_band: '2',
+      shared_specs: [],
+      active_now: true,
+    });
+    // Invisible is never published as present, even while connected (rule 14).
+    expect(page.cards[1]!.active_now).toBe(false);
+    expect(page.quota).toEqual({ used: 3, limit: 25 });
+    expect(page.next_cursor).toBeNull();
+    expect(calls).toEqual(['query for_you 50', 'served 10 2026-12-12']);
+    expect(store.get(tab)).toHaveLength(20);
+    expect(served.size).toBe(10);
+    // No card carries a distance or a location (rule 15).
+    expect(JSON.stringify(page)).not.toMatch(/distance_km|location|lat|lng/);
+  });
+
+  test('a cached deck with 15 or more unserved is served without the query; under 15 is refilled', async () => {
+    const cached = Array.from({ length: 25 }, (_, i) => candidate(i + 1));
+    const full = harness({ cached });
+    await full.deck.deck(VIEWER, tab);
+    expect(full.calls.filter((c) => c.startsWith('query'))).toEqual([]);
+    const low = harness({ cached: cached.slice(0, 14), candidates: [candidate(99)] });
+    await low.deck.deck(VIEWER, tab);
+    expect(low.calls.filter((c) => c.startsWith('query'))).toHaveLength(1);
+  });
+
+  test('the coordinator’s guard on the card: a sensitive shared key is dropped without both consents', async () => {
+    const shared = ['faith:muslim', 'diet:vegan'];
+    const none = harness({ candidates: [candidate(1, { sharedSpecs: shared })] });
+    const card = ((await none.deck.deck(VIEWER, tab)) as { cards: { shared_specs: string[] }[] })
+      .cards[0]!;
+    expect(card.shared_specs).toEqual(['diet:vegan']);
+    const both = harness({
+      candidates: [candidate(1, { sharedSpecs: shared })],
+      consentHeld: { [VIEWER]: ['faith'], [id(1)]: ['faith'] },
+    });
+    const card2 = ((await both.deck.deck(VIEWER, tab)) as { cards: { shared_specs: string[] }[] })
+      .cards[0]!;
+    expect(card2.shared_specs).toEqual(shared);
+  });
+
+  test('ES1: no candidates, or all served today, with the viewer’s filters', async () => {
+    const empty = (await harness().deck.deck(VIEWER, tab)) as { empty: unknown; cards: unknown[] };
+    expect(empty.cards).toEqual([]);
+    expect(empty.empty).toEqual({
+      reason: 'no_candidates',
+      filters: { max_distance_km: 30, age_min: 25, age_max: 40 },
+    });
+    const seen = (await harness({ candidates: [candidate(1)], served: [id(1)] }).deck.deck(
+      VIEWER,
+      tab,
+    )) as { empty: { reason: string } };
+    expect(seen.empty.reason).toBe('seen_all_today');
+  });
+
+  test('a member gone since the cache was built is skipped, not shown', async () => {
+    const { deck } = harness({ candidates: [candidate(1), candidate(2)], gone: [id(1)] });
+    const page = (await deck.deck(VIEWER, tab)) as { cards: { user_id: string }[] };
+    expect(page.cards.map((c) => c.user_id)).toEqual([id(2)]);
+  });
+
+  test('rule 16: scarcity with real counts below the threshold only, and only with a city', async () => {
+    const candidates = Array.from({ length: 12 }, (_, i) => candidate(i + 1));
+    const scarce = (await harness({ candidates, joined: 3 }).deck.deck(VIEWER, tab)) as {
+      scarcity: unknown;
+    };
+    expect(scarce.scarcity).toEqual({
+      specs_left: 2,
+      joined_this_week: 3,
+      city_id: 7,
+      suggested_distance_km: null,
+    });
+    expect(
+      ((await harness({ candidates, joined: 9 }).deck.deck(VIEWER, tab)) as { scarcity?: unknown })
+        .scarcity,
+    ).toBeUndefined();
+    expect(
+      (
+        (await harness({ candidates, joined: 0, city: null }).deck.deck(VIEWER, tab)) as {
+          scarcity?: unknown;
+        }
+      ).scarcity,
+    ).toBeUndefined();
+  });
+
+  test('restricted from discovery is 403 restricted before anything else', async () => {
+    const { deck, calls } = harness({ restricted: true, candidates: [candidate(1)] });
+    expect((await problemOf(deck.deck(VIEWER, tab))).code).toBe('restricted');
+    expect(calls).toEqual([]);
+  });
+
+  test('rule 17: international needs Gold; with no other market open it is "Opening soon", never empty', async () => {
+    expect((await problemOf(harness().deck.deck(VIEWER, 'international'))).code).toBe(
+      'entitlement',
+    );
+    const soon = (await harness({ international: true }).deck.deck(
+      VIEWER,
+      'international',
+    )) as Record<string, unknown>;
+    expect(soon).toMatchObject({
+      tab: 'international',
+      cards: [],
+      opening_soon: { waitlist_count: 12 },
+    });
+    expect(soon.empty).toBeUndefined();
+    const open = harness({ international: true, otherMarket: true, candidates: [candidate(1)] });
+    expect(
+      ((await open.deck.deck(VIEWER, 'international')) as { cards: unknown[] }).cards,
+    ).toHaveLength(1);
+  });
+});
+
+describe('redis adapters', () => {
+  const memory = (opts: { failExists?: boolean } = {}) => {
+    const map = new Map<string, { value: string; seconds: number }>();
+    return {
+      map,
+      get: (key: string) => Promise.resolve(map.get(key)?.value ?? null),
+      set: (key: string, value: string, _mode: 'EX', seconds: number) => (
+        map.set(key, { value, seconds }),
+        Promise.resolve('OK')
+      ),
+      exists: (key: string) =>
+        opts.failExists ? Promise.reject(new Error('down')) : Promise.resolve(map.has(key)),
+    };
+  };
+
+  test('the deck cache keeps candidates for 15 minutes under feed:{user}:{tab}; junk reads as none', async () => {
+    const redis = memory();
+    const cache = redisDeckCache(redis);
+    const list = [
+      candidate(1, { sharedSpecs: ['diet:vegan'] }),
+      candidate(2, { distanceKm: null, lastActiveAt: null }),
+    ];
+    await cache.set(VIEWER, 'nearby', list);
+    expect(redis.map.get(deckCacheKey(VIEWER, 'nearby'))?.seconds).toBe(900);
+    expect(await cache.get(VIEWER, 'nearby')).toEqual(list);
+    expect(await cache.get(VIEWER, 'new')).toBeNull();
+    redis.map.set(deckCacheKey(VIEWER, 'new'), { value: '[{"userId":1}]', seconds: 1 });
+    expect(await cache.get(VIEWER, 'new')).toBeNull();
+    redis.map.set(deckCacheKey(VIEWER, 'new'), { value: 'nope', seconds: 1 });
+    expect(await cache.get(VIEWER, 'new')).toBeNull();
+  });
+
+  test('presence reads presence:{user}; a Redis failure shows nobody present; a slow cache times out', async () => {
+    const redis = memory();
+    redis.map.set(presenceKey(id(1)), { value: '1', seconds: 120 });
+    expect([...(await redisPresence(redis).present([id(1), id(2)]))]).toEqual([id(1)]);
+    expect([...(await redisPresence(memory({ failExists: true })).present([id(1)]))]).toEqual([]);
+    const slow = redisDeckCache(
+      {
+        get: () => new Promise(() => undefined),
+        set: () => new Promise(() => undefined),
+        exists: () => Promise.resolve(false),
+      },
+      5,
+    );
+    await expect(slow.get(VIEWER, 'for_you')).rejects.toThrow('timed out');
+  });
+});
