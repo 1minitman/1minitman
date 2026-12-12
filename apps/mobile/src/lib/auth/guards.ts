@@ -44,8 +44,8 @@ const ROUTES: Partial<Record<Exclude<Destination['area'], 'onboarding'>, string>
 /**
  * The onboarding screen for each `onboarding_step` (the API's `ONBOARDING_STEPS`, TRX-067,
  * TRX-159): the e-mail path's E3 is step 3 and E5 step 4 (MOD-03-MOB-03). Steps 1 and 2 (E1, E2)
- * come before the account exists, so no session points at them. C1–C5 are steps 5–9
- * (MOD-03-MOB-05); C6, step 10, joins once its screen is built (it needs the location module).
+ * come before the account exists, so no session points at them. C1–C6 are steps 5–10
+ * (MOD-03-MOB-05).
  */
 const ONBOARDING_ROUTES: Partial<Record<number, string>> = {
   3: '/name',
@@ -55,6 +55,7 @@ const ONBOARDING_ROUTES: Partial<Record<number, string>> = {
   7: '/interested-in',
   8: '/intention',
   9: '/rules',
+  10: '/location',
 };
 
 /**

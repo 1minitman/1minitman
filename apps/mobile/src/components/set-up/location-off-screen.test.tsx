@@ -42,8 +42,9 @@ describe('OB3 · Location is off', () => {
       ),
     ).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Open app settings' })).toBeOnTheScreen();
-    // C6 is not built yet: no way to it (GAP-MOD03-91).
-    expect(screen.queryByTestId('location.useCity')).toBeNull();
+    // C6 is in the link map: "Use my city instead" opens its city search.
+    await fireEvent.press(screen.getByRole('button', { name: 'Use my city instead' }));
+    expect(mockRouter.push).toHaveBeenCalledWith('/location');
   });
 
   it('turned off later, on iOS: the paused words; Back goes home', async () => {
@@ -61,6 +62,7 @@ describe('OB3 · Location is off', () => {
     expect(screen.getByText('APPROXIMATE LOCATION')).toBeOnTheScreen();
     expect(screen.getByRole('header')).toHaveTextContent('Distances may be off by a few km');
     expect(screen.getByText('Turn on Precise Location')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Keep approximate' })).toBeOnTheScreen();
     expect(settingsSteps(false, true)[2]).toBe('auth.setUp.locationOff.step.androidPrecise');
     await fireEvent.press(screen.getByTestId('nav.back'));
     expect(mockRouter.back).toHaveBeenCalled();

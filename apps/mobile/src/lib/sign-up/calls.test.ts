@@ -138,7 +138,8 @@ describe('routeForStep', () => {
     expect(routeForStep(3)).toBe('/name');
     expect(routeForStep(4)).toBe('/password');
     expect(routeForStep(5)).toBe('/birthday');
-    // C6 (step 10) comes with the location module.
-    expect(routeForStep(10)).toBe('/specs');
+    expect(routeForStep(10)).toBe('/location');
+    // A step with no screen (E2 comes before the account exists): the fallback.
+    expect(routeForStep(2)).toBe('/specs');
   });
 });

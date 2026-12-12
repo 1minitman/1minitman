@@ -5,7 +5,10 @@ import {
   isAgeGateBlocked,
   loadRuleDocuments,
   recordRuleConsents,
+  registerPushToken,
+  saveLocation,
   saveSetUpStep,
+  searchCities,
 } from './setup-calls';
 
 const json = (status: number, body: unknown) =>
@@ -182,5 +185,88 @@ describe('completeOnboarding', () => {
       path: '/v1/me/onboarding/complete',
     });
     expect(useSessionStore.getState().member?.status).toBe('active');
+  });
+});
+
+describe('C6: cities and the location', () => {
+  const city = (id: number, name: string) => ({
+    id,
+    name,
+    country: 'NG',
+    admin_area: 'Lagos State',
+    market_status: 'live',
+  });
+
+  it('searches cities by what was typed, at most four, and nothing for blank input', async () => {
+    fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
+      json(200, {
+        type: 'cities',
+        items: [1, 2, 3, 4, 5].map((n) => city(n, `La ${n}`)),
+        next_cursor: null,
+        prev_cursor: null,
+        has_more: false,
+      }),
+    );
+    expect(await searchCities('   ')).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+    const found = await searchCities(' La ');
+    expect(found).toHaveLength(4);
+    expect(found[0]).toEqual({ id: 1, name: 'La 1', country: 'NG', admin_area: 'Lagos State' });
+    expect((await sentAll())[0]).toMatchObject({ path: '/v1/options/cities', query: '?q=La' });
+  });
+
+  it('a GPS point records the location consent first, then saves the point', async () => {
+    fetchMock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        json(201, { id: '0190a000-0000-7000-8000-00000000c006', kind: 'location', version: '1.0' }),
+      )
+      .mockResolvedValueOnce(
+        json(200, { city: { id: 1, name: 'Lagos', country: 'NG' }, market_status: 'live' }),
+      );
+    expect(
+      await saveLocation({ source: 'gps', latitude: 6.52, longitude: 3.38, precise_ok: false }),
+    ).toEqual({ city: 'Lagos' });
+    expect((await sentAll()).map((call) => [call.method, call.path, call.body])).toEqual([
+      ['POST', '/v1/consents', { kind: 'location', action: 'granted', screen_code: 'C6' }],
+      [
+        'PUT',
+        '/v1/me/location',
+        { source: 'gps', latitude: 6.52, longitude: 3.38, precise_ok: false },
+      ],
+    ]);
+  });
+
+  it('a picked city sends no consent; a waitlist city is refused', async () => {
+    fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(problem(403, 'market_waitlist'));
+    await expect(saveLocation({ source: 'city', city_id: 9 })).rejects.toMatchObject({
+      reason: 'market_waitlist',
+    });
+    expect((await sentAll()).map((call) => call.path)).toEqual(['/v1/me/location']);
+  });
+});
+
+describe('C7: the push token', () => {
+  it('registers the token with what the system allowed', async () => {
+    fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
+      json(201, {
+        id: '0190a000-0000-7000-8000-00000000c007',
+        platform: 'ios',
+        os_permission: 'provisional',
+        is_active: true,
+        created_at: '2026-12-12T10:00:00.000Z',
+      }),
+    );
+    await registerPushToken({
+      token: 'ExponentPushToken[abc]',
+      platform: 'ios',
+      os_permission: 'provisional',
+    });
+    expect((await sentAll())[0]).toEqual({
+      method: 'POST',
+      path: '/v1/me/push-tokens',
+      query: '',
+      body: { token: 'ExponentPushToken[abc]', platform: 'ios', os_permission: 'provisional' },
+    });
   });
 });

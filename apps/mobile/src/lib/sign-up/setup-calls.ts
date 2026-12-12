@@ -1,6 +1,10 @@
 import {
   ConsentResponseSchema,
   LegalDocumentSchema,
+  LocationResponseSchema,
+  MemberCityOptionSchema,
+  MemberOptionsPageSchema,
+  PushTokenSchema,
   OnboardingCompleteResponseSchema,
   OnboardingStepResponseSchema,
 } from '@1minitman/contracts';
@@ -97,4 +101,67 @@ export const completeOnboarding = async (): Promise<void> => {
   const { status } = parseResponse(OnboardingCompleteResponseSchema, data);
   const { member, setMember } = useSessionStore.getState();
   if (member) setMember({ ...member, status });
+};
+
+/** A city C6 can show and send (`GET /v1/options/cities`, MOD-02). */
+export interface CityOption {
+  id: number;
+  name: string;
+  country: string;
+  admin_area: string | null;
+}
+
+/** The most cities C6's list shows at once (the board draws four). */
+export const CITY_RESULTS = 4;
+
+/** C6's city search: names that match what the member typed, in the catalogue's order. */
+export const searchCities = async (query: string): Promise<CityOption[]> => {
+  const q = query.trim();
+  if (!q) return [];
+  const { data } = await api.GET('/v1/options/{type}', {
+    params: { path: { type: 'cities' }, query: { q: q.slice(0, 60) } },
+  });
+  const page = parseResponse(MemberOptionsPageSchema, data);
+  return page.items
+    .flatMap((item) => {
+      const city = MemberCityOptionSchema.safeParse(item);
+      return city.success ? [city.data] : [];
+    })
+    .slice(0, CITY_RESULTS)
+    .map(({ id, name, country, admin_area }) => ({ id, name, country, admin_area }));
+};
+
+export type LocationChoice =
+  | { source: 'gps'; latitude: number; longitude: number; precise_ok: boolean }
+  | { source: 'city'; city_id: number };
+
+/**
+ * C6: the member's location. A GPS point first records the `location` consent (C6), since a
+ * picked city is not the device's location (coordinator, 12 Dec 2026); the API snaps the point to
+ * about 1 km and takes the nearest city. A beta city that needs an invite (`invite_required`) or a
+ * waitlist city (`market_waitlist`) is refused with nothing saved (GAP-MOD03-09).
+ */
+export const saveLocation = async (choice: LocationChoice): Promise<{ city: string | null }> => {
+  if (choice.source === 'gps') {
+    const { data } = await api.POST('/v1/consents', {
+      body: { kind: 'location', action: 'granted', screen_code: 'C6' },
+    });
+    parseResponse(ConsentResponseSchema, data);
+  }
+  const { data } = await api.PUT('/v1/me/location', { body: choice });
+  const saved = parseResponse(LocationResponseSchema, data);
+  return { city: saved.city?.name ?? null };
+};
+
+/**
+ * C7: this device's push token with what the system allowed (MOD-11-API-02). A `denied` token is
+ * kept too, so NT1 can say "Off in phone settings" (GAP-MOD11-59).
+ */
+export const registerPushToken = async (body: {
+  token: string;
+  platform: 'ios' | 'android';
+  os_permission: 'granted' | 'denied' | 'provisional';
+}): Promise<void> => {
+  const { data } = await api.POST('/v1/me/push-tokens', { body });
+  parseResponse(PushTokenSchema, data);
 };
