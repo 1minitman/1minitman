@@ -793,27 +793,34 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
           tx.execute(sql`UPDATE remote_config SET value = ${JSON.stringify(value)}::jsonb
                           WHERE key = ${key}`),
         );
-      await setIdle('admin.session_idle_warning_minutes', 2);
-      try {
-        let second: Promise<unknown> | undefined;
-        await withAdminTx(database, async (tx) => {
-          const key = 'admin.session_idle_warning_minutes';
-          expect(await executor.check?.(tx, key, { value: 5 })).toBeNull();
-          second = withAdminTx(
-            database,
-            async (other) =>
-              (await executor.check?.(other, 'admin.session_idle_minutes', { value: 5 })) ?? null,
+      // These are seeded keys: changed and put back under the shared lock the db seeds test
+      // reads them under, and put back to what they held, not to fixed numbers.
+      const keys = ['admin.session_idle_warning_minutes', 'admin.session_idle_minutes'];
+      await withSharedTablesLock(async () => {
+        const held = await database.sql<{ key: string; value: number }[]>`
+        SELECT key, value FROM remote_config WHERE key IN ${database.sql(keys)}`;
+        expect(held).toHaveLength(2);
+        await setIdle('admin.session_idle_warning_minutes', 2);
+        try {
+          let second: Promise<unknown> | undefined;
+          await withAdminTx(database, async (tx) => {
+            const key = 'admin.session_idle_warning_minutes';
+            expect(await executor.check?.(tx, key, { value: 5 })).toBeNull();
+            second = withAdminTx(
+              database,
+              async (other) =>
+                (await executor.check?.(other, 'admin.session_idle_minutes', { value: 5 })) ?? null,
+            );
+            await Bun.sleep(200);
+            await tx.execute(sql`UPDATE remote_config SET value = '5'::jsonb WHERE key = ${key}`);
+          });
+          expect(JSON.stringify(await second)).toContain(
+            'MOD-01 rule 46: must stay above the idle warning (5 minutes)',
           );
-          await Bun.sleep(200);
-          await tx.execute(sql`UPDATE remote_config SET value = '5'::jsonb WHERE key = ${key}`);
-        });
-        expect(JSON.stringify(await second)).toContain(
-          'MOD-01 rule 46: must stay above the idle warning (5 minutes)',
-        );
-      } finally {
-        await setIdle('admin.session_idle_warning_minutes', 5);
-        await setIdle('admin.session_idle_minutes', 30);
-      }
+        } finally {
+          for (const row of held) await setIdle(row.key, Number(row.value));
+        }
+      }, url);
     });
 
     test('the list filters by group and pages by key', async () => {

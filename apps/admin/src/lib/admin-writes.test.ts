@@ -4,6 +4,7 @@ import {
   adminRefusalKey,
   inviteBody,
   inviteErrors,
+  limitOf,
   namesBody,
   namesErrors,
   type InviteDraft,
@@ -58,8 +59,11 @@ const draft: InviteDraft = {
   displayName: 'Ada',
   email: 'ada@example.test',
   roleIds: [ROLE],
+  limits: {},
   reason: 'New support lead',
 };
+const ROLE_B = '00000000-0000-4000-8000-0000000000bb';
+const NOW = Date.parse('2026-12-11T12:00:00.000Z');
 
 describe('inviteErrors and inviteBody', () => {
   it('accepts a complete invite and sends each role everywhere', () => {
@@ -81,6 +85,7 @@ describe('inviteErrors and inviteBody', () => {
       displayName: 'x'.repeat(41),
       email: 'not an address',
       roleIds: [],
+      limits: {},
       reason: 'no',
     });
     expect(errors.map((error) => error.field)).toEqual([
@@ -96,6 +101,57 @@ describe('inviteErrors and inviteBody', () => {
     expect(inviteErrors({ ...draft, fullName: 'x'.repeat(120) })).toEqual([]);
     expect(inviteErrors({ ...draft, fullName: 'x'.repeat(121) })[0]?.field).toBe('full_name');
     expect(inviteErrors({ ...draft, displayName: 'x'.repeat(40) })).toEqual([]);
+  });
+
+  it('sends each role with its own scope and end (GAP-MOD01-52)', () => {
+    const body = inviteBody({
+      ...draft,
+      roleIds: [ROLE, ROLE_B],
+      limits: { [ROLE]: { scope: 'country', scopeValue: ' NG ', ends: '2027-01-31' } },
+    });
+    expect(body.roles).toEqual([
+      {
+        role_id: ROLE,
+        scope_kind: 'country',
+        scope_value: 'NG',
+        expires_at: '2027-01-31T23:59:59.000Z',
+      },
+      { role_id: ROLE_B, scope_kind: 'global' },
+    ]);
+  });
+
+  it("checks each role's scope value and end, after the roles and before the reason", () => {
+    const errors = inviteErrors(
+      {
+        ...draft,
+        roleIds: [ROLE, ROLE_B],
+        limits: {
+          [ROLE]: { scope: 'country', scopeValue: 'Nigeria', ends: '2026-12-10' },
+          [ROLE_B]: { scope: 'queue', scopeValue: '', ends: '' },
+        },
+        reason: 'no',
+      },
+      { now: NOW },
+    );
+    expect(errors).toEqual([
+      { field: 'scope_value', message: 'admin.grant.error_country', roleId: ROLE },
+      { field: 'ends', message: 'admin.grant.error_ends', roleId: ROLE },
+      { field: 'scope_value', message: 'admin.grant.error_queue', roleId: ROLE_B },
+      { field: 'reason', message: 'admin.builder.error_reason' },
+    ]);
+  });
+
+  it("needs an end on a second super admin's role only", () => {
+    const options = { now: NOW, endRequired: new Set([ROLE]) };
+    expect(inviteErrors({ ...draft, roleIds: [ROLE, ROLE_B] }, options)).toEqual([
+      { field: 'ends', message: 'admin.grant.error_ends_required', roleId: ROLE },
+    ]);
+    const ends = { [ROLE]: { scope: 'global' as const, scopeValue: '', ends: '2026-12-20' } };
+    expect(inviteErrors({ ...draft, limits: ends }, options)).toEqual([]);
+  });
+
+  it('reads a role with no limit chosen as everywhere with no end', () => {
+    expect(limitOf(draft, ROLE)).toEqual({ scope: 'global', scopeValue: '', ends: '' });
   });
 });
 
@@ -158,6 +214,21 @@ describe('adminRefusalKey', () => {
         'invite',
       ),
     ).toBe('admin.admins.refused_email_domain');
+  });
+
+  it("names an invite's refused role limit", () => {
+    const refused = (path: string, code: 'not_allowed' | 'out_of_range') =>
+      adminRefusalKey({ reason: 'validation', errors: [{ path, code }] }, 'invite');
+    expect(refused('scope_kind', 'not_allowed')).toBe('admin.admins.refused_scope');
+    expect(refused('scope_value', 'not_allowed')).toBe('admin.admins.refused_scope');
+    expect(refused('expires_at', 'out_of_range')).toBe('admin.admins.refused_super_end');
+    expect(refused('roles', 'out_of_range')).toBe('admin.grant.error_ends');
+    expect(
+      adminRefusalKey(
+        { reason: 'validation', errors: [{ path: 'scope_value', code: 'not_allowed' }] },
+        'update',
+      ),
+    ).toBeUndefined();
   });
 
   it('leaves every other refusal to the shared sentence', () => {

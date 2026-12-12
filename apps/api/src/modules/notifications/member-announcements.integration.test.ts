@@ -1,5 +1,5 @@
 import { createDatabase } from '@1minitman/db';
-import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { TEST_ADMIN_AREA_PREFIX, withSharedTablesLock } from '@1minitman/db/test-support';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
@@ -39,7 +39,7 @@ let staffId = '';
 const addCity = async (name: string, lon: number) => {
   const [row] = await admin!<{ id: number }[]>`
     INSERT INTO cities (country, name, ascii_name, admin_area, centroid, timezone, market_status)
-    VALUES ('NG', ${name}, ${`${name} ${run}`}, ${`t-${run}`},
+    VALUES ('NG', ${name}, ${`${name} ${run}`}, ${`${TEST_ADMIN_AREA_PREFIX}${run}`},
             ST_SetSRID(ST_MakePoint(${lon}, ${-(40 + Math.random() * 5)}), 4326)::geography,
             'Africa/Lagos', 'live')
     RETURNING id`;

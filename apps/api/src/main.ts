@@ -1,5 +1,6 @@
 import { createAnalyticsModule } from './modules/analytics';
 import { assertAppEnv, createDatabase } from '@1minitman/db';
+import { INBOX_CHANGED_EVENT } from '@1minitman/contracts';
 import { RedisClient } from 'bun';
 import { createApp } from './app';
 import { loadEnv } from './config/env';
@@ -25,6 +26,8 @@ import {
   createAnnouncementRepository,
   createMemberAnnouncements,
   createMemberPushTokens,
+  createMemberPreferences,
+  createMemberActivity,
   createNotifications,
   createBroadcastRepository,
   createDeliveryLogs,
@@ -96,6 +99,8 @@ import {
   createRedisConnectionRegistry,
   createRedisRelay,
   createWebSocketGateway,
+  REALTIME_REDIS_TIMEOUT_MS,
+  withTimeout,
 } from './platform/realtime';
 import {
   createPolicyStore,
@@ -386,6 +391,9 @@ const configBootstrap = createConfigBootstrapModule({
     googleWeb: env.GOOGLE_OAUTH_WEB_CLIENT_ID,
     appleServices: env.APPLE_SERVICES_ID,
   },
+  // Whether P1 is offered (TRX-194, GAP-MOD03-99): the phone module's own answer, asked per call.
+  // `memberPhone` is composed further down, before the server takes its first request.
+  signInMethods: () => ({ phone: memberPhone?.offered ?? false }),
 });
 const readOnlyGate = createReadOnlyGateModule({ database, logger });
 // Email sign-up (MOD-03-API-03a). The code e-mail waits for MOD-11's "Your code" template
@@ -528,6 +536,23 @@ const app = createApp({
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
     memberAnnouncements: createMemberAnnouncements(database),
     memberPushTokens: createMemberPushTokens(database),
+    memberPreferences: createMemberPreferences(database),
+    memberActivity: createMemberActivity(database),
+    // D16 read-all: as the worker after an inbox row (TRX-151 (3)), the cached count first.
+    inboxChanged: async (memberId) => {
+      try {
+        await withTimeout(redis.del(`badge:${memberId}`), REALTIME_REDIS_TIMEOUT_MS, 'badge clear');
+        await withTimeout(
+          gateway.publishToUser(memberId, { type: INBOX_CHANGED_EVENT, data: {} }),
+          REALTIME_REDIS_TIMEOUT_MS,
+          'publish',
+        );
+      } catch (error) {
+        logger.warn('activity read-all: inbox signal failed', {
+          error: error instanceof Error ? error.name : 'unknown',
+        });
+      }
+    },
     analyticsEvents: analytics.ingest,
     adminAccess: {
       readMe: adminAccess.readMe,
