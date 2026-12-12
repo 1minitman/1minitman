@@ -73,6 +73,11 @@ import {
 } from '../modules/translations';
 import type { AdminGuards, MemberGuards } from '../platform/auth';
 import { createRouter, type Router } from '../platform/http/router';
+import {
+  mountModerationRoutes,
+  type Moderation,
+  type ModerationRoutesDeps,
+} from '../modules/media-moderation';
 import type { IdempotencyStore } from '../platform/idempotency';
 import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
@@ -173,6 +178,14 @@ export interface SurfaceDeps {
    * Left out, the route answers no groups.
    */
   adminSearch?: AdminSearch;
+  /**
+   * MOD-04-API-05: A13 media and prompt moderation. Left out, the routes exist and answer 503;
+   * `scopesOf` reads an admin's scopes for a permission (`adminScopes`).
+   */
+  mediaModeration?: {
+    moderation: Moderation;
+    scopesOf: ModerationRoutesDeps['scopesOf'];
+  };
   /**
    * MOD-00 stage B: the shell's notifications and saved views (GAP-MOD00-07). Left out, those
    * routes answer 503.
@@ -388,6 +401,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.notificationLogs ? { logs: deps.notificationLogs } : {}),
+    });
+    mountModerationRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      scopesOf: deps.mediaModeration?.scopesOf ?? (() => Promise.resolve([])),
+      ...(deps.mediaModeration ? { moderation: deps.mediaModeration.moderation } : {}),
     });
     mountBroadcastAdminRoutes(router, {
       guards: deps.auth.admin,

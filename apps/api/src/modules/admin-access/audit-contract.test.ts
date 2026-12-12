@@ -16,11 +16,11 @@ import { createAdminAccess } from './index';
  * - `proof`: the tests that assert the row's sets with `toEqual` on the whole set (MOD-01's rows),
  *   as `file › title`; the title must be a plain `test(` in that file, not skipped. MOD-02's
  *   rows are mapped here only; their exact assertions are MOD-02's own gate (coordinator,
- *   9 Dec 2026), and MOD-11's are MOD-11's. MOD-00's console rows name their proofs as MOD-01's
+ *   9 Dec 2026), and MOD-11's and MOD-04's are their own. MOD-00's console rows name their proofs as MOD-01's
  *   do, as paths from this folder.
  */
 interface Row {
-  module: 'MOD-00' | 'MOD-01' | 'MOD-02' | 'MOD-11';
+  module: 'MOD-00' | 'MOD-01' | 'MOD-02' | 'MOD-04' | 'MOD-11';
   writes: string[][];
   executes?: string;
   proof: string | string[];
@@ -36,6 +36,11 @@ const mod02 = (...writes: string[][]): Row => ({
   module: 'MOD-02',
   writes,
   proof: "MOD-02's gate",
+});
+const mod04 = (...writes: string[][]): Row => ({
+  module: 'MOD-04',
+  writes,
+  proof: "MOD-04's own tests (media-moderation/moderation.integration.test.ts)",
 });
 const catalogue = (resource: string, ...more: string[][]) => ({
   create: mod02([`catalogue.${resource}.create`]),
@@ -432,6 +437,19 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'POST /admin/v1/i18n/{key}/{locale}/review': mod02(['i18n.review']),
   'POST /admin/v1/i18n/publish': mod02(['i18n.publish']),
 
+  // MOD-04 A13 (MOD-04-API-05, TRX-206): each write one audit action; a bulk decision one row for
+  // the request (each item has its `moderation_actions` row instead).
+  'POST /admin/v1/media/{id}/claim': mod04(['media.claim']),
+  'POST /admin/v1/media/{id}/release': mod04(['media.release']),
+  'POST /admin/v1/media/{id}/decide': mod04(
+    ['media.approve'],
+    ['media.escalate'],
+    ['media.hide'],
+    ['media.reject'],
+  ),
+  'POST /admin/v1/media/bulk-decide': mod04(['media.bulk_decide']),
+  'POST /admin/v1/prompts/{id}/decide': mod04(['prompt.approve'], ['prompt.remove']),
+
   // MOD-11 templates (MOD-11-API-04a, TRX-152): a create, and a PATCH that is either a direct
   // edit or, for `required_channels` alone, an approval request (GAP-MOD11-17).
   'POST /admin/v1/templates': {
@@ -553,7 +571,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    expect(writes.length).toBe(102);
+    expect(writes.length).toBe(107);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

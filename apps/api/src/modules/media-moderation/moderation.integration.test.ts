@@ -1,0 +1,608 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
+import {
+  adminMfaFactors,
+  adminRolePermissions,
+  adminRoles,
+  adminSessions,
+  adminUserRoles,
+  adminUsers,
+} from '@1minitman/db/schema';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { createApp } from '../../app';
+import { createAdminGuards } from '../../platform/auth';
+import { testAppDeps } from '../../platform/observability/test-support';
+import { adminScopes, createAdminAccess, type AdminAccess } from '../admin-access';
+import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
+import { createModerationModule } from './index';
+
+// MOD-04-API-05 on PostgreSQL: A13 (rules 16–21) and the shared claim rules (TRX-206). Every row
+// is synthetic and this run's own (its members, media and cases), removed after; assertions read
+// only those rows.
+
+const url = process.env.ADMIN_DATABASE_URL;
+
+type Who = { adminId: string; cookie: string };
+type Json = Record<string, unknown>;
+
+describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
+  let database: Database;
+  let access: AdminAccess;
+  let app: ReturnType<typeof createApp>;
+  let prodApp: ReturnType<typeof createApp>;
+  const run = crypto.randomUUID().slice(0, 8);
+  const letters = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'a');
+  const admins: string[] = [];
+  const roleIds: string[] = [];
+  const members: string[] = [];
+  const published: { type: string; data: unknown }[] = [];
+  let global: Who;
+  let other: Who;
+  let ghana: Who;
+  let faceQueue: Who;
+  let n = 0;
+
+  const makeAdmin = async (
+    label: string,
+    scope: { kind: string; value?: string },
+  ): Promise<Who> => {
+    const adminId = await withAdminTx(database, async (tx) => {
+      const [role] = await tx
+        .insert(adminRoles)
+        .values({
+          key: `t_mod_${label}_${letters}`,
+          name: `Test ${label}`,
+          description: 'A13 moderation test role',
+        })
+        .returning({ id: adminRoles.id });
+      roleIds.push(role!.id);
+      await tx
+        .insert(adminRolePermissions)
+        .values({ roleId: role!.id, permissionKey: 'media.moderate' });
+      const [user] = await tx
+        .insert(adminUsers)
+        .values({
+          email: `${label}.${run}@1minit.com`,
+          fullName: 'Synthetic Moderator',
+          displayName: label,
+          status: 'active',
+          passwordHash: 'synthetic-not-a-real-hash',
+          passwordSetAt: new Date(),
+        })
+        .returning({ id: adminUsers.id });
+      await tx.insert(adminUserRoles).values({
+        adminId: user!.id,
+        roleId: role!.id,
+        scopeKind: scope.kind as 'global',
+        ...(scope.value ? { scopeValue: scope.value } : {}),
+      });
+      await tx.insert(adminMfaFactors).values({
+        adminId: user!.id,
+        kind: 'totp',
+        label: 'test',
+        totpSecretEnc: new Uint8Array([1]),
+        confirmedAt: new Date(),
+      });
+      return user!.id;
+    });
+    const [factor] = await database.db
+      .select({ id: adminMfaFactors.id })
+      .from(adminMfaFactors)
+      .where(eq(adminMfaFactors.adminId, adminId));
+    const issued = await access.sessions.issue({
+      adminId,
+      mfaFactorId: factor!.id,
+      idleMinutes: 30,
+    });
+    admins.push(adminId);
+    return {
+      adminId,
+      cookie: sessionCookie('local', issued.token, new Date(Date.now() + 3_600_000)).split(';')[0]!,
+    };
+  };
+
+  const member = async (country = 'NG') => {
+    n += 1;
+    const [row] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO users (email, country) VALUES (${`mod.${run}.${n}@example.test`}, ${country})
+      RETURNING id::text AS id`);
+    await database.db.execute(sql`
+      INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
+      VALUES (${row!.id}::uuid, ${`Mod${n}`}, DATE '1995-01-01', 'woman', 'men', 'long_term')`);
+    members.push(row!.id);
+    return row!.id;
+  };
+
+  /** A photo waiting for review, as WRK-01 leaves it, with its cases and (maybe) its slot. */
+  const waiting = async (
+    options: {
+      kind?: string;
+      cases?: string[];
+      faceMatch?: string;
+      moderation?: string;
+      colour?: boolean;
+      slot?: 'main' | 'hidden' | null;
+      country?: string;
+      userId?: string;
+    } = {},
+  ) => {
+    const userId = options.userId ?? (await member(options.country));
+    n += 1;
+    const kind = options.kind ?? 'photo';
+    const audio = kind.startsWith('voice');
+    const [media] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, duration_ms, status,
+                                face_match, moderation_status, colour_filter_detected, variants)
+      VALUES (${userId}::uuid, ${kind}::media_kind_t, ${`t/${run}/${n}`},
+              ${audio ? 'audio/ogg' : 'image/jpeg'}, 1000, ${audio ? 5000 : null}, 'processing',
+              ${options.faceMatch ?? (audio ? 'not_required' : 'match')}::face_match_t,
+              ${options.moderation ?? 'flagged'}::moderation_status_t, ${options.colour ?? false},
+              ${JSON.stringify({ review: { key: `u/${userId}/x/original.jpg`, mime: 'image/jpeg' } })}::jsonb)
+      RETURNING id::text AS id`);
+    const mediaId = media!.id;
+    if (options.slot) {
+      await database.db.execute(sql`
+        INSERT INTO profile_media (user_id, media_id, kind, position, is_main, hidden_reason)
+        VALUES (${userId}::uuid, ${mediaId}::uuid, 'photo', 1, ${options.slot === 'main'},
+                ${options.slot === 'hidden' ? 'moderation' : null})`);
+    }
+    for (const caseKind of options.cases ?? ['media_review']) {
+      await database.db.execute(sql`
+        INSERT INTO moderation_cases (kind, subject_user_id, source_table, source_id, country,
+                                      sla_due_at)
+        VALUES (${caseKind}::case_kind_t, ${userId}::uuid, 'media_assets', ${mediaId}::uuid,
+                ${options.country ?? 'NG'}, now() + interval '24 hours')`);
+    }
+    return { userId, mediaId };
+  };
+
+  beforeAll(async () => {
+    database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 4 });
+    access = createAdminAccess({ appEnv: 'local', database });
+    global = await makeAdmin('global', { kind: 'global' });
+    other = await makeAdmin('other', { kind: 'global' });
+    ghana = await makeAdmin('ghana', { kind: 'country', value: 'GH' });
+    faceQueue = await makeAdmin('face', { kind: 'queue', value: 'face_mismatch_review' });
+    const base = testAppDeps();
+    const config = {
+      getOr: (key: string, fallback: unknown) =>
+        Promise.resolve(key === 'media.bulk_decide_max' ? 3 : fallback),
+    } as never;
+    const hub = {
+      publishToAll: (event: { type: string; data: unknown }) => {
+        published.push({ type: event.type, data: event.data });
+        return Promise.resolve(1);
+      },
+    } as never;
+    const storage = {
+      presignDownload: (ref: { bucket: string; key: string }) => ({
+        url: `https://signed.example.test/${ref.bucket}/${ref.key}`,
+        expiresAt: new Date(Date.now() + 300_000),
+      }),
+    };
+    const surfaces = (appEnv: string) => ({
+      ...base.surfaces,
+      auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
+      adminAccess: { readMe: access.readMe },
+      mediaModeration: {
+        moderation: createModerationModule({
+          database,
+          config,
+          appEnv,
+          adminStream: hub,
+          storage,
+          logger: base.logger,
+        }),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+      },
+    });
+    app = createApp({ ...base, surfaces: surfaces('local') });
+    prodApp = createApp({ ...base, surfaces: surfaces('production') });
+  });
+
+  afterAll(async () => {
+    await withSharedTablesLock(
+      () =>
+        withAdminTx(database, async (tx) => {
+          // `moderation_actions` is append-only (its trigger refuses even the ON DELETE SET NULL
+          // of a deleted case or member), so rows the ledger points at stay, synthetic and unread.
+          const ids = sql`${`{${members.join(',')}}`}::uuid[]`;
+          await tx.execute(sql`
+            DELETE FROM moderation_cases c WHERE c.subject_user_id = ANY(${ids})
+               AND NOT EXISTS (SELECT 1 FROM moderation_actions a WHERE a.case_id = c.id)`);
+          await tx.execute(sql`
+            DELETE FROM users u WHERE u.id = ANY(${ids})
+               AND NOT EXISTS (SELECT 1 FROM moderation_actions a WHERE a.target_user_id = u.id)
+               AND NOT EXISTS (SELECT 1 FROM moderation_cases c WHERE c.subject_user_id = u.id)`);
+          await tx.delete(adminUserRoles).where(inArray(adminUserRoles.adminId, admins));
+          await tx
+            .delete(adminRolePermissions)
+            .where(inArray(adminRolePermissions.roleId, roleIds));
+          await tx.delete(adminRoles).where(inArray(adminRoles.id, roleIds));
+          await tx
+            .update(adminSessions)
+            .set({ revokedAt: new Date(), revokeReason: 'test_cleanup' })
+            .where(and(inArray(adminSessions.adminId, admins), isNull(adminSessions.revokedAt)));
+        }),
+      url,
+    );
+    await database.close();
+  });
+
+  const call = (who: Who, method: string, path: string, body?: unknown, on = app) =>
+    on.request(`/admin/v1${path}`, {
+      method,
+      headers: {
+        cookie: who.cookie,
+        'cf-connecting-ip': '203.0.113.9',
+        ...(method === 'GET' ? {} : { 'idempotency-key': crypto.randomUUID() }),
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  const json = async (res: Response) => (await res.json()) as Json;
+  const reason = 'checked against the photo rules';
+  const auditOf = async (targetId: string) =>
+    (
+      await database.db.execute<{ action: string }>(sql`
+        SELECT action FROM admin_audit_log WHERE target_id = ${targetId} ORDER BY id`)
+    ).map((row) => row.action);
+  const actionsOf = async (targetId: string) =>
+    (
+      await database.db.execute<{ action: string; reason_code: string }>(sql`
+        SELECT action::text AS action, reason_code FROM moderation_actions
+         WHERE target_id = ${targetId}::uuid ORDER BY created_at, id`)
+    ).map((row) => [row.action, row.reason_code]);
+  const casesOf = async (mediaId: string) =>
+    database.db.execute<{ kind: string; status: string; priority: number; escalated: boolean }>(sql`
+      SELECT kind::text AS kind, status::text AS status, priority, escalated_at IS NOT NULL AS escalated
+        FROM moderation_cases WHERE source_id = ${mediaId}::uuid ORDER BY kind`);
+  const mediaOf = async (mediaId: string) => {
+    const [row] = await database.db.execute<Json>(sql`
+      SELECT status::text AS status, moderation_status::text AS moderation_status,
+             face_match::text AS face_match FROM media_assets WHERE id = ${mediaId}::uuid`);
+    return row!;
+  };
+  const queueIds = async (who: Who, query: string) => {
+    const res = await call(who, 'GET', `/media/queue?${query}&limit=100`);
+    expect(res.status).toBe(200);
+    return ((await json(res)).items as Json[]).map((item) => item.media_id ?? item.answer_id);
+  };
+
+  test('the queue: each tab, in scope only, oldest SLA first', async () => {
+    const both = await waiting({
+      cases: ['media_review', 'face_mismatch_review'],
+      faceMatch: 'manual_review',
+    });
+    const ghanaian = await waiting({ country: 'GH' });
+    expect(await queueIds(global, 'tab=media')).toEqual(
+      expect.arrayContaining([both.mediaId, ghanaian.mediaId]),
+    );
+    expect(await queueIds(global, 'tab=face_match')).toContain(both.mediaId);
+    // A country scope sees its country's cases only; a queue scope its queue only.
+    const seenByGhana = await queueIds(ghana, 'tab=media');
+    expect(seenByGhana).toContain(ghanaian.mediaId);
+    expect(seenByGhana).not.toContain(both.mediaId);
+    expect(await queueIds(faceQueue, 'tab=media')).toEqual([]);
+    expect(await queueIds(faceQueue, 'tab=face_match')).toContain(both.mediaId);
+    // Filters.
+    expect(await queueIds(global, `tab=media&country=GH`)).not.toContain(both.mediaId);
+    expect(await queueIds(global, 'tab=media&kind=clip')).not.toContain(both.mediaId);
+    expect(await queueIds(global, 'tab=group_avatars')).toEqual([]);
+    const page = await json(await call(global, 'GET', '/media/queue?tab=face_match&limit=25'));
+    expect((page.items as Json[]).find((item) => item.media_id === both.mediaId)).toMatchObject({
+      type: 'media',
+      kind: 'face_mismatch_review',
+      case_status: 'queued',
+      status: 'processing',
+      face_match: 'manual_review',
+    });
+  });
+
+  test('the prompts tab lists answers waiting for moderation, in scope', async () => {
+    const userId = await member();
+    const [answer] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO prompt_answers (user_id, prompt_id, position, kind, text_answer, moderation_status)
+      VALUES (${userId}::uuid, (SELECT id FROM prompts ORDER BY sort LIMIT 1), 1, 'text',
+              'Market runs', 'flagged')
+      RETURNING id::text AS id`);
+    expect(await queueIds(global, 'tab=prompts')).toContain(answer!.id);
+    expect(await queueIds(ghana, 'tab=prompts')).not.toContain(answer!.id);
+  });
+
+  test('detail: the media, its cases, a preview of the reviewed rendition; 404 out of scope', async () => {
+    const { mediaId, userId } = await waiting();
+    const res = await call(global, 'GET', `/media/${mediaId}`);
+    expect(res.status).toBe(200);
+    const body = await json(res);
+    expect(body).toMatchObject({ media_id: mediaId, member: { user_id: userId, country: 'NG' } });
+    expect((body.preview as Json).url).toBe(
+      `https://signed.example.test/variants/u/${userId}/x/original.jpg`,
+    );
+    expect(body.cases as Json[]).toHaveLength(1);
+    expect((await call(ghana, 'GET', `/media/${mediaId}`)).status).toBe(404);
+    expect((await call(global, 'GET', `/media/${crypto.randomUUID()}`)).status).toBe(404);
+  });
+
+  test('claim takes every open case; another reviewer is refused; a stale claim may be taken', async () => {
+    const { mediaId } = await waiting({
+      cases: ['media_review', 'face_mismatch_review'],
+      faceMatch: 'manual_review',
+    });
+    const claimed = await call(global, 'POST', `/media/${mediaId}/claim`);
+    expect(claimed.status).toBe(200);
+    expect(((await json(claimed)).cases as Json[]).map((c) => c.claimed_by)).toEqual([
+      global.adminId,
+      global.adminId,
+    ]);
+    expect(await auditOf(mediaId)).toEqual(['media.claim']);
+    expect(published.some((e) => e.type === 'case.claimed')).toBe(true);
+    const refused = await call(other, 'POST', `/media/${mediaId}/claim`);
+    expect(refused.status).toBe(409);
+    expect((await json(refused)).type).toContain('already_claimed');
+    // Idle past cases.claim_timeout_minutes (30): another reviewer may take it.
+    await database.db.execute(sql`
+      UPDATE moderation_cases SET claimed_at = now() - interval '31 minutes'
+       WHERE source_id = ${mediaId}::uuid`);
+    expect((await call(other, 'POST', `/media/${mediaId}/claim`)).status).toBe(200);
+    expect((await call(ghana, 'POST', `/media/${mediaId}/claim`)).status).toBe(404);
+  });
+
+  test('a media still in the pipeline cannot be claimed (409 media_not_ready)', async () => {
+    const { mediaId } = await waiting({ cases: [] });
+    const res = await call(global, 'POST', `/media/${mediaId}/claim`);
+    expect(res.status).toBe(409);
+    expect((await json(res)).type).toContain('media_not_ready');
+  });
+
+  test("release: the caller's claim goes back; someone else's or none is refused", async () => {
+    const { mediaId } = await waiting();
+    expect((await call(global, 'POST', `/media/${mediaId}/release`, {})).status).toBe(409);
+    await call(global, 'POST', `/media/${mediaId}/claim`);
+    expect((await call(other, 'POST', `/media/${mediaId}/release`, {})).status).toBe(409);
+    const released = await call(global, 'POST', `/media/${mediaId}/release`, { reason });
+    expect(released.status).toBe(200);
+    expect((await casesOf(mediaId))[0]).toMatchObject({ status: 'queued' });
+    expect(await auditOf(mediaId)).toEqual(['media.claim', 'media.release']);
+  });
+
+  test('approve: a manual face review needs a face decision; then live, slot shown, cases closed (rule 16)', async () => {
+    const { mediaId, userId } = await waiting({
+      cases: ['face_mismatch_review'],
+      faceMatch: 'manual_review',
+      moderation: 'pending',
+      slot: 'hidden',
+    });
+    const missing = await call(global, 'POST', `/media/${mediaId}/decide`, {
+      decision: 'approve',
+      reason,
+    });
+    expect(missing.status).toBe(422);
+    const res = await call(global, 'POST', `/media/${mediaId}/decide`, {
+      decision: 'approve',
+      face_match: 'match',
+      reason,
+    });
+    expect(res.status).toBe(200);
+    expect(await mediaOf(mediaId)).toEqual({
+      status: 'active',
+      moderation_status: 'approved',
+      face_match: 'match',
+    });
+    const [slot] = await database.db.execute<{ hidden_reason: string | null }>(sql`
+      SELECT hidden_reason FROM profile_media WHERE media_id = ${mediaId}::uuid`);
+    expect(slot!.hidden_reason).toBeNull();
+    expect((await casesOf(mediaId))[0]).toMatchObject({ status: 'decided' });
+    expect(await actionsOf(mediaId)).toEqual([['approve_media', 'approve_media']]);
+    expect(await auditOf(mediaId)).toEqual(['media.approve']);
+    expect(published.some((e) => e.type === 'queue.counts')).toBe(true);
+    // Profile strength recomputed in the same transaction: the shown photo now counts.
+    const [profile] = await database.db.execute<{ strength: number }>(sql`
+      SELECT profile_strength::int AS strength FROM profiles WHERE user_id = ${userId}::uuid`);
+    expect(profile!.strength).toBeGreaterThan(0);
+  });
+
+  test('approve a colour-filtered photo: a readable 409, nothing written', async () => {
+    const { mediaId } = await waiting({ colour: true });
+    const res = await call(global, 'POST', `/media/${mediaId}/decide`, {
+      decision: 'approve',
+      reason,
+    });
+    expect(res.status).toBe(409);
+    expect(String((await json(res)).detail)).toContain('colour filter');
+    expect((await mediaOf(mediaId)).status).toBe('processing');
+    expect(await auditOf(mediaId)).toEqual([]);
+  });
+
+  test('reject needs a known media_reject reason; the slot is freed (rule 17)', async () => {
+    const { mediaId } = await waiting({ slot: 'hidden' });
+    expect(
+      (await call(global, 'POST', `/media/${mediaId}/decide`, { decision: 'reject', reason }))
+        .status,
+    ).toBe(422);
+    expect(
+      (
+        await call(global, 'POST', `/media/${mediaId}/decide`, {
+          decision: 'reject',
+          reason_code: 'not_a_reason',
+          reason,
+        })
+      ).status,
+    ).toBe(422);
+    const res = await call(global, 'POST', `/media/${mediaId}/decide`, {
+      decision: 'reject',
+      reason_code: 'nudity',
+      reason,
+    });
+    expect(res.status).toBe(200);
+    expect(await mediaOf(mediaId)).toMatchObject({
+      status: 'rejected',
+      moderation_status: 'rejected',
+    });
+    const slots = await database.db.execute(sql`
+      SELECT 1 FROM profile_media WHERE media_id = ${mediaId}::uuid`);
+    expect(slots).toHaveLength(0);
+    expect(await actionsOf(mediaId)).toEqual([['reject_media', 'nudity']]);
+    expect(await auditOf(mediaId)).toEqual(['media.reject']);
+  });
+
+  test('hide: a main photo hides the profile instead; another photo hides its slot (rule 18)', async () => {
+    const main = await waiting({ slot: 'main' });
+    expect(
+      (await call(global, 'POST', `/media/${main.mediaId}/decide`, { decision: 'hide', reason }))
+        .status,
+    ).toBe(200);
+    const [profile] = await database.db.execute<{ is_hidden: boolean; hidden_reason: string }>(sql`
+      SELECT is_hidden, hidden_reason FROM profiles WHERE user_id = ${main.userId}::uuid`);
+    expect(profile).toEqual({ is_hidden: true, hidden_reason: 'restricted' });
+    expect(await auditOf(main.mediaId)).toEqual(['media.hide']);
+
+    const extra = await waiting({ moderation: 'approved' });
+    await database.db.execute(sql`
+      INSERT INTO profile_media (user_id, media_id, kind, position)
+      VALUES (${extra.userId}::uuid, ${extra.mediaId}::uuid, 'photo', 2)`);
+    await call(global, 'POST', `/media/${extra.mediaId}/decide`, { decision: 'hide', reason });
+    const [slot] = await database.db.execute<{ hidden_reason: string }>(sql`
+      SELECT hidden_reason FROM profile_media WHERE media_id = ${extra.mediaId}::uuid`);
+    expect(slot!.hidden_reason).toBe('moderation');
+    expect((await mediaOf(extra.mediaId)).status).toBe('hidden');
+  });
+
+  test('escalate: back to the queue at priority 1, the media unchanged', async () => {
+    const { mediaId } = await waiting();
+    await call(global, 'POST', `/media/${mediaId}/claim`);
+    const res = await call(global, 'POST', `/media/${mediaId}/decide`, {
+      decision: 'escalate',
+      reason,
+    });
+    expect(res.status).toBe(200);
+    expect((await casesOf(mediaId))[0]).toMatchObject({
+      status: 'queued',
+      priority: 1,
+      escalated: true,
+    });
+    expect((await mediaOf(mediaId)).status).toBe('processing');
+    expect(await auditOf(mediaId)).toEqual(['media.claim', 'media.escalate']);
+  });
+
+  test("a decision on someone else's live claim is refused; out of scope is 404 (rule 21)", async () => {
+    const { mediaId } = await waiting();
+    await call(other, 'POST', `/media/${mediaId}/claim`);
+    expect(
+      (await call(global, 'POST', `/media/${mediaId}/decide`, { decision: 'approve', reason }))
+        .status,
+    ).toBe(409);
+    expect(
+      (await call(ghana, 'POST', `/media/${mediaId}/decide`, { decision: 'approve', reason }))
+        .status,
+    ).toBe(404);
+  });
+
+  test('bulk: media only, within the limit, one ledger row each and one audit row (rule 20)', async () => {
+    const one = await waiting();
+    const two = await waiting();
+    const res = await call(global, 'POST', '/media/bulk-decide', {
+      decision: 'reject',
+      media_ids: [one.mediaId, two.mediaId],
+      reason_code: 'nudity',
+      reason,
+    });
+    expect(res.status).toBe(200);
+    expect((await json(res)).decided).toBe(2);
+    expect(await actionsOf(one.mediaId)).toEqual([['reject_media', 'nudity']]);
+    expect(await actionsOf(two.mediaId)).toEqual([['reject_media', 'nudity']]);
+    const [bulk] = await database.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM admin_audit_log
+       WHERE action = 'media.bulk_decide' AND after::text LIKE ${`%${one.mediaId}%`}`);
+    expect(bulk!.n).toBe(1);
+    expect(await auditOf(one.mediaId)).toEqual([]);
+
+    const voice = await waiting({ kind: 'voice_prompt' });
+    const photo = await waiting();
+    const withVoice = await call(global, 'POST', '/media/bulk-decide', {
+      decision: 'approve',
+      media_ids: [photo.mediaId, voice.mediaId],
+      reason,
+    });
+    expect(withVoice.status).toBe(422);
+    // All or nothing: the photo was not decided either.
+    expect((await mediaOf(photo.mediaId)).status).toBe('processing');
+    // `media.bulk_decide_max` is 3 here.
+    const four = Array.from({ length: 4 }, () => crypto.randomUUID());
+    expect(
+      (
+        await call(global, 'POST', '/media/bulk-decide', {
+          decision: 'approve',
+          media_ids: four,
+          reason,
+        })
+      ).status,
+    ).toBe(422);
+    const fiftyOne = Array.from({ length: 51 }, () => crypto.randomUUID());
+    expect(
+      (
+        await call(global, 'POST', '/media/bulk-decide', {
+          decision: 'approve',
+          media_ids: fiftyOne,
+          reason,
+        })
+      ).status,
+    ).toBe(422);
+  });
+
+  test('prompts: approve, or remove with no Undo; refused in production until GAP-MOD04-12 (rule 19)', async () => {
+    const userId = await member();
+    const insert = async (position: number) => {
+      const [row] = await database.db.execute<{ id: string }>(sql`
+        INSERT INTO prompt_answers (user_id, prompt_id, position, kind, text_answer, moderation_status)
+        VALUES (${userId}::uuid, (SELECT id FROM prompts ORDER BY sort OFFSET ${position} LIMIT 1),
+                ${position}, 'text', 'Beach days', 'flagged')
+        RETURNING id::text AS id`);
+      return row!.id;
+    };
+    const kept = await insert(1);
+    const approved = await call(global, 'POST', `/prompts/${kept}/decide`, {
+      decision: 'approve',
+      reason,
+    });
+    expect(approved.status).toBe(200);
+    expect(await json(approved)).toMatchObject({ moderation_status: 'approved', removed_at: null });
+    expect(await auditOf(kept)).toEqual(['prompt.approve']);
+
+    const gone = await insert(2);
+    expect(
+      (await call(global, 'POST', `/prompts/${gone}/decide`, { decision: 'remove', reason }))
+        .status,
+    ).toBe(422);
+    const prod = await call(
+      global,
+      'POST',
+      `/prompts/${gone}/decide`,
+      { decision: 'remove', reason_code: 'contact_details', reason },
+      prodApp,
+    );
+    expect(prod.status).toBe(409);
+    const removed = await call(global, 'POST', `/prompts/${gone}/decide`, {
+      decision: 'remove',
+      reason_code: 'contact_details',
+      reason,
+    });
+    expect(removed.status).toBe(200);
+    const [row] = await database.db.execute<Json>(sql`
+      SELECT removed_by_kind::text AS by, undo_until, removed_reason_code
+        FROM prompt_answers WHERE id = ${gone}::uuid`);
+    expect(row).toEqual({ by: 'admin', undo_until: null, removed_reason_code: 'contact_details' });
+    expect(await actionsOf(gone)).toEqual([['remove_content', 'contact_details']]);
+    expect(await auditOf(gone)).toEqual(['prompt.remove']);
+    expect(
+      (await call(global, 'POST', `/prompts/${gone}/decide`, { decision: 'approve', reason }))
+        .status,
+    ).toBe(409);
+    expect(
+      (await call(ghana, 'POST', `/prompts/${kept}/decide`, { decision: 'approve', reason }))
+        .status,
+    ).toBe(404);
+  });
+});

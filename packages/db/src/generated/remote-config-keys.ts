@@ -661,6 +661,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: null,
   },
+  'media.bulk_decide_max': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'items',
+    min: 1,
+    max: 50,
+    group: 'media',
+  },
   'media.clip_max_seconds': {
     valueType: 'int',
     isPublic: true,

@@ -1,0 +1,726 @@
+import {
+  recomputeProfileStrength,
+  strengthPlanOfRole,
+  type Database,
+  type Tx,
+} from '@1minitman/db';
+import { promptAnswers } from '@1minitman/db/schema';
+import { sql, type SQL } from 'drizzle-orm';
+import { pgTable, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { ProblemError } from '../../../platform/errors';
+import type { ObjectStorage } from '../../../platform/storage/port';
+import { defineKeysetList } from '../../../platform/pagination/keyset-list';
+import { scopeAllows, withAuditedAdminTx, type AuditFn } from '../../admin-access';
+import {
+  claimCases,
+  decideCases,
+  escalateCases,
+  heldByOther,
+  openCasesFor,
+  casesFor,
+  releaseCases,
+  scopeCondition,
+  type CaseRow,
+} from '../../review-queue/infrastructure/case-claims';
+import type {
+  CaseView,
+  ModerationActor,
+  ModerationStore,
+  WriteEffects,
+} from '../application/ports';
+import {
+  BULK_REFUSED_KINDS,
+  planMediaDecision,
+  planPromptDecision,
+  type MediaDecisionInput,
+  type MediaPlan,
+  type MediaState,
+  type PlanRefusal,
+} from '../domain/decisions';
+
+// A13 in PostgreSQL (MOD-04-API-05, TRX-206). Every write is one admin transaction with its
+// audit row (`withAuditedAdminTx`) and, for a decision, one `moderation_actions` row per item.
+
+/** The case kinds A13 reviews, each its own queue (the key is also the `queue` scope value). */
+export const MEDIA_CASE_KINDS = ['media_review', 'face_mismatch_review'] as const;
+/** The prompt queue has no cases; its key is the `queue` scope value for the Prompts tab. */
+export const PROMPT_QUEUE = 'prompts';
+const TAB_KINDS: Record<string, string> = {
+  media: 'media_review',
+  face_match: 'face_mismatch_review',
+};
+const SOURCE = 'media_assets';
+const PERMISSION = 'media.moderate';
+
+/** The two columns the queue's keyset needs (no drizzle model of the table exists yet). */
+const cases = pgTable('moderation_cases', {
+  id: uuid('id').notNull(),
+  slaDueAt: timestamp('sla_due_at', { withTimezone: true }).notNull(),
+});
+const mediaQueue = defineKeysetList({
+  list: 'admin.media_queue',
+  sorts: { oldest: { column: cases.slaDueAt, kind: 'timestamp', direction: 'asc' } },
+  id: cases.id,
+});
+const promptQueue = defineKeysetList({
+  list: 'admin.prompt_queue',
+  sorts: { oldest: { column: promptAnswers.updatedAt, kind: 'timestamp', direction: 'asc' } },
+  id: promptAnswers.id,
+});
+
+const iso = (column: SQL) =>
+  sql`to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+
+const caseView = (row: CaseRow): CaseView => ({
+  case_id: row.id,
+  kind: row.kind as CaseView['kind'],
+  status: row.status,
+  priority: row.priority,
+  sla_due_at: row.sla_due_at,
+  claimed_by: row.claimed_by,
+  claimed_at: row.claimed_at,
+  escalated_at: row.escalated_at,
+});
+
+const refuse = (refusal: PlanRefusal): never => {
+  switch (refusal.code) {
+    case 'validation':
+      throw new ProblemError('validation', {
+        errors: [{ path: refusal.path, code: refusal.error, message: refusal.message }],
+      });
+    case 'illegal_state':
+      throw new ProblemError('illegal_state', { detail: refusal.detail });
+    case 'media_not_ready':
+      throw new ProblemError('media_not_ready');
+  }
+};
+
+type MediaRow = {
+  id: string;
+  user_id: string;
+  kind: string;
+  mime_type: string;
+  status: MediaState['status'];
+  moderation_status: MediaState['moderationStatus'];
+  moderation_labels: Record<string, unknown>;
+  face_match: MediaState['faceMatch'];
+  face_match_score: number | null;
+  ai_generated_score: number | null;
+  colour_filter_detected: boolean;
+  duration_ms: number | null;
+  nickname: string | null;
+  country: string | null;
+  uploaded_at: string;
+  is_main: boolean;
+};
+
+const MEDIA_COLUMNS = sql`m.id, m.user_id, m.kind::text AS kind, m.mime_type, m.status::text AS status,
+  m.moderation_status::text AS moderation_status, m.moderation_labels,
+  m.face_match::text AS face_match, m.face_match_score::float8 AS face_match_score,
+  m.ai_generated_score::float8 AS ai_generated_score, m.colour_filter_detected, m.duration_ms,
+  p.nickname, u.country::text AS country, ${iso(sql`m.created_at`)} AS uploaded_at,
+  COALESCE(pm.is_main, false) AS is_main`;
+
+const mediaRow = async (tx: Tx, mediaId: string, lock: boolean): Promise<MediaRow | undefined> => {
+  const [row] = await tx.execute<MediaRow>(sql`
+    SELECT ${MEDIA_COLUMNS}
+      FROM media_assets m
+      LEFT JOIN users u ON u.id = m.user_id
+      LEFT JOIN profiles p ON p.user_id = m.user_id
+      LEFT JOIN profile_media pm ON pm.media_id = m.id AND pm.user_id = m.user_id
+     WHERE m.id = ${mediaId}::uuid
+     ${lock ? sql`FOR UPDATE OF m` : sql``}`);
+  return row;
+};
+
+const mediaFields = (row: MediaRow) => ({
+  media_id: row.id,
+  media_kind: row.kind,
+  mime_type: row.mime_type,
+  status: row.status,
+  moderation_status: row.moderation_status,
+  moderation_labels: row.moderation_labels,
+  face_match: row.face_match,
+  face_match_score: row.face_match_score,
+  ai_generated_score: row.ai_generated_score,
+  colour_filter_detected: row.colour_filter_detected,
+  duration_ms: row.duration_ms,
+  member: { user_id: row.user_id, nickname: row.nickname, country: row.country },
+  uploaded_at: row.uploaded_at,
+});
+
+/** A media row is visible when one scope covers it: by country, by one of its queues, or own. */
+const mediaInScope = (
+  actor: ModerationActor,
+  row: Pick<MediaRow, 'country'>,
+  caseRows: readonly CaseRow[],
+): boolean => {
+  const queues = caseRows.length > 0 ? caseRows : [null];
+  return queues.some((c) =>
+    scopeAllows(
+      actor.scopes,
+      { country: c?.country ?? row.country, queue: c?.kind ?? null, ownerAdminId: c?.claimed_by },
+      actor.adminId,
+    ),
+  );
+};
+
+/** The media, locked, with its open cases, or 404 when it is missing or out of scope. */
+const loadForWrite = async (tx: Tx, actor: ModerationActor, mediaId: string) => {
+  const row = await mediaRow(tx, mediaId, true);
+  if (!row) throw new ProblemError('not_found');
+  const open = await openCasesFor(tx, { table: SOURCE, id: mediaId, kinds: MEDIA_CASE_KINDS });
+  const scopeRows =
+    open.length > 0
+      ? open
+      : await casesFor(tx, { table: SOURCE, id: mediaId, kinds: MEDIA_CASE_KINDS });
+  if (!mediaInScope(actor, row, scopeRows)) throw new ProblemError('not_found');
+  return { row, open };
+};
+
+/** Takes the open cases for the actor; 409 when another reviewer holds one, or none is open. */
+const takeCases = async (
+  tx: Tx,
+  actor: ModerationActor,
+  row: MediaRow,
+  open: readonly CaseRow[],
+  timeoutMinutes: number,
+): Promise<CaseRow[]> => {
+  if (open.length === 0) {
+    // Still in the pipeline, or nothing was ever queued for it.
+    if (row.status === 'quarantine' || row.status === 'processing') {
+      throw new ProblemError('media_not_ready');
+    }
+    throw new ProblemError('illegal_state', { detail: 'This media is not waiting for a review.' });
+  }
+  const now = new Date();
+  if (open.some((c) => heldByOther(c, actor.adminId, timeoutMinutes, now))) {
+    throw new ProblemError('already_claimed');
+  }
+  const taken = await claimCases(
+    tx,
+    open.map((c) => c.id),
+    actor.adminId,
+    timeoutMinutes,
+  );
+  if (taken.length !== open.length) throw new ProblemError('already_claimed');
+  return taken;
+};
+
+/** The reason code is an active `media_reject` reason (rule 17). */
+const checkRejectReason = async (tx: Tx, code: string) => {
+  const [found] = await tx.execute<{ ok: boolean }>(sql`
+    SELECT true AS ok FROM decision_reasons
+     WHERE domain = 'media_reject' AND code = ${code} AND is_active`);
+  if (!found) {
+    throw new ProblemError('validation', {
+      errors: [{ path: 'reason_code', code: 'not_allowed', message: 'Unknown reject reason' }],
+    });
+  }
+};
+
+const effectsOf = (
+  row: MediaRow,
+  caseRows: readonly CaseRow[],
+  extra: Partial<WriteEffects> = {},
+): WriteEffects => ({
+  memberId: row.user_id,
+  country: row.country,
+  queues: [...new Set(caseRows.map((c) => c.kind))],
+  notify: null,
+  ...extra,
+});
+
+/** A CHECK the plan did not foresee: refused with a readable message, never a raw one. */
+const asIllegalState = (error: unknown): never => {
+  const code =
+    (error as { code?: string; cause?: { code?: string } }).code ??
+    (error as { cause?: { code?: string } }).cause?.code;
+  if (code === '23514') {
+    throw new ProblemError('illegal_state', {
+      detail: 'The media cannot take that state. Refresh it and choose another decision.',
+    });
+  }
+  throw error;
+};
+
+/** Profile strength in the decision's own transaction (MOD-04-API-01's formula, TRX-069). */
+const recomputeStrength = async (tx: Tx, memberId: string) => {
+  await recomputeProfileStrength(tx, memberId, await strengthPlanOfRole(tx, memberId));
+};
+
+/** Applies one planned decision to one media inside the transaction. */
+const applyMediaPlan = async (
+  tx: Tx,
+  actor: ModerationActor,
+  row: MediaRow,
+  taken: readonly CaseRow[],
+  plan: MediaPlan,
+  input: { reasonCode?: string; reason: string },
+  audit: AuditFn | null,
+): Promise<CaseRow[]> => {
+  if (plan.cases === 'decide') {
+    try {
+      await tx.execute(sql`
+        UPDATE media_assets
+           SET status = ${plan.status}::media_status_t,
+               moderation_status = ${plan.moderationStatus}::moderation_status_t,
+               face_match = ${plan.faceMatch}::face_match_t
+         WHERE id = ${row.id}::uuid`);
+    } catch (error) {
+      asIllegalState(error);
+    }
+    switch (plan.slot) {
+      case 'unhide':
+        // A slot the pipeline kept hidden for review shows again; a face mismatch has no slot
+        // (rule 10) and stays without one until the member adds it.
+        await tx.execute(sql`
+          UPDATE profile_media SET hidden_reason = NULL, hidden_until = NULL
+           WHERE media_id = ${row.id}::uuid AND hidden_reason = 'moderation'`);
+        break;
+      case 'remove':
+        await tx.execute(sql`DELETE FROM profile_media WHERE media_id = ${row.id}::uuid`);
+        break;
+      case 'hide':
+        await tx.execute(sql`
+          UPDATE profile_media SET hidden_reason = 'moderation'
+           WHERE media_id = ${row.id}::uuid AND NOT is_main`);
+        break;
+      case 'hide_profile':
+        // Rule 18: the main photo is never hidden alone; the profile is, until a new main passes.
+        await tx.execute(sql`
+          UPDATE profiles SET is_hidden = true, hidden_reason = 'restricted'
+           WHERE user_id = ${row.user_id}::uuid AND NOT is_hidden`);
+        break;
+      case 'none':
+        break;
+    }
+  }
+  const closed =
+    plan.cases === 'decide'
+      ? await decideCases(
+          tx,
+          taken.map((c) => c.id),
+          plan.action,
+        )
+      : await escalateCases(
+          tx,
+          taken.map((c) => c.id),
+        );
+  await tx.execute(sql`
+    INSERT INTO moderation_actions (case_id, actor_kind, admin_id, target_user_id, target_type,
+                                    target_id, action, reason_code, note)
+    VALUES (${taken[0]?.id ?? null}::uuid, 'admin', ${actor.adminId}::uuid, ${row.user_id}::uuid,
+            'media_asset', ${row.id}::uuid, ${plan.action}::moderation_action_t,
+            ${input.reasonCode ?? plan.action}, ${input.reason})`);
+  if (audit) {
+    await audit({
+      action: plan.audit,
+      targetType: 'media_asset',
+      targetId: row.id,
+      before: {
+        status: row.status,
+        moderation_status: row.moderation_status,
+        face_match: row.face_match,
+      },
+      after: {
+        status: plan.status,
+        moderation_status: plan.moderationStatus,
+        face_match: plan.faceMatch,
+        reason_code: input.reasonCode ?? null,
+      },
+      plain: ['status', 'moderation_status', 'face_match', 'reason_code'],
+    });
+  }
+  return closed;
+};
+
+const planOrRefuse = (row: MediaRow, input: MediaDecisionInput): MediaPlan => {
+  const plan = planMediaDecision(
+    {
+      kind: row.kind,
+      status: row.status,
+      moderationStatus: row.moderation_status,
+      faceMatch: row.face_match,
+      colourFilter: row.colour_filter_detected,
+      isMain: row.is_main,
+    },
+    input,
+  );
+  return 'code' in plan ? refuse(plan) : plan;
+};
+
+/** The console's preview link lives at most 5 minutes [ADM A01]. */
+const PREVIEW_SECONDS = 300;
+
+/**
+ * The rendition the face matcher and moderator saw, in the variants bucket: `review` when the
+ * transcoder wrote one, else `original` (the upload with EXIF and GPS stripped). The raw upload in
+ * quarantine is never signed. None: the media is still processing.
+ */
+const previewOf = (
+  variants: Record<string, { key?: unknown; mime?: unknown }> | null,
+  storage: Pick<ObjectStorage, 'presignDownload'> | undefined,
+) => {
+  const rendition = variants?.review ?? variants?.original;
+  if (!storage || !rendition || typeof rendition.key !== 'string') return null;
+  const link = storage.presignDownload(
+    { bucket: 'variants', key: rendition.key },
+    { expiresInSeconds: PREVIEW_SECONDS },
+  );
+  return {
+    url: link.url,
+    mime_type: typeof rendition.mime === 'string' ? rendition.mime : '',
+    expires_at: link.expiresAt.toISOString(),
+  };
+};
+
+export const postgresModerationStore = (
+  database: Database,
+  deps: { storage?: Pick<ObjectStorage, 'presignDownload'> } = {},
+): ModerationStore => ({
+  async queue(actor, query) {
+    if (query.tab === 'group_avatars') {
+      // MOD-12 ships groups; until `groups.enabled` and its avatars, the tab is empty.
+      return { items: [], next_cursor: null, prev_cursor: null, has_more: false };
+    }
+    if (query.tab === 'prompts') {
+      const page = promptQueue.plan({ ...query, sort: 'oldest' });
+      const rows = await database.db.execute<
+        Record<string, unknown> & { id: string; cursor_key: string }
+      >(sql`
+        SELECT prompt_answers.id, prompt_answers.prompt_id, pr.key AS prompt_key,
+               prompt_answers.kind::text AS kind, prompt_answers.text_answer,
+               prompt_answers.transcript, prompt_answers.media_id,
+               prompt_answers.moderation_status::text AS moderation_status,
+               prompt_answers.moderation_labels, prompt_answers.user_id, p.nickname,
+               u.country::text AS country, ${iso(sql`prompt_answers.updated_at`)} AS updated_at,
+               ${page.key} AS cursor_key
+          FROM prompt_answers
+          JOIN prompts pr ON pr.id = prompt_answers.prompt_id
+          LEFT JOIN users u ON u.id = prompt_answers.user_id
+          LEFT JOIN profiles p ON p.user_id = prompt_answers.user_id
+         WHERE prompt_answers.removed_at IS NULL
+           AND prompt_answers.moderation_status IN ('pending', 'flagged')
+           AND ${scopeCondition(actor.scopes, actor.adminId, {
+             country: sql`u.country`,
+             queue: sql`${PROMPT_QUEUE}::text`,
+             claimedBy: null,
+           })}
+           ${query.country ? sql`AND u.country = ${query.country}` : sql``}
+           ${query.label ? sql`AND prompt_answers.moderation_labels ? ${query.label}` : sql``}
+           ${page.where ? sql`AND ${page.where}` : sql``}
+         ORDER BY ${sql.join(page.orderBy, sql`, `)}
+         LIMIT ${page.fetch}`);
+      return page.toResponse([...rows], (row) => ({
+        type: 'prompt' as const,
+        answer_id: row.id,
+        prompt_id: row.prompt_id,
+        prompt_key: row.prompt_key,
+        kind: row.kind,
+        text: row.text_answer,
+        transcript: row.transcript,
+        media_id: row.media_id,
+        moderation_status: row.moderation_status,
+        moderation_labels: row.moderation_labels,
+        member: { user_id: row.user_id, nickname: row.nickname, country: row.country },
+        updated_at: row.updated_at,
+      }));
+    }
+    const kind = TAB_KINDS[query.tab]!;
+    const page = mediaQueue.plan({ ...query, sort: 'oldest' });
+    const rows = await database.db.execute<
+      MediaRow &
+        Omit<CaseRow, 'status' | 'kind' | 'country'> & {
+          case_id: string;
+          case_kind: string;
+          case_status: CaseRow['status'];
+          media_id: string;
+          cursor_key: string;
+        }
+    >(sql`
+      SELECT moderation_cases.id, moderation_cases.id AS case_id,
+             moderation_cases.kind::text AS case_kind, moderation_cases.status::text AS case_status,
+             moderation_cases.priority, ${iso(sql`moderation_cases.sla_due_at`)} AS sla_due_at,
+             moderation_cases.claimed_by, ${iso(sql`moderation_cases.claimed_at`)} AS claimed_at,
+             ${iso(sql`moderation_cases.escalated_at`)} AS escalated_at,
+             m.id AS media_id, m.user_id, m.kind::text AS kind, m.mime_type,
+             m.status::text AS status, m.moderation_status::text AS moderation_status,
+             m.moderation_labels, m.face_match::text AS face_match,
+             m.face_match_score::float8 AS face_match_score,
+             m.ai_generated_score::float8 AS ai_generated_score, m.colour_filter_detected,
+             m.duration_ms, p.nickname, u.country::text AS country,
+             ${iso(sql`m.created_at`)} AS uploaded_at, ${page.key} AS cursor_key
+        FROM moderation_cases
+        JOIN media_assets m ON m.id = moderation_cases.source_id
+        LEFT JOIN users u ON u.id = m.user_id
+        LEFT JOIN profiles p ON p.user_id = m.user_id
+       WHERE moderation_cases.source_table = ${SOURCE}
+         AND moderation_cases.kind::text = ${kind}
+         AND moderation_cases.status IN ('queued', 'claimed')
+         AND ${scopeCondition(actor.scopes, actor.adminId, {
+           country: sql`COALESCE(moderation_cases.country, u.country)`,
+           queue: sql`moderation_cases.kind::text`,
+           claimedBy: sql`moderation_cases.claimed_by`,
+         })}
+         ${query.kind ? sql`AND m.kind::text = ${query.kind}` : sql``}
+         ${query.country ? sql`AND COALESCE(moderation_cases.country, u.country) = ${query.country}` : sql``}
+         ${query.label ? sql`AND m.moderation_labels ? ${query.label}` : sql``}
+         ${page.where ? sql`AND ${page.where}` : sql``}
+       ORDER BY ${sql.join(page.orderBy, sql`, `)}
+       LIMIT ${page.fetch}`);
+    return page.toResponse([...rows], (row) => ({
+      type: 'media' as const,
+      case_id: row.case_id,
+      kind: row.case_kind,
+      case_status: row.case_status,
+      priority: row.priority,
+      sla_due_at: row.sla_due_at,
+      claimed_by: row.claimed_by,
+      claimed_at: row.claimed_at,
+      escalated_at: row.escalated_at,
+      ...mediaFields({ ...row, id: row.media_id, is_main: false }),
+    }));
+  },
+
+  async detail(actor, mediaId) {
+    return database.db.transaction(async (tx) => {
+      const row = await mediaRow(tx as unknown as Tx, mediaId, false);
+      if (!row) throw new ProblemError('not_found');
+      const all = await casesFor(tx as unknown as Tx, {
+        table: SOURCE,
+        id: mediaId,
+        kinds: MEDIA_CASE_KINDS,
+      });
+      if (!mediaInScope(actor, row, all)) throw new ProblemError('not_found');
+      const actions = await tx.execute<{
+        id: string;
+        action: string;
+        reason_code: string;
+        admin_id: string | null;
+        created_at: string;
+      }>(sql`
+        SELECT id, action::text AS action, reason_code, admin_id, ${iso(sql`created_at`)} AS created_at
+          FROM moderation_actions
+         WHERE target_type = 'media_asset' AND target_id = ${mediaId}::uuid
+         ORDER BY created_at DESC, id DESC
+         LIMIT 50`);
+      const [stored] = await tx.execute<{ variants: Parameters<typeof previewOf>[0] }>(sql`
+        SELECT variants FROM media_assets WHERE id = ${mediaId}::uuid`);
+      return {
+        ...mediaFields(row),
+        preview: previewOf(stored?.variants ?? null, deps.storage),
+        cases: all.map(caseView),
+        actions: [...actions],
+      };
+    });
+  },
+
+  claim(actor, mediaId, timeoutMinutes) {
+    return withAuditedAdminTx(database, actor.context, async (tx, audit) => {
+      const { row, open } = await loadForWrite(tx, actor, mediaId);
+      const taken = await takeCases(tx, actor, row, open, timeoutMinutes);
+      await audit({
+        action: 'media.claim',
+        targetType: 'media_asset',
+        targetId: mediaId,
+        after: { case_ids: taken.map((c) => c.id) },
+        plain: ['case_ids'],
+      });
+      return { media_id: mediaId, cases: taken.map(caseView), effects: effectsOf(row, taken) };
+    });
+  },
+
+  release(actor, mediaId) {
+    return withAuditedAdminTx(database, actor.context, async (tx, audit) => {
+      const { row, open } = await loadForWrite(tx, actor, mediaId);
+      const mine = open.filter((c) => c.status === 'claimed' && c.claimed_by === actor.adminId);
+      if (mine.length === 0) {
+        if (open.some((c) => c.status === 'claimed')) throw new ProblemError('already_claimed');
+        throw new ProblemError('illegal_state', {
+          detail: 'You do not hold a claim on this media.',
+        });
+      }
+      const released = await releaseCases(
+        tx,
+        mine.map((c) => c.id),
+        actor.adminId,
+      );
+      await audit({
+        action: 'media.release',
+        targetType: 'media_asset',
+        targetId: mediaId,
+        after: { case_ids: released.map((c) => c.id) },
+        plain: ['case_ids'],
+      });
+      return {
+        media_id: mediaId,
+        cases: released.map(caseView),
+        effects: effectsOf(row, released),
+      };
+    });
+  },
+
+  decide(actor, mediaId, input, timeoutMinutes) {
+    return withAuditedAdminTx(database, actor.context, async (tx, audit) => {
+      const { row, open } = await loadForWrite(tx, actor, mediaId);
+      const plan = planOrRefuse(row, {
+        decision: input.decision,
+        faceMatch: input.face_match,
+        reasonCode: input.reason_code,
+      });
+      if (input.reason_code) await checkRejectReason(tx, input.reason_code);
+      const taken = await takeCases(tx, actor, row, open, timeoutMinutes);
+      const closed = await applyMediaPlan(
+        tx,
+        actor,
+        row,
+        taken,
+        plan,
+        { reasonCode: input.reason_code, reason: input.reason },
+        audit,
+      );
+      if (plan.cases === 'decide') await recomputeStrength(tx, row.user_id);
+      return {
+        media_id: mediaId,
+        status: plan.status,
+        moderation_status: plan.moderationStatus,
+        face_match: plan.faceMatch,
+        cases: closed.map(caseView),
+        effects: effectsOf(row, closed, {
+          notify:
+            plan.notify && input.reason_code
+              ? { kind: 'media_rejected', reasonCode: input.reason_code }
+              : null,
+        }),
+      };
+    });
+  },
+
+  bulkDecide(actor, input, timeoutMinutes) {
+    return withAuditedAdminTx(database, actor.context, async (tx, audit) => {
+      if (input.reason_code) await checkRejectReason(tx, input.reason_code);
+      const ids = [...new Set(input.media_ids)].sort();
+      const effects: WriteEffects[] = [];
+      for (const mediaId of ids) {
+        const { row, open } = await loadForWrite(tx, actor, mediaId);
+        if (BULK_REFUSED_KINDS.has(row.kind)) {
+          throw new ProblemError('validation', {
+            errors: [
+              {
+                path: 'media_ids',
+                code: 'not_allowed',
+                message: 'Voice is never decided in bulk; review it on its own.',
+              },
+            ],
+          });
+        }
+        const plan = planOrRefuse(row, { decision: input.decision, reasonCode: input.reason_code });
+        const taken = await takeCases(tx, actor, row, open, timeoutMinutes);
+        const closed = await applyMediaPlan(
+          tx,
+          actor,
+          row,
+          taken,
+          plan,
+          { reasonCode: input.reason_code, reason: input.reason },
+          null,
+        );
+        await recomputeStrength(tx, row.user_id);
+        effects.push(
+          effectsOf(row, closed, {
+            notify:
+              plan.notify && input.reason_code
+                ? { kind: 'media_rejected', reasonCode: input.reason_code }
+                : null,
+          }),
+        );
+      }
+      await audit({
+        action: 'media.bulk_decide',
+        targetType: 'media_asset',
+        after: { decision: input.decision, media_ids: ids, reason_code: input.reason_code ?? null },
+        plain: ['decision', 'media_ids', 'reason_code'],
+      });
+      return { decided: ids.length, media_ids: ids, effects };
+    });
+  },
+
+  decidePrompt(actor, answerId, input, production) {
+    return withAuditedAdminTx(database, actor.context, async (tx, audit) => {
+      const [answer] = await tx.execute<{
+        id: string;
+        user_id: string;
+        country: string | null;
+        moderation_status: string;
+        removed_at: string | null;
+      }>(sql`
+        SELECT a.id, a.user_id, u.country::text AS country,
+               a.moderation_status::text AS moderation_status, ${iso(sql`a.removed_at`)} AS removed_at
+          FROM prompt_answers a LEFT JOIN users u ON u.id = a.user_id
+         WHERE a.id = ${answerId}::uuid
+         FOR UPDATE OF a`);
+      if (
+        !answer ||
+        !scopeAllows(actor.scopes, { country: answer.country, queue: PROMPT_QUEUE }, actor.adminId)
+      ) {
+        throw new ProblemError('not_found');
+      }
+      const plan = planPromptDecision(
+        { removed: answer.removed_at !== null },
+        { decision: input.decision, reasonCode: input.reason_code },
+        production,
+      );
+      if ('code' in plan) return refuse(plan);
+      const [after] = await tx.execute<{
+        moderation_status: string;
+        removed_at: string | null;
+      }>(sql`
+        UPDATE prompt_answers
+           SET moderation_status = ${plan.moderationStatus}::moderation_status_t
+               ${
+                 plan.remove
+                   ? sql`, removed_at = now(), removed_by_kind = 'admin', undo_until = NULL,
+                        removed_reason_code = ${input.reason_code ?? null}`
+                   : sql``
+               }
+         WHERE id = ${answerId}::uuid
+        RETURNING moderation_status::text AS moderation_status, ${iso(sql`removed_at`)} AS removed_at`);
+      if (plan.remove) await recomputeStrength(tx, answer.user_id);
+      await tx.execute(sql`
+        INSERT INTO moderation_actions (actor_kind, admin_id, target_user_id, target_type, target_id,
+                                        action, reason_code, note)
+        VALUES ('admin', ${actor.adminId}::uuid, ${answer.user_id}::uuid, 'prompt_answer',
+                ${answerId}::uuid, ${plan.action}::moderation_action_t,
+                ${input.reason_code ?? input.decision}, ${input.reason})`);
+      await audit({
+        action: plan.audit,
+        targetType: 'prompt_answer',
+        targetId: answerId,
+        before: { moderation_status: answer.moderation_status, removed: false },
+        after: {
+          moderation_status: plan.moderationStatus,
+          removed: plan.remove,
+          reason_code: input.reason_code ?? null,
+        },
+        plain: ['moderation_status', 'removed', 'reason_code'],
+      });
+      return {
+        answer_id: answerId,
+        moderation_status: after!.moderation_status,
+        removed_at: after!.removed_at,
+        effects: {
+          memberId: answer.user_id,
+          country: answer.country,
+          queues: [PROMPT_QUEUE],
+          notify:
+            plan.remove && input.reason_code
+              ? { kind: 'prompt_removed', reasonCode: input.reason_code }
+              : null,
+        },
+      };
+    });
+  },
+});
+
+export { PERMISSION as MODERATION_PERMISSION };
