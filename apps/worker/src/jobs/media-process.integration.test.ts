@@ -147,6 +147,19 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
     expect(await strength(member)).toBe(40);
   });
 
+  test('moderation labels are merged into what is already there', async () => {
+    const member = await newMember();
+    const id = await upload(member, 'photo');
+    await worker.db.execute(
+      sql`UPDATE media_assets SET moderation_labels = '{"earlier": 1}'::jsonb WHERE id = ${id}::uuid`,
+    );
+    await runJob(id, providers());
+    const [row] = await worker.db.execute<{ labels: unknown }>(
+      sql`SELECT moderation_labels AS labels FROM media_assets WHERE id = ${id}::uuid`,
+    );
+    expect(row!.labels).toEqual({ earlier: 1, test: true });
+  });
+
   test('a repeat run of a processed asset changes nothing', async () => {
     const member = await newMember();
     const id = await upload(member, 'photo');
