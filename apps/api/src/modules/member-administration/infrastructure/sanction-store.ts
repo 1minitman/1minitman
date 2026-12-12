@@ -1,4 +1,10 @@
-import { enqueueNotification, type Database, type Tx } from '@1minitman/db';
+import {
+  enqueueNotification,
+  settleAccountStatus,
+  unhideProfile,
+  type Database,
+  type Tx,
+} from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
 import { withAuditedAdminTx } from '../../admin-access';
@@ -10,12 +16,13 @@ import type {
 } from '../application/sanction-ports';
 import {
   isRefusal,
-  recomputedStatus,
   restrictionEnd,
   suspensionEnd,
   type SanctionDurations,
 } from '../domain/sanctions';
 import type { AccountStatus, RestrictionKind } from '../domain/standing';
+
+export { liveKinds, settleAccountStatus, unhideProfile } from '@1minitman/db';
 
 // A11 restrict, suspend and lift in PostgreSQL (MOD-05-API-05, P-0401, TRX-214; rules 9–12, 15).
 // One admin transaction per write: the sanction row, its `moderation_actions` row, the account
@@ -89,33 +96,6 @@ const lockMember = async (tx: Tx, memberId: string) => {
   return member;
 };
 
-/** The kinds of the member's live sanctions (lifted no, started, not ended). */
-export const liveKinds = async (tx: Tx, memberId: string): Promise<RestrictionKind[]> =>
-  (
-    await tx.execute<{ kind: RestrictionKind }>(sql`
-      SELECT kind::text AS kind FROM account_restrictions
-       WHERE user_id = ${memberId}::uuid AND lifted_at IS NULL AND starts_at <= now()
-         AND (ends_at IS NULL OR ends_at > now())`)
-  ).map((row) => row.kind);
-
-/**
- * `users.status` from the live sanctions, inside the caller's transaction; answers the new status.
- * Shared with the ban and unban path (MOD-05-API-06), which passes `liftingBan` after an unban.
- */
-export const settleAccountStatus = async (
-  tx: Tx,
-  memberId: string,
-  current: AccountStatus,
-  options: { liftingBan?: boolean } = {},
-) => {
-  const next = recomputedStatus(current, await liveKinds(tx, memberId), options);
-  if (next !== current) {
-    await tx.execute(sql`UPDATE users SET status = ${next}::account_status_t
-                          WHERE id = ${memberId}::uuid`);
-  }
-  return next;
-};
-
 /** Rule 15: an active `sanction` reason with a message for the member. */
 const sanctionReason = async (tx: Tx, code: string): Promise<string> => {
   const [reason] = await tx.execute<{ member_message_key: string | null }>(sql`
@@ -127,16 +107,6 @@ const sanctionReason = async (tx: Tx, code: string): Promise<string> => {
   }
   return reason.member_message_key;
 };
-
-/**
- * Shows the profile again only if it is hidden for `reason`: a main-photo hide, a sanction's
- * `restricted` or any other reason stays. Shared with MOD-05-API-06 (`banned`). The caller decides
- * whether the account may be shown at all (not while still suspended or banned).
- */
-export const unhideProfile = (tx: Tx, memberId: string, reason: 'suspended' | 'banned') =>
-  tx.execute(sql`
-    UPDATE profiles SET is_hidden = false, hidden_reason = NULL
-     WHERE user_id = ${memberId}::uuid AND hidden_reason = ${reason}`);
 
 export interface SanctionStoreDeps {
   database: Database;

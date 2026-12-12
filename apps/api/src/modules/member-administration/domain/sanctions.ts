@@ -1,5 +1,3 @@
-import type { AccountStatus, RestrictionKind } from './standing';
-
 // MOD-05-API-05 (P-0401, TRX-214): restrict, suspend and lift as rules (plan §4.3 rules 9–12, 15).
 // Pure: no clock, database or framework; the store passes `now` in.
 
@@ -79,30 +77,5 @@ export const suspensionEnd = (
 export const isRefusal = (value: Date | null | DurationRefusal): value is DurationRefusal =>
   value !== null && !(value instanceof Date);
 
-/** The statuses a sanction change may set or replace; others (onboarding, deletion) stay. */
-const SANCTIONABLE: ReadonlySet<AccountStatus> = new Set(['active', 'restricted', 'suspended']);
-
-const STATUS_OF: Record<RestrictionKind, AccountStatus> = {
-  banned: 'banned',
-  suspended: 'suspended',
-  restricted: 'restricted',
-};
-const SEVERITY: Record<RestrictionKind, number> = { banned: 3, suspended: 2, restricted: 1 };
-
-/**
- * `users.status` from the live sanctions (rules 9–12, 14): the most severe kind, else `active`. A
- * status outside active, restricted and suspended (onboarding, deletion pending, banned, deleted)
- * is never changed by it, except `banned` when the caller is the unban path (`liftingBan`, rule
- * 14, after its approval): a ban is lifted only there.
- */
-export const recomputedStatus = (
-  current: AccountStatus,
-  liveKinds: readonly RestrictionKind[],
-  options: { liftingBan?: boolean } = {},
-): AccountStatus => {
-  const liftable =
-    SANCTIONABLE.has(current) || (options.liftingBan === true && current === 'banned');
-  if (!liftable) return current;
-  const worst = [...liveKinds].sort((a, b) => SEVERITY[b] - SEVERITY[a])[0];
-  return worst ? STATUS_OF[worst] : 'active';
-};
+/** `users.status` from the live sanctions: one rule, in `@1minitman/db` (TRX-217). */
+export { recomputedStatus } from '@1minitman/db';
