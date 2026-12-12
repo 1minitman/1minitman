@@ -1,12 +1,5 @@
 import { maskPhone } from '@1minitman/contracts';
-import {
-  approveBadgeApplication,
-  badgeApprovedDedupeKey,
-  enqueueNotification,
-  withAdminTx,
-  type Database,
-  type Tx,
-} from '@1minitman/db';
+import { enqueueNotification, type Database, type Tx } from '@1minitman/db';
 import { badgeApplications } from '@1minitman/db/schema';
 import { sql, type SQL } from 'drizzle-orm';
 import { pgTable, timestamp, uuid } from 'drizzle-orm/pg-core';
@@ -353,43 +346,16 @@ const checkReady = async (tx: Tx, app: AppRow) => {
   if (!paid) throw new ProblemError('payment_required');
 };
 
-/**
- * Rule 13 through the approval shared with `badge.autodecide` (`@1minitman/db`, P-0427): the
- * application, the grant, the verified flag, the role, the case and the ledger row. Answers the
- * case it decided.
- */
-const approve = async (
+/** Applies a decision plan to the application, the member and the case (rules 13–16). */
+const applyDecision = async (
   tx: Tx,
   actor: BadgeActor,
   app: AppRow,
   taken: readonly CaseRow[],
   plan: BadgeDecisionPlan,
   reason: string,
-): Promise<CaseRow[]> => {
-  const approved = await approveBadgeApplication(tx, {
-    applicationId: app.id,
-    decidedBy: { kind: 'admin', adminId: actor.adminId },
-    decisionNote: plan.note,
-    actionNote: reason,
-  });
-  // The store has locked, checked and claimed both rows, so a refusal means they changed under it.
-  if (!approved.ok) {
-    throw new ProblemError('illegal_state', {
-      detail: 'This application is not waiting for a decision.',
-    });
-  }
-  return taken.filter((c) => c.id === approved.caseId);
-};
-
-/** Needs fix or not approved (rules 14, 15): the application, the role, the case, the ledger. */
-const refuse = async (
-  tx: Tx,
-  actor: BadgeActor,
-  app: AppRow,
-  taken: readonly CaseRow[],
-  plan: BadgeDecisionPlan,
-  reason: string,
-): Promise<CaseRow[]> => {
+  audit: AuditFn,
+) => {
   await tx.execute(sql`
     UPDATE badge_applications
        SET status = ${plan.status}::badge_status_t,
@@ -408,7 +374,16 @@ const refuse = async (
                : sql``
            }
      WHERE id = ${app.id}::uuid`);
-  // Not approved: back to BASIC (rule 15); the role from compute_member_role().
+  if (plan.decision === 'approve') {
+    // Rule 13: the badge grant, the verified flag, then the role from compute_member_role().
+    await tx.execute(sql`
+      INSERT INTO entitlement_grants (user_id, source, source_id, grants_verified, admin_id)
+      VALUES (${app.user_id}::uuid, 'badge', ${app.id}::uuid, true, ${actor.adminId}::uuid)`);
+    await tx.execute(sql`
+      UPDATE users SET is_verified = true, verified_at = COALESCE(verified_at, now())
+       WHERE id = ${app.user_id}::uuid`);
+  }
+  // Approve: ACTIVE or higher with a live plan; not approved: back to BASIC (rule 15).
   await tx.execute(sql`
     SELECT refresh_member_role(${app.user_id}::uuid, ${`badge_${plan.status}`}, 'admin',
                                ${actor.adminId}::uuid)`);
@@ -423,23 +398,6 @@ const refuse = async (
     VALUES (${taken[0]?.id ?? null}::uuid, 'admin', ${actor.adminId}::uuid, ${app.user_id}::uuid,
             'badge_application', ${app.id}::uuid, ${plan.action}::moderation_action_t,
             ${plan.reasonCode ?? plan.action}, ${reason})`);
-  return closed;
-};
-
-/** Applies a decision plan to the application, the member and the case (rules 13–16). */
-const applyDecision = async (
-  tx: Tx,
-  actor: BadgeActor,
-  app: AppRow,
-  taken: readonly CaseRow[],
-  plan: BadgeDecisionPlan,
-  reason: string,
-  audit: AuditFn,
-) => {
-  const closed =
-    plan.decision === 'approve'
-      ? await approve(tx, actor, app, taken, plan, reason)
-      : await refuse(tx, actor, app, taken, plan, reason);
   // MOD-11's outbox, in this transaction (plan §4.2); one literal call per template, so the
   // enqueuer check (TRX-176) reads each. The 24 h needs-fix reminder is `badge.reminders`
   // (MOD-06-WRK-02) on `badge.needs_fix_reminder_hours` from `decided_at`.
@@ -449,7 +407,7 @@ const applyDecision = async (
       templateCode: 'N12',
       recipient,
       params: {},
-      dedupeKey: badgeApprovedDedupeKey(app.id),
+      dedupeKey: `badge:${app.id}:approved`,
     });
   } else if (plan.template === 'N13') {
     await enqueueNotification(tx, {
@@ -722,13 +680,21 @@ export const postgresBadgeReviewStore = (database: Database): BadgeReviewStore =
     });
   },
 
-  async recordBanApproval(caseId, approvalId) {
-    // The approval request wrote its own audit row (`member.ban.request`) with this id.
-    await withAdminTx(database, (tx) =>
-      tx.execute(sql`
+  async recordBanApproval(actor, caseId, approvalId) {
+    // The approval request wrote its own audit row (`member.ban.request`); linking it to the case
+    // is a write of its own, so it is audited too (MOD-01 rule 37).
+    await withAuditedAdminTx(database, actor.context, async (tx, audit) => {
+      await tx.execute(sql`
         UPDATE moderation_cases SET pending_approval_id = ${approvalId}::uuid
-         WHERE id = ${caseId}::uuid`),
-    );
+         WHERE id = ${caseId}::uuid`);
+      await audit({
+        action: 'badge.ban.link',
+        targetType: 'moderation_case',
+        targetId: caseId,
+        after: { pending_approval_id: approvalId },
+        plain: ['pending_approval_id'],
+      });
+    });
   },
 
   verdict(actor, caseId, input) {
