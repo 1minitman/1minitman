@@ -16,7 +16,7 @@ export * from './schemas/public-config';
 export * from './schemas/member-auth';
 export * from './schemas/member-recovery';
 export * from './schemas/member-me';
-export * from './schemas/member-prompts';
+export * from './schemas/member-profile';
 export * from './errors/registry';
 export * from './errors/field-errors';
 export * from './schemas/catalogues';

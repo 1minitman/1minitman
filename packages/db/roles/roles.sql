@@ -56,6 +56,10 @@ REVOKE SELECT (vendor_template_ref_enc) ON face_templates FROM app_api, app_admi
 GRANT SELECT (user_id, vendor, dedupe_fingerprint, consent_record_id, created_at, rotated_at,
               deleted_at, retained_for_ban) ON face_templates TO app_api, app_admin_api;
 
+-- The environment marker (migration 0042, TRX-187): every login reads it, only the migration role
+-- writes it, so no app login can change what app_env() reports.
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON app_environment FROM app_api, app_admin_api, app_worker;
+
 -- The two DDL actions the worker may perform, through SECURITY DEFINER functions: creating
 -- partitions (migration 0006) and dropping expired ones (migration 0008, TRX-055).
 GRANT EXECUTE ON FUNCTION ensure_monthly_partitions(text, date, int) TO app_worker;
