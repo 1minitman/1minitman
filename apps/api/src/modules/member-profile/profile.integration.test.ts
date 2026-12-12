@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { createDatabase, type Database } from '@1minitman/db';
+import { createDatabase, strengthPlanOfRole, withMemberTx, type Database } from '@1minitman/db';
 import { createEntitlementResolver } from '@1minitman/entitlements';
 import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../platform/errors';
@@ -202,6 +202,14 @@ describe.skipIf(!memberUrl || !adminUrl)('the member profile on PostgreSQL (MOD-
     expect(free.answeredSpecSets).toBe(0);
     expect(premium.answeredSpecSets).toBe(1);
     expect(premium.openSpecSets).toBeGreaterThan(free.openSpecSets);
+  });
+
+  test("strengthPlanOfRole reads the plan facts from the member's role (the worker's path)", async () => {
+    const id = await newMember();
+    expect(await withMemberTx(database, id, (tx) => strengthPlanOfRole(tx, id))).toEqual({
+      photosMax: 1,
+      premiumSections: false,
+    });
   });
 
   test('a member with no profile row is 404', async () => {

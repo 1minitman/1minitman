@@ -9,7 +9,7 @@ import type { AbuseRuleEvaluator } from '../member-identity';
 import { createProfileService, strengthPlanOf } from './application/profile';
 import type { ProfileRow, ProfileStore, ProfileTx, StrengthPlan } from './application/ports';
 import type { ProfileChange } from './domain/profile';
-import { DEFAULT_STRENGTH_WEIGHTS } from './domain/strength';
+import { DEFAULT_STRENGTH_WEIGHTS } from '@1minitman/db';
 import { mountProfileRoutes } from './http/profile-routes';
 
 const MEMBER = '0190a000-0000-7000-8000-000000000384';
