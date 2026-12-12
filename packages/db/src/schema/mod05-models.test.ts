@@ -9,7 +9,10 @@ import {
   appeals,
   moderationActions,
   moderationCases,
+  CASE_QA_VERDICTS,
   RESTRICTION_SCOPES,
+  RESTRICTION_SOURCES,
+  REVERIFICATION_STATUSES,
   type RestrictionScope,
   reverificationRequests,
   users,
@@ -288,6 +291,34 @@ describe.skipIf(!ready)('MOD-05 member-administration models on PostgreSQL', () 
     });
     const refused = '23514 ck_restr_scope';
     expect(results).toEqual(['ok', 'ok', 'ok', 'ok', refused, refused, refused]);
+  });
+
+  /**
+   * The values a CHECK of 0001 allows for one text column (`col = ANY (ARRAY[...])` or
+   * `col <@ ARRAY[...]`), read back from the database, so the model's value lists cannot drift
+   * from the SQL (review of #387).
+   */
+  const checkValues = (table: string, column: string): Promise<string[]> =>
+    rolledBack(async (tx) => {
+      const rows = await tx.execute<{ def: string }>(sql`
+        SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
+         WHERE conrelid = ${table}::regclass AND contype = 'c'`);
+      const pattern = new RegExp(`\\(?${column}\\)? (?:= ANY \\(|<@ )ARRAY\\[([^\\]]*)\\]`);
+      const lists = rows.flatMap(({ def }) => {
+        const match = pattern.exec(def);
+        return match?.[1] ? [match[1]] : [];
+      });
+      expect(lists).toHaveLength(1);
+      return [...lists[0]!.matchAll(/'([^']*)'/g)].map((m) => m[1]!).sort();
+    });
+
+  test.each([
+    ['account_restrictions', 'scope', RESTRICTION_SCOPES],
+    ['account_restrictions', 'source', RESTRICTION_SOURCES],
+    ['moderation_cases', 'qa_verdict', CASE_QA_VERDICTS],
+    ['reverification_requests', 'status', REVERIFICATION_STATUSES],
+  ] as const)('the %s.%s value list is exactly what its CHECK allows', async (table, column, values) => {
+    expect(await checkValues(table, column)).toEqual([...values].sort());
   });
 
   test('ck_appeal_target: exactly one of restriction and action, each appealed once', async () => {
