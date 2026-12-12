@@ -1,12 +1,19 @@
 import type { Member360Tab } from '@1minitman/contracts';
 import {
   adminMember360AuditRoute,
+  adminMember360BillingRoute,
+  adminMember360ConnectionsRoute,
   adminMember360ConsentsRoute,
+  adminMember360DataRequestsRoute,
   adminMember360DevicesRoute,
   adminMember360MediaRoute,
+  adminMember360NotificationsRoute,
   adminMember360PromptsRoute,
   adminMember360ProfileRoute,
   adminMember360Route,
+  adminMember360SafetyRoute,
+  adminMember360SupportRoute,
+  adminMember360TimelineRoute,
   adminMember360VerificationRoute,
   MEMBER_360_TAB_PERMISSIONS,
 } from '@1minitman/contracts/routes';
@@ -20,7 +27,8 @@ import type { AdminAuditContext, Member360Reads } from '../application/member-36
 
 // `/admin/v1` Member 360 (MOD-05-API-03a; plan §4.1, §4.3 rules 1–3, 5–7, [ADM A10]): the
 // header and overview, and the tabs profile, media, prompts, verification, devices, consents and
-// audit.
+// audit; MOD-05-API-03b (TRX-218): billing, safety, connections, notifications, support, data
+// requests and the timeline.
 
 export interface Member360RoutesDeps {
   guards: AdminGuards;
@@ -61,6 +69,13 @@ export const mountMember360Routes = (router: Router, deps: Member360RoutesDeps):
     ['devices', adminMember360DevicesRoute],
     ['consents', adminMember360ConsentsRoute],
     ['audit', adminMember360AuditRoute],
+    ['billing', adminMember360BillingRoute],
+    ['safety', adminMember360SafetyRoute],
+    ['connections', adminMember360ConnectionsRoute],
+    ['notifications', adminMember360NotificationsRoute],
+    ['support', adminMember360SupportRoute],
+    ['data-requests', adminMember360DataRequestsRoute],
+    ['timeline', adminMember360TimelineRoute],
   ] as const;
 
   for (const [tab, route] of tabs) {

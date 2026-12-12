@@ -261,6 +261,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
   let session = '';
   /** The member whose fields the MOD-05 reveal shows; removed in the scan's `finally`. */
   let memberId = '';
+  /** MOD-05-API-03b: the scan member's counterpart in a conversation; removed with it. */
+  let peerId = '';
   let ip = 0;
   /** A new documentation-range address per call (the sign-in limits count per address). */
   const from = () => {
@@ -1401,6 +1403,107 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           expect(rowRevealed.status).toBe(200);
           add('MOD-05 member device address', [scan.deviceIp], answers.length);
 
+          // MOD-05-API-03b: rows for the remaining tabs, each holding a value no answer may carry
+          // (rule 5 and the tabs' own limits). The loop below reads every tab and the timeline.
+          const tabs = {
+            chat: `Scan chat text ${run} ${letters}`,
+            preview: `Scan preview ${run} ${letters}`,
+            dmNote: `Scan Direct Spec note ${run} ${letters}`,
+            trustedName: `Scantrusted${letters}`,
+            trustedPhone: `+2348097${String(Math.floor(Math.random() * 100_000)).padStart(5, '0')}`,
+            notificationParam: `Scanparam${letters}`,
+            inboxParam: `Scaninbox${letters}`,
+            exportKey: `exports/scan-${run}-${letters}.zip`,
+            reportDetails: `Scan report details ${run} ${letters}`,
+            escalationNotes: `Scan escalation notes ${run} ${letters}`,
+            customerId: `cus_scan_${run}_${letters}`,
+            trialHash: new Uint8Array(randomBytes(32)),
+          };
+          await withAdminTx(database, async (tx) => {
+            const id = sql`${memberId}::uuid`;
+            const [peer] = (await tx.execute(sql`
+              INSERT INTO users (email, first_name, last_name, status, onboarding_step, country)
+              VALUES (${`scan.peer.${run}@example.test`}, 'Scanpeer', 'Scanpeer', 'active', 10, 'NG')
+              RETURNING id`)) as unknown as {
+              id: string;
+            }[];
+            peerId = peer!.id;
+            const [ua, ub] = [memberId, peerId].sort();
+            const [conversation] = (await tx.execute(sql`
+              INSERT INTO conversations (kind, user_a, user_b, state, last_message_preview)
+              VALUES ('direct_spec', ${ua}::uuid, ${ub}::uuid, 'open', ${tabs.preview})
+              RETURNING id`)) as unknown as { id: string }[];
+            const conv = sql`${conversation!.id}::uuid`;
+            await tx.execute(sql`
+              INSERT INTO messages (conversation_id, sender_id, body) VALUES (${conv}, ${id}, ${tabs.chat})`);
+            await tx.execute(sql`
+              INSERT INTO dm_requests (conversation_id, sender_id, recipient_id, kind, note, expires_at)
+              VALUES (${conv}, ${id}, ${peerId}::uuid, 'direct_spec', ${tabs.dmNote}, now() + interval '7 days')`);
+            const [meetup] = (await tx.execute(sql`
+              INSERT INTO meetups (kind, title, created_by, conversation_id, venue_id, starts_at, ends_at)
+              SELECT 'date', 'Scan meetup', ${id}, ${conv}, v.id, now() + interval '1 day',
+                     now() + interval '1 day 1 hour'
+                FROM venues v ORDER BY v.id LIMIT 1
+              RETURNING id`)) as unknown as { id: string }[];
+            await tx.execute(sql`
+              INSERT INTO safety_checkins (meetup_id, user_id, due_at, respond_by, last_coarse_location)
+              VALUES (${meetup!.id}::uuid, ${id}, now() + interval '1 day', now() + interval '1 day 1 hour',
+                      ST_SetSRID(ST_MakePoint(3.398765, 6.487654), 4326)::geography)`);
+            await tx.execute(sql`
+              INSERT INTO trusted_contacts (user_id, name, phone) VALUES (${id}, ${tabs.trustedName}, ${tabs.trustedPhone})`);
+            await tx.execute(sql`
+              INSERT INTO notifications (user_id, template_code, channel, locale, params)
+              SELECT ${id}, t.code, 'push', 'en', ${JSON.stringify({ name: tabs.notificationParam })}::jsonb
+                FROM notification_templates t ORDER BY t.code LIMIT 1`);
+            await tx.execute(sql`
+              INSERT INTO inbox_items (user_id, template_code, params, deep_link)
+              SELECT ${id}, t.code, ${JSON.stringify({ name: tabs.inboxParam })}::jsonb, '/likes'
+                FROM notification_templates t ORDER BY t.code LIMIT 1`);
+            await tx.execute(sql`
+              INSERT INTO data_export_requests (user_id, status, storage_key) VALUES (${id}, 'building', ${tabs.exportKey})`);
+            await tx.execute(sql`
+              INSERT INTO reports (reported_user_id, subject_type, context, reason_key, details, severity, sla_due_at)
+              VALUES (${id}, 'user', 'spec_profile', 'fake', ${tabs.reportDetails}, 2, now() + interval '1 day')`);
+            await tx.execute(sql`
+              INSERT INTO safety_escalations (user_id, kind, notes) VALUES (${id}, 'need_help', ${tabs.escalationNotes})`);
+            await tx.execute(sql`
+              INSERT INTO support_tickets (user_id, contact_email, channel) VALUES (${id}, ${pii.email}, 'email')`);
+            await tx.execute(sql`
+              INSERT INTO privacy_requests (user_id, contact_email, kind, due_at, source)
+              VALUES (${id}, ${pii.email}, 'access', now() + interval '30 days', 'admin')`);
+            // The member's address on the suppression list: the notifications tab reaches it
+            // through `users` as a join key only; the address is a needle already.
+            await tx.execute(sql`
+              INSERT INTO email_suppressions (email, reason) VALUES (${pii.email}, 'manual')`);
+            await tx.execute(sql`
+              INSERT INTO billing_customers (user_id, provider, provider_customer_id)
+              VALUES (${id}, 'flutterwave', ${tabs.customerId})`);
+            await tx.execute(sql`
+              INSERT INTO trials (user_id, identity_key_hash, plan_code, provider, ends_at)
+              VALUES (${id}, ${Buffer.from(tabs.trialHash)}, 'premium', 'flutterwave', now() + interval '7 days')`);
+          });
+          add('MOD-05 member conversations: chat text, preview, Direct Spec note', [
+            tabs.chat,
+            tabs.preview,
+            tabs.dmNote,
+          ]);
+          add('MOD-05 member trusted contact and check-in location', [
+            tabs.trustedName,
+            tabs.trustedPhone,
+            '3.398765',
+            '6.487654',
+          ]);
+          add('MOD-05 member notification and inbox params', [
+            tabs.notificationParam,
+            tabs.inboxParam,
+          ]);
+          add('MOD-05 member free text and stored keys', [
+            tabs.exportKey,
+            tabs.reportDetails,
+            tabs.escalationNotes,
+          ]);
+          add('MOD-05 member billing identifiers', [tabs.customerId, ...byteForms(tabs.trialHash)]);
+
           // MOD-11 broadcasts (MOD-11-API-05a): a draft is written, edited, estimated, sent for
           // approval and cancelled by its requester, which also withdraws the request. Its audience is a
           // user-assigned country code, so the estimate reaches no real member.
@@ -1651,7 +1754,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           const member360 = answers.filter(
             (x) => x.route.startsWith('GET /members/{id}') && !x.route.endsWith('(unknown)'),
           );
-          expect(member360.length).toBe(8);
+          // 8 parts of 03a and the 7 tabs of 03b (TRX-218).
+          expect(member360.length).toBe(15);
           expect(member360.filter((x) => x.status !== 200).map((x) => x.route)).toEqual([]);
 
           const scanned = new Set(answers.map((answer) => answer.route.replace(/ \(.*\)$/, '')));
@@ -1704,8 +1808,28 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
               });
               await owner.end();
             }
+            // MOD-05-API-03b: billing rows restrict the member's delete; a user report and a
+            // help vote need their member, so they go first.
+            const scanMember = sql`${memberId}::uuid`;
+            await database.db.execute(
+              sql`DELETE FROM billing_customers WHERE user_id = ${scanMember}`,
+            );
+            await database.db.execute(
+              sql`DELETE FROM email_suppressions WHERE email = (SELECT email FROM users WHERE id = ${scanMember})`,
+            );
+            await database.db.execute(sql`DELETE FROM trials WHERE user_id = ${scanMember}`);
+            await database.db.execute(
+              sql`DELETE FROM reports WHERE reported_user_id = ${scanMember}`,
+            );
+            await database.db.execute(
+              sql`DELETE FROM support_tickets WHERE user_id = ${scanMember}`,
+            );
+            await database.db.execute(
+              sql`DELETE FROM privacy_requests WHERE user_id = ${scanMember}`,
+            );
             await database.db.execute(sql`DELETE FROM users WHERE id = ${memberId}::uuid`);
           }
+          if (peerId) await database.db.execute(sql`DELETE FROM users WHERE id = ${peerId}::uuid`);
         }
       }, url),
     300_000,

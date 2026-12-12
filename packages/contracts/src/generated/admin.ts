@@ -16334,7 +16334,7 @@ export interface paths {
         put?: never;
         /**
          * Reveal a member's personal fields
-         * @description Rule 3: returns the named fields unmasked, to a holder of `users.pii.read`, with a reason and step-up (the permission’s flags). A member outside the admin’s country or city scope, unknown or erased is 404. One `member.pii.reveal` audit row names the fields, never their values. `reveal_until` is now + `admin.pii_reveal_seconds`. Answered with `Cache-Control: no-store`; no `Idempotency-Key`, so a value is never kept for a replay.
+         * @description Rule 3: returns the named fields unmasked, to a holder of `users.pii.read`, with a reason and step-up (the permission’s flags). A member outside the admin’s country or city scope, unknown or erased is 404. One `member.pii.reveal` audit row names the fields, never their values. A refused reveal (out of scope, unknown or erased, or a row not the member’s) writes one `member.pii.reveal.denied` row instead, in its own transaction, with the fields asked for and the cause, never a value; the answer is the same 404 (TRX-218). `reveal_until` is now + `admin.pii_reveal_seconds`. Answered with `Cache-Control: no-store`; no `Idempotency-Key`, so a value is never kept for a replay.
          */
         post: {
             parameters: {
@@ -16432,7 +16432,7 @@ export interface paths {
         };
         /**
          * Member 360: the header and the overview
-         * @description The A10 header (photo flag, nickname, age, city and country, tier, status, verification, member since, last active, banners) and the overview (summary, profile strength, plan and entitlements, live restrictions, open reports and cases, the newest timeline items up to `admin.member360_overview_items`). Personal fields are masked (rule 3). Writes one `member.view` audit row in the transaction of the read (rule 7). A member outside the admin’s country or city scope, unknown or erased is 404 (rule 2).
+         * @description The A10 header (photo flag, nickname, age, city and country, tier, status, verification, member since, last active, banners) and the overview (summary, profile strength, plan and entitlements, live restrictions, open reports and cases, the first timeline items up to `admin.member360_overview_items`, as the timeline tab gives them). Personal fields are masked (rule 3). Writes one `member.view` audit row in the transaction of the read (rule 7). A member outside the admin’s country or city scope, unknown or erased is 404 (rule 2).
          */
         get: {
             parameters: {
@@ -17192,6 +17192,755 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["Member360AuditTab"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/members/{id}/billing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Member 360: the billing tab
+         * @description Subscriptions and their events, transactions, invoices, refunds, disputes, grants, trials, credits, lapse choices, provider customer ids (last four characters), role history and usage counters. No card data. Needs `billing.read`; writes one `member.tab.view` audit row. Each section returns its newest 25 rows and `next_cursor`; `?section=` returns that section only and `&cursor=` its next page. Every table read is one §3.2 lists for the tab (rule 6); personal fields are masked (rule 3). A member outside the admin’s scope, unknown or erased is 404 (rule 2).
+         */
+        get: {
+            parameters: {
+                query?: {
+                    section?: "subscriptions" | "subscription_events" | "transactions" | "invoices" | "refunds" | "disputes" | "grants" | "trials" | "credits" | "lapse_choices" | "customers" | "role_history" | "usage_counters";
+                    cursor?: string;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The billing tab. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Member360BillingTab"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/members/{id}/safety": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Member 360: the safety tab
+         * @description Reports by and against the member, block counts (the blocked members’ ids only with `cases.read`, rule 5), hidden-by counts, cases, actions, restrictions, appeals, rule hits, trust signals, identity links, the trusted-contact count (never a contact, to any role), check-ins (never the location) and escalations. Writes one `member.tab.view` audit row. Each section returns its newest 25 rows and `next_cursor`; `?section=` returns that section only and `&cursor=` its next page. Every table read is one §3.2 lists for the tab (rule 6); personal fields are masked (rule 3). A member outside the admin’s scope, unknown or erased is 404 (rule 2).
+         */
+        get: {
+            parameters: {
+                query?: {
+                    section?: "reports_filed" | "reports_received" | "block_counts" | "blocks" | "hidden_counts" | "cases" | "actions" | "restrictions" | "appeals" | "rule_hits" | "trust_signals" | "identity_links" | "trusted_contacts" | "checkins" | "escalations";
+                    cursor?: string;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The safety tab. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Member360SafetyTab"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/members/{id}/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Member 360: the connections tab
+         * @description Metadata only (rule 5): matches, intro sessions, conversations and the member’s seats in them, DM requests, owned groups, memberships, meet-ups, RSVPs, calls, reaction counts and Spotlight turns. Never a message, intro or DM text, preview or Direct Spec note. Each section returns its newest 25 rows and `next_cursor`; `?section=` returns that section only and `&cursor=` its next page. Every table read is one §3.2 lists for the tab (rule 6); personal fields are masked (rule 3). A member outside the admin’s scope, unknown or erased is 404 (rule 2).
+         */
+        get: {
+            parameters: {
+                query?: {
+                    section?: "matches" | "intro_sessions" | "conversations" | "participations" | "dm_requests" | "groups" | "group_memberships" | "meetups" | "rsvps" | "calls" | "reaction_counts" | "spotlight_turns";
+                    cursor?: string;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The connections tab. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Member360ConnectionsTab"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/members/{id}/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Member 360: the notifications tab
+         * @description Preferences, push tokens (last four characters), quiet hours, the delivery log (template key only, never the params or the recipient), the inbox count and suppressions. Each section returns its newest 25 rows and `next_cursor`; `?section=` returns that section only and `&cursor=` its next page. Every table read is one §3.2 lists for the tab (rule 6); personal fields are masked (rule 3). A member outside the admin’s scope, unknown or erased is 404 (rule 2).
+         */
+        get: {
+            parameters: {
+                query?: {
+                    section?: "preferences" | "push_tokens" | "settings" | "log" | "inbox" | "email_suppressions";
+                    cursor?: string;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The notifications tab. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Member360NotificationsTab"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/members/{id}/support": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Member 360: the support tab
+         * @description Tickets (contact address masked), feedback and help-article votes. Needs `support.tickets`. Each section returns its newest 25 rows and `next_cursor`; `?section=` returns that section only and `&cursor=` its next page. Every table read is one §3.2 lists for the tab (rule 6); personal fields are masked (rule 3). A member outside the admin’s scope, unknown or erased is 404 (rule 2).
+         */
+        get: {
+            parameters: {
+                query?: {
+                    section?: "tickets" | "feedback" | "help_votes";
+                    cursor?: string;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The support tab. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Member360SupportTab"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/members/{id}/data-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Member 360: the data requests tab
+         * @description Exports, account deletions and privacy requests: state and dates for `users.read`, the full row (never a stored file) in `detail` for a holder of `privacy.requests`. Each section returns its newest 25 rows and `next_cursor`; `?section=` returns that section only and `&cursor=` its next page. Every table read is one §3.2 lists for the tab (rule 6); personal fields are masked (rule 3). A member outside the admin’s scope, unknown or erased is 404 (rule 2).
+         */
+        get: {
+            parameters: {
+                query?: {
+                    section?: "exports" | "deletions" | "privacy_requests";
+                    cursor?: string;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The data-requests tab. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Member360DataRequestsTab"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/members/{id}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Member 360: the timeline tab
+         * @description Typed items `{at, kind, ref: {table, id}}`, newest first, from the other tabs’ tables; the kinds are provisional (GAP-MOD05-12, TRX-218) and the console words them. Items of a tab the admin may not open are left out. Each section returns its newest 25 rows and `next_cursor`; `?section=` returns that section only and `&cursor=` its next page. Every table read is one §3.2 lists for the tab (rule 6); personal fields are masked (rule 3). A member outside the admin’s scope, unknown or erased is 404 (rule 2).
+         */
+        get: {
+            parameters: {
+                query?: {
+                    section?: "items";
+                    cursor?: string;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The timeline tab. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Member360TimelineTab"];
                     };
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
@@ -21850,7 +22599,7 @@ export interface components {
                 }[];
                 open_reports: number;
                 open_cases: number;
-                timeline: Record<string, never>[];
+                timeline: components["schemas"]["Member360TimelineItem"][];
                 timeline_limit: number;
             };
         };
@@ -21884,6 +22633,17 @@ export interface components {
                 cached_plan: string;
                 computed_plan: string | null;
             } | null;
+        };
+        Member360TimelineItem: {
+            /** Format: date-time */
+            at: string;
+            /** @enum {string} */
+            kind: "signed_up" | "restriction_created" | "restriction_lifted" | "appeal_submitted" | "report_filed" | "report_received" | "media_uploaded" | "subscription_started" | "subscription_ended" | "consent_changed" | "admin_action";
+            ref: {
+                /** @enum {string} */
+                table: "users" | "account_restrictions" | "appeals" | "reports" | "media_assets" | "subscriptions" | "consent_records" | "admin_audit_log";
+                id: string;
+            };
         };
         Member360ProfileTab: {
             /** @enum {string} */
@@ -22583,6 +23343,1073 @@ export interface components {
                         user_agent: string | null;
                         request_id: string | null;
                     }[];
+                    next_cursor: string | null;
+                };
+            };
+        };
+        Member360BillingTab: {
+            /** @enum {string} */
+            tab: "billing";
+            sections: {
+                subscriptions?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        plan_code: string;
+                        provider: string;
+                        environment: string;
+                        status: string;
+                        /** Format: date-time */
+                        current_period_start: string;
+                        /** Format: date-time */
+                        current_period_end: string;
+                        /** Format: date-time */
+                        trial_start: string | null;
+                        /** Format: date-time */
+                        trial_end: string | null;
+                        cancel_at_period_end: boolean;
+                        /** Format: date-time */
+                        cancelled_at: string | null;
+                        cancel_reason: string | null;
+                        cancel_reasons: string[];
+                        /** Format: date-time */
+                        grace_ends_at: string | null;
+                        scheduled_plan_code: string | null;
+                        /** Format: date-time */
+                        scheduled_change_at: string | null;
+                        /** Format: date-time */
+                        paused_at: string | null;
+                        paused_reason: string | null;
+                        /** Format: date-time */
+                        lapsed_at: string | null;
+                        /** Format: date-time */
+                        latest_event_at: string;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        updated_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                subscription_events?: {
+                    items: {
+                        id: string;
+                        /** Format: uuid */
+                        subscription_id: string;
+                        event: string;
+                        from_plan: string | null;
+                        to_plan: string | null;
+                        /** Format: date-time */
+                        occurred_at: string;
+                        /** Format: date-time */
+                        created_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                transactions?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        subscription_id: string | null;
+                        product_id: number;
+                        provider: string;
+                        environment: string;
+                        kind: string;
+                        status: string;
+                        amount_usd_cents: number;
+                        proration_credit_usd_cents: number;
+                        tax_usd_cents: number;
+                        fee_usd_cents: number | null;
+                        charged_amount_minor: number | null;
+                        charged_currency: string | null;
+                        settlement_asset: string;
+                        crypto_network: string | null;
+                        payment_method: string;
+                        three_ds_required: boolean;
+                        three_ds_result: string | null;
+                        failure_code: string | null;
+                        ip_country: string | null;
+                        /** Format: date-time */
+                        occurred_at: string;
+                        /** Format: date-time */
+                        created_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                invoices?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        transaction_id: string;
+                        number: string;
+                        line_description: string;
+                        subtotal_usd_cents: number;
+                        credit_usd_cents: number;
+                        total_usd_cents: number;
+                        billed_via: string;
+                        /** Format: date-time */
+                        issued_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                refunds?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        transaction_id: string;
+                        public_ref: string;
+                        amount_usd_cents: number;
+                        reason: string;
+                        status: string;
+                        initiated_by: string;
+                        /** Format: uuid */
+                        admin_id: string | null;
+                        /** Format: uuid */
+                        approval_id: string | null;
+                        failure_message: string | null;
+                        attempts: number;
+                        access_action: string | null;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        completed_at: string | null;
+                    }[];
+                    next_cursor: string | null;
+                };
+                disputes?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        transaction_id: string;
+                        reason: string;
+                        amount_usd_cents: number;
+                        fee_usd_cents: number | null;
+                        status: string;
+                        /** Format: date-time */
+                        evidence_due_by: string | null;
+                        /** Format: date-time */
+                        evidence_submitted_at: string | null;
+                        decision: string | null;
+                        /** Format: uuid */
+                        decided_by: string | null;
+                        /** Format: date-time */
+                        decided_at: string | null;
+                        /** Format: date-time */
+                        closed_at: string | null;
+                        /** Format: date-time */
+                        created_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                grants?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        source: string;
+                        /** Format: uuid */
+                        source_id: string | null;
+                        plan_code: string | null;
+                        grants_verified: boolean;
+                        /** Format: date-time */
+                        starts_at: string;
+                        /** Format: date-time */
+                        ends_at: string | null;
+                        /** Format: date-time */
+                        revoked_at: string | null;
+                        revoke_reason: string | null;
+                        /** Format: uuid */
+                        admin_id: string | null;
+                        /** Format: date-time */
+                        created_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                trials?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        plan_code: string;
+                        provider: string;
+                        /** Format: uuid */
+                        subscription_id: string | null;
+                        /** Format: date-time */
+                        started_at: string;
+                        /** Format: date-time */
+                        ends_at: string;
+                        /** Format: date-time */
+                        reminder_sent_at: string | null;
+                        /** Format: date-time */
+                        converted_at: string | null;
+                        /** Format: date-time */
+                        cancelled_at: string | null;
+                    }[];
+                    next_cursor: string | null;
+                };
+                credits?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        subscription_id: string | null;
+                        days: number;
+                        reason: string;
+                        /** Format: uuid */
+                        restriction_id: string | null;
+                        /** Format: date-time */
+                        applied_at: string | null;
+                        /** Format: date-time */
+                        created_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                lapse_choices?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        subscription_id: string;
+                        from_plan: string;
+                        to_role: string;
+                        kept_media: number;
+                        kept_conversations: number;
+                        /** Format: date-time */
+                        hide_until: string;
+                        /** Format: date-time */
+                        saved_at: string | null;
+                        /** Format: date-time */
+                        created_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                customers?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        provider: string;
+                        customer_id_last4: string;
+                        revenuecat_app_user_id_last4: string | null;
+                        /** Format: date-time */
+                        created_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                role_history?: {
+                    items: {
+                        id: string;
+                        from_role: string | null;
+                        to_role: string;
+                        from_plan: string | null;
+                        to_plan: string;
+                        reason: string;
+                        actor_kind: string;
+                        /** Format: uuid */
+                        admin_id: string | null;
+                        /** Format: date-time */
+                        created_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                usage_counters?: {
+                    items: {
+                        metric: string;
+                        /** Format: date */
+                        period_start: string;
+                        period_kind: string;
+                        count: number;
+                        limit_snapshot: number | null;
+                        /** Format: date-time */
+                        updated_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+            };
+        };
+        Member360SafetyTab: {
+            /** @enum {string} */
+            tab: "safety";
+            sections: {
+                reports_filed?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        public_ref: string;
+                        subject_type: string;
+                        context: string;
+                        reason_key: string;
+                        include_messages: boolean;
+                        also_blocked: boolean;
+                        status: string;
+                        severity: number;
+                        /** Format: date-time */
+                        sla_due_at: string;
+                        /** Format: uuid */
+                        case_id: string | null;
+                        resolution_code: string | null;
+                        /** Format: date-time */
+                        resolved_at: string | null;
+                        /** Format: date-time */
+                        created_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                reports_received?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        public_ref: string;
+                        subject_type: string;
+                        context: string;
+                        reason_key: string;
+                        include_messages: boolean;
+                        also_blocked: boolean;
+                        status: string;
+                        severity: number;
+                        /** Format: date-time */
+                        sla_due_at: string;
+                        /** Format: uuid */
+                        case_id: string | null;
+                        resolution_code: string | null;
+                        /** Format: date-time */
+                        resolved_at: string | null;
+                        /** Format: date-time */
+                        created_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                block_counts?: {
+                    items: {
+                        blocked: number;
+                        blocked_by: number;
+                        identities_shown: boolean;
+                    }[];
+                    next_cursor: string | null;
+                };
+                blocks?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        /** @enum {string} */
+                        direction: "blocked" | "blocked_by";
+                        /** Format: uuid */
+                        other_user_id: string;
+                        surface: string;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        undo_until: string;
+                        /** Format: date-time */
+                        unblocked_at: string | null;
+                        unblock_via: string | null;
+                    }[];
+                    next_cursor: string | null;
+                };
+                hidden_counts?: {
+                    items: {
+                        hidden_by: number;
+                        hiding: number;
+                    }[];
+                    next_cursor: string | null;
+                };
+                cases?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        kind: string;
+                        source_table: string;
+                        /** Format: uuid */
+                        source_id: string;
+                        priority: number;
+                        status: string;
+                        /** Format: date-time */
+                        sla_due_at: string;
+                        /** Format: uuid */
+                        claimed_by: string | null;
+                        /** Format: date-time */
+                        claimed_at: string | null;
+                        /** Format: date-time */
+                        decided_at: string | null;
+                        decision: string | null;
+                        auto_decided: boolean;
+                        /** Format: date-time */
+                        escalated_at: string | null;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        updated_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                actions?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        case_id: string | null;
+                        actor_kind: string;
+                        /** Format: uuid */
+                        admin_id: string | null;
+                        target_type: string;
+                        /** Format: uuid */
+                        target_id: string | null;
+                        action: string;
+                        reason_code: string;
+                        note: string | null;
+                        /** Format: date-time */
+                        expires_at: string | null;
+                        /** Format: uuid */
+                        reverses_action_id: string | null;
+                        /** Format: uuid */
+                        approval_id: string | null;
+                        /** Format: date-time */
+                        created_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                restrictions?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        kind: string;
+                        scope: string[];
+                        source: string;
+                        reason_code: string;
+                        member_message_key: string | null;
+                        /** Format: uuid */
+                        action_id: string | null;
+                        /** Format: date-time */
+                        starts_at: string;
+                        /** Format: date-time */
+                        ends_at: string | null;
+                        /** Format: date-time */
+                        lifted_at: string | null;
+                        /** Format: uuid */
+                        lifted_by: string | null;
+                        paid_days_credited: number;
+                        /** Format: date-time */
+                        created_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                appeals?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        public_ref: string;
+                        /** Format: uuid */
+                        restriction_id: string | null;
+                        status: string;
+                        /** Format: uuid */
+                        case_id: string | null;
+                        /** Format: date-time */
+                        claimed_at: string | null;
+                        /** Format: uuid */
+                        decided_by: string | null;
+                        /** Format: date-time */
+                        decided_at: string | null;
+                        decision_note: string | null;
+                        member_message_key: string | null;
+                        /** Format: date-time */
+                        created_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                rule_hits?: {
+                    items: {
+                        id: string;
+                        /** Format: uuid */
+                        rule_id: string;
+                        surface: string;
+                        /** Format: uuid */
+                        subject_ref: string | null;
+                        action_taken: string;
+                        /** Format: date-time */
+                        created_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                trust_signals?: {
+                    items: {
+                        id: string;
+                        signal: string;
+                        weight: number;
+                        /** Format: uuid */
+                        source_ref: string | null;
+                        /** Format: date-time */
+                        created_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                identity_links?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        other_user_id: string | null;
+                        link_type: string;
+                        confidence: number;
+                        review_status: string;
+                        /** Format: uuid */
+                        reviewed_by: string | null;
+                        /** Format: date-time */
+                        reviewed_at: string | null;
+                        /** Format: date-time */
+                        created_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                trusted_contacts?: {
+                    items: {
+                        count: number;
+                    }[];
+                    next_cursor: string | null;
+                };
+                checkins?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        meetup_id: string;
+                        status: string;
+                        /** Format: date-time */
+                        due_at: string;
+                        /** Format: date-time */
+                        respond_by: string;
+                        snooze_count: number;
+                        /** Format: date-time */
+                        responded_at: string | null;
+                        response: string | null;
+                        /** Format: date-time */
+                        alert_sent_at: string | null;
+                        /** Format: date-time */
+                        created_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                escalations?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        public_ref: string;
+                        kind: string;
+                        /** Format: uuid */
+                        checkin_id: string | null;
+                        /** Format: uuid */
+                        meetup_id: string | null;
+                        /** Format: uuid */
+                        report_id: string | null;
+                        status: string;
+                        /** Format: date-time */
+                        contacts_notified_at: string | null;
+                        /** Format: uuid */
+                        assigned_admin_id: string | null;
+                        /** Format: date-time */
+                        acknowledged_at: string | null;
+                        /** Format: date-time */
+                        resolved_at: string | null;
+                        outcome: string | null;
+                        /** Format: date-time */
+                        created_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+            };
+        };
+        Member360ConnectionsTab: {
+            /** @enum {string} */
+            tab: "connections";
+            sections: {
+                matches?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        other_user_id: string;
+                        kind: string;
+                        status: string;
+                        /** Format: date-time */
+                        intro_expires_at: string;
+                        /** Format: date-time */
+                        ended_at: string | null;
+                        ended_reason: string | null;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        updated_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                intro_sessions?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        match_id: string;
+                        status: string;
+                        /** Format: date-time */
+                        started_at: string | null;
+                        /** Format: date-time */
+                        ends_at: string | null;
+                        duration_s: number;
+                        untimed: boolean;
+                        /** Format: date-time */
+                        expires_at: string;
+                        outcome: string | null;
+                        /** Format: date-time */
+                        decided_at: string | null;
+                        /** Format: date-time */
+                        created_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                conversations?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        other_user_id: string;
+                        kind: string;
+                        state: string;
+                        /** Format: uuid */
+                        match_id: string | null;
+                        /** Format: uuid */
+                        intro_session_id: string | null;
+                        opened_via: string | null;
+                        /** Format: date-time */
+                        last_message_at: string | null;
+                        message_count: number;
+                        /** Format: date-time */
+                        closed_at: string | null;
+                        closed_reason: string | null;
+                        /** Format: date-time */
+                        created_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                participations?: {
+                    items: {
+                        /** Format: uuid */
+                        conversation_id: string;
+                        holds_slot: boolean;
+                        unread_count: number;
+                        /** Format: date-time */
+                        last_read_at: string | null;
+                        /** Format: date-time */
+                        muted_until: string | null;
+                        /** Format: date-time */
+                        archived_at: string | null;
+                        /** Format: date-time */
+                        hidden_at: string | null;
+                        read_only_reason: string | null;
+                        /** Format: date-time */
+                        joined_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                dm_requests?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        conversation_id: string;
+                        /** @enum {string} */
+                        direction: "sent" | "received";
+                        kind: string;
+                        /** Format: uuid */
+                        group_id: string | null;
+                        status: string;
+                        is_cross_border: boolean;
+                        spam_score: number | null;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        responded_at: string | null;
+                        /** Format: date-time */
+                        expires_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                groups?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        name: string;
+                        slug: string | null;
+                        topic: string;
+                        status: string;
+                        join_rule: string;
+                        post_rule: string;
+                        member_count: number;
+                        max_members: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        deleted_at: string | null;
+                    }[];
+                    next_cursor: string | null;
+                };
+                group_memberships?: {
+                    items: {
+                        /** Format: uuid */
+                        group_id: string;
+                        role: string;
+                        status: string;
+                        muted: boolean;
+                        /** Format: date-time */
+                        requested_at: string | null;
+                        /** Format: date-time */
+                        joined_at: string | null;
+                        /** Format: date-time */
+                        left_at: string | null;
+                        /** Format: uuid */
+                        removed_by_admin: string | null;
+                    }[];
+                    next_cursor: string | null;
+                };
+                meetups?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        kind: string;
+                        /** Format: uuid */
+                        conversation_id: string | null;
+                        /** Format: uuid */
+                        group_id: string | null;
+                        /** Format: uuid */
+                        venue_id: string;
+                        /** Format: date-time */
+                        starts_at: string;
+                        /** Format: date-time */
+                        ends_at: string;
+                        capacity: number | null;
+                        join_rule: string;
+                        status: string;
+                        share_with_trusted: boolean;
+                        /** Format: date-time */
+                        cancelled_at: string | null;
+                        cancelled_by_kind: string | null;
+                        cancel_reason_code: string | null;
+                        /** Format: date-time */
+                        created_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                rsvps?: {
+                    items: {
+                        /** Format: uuid */
+                        meetup_id: string;
+                        status: string;
+                        added_to_calendar: boolean;
+                        /** Format: date-time */
+                        responded_at: string | null;
+                        /** Format: date-time */
+                        created_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                calls?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        conversation_id: string;
+                        /** @enum {string} */
+                        direction: "outgoing" | "incoming";
+                        kind: string;
+                        status: string;
+                        /** Format: date-time */
+                        started_at: string;
+                        /** Format: date-time */
+                        answered_at: string | null;
+                        /** Format: date-time */
+                        ended_at: string | null;
+                        duration_s: number | null;
+                        end_reason: string | null;
+                    }[];
+                    next_cursor: string | null;
+                };
+                reaction_counts?: {
+                    items: {
+                        /** @enum {string} */
+                        direction: "given" | "received";
+                        kind: string;
+                        count: number;
+                    }[];
+                    next_cursor: string | null;
+                };
+                spotlight_turns?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: date */
+                        week_start: string;
+                        turn_no: number;
+                        is_priority: boolean;
+                        city_id: number | null;
+                        /** Format: date-time */
+                        starts_at: string;
+                        /** Format: date-time */
+                        ends_at: string;
+                        status: string;
+                        position: number | null;
+                        impressions: number;
+                        likes_received: number;
+                        somewhats_received: number;
+                        /** Format: date-time */
+                        created_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+            };
+        };
+        Member360NotificationsTab: {
+            /** @enum {string} */
+            tab: "notifications";
+            sections: {
+                preferences?: {
+                    items: {
+                        category_key: string;
+                        label_key: string;
+                        is_transactional: boolean;
+                        is_marketing: boolean;
+                        channel: string;
+                        enabled: boolean;
+                        /** Format: date-time */
+                        updated_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                push_tokens?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        device_id: string | null;
+                        provider: string;
+                        token_last4: string;
+                        platform: string;
+                        os_permission: string;
+                        is_active: boolean;
+                        /** Format: date-time */
+                        last_success_at: string | null;
+                        /** Format: date-time */
+                        invalidated_at: string | null;
+                        /** Format: date-time */
+                        created_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                settings?: {
+                    items: {
+                        quiet_hours_enabled: boolean;
+                        quiet_hours_start: string;
+                        quiet_hours_end: string;
+                        /** Format: date-time */
+                        updated_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                log?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        template_code: string | null;
+                        /** Format: uuid */
+                        broadcast_id: string | null;
+                        channel: string;
+                        locale: string;
+                        status: string;
+                        silent: boolean;
+                        provider: string | null;
+                        attempts: number;
+                        /** Format: date-time */
+                        scheduled_for: string;
+                        /** Format: date-time */
+                        sent_at: string | null;
+                        /** Format: date-time */
+                        created_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                inbox?: {
+                    items: {
+                        total: number;
+                        unread: number;
+                    }[];
+                    next_cursor: string | null;
+                };
+                email_suppressions?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        reason: string;
+                        /** Format: date-time */
+                        created_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+            };
+        };
+        Member360SupportTab: {
+            /** @enum {string} */
+            tab: "support";
+            sections: {
+                tickets?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        public_ref: string;
+                        channel: string;
+                        topic_key: string | null;
+                        /** Format: uuid */
+                        help_article_id: string | null;
+                        subject: string | null;
+                        contact_email: string | null;
+                        status: string;
+                        priority: number;
+                        /** Format: uuid */
+                        assigned_admin_id: string | null;
+                        /** Format: date-time */
+                        first_response_at: string | null;
+                        /** Format: date-time */
+                        reply_due_at: string | null;
+                        /** Format: date-time */
+                        solved_at: string | null;
+                        csat: number | null;
+                        /** Format: uuid */
+                        merged_into_id: string | null;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        updated_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                feedback?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        rating: number;
+                        text: string | null;
+                        screen_code: string | null;
+                        platform: string | null;
+                        app_version: string | null;
+                        /** Format: date-time */
+                        created_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+                help_votes?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        article_id: string;
+                        helpful: boolean;
+                        opened_chat: boolean;
+                        /** Format: date-time */
+                        created_at: string;
+                    }[];
+                    next_cursor: string | null;
+                };
+            };
+        };
+        Member360DataRequestsTab: {
+            /** @enum {string} */
+            tab: "data-requests";
+            sections: {
+                exports?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        status: string;
+                        /** Format: date-time */
+                        requested_at: string;
+                        /** Format: date-time */
+                        ready_at: string | null;
+                        /** Format: date-time */
+                        link_expires_at: string | null;
+                        /** Format: date-time */
+                        downloaded_at: string | null;
+                        detail: {
+                            bytes: number | null;
+                            error: string | null;
+                            /** Format: uuid */
+                            privacy_request_id: string | null;
+                        } | null;
+                    }[];
+                    next_cursor: string | null;
+                };
+                deletions?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        status: string;
+                        /** Format: date-time */
+                        requested_at: string;
+                        /** Format: date-time */
+                        scheduled_for: string;
+                        /** Format: date-time */
+                        cancelled_at: string | null;
+                        /** Format: date-time */
+                        executed_at: string | null;
+                        detail: {
+                            reasons: string[];
+                            reason_note: string | null;
+                            story_opt_in: boolean;
+                            reauth_method: string | null;
+                            source: string;
+                            /** Format: uuid */
+                            requested_by_admin: string | null;
+                            /** Format: uuid */
+                            approval_id: string | null;
+                            store_cancel_warned: boolean;
+                            /** Format: date-time */
+                            web_billing_cancelled_at: string | null;
+                            keep_face_fingerprint: boolean;
+                        } | null;
+                    }[];
+                    next_cursor: string | null;
+                };
+                privacy_requests?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        public_ref: string;
+                        kind: string;
+                        status: string;
+                        /** Format: date-time */
+                        due_at: string;
+                        /** Format: date-time */
+                        completed_at: string | null;
+                        /** Format: date-time */
+                        created_at: string;
+                        detail: {
+                            field: string | null;
+                            source: string;
+                            contact_email: string | null;
+                            /** Format: uuid */
+                            handled_by: string | null;
+                            notes: string | null;
+                            /** Format: date-time */
+                            identity_verified_at: string | null;
+                            rejection_reason: string | null;
+                            evidence_count: number;
+                        } | null;
+                    }[];
+                    next_cursor: string | null;
+                };
+            };
+        };
+        Member360TimelineTab: {
+            /** @enum {string} */
+            tab: "timeline";
+            sections: {
+                items?: {
+                    items: components["schemas"]["Member360TimelineItem"][];
                     next_cursor: string | null;
                 };
             };

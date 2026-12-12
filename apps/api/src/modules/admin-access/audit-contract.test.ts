@@ -63,6 +63,7 @@ const CONSOLE_READ =
 const MEMBER_REVEAL =
   '../member-administration/member-admin.integration.test.ts › the audit row names the fields only, never a value (rule 3)';
 const M360 = '../member-administration/member-360.integration.test.ts';
+const M360B = '../member-administration/member-360-03b.integration.test.ts';
 const CONSOLE_VIEWS =
   '../console/console.test.ts › saved views: create, list, change with If-Match, delete; each write audited';
 
@@ -507,14 +508,17 @@ const AUDIT_CONTRACT: Record<string, Row> = {
       'logs-admin.integration.test.ts › a removal deletes the row and is audited with only the masked address',
   },
 
-  // MOD-05 member administration (MOD-05-API-01): a reveal writes one row naming the fields;
-  // a refusal (out of scope, unknown, erased) writes none.
+  // MOD-05 member administration (MOD-05-API-01): a reveal writes one row naming the fields. A
+  // refusal for scope, an unknown or erased member, or another member's row writes one
+  // `member.pii.reveal.denied` in its own transaction (MOD-05-API-03b, TRX-218); a refusal
+  // before the store (permission, step-up, validation) writes none.
   'POST /admin/v1/members/{id}/pii/reveal': {
     module: 'MOD-05',
-    writes: [['member.pii.reveal'], []],
+    writes: [[], ['member.pii.reveal'], ['member.pii.reveal.denied']],
     proof: [
       MEMBER_REVEAL,
-      '../member-administration/member-admin.integration.test.ts › 404 out of scope (country and city grants), unknown or erased; nothing audited',
+      '../member-administration/member-admin.integration.test.ts › 404 out of scope (country and city grants), unknown or erased; no reveal row',
+      `${M360B} › a denied reveal writes one member.pii.reveal.denied row, no reveal row, no value, and the same 404`,
       // MOD-05-API-03a: the row-level reveal writes the same action, naming the row.
       `${M360} › row-level reveal: a device last_ip and a consent ip and user_agent; the audit row holds no value`,
       `${M360} › row-level reveal: another member's row, or a field of the wrong row kind, is refused`,
@@ -569,6 +573,8 @@ const AUDIT_CONTRACT: Record<string, Row> = {
  */
 const M360_TAB_PROOF = `${M360} › the devices tab writes exactly one member.tab.view; the other tabs write none`;
 const quietTab: Row = { module: 'MOD-05', writes: [[]], proof: M360_TAB_PROOF };
+const M360B_TAB_PROOF = `${M360B} › billing and safety each write exactly one member.tab.view; the other 03b tabs write none`;
+const quietTabB: Row = { module: 'MOD-05', writes: [[]], proof: M360B_TAB_PROOF };
 const READ_AUDITS: Record<string, Row> = {
   'GET /admin/v1/members/{id}': {
     module: 'MOD-05',
@@ -589,6 +595,22 @@ const READ_AUDITS: Record<string, Row> = {
   'GET /admin/v1/members/{id}/verification': quietTab,
   'GET /admin/v1/members/{id}/consents': quietTab,
   'GET /admin/v1/members/{id}/audit': quietTab,
+  // MOD-05-API-03b (TRX-218): billing and safety write `member.tab.view` (§4.1); the others none.
+  'GET /admin/v1/members/{id}/billing': {
+    module: 'MOD-05',
+    writes: [[], ['member.tab.view']],
+    proof: M360B_TAB_PROOF,
+  },
+  'GET /admin/v1/members/{id}/safety': {
+    module: 'MOD-05',
+    writes: [[], ['member.tab.view']],
+    proof: M360B_TAB_PROOF,
+  },
+  'GET /admin/v1/members/{id}/connections': quietTabB,
+  'GET /admin/v1/members/{id}/notifications': quietTabB,
+  'GET /admin/v1/members/{id}/support': quietTabB,
+  'GET /admin/v1/members/{id}/data-requests': quietTabB,
+  'GET /admin/v1/members/{id}/timeline': quietTabB,
 };
 
 /** Every write under `/admin/v1` in the built admin document, as `METHOD /path{template}`. */
