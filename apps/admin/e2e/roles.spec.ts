@@ -1,6 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
+import { DOWNLOAD_PATH, answerExports, exportItem, type ExportFixture } from './support/audit';
 import { WIDTHS, violations } from './support/axe';
-import { fakeConsoleApi, type FakeState } from './support/console-api';
+import {
+  GOOD_CODE,
+  fakeConsoleApi,
+  forwardClock,
+  permitted,
+  problem,
+  type FakeConsole,
+  type FakeState,
+} from './support/console-api';
 import { fontsReady } from './support/fonts';
 import {
   HISTORY_CURSOR,
@@ -390,6 +399,138 @@ test.describe('permission matrix', () => {
     await expect(cards.nth(0)).toContainText('View member accounts (PII masked)');
     await expect(page.getByText('The full matrix opens on a larger screen.')).toBeVisible();
   });
+});
+
+const EXPORTER = [...ALL, 'audit.export'];
+const MATRIX_EXPORTS = 'POST /admin/v1/matrix/exports';
+/** How often the console reads an export that is still building (`export-job.tsx`). */
+const BUILDING_POLL_MS = 5_000;
+
+/**
+ * `POST /matrix/exports` (needs `audit.export` and a recent check) adds a queued A05 export to
+ * `items`; `answerExports` lists them and makes the download link. `refuse` answers a problem.
+ */
+const answerMatrixExport = (
+  console: FakeConsole,
+  { items = [], refuse }: { items?: ExportFixture[]; refuse?: number } = {},
+) => {
+  answerExports(console, { items });
+  console.answer(MATRIX_EXPORTS, (_body, state) => {
+    const refused = permitted(state, 'audit.export');
+    if (refused) return refused;
+    if (refuse) return problem(refuse, 'internal');
+    const made = exportItem({
+      id: '00000000-0000-4000-8000-0000000e7a05',
+      module: 'A05',
+      kind: 'role_matrix',
+      status: 'queued',
+      created_at: new Date().toISOString(),
+      expires_at: null,
+      row_count: null,
+      bytes: null,
+    });
+    items.unshift(made);
+    return { status: 202, json: made };
+  });
+};
+
+test.describe('permission matrix export', () => {
+  test('"Export CSV" is not offered without audit.export', async ({ page }) => {
+    await open(page, '/access/matrix');
+    await expect(page.getByTestId('matrix.table')).toBeVisible();
+    await expect(page.getByTestId('matrix.export')).toHaveCount(0);
+  });
+
+  test('asks for a reason, sends CSV after "Confirm it\'s you" with one key, then downloads', async ({
+    page,
+  }) => {
+    // The page's clock: the outcome is read again on the next poll, not after real seconds.
+    await page.clock.install();
+    const console = await open(page, '/access/matrix', {
+      permissions: EXPORTER,
+      recentlyVerified: false,
+    });
+    answerMatrixExport(console);
+    await page.getByTestId('matrix.export').click();
+    const dialog = page.getByRole('dialog', { name: 'Export the permission matrix' });
+    await expect(dialog).toContainText('every permission against every live role');
+    await dialog.getByTestId('matrix.export-start').click();
+    await expect(dialog).toContainText('Say why you need the export.');
+    await dialog.getByTestId('matrix.export-reason').fill('Why');
+    await dialog.getByTestId('matrix.export-start').click();
+    await expect(dialog).toContainText('Write at least 5 characters.');
+    expect(console.sent(MATRIX_EXPORTS)).toEqual([]);
+
+    await dialog.getByTestId('matrix.export-reason').fill('  Quarterly access review  ');
+    await dialog.getByTestId('matrix.export-start').click();
+    await expect(page.getByTestId('step-up')).toContainText(
+      'Needed to export the permission matrix.',
+    );
+    await page.getByTestId('step-up.code').fill(GOOD_CODE);
+    await page.getByTestId('step-up.confirm').click();
+
+    const outcome = page.getByTestId('matrix.export-outcome');
+    await expect(outcome).toContainText('Building your file…');
+    await expect(async () => {
+      await forwardClock(page, BUILDING_POLL_MS);
+      await expect(outcome).toContainText('Your export is ready', { timeout: 1_000 });
+    }).toPass({ intervals: [0], timeout: 10_000 });
+    // The try before "Confirm it's you" and the one after: the same body and one key.
+    const body = { format: 'csv', reason: 'Quarterly access review' };
+    expect(console.sent(MATRIX_EXPORTS)).toEqual([body, body]);
+    const keys = console.keys(MATRIX_EXPORTS);
+    expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(keys[1]).toBe(keys[0]);
+    expect(
+      console.state.calls.some(
+        (call) => call.path === '/admin/v1/exports' && call.query.includes('module=A05'),
+      ),
+    ).toBe(true);
+
+    await page.route(`**${DOWNLOAD_PATH}`, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'text/csv',
+        headers: { 'content-disposition': 'attachment; filename="matrix.csv"' },
+        body: 'permission,super_admin\n',
+      }),
+    );
+    const download = page.waitForEvent('download');
+    await outcome.getByTestId('matrix.export-download').click();
+    expect((await download).suggestedFilename()).toBe('matrix.csv');
+    expect(console.sent('POST /admin/v1/exports/{id}/download-link')).toHaveLength(1);
+  });
+
+  test('a refused export says so with its request id', async ({ page }) => {
+    const console = await open(page, '/access/matrix', { permissions: EXPORTER });
+    answerMatrixExport(console, { refuse: 500 });
+    await page.getByTestId('matrix.export').click();
+    const dialog = page.getByRole('dialog', { name: 'Export the permission matrix' });
+    await dialog.getByTestId('matrix.export-reason').fill('Quarterly access review');
+    await dialog.getByTestId('matrix.export-start').click();
+    await expect(dialog.getByTestId('matrix.export-refusal')).toContainText('req_test_0001');
+    await expect(page.getByTestId('step-up')).toHaveCount(0);
+    expect(console.sent(MATRIX_EXPORTS)).toHaveLength(1);
+  });
+
+  for (const theme of ['light', 'dark'] as const) {
+    test(`the export dialog has no violations in the ${theme} theme at every width`, async ({
+      page,
+    }) => {
+      const console = await open(page, '/access/matrix', { permissions: EXPORTER }, theme);
+      answerMatrixExport(console);
+      for (const width of WIDTHS) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.getByTestId('matrix.export').click();
+        const dialog = page.getByRole('dialog', { name: 'Export the permission matrix' });
+        await dialog.getByTestId('matrix.export-start').click();
+        await expect(dialog).toContainText('Say why you need the export.');
+        expect(await violations(page)).toEqual([]);
+        await dialog.getByRole('button', { name: 'Cancel' }).click();
+        await expect(dialog).toHaveCount(0);
+      }
+    });
+  }
 });
 
 test.describe('grants', () => {
