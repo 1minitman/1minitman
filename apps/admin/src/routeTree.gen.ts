@@ -21,6 +21,7 @@ import { Route as AccessPermissionsRouteImport } from './routes/access.permissio
 import { Route as AccessSessionsRouteImport } from './routes/access.sessions'
 import { Route as AccountPreferencesRouteImport } from './routes/account.preferences'
 import { Route as AccountSecurityRouteImport } from './routes/account.security'
+import { Route as CommsTranslationsRouteImport } from './routes/comms.translations'
 import { Route as EnrolMfaRouteImport } from './routes/enrol.mfa'
 import { Route as EnrolPasswordRouteImport } from './routes/enrol.password'
 import { Route as EnrolRecoveryCodesRouteImport } from './routes/enrol.recovery-codes'
@@ -113,6 +114,11 @@ const AccountPreferencesRoute = AccountPreferencesRouteImport.update({
 const AccountSecurityRoute = AccountSecurityRouteImport.update({
   id: '/account/security',
   path: '/account/security',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CommsTranslationsRoute = CommsTranslationsRouteImport.update({
+  id: '/comms/translations',
+  path: '/comms/translations',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EnrolMfaRoute = EnrolMfaRouteImport.update({
@@ -299,6 +305,7 @@ export interface FileRoutesByFullPath {
   '/access/sessions': typeof AccessSessionsRoute
   '/account/preferences': typeof AccountPreferencesRoute
   '/account/security': typeof AccountSecurityRoute
+  '/comms/translations': typeof CommsTranslationsRoute
   '/enrol/mfa': typeof EnrolMfaRoute
   '/enrol/password': typeof EnrolPasswordRoute
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
@@ -346,6 +353,7 @@ export interface FileRoutesByTo {
   '/access/sessions': typeof AccessSessionsRoute
   '/account/preferences': typeof AccountPreferencesRoute
   '/account/security': typeof AccountSecurityRoute
+  '/comms/translations': typeof CommsTranslationsRoute
   '/enrol/mfa': typeof EnrolMfaRoute
   '/enrol/password': typeof EnrolPasswordRoute
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
@@ -394,6 +402,7 @@ export interface FileRoutesById {
   '/access/sessions': typeof AccessSessionsRoute
   '/account/preferences': typeof AccountPreferencesRoute
   '/account/security': typeof AccountSecurityRoute
+  '/comms/translations': typeof CommsTranslationsRoute
   '/enrol/mfa': typeof EnrolMfaRoute
   '/enrol/password': typeof EnrolPasswordRoute
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
@@ -443,6 +452,7 @@ export interface FileRouteTypes {
     | '/access/sessions'
     | '/account/preferences'
     | '/account/security'
+    | '/comms/translations'
     | '/enrol/mfa'
     | '/enrol/password'
     | '/enrol/recovery-codes'
@@ -490,6 +500,7 @@ export interface FileRouteTypes {
     | '/access/sessions'
     | '/account/preferences'
     | '/account/security'
+    | '/comms/translations'
     | '/enrol/mfa'
     | '/enrol/password'
     | '/enrol/recovery-codes'
@@ -537,6 +548,7 @@ export interface FileRouteTypes {
     | '/access/sessions'
     | '/account/preferences'
     | '/account/security'
+    | '/comms/translations'
     | '/enrol/mfa'
     | '/enrol/password'
     | '/enrol/recovery-codes'
@@ -585,6 +597,7 @@ export interface RootRouteChildren {
   AccessSessionsRoute: typeof AccessSessionsRoute
   AccountPreferencesRoute: typeof AccountPreferencesRoute
   AccountSecurityRoute: typeof AccountSecurityRoute
+  CommsTranslationsRoute: typeof CommsTranslationsRoute
   EnrolMfaRoute: typeof EnrolMfaRoute
   EnrolPasswordRoute: typeof EnrolPasswordRoute
   EnrolRecoveryCodesRoute: typeof EnrolRecoveryCodesRoute
@@ -704,6 +717,13 @@ declare module '@tanstack/react-router' {
       path: '/account/security'
       fullPath: '/account/security'
       preLoaderRoute: typeof AccountSecurityRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/comms/translations': {
+      id: '/comms/translations'
+      path: '/comms/translations'
+      fullPath: '/comms/translations'
+      preLoaderRoute: typeof CommsTranslationsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/enrol/mfa': {
@@ -953,6 +973,7 @@ const rootRouteChildren: RootRouteChildren = {
   AccessSessionsRoute: AccessSessionsRoute,
   AccountPreferencesRoute: AccountPreferencesRoute,
   AccountSecurityRoute: AccountSecurityRoute,
+  CommsTranslationsRoute: CommsTranslationsRoute,
   EnrolMfaRoute: EnrolMfaRoute,
   EnrolPasswordRoute: EnrolPasswordRoute,
   EnrolRecoveryCodesRoute: EnrolRecoveryCodesRoute,

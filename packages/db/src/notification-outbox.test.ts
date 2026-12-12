@@ -88,7 +88,7 @@ describe.skipIf(!ready)('enqueueNotification() on PostgreSQL', () => {
       );
     }
     await Promise.all([worker.close(), member.close()]);
-  });
+  }, 120_000);
 
   test('rule 1: a rolled-back change leaves no notification', async () => {
     let userId = '';
@@ -197,7 +197,8 @@ describe.skipIf(!ready)('enqueueNotification() on PostgreSQL', () => {
     await rolledBack(async (tx) => {
       const userId = await insertUser(tx);
       await expect(
-        enqueueNotification(tx, { templateCode: 'N99', recipient: { kind: 'member', userId } }),
+        // W99: a well-formed code no seed (N01–N39, W01–W08) and no test (N80–N99) adds.
+        enqueueNotification(tx, { templateCode: 'W99', recipient: { kind: 'member', userId } }),
       ).rejects.toBeInstanceOf(UnknownTemplateError);
     });
   });
