@@ -5,4 +5,13 @@
  */
 export { endsSafely, isReportSensitiveKey, isSensitiveKey, REDACTED } from './keys';
 export { redactFields, redactText } from './log';
+export {
+  driverCode,
+  DRIVER_ERROR_NAMES,
+  errorSummary,
+  FAILED_QUERY_PREFIX,
+  framesOnly,
+  isQueryError,
+  type ErrorSummary,
+} from './errors';
 export { scrubDeep, scrubText, type ScrubTextOptions } from './report';
