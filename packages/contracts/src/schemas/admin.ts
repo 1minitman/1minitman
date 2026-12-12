@@ -93,6 +93,11 @@ export const AdminMeSchema = z
       expires_at: z.iso.datetime(),
       /** Step-up holds until then; null when no fresh factor check is in effect. */
       reauth_until: z.iso.datetime().nullable(),
+      /**
+       * Trusted-device enforcement (GAP-MOD01-59): this session must register a device first and
+       * reaches nothing else (403 `device_required`). Always false while enforcement is off.
+       */
+      device_required: z.boolean(),
     }),
     /** What is left to set up (rule 16); all done for an active admin with a factor. */
     enrolment: z.object({
@@ -1015,6 +1020,7 @@ export const ADMIN_ALERT_RULES = [
   'spray',
   'offhours_super_admin',
   'passkey_anomaly',
+  'new_trusted_device',
 ] as const;
 
 export const ADMIN_ALERT_STATUSES = ['open', 'expected', 'not_me', 'network_blocked'] as const;
