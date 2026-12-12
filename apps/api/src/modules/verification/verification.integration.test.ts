@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
-import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { insertTestFaceTemplate, withSharedTablesLock } from '@1minitman/db/test-support';
 import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { ProblemError } from '../../platform/errors';
@@ -86,9 +86,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
           VALUES (${id}::uuid, 'biometric', 'granted', 'v1', 'B2')`);
       }
       if (template) {
-        await admin.db.execute(sql`
-          INSERT INTO face_templates (user_id, vendor, vendor_template_ref_enc)
-          VALUES (${id}::uuid, 'test', '\\x00'::bytea)`);
+        await insertTestFaceTemplate(admin, id);
         await admin.db.execute(sql`
           INSERT INTO verification_records (user_id, kind, vendor, result)
           VALUES (${id}::uuid, 'liveness', 'test', 'pass')`);
