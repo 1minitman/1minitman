@@ -488,6 +488,10 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     if (path === '/audit') {
       return `?from=${day.toISOString()}&to=${now.toISOString()}&admin_id=${adminId}`;
     }
+    // The sign-in log with its filters (TRX-201): the admin's own steps, with display names.
+    if (path === '/admin-login-attempts') {
+      return `?from=${day.toISOString()}&to=${now.toISOString()}&admin_id=${adminId}`;
+    }
     // Search needs a term of 2 to 100 characters; with no provider registered it answers
     // `{ groups: [] }`, which is still scanned.
     if (path === '/search') return '?q=scan';

@@ -1352,6 +1352,12 @@
             ],
             "format": "uuid"
           },
+          "admin_display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "step": {
             "type": "string",
             "enum": [
@@ -1398,6 +1404,7 @@
           "id",
           "created_at",
           "admin_id",
+          "admin_display_name",
           "step",
           "success",
           "failure_reason",
@@ -13070,6 +13077,85 @@
             },
             "required": false,
             "name": "sort",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "required": false,
+            "name": "success",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "password",
+                "mfa",
+                "invite"
+              ]
+            },
+            "required": false,
+            "name": "step",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "admin_id",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "ip"
+                },
+                {
+                  "type": "string",
+                  "format": "ip"
+                },
+                {
+                  "type": "string",
+                  "format": "ipv4-cidr"
+                },
+                {
+                  "type": "string",
+                  "format": "ipv6-cidr"
+                }
+              ],
+              "description": "An IPv4 or IPv6 address, or a CIDR block such as 102.89.34.0/24."
+            },
+            "required": false,
+            "description": "An IPv4 or IPv6 address, or a CIDR block such as 102.89.34.0/24.",
+            "name": "network",
             "in": "query"
           }
         ],

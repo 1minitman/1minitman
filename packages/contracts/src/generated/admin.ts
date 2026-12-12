@@ -2358,6 +2358,13 @@ export interface paths {
                     limit?: number;
                     cursor?: string;
                     sort?: "created_at:desc" | "created_at";
+                    success?: "true" | "false";
+                    step?: "password" | "mfa" | "invite";
+                    from?: string;
+                    to?: string;
+                    admin_id?: string;
+                    /** @description An IPv4 or IPv6 address, or a CIDR block such as 102.89.34.0/24. */
+                    network?: string;
                 };
                 header?: never;
                 path?: never;
@@ -19217,6 +19224,7 @@ export interface components {
             created_at: string;
             /** Format: uuid */
             admin_id: string | null;
+            admin_display_name: string | null;
             /** @enum {string} */
             step: "password" | "mfa" | "invite";
             success: boolean;
