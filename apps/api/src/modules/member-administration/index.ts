@@ -21,3 +21,24 @@ export {
   STANDING_STATUSES,
   type StandingRoutesDeps,
 } from './http/member-standing-routes';
+
+// MOD-05-API-04: non-sanction member actions (rectify, nickname reset, content clear, hide,
+// sessions revoke, comp grant, credit).
+export {
+  createMemberActions,
+  type MemberActionDeps,
+  type MemberActions,
+} from './application/member-actions';
+export type {
+  BillingPort,
+  MemberActionStore,
+  MemberScope,
+  SessionDenyList,
+} from './application/member-actions-ports';
+export {
+  postgresMemberActionStore,
+  type MemberActionStoreDeps,
+} from './infrastructure/member-actions-store';
+export { noopBillingPort } from './infrastructure/billing-port';
+export { postgresMemberScope } from './infrastructure/action-scope';
+export { mountMemberActionRoutes, type MemberActionRoutesDeps } from './http/member-action-routes';

@@ -27,6 +27,7 @@ export * from './member-onboarding';
 export * from './member-recovery';
 export * from './member-me';
 export * from './member-account-status';
+export * from './member-admin-actions';
 export * from './member-setup';
 export * from './admin-console';
 export * from './events';
