@@ -14,8 +14,13 @@
 --   * member_email(user): the member's own e-mail (GET /v1/me, re-authentication).
 --   * complete_onboarding(user): the end of onboarding (status 'active', role 'BASIC'), with its
 --     role_history row; only for an account still onboarding.
---   * set_profile_strength(user, score): the recomputed strength after a profile edit (the score is
---     computed by the API from the owner's weights, TRX-069), from 0 to 100.
+--   * set_profile_strength(user, score): the recomputed strength after a profile edit or a media
+--     change (the score is computed from the owner's weights, TRX-069), from 0 to 100; also run by
+--     the worker (app_worker, BYPASSRLS) after media.process.
+--   * withdraw_verification(user): a member's withdrawal of biometric consent (MOD-06, PM4): a paid
+--     or verified-Free role falls back to BASIC with its role_history row, the Black Badge flag is
+--     cleared, and the role is recomputed (refresh_member_role), under the reason
+--     'biometric_consent_withdrawn'. Granted to app_api only.
 
 CREATE OR REPLACE FUNCTION member_id_by_email(p_email citext)
 RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -90,4 +95,29 @@ END $$;
 REVOKE ALL ON FUNCTION member_id_by_email(citext) FROM PUBLIC;
 REVOKE ALL ON FUNCTION member_email(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION complete_onboarding(uuid) FROM PUBLIC;
+CREATE OR REPLACE FUNCTION withdraw_verification(p_user uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_role member_role_t; v_plan plan_t;
+BEGIN
+  -- 0007 actor guard.
+  IF app_current_user_id() IS NOT NULL THEN
+    IF p_user IS DISTINCT FROM app_current_user_id() THEN
+      RAISE EXCEPTION 'actor mismatch' USING ERRCODE = '42501';
+    END IF;
+  ELSIF NOT (pg_has_role(session_user, current_user, 'MEMBER')
+             OR EXISTS (SELECT 1 FROM pg_catalog.pg_roles g WHERE g.rolname = session_user AND g.rolbypassrls)) THEN
+    RAISE EXCEPTION 'member context required' USING ERRCODE = '42501';
+  END IF;
+  SELECT u.role, u.plan INTO v_role, v_plan FROM public.users u WHERE u.id = p_user FOR UPDATE;
+  IF NOT FOUND THEN RETURN; END IF;
+  IF v_role IN ('ACTIVE', 'CLASSIC', 'SUPER') THEN
+    UPDATE public.users SET role = 'BASIC', role_recomputed_at = now() WHERE id = p_user;
+    INSERT INTO public.role_history (user_id, from_role, to_role, from_plan, to_plan, reason, actor_kind)
+    VALUES (p_user, v_role, 'BASIC', v_plan, v_plan, 'biometric_consent_withdrawn', 'member');
+  END IF;
+  UPDATE public.users SET is_verified = false, verified_at = NULL WHERE id = p_user AND is_verified;
+  PERFORM public.refresh_member_role(p_user, 'biometric_consent_withdrawn', 'member');
+END $$;
+
 REVOKE ALL ON FUNCTION set_profile_strength(uuid, smallint) FROM PUBLIC;
+REVOKE ALL ON FUNCTION withdraw_verification(uuid) FROM PUBLIC;

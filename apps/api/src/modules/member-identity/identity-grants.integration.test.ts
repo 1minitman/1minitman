@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
+import { createDatabase, withMemberTx, writeStrength, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { sql, type SQL } from 'drizzle-orm';
 
@@ -10,6 +10,7 @@ import { sql, type SQL } from 'drizzle-orm';
 
 const memberUrl = process.env.DATABASE_URL;
 const adminUrl = process.env.ADMIN_DATABASE_URL;
+const workerUrl = process.env.WORKER_DATABASE_URL;
 const run = crypto.randomUUID().slice(0, 8);
 
 /** The PostgreSQL error code of a failed query (drizzle wraps the driver's error). */
@@ -207,6 +208,53 @@ describe.skipIf(!memberUrl || !adminUrl)('member identity and profile grants (P-
                  (SELECT profile_strength FROM profiles WHERE user_id = ${b}::uuid) AS b`),
       ),
     ).toEqual({ a: 70, b: 0 });
+  });
+
+  test('H2: writeStrength (packages/db) stores the score in the member’s transaction and on the worker login', async () => {
+    await withMemberTx(api, b, (tx) => writeStrength(tx, b, 55));
+    expect(await codeOf(withMemberTx(api, a, (tx) => writeStrength(tx, b, 99)))).toBe('42501');
+    const worker = createDatabase({
+      url: workerUrl ?? '',
+      surface: 'worker',
+      appEnv: 'local',
+      max: 1,
+    });
+    try {
+      await worker.db.transaction((tx) => writeStrength(tx, a, 35));
+    } finally {
+      await worker.close();
+    }
+    expect(
+      await one(
+        admin.db.execute(sql`
+          SELECT (SELECT profile_strength FROM profiles WHERE user_id = ${a}::uuid) AS a,
+                 (SELECT profile_strength FROM profiles WHERE user_id = ${b}::uuid) AS b`),
+      ),
+    ).toEqual({ a: 35, b: 55 });
+  });
+
+  test('MOD-06: withdraw_verification takes the member’s own badge and paid role back, once recorded', async () => {
+    const verified = await newMember();
+    await admin.db.execute(
+      sql`UPDATE users SET role = 'CLASSIC', is_verified = true, verified_at = now() WHERE id = ${verified}::uuid`,
+    );
+    expect(await codeOf(asMember(a, sql`SELECT withdraw_verification(${verified}::uuid)`))).toBe(
+      '42501',
+    );
+    expect(await codeOf(api.db.execute(sql`SELECT withdraw_verification(${verified}::uuid)`))).toBe(
+      '42501',
+    );
+    await asMember(verified, sql`SELECT withdraw_verification(${verified}::uuid)`);
+    expect(
+      await one(
+        admin.db.execute(sql`
+          SELECT u.role::text AS role, u.is_verified, u.verified_at,
+                 (SELECT count(*)::int FROM role_history h
+                   WHERE h.user_id = u.id AND h.reason = 'biometric_consent_withdrawn'
+                     AND h.from_role = 'CLASSIC' AND h.to_role = 'BASIC') AS history
+            FROM users u WHERE u.id = ${verified}::uuid`),
+      ),
+    ).toEqual({ role: 'BASIC', is_verified: false, verified_at: null, history: 1 });
   });
 
   test('H7: app_api holds no INSERT on admin_audit_log, its partitions or the chain sequence', async () => {

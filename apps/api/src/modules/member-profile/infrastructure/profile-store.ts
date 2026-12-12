@@ -1,4 +1,10 @@
-import { readStrengthInputs, withMemberTx, type Database, type Tx } from '@1minitman/db';
+import {
+  readStrengthInputs,
+  withMemberTx,
+  writeStrength,
+  type Database,
+  type Tx,
+} from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import type { ProfileChange } from '../domain/profile';
 import type {
@@ -159,11 +165,8 @@ export const profileTx = (tx: Tx, memberId: string): ProfileTx => ({
   knownLanguages: (codes) => knownLanguages(tx, codes),
   industryExists: (id) => industryExists(tx, id),
   update: (expected, change) => updateProfile(tx, memberId, expected, change),
-  // The member API may not write `profile_strength` itself (P-0459, TRX-251): the guarded
-  // definer function stores the score it computed, for this member only, from 0 to 100.
-  writeStrength: async (score) => {
-    await tx.execute(sql`SELECT set_profile_strength(${memberId}::uuid, ${score}::smallint)`);
-  },
+  // Through the guarded set_profile_strength (P-0459, TRX-251).
+  writeStrength: (score) => writeStrength(tx, memberId, score),
 });
 
 export const postgresProfileStore = (database: Database): ProfileStore => ({

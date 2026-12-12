@@ -132,7 +132,8 @@ GRANT EXECUTE ON FUNCTION unmatch(uuid, uuid) TO app_api, app_worker;
 GRANT EXECUTE ON FUNCTION member_id_by_email(citext) TO app_api;
 GRANT EXECUTE ON FUNCTION member_email(uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION complete_onboarding(uuid) TO app_api;
-GRANT EXECUTE ON FUNCTION set_profile_strength(uuid, smallint) TO app_api;
+GRANT EXECUTE ON FUNCTION set_profile_strength(uuid, smallint) TO app_api, app_worker;
+GRANT EXECUTE ON FUNCTION withdraw_verification(uuid) TO app_api;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;
