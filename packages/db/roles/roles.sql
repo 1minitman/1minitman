@@ -73,6 +73,21 @@ GRANT EXECUTE ON FUNCTION record_reaction(uuid, uuid, reaction_t, uuid, feed_sur
 GRANT EXECUTE ON FUNCTION undo_reaction(uuid, uuid, text) TO app_api, app_worker;
 GRANT EXECUTE ON FUNCTION decide_intro(uuid, uuid, intro_decision_t) TO app_api, app_worker;
 GRANT EXECUTE ON FUNCTION unmatch(uuid, uuid) TO app_api, app_worker;
+-- Migration 0075 (TRX-249): the match read's seen flag (member API only), and the quota spend,
+-- which runs as definer with the same actor guard (member API and worker).
+GRANT EXECUTE ON FUNCTION mark_match_seen(uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION spend_spec_view(uuid, date) TO app_api, app_worker;
+-- feed_impressions partitions are reached through the parent only (0075): the table-wide grant at
+-- the top of this file gave them back, so take them off again on every run.
+DO $$
+DECLARE p record;
+BEGIN
+  FOR p IN SELECT c.relname FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
+            WHERE i.inhparent = 'public.feed_impressions'::regclass
+  LOOP
+    PERFORM restrict_partition_privileges('feed_impressions', p.relname);
+  END LOOP;
+END $$;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;
