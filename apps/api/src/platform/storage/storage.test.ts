@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import { ProblemError } from '../errors';
 import { OutboundTimeoutError } from '../outbound';
@@ -294,6 +295,72 @@ describe('server-side calls', () => {
     await expect(hanging.head({ bucket: 'quarantine', key: 'a.jpg' })).rejects.toBeInstanceOf(
       OutboundTimeoutError,
     );
+  });
+});
+
+describe('digest (the integrity check on complete, GAP-MOD04-11)', () => {
+  const sha = (body: Uint8Array) => createHash('sha256').update(body).digest('hex');
+
+  test('hashes the whole object through a signed GET', async () => {
+    const body = new Uint8Array(300_000).map((_, i) => i % 251);
+    local.seed('media-quarantine', 'h/1', body, 'image/jpeg');
+    expect(
+      await storage.digest({ bucket: 'quarantine', key: 'h/1' }, { maxBytes: 1_000_000 }),
+    ).toEqual({ outcome: 'hashed', sha256: sha(body), bytes: 300_000 });
+  });
+
+  test('a missing object is missing; one over the ceiling is too_large', async () => {
+    expect(await storage.digest({ bucket: 'quarantine', key: 'h/none' }, { maxBytes: 10 })).toEqual(
+      { outcome: 'missing' },
+    );
+    local.seed('media-quarantine', 'h/2', jpeg(11), 'image/jpeg');
+    expect(await storage.digest({ bucket: 'quarantine', key: 'h/2' }, { maxBytes: 10 })).toEqual({
+      outcome: 'too_large',
+    });
+  });
+
+  test('stops reading past the ceiling when the store sends no length', async () => {
+    let pulled = 0;
+    const endless = createR2Storage({
+      endpoint: local.endpoint,
+      ...local.credentials,
+      buckets,
+      fetch: (async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull: (controller) => {
+              pulled += 1;
+              controller.enqueue(new Uint8Array(1024));
+            },
+          }),
+        )) as unknown as typeof fetch,
+    });
+    expect(await endless.digest({ bucket: 'quarantine', key: 'h/3' }, { maxBytes: 4096 })).toEqual({
+      outcome: 'too_large',
+    });
+    expect(pulled).toBeLessThan(10);
+  });
+
+  test('a refused GET is provider_error; a hanging one times out', async () => {
+    const refused = createR2Storage({
+      endpoint: local.endpoint,
+      ...local.credentials,
+      buckets,
+      fetch: (async () => new Response('denied', { status: 403 })) as unknown as typeof fetch,
+    });
+    await expect(
+      refused.digest({ bucket: 'quarantine', key: 'h/4' }, { maxBytes: 10 }),
+    ).rejects.toMatchObject({ code: 'provider_error' });
+    const hanging = createR2Storage({
+      endpoint: local.endpoint,
+      ...local.credentials,
+      buckets,
+      digestTimeoutMs: 20,
+      fetch: (() => new Promise(() => {})) as unknown as typeof fetch,
+    });
+    await expect(
+      hanging.digest({ bucket: 'quarantine', key: 'h/5' }, { maxBytes: 10 }),
+    ).rejects.toBeInstanceOf(OutboundTimeoutError);
   });
 });
 
