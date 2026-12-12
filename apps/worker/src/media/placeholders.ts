@@ -1,3 +1,4 @@
+import { BLURRED_FILE, PLACEHOLDER_BLURRED_JPEG } from './blur';
 import type { FaceMatcher, MediaProviders, Moderator, Transcoder } from './ports';
 
 /*
@@ -63,11 +64,16 @@ export const placeholderProviders = (appEnv: string): MediaProviders => {
     if (appEnv === 'production') throw new PlaceholderProviderError();
   };
   const transcoder: Transcoder = {
-    process: ({ mime, bytes }) => {
+    process: ({ kind, mime, bytes }) => {
       guard();
       const clean = mime === 'image/jpeg' ? stripJpegMetadata(bytes) : bytes;
       return Promise.resolve({
         renditions: [{ name: `original.${EXTENSIONS[mime] ?? 'bin'}`, mime, bytes: clean }],
+        // A fixed grey square, never derived from the upload.
+        blurred:
+          kind === 'photo'
+            ? { name: BLURRED_FILE, mime: 'image/jpeg', bytes: PLACEHOLDER_BLURRED_JPEG }
+            : null,
         // Not measured: a real transcoder measures clips and recordings (rule 13).
         durationMs: null,
         colourFilterDetected: false,

@@ -15,6 +15,13 @@ export interface TranscodeResult {
   renditions: Rendition[];
   /** Measured duration of a clip or voice recording; null when not measured. */
   durationMs: number | null;
+  /**
+   * Photos only: the blurred rendition the likes list shows (P-0445, TRX-248). Provider rule: a
+   * JPEG rendered from the photo scaled down to at most 32 px on its long side, then blurred, so
+   * no feature survives. `media.process` refuses the attempt when it is missing, not a JPEG, or
+   * larger. Clips and voice recordings leave it out.
+   */
+  blurred?: Rendition | null;
   /** A photo with a colour filter never becomes active ([SQL] CHECK). */
   colourFilterDetected: boolean;
   width: number | null;
