@@ -243,8 +243,13 @@ export const createIntroService = (deps: IntroServiceDeps): IntroService => {
       const result = await withMemberTx(deps.database, memberId, async (tx) => {
         const opened = await openIntro(tx, { sessionId, userId: memberId, otherPresent });
         if (!opened.ok) {
+          // A block reads exactly as an ended match (coordinator): nobody learns they were blocked.
           throw new ProblemError(
-            opened.refusal === 'not_participant' ? 'not_found' : opened.refusal,
+            opened.refusal === 'not_participant'
+              ? 'not_found'
+              : opened.refusal === 'blocked' || opened.refusal === 'match_ended'
+                ? 'expired'
+                : opened.refusal,
           );
         }
         const row = await readSession(tx, memberId, sessionId);
@@ -289,6 +294,13 @@ export const createIntroService = (deps: IntroServiceDeps): IntroService => {
       return withMemberTx(deps.database, memberId, async (tx) => {
         const row = await readSession(tx, memberId, sessionId);
         if (!messageOpen(state(row), new Date())) throw new ProblemError('conversation_not_live');
+        // Rule 20: nothing goes to a member who blocked the sender or was blocked by them, nor once
+        // the match has ended; a block reads exactly as an ended match (coordinator).
+        const [pair] = await tx.execute<{ blocked: boolean; active: boolean }>(sql`
+          SELECT is_blocked_pair(${row.user_a}::uuid, ${row.user_b}::uuid) AS blocked,
+                 EXISTS (SELECT 1 FROM matches WHERE id = ${row.match_id}::uuid AND status = 'active')
+                   AS active`);
+        if (pair?.blocked || !pair?.active) throw new ProblemError('conversation_not_live');
         const settings = await config(tx, ['intro.text_max_chars', 'intro.voice_max_seconds']);
         let verdict: 'clean' | 'warned' = 'clean';
         let voice: { media_id: string; duration_ms: number } | null = null;

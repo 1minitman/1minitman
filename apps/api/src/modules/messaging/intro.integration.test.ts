@@ -175,6 +175,48 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
     expect(await refusal(service().open(restricted.a, restricted.id))).toBe('restricted');
   });
 
+  test('after an unmatch or a block the intro cannot be opened or written to, and nobody is told', async () => {
+    double = presenceDouble();
+    // Unmatched: the intro is gone (410).
+    const unmatched = await intro();
+    await admin.db.execute(sql`
+      UPDATE matches SET status = 'unmatched', ended_at = now(), ended_reason = 'unmatch',
+             ended_by = ${unmatched.a}::uuid
+       WHERE id = ${unmatched.matchId}::uuid`);
+    frames.length = 0;
+    expect(await refusal(service().open(unmatched.b, unmatched.id))).toBe('expired');
+    // Blocked (either way): the same answer as an ended match, revealing nothing.
+    const blocked = await intro();
+    await admin.db.execute(sql`
+      INSERT INTO blocks (blocker_id, blocked_id, surface)
+      VALUES (${blocked.a}::uuid, ${blocked.b}::uuid, 'chat_actions')`);
+    expect(await refusal(service().open(blocked.b, blocked.id))).toBe('expired');
+    expect(await refusal(service().open(blocked.a, blocked.id))).toBe('expired');
+    // A live intro, then a block: no message either way.
+    const live2 = await live();
+    frames.length = 0;
+    await admin.db.execute(sql`
+      INSERT INTO blocks (blocker_id, blocked_id, surface)
+      VALUES (${live2.b}::uuid, ${live2.a}::uuid, 'chat_actions')`);
+    expect(
+      await refusal(service().message(live2.a, live2.id, { kind: 'text', body: 'Hi' }, 'en')),
+    ).toBe('conversation_not_live');
+    const [none] = await admin.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM intro_messages WHERE intro_session_id = ${live2.id}::uuid`);
+    expect(none!.n).toBe(0);
+    // An ended match: no message (not live).
+    const ended = await live();
+    await admin.db.execute(sql`
+      UPDATE matches SET status = 'unmatched', ended_at = now(), ended_reason = 'unmatch',
+             ended_by = ${ended.a}::uuid
+       WHERE id = ${ended.matchId}::uuid`);
+    frames.length = 0;
+    expect(
+      await refusal(service().message(ended.b, ended.id, { kind: 'text', body: 'Hi' }, 'en')),
+    ).toBe('conversation_not_live');
+    expect(frames).toEqual([]);
+  });
+
   test('the first open tells the other member once; the timer starts when both are present', async () => {
     double = presenceDouble();
     frames.length = 0;

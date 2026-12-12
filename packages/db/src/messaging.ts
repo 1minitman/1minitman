@@ -267,7 +267,8 @@ export interface OpenIntroInput {
 export type OpenIntroResult =
   | { ok: true; firstOpen: boolean; started: boolean }
   /** Decided (409 `already_decided`), or expired or past the start window (410 `expired`). */
-  | { ok: false; refusal: 'already_decided' | 'expired' }
+  /** Blocked pair (404); match no longer active (410 `expired`); decided (409); expired (410). */
+  | { ok: false; refusal: 'blocked' | 'match_ended' | 'already_decided' | 'expired' }
   /** No such session, or the member is not one of its pair (42501). Nothing was written. */
   | { ok: false; refusal: 'not_participant' };
 
@@ -280,7 +281,7 @@ export const openIntro = async (tx: Tx, input: OpenIntroInput): Promise<OpenIntr
   try {
     const rows = await tx.transaction((savepoint) =>
       savepoint.execute<{
-        outcome: 'ok' | 'already_decided' | 'expired';
+        outcome: 'ok' | 'blocked' | 'match_ended' | 'already_decided' | 'expired';
         first_open: boolean;
         started: boolean;
       }>(sql`

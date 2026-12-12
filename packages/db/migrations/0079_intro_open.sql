@@ -4,8 +4,10 @@
 -- write goes through a definer function. `open_intro()` is the one for `POST /v1/intros/{id}/open`
 -- (plan §4.3 rules 1–2), beside `decide_intro()` and `send_intro_message()`:
 --   * the 0007 actor guard; a non-participant is refused 42501, as in decide_intro();
---   * `already_decided` for a decided intro; `expired` for an expired one, or one still waiting
---     past `expires_at` (the start window); the API maps them to 409 and 410;
+--   * `blocked` when either member has blocked the other (the API answers 404, revealing nothing);
+--     `already_decided` for a decided intro; `match_ended` when the match is no longer active
+--     (unmatched, blocked or ended); `expired` for an expired one, or one still waiting past
+--     `expires_at` (the start window); the API maps them to 409 and 410;
 --   * the caller's `a_opened_at` / `b_opened_at` is set once (`first_open`);
 --   * the timer starts once, when the API reports the other member present (`p_other_present`,
 --     from `intro:presence:*`) and both have opened: `status = 'live'`, `started_at`,
@@ -36,8 +38,18 @@ BEGIN
   IF NOT FOUND OR p_user NOT IN (s.user_a, s.user_b) THEN
     RAISE EXCEPTION 'not a participant' USING ERRCODE = '42501';
   END IF;
+  -- An intro belongs to a live match between two members who have not blocked each other: after
+  -- an unmatch or a block it cannot be opened (rule 20).
+  IF is_blocked_pair(s.user_a, s.user_b) THEN
+    RETURN QUERY SELECT 'blocked'::text, false, false;
+    RETURN;
+  END IF;
   IF s.status = 'decided' THEN
     RETURN QUERY SELECT 'already_decided'::text, false, false;
+    RETURN;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM matches m WHERE m.id = s.match_id AND m.status = 'active') THEN
+    RETURN QUERY SELECT 'match_ended'::text, false, false;
     RETURN;
   END IF;
   IF s.status = 'expired' OR (s.status = 'waiting' AND s.expires_at <= now()) THEN
