@@ -127,6 +127,7 @@ describe('the badge routes', () => {
           member_message_key: null,
           sla_hours: 24,
           refund: null,
+          pending_action: null,
         });
       },
     };

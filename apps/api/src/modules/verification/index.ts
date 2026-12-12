@@ -39,3 +39,13 @@ export {
   type BadgeSubmitted,
   type SubmissionStore,
 } from './infrastructure/submission-store';
+
+// MOD-06-API-08 (P-0417, TRX-229): the pending-action replay after approval. MOD-07 implements
+// `PendingActionReplayer`; MOD-06-API-07's decide calls `PendingReplay.replay` after its commit.
+export {
+  type PendingActionReplayer,
+  type PendingActionToReplay,
+  type ReplayOutcome,
+} from './application/pending-replay';
+export { isClientKind, SERVER_REPLAY_KINDS } from './domain/pending-replay';
+export { postgresPendingReplay, type PendingReplay } from './infrastructure/pending-replay';
