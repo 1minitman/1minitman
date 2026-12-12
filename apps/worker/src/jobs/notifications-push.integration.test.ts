@@ -404,6 +404,22 @@ describe.skipIf(!ready)('notifications.deliver: push', () => {
     expect([...(await tickets(down))]).toEqual([]);
   });
 
+  test('a collapse key rides in the push data (TRX-192 (3))', async () => {
+    const m = await member({ settings: { quiet: false } });
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO notifications (user_id, template_code, channel, locale, params, scheduled_for, collapse_key)
+      VALUES (${m.id}, 'N85', 'push', 'en', ${owner.json({ name: 'Ada' } as never)},
+              '1999-01-01T00:00:00Z', 'chat-7') RETURNING id`;
+    made.push(row!.id);
+    const expo = allOk();
+    expect((await deliver(deps(expo)))?.outcome).toEqual({ kind: 'sent' });
+    expect(expo.calls[0]![0]!.data).toEqual({
+      deep_link: 'D5-Match',
+      notification_id: row!.id,
+      collapse_key: 'chat-7',
+    });
+  });
+
   test('a sealed param is cleared after a send and after a vendor failure', async () => {
     const m = await member({ settings: { quiet: false } });
     const sent = await sealedRow(m.id);
