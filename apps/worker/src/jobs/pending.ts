@@ -8,7 +8,6 @@ import type { PendingJob } from '../platform/catalogue';
  * test fails while a job is in both, or in neither.
  */
 export const pendingJobs: readonly PendingJob[] = [
-  { name: 'media.process', owner: 'MOD-04' },
   { name: 'media.transcribe', owner: 'MOD-04' },
   { name: 'restrictions.expire', owner: 'MOD-05' },
   { name: 'badge.autodecide', owner: 'MOD-06' },

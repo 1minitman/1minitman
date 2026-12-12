@@ -10,6 +10,9 @@ import { createExportsAdminBuild } from './exports-admin-build';
 import { createExportsAdminPurge } from './exports-admin-purge';
 import { createI18nPublishCheck, snapshotSourceFromProcess } from './i18n-publish';
 import { exportStorageFromProcess } from '../exports/settings';
+import { placeholderProvidersFromProcess } from '../media/placeholders';
+import { mediaStorageFromProcess } from '../media/settings';
+import { createMediaProcess } from './media-process';
 import { deliverySettingsFromProcess } from '../notifications/settings';
 import { createNotificationsDeliver } from './notifications-deliver';
 import { partitionsEnsure } from './partitions-ensure';
@@ -24,6 +27,11 @@ export { pendingJobs } from './pending';
  * `worker_jobs` (A31), not here. Nothing else changes (the runner is closed to modification).
  */
 export const jobs: JobDefinition[] = [
+  // MOD-04-WRK-01: PLACEHOLDER providers (GAP-MOD04-15) until the owner chooses them (GAP-MOD04-04).
+  createMediaProcess({
+    storage: mediaStorageFromProcess,
+    providers: placeholderProvidersFromProcess,
+  }) as JobDefinition,
   partitionsEnsure,
   partitionsRetain,
   // Settings are read when the job runs, so a worker without them still starts.

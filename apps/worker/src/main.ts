@@ -14,6 +14,7 @@ import {
 } from './platform/run-requests';
 import { startRunner } from './platform/runner';
 import { createShutdown } from './platform/shutdown';
+import { MEDIA_POLL_INTERVAL_MS, pollMediaPipeline } from './media/poller';
 
 const env = loadEnv();
 const logger = createLogger(env.LOG_LEVEL, { service: 'worker' });
@@ -61,10 +62,19 @@ const runRequests = startPollLoop({
   pass: () => processRunRequests({ database, catalogue: postgresCatalogue(database), queue: boss }),
 });
 
+// The media pipeline's feed (MOD-04-WRK-01): assets the API marked `processing`.
+const mediaPipeline = startPollLoop({
+  name: 'media_pipeline',
+  intervalMs: MEDIA_POLL_INTERVAL_MS,
+  logger,
+  pass: () => pollMediaPipeline({ database, queue: boss }),
+});
+
 const shutdown = createShutdown({
   logger,
   steps: [
     () => runRequests.stop(),
+    () => mediaPipeline.stop(),
     () => boss.stop({ graceful: true, timeout: 20_000 }),
     () => reporter.flush(2_000),
     () => database.close(),
