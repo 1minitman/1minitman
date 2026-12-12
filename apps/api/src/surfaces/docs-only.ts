@@ -2,15 +2,12 @@ import {
   badgeFixRoute,
   badgeLivenessResultRoute,
   badgeLivenessSessionRoute,
-  badgeOverviewRoute,
   badgePhoneConfirmRoute,
   badgePhoneStartRoute,
   badgeStatusRoute,
   badgeSubmitRoute,
   BUILD_STATUS_EXTENSION,
   myVerificationRoute,
-  vibeSuggestionsRoute,
-  vibesPutRoute,
   withdrawFaceRoute,
 } from '@1minitman/contracts/routes';
 import type { Router } from '../platform/http/router';
@@ -25,10 +22,6 @@ import type { Router } from '../platform/http/router';
 
 /** The routes registered docs-only, by the task that builds each handler. */
 export const DOCS_ONLY_MEMBER_ROUTES = [
-  // MOD-06-API-02 (P-0410)
-  badgeOverviewRoute,
-  vibesPutRoute,
-  vibeSuggestionsRoute,
   // MOD-06-API-03
   badgePhoneStartRoute,
   badgePhoneConfirmRoute,
