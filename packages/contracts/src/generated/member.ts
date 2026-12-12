@@ -3132,6 +3132,218 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/verification/phone/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send the phone code (B1)
+         * @description One account per number; VoIP numbers are refused (`validation`, field code `voip_blocked`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["BadgePhoneStart"];
+                };
+            };
+            responses: {
+                /** @description The code was sent. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BadgePhoneChallenge"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `number_in_use`: Number in use */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/verification/phone/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm the phone code (B2)
+         * @description The number is verified and the `phone` step is done.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["BadgePhoneConfirm"];
+                };
+            };
+            responses: {
+                /** @description The application after the step. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BadgeStepResult"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `number_in_use`: Number in use */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `code_expired`: Code expired */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed; `code_wrong`: Code wrong */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/badge": {
         parameters: {
             query?: never;
@@ -4357,218 +4569,6 @@ export interface paths {
                 };
             };
         };
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/verification/phone/start": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Send the phone code (B1)
-         * @description One account per number; VoIP numbers are refused (`validation`, field code `voip_blocked`).
-         */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["BadgePhoneStart"];
-                };
-            };
-            responses: {
-                /** @description The code was sent. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["BadgePhoneChallenge"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `number_in_use`: Number in use */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `locked`: Locked */
-                423: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `rate_limited`: Too many requests */
-                429: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `dependency_unavailable`: Dependency unavailable */
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/verification/phone/confirm": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Confirm the phone code (B2)
-         * @description The number is verified and the `phone` step is done.
-         */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["BadgePhoneConfirm"];
-                };
-            };
-            responses: {
-                /** @description The application after the step. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["BadgeStepResult"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `number_in_use`: Number in use */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `code_expired`: Code expired */
-                410: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed; `code_wrong`: Code wrong */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `locked`: Locked */
-                423: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `dependency_unavailable`: Dependency unavailable */
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -6043,19 +6043,45 @@ export interface components {
         };
         /** @enum {string} */
         LegalKind: "terms" | "privacy" | "guidelines" | "biometric_notice" | "cookies" | "accessibility" | "offer_terms" | "refund_policy";
-        BadgeOverview: {
-            application: components["schemas"]["BadgeApplication"];
-            price: components["schemas"]["BadgePrice"];
-            pending_action: components["schemas"]["PendingActionSummary"];
+        BadgePhoneChallenge: {
+            /** Format: uuid */
+            challenge_id: string;
+            /** Format: date-time */
+            resend_at: string;
         };
-        /** @description The open application, else the latest one, else null. */
+        BadgePhoneStart: {
+            e164: string;
+            /** @enum {string} */
+            channel: "sms" | "whatsapp";
+            badge_context?: components["schemas"]["BadgeContext"];
+        };
+        /** @description TRX-220: read only when no application is open; that call then creates the draft and its pending action. */
+        BadgeContext: {
+            trigger_surface: components["schemas"]["BadgeTriggerSurface"];
+            pending_action?: components["schemas"]["PendingActionInput"];
+        };
+        /** @enum {string} */
+        BadgeTriggerSurface: "like" | "somewhat" | "open_profile" | "chat" | "likes_tab" | "banner" | "daily_limit" | "help_article" | "maybe_match" | "spotlight" | "verification_status";
+        PendingActionInput: {
+            /** @enum {string} */
+            kind: "like" | "somewhat" | "open_profile" | "open_chat" | "keep_talking" | "direct_spec" | "go_international";
+            /** @enum {string} */
+            gate: "black_badge" | "premium" | "gold";
+            /** Format: uuid */
+            target_user_id?: string;
+            /** Format: uuid */
+            target_ref?: string;
+        };
+        BadgeStepResult: {
+            application: components["schemas"]["BadgeApplication"];
+        };
         BadgeApplication: {
             /** Format: uuid */
             id: string;
             status: components["schemas"]["BadgeStatus"];
             steps_done: components["schemas"]["BadgeStep"][];
             current_step: components["schemas"]["BadgeStep"];
-            trigger_surface: components["schemas"]["BadgeTriggerSurface"];
+            trigger_surface: components["schemas"]["BadgeTriggerSurface"] & (string | null);
             fix_step: components["schemas"]["BadgeStep"] & (string | null);
             /** Format: date-time */
             submitted_at: string | null;
@@ -6066,8 +6092,17 @@ export interface components {
         BadgeStatus: "draft" | "submitted" | "in_review" | "needs_fix" | "approved" | "not_approved" | "withdrawn";
         /** @enum {string} */
         BadgeStep: "phone" | "consent" | "photo" | "face_check" | "about" | "vibe" | "media" | "pay";
-        /** @enum {string|null} */
-        BadgeTriggerSurface: "like" | "somewhat" | "open_profile" | "chat" | "likes_tab" | "banner" | "daily_limit" | "help_article" | "maybe_match" | "spotlight" | "verification_status" | null;
+        BadgePhoneConfirm: {
+            /** Format: uuid */
+            challenge_id: string;
+            code: string;
+            badge_context?: components["schemas"]["BadgeContext"];
+        };
+        BadgeOverview: {
+            application: components["schemas"]["BadgeApplication"] & unknown;
+            price: components["schemas"]["BadgePrice"];
+            pending_action: components["schemas"]["PendingActionSummary"];
+        };
         /** @description Null until MOD-10 serves the price (GAP-MOD06-12, PLACEHOLDER). */
         BadgePrice: {
             amount_usd_cents: number;
@@ -6093,21 +6128,6 @@ export interface components {
         VibesPut: {
             vibe_tag_ids: number[];
             badge_context?: components["schemas"]["BadgeContext"];
-        };
-        /** @description TRX-220: read only when no application is open; that call then creates the draft and its pending action. */
-        BadgeContext: {
-            trigger_surface: components["schemas"]["BadgeTriggerSurface"];
-            pending_action?: components["schemas"]["PendingActionInput"];
-        };
-        PendingActionInput: {
-            /** @enum {string} */
-            kind: "like" | "somewhat" | "open_profile" | "open_chat" | "keep_talking" | "direct_spec" | "go_international";
-            /** @enum {string} */
-            gate: "black_badge" | "premium" | "gold";
-            /** Format: uuid */
-            target_user_id?: string;
-            /** Format: uuid */
-            target_ref?: string;
         };
         VibeSuggestions: {
             vibe_tag_ids: number[];
@@ -6221,27 +6241,6 @@ export interface components {
             /** @enum {string} */
             method: "password";
             password: string;
-        };
-        BadgePhoneChallenge: {
-            /** Format: uuid */
-            challenge_id: string;
-            /** Format: date-time */
-            resend_at: string;
-        };
-        BadgePhoneStart: {
-            e164: string;
-            /** @enum {string} */
-            channel: "sms" | "whatsapp";
-            badge_context?: components["schemas"]["BadgeContext"];
-        };
-        BadgeStepResult: {
-            application: components["schemas"]["BadgeApplication"];
-        };
-        BadgePhoneConfirm: {
-            /** Format: uuid */
-            challenge_id: string;
-            code: string;
-            badge_context?: components["schemas"]["BadgeContext"];
         };
         MemberAnnouncementList: {
             items: components["schemas"]["MemberAnnouncement"][];
