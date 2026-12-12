@@ -65,12 +65,13 @@ export const createPromptStore = (database: Database): PromptStore => {
       return row ?? null;
     },
 
-    async voiceMedia(memberId, mediaId) {
-      const [row] = await database.db.execute<VoiceMedia>(sql`
-        SELECT kind::text AS kind, status::text AS status, duration_ms FROM media_assets
-         WHERE id = ${mediaId}::uuid AND user_id = ${memberId}::uuid AND deleted_at IS NULL`);
-      return row ?? null;
-    },
+    voiceMedia: (memberId, mediaId) =>
+      tx(memberId, async (t) => {
+        const [row] = await t.execute<VoiceMedia>(sql`
+          SELECT kind::text AS kind, status::text AS status, duration_ms FROM media_assets
+           WHERE id = ${mediaId}::uuid AND user_id = ${memberId}::uuid AND deleted_at IS NULL`);
+        return row ?? null;
+      }),
 
     answers: (memberId) =>
       tx(memberId, async (t) => [
