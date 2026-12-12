@@ -111,6 +111,7 @@ import {
 } from './platform/rate-limit';
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
+import { postgresBadgeStore } from './modules/verification';
 import {
   createWebhookIntake,
   pendingRowWebhookQueue,
@@ -532,6 +533,8 @@ const app = createApp({
     ...(memberOAuth ? { memberOAuth } : {}),
     memberOnboarding,
     memberSetup,
+    // MOD-06-API-02: B0 and B7.
+    memberBadge: postgresBadgeStore(database),
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
     memberAnnouncements: createMemberAnnouncements(database),

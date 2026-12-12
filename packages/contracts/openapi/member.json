@@ -7896,7 +7896,6 @@
         "x-rate-limit-policy": null,
         "summary": "The Black Badge application (B0)",
         "description": "The open application (else the latest), the price and the pending action. Creates no row (TRX-220: the first step call does).",
-        "x-1mm-status": "not-built",
         "responses": {
           "200": {
             "description": "The overview.",
@@ -7951,7 +7950,6 @@
         "x-rate-limit-policy": null,
         "summary": "Save vibe tags (B7)",
         "description": "Replaces the member’s 3–10 vibe tags. With `badge_context` and no open application, also creates the draft (TRX-220); the `vibe` step is done when an application is open.",
-        "x-1mm-status": "not-built",
         "requestBody": {
           "required": true,
           "content": {
@@ -8029,7 +8027,6 @@
         "x-rate-limit-policy": null,
         "summary": "Vibe suggestions from the bio (B7)",
         "description": "TRX-070: the bio matched against `vibe_tags.aliases` on the server; no vendor.",
-        "x-1mm-status": "not-built",
         "responses": {
           "200": {
             "description": "Suggested tag ids.",
