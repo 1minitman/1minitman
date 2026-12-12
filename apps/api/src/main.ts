@@ -4,6 +4,7 @@ import { INBOX_CHANGED_EVENT } from '@1minitman/contracts';
 import { RedisClient } from 'bun';
 import { createApp } from './app';
 import { loadEnv } from './config/env';
+import { createPromptsModule } from './modules/profile-prompts';
 import {
   createAdminAccess,
   createPasskeyVerifier,
@@ -83,9 +84,11 @@ import {
 } from './modules/member-identity';
 import {
   createMediaService,
+  createPreferencesService,
   createProfileService,
   pendingRowMediaQueue,
   postgresMediaStore,
+  postgresPreferencesStore,
   postgresProfileStore,
 } from './modules/member-profile';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
@@ -442,6 +445,11 @@ const memberEntitlements = createEntitlementResolver({
       error: error instanceof Error ? error.message : String(error),
     }),
 });
+// MOD-04-API-02: answers, partner preferences and the pool count (P-0385).
+const profilePreferences = createPreferencesService({
+  store: postgresPreferencesStore(database),
+  entitlements: memberEntitlements,
+});
 // MOD-04-API-01: the member's own profile; bio, job title and employer through the abuse rules.
 const memberProfile = createProfileService({
   store: postgresProfileStore(database),
@@ -525,6 +533,8 @@ const memberPhone = memberSignIn
     })
   : null;
 // MOD-03-API-06b: D17's sign-in methods, beside the providers they link.
+// MOD-04-API-03: PM8 prompts. Profile strength (API-01) is recomputed on each change once it lands.
+const memberPrompts = createPromptsModule({ database, config: platformConfig, logger });
 const memberSignInMethods = memberOAuth
   ? createSignInMethodsModule({
       database,
@@ -559,6 +569,7 @@ const app = createApp({
     configBootstrap,
     readOnlyGate,
     memberProfile,
+    profilePreferences,
     ...(memberMedia ? { memberMedia } : {}),
     mediaModeration: {
       moderation: mediaModeration,
@@ -597,6 +608,7 @@ const app = createApp({
     memberSetup,
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
+    memberPrompts,
     memberAnnouncements: createMemberAnnouncements(database),
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),

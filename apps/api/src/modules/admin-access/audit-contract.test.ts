@@ -301,6 +301,12 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     proof:
       'audit-log.test.ts › needs audit.verify_chain; files one request with the range; audited once; one waits at a time',
   },
+  'POST /admin/v1/matrix/exports': {
+    module: 'MOD-01',
+    writes: [['role.matrix.export']],
+    proof:
+      'audit-log.test.ts › matrix export (GAP-MOD01-42): step-up, one A05 row, role.matrix.export once, replays',
+  },
   'POST /admin/v1/exports/{id}/download-link': {
     module: 'MOD-01',
     writes: [['audit.export.download']],
@@ -571,7 +577,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    expect(writes.length).toBe(107);
+    expect(writes.length).toBe(108);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

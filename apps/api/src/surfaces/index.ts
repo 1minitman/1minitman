@@ -83,10 +83,13 @@ import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
 import { mountConsoleRoutes, type ConsoleRepository } from '../modules/console';
+import { mountPromptRoutes, type Prompts } from '../modules/profile-prompts';
 import {
   mountMediaRoutes,
+  mountPreferencesRoutes,
   mountProfileRoutes,
   type MediaService,
+  type PreferencesService,
   type ProfileService,
 } from '../modules/member-profile';
 import { mountWebhookRoutes, type WebhookIntake } from '../platform/webhooks';
@@ -225,6 +228,8 @@ export interface SurfaceDeps {
     Omit<AccountRoutesDeps, 'guards'>;
   /** MOD-04-API-01: the member's own profile (`GET /v1/me` blocks, `PATCH /v1/me/profile`). */
   memberProfile?: ProfileService;
+  /** MOD-04-API-02: answers, partner preferences and the pool count. */
+  profilePreferences?: PreferencesService;
   /**
    * MOD-04-API-04: the member's media (`/v1/media/*`, `/v1/me/media/*`). Absent (no storage or
    * no database), the routes answer 503 after their guards.
@@ -244,6 +249,8 @@ export interface SurfaceDeps {
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
   memberSignInMethods?: SignInMethods;
+  /** PM8 prompts (MOD-04-API-03). */
+  memberPrompts?: Prompts;
   /** MOD-11-API-05c-b: the member's announcements. Absent, both routes answer 503. */
   memberAnnouncements?: MemberAnnouncements;
   memberPushTokens?: MemberPushTokens;
@@ -279,6 +286,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountProfileRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberProfile ? { profile: deps.memberProfile } : {}),
+    });
+    mountPreferencesRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.profilePreferences ? { preferences: deps.profilePreferences } : {}),
     });
     mountMediaRoutes(router, {
       guards: deps.auth.member,
@@ -318,6 +329,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
       ...(deps.memberSignInMethods ? { methods: deps.memberSignInMethods } : {}),
+    });
+    mountPromptRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberPrompts ? { prompts: deps.memberPrompts } : {}),
     });
     mountAnnouncementMemberRoutes(router, {
       guards: deps.auth.member,
