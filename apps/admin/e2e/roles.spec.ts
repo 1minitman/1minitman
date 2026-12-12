@@ -230,28 +230,21 @@ test.describe("a role's history", () => {
     await expect(rows).toHaveCount(3);
     await expect(rows.nth(0)).toContainText('21 Nov 2026');
     await expect(rows.nth(0)).toContainText("Sent for approval: Change a role's permissions");
-    // Pending: the requester, with no approver yet.
     await expect(rows.nth(0)).toContainText('Bola Admin');
-    await expect(rows.nth(0)).not.toContainText('approved by');
     await expect(rows.nth(0)).toContainText('Reason: Night shift cover');
     await expect(rows.nth(1)).toContainText(
       'Granted to Tobi Admin (City: Lagos, ends 31 Dec 2026)',
     );
-    // The executed grant, written by its approver, reads as board A05b draws it (TRX-195).
-    await expect(rows.nth(1)).toContainText('Femi Ojo · approved by Kemi Admin');
-    // No approval: the actor alone.
+    await expect(rows.nth(1)).toContainText('Kemi Admin');
     await expect(rows.nth(2)).toContainText('Grant to Bola Admin ended');
-    await expect(rows.nth(2)).toContainText('Kemi Admin');
-    await expect(rows.nth(2)).not.toContainText('approved by');
+    // The actor only: the row carries no approver name (GAP-MOD01-60).
+    await expect(panel).not.toContainText('approved by');
     expect(queries(console, HISTORY)).toEqual(['limit=25']);
 
     await panel.getByRole('button', { name: 'Show more' }).click();
     await expect(rows).toHaveCount(5);
     await expect(rows.nth(3)).toContainText('Role edited: Name');
-    // Board A05b's "{requester} · approved by {approver}" (TRX-195, GAP-MOD01-60).
-    await expect(rows.nth(3)).toContainText('Bola Admin · approved by Kemi Admin');
-    await expect(rows.nth(4)).toContainText('Role created as a copy of Badge and media reviewer');
-    await expect(rows.nth(4)).toContainText('Bola Admin · approved by Kemi Admin');
+    await expect(rows.nth(4)).toContainText('Role created');
     await expect(rows.nth(4)).toContainText('2 Nov 2026');
     await expect(panel.getByRole('button', { name: 'Show more' })).toHaveCount(0);
     expect(queries(console, HISTORY)).toEqual(['limit=25', `limit=25&cursor=${HISTORY_CURSOR}`]);

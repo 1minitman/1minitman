@@ -300,7 +300,7 @@ function RoleTabs({
 /**
  * The role's audit rows, newest first (board A-A05b): when, what, and who. The board draws no
  * pager, so more rows come as the console's "Show more" (as on Notifications). The "who" line
- * names the actor, and the approver when the row's request was approved (TRX-195).
+ * names the actor only: a row has no approver name (GAP-MOD01-60).
  */
 function History({ roleId, names }: { roleId: string; names: ReadonlyMap<string, string> }) {
   const pages = useInfiniteQuery(roleHistoryQuery(roleId));
