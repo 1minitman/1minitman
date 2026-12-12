@@ -2820,6 +2820,78 @@
         ],
         "additionalProperties": false
       },
+      "LikesSummary": {
+        "type": "object",
+        "properties": {
+          "new_likes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "counts": {
+            "type": "object",
+            "properties": {
+              "like": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "somewhat": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "direct": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "like",
+              "somewhat",
+              "direct"
+            ]
+          }
+        },
+        "required": [
+          "new_likes",
+          "counts"
+        ]
+      },
+      "LikesFilter": {
+        "type": "object",
+        "properties": {
+          "sort": {
+            "$ref": "#/components/schemas/LikesSort"
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LikesKind"
+            },
+            "minItems": 1,
+            "maxItems": 3
+          }
+        },
+        "required": [
+          "sort",
+          "kinds"
+        ],
+        "additionalProperties": false
+      },
+      "LikesSort": {
+        "type": "string",
+        "enum": [
+          "new",
+          "near",
+          "specs"
+        ]
+      },
+      "LikesKind": {
+        "type": "string",
+        "enum": [
+          "like",
+          "somewhat",
+          "direct"
+        ]
+      },
       "Deck": {
         "type": "object",
         "properties": {
@@ -3213,84 +3285,12 @@
           }
         ]
       },
-      "LikesKind": {
-        "type": "string",
-        "enum": [
-          "like",
-          "somewhat",
-          "direct"
-        ]
-      },
       "LikesDirection": {
         "type": "string",
         "enum": [
           "received",
           "sent"
         ]
-      },
-      "LikesSort": {
-        "type": "string",
-        "enum": [
-          "new",
-          "near",
-          "specs"
-        ]
-      },
-      "LikesSummary": {
-        "type": "object",
-        "properties": {
-          "new_likes": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "counts": {
-            "type": "object",
-            "properties": {
-              "like": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "somewhat": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "direct": {
-                "type": "integer",
-                "minimum": 0
-              }
-            },
-            "required": [
-              "like",
-              "somewhat",
-              "direct"
-            ]
-          }
-        },
-        "required": [
-          "new_likes",
-          "counts"
-        ]
-      },
-      "LikesFilter": {
-        "type": "object",
-        "properties": {
-          "sort": {
-            "$ref": "#/components/schemas/LikesSort"
-          },
-          "kinds": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LikesKind"
-            },
-            "minItems": 1,
-            "maxItems": 3
-          }
-        },
-        "required": [
-          "sort",
-          "kinds"
-        ],
-        "additionalProperties": false
       },
       "MatchView": {
         "type": "object",
@@ -8486,6 +8486,149 @@
         }
       }
     },
+    "/v1/likes/summary": {
+      "get": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "New likes and counts per kind (D1 tab badge, D7F)",
+        "responses": {
+          "200": {
+            "description": "The summary.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LikesSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/likes-filter": {
+      "put": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Save the likes sort and filter (D7F)",
+        "description": "Needs `likes.sort_filter` (rule 20). Naturally idempotent.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LikesFilter"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LikesFilter"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`entitlement`: Entitlement required",
+            "x-problem-codes": [
+              "entitlement"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/discovery/deck": {
       "get": {
         "tags": [
@@ -8749,151 +8892,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LikesPage"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`entitlement`: Entitlement required",
-            "x-problem-codes": [
-              "entitlement"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`validation`: Validation failed",
-            "x-problem-codes": [
-              "validation"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/likes/summary": {
-      "get": {
-        "tags": [
-          "Discovery"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "New likes and counts per kind (D1 tab badge, D7F)",
-        "x-1mm-status": "not-built",
-        "responses": {
-          "200": {
-            "description": "The summary.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LikesSummary"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/me/likes-filter": {
-      "put": {
-        "tags": [
-          "Discovery"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "Save the likes sort and filter (D7F)",
-        "description": "Needs `likes.sort_filter` (rule 20). Naturally idempotent.",
-        "x-1mm-status": "not-built",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LikesFilter"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Saved.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LikesFilter"
                 }
               }
             }

@@ -2,6 +2,8 @@ import { createAnalyticsModule } from './modules/analytics';
 import {
   createDiscoveryModule,
   createHideList,
+  createLikesSettings,
+  postgresLikesReader,
   postgresHiddenProfiles,
   noPendingActionCapture,
   postgresRestrictionCheck,
@@ -169,6 +171,16 @@ const rateLimits = { policies: rateLimitPolicies, limiter: createRedisRateLimite
 // WebSocket gateway and the admin SSE hub. Token checks deny by default until MOD-03; the admin
 // stream filter until MOD-01, which also mounts GET /admin/v1/stream.
 const realtimeSubscriber = new RedisClient(env.REDIS_URL);
+// The member's entitlements, cache first (DD §14): the account read (ruling R2) and D2's Invisible.
+const memberEntitlements = createEntitlementResolver({
+  source: postgresEntitlementSource(database),
+  cache: redisEntitlementCache(redis),
+  onCacheError: (operation, error) =>
+    logger.warn('entitlement cache unavailable, read from the database', {
+      operation,
+      error: error instanceof Error ? error.message : String(error),
+    }),
+});
 const relay = createRedisRelay({ subscriber: realtimeSubscriber, publisher: redis, logger });
 // Member tokens (MOD-03-API-02): with the Ed25519 key pair, access tokens verify, `M+` reads the
 // re-auth window and `POST /v1/auth/refresh` rotates. Without it (only `local` may start so)
@@ -538,15 +550,7 @@ const app = createApp({
         : {}),
       // MOD-03-API-08: the member's own account and the read-only entitlements (ruling R2).
       repository: createAccountRepository(database),
-      entitlements: createEntitlementResolver({
-        source: postgresEntitlementSource(database),
-        cache: redisEntitlementCache(redis),
-        onCacheError: (operation, error) =>
-          logger.warn('entitlement cache unavailable, read from the database', {
-            operation,
-            error: error instanceof Error ? error.message : String(error),
-          }),
-      }),
+      entitlements: memberEntitlements,
       ...(memberSignIn ? { signIn: memberSignIn } : {}),
     },
     memberSignup,
@@ -578,6 +582,12 @@ const app = createApp({
     discoveryReactions: discovery.reactions,
     // MOD-07-API-05: the hide list (H5).
     discoveryHideList: createHideList(postgresHiddenProfiles(database)),
+    // MOD-07-API-06: the likes summary and filter (the list and the match read come with the
+    // deck's follow-up, which wires the photo signer and the consent adapter).
+    discoveryLikesSettings: createLikesSettings({
+      reader: postgresLikesReader(database),
+      entitlements: memberEntitlements,
+    }),
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),

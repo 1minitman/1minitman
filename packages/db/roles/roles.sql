@@ -60,6 +60,8 @@ GRANT EXECUTE ON FUNCTION detach_monthly_partition(text, date) TO app_worker;
 GRANT EXECUTE ON FUNCTION purge_onboarding_user(uuid) TO app_worker;
 -- The international tab's opening-soon count (0066, MOD-07 rule 17): a count, never the rows.
 GRANT EXECUTE ON FUNCTION waitlist_count_outside(iso_country) TO app_api;
+-- mark_likes_seen() (migration 0068, TRX-246): only the member API's likes list calls it.
+GRANT EXECUTE ON FUNCTION mark_likes_seen(uuid[]) TO app_api;
 
 -- Migration 0007 revoked EXECUTE from PUBLIC on the functions below; these are the only callers.
 -- is_blocked_pair() is called by the profiles_read policy, so every role that reads profiles needs it.

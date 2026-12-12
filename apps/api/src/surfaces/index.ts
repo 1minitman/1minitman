@@ -10,8 +10,10 @@ import {
 import { mountEventRoutes, type EventIngest } from '../modules/analytics';
 import {
   mountHideRoutes,
+  mountLikesRoutes,
   mountReactionRoutes,
   type HideList,
+  type LikesSettings,
   type Reactions,
 } from '../modules/discovery';
 import {
@@ -241,6 +243,8 @@ export interface SurfaceDeps {
   discoveryReactions?: Reactions;
   /** MOD-07-API-05: the hide list (H5); the spec profile read is mounted by the follow-up. */
   discoveryHideList?: HideList;
+  /** MOD-07-API-06: the likes summary and filter. */
+  discoveryLikesSettings?: LikesSettings;
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
@@ -290,6 +294,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountHideRoutes(router, {
       guards: deps.auth.member,
       ...(deps.discoveryHideList ? { hideList: deps.discoveryHideList } : {}),
+    });
+    // MOD-07-API-06: the likes summary and filter.
+    mountLikesRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.discoveryLikesSettings ? { settings: deps.discoveryLikesSettings } : {}),
     });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);

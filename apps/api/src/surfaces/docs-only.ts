@@ -1,9 +1,7 @@
 import {
   BUILD_STATUS_EXTENSION,
   discoveryDeckRoute,
-  likesFilterRoute,
   likesListRoute,
-  likesSummaryRoute,
   matchViewRoute,
   memberStatusRoute,
   specProfileRoute,
@@ -29,8 +27,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   specProfileRoute,
   // MOD-07-API-06
   likesListRoute,
-  likesSummaryRoute,
-  likesFilterRoute,
   matchViewRoute,
   // MOD-07-API-07
   memberStatusRoute,
