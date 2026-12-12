@@ -20,9 +20,18 @@ output "staff_mail_address" {
 
 
 output "staff_mail_resources" {
-  description = "The subdomain routing is enabled on and the addresses its rules match (tests)."
+  description = "The subdomain the staff MX records are on and the addresses its rules match (tests)."
   value = concat(
-    cloudflare_email_routing_dns.staff[*].name,
+    distinct([for record in cloudflare_dns_record.staff_mail_mx : record.name]),
     flatten([for rule in cloudflare_email_routing_rule.staff : [for m in rule.matchers : m.value]]),
+  )
+}
+
+
+output "staff_mail_records" {
+  description = "The staff subdomain's DNS records as type and content (tests)."
+  value = concat(
+    [for record in cloudflare_dns_record.staff_mail_mx : "MX ${record.priority} ${record.content}"],
+    [for record in cloudflare_dns_record.staff_mail_spf : "TXT ${record.content}"],
   )
 }

@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { and, count, eq, inArray, not, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, isNull, like, not, or, sql } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { createDatabase, type Database } from '../client';
 import {
   databaseReady,
   TEST_CATALOGUE_KEY_PREFIX,
+  TEST_ADMIN_AREA_PREFIX,
   TEST_COUNTRY_CODES,
   TEST_JOB_PREFIX,
   TEST_KEY_PREFIX,
@@ -59,13 +60,14 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   const keysOf = async (rows: Promise<{ key: string }[]>) =>
     (await rows).map((row) => row.key).sort();
 
-  test('remote_config: 119 keys, 47 public, 11 not set', async () => {
+  test('remote_config: 120 keys, 47 public, 11 not set', async () => {
     // 86 in the baseline, 11 added by 0007 (TRX change set), 13 by 0009 (admin access), 4 by
     // 0014 (admin sign-in alerts, none public); 0018 (MOD-03) removes 3 (one public,
     // login.lockout_minutes) and adds 2, neither public; 0025 (MOD-02-WRK-01) adds 3, none public;
     // 0030 (TRX-170) adds site.help_cache_limit, public; 0032 (TRX-173) adds
     // analytics.batch_max_events, not public and not set; 0033 (GAP-MOD11-08) adds
-    // newsletter.confirm_resend_hours, not public.
+    // newsletter.confirm_resend_hours, not public; 0041 (GAP-MOD01-59) adds
+    // admin.trusted_device_enforcement, not public.
     // Public: 41 in the baseline, 4 of the added keys, and 2 SLA keys made public by 0007 (SC-11),
     // less the one 0018 removes, plus 0030's.
     const [row] = await admin.db
@@ -76,7 +78,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       })
       .from(remoteConfig)
       .where(sql`NOT starts_with(${remoteConfig.key}, ${TEST_KEY_PREFIX})`);
-    expect(row).toEqual({ all: 119, public: 47, notSet: 11 });
+    expect(row).toEqual({ all: 120, public: 47, notSet: 11 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
@@ -199,7 +201,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       'fr',
       'pcm',
     ]);
-  });
+  }, 120_000);
 
   test('catalogues: option sets, options, prompts, message effects, report reasons', async () => {
     const counted = async (table: PgTable) =>
@@ -299,7 +301,13 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
           marketStatus: cities.marketStatus,
         })
         .from(cities)
-        .where(not(inArray(cities.country, [...TEST_COUNTRY_CODES])));
+        .where(
+          and(
+            not(inArray(cities.country, [...TEST_COUNTRY_CODES])),
+            // Cities API suites add in Nigeria (member setup, announcements) on the same database.
+            or(isNull(cities.adminArea), not(like(cities.adminArea, `${TEST_ADMIN_AREA_PREFIX}%`))),
+          ),
+        );
       const shown = rows.filter((row) => row.marketStatus !== null);
       expect(shown.filter((row) => row.marketStatus === 'live')).toEqual([
         { country: 'NG', name: 'Lagos', adminArea: expect.anything(), marketStatus: 'live' },

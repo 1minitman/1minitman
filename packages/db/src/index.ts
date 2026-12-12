@@ -57,6 +57,7 @@ export {
   openBreakGlass,
   openBreakGlassGrant,
   superAdminRecipients,
+  superAdminRecipientsSql,
 } from './break-glass';
 export type {
   BreakGlassAccount,
@@ -65,6 +66,7 @@ export type {
   BreakGlassClosed,
   BreakGlassOpened,
   BreakGlassRefusal,
+  SqlTag,
 } from './break-glass';
 export {
   DEFAULT_FAILOVER_THRESHOLD,

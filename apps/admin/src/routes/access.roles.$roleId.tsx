@@ -6,13 +6,14 @@ import {
   StatusBadge,
   type DataTableColumn,
 } from '@1minitman/ui-web';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
 import { ChevronLeft } from 'lucide-react';
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
   grantsQuery,
   permissionsQuery,
+  roleHistoryQuery,
   roleQuery,
   useAdminNames,
   useCityNames,
@@ -32,8 +33,10 @@ import {
   SentNotices,
   useSent,
 } from '../access/rbac-ui';
-import { formatDay } from '../auth/format';
-import { t } from '../lib/i18n';
+import { formatDay, formatDayTime } from '../auth/format';
+import { reasonPreview } from '../lib/approvals';
+import { auditTime } from '../lib/audit';
+import { t, type MessageKey } from '../lib/i18n';
 import { dataTableLabels } from '../lib/labels';
 import {
   adminName,
@@ -43,17 +46,24 @@ import {
   type Grant,
   type Permission,
 } from '../lib/rbac';
+import { historyLine, namesCity } from '../lib/role-history';
 import { PageHeader } from '../shell/page-header';
 import { useMediaQuery } from '../shell/use-media-query';
 
 // Admin spec A05 `/access/roles/:id` (MOD-01-ADM-03a), boards A05b and, below 600 px, A05g.
 // The role's permissions grouped by domain with their flags, and its holders: live grants, then
-// ended ones. The History tab is not shown: no read gives a role's history (GAP-MOD01-41). With
+// ended ones; and its history (P-0321), the audit rows of `GET /roles/{role_id}/history`
+// (TRX-183) under `roles.read`, which the shell already requires to open the page. With
 // `roles.manage` (MOD-01-ADM-03b): copy, edit, retire or restore, and "Grant to an admin".
 export const Route = createFileRoute('/access/roles/$roleId')({ component: RoleDetail });
 
-type Tab = 'permissions' | 'holders';
-const TABS: readonly Tab[] = ['permissions', 'holders'];
+type Tab = 'permissions' | 'holders' | 'history';
+const TABS: readonly Tab[] = ['permissions', 'holders', 'history'];
+const TAB_LABEL: Record<Tab, MessageKey> = {
+  permissions: 'admin.role.tab_permissions',
+  holders: 'admin.role.tab_holders',
+  history: 'admin.role.tab_history',
+};
 
 function RoleDetail() {
   const { roleId } = Route.useParams();
@@ -217,16 +227,26 @@ function RoleDetail() {
             canGrant={canManage && role.data.archived_at === null}
           />
         }
+        history={<History roleId={roleId} names={names} />}
       />
     </>
   );
 }
 
-/** The Permissions and Holders tabs, with arrow keys between them (WAI-ARIA tabs). */
-function RoleTabs({ permissions, holders }: { permissions: ReactNode; holders: ReactNode }) {
+/** The Permissions, Holders and History tabs, with arrow keys between them (WAI-ARIA tabs). */
+function RoleTabs({
+  permissions,
+  holders,
+  history,
+}: {
+  permissions: ReactNode;
+  holders: ReactNode;
+  history: ReactNode;
+}) {
   const [tab, setTab] = useState<Tab>('permissions');
   const id = useId();
-  const refs = useRef<Record<Tab, HTMLButtonElement | null>>({ permissions: null, holders: null });
+  const panels: Record<Tab, ReactNode> = { permissions, holders, history };
+  const refs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
   const move = (event: KeyboardEvent) => {
     const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
     if (step === 0) return;
@@ -261,7 +281,7 @@ function RoleTabs({ permissions, holders }: { permissions: ReactNode; holders: R
               tab === value ? 'border-fg text-fg' : 'border-transparent text-fg-2'
             }`}
           >
-            {t(value === 'permissions' ? 'admin.role.tab_permissions' : 'admin.role.tab_holders')}
+            {t(TAB_LABEL[value])}
           </button>
         ))}
       </div>
@@ -271,9 +291,87 @@ function RoleTabs({ permissions, holders }: { permissions: ReactNode; holders: R
         aria-labelledby={`${id}-${tab}`}
         className="pt-2"
       >
-        {tab === 'permissions' ? permissions : holders}
+        {panels[tab]}
       </div>
     </>
+  );
+}
+
+/**
+ * The role's audit rows, newest first (board A-A05b): when, what, and who. The board draws no
+ * pager, so more rows come as the console's "Show more" (as on Notifications). The "who" line
+ * names the actor, and the approver when the row's request was approved (TRX-195).
+ */
+function History({ roleId, names }: { roleId: string; names: ReadonlyMap<string, string> }) {
+  const pages = useInfiniteQuery(roleHistoryQuery(roleId));
+  const entries = pages.data?.pages.flatMap((page) => page.items) ?? [];
+  const { names: cities } = useCityNames(namesCity(entries));
+
+  if (pages.isPending) return <Loading />;
+  if (pages.isError && entries.length === 0) {
+    return (
+      <LoadFailed
+        title={t('admin.role.history_load_failed')}
+        error={pages.error}
+        onRetry={() => void pages.refetch()}
+      />
+    );
+  }
+  if (entries.length === 0) {
+    return (
+      <div data-testid="role.history-empty">
+        <EmptyState title={t('admin.role.history_none')} />
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-4 pt-2" data-testid="role.history">
+      <ol className="flex list-none flex-col gap-3.5" data-testid="role.history-list">
+        {entries.map((entry) => {
+          const line = historyLine(entry, { cities }, names);
+          return (
+            <li key={`${entry.created_at}/${entry.id}`} className="flex gap-4">
+              <time
+                dateTime={entry.created_at}
+                title={auditTime(entry.created_at).utc}
+                className="w-36 shrink-0 font-mono text-caption text-fg-2"
+              >
+                {formatDayTime(entry.created_at)}
+              </time>
+              <div className="min-w-0">
+                <p className="font-bold">{line.what}</p>
+                <p className="text-body-sm text-fg-2">{line.who}</p>
+                {entry.reason ? (
+                  <p className="text-body-sm text-fg-2" title={entry.reason}>
+                    {t('admin.role.history_reason', { reason: reasonPreview(entry.reason) })}
+                  </p>
+                ) : null}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      {pages.isFetchNextPageError ? (
+        <LoadFailed
+          title={t('admin.role.history_load_failed')}
+          error={pages.error}
+          onRetry={() => void pages.fetchNextPage()}
+        />
+      ) : null}
+      {pages.hasNextPage && !pages.isFetchNextPageError ? (
+        <div>
+          <Button
+            variant="secondary"
+            size="compact"
+            data-testid="role.history-more"
+            disabled={pages.isFetchingNextPage}
+            onClick={() => void pages.fetchNextPage()}
+          >
+            {t('admin.role.history_more')}
+          </Button>
+        </div>
+      ) : null}
+    </div>
   );
 }
 

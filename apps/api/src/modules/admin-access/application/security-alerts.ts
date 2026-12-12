@@ -14,6 +14,7 @@ export const ALERT_RULES = [
   'spray',
   'offhours_super_admin',
   'passkey_anomaly',
+  'new_trusted_device',
 ] as const;
 export type AlertRule = (typeof ALERT_RULES)[number];
 
@@ -57,7 +58,7 @@ export interface AlertRow {
 export interface AlertListQuery {
   limit: 25 | 50 | 100;
   cursor?: string;
-  sort: 'created_at';
+  sort: 'created_at:desc';
 }
 
 export interface AlertListFilter {
