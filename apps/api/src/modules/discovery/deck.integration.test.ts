@@ -2,6 +2,9 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { sql } from 'drizzle-orm';
+import { createDeck } from './application/deck';
+import type { DeckCache } from './application/deck-ports';
+import type { DeckCandidate } from './domain/deck';
 import { postgresDeckReader } from './infrastructure/deck-reader';
 import { visibleToViewer } from './infrastructure/visibility';
 
@@ -116,6 +119,59 @@ describe.skipIf(!memberUrl || !adminUrl)(
         sql`INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES (${blocker}::uuid, ${viewer}::uuid, 'spec_profile')`,
       );
       expect(await reader().cards(viewer, [hidden, blocker])).toEqual([]);
+    });
+
+    test('a cached page: a candidate banned, and one the viewer hid, since the cache was built are dropped', async () => {
+      const viewer = await newMember();
+      const pool = [];
+      for (let i = 0; i < 13; i += 1) pool.push(await newMember());
+      const ranked: DeckCandidate[] = pool.map((userId, i) => ({
+        userId,
+        spotlight: false,
+        sharedSpecs: [],
+        lastActiveAt: '2026-12-12T08:00:00.000Z',
+        distanceKm: i,
+      }));
+      const store = new Map<string, DeckCandidate[]>();
+      const cache: DeckCache = {
+        get: (_m, tab) => Promise.resolve(store.get(tab) ?? null),
+        set: (_m, tab, list) => (store.set(tab, [...list]), Promise.resolve()),
+      };
+      const served = new Set<string>();
+      const deck = createDeck({
+        // The source keeps answering the list it cached: the reader alone must drop the two.
+        candidates: { candidates: () => Promise.resolve(ranked) },
+        cache,
+        served: {
+          has: (_m, target) => Promise.resolve(served.has(target)),
+          add: (_m, targets) => (targets.forEach((t) => served.add(t)), Promise.resolve()),
+        },
+        reader: reader(),
+        consent: {
+          sensitiveSets: () => Promise.resolve(new Map()),
+          hasConsent: () => Promise.resolve(false),
+        },
+        signer: { sign: () => Promise.resolve(null) },
+        presence: { present: () => Promise.resolve(new Set<string>()) },
+        restriction: { restrictedFrom: () => Promise.resolve(false) },
+        entitlements: { international: () => Promise.resolve(false) },
+        quota: {
+          remaining: () => Promise.resolve({ used: 0, limit: 25, remaining: 25 }),
+          outstanding: () => Promise.resolve(0),
+          capProblem: () => Promise.resolve({}),
+        },
+      });
+      const ids = async () =>
+        ((await deck.deck(viewer, 'for_you')) as { cards: { user_id: string }[] }).cards.map(
+          (card) => card.user_id,
+        );
+      expect(await ids()).toEqual(pool.slice(0, 10));
+      const [banned, hidden, kept] = pool.slice(10);
+      await admin.db.execute(sql`UPDATE users SET status = 'banned' WHERE id = ${banned}::uuid`);
+      await admin.db.execute(
+        sql`INSERT INTO hidden_profiles (user_id, hidden_user_id) VALUES (${viewer}::uuid, ${hidden}::uuid)`,
+      );
+      expect(await ids()).toEqual([kept!]);
     });
 
     test('the viewer’s filters, defaulted without a preferences row; the city', async () => {

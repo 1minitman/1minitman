@@ -1,3 +1,4 @@
+import type { ProblemDetails } from '../../../platform/errors';
 import type { DeckCandidate } from '../domain/deck';
 
 export type { ServedSet } from './served-set';
@@ -60,7 +61,17 @@ export interface EntitlementCheck {
   international(memberId: string): Promise<boolean>;
 }
 
-/** Follow-up (MOD-07-API-03, P-0429): the daily counter, read only. */
+/**
+ * The daily spec quota (MOD-07-API-03, P-0429; its adapter is the follow-up's, over
+ * `specQuota`). Only a reaction spends (TRX-237); a served card does not. `remaining` is null with
+ * no cap. `outstanding` counts today's served cards the member has not reacted to yet.
+ * `capProblem` is the 402 body, the reaction route's own (`specQuota.capPayload`).
+ */
 export interface QuotaPort {
-  peek(memberId: string): Promise<{ used: number; limit: number | null }>;
+  remaining(
+    memberId: string,
+    localDay: string,
+  ): Promise<{ used: number; limit: number | null; remaining: number | null }>;
+  outstanding(memberId: string, localDay: string): Promise<number>;
+  capProblem(memberId: string, used: number, limit: number): Promise<ProblemDetails>;
 }

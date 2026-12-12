@@ -1,11 +1,11 @@
 import { ProblemError } from '../../../platform/errors';
 import {
   DECK_CACHE_SIZE,
-  DECK_PAGE_SIZE,
   DEFAULT_SCARCITY_THRESHOLD,
   distanceBand,
   emptyReason,
   needsRefill,
+  pageAllowance,
   parseDistanceBands,
   positiveIntOr,
   rankCandidates,
@@ -54,7 +54,16 @@ export const createDeck = (deps: DeckDeps) => {
       if (await deps.restriction.restrictedFrom(memberId, 'discovery')) {
         throw new ProblemError('restricted');
       }
-      const quota = await deps.quota.peek(memberId);
+      const localDay = await deps.reader.localDay(memberId);
+      const counter = await deps.quota.remaining(memberId, localDay);
+      // Rule 11: at the cap the deck answers 402 with the reaction route's upsell body.
+      if (counter.remaining !== null && counter.limit !== null && counter.remaining <= 0) {
+        throw new ProblemError(
+          'quota_exhausted',
+          await deps.quota.capProblem(memberId, counter.used, counter.limit),
+        );
+      }
+      const quota = { used: counter.used, limit: counter.limit };
       if (tab === 'international') {
         if (!(await deps.entitlements.international(memberId))) {
           throw new ProblemError('entitlement', { entitlement: 'discovery.international' });
@@ -70,7 +79,10 @@ export const createDeck = (deps: DeckDeps) => {
           };
         }
       }
-      const localDay = await deps.reader.localDay(memberId);
+      const allowance =
+        counter.remaining === null
+          ? pageAllowance(null, 0)
+          : pageAllowance(counter.remaining, await deps.quota.outstanding(memberId, localDay));
       const servedOf = async (candidates: readonly DeckCandidate[]) => {
         const seen = new Set<string>();
         for (const { userId } of candidates) {
@@ -85,7 +97,7 @@ export const createDeck = (deps: DeckDeps) => {
         cached = rankCandidates(await deps.candidates.candidates(memberId, tab, DECK_CACHE_SIZE));
         seen = await servedOf(cached);
       }
-      const { page, rest } = servePage(cached, seen, DECK_PAGE_SIZE);
+      const { page, rest } = servePage(cached, seen, allowance);
       await deps.cache.set(memberId, tab, rest);
       if (page.length > 0) {
         await deps.served.add(
@@ -131,7 +143,8 @@ export const createDeck = (deps: DeckDeps) => {
       }
 
       const result: Record<string, unknown> = { tab, cards, quota, next_cursor: null };
-      if (cards.length === 0) {
+      // A page held back by the quota (cards still waiting for a reaction) is not an empty deck.
+      if (cards.length === 0 && allowance > 0) {
         result.empty = {
           reason: emptyReason(cached.length),
           filters: await deps.reader.filters(memberId),

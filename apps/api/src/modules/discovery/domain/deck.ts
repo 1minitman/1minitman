@@ -51,6 +51,16 @@ export const servePage = <T extends { userId: string }>(
   return { page: fresh.slice(0, size), rest: fresh.slice(size) };
 };
 
+/**
+ * How many cards a page may hold (rule 11, GAP-MOD07-07): never more unreacted cards in the
+ * member's hands than the quota left, so paging cannot pass the cap without reacting. No cap: a
+ * full page.
+ */
+export const pageAllowance = (remaining: number | null, outstanding: number): number =>
+  remaining === null
+    ? DECK_PAGE_SIZE
+    : Math.max(0, Math.min(DECK_PAGE_SIZE, remaining - outstanding));
+
 export const needsRefill = (remaining: number): boolean => remaining < DECK_REFILL_BELOW;
 
 /** `discovery.distance_bands_km`: positive whole kilometres, ascending, each once; else the seed. */
