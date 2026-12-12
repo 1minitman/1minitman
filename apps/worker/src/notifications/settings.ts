@@ -1,6 +1,7 @@
 import {
   createConsoleEmailSender,
   createConsoleSmsSender,
+  createExpoPushSender,
   createResendEmailSender,
   createTermiiSmsSender,
   createTwilioSmsSender,
@@ -12,7 +13,7 @@ import {
 } from '@1minitman/messaging';
 import { createFieldCipher, fieldKeySourceFromEnv } from '@1minitman/storage';
 import { RedisClient } from 'bun';
-import { SMS_SEND_TIMEOUT_MS, type DeliverySettings } from './deliver';
+import { PUSH_SEND_TIMEOUT_MS, SMS_SEND_TIMEOUT_MS, type DeliverySettings } from './deliver';
 import { createInboxSignal, type InboxRedis } from './inbox-signal';
 
 // What `notifications.deliver` needs from the process, read when each run starts (as the export
@@ -30,6 +31,8 @@ import { createInboxSignal, type InboxRedis } from './inbox-signal';
 //     through TWILIO_MESSAGING_SERVICE_SID, or outside production through TWILIO_FROM_NUMBER.
 //     Production without the Messaging Service, or a malformed SID or number, leaves no sender;
 //   - on `local`, the console sink stands in for each vendor without a sender;
+// - the push sender (TRX-191): Expo, in every environment, since Expo takes sends without
+//   EXPO_PUSH_ACCESS_TOKEN; the token is sent when it is set (enhanced push security);
 // - REDIS_URL, for the inbox signal after the commit (GAP-MOD11-16). Without it the inbox row is
 //   still written and the badge rebuilds on read. The job closes the client at the end of a run.
 
@@ -108,12 +111,18 @@ export const deliverySettingsFromEnv = (
       smsSenders[vendor] ??= createConsoleSmsSender(out);
     }
   }
+  const accessToken = setting(env, 'EXPO_PUSH_ACCESS_TOKEN');
+  const push = createExpoPushSender({
+    timeoutMs: PUSH_SEND_TIMEOUT_MS,
+    ...(accessToken ? { accessToken } : {}),
+  });
   const redisUrl = setting(env, 'REDIS_URL');
   const consoleOrigin = setting(env, 'ADMIN_CONSOLE_ORIGIN');
   const siteUrl = setting(env, 'PUBLIC_SITE_URL');
   return {
     sender,
     smsSenders,
+    push,
     inbox: redisUrl ? createInboxSignal(connect(redisUrl)) : null,
     cipher: source ? createFieldCipher(source) : null,
     ...(consoleOrigin ? { consoleOrigin } : {}),
