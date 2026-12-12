@@ -1,3 +1,4 @@
+import { codePointLength } from '@1minitman/contracts';
 import { ProblemError } from '../../../platform/errors';
 import {
   appealUntil,
@@ -38,7 +39,8 @@ export const createAppealService = ({ store, now = () => new Date() }: AppealSer
           await tx.config('appeals.restricted_text_max'),
           DEFAULT_RESTRICTED_APPEAL_TEXT_MAX,
         );
-        if (body.text.length > max) {
+        // Code points, as `char_length` and the client count them (an emoji is one).
+        if (codePointLength(body.text) > max) {
           throw new ProblemError('validation', {
             errors: [{ path: 'text', code: 'too_long', message: `At most ${max} characters.` }],
           });

@@ -112,6 +112,15 @@ describe.skipIf(!memberUrl || !adminUrl)(
       });
     });
 
+    test('a sanction that starts later is not live yet', async () => {
+      const member = await newMember('active');
+      await admin.db.execute(sql`
+      INSERT INTO account_restrictions (user_id, kind, source, reason_code, starts_at, ends_at)
+      VALUES (${member}::uuid, 'restricted', 'moderator', 'harassment',
+              now() + interval '1 day', now() + interval '8 days')`);
+      expect(await standing.read(member)).toMatchObject({ restriction: null, can_appeal: false });
+    });
+
     test('an appeal opens an appeal case due within appeals.sla_hours, linked both ways', async () => {
       const member = await newMember();
       const id = await sanction(member, 'suspended');

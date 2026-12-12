@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ACCOUNT_STATUSES } from './member-me';
+import { boundedText } from './text';
 
 // MOD-05-API-07 (P-0394, TRX-209): the member's own standing (H6, AS1) and their appeal (MOD-05
 // plan §4.1, rule 19; TRX-005: suspended and banned accounts reach these routes in a limited
@@ -23,8 +24,8 @@ export const APPEAL_STATUSES = [
 /** What H6 and AS1 offer, from the account's state. */
 export const ACCOUNT_STATUS_ACTIONS = ['appeal', 'export', 'help', 'sign_out'] as const;
 
-/** `appeals.text` (CHECK 1–1500). */
-export const AppealTextSchema = z.string().trim().min(1).max(1500);
+/** `appeals.text` (CHECK `char_length` 1–1500: code points, as `boundedText` counts). */
+export const AppealTextSchema = boundedText({ min: 1, max: 1500, multiline: true });
 
 export const AccountStandingSchema = z
   .object({

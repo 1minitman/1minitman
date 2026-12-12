@@ -3062,9 +3062,7 @@
             "format": "uuid"
           },
           "text": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1500
+            "type": "string"
           }
         },
         "required": [

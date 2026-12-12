@@ -283,6 +283,11 @@ describe('POST /v1/appeals (service, rule 19)', () => {
         )
       ).code,
     ).toBe('validation');
+    // An emoji is one character, as the database and the client count it.
+    const emoji = harness({ own, config: { 'appeals.restricted_text_max': 10 } });
+    expect(
+      (await emoji.appeals.submit(MEMBER, { restriction_id: R1, text: '🙂'.repeat(10) })).status,
+    ).toBe('submitted');
     // A suspension's appeal is held to the column's 1500 only (the contract).
     const suspended = harness({ config: { 'appeals.restricted_text_max': 10 } });
     expect(
