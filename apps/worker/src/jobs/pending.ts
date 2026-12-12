@@ -8,7 +8,6 @@ import type { PendingJob } from '../platform/catalogue';
  * test fails while a job is in both, or in neither.
  */
 export const pendingJobs: readonly PendingJob[] = [
-  { name: 'media.transcribe', owner: 'MOD-04' },
   { name: 'restrictions.expire', owner: 'MOD-05' },
   { name: 'badge.autodecide', owner: 'MOD-06' },
   { name: 'badge.refund', owner: 'MOD-06' },
@@ -60,7 +59,6 @@ export const pendingJobs: readonly PendingJob[] = [
   { name: 'export.build', owner: 'MOD-16' },
   { name: 'exports.purge', owner: 'MOD-16' },
   { name: 'holds.review', owner: 'MOD-16' },
-  { name: 'retention.purge', owner: 'MOD-16', task: 'MOD-16-WRK-03' },
   { name: 'sensitive.erase', owner: 'MOD-16' },
   { name: 'edge.import', owner: 'MOD-17' },
   { name: 'ip_rollups.purge', owner: 'MOD-17' },

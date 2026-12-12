@@ -13,6 +13,10 @@ import { exportStorageFromProcess } from '../exports/settings';
 import { placeholderProvidersFromProcess } from '../media/placeholders';
 import { mediaStorageFromProcess } from '../media/settings';
 import { createMediaProcess } from './media-process';
+import { createMediaTranscribe } from './media-transcribe';
+import { createRetentionPurge } from './retention-purge';
+import { mediaRetentionPart } from '../media/purge';
+import { placeholderTranscriber } from '../media/transcriber';
 import { deliverySettingsFromProcess } from '../notifications/settings';
 import { createNotificationsDeliver } from './notifications-deliver';
 import { partitionsEnsure } from './partitions-ensure';
@@ -58,4 +62,17 @@ export const jobs: JobDefinition[] = [
   // whose bucket or directory is read when each run starts.
   createVendorHealth({ fetcher: fetch }),
   createI18nPublishCheck({ source: snapshotSourceFromProcess }),
+  // MOD-04-WRK-02 (TRX-207): voice-prompt transcripts behind the PLACEHOLDER transcriber
+  // (GAP-MOD04-14), and retention.purge as a list of parts (MOD-16-WRK-03 adds the rest).
+  createMediaTranscribe({
+    storage: mediaStorageFromProcess,
+    transcriber: placeholderTranscriber(process.env.APP_ENV ?? 'local'),
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
+  createRetentionPurge([
+    mediaRetentionPart({
+      storage: mediaStorageFromProcess,
+      appEnv: process.env.APP_ENV ?? 'local',
+    }),
+  ]),
 ];
