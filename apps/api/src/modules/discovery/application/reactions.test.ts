@@ -12,7 +12,7 @@ import { previousDay } from './served-set';
 
 const MEMBER = '01936f8e-0000-7000-8000-000000000001';
 const TARGET = '01936f8e-0000-7000-8000-000000000002';
-const tx = {} as Tx;
+const tx = { transaction: (fn: (savepoint: Tx) => Promise<unknown>) => fn(tx) } as unknown as Tx;
 
 const store = (overrides: Partial<ReactionStore> = {}): ReactionStore => ({
   inMemberTx: (_memberId, fn) => fn(tx),
@@ -38,6 +38,13 @@ const service = (s: ReactionStore) =>
     outbox: { enqueue: () => Promise.resolve() },
     publish: () => Promise.resolve(),
     logger: createLogger('error'),
+    specLedger: {
+      read: () => Promise.resolve({ used: 0, limit: null }),
+      reactedOn: () => Promise.resolve(false),
+      spend: () => Promise.resolve({ allowed: true, used: 1, limit: null }),
+      role: () => Promise.resolve('ACTIVE'),
+    },
+    quotaCache: { get: () => Promise.resolve(null), put: () => Promise.resolve() },
   });
 
 const input = {

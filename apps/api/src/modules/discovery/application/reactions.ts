@@ -11,6 +11,14 @@ import type { PendingActionCapture } from './pending-action-capture';
 import type { PublishToUser, ReactionOutbox, ReactionStore } from './ports';
 import { previousDay, type ServedSet } from './served-set';
 import type { RestrictionCheck, RestrictionScope } from './shared-ports';
+import {
+  capPayload,
+  type QuotaCache,
+  type QuotaExhaustedDetails,
+  type QuotaSnapshot,
+  type SpecViewLedger,
+  unverifiedRole,
+} from './spec-quota';
 
 // MOD-07-API-04 (P-0430, TRX-234): reactions, Undo and Rewind (MOD-07 plan §4.1; §4.2 events
 // and outbox; §4.3 rules 1–9, 25–26).
@@ -21,6 +29,12 @@ import type { RestrictionCheck, RestrictionScope } from './shared-ports';
 // `match.created` / `maybe.created` events go to both members after the commit, never on a
 // replay, and a failed publish never fails the request (the match is already stored; the app
 // also reads it from the reaction answer and `GET /v1/matches/{id}`).
+//
+// MOD-07-API-03 (P-0429, TRX-237): the member's first reaction to a target in a local day spends a
+// spec view (`spend_spec_view()`, row-locked) before `record_reaction()`, in a savepoint with it:
+// at the cap the reaction is refused with `402 quota_exhausted` and nothing is written; a reaction
+// `record_reaction()` refuses gives the view back with the savepoint. A replayed `client_id`
+// never spends. Undo and Rewind never refund. The Redis fast path is updated after the commit.
 
 /** The Black Badge upsell (1MM-STD-13 §5.1). */
 export const BLACK_BADGE_UPSELL = 'B0';
@@ -81,6 +95,24 @@ type Applied =
   | { ok: true; outcome: ReactionOutcome; undoUntil: Date | null; made: MadeMatch | null }
   | { ok: false; refusal: Refusal };
 
+/** `Applied`, with the quota's part: the day's count after a spend, or the cap refusal. */
+type Counted =
+  | (Extract<Applied, { ok: true }> & {
+      spent: { localDay: string; snapshot: QuotaSnapshot } | null;
+    })
+  | Extract<Applied, { ok: false }>
+  | { ok: false; refusal: 'quota_exhausted'; cap: QuotaExhaustedDetails };
+
+/** Carries a refusal out of the spend savepoint, so the spend is rolled back with it. */
+class RollBackSpend extends Error {
+  constructor(readonly result: Extract<Counted, { ok: false }>) {
+    super('spend rolled back');
+  }
+}
+
+/** What a reaction at the cap does: a live one is refused; a replayed pending one is not. */
+type AtCap = 'refuse' | 'record_unspent';
+
 export interface ReactionsDeps {
   store: ReactionStore;
   servedSet: ServedSet;
@@ -90,6 +122,10 @@ export interface ReactionsDeps {
   outbox: ReactionOutbox;
   publish: PublishToUser;
   logger: Logger;
+  /** MOD-07-API-03: `usage_counters` through `spend_spec_view()`. */
+  specLedger: SpecViewLedger;
+  /** MOD-07-API-03: the Redis fast path, updated after the commit (best effort). */
+  quotaCache: QuotaCache;
   now?: () => Date;
 }
 
@@ -185,6 +221,70 @@ export const createReactions = (deps: ReactionsDeps): Reactions => {
     return { ok: true, outcome, undoUntil, made };
   };
 
+  /**
+   * `apply`, spending the day's spec view first when this is the actor's first reaction to the
+   * target in `localDay` (null: a replay, which never spends). The spend and the reaction share a
+   * savepoint, so a refusal of either leaves nothing behind.
+   */
+  const applyCounted = async (
+    tx: Tx,
+    actorId: string,
+    input: ReactInput,
+    now: Date,
+    localDay: string | null,
+    whenAtCap: AtCap,
+  ): Promise<Counted> => {
+    const unspent = async (on: Tx): Promise<Counted> => {
+      const result = await apply(on, actorId, input, now);
+      return result.ok ? { ...result, spent: null } : result;
+    };
+    if (localDay === null) return unspent(tx);
+    if (await deps.specLedger.reactedOn(tx, actorId, input.targetId, localDay)) return unspent(tx);
+    try {
+      return await tx.transaction(async (savepoint): Promise<Counted> => {
+        const spend = await deps.specLedger.spend(savepoint, actorId, localDay);
+        if (!spend.allowed) {
+          if (whenAtCap === 'record_unspent') return unspent(savepoint);
+          const role = await deps.specLedger.role(savepoint, actorId);
+          const exhausted = {
+            ok: false,
+            refusal: 'quota_exhausted',
+            // `allowed` is false only under a cap.
+            cap: capPayload({ role, used: spend.used, limit: spend.limit ?? spend.used }),
+          } as const;
+          // A Like or Somewhat without the Black Badge is refused for that first, so its pending
+          // action is still stored (rule 3); whatever `record_reaction()` answers is rolled back.
+          if (input.kind !== 'pass' && unverifiedRole(role)) {
+            const result = await apply(savepoint, actorId, input, now);
+            throw new RollBackSpend(result.ok ? exhausted : result);
+          }
+          throw new RollBackSpend(exhausted);
+        }
+        const result = await apply(savepoint, actorId, input, now);
+        if (!result.ok) throw new RollBackSpend(result);
+        return {
+          ...result,
+          spent: { localDay, snapshot: { used: spend.used, limit: spend.limit } },
+        };
+      });
+    } catch (error) {
+      if (error instanceof RollBackSpend) return error.result;
+      throw error;
+    }
+  };
+
+  /** After the commit: the fast path follows the authority; logged, never thrown. */
+  const cacheSpend = async (memberId: string, applied: Counted) => {
+    if (!applied.ok || !applied.spent) return;
+    try {
+      await deps.quotaCache.put(memberId, applied.spent.localDay, applied.spent.snapshot);
+    } catch (error) {
+      logger.warn('spec quota cache not updated', {
+        error: error instanceof Error ? error.message : 'unknown',
+      });
+    }
+  };
+
   /** Both members, after the commit; logged, never thrown. */
   const announce = async (actorId: string, targetId: string, made: MadeMatch | null) => {
     if (!made) return;
@@ -209,8 +309,16 @@ export const createReactions = (deps: ReactionsDeps): Reactions => {
     );
   };
 
-  /** The served-card rule (§4.3 rule 13; P-0430): today's set, or yesterday's across midnight. */
-  const requireServed = async (tx: Tx, memberId: string, targetId: string, now: Date) => {
+  /**
+   * The served-card rule (§4.3 rule 13; P-0430): today's set, or yesterday's across midnight.
+   * Returns the member's local day.
+   */
+  const requireServed = async (
+    tx: Tx,
+    memberId: string,
+    targetId: string,
+    now: Date,
+  ): Promise<string> => {
     const today = await store.localDay(tx, memberId, now);
     let served: boolean;
     try {
@@ -225,9 +333,13 @@ export const createReactions = (deps: ReactionsDeps): Reactions => {
     }
     // A card the member was never shown: answered as if the member did not exist.
     if (!served) throw new ProblemError('not_found');
+    return today;
   };
 
-  const refuse = (refusal: Refusal): never => {
+  const refuse = (refused: Extract<Counted, { ok: false }>): never => {
+    if (refused.refusal === 'quota_exhausted')
+      throw new ProblemError('quota_exhausted', refused.cap);
+    const { refusal } = refused;
     switch (refusal) {
       case 'restricted':
         throw new ProblemError('restricted');
@@ -255,16 +367,18 @@ export const createReactions = (deps: ReactionsDeps): Reactions => {
     async react(memberId, input) {
       if (input.targetId === memberId) throw selfReaction();
       const now = clock();
-      const applied = await store.inMemberTx(memberId, async (tx) => {
-        // Rule 26: an outbox replay returns the first outcome, whatever changed since.
+      const applied = await store.inMemberTx(memberId, async (tx): Promise<Counted> => {
+        // Rule 26: an outbox replay returns the first outcome, whatever changed since, and
+        // spends nothing.
+        let localDay: string | null = null;
         if (!(await store.isReplay(tx, memberId, input.clientReactionId))) {
-          if (await restricted(tx, memberId)) return { ok: false, refusal: 'restricted' } as const;
-          await requireServed(tx, memberId, input.targetId, now);
+          if (await restricted(tx, memberId)) return { ok: false, refusal: 'restricted' };
+          localDay = await requireServed(tx, memberId, input.targetId, now);
           if (!(await store.targetAvailable(tx, memberId, input.targetId))) {
-            return { ok: false, refusal: 'target_unavailable' } as const;
+            return { ok: false, refusal: 'target_unavailable' };
           }
         }
-        const result = await apply(tx, memberId, input, now);
+        const result = await applyCounted(tx, memberId, input, now, localDay, 'refuse');
         if (!result.ok && result.refusal === 'verification_required' && input.kind !== 'pass') {
           // Rule 3: stored for replay after approval, committed with nothing else.
           await deps.pendingCapture.capture(tx, {
@@ -277,7 +391,8 @@ export const createReactions = (deps: ReactionsDeps): Reactions => {
         }
         return result;
       });
-      if (!applied.ok) return refuse(applied.refusal);
+      if (!applied.ok) return refuse(applied);
+      await cacheSpend(memberId, applied);
       await announce(memberId, input.targetId, applied.made);
       const { outcome, undoUntil } = applied;
       const match =
@@ -329,19 +444,24 @@ export const createReactions = (deps: ReactionsDeps): Reactions => {
       const now = clock();
       // `pending_actions` keeps no surface; the function's default is used.
       const input: ReactInput = { targetId, kind, clientReactionId, surface: 'for_you' };
-      const applied = await store.inMemberTx(memberId, async (tx): Promise<Applied> => {
+      const applied = await store.inMemberTx(memberId, async (tx): Promise<Counted> => {
         // A retry after a crash finds its own reaction and returns the first outcome.
+        let localDay: string | null = null;
         if (!(await store.isReplay(tx, memberId, clientReactionId))) {
           if (await restricted(tx, memberId)) return { ok: false, refusal: 'restricted' };
           if (!(await store.targetAvailable(tx, memberId, targetId))) {
             return { ok: false, refusal: 'target_unavailable' };
           }
+          localDay = await store.localDay(tx, memberId, now);
         }
-        return apply(tx, memberId, input, now);
+        // P-0429: a first reaction of the day spends like a live one; at the cap it is still
+        // recorded, unspent (the member's intent from before approval; GAP-MOD07-26).
+        return applyCounted(tx, memberId, input, now, localDay, 'record_unspent');
       });
       // Restricted, blocked pair, target gone or unavailable, still not verified, self: it can
       // never apply.
       if (!applied.ok) return 'dropped';
+      await cacheSpend(memberId, applied);
       await announce(memberId, targetId, applied.made);
       return 'done';
     },
