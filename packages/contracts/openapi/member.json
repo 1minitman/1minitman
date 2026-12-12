@@ -3377,21 +3377,112 @@
         ],
         "additionalProperties": false
       },
-      "Deck": {
+      "DmRequest": {
         "type": "object",
         "properties": {
-          "tab": {
-            "$ref": "#/components/schemas/DeckTab"
+          "id": {
+            "type": "string",
+            "format": "uuid"
           },
-          "cards": {
+          "conversation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DmKind"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DmStatus"
+          },
+          "recipient_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1
+          },
+          "prompt_answer_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "is_cross_border": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "conversation_id",
+          "kind",
+          "status",
+          "recipient_id",
+          "note",
+          "prompt_answer_id",
+          "is_cross_border",
+          "created_at",
+          "expires_at"
+        ]
+      },
+      "DmKind": {
+        "type": "string",
+        "enum": [
+          "direct_spec",
+          "group_member"
+        ]
+      },
+      "DmStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "accepted",
+          "declined",
+          "blocked",
+          "expired",
+          "filtered"
+        ]
+      },
+      "DirectSpecRequest": {
+        "type": "object",
+        "properties": {
+          "target_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "prompt_answer_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "target_id",
+          "note"
+        ],
+        "additionalProperties": false
+      },
+      "RequestsPage": {
+        "type": "object",
+        "properties": {
+          "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/SpecCard"
-            },
-            "maxItems": 10
-          },
-          "quota": {
-            "$ref": "#/components/schemas/DeckQuota"
+              "$ref": "#/components/schemas/InboxRequest"
+            }
           },
           "next_cursor": {
             "type": [
@@ -3400,30 +3491,70 @@
             ],
             "minLength": 1
           },
-          "scarcity": {
-            "$ref": "#/components/schemas/DeckScarcity"
-          },
-          "empty": {
-            "$ref": "#/components/schemas/DeckEmpty"
-          },
-          "opening_soon": {
-            "$ref": "#/components/schemas/DeckOpeningSoon"
+          "has_more": {
+            "type": "boolean"
           }
         },
         "required": [
-          "tab",
-          "cards",
-          "quota",
-          "next_cursor"
+          "items",
+          "next_cursor",
+          "has_more"
         ]
       },
-      "DeckTab": {
-        "type": "string",
-        "enum": [
-          "for_you",
-          "nearby",
-          "new",
-          "international"
+      "InboxRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "conversation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DmKind"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DmStatus"
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1
+          },
+          "prompt_answer_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "is_cross_border": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sender": {
+            "$ref": "#/components/schemas/SpecCard"
+          }
+        },
+        "required": [
+          "id",
+          "conversation_id",
+          "kind",
+          "status",
+          "note",
+          "prompt_answer_id",
+          "is_cross_border",
+          "created_at",
+          "expires_at",
+          "sender"
         ]
       },
       "SpecCard": {
@@ -3476,6 +3607,84 @@
           "distance_band",
           "shared_specs",
           "active_now"
+        ]
+      },
+      "RequestAccepted": {
+        "type": "object",
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "notice": {
+            "$ref": "#/components/schemas/FairUseNotice"
+          }
+        },
+        "required": [
+          "conversation_id"
+        ]
+      },
+      "FairUseNotice": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "chat.fair_use"
+            ]
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "Deck": {
+        "type": "object",
+        "properties": {
+          "tab": {
+            "$ref": "#/components/schemas/DeckTab"
+          },
+          "cards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpecCard"
+            },
+            "maxItems": 10
+          },
+          "quota": {
+            "$ref": "#/components/schemas/DeckQuota"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "scarcity": {
+            "$ref": "#/components/schemas/DeckScarcity"
+          },
+          "empty": {
+            "$ref": "#/components/schemas/DeckEmpty"
+          },
+          "opening_soon": {
+            "$ref": "#/components/schemas/DeckOpeningSoon"
+          }
+        },
+        "required": [
+          "tab",
+          "cards",
+          "quota",
+          "next_cursor"
+        ]
+      },
+      "DeckTab": {
+        "type": "string",
+        "enum": [
+          "for_you",
+          "nearby",
+          "new",
+          "international"
         ]
       },
       "DeckQuota": {
@@ -4269,20 +4478,6 @@
           "outcome"
         ]
       },
-      "FairUseNotice": {
-        "type": "object",
-        "properties": {
-          "key": {
-            "type": "string",
-            "enum": [
-              "chat.fair_use"
-            ]
-          }
-        },
-        "required": [
-          "key"
-        ]
-      },
       "IntroDecisionRequest": {
         "type": "object",
         "properties": {
@@ -4548,201 +4743,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "DmRequest": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "conversation_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/DmKind"
-          },
-          "status": {
-            "$ref": "#/components/schemas/DmStatus"
-          },
-          "recipient_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "note": {
-            "type": "string",
-            "minLength": 1
-          },
-          "prompt_answer_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "is_cross_border": {
-            "type": "boolean"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "conversation_id",
-          "kind",
-          "status",
-          "recipient_id",
-          "note",
-          "prompt_answer_id",
-          "is_cross_border",
-          "created_at",
-          "expires_at"
-        ]
-      },
-      "DmKind": {
-        "type": "string",
-        "enum": [
-          "direct_spec",
-          "group_member"
-        ]
-      },
-      "DmStatus": {
-        "type": "string",
-        "enum": [
-          "pending",
-          "accepted",
-          "declined",
-          "blocked",
-          "expired",
-          "filtered"
-        ]
-      },
-      "DirectSpecRequest": {
-        "type": "object",
-        "properties": {
-          "target_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "note": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200
-          },
-          "prompt_answer_id": {
-            "type": "string",
-            "format": "uuid"
-          }
-        },
-        "required": [
-          "target_id",
-          "note"
-        ],
-        "additionalProperties": false
-      },
-      "RequestsPage": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/InboxRequest"
-            }
-          },
-          "next_cursor": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "minLength": 1
-          },
-          "has_more": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "items",
-          "next_cursor",
-          "has_more"
-        ]
-      },
-      "InboxRequest": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "conversation_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/DmKind"
-          },
-          "status": {
-            "$ref": "#/components/schemas/DmStatus"
-          },
-          "note": {
-            "type": "string",
-            "minLength": 1
-          },
-          "prompt_answer_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "is_cross_border": {
-            "type": "boolean"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "sender": {
-            "$ref": "#/components/schemas/SpecCard"
-          }
-        },
-        "required": [
-          "id",
-          "conversation_id",
-          "kind",
-          "status",
-          "note",
-          "prompt_answer_id",
-          "is_cross_border",
-          "created_at",
-          "expires_at",
-          "sender"
-        ]
-      },
-      "RequestAccepted": {
-        "type": "object",
-        "properties": {
-          "conversation_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "notice": {
-            "$ref": "#/components/schemas/FairUseNotice"
-          }
-        },
-        "required": [
-          "conversation_id"
-        ]
       },
       "CallJoin": {
         "type": "object",
@@ -10085,6 +10085,430 @@
         }
       }
     },
+    "/v1/direct-specs": {
+      "post": {
+        "tags": [
+          "Direct Specs"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Send a Direct Spec (D11)",
+        "description": "Gold only (403 `entitlement`, upsell `D15` Gold); `direct_specs.per_week` (20 a week) and at most `gold.new_account_abroad_ds_7d` abroad in the first 7 days of Gold: 402 `quota_exhausted` with `limit` and `used` (rule 16). `note` is 1 to `direct_spec.note_max` characters; the contact-detail filter refuses it with 422 `safety_filter`. 403 `restricted`; a member who cannot be reached (hidden, gone, or a block either way) is 404 `not_found`, so a block is never told; 409 `conversation_exists` for a pending request or a live thread (`uq_dm_pending_pair`, `uq_conv_live_pair`; rule 17). The answer’s `status` is `pending` or `filtered`. Idempotent by `uq_dm_pending_pair`; an `Idempotency-Key` is also accepted (Recommendation, §4.1).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DirectSpecRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DmRequest"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "`quota_exhausted`: Quota exhausted",
+            "x-problem-codes": [
+              "quota_exhausted"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`entitlement`: Entitlement required; `restricted`: Account restricted",
+            "x-problem-codes": [
+              "entitlement",
+              "restricted"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`conversation_exists`: Conversation exists; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "x-problem-codes": [
+              "conversation_exists",
+              "idempotency_key_reused",
+              "idempotency_in_progress"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed; `safety_filter`: Safety filter",
+            "x-problem-codes": [
+              "validation",
+              "safety_filter"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/requests": {
+      "get": {
+        "tags": [
+          "Direct Specs"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Message requests (H7)",
+        "description": "`list` `pending` (default) or `filtered` (likely spam; rule 18), with the sender’s card. The sender never sees read status before acceptance (rule 12).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "filtered"
+              ],
+              "default": "pending"
+            },
+            "required": false,
+            "name": "list",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestsPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/requests/{id}/accept": {
+      "post": {
+        "tags": [
+          "Direct Specs"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Accept a request (H7, H8)",
+        "description": "Opens the conversation (`state` `open`, `opened_via` `dm_accepted`) and uses a slot (rule 18): 403 `conversation_limit` at the limit (upsell `D15` Premium or Gold), 403 `entitlement` without `chat.full`. 409 `not_pending` when the request was already answered or expired. Sends `request.updated`. Carries the fair-use `notice` past the Gold soft cap (TRX-001).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The conversation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestAccepted"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`conversation_limit`: Conversation limit; `entitlement`: Entitlement required",
+            "x-problem-codes": [
+              "conversation_limit",
+              "entitlement"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_pending`: Not pending",
+            "x-problem-codes": [
+              "not_pending"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/requests/{id}/decline": {
+      "post": {
+        "tags": [
+          "Direct Specs"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Decline a request (H7)",
+        "description": "The conversation closes with `closed_reason` `declined`; sends `request.updated` and `conversation.closed`. 409 `not_pending` when the request was already answered or expired.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Declined."
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_pending`: Not pending",
+            "x-problem-codes": [
+              "not_pending"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/discovery/deck": {
       "get": {
         "tags": [
@@ -12259,435 +12683,6 @@
             "description": "`validation`: Validation failed",
             "x-problem-codes": [
               "validation"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/direct-specs": {
-      "post": {
-        "tags": [
-          "Direct Specs"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "Send a Direct Spec (D11)",
-        "description": "Gold only (403 `entitlement`, upsell `D15` Gold); `direct_specs.per_week` (20 a week) and at most `gold.new_account_abroad_ds_7d` abroad in the first 7 days of Gold: 402 `quota_exhausted` with `limit` and `used` (rule 16). `note` is 1 to `direct_spec.note_max` characters; the contact-detail filter refuses it with 422 `safety_filter`. 403 `restricted`, 403 `blocked`; 409 `conversation_exists` for a pending request or a live thread (`uq_dm_pending_pair`, `uq_conv_live_pair`; rule 17). The answer’s `status` is `pending` or `filtered`. Idempotent by `uq_dm_pending_pair`; an `Idempotency-Key` is also accepted (Recommendation, §4.1).",
-        "x-1mm-status": "not-built",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": false,
-            "name": "idempotency-key",
-            "in": "header"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DirectSpecRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DmRequest"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "402": {
-            "description": "`quota_exhausted`: Quota exhausted",
-            "x-problem-codes": [
-              "quota_exhausted"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`entitlement`: Entitlement required; `restricted`: Account restricted; `blocked`: Blocked",
-            "x-problem-codes": [
-              "entitlement",
-              "restricted",
-              "blocked"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`not_found`: Not found",
-            "x-problem-codes": [
-              "not_found"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`conversation_exists`: Conversation exists; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
-            "x-problem-codes": [
-              "conversation_exists",
-              "idempotency_key_reused",
-              "idempotency_in_progress"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`validation`: Validation failed; `safety_filter`: Safety filter",
-            "x-problem-codes": [
-              "validation",
-              "safety_filter"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/requests": {
-      "get": {
-        "tags": [
-          "Direct Specs"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "Message requests (H7)",
-        "description": "`list` `pending` (default) or `filtered` (likely spam; rule 18), with the sender’s card. The sender never sees read status before acceptance (rule 12).",
-        "x-1mm-status": "not-built",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "pending",
-                "filtered"
-              ],
-              "default": "pending"
-            },
-            "required": false,
-            "name": "list",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1
-            },
-            "required": false,
-            "name": "cursor",
-            "in": "query"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "One page.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RequestsPage"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`validation`: Validation failed",
-            "x-problem-codes": [
-              "validation"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/requests/{id}/accept": {
-      "post": {
-        "tags": [
-          "Direct Specs"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "Accept a request (H7, H8)",
-        "description": "Opens the conversation (`state` `open`, `opened_via` `dm_accepted`) and uses a slot (rule 18): 403 `conversation_limit` at the limit (upsell `D15` Premium or Gold), 403 `entitlement` without `chat.full`. 409 `not_pending` when the request was already answered or expired. Sends `request.updated`. Carries the fair-use `notice` past the Gold soft cap (TRX-001).",
-        "x-1mm-status": "not-built",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The conversation.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RequestAccepted"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`conversation_limit`: Conversation limit; `entitlement`: Entitlement required",
-            "x-problem-codes": [
-              "conversation_limit",
-              "entitlement"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`not_found`: Not found",
-            "x-problem-codes": [
-              "not_found"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`not_pending`: Not pending",
-            "x-problem-codes": [
-              "not_pending"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/requests/{id}/decline": {
-      "post": {
-        "tags": [
-          "Direct Specs"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "Decline a request (H7)",
-        "description": "The conversation closes with `closed_reason` `declined`; sends `request.updated` and `conversation.closed`. 409 `not_pending` when the request was already answered or expired.",
-        "x-1mm-status": "not-built",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Declined."
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`not_found`: Not found",
-            "x-problem-codes": [
-              "not_found"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`not_pending`: Not pending",
-            "x-problem-codes": [
-              "not_pending"
             ],
             "content": {
               "application/problem+json": {
