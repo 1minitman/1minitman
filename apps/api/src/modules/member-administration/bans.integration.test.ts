@@ -355,6 +355,37 @@ describe.skipIf(!url)('ban, unban and duplicates on PostgreSQL (MOD-05-API-06)',
     expect(again).toMatchObject({ ok: false, code: 'illegal_state' });
   });
 
+  test('an unban naming another member than the ban’s own is not_found, and the ban stays', async () => {
+    const a = await newMember();
+    const b = await newMember();
+    await approve(await ask('member.ban', b, { reason_code: 'harassment' }));
+    const refused = await access.approvals.request(actor(requester), {
+      action: 'member.unban',
+      targetId: (await liveBan(b))!,
+      change: { member_id: a },
+      reason: REASON,
+    });
+    expect(refused).toMatchObject({ ok: false, code: 'not_found' });
+    expect((await state(b)).status).toBe('banned');
+    expect(await liveBan(b)).toBeDefined();
+  });
+
+  test('a duplicate whose kept account is unknown or erased is not_found', async () => {
+    const close = await newMember();
+    const erased = await newMember();
+    await database.db.execute(sql`UPDATE users SET status = 'deleted' WHERE id = ${erased}::uuid`);
+    for (const keep of [crypto.randomUUID(), erased]) {
+      const refused = await access.approvals.request(actor(requester), {
+        action: 'member.duplicate.resolve',
+        targetId: close,
+        change: { keep_id: keep, outcome: 'ban_evasion', reason_code: 'harassment' },
+        reason: REASON,
+      });
+      expect(refused).toMatchObject({ ok: false, code: 'not_found' });
+    }
+    expect((await state(close)).status).toBe('active');
+  });
+
   test('unban of a member also suspended leaves the account suspended and hidden', async () => {
     const id = await newMember();
     await approve(await ask('member.ban', id, { reason_code: 'harassment' }));
