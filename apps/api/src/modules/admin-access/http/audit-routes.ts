@@ -4,6 +4,7 @@ import {
   auditEntryRoute,
   auditExportRoute,
   auditListRoute,
+  roleMatrixExportRoute,
 } from '@1minitman/contracts/routes';
 import { currentAdmin, type AdminGuards } from '../../../platform/auth/admin';
 import { ProblemError } from '../../../platform/errors';
@@ -98,6 +99,19 @@ export const mountAuditRoutes = (
       c.req.valid('json'),
     );
     return c.json({ request_id: requestId }, 202);
+  });
+
+  // [ADM A05] "Export CSV" (GAP-MOD01-42, TRX-184): under `audit.export`, as the audit export.
+  router.on('POST', roleMatrixExportRoute.path, deps.guards.requireAdmin('audit.export'));
+  router.on('POST', roleMatrixExportRoute.path, idempotent(deps.idempotency));
+  router.openapi(roleMatrixExportRoute, async (c) => {
+    const admin = currentAdmin(c);
+    const { reason, format } = c.req.valid('json');
+    const row = await auditLog.requestMatrixExport(
+      { caller: callerFrom(c), adminId: admin.adminId, sessionId: admin.sessionId, reason },
+      { format },
+    );
+    return c.json(exportItem(row), 202);
   });
 
   // `/audit/:created_at/:id`: two segments, so neither `chain-status`, `chain-runs` nor `exports`

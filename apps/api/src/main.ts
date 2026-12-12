@@ -75,7 +75,11 @@ import {
   postgresAccountStatus,
   postgresEntitlementSource,
   redisEntitlementCache,
+  createAbuseRuleEvaluator,
+  postgresAbuseHitRecorder,
+  postgresAbuseRuleSource,
 } from './modules/member-identity';
+import { createProfileService, postgresProfileStore } from './modules/member-profile';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
 import {
@@ -419,6 +423,27 @@ const memberOnboarding = createOnboardingModule({
 });
 // Nickname, location, consents and the legal read (MOD-03-API-03c).
 const memberSetup = createMemberSetupModule({ database, logger, appEnv: env.APP_ENV });
+// The member's resolved entitlements (MOD-03-API-08, ruling R2): `GET /v1/me/entitlements` and
+// MOD-04's profile strength read the same cache.
+const memberEntitlements = createEntitlementResolver({
+  source: postgresEntitlementSource(database),
+  cache: redisEntitlementCache(redis),
+  onCacheError: (operation, error) =>
+    logger.warn('entitlement cache unavailable, read from the database', {
+      operation,
+      error: error instanceof Error ? error.message : String(error),
+    }),
+});
+// MOD-04-API-01: the member's own profile; bio, job title and employer through the abuse rules.
+const memberProfile = createProfileService({
+  store: postgresProfileStore(database),
+  entitlements: memberEntitlements,
+  abuse: createAbuseRuleEvaluator({
+    source: postgresAbuseRuleSource(database),
+    hits: postgresAbuseHitRecorder(database),
+    logger,
+  }),
+});
 // Product events (MOD-18-API-02). Answers 503 until the owner sets `analytics.batch_max_events`
 // (GAP-MOD18-18).
 const analytics = createAnalyticsModule({
@@ -496,6 +521,7 @@ const app = createApp({
     siteConfig: platformConfig.siteConfig,
     configBootstrap,
     readOnlyGate,
+    memberProfile,
     memberIdentity: {
       reset: memberRecovery,
       // MOD-03-API-09: the billing web app's cookie session; writes only from allowed origins.
@@ -520,15 +546,7 @@ const app = createApp({
         : {}),
       // MOD-03-API-08: the member's own account and the read-only entitlements (ruling R2).
       repository: createAccountRepository(database),
-      entitlements: createEntitlementResolver({
-        source: postgresEntitlementSource(database),
-        cache: redisEntitlementCache(redis),
-        onCacheError: (operation, error) =>
-          logger.warn('entitlement cache unavailable, read from the database', {
-            operation,
-            error: error instanceof Error ? error.message : String(error),
-          }),
-      }),
+      entitlements: memberEntitlements,
       ...(memberSignIn ? { signIn: memberSignIn } : {}),
     },
     memberSignup,

@@ -1328,6 +1328,114 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change the profile
+         * @description PM3, P1 and P2 fields: bio, intention, height, relationship history, job title, employer, industry and spoken languages (at most 6). `If-Match` carries the version last read (the `ETag` of `GET /v1/me`); a missing one is 428 and a stale one 412 with nothing changed. Bio, job title and employer pass the contact-detail filter (422 `validation`, field reason `contact_details`). Profile strength is recomputed (TRX-069). The response is the profile with its new `ETag`.
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header: {
+                    "if-match": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ProfilePatch"];
+                };
+            };
+            responses: {
+                /** @description The profile, with its new `ETag`. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Profile"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `precondition_failed`: If-Match does not match */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `precondition_required`: If-Match required */
+                428: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
     "/v1/auth/password/login": {
         parameters: {
             query?: never;
@@ -1576,7 +1684,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["MemberSignedInResponse"];
+                        "application/json": components["schemas"]["DeviceVerifyResponse"];
                     };
                 };
                 /** @description `unauthenticated`: Not signed in */
@@ -5107,6 +5215,57 @@ export interface components {
             country: string | null;
             /** Format: date-time */
             deletion_scheduled_for?: string;
+            profile: components["schemas"]["Profile"];
+            media: components["schemas"]["MediaSlot"][];
+            prompts: components["schemas"]["PromptsSummary"];
+            upgrade_progress: components["schemas"]["UpgradeProgress"];
+        };
+        Profile: {
+            nickname: string;
+            nickname_is_default: boolean;
+            /** Format: date-time */
+            nickname_changed_at: string | null;
+            /** Format: date-time */
+            nickname_next_change_at: string | null;
+            /** @enum {string} */
+            intention: "long_term" | "long_open_short" | "short_term" | "friends" | "figuring_out";
+            bio: string | null;
+            height_cm: number | null;
+            /** @enum {string|null} */
+            relationship_history: "never_married" | "divorced" | "separated" | "widowed" | "prefer_not" | null;
+            job_title: string | null;
+            employer: string | null;
+            show_employer: boolean;
+            industry_id: number | null;
+            languages: string[];
+            profile_strength: number;
+            strength_hint: ("photos" | "bio" | "prompts" | "specs" | "voice_prompt" | "vibes" | "languages")[];
+            premium_sections_done: string[];
+            version: number;
+        } | null;
+        MediaSlot: {
+            /** Format: uuid */
+            media_id: string;
+            /** @enum {string} */
+            kind: "photo" | "clip";
+            position: number;
+            is_main: boolean;
+            /** @enum {string} */
+            status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted";
+            /** @enum {string} */
+            face_match: "pending" | "match" | "no_match" | "manual_review" | "not_required";
+            /** @enum {string} */
+            moderation_status: "pending" | "approved" | "flagged" | "rejected";
+            /** @enum {string|null} */
+            hidden_reason: "plan_lapsed" | "moderation" | "member" | "pending_upgrade" | null;
+        };
+        PromptsSummary: {
+            count: number;
+            positions: number[];
+        };
+        UpgradeProgress: {
+            premium: ("lifestyle" | "career" | "preferences" | "media" | "phone_check" | "international" | "safety_briefing" | "pay")[];
+            gold: ("lifestyle" | "career" | "preferences" | "media" | "phone_check" | "international" | "safety_briefing" | "pay")[];
         };
         MeEntitlements: {
             /** @enum {string} */
@@ -5132,6 +5291,8 @@ export interface components {
             send_read_receipts: boolean;
             /** @enum {string} */
             locale: "en" | "pcm" | "fr";
+            /** Format: date-time */
+            coach_tips_done_at: string | null;
         };
         MemberSettingsUpdate: {
             /** @enum {string} */
@@ -5146,6 +5307,8 @@ export interface components {
             send_read_receipts?: boolean;
             /** @enum {string} */
             locale?: "en" | "pcm" | "fr";
+            /** @enum {boolean} */
+            coach_tips_done?: true;
         };
         MemberSessionList: {
             items: components["schemas"]["MemberSession"][];
@@ -5171,6 +5334,19 @@ export interface components {
             current_password: string;
             new_password: string;
             sign_out_others: boolean;
+        };
+        ProfilePatch: {
+            bio?: string | null;
+            /** @enum {string} */
+            intention?: "long_term" | "long_open_short" | "short_term" | "friends" | "figuring_out";
+            height_cm?: number | null;
+            /** @enum {string|null} */
+            relationship_history?: "never_married" | "divorced" | "separated" | "widowed" | "prefer_not" | null;
+            job_title?: string | null;
+            employer?: string | null;
+            show_employer?: boolean;
+            industry_id?: number | null;
+            languages?: string[];
         };
         PasswordLoginResponse: components["schemas"]["MemberSignedIn"] | components["schemas"]["MemberWebSignedIn"] | components["schemas"]["DeviceConfirmationRequired"];
         MemberSignedIn: {
@@ -5236,7 +5412,44 @@ export interface components {
             /** @enum {string} */
             channel: "email" | "sms" | "whatsapp" | "voice";
         };
-        MemberSignedInResponse: components["schemas"]["MemberSignedIn"] | components["schemas"]["MemberWebSignedIn"];
+        DeviceVerifyResponse: components["schemas"]["MemberConfirmedSignedIn"] | components["schemas"]["MemberWebConfirmedSignedIn"];
+        MemberConfirmedSignedIn: {
+            /** @enum {string} */
+            status: "signed_in";
+            /** @enum {string} */
+            token_type: "Bearer";
+            access_token: string;
+            /** Format: date-time */
+            access_token_expires_at: string;
+            refresh_token: string;
+            /** Format: date-time */
+            refresh_token_expires_at: string;
+            /** @enum {string} */
+            account_status: "onboarding" | "active" | "restricted" | "suspended" | "banned" | "deletion_pending";
+            onboarding_step: number | null;
+            new_device: boolean;
+            device: components["schemas"]["ConfirmedDevice"];
+        };
+        ConfirmedDevice: {
+            name: string | null;
+            city: string | null;
+        };
+        MemberWebConfirmedSignedIn: {
+            /** @enum {string} */
+            status: "signed_in";
+            /** @enum {string} */
+            token_type: "Bearer";
+            access_token: string;
+            /** Format: date-time */
+            access_token_expires_at: string;
+            /** Format: date-time */
+            refresh_token_expires_at: string;
+            /** @enum {string} */
+            account_status: "onboarding" | "active" | "restricted" | "suspended" | "banned" | "deletion_pending";
+            onboarding_step: number | null;
+            new_device: boolean;
+            device: components["schemas"]["ConfirmedDevice"];
+        };
         DeviceVerifyRequest: {
             pending_token: string;
             code: string;
@@ -5474,6 +5687,7 @@ export interface components {
             device_id: string;
             integrity_token?: string | null;
         };
+        MemberSignedInResponse: components["schemas"]["MemberSignedIn"] | components["schemas"]["MemberWebSignedIn"];
         PhoneVerifyRequest: {
             /** Format: uuid */
             challenge_id: string;

@@ -99,6 +99,8 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
     expected: PlanExpectation,
     /** An admin outside the fixture (a committed row) that gets fixture sessions too. */
     alsoFor?: string,
+    /** Plan as a prepared statement's generic plan would: the values are not known to it. */
+    generic = false,
   ): Promise<string[]> => {
     let problems: string[] | undefined;
     // Every load is rolled back, which leaves its rows behind as dead ones. In a database that
@@ -143,6 +145,7 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
           WHERE a.email LIKE 'explain-%@example.invalid'`;
         await tx`ANALYZE admin_users, admin_sessions, admin_login_attempts`;
         await tx`SET LOCAL ROLE app_admin_api`;
+        if (generic) await tx`SET LOCAL plan_cache_mode = force_generic_plan`;
         problems = planProblems(await explain(tx, query), expected);
         throw new Rollback();
       })
@@ -364,7 +367,10 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
   test('the sign-in log reads its index on time and id (GAP-MOD01-19 c)', async () => {
     const query = await statementOf(
       () =>
-        createSessionRepository(admin).listLoginAttempts({ limit: 25, sort: 'created_at:desc' }),
+        createSessionRepository(admin).listLoginAttempts(
+          { limit: 25, sort: 'created_at:desc' },
+          {},
+        ),
       'admin_login_attempts',
     );
     expect(
@@ -372,6 +378,65 @@ describe.skipIf(!ready)('hot queries: admin session lookups', () => {
         uses: ['idx_admin_login_created'],
         noSeqScanOn: ['admin_login_attempts'],
       }),
+    ).toEqual([]);
+  });
+
+  // The sign-in log's filters (GAP-MOD01-64, TRX-201). One admin over a period reads that
+  // admin's range of `idx_admin_login_admin` (admin_id, created_at DESC, id DESC, migration 0050),
+  // the list order itself; the failures over a period read the partial index on failures, which
+  // the literal `success = false` matches. The period is the fixture's last two hours: a twentieth
+  // of the rows are one admin's, a seventh are failures. Committed rows of other tests do not
+  // move either plan: with 10,000 more in the period, half of them failures, both held (P-0380);
+  // only when failures are most of a period does walking the list order become the cheaper read.
+  test.each([
+    [
+      'one admin over a period',
+      { adminId: FIXTURE_ADMIN, from: -2, to: 1 },
+      'idx_admin_login_admin',
+    ],
+    [
+      'the failures over a period',
+      { success: false, from: -2, to: 1 },
+      'idx_admin_login_failed_recent',
+    ],
+  ] as const)('the sign-in log of %s reads its index', async (_, filter, index) => {
+    const hours = (n: number) => new Date(Date.now() + n * 3_600_000);
+    const query = await statementOf(
+      () =>
+        createSessionRepository(admin).listLoginAttempts(
+          { limit: 25, sort: 'created_at:desc' },
+          { ...filter, from: hours(filter.from), to: hours(filter.to) },
+        ),
+      'admin_login_attempts',
+    );
+    expect(
+      await problemsWithFixture(query, { uses: [index], noSeqScanOn: ['admin_login_attempts'] }),
+    ).toEqual([]);
+  });
+
+  // The repository writes the result filter as the literal `success = false`, not a bound value:
+  // a generic plan (a prepared statement planned once, values unknown) can then still prove the
+  // partial index's `WHERE success = false`. With `success = $n` only a custom plan could use it,
+  // so this check, planned generically, fails if the literal ever becomes a parameter (review of
+  // #382).
+  test('the failures filter matches the partial index even in a generic plan', async () => {
+    const hours = (n: number) => new Date(Date.now() + n * 3_600_000);
+    const query = await statementOf(
+      () =>
+        createSessionRepository(admin).listLoginAttempts(
+          { limit: 25, sort: 'created_at:desc' },
+          { success: false, from: hours(-2), to: hours(1) },
+        ),
+      'admin_login_attempts',
+    );
+    expect(query.text).toContain('= false');
+    expect(
+      await problemsWithFixture(
+        query,
+        { uses: ['idx_admin_login_failed_recent'], noSeqScanOn: ['admin_login_attempts'] },
+        undefined,
+        true,
+      ),
     ).toEqual([]);
   });
 
