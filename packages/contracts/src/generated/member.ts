@@ -1436,7 +1436,7 @@ export interface paths {
         };
         trace?: never;
     };
-    "/v1/me/answers": {
+    "/v1/media/upload-url": {
         parameters: {
             query?: never;
             header?: never;
@@ -1444,11 +1444,12 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
+        put?: never;
         /**
-         * Save option answers
-         * @description P1, P2, P4 and GD2: replaces the named option sets. Faith and genotype need their consent (403 `consent_missing`); a premium-only set needs a verified member (403 `entitlement`), and is used only while `profile.premium_sections` is held (TRX-068). Profile strength is recomputed in the same transaction (TRX-069).
+         * Ask for an upload URL (PM1, PM2, PM8, P4, GD4)
+         * @description Checks, in order: the `media.upload` rate limit (429); the type against `media.upload.mime_types` for the kind (415 `unsupported_media_type`); the size against `media.upload.max_bytes` (413 `payload_too_large`, with `limit`); for a photo or clip, the member's biometric consent (403 `consent_missing`, rule 7); for a photo or clip, the plan's cap, counting the slots and the uploads not yet completed (403 `entitlement` with the `upsell` target, rule 6). Answers a presigned `PUT` to the quarantine bucket (rule 8) that accepts exactly the declared `Content-Type` and `Content-Length`, the headers to send, and when the URL expires (`media.upload.url_ttl_seconds`). The same kind and `sha256` while that upload is not completed returns the same `media_id` with a fresh URL.
          */
-        put: {
+        post: {
             parameters: {
                 query?: never;
                 header?: never;
@@ -1457,17 +1458,17 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["AnswersPut"];
+                    "application/json": components["schemas"]["MediaUploadRequest"];
                 };
             };
             responses: {
-                /** @description The member’s own answers. */
+                /** @description Where and how to upload. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["Answers"];
+                        "application/json": components["schemas"]["MediaUpload"];
                     };
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
@@ -1479,7 +1480,120 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `entitlement`: Entitlement required; `consent_missing`: Consent missing */
+                /** @description `suspended`: Account suspended; `consent_missing`: Consent missing; `entitlement`: Entitlement required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `payload_too_large`: Payload too large */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unsupported_media_type`: Unsupported media type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/media/{id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish an upload
+         * @description The member's own upload only (404 otherwise). The object must be in quarantine with the declared size and type, and its SHA-256, read from the stored object, must equal the declared `sha256`; otherwise 409 `upload_mismatch` (with `cause` `missing`, `size_mismatch`, `type_mismatch` or `hash_mismatch`) and the asset stays as it was. Then the asset moves to `processing`, a photo or clip takes the next free slot of its kind (never the main photo), and `media.process` is queued. Completing again answers the current state.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The asset and its slot. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MediaAssetState"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1497,6 +1611,15 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description `upload_mismatch`: Upload mismatch */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `validation`: Validation failed */
                 422: {
                     headers: {
@@ -1515,6 +1638,15 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description `provider_error`: Provider error */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `dependency_unavailable`: Dependency unavailable */
                 503: {
                     headers: {
@@ -1524,16 +1656,207 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description `provider_timeout`: Provider timeout */
+                504: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
             };
         };
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/v1/me/preferences": {
+    "/v1/media/{id}/review-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask for a human review of a face mismatch (PM2)
+         * @description The member's own upload whose face match is `no_match` (409 `illegal_state`, cause `no_face_mismatch`, otherwise). Sets the face match to `manual_review` and opens a `face_mismatch_review` case due in `media.review_sla_hours`. Once per asset: a second request is 409 `already_requested` (rule 10).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The case opened. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MediaReviewRequested"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `already_requested`: Already requested; `illegal_state`: Illegal state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/media/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Reorder photos and clips (PM1)
+         * @description `order` lists every one of the member's slots once (422 `validation` otherwise). Positions are rewritten per kind in that order. While a main photo exists it must stay the first photo (409 `main_photo_required`, rule 11).
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["MediaOrder"];
+                };
+            };
+            responses: {
+                /** @description The slots in their new order. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MediaSlots"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `main_photo_required`: Main photo required */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/v1/me/media/main": {
         parameters: {
             query?: never;
             header?: never;
@@ -1542,8 +1865,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * Save partner preferences
-         * @description P3: replaces the whole preferences document. Deal-breakers (Premium) and international (Gold) are accepted from a verified member and used only while the entitlement is held (TRX-068); an unverified member setting either gets 403 `entitlement`.
+         * Make a photo the main photo (PM2)
+         * @description The member's own photo, `active` and shown (409 `media_not_ready` otherwise; 404 for another member's). It moves to slot 1 and becomes the main photo; the photo that was in slot 1 takes its old place.
          */
         put: {
             parameters: {
@@ -1554,17 +1877,17 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["Preferences"];
+                    "application/json": components["schemas"]["MediaMain"];
                 };
             };
             responses: {
-                /** @description The preferences as saved. */
+                /** @description The slots. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["Preferences"];
+                        "application/json": components["schemas"]["MediaSlots"];
                     };
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
@@ -1576,8 +1899,26 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `entitlement`: Entitlement required */
+                /** @description `suspended`: Account suspended */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `media_not_ready`: Media not ready */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -1603,15 +1944,6 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
             };
         };
         post?: never;
@@ -1621,37 +1953,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/discovery/count": {
+    "/v1/me/media/{id}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
+        get?: never;
+        put?: never;
+        post?: never;
         /**
-         * Count the pool for the saved preferences
-         * @description P3’s pool meter: how many members the saved preferences match (TRX-202). Exact up to 999; beyond, `{count: 999, more: true}` (GAP-MOD04-09). A member with no saved preferences is counted with the defaults.
+         * Delete a photo or clip (PM2)
+         * @description The main photo cannot be deleted: make another photo main first (409 `main_photo_required`, rule 11). Sets `deleted_at` and a purge date `media.soft_delete_days` ahead, frees the slot and closes the positions up (rule 12). Answers until when it can be restored (`media.delete_undo_seconds`); deleting again answers the same time.
          */
-        get: {
+        delete: {
             parameters: {
                 query?: never;
                 header?: never;
-                path?: never;
+                path: {
+                    id: string;
+                };
                 cookie?: never;
             };
             requestBody?: never;
             responses: {
-                /** @description The count. */
+                /** @description Deleted; restorable until `undo_until`. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["DiscoveryCount"];
+                        "application/json": components["schemas"]["MediaDeleted"];
                     };
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `main_photo_required`: Main photo required */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -1668,8 +2041,93 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
-                503: {
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/media/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo a delete (PM2)
+         * @description Only before `undo_until` (410 `window_closed`, rule 12). The cap is checked again (403 `entitlement`); the slot is added back at the end of its kind. Restoring media that is not deleted answers its slot.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Restored. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MediaRestored"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `entitlement`: Entitlement required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `window_closed`: Window closed */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -1679,8 +2137,6 @@ export interface paths {
                 };
             };
         };
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1935,7 +2391,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["MemberSignedInResponse"];
+                        "application/json": components["schemas"]["DeviceVerifyResponse"];
                     };
                 };
                 /** @description `unauthenticated`: Not signed in */
@@ -3990,6 +4446,411 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/prompts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The prompt catalogue (PM8)
+         * @description Active prompts in their order; the words are each prompt’s `text_key`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The active prompts. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PromptList"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/prompts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The member's prompt answers (PM8, PM1)
+         * @description Up to 3 live answers by position, with the count answered and the voice count.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The answers. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MyPrompts"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/prompts/{position}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Answer a prompt in a slot (PM8)
+         * @description Replaces the slot. A text answer is 1–150 characters, refused on contact details (`abuse_rules` for `prompt_text`, 422 `validation` with `contact_details`). A voice answer is the member's own `voice_prompt` upload, ready and within `intro.voice_max_seconds` (409 `media_not_ready` otherwise). The prompt must allow that kind (422), and may be live in no other slot (409 `prompt_already_used`). A new answer is `pending` moderation.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    position: number;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PromptAnswerPut"];
+                };
+            };
+            responses: {
+                /** @description The answer. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PromptAnswer"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `prompt_already_used`: Prompt already used; `media_not_ready`: Media not ready */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /**
+         * Remove a prompt answer (PM8)
+         * @description Removes the answer in the slot; it may be restored until `undo_until` (`prompts.remove_undo_seconds`). 404 when the slot is empty.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    position: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Removed. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PromptRemoved"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/prompts/{position}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo removing a prompt answer (PM8)
+         * @description Restores the latest answer removed from the slot while its undo window is open. 410 `window_closed` after it; 409 `slot_taken` when the slot has a live answer again, 409 `prompt_already_used` when its prompt is live in another slot; 404 when nothing was removed there.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    position: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The restored answer. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PromptAnswer"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `slot_taken`: Slot taken; `prompt_already_used`: Prompt already used */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `window_closed`: Window closed */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/announcements": {
         parameters: {
             query?: never;
@@ -5137,6 +5998,8 @@ export interface components {
             send_read_receipts: boolean;
             /** @enum {string} */
             locale: "en" | "pcm" | "fr";
+            /** Format: date-time */
+            coach_tips_done_at: string | null;
         };
         MemberSettingsUpdate: {
             /** @enum {string} */
@@ -5151,6 +6014,8 @@ export interface components {
             send_read_receipts?: boolean;
             /** @enum {string} */
             locale?: "en" | "pcm" | "fr";
+            /** @enum {boolean} */
+            coach_tips_done?: true;
         };
         MemberSessionList: {
             items: components["schemas"]["MemberSession"][];
@@ -5190,48 +6055,59 @@ export interface components {
             industry_id?: number | null;
             languages?: string[];
         };
-        Answers: {
-            /** @description The member’s own answers, every set they have answered. Sensitive sets are returned to the member only, never to another member or the console (rule 4). */
-            answers: {
-                [key: string]: string[];
+        MediaUpload: {
+            /** Format: uuid */
+            media_id: string;
+            /** Format: uri */
+            url: string;
+            headers: {
+                [key: string]: string;
             };
-            profile_strength: number;
+            /** Format: date-time */
+            expires_at: string;
         };
-        AnswersPut: {
-            /** @description Each named set is replaced by these options; an empty list clears it. Sets not named are kept. A set takes one option unless it is multi-select (then up to its `max_select`); "prefer not to say" is always accepted (rule 5). Faith and genotype need their consent (403 `consent_missing`, rule 4). A premium-only set is accepted from a verified member and used only while `profile.premium_sections` is held (TRX-068). */
-            answers: {
-                [key: string]: string[];
-            };
+        MediaUploadRequest: {
+            /** @enum {string} */
+            kind: "photo" | "clip" | "voice_prompt";
+            mime_type: string;
+            bytes: number;
+            sha256: string;
         };
-        Preferences: {
-            show_me: components["schemas"]["Interest"];
-            age_min: number;
-            age_max: number;
-            max_distance_km: number;
-            intentions: components["schemas"]["Intention"][];
-            verified_only: boolean;
-            active_this_week: boolean;
-            /** @description Gold (`discovery.international`); stored from a verified member (TRX-068). */
-            include_international: boolean;
-            open_to_long_distance: boolean;
-            open_to_relocating: boolean;
-            open_when_travelling: boolean;
-            /** @description The options the member is open to, per set that can be a deal-breaker. */
-            options: {
-                [key: string]: string[];
-            };
-            /** @description Sets that must match (Premium, `profile.premium_sections`; stored from a verified member, TRX-068). Each needs options in `options`. */
-            dealbreakers: string[];
-            languages: string[];
+        MediaAssetState: {
+            /** Format: uuid */
+            media_id: string;
+            /** @enum {string} */
+            kind: "photo" | "clip" | "voice_prompt";
+            /** @enum {string} */
+            status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted";
+            /** @enum {string} */
+            face_match: "pending" | "match" | "no_match" | "manual_review" | "not_required";
+            /** @enum {string} */
+            moderation_status: "pending" | "approved" | "flagged" | "rejected";
+            slot: components["schemas"]["MediaSlot"] & (Record<string, never> | null);
         };
-        /** @enum {string} */
-        Interest: "men" | "women" | "both";
-        /** @enum {string} */
-        Intention: "long_term" | "long_open_short" | "short_term" | "friends" | "figuring_out";
-        DiscoveryCount: {
-            count: number;
-            /** @description True when more than 999 members match (GAP-MOD04-09). */
-            more: boolean;
+        MediaReviewRequested: {
+            /** Format: uuid */
+            case_id: string;
+        };
+        MediaSlots: {
+            media: components["schemas"]["MediaSlot"][];
+        };
+        MediaOrder: {
+            order: string[];
+        };
+        MediaMain: {
+            /** Format: uuid */
+            media_id: string;
+        };
+        MediaDeleted: {
+            /** Format: date-time */
+            undo_until: string;
+        };
+        MediaRestored: {
+            /** Format: uuid */
+            media_id: string;
+            slot: components["schemas"]["MediaSlot"] & (Record<string, never> | null);
         };
         PasswordLoginResponse: components["schemas"]["MemberSignedIn"] | components["schemas"]["MemberWebSignedIn"] | components["schemas"]["DeviceConfirmationRequired"];
         MemberSignedIn: {
@@ -5297,7 +6173,44 @@ export interface components {
             /** @enum {string} */
             channel: "email" | "sms" | "whatsapp" | "voice";
         };
-        MemberSignedInResponse: components["schemas"]["MemberSignedIn"] | components["schemas"]["MemberWebSignedIn"];
+        DeviceVerifyResponse: components["schemas"]["MemberConfirmedSignedIn"] | components["schemas"]["MemberWebConfirmedSignedIn"];
+        MemberConfirmedSignedIn: {
+            /** @enum {string} */
+            status: "signed_in";
+            /** @enum {string} */
+            token_type: "Bearer";
+            access_token: string;
+            /** Format: date-time */
+            access_token_expires_at: string;
+            refresh_token: string;
+            /** Format: date-time */
+            refresh_token_expires_at: string;
+            /** @enum {string} */
+            account_status: "onboarding" | "active" | "restricted" | "suspended" | "banned" | "deletion_pending";
+            onboarding_step: number | null;
+            new_device: boolean;
+            device: components["schemas"]["ConfirmedDevice"];
+        };
+        ConfirmedDevice: {
+            name: string | null;
+            city: string | null;
+        };
+        MemberWebConfirmedSignedIn: {
+            /** @enum {string} */
+            status: "signed_in";
+            /** @enum {string} */
+            token_type: "Bearer";
+            access_token: string;
+            /** Format: date-time */
+            access_token_expires_at: string;
+            /** Format: date-time */
+            refresh_token_expires_at: string;
+            /** @enum {string} */
+            account_status: "onboarding" | "active" | "restricted" | "suspended" | "banned" | "deletion_pending";
+            onboarding_step: number | null;
+            new_device: boolean;
+            device: components["schemas"]["ConfirmedDevice"];
+        };
         DeviceVerifyRequest: {
             pending_token: string;
             code: string;
@@ -5424,10 +6337,17 @@ export interface components {
         } | {
             /** @enum {string} */
             step: "intention";
-            intention: components["schemas"]["Intention"] & unknown;
+            intention: components["schemas"]["Intention"];
         };
         /** @enum {string} */
         Gender: "man" | "woman";
+        /** @enum {string} */
+        Interest: "men" | "women" | "both";
+        /**
+         * @description C4. Creates the profile; the nickname defaults to the first name cut to 20 characters. When that cannot be a nickname, 422 on `nickname`: set one on E4, then send C4 again (GAP-MOD03-53).
+         * @enum {string}
+         */
+        Intention: "long_term" | "long_open_short" | "short_term" | "friends" | "figuring_out";
         OnboardingCompleteResponse: {
             /** @enum {string} */
             status: "active";
@@ -5528,6 +6448,7 @@ export interface components {
             device_id: string;
             integrity_token?: string | null;
         };
+        MemberSignedInResponse: components["schemas"]["MemberSignedIn"] | components["schemas"]["MemberWebSignedIn"];
         PhoneVerifyRequest: {
             /** Format: uuid */
             challenge_id: string;
@@ -5561,6 +6482,51 @@ export interface components {
             /** @enum {string} */
             method: "password";
             password: string;
+        };
+        PromptList: {
+            items: components["schemas"]["Prompt"][];
+        };
+        Prompt: {
+            id: number;
+            key: string;
+            text_key: string;
+            allows_text: boolean;
+            allows_voice: boolean;
+            sort: number;
+        };
+        MyPrompts: {
+            items: components["schemas"]["PromptAnswer"][];
+            answered: number;
+            voice: number;
+        };
+        PromptAnswer: {
+            position: number;
+            prompt_id: number;
+            /** @enum {string} */
+            kind: "text" | "voice";
+            text: string | null;
+            /** Format: uuid */
+            media_id: string | null;
+            voice_duration_ms: number | null;
+            moderation_status: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        PromptAnswerPut: {
+            prompt_id: number;
+            /** @enum {string} */
+            kind: "text";
+            text: string;
+        } | {
+            prompt_id: number;
+            /** @enum {string} */
+            kind: "voice";
+            /** Format: uuid */
+            media_id: string;
+        };
+        PromptRemoved: {
+            /** Format: date-time */
+            undo_until: string;
         };
         MemberAnnouncementList: {
             items: components["schemas"]["MemberAnnouncement"][];
