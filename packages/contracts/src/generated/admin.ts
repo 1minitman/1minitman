@@ -16323,6 +16323,106 @@ export interface paths {
         };
         trace?: never;
     };
+    "/admin/v1/members/{id}/pii/reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reveal a member's personal fields
+         * @description Rule 3: returns the named fields unmasked, to a holder of `users.pii.read`, with a reason and step-up (the permission’s flags). A member outside the admin’s country or city scope, unknown or erased is 404. One `member.pii.reveal` audit row names the fields, never their values. `reveal_until` is now + `admin.pii_reveal_seconds`. Answered with `Cache-Control: no-store`; no `Idempotency-Key`, so a value is never kept for a replay.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["MemberRevealRequest"];
+                };
+            };
+            responses: {
+                /** @description The named fields, unmasked. */
+                200: {
+                    headers: {
+                        "Cache-Control": "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberReveal"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/security/rate-limits": {
         parameters: {
             query?: never;
@@ -20822,6 +20922,23 @@ export interface components {
             reason: string;
             /** Format: uuid */
             approver_id?: string;
+        };
+        MemberReveal: {
+            /** Format: uuid */
+            member_id: string;
+            fields: {
+                email?: string | null;
+                phone?: string | null;
+                birth_date?: string | null;
+                first_name?: string | null;
+                last_name?: string | null;
+            };
+            /** Format: date-time */
+            reveal_until: string;
+        };
+        MemberRevealRequest: {
+            fields: ("email" | "phone" | "birth_date" | "first_name" | "last_name")[];
+            reason: string;
         };
         AdminRateLimitPage: {
             items: components["schemas"]["AdminRateLimit"][];
