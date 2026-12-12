@@ -14,6 +14,7 @@ import { deliverySettingsFromProcess } from '../notifications/settings';
 import { createNotificationsDeliver } from './notifications-deliver';
 import { partitionsEnsure } from './partitions-ensure';
 import { partitionsRetain } from './partitions-retain';
+import { restrictionsExpire } from './restrictions-expire';
 import { createVendorHealth } from './vendor-health';
 
 export { pendingJobs } from './pending';
@@ -50,4 +51,6 @@ export const jobs: JobDefinition[] = [
   // whose bucket or directory is read when each run starts.
   createVendorHealth({ fetcher: fetch }),
   createI18nPublishCheck({ source: snapshotSourceFromProcess }),
+  // Ended restrictions and suspensions lifted (MOD-05-WRK-01, TRX-217).
+  restrictionsExpire,
 ];
