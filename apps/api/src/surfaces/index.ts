@@ -79,6 +79,13 @@ import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
 import { mountConsoleRoutes, type ConsoleRepository } from '../modules/console';
+import {
+  mountSpotlightAdminRoutes,
+  mountSpotlightMemberRoutes,
+  type SpotlightAdminStore,
+  type SpotlightMemberService,
+} from '../modules/spotlight';
+import type { Scope } from '../modules/admin-access';
 import { mountWebhookRoutes, type WebhookIntake } from '../platform/webhooks';
 
 /**
@@ -198,6 +205,15 @@ export interface SurfaceDeps {
    */
   catalogues?: { repository?: CatalogueRepository; memberOptions?: MemberOptionsSource };
   /**
+   * MOD-07-API-08: Spotlight. `member` on the member login serves `GET /v1/spotlight` and
+   * `PUT /v1/me/spotlight`; `admin` and `scopesOf` on the admin login serve `/admin/v1/spotlight*`.
+   */
+  spotlight?: {
+    member?: SpotlightMemberService;
+    admin?: SpotlightAdminStore;
+    scopesOf?: (adminId: string) => Promise<Scope[]>;
+  };
+  /**
    * MOD-03: the member token service (`POST /v1/auth/refresh`), member sign-in (API-04, with
    * the bound `signInMember` that API-06a and API-07 call) and password reset (API-05); each
    * absent without its dependencies, and its routes answer 503. MOD-03-API-08: the member's own
@@ -240,6 +256,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     if (web) router.use('*', webSessionGuard(web));
     router.use('*', readOnlyGuard(deps.readOnlyGate ?? NEVER_READ_ONLY, READ_ONLY_EXEMPT_ROUTES));
     mountConfigRoute(router, deps.configBootstrap ?? unwiredConfigBootstrap);
+    mountSpotlightMemberRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.spotlight?.member ? { service: deps.spotlight.member } : {}),
+    });
     mountMemberOptionRoutes(router, {
       guards: deps.auth.member,
       ...(deps.catalogues?.memberOptions ? { source: deps.catalogues.memberOptions } : {}),
@@ -335,6 +355,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.console?.repository ? { repository: deps.console.repository } : {}),
+    });
+    mountSpotlightAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.spotlight?.admin ? { store: deps.spotlight.admin } : {}),
+      ...(deps.spotlight?.scopesOf ? { scopesOf: deps.spotlight.scopesOf } : {}),
     });
     mountCatalogueAdminRoutes(router, {
       guards: deps.auth.admin,

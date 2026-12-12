@@ -20,7 +20,7 @@ import { createAdminAccess } from './index';
  *   do, as paths from this folder.
  */
 interface Row {
-  module: 'MOD-00' | 'MOD-01' | 'MOD-02' | 'MOD-11';
+  module: 'MOD-00' | 'MOD-01' | 'MOD-02' | 'MOD-07' | 'MOD-11';
   writes: string[][];
   executes?: string;
   proof: string | string[];
@@ -542,6 +542,19 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     executes: 'announcement.publish',
     proof: "MOD-11's gate",
   },
+
+  // MOD-07 Spotlight (MOD-07-API-08, TRX-244): a scheduled turn skipped or cancelled at once, one
+  // audited transaction each.
+  'POST /admin/v1/spotlight/{id}/skip': {
+    module: 'MOD-07',
+    writes: [['spotlight.turn.skip']],
+    proof: "MOD-07's gate",
+  },
+  'POST /admin/v1/spotlight/{id}/cancel': {
+    module: 'MOD-07',
+    writes: [['spotlight.turn.cancel']],
+    proof: "MOD-07's gate",
+  },
 };
 
 /** Every write under `/admin/v1` in the built admin document, as `METHOD /path{template}`. */
@@ -559,7 +572,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    expect(writes.length).toBe(103);
+    expect(writes.length).toBe(105);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

@@ -12,8 +12,6 @@ import {
   specHideRoute,
   specProfileRoute,
   specUnhideRoute,
-  spotlightOptOutRoute,
-  spotlightViewRoute,
 } from '@1minitman/contracts/routes';
 import type { Router } from '../platform/http/router';
 
@@ -45,9 +43,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   matchViewRoute,
   // MOD-07-API-07
   memberStatusRoute,
-  // MOD-07-API-08
-  spotlightViewRoute,
-  spotlightOptOutRoute,
 ] as const;
 
 /** Registers the docs-only routes in `router`'s OpenAPI registry; mounts no handler. */
