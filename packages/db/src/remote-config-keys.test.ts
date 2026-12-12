@@ -83,8 +83,9 @@ describe('the generated registry', () => {
 
   test('the public keys are the ones marked public', () => {
     // 47 until 0018 removed the public login.lockout_minutes (TRX-131); 0030 adds the public
-    // site.help_cache_limit (TRX-170).
-    expect(PUBLIC_REMOTE_CONFIG_KEYS).toHaveLength(47);
+    // site.help_cache_limit (TRX-170); 0066 adds the public discovery.distance_bands_km (TRX-233).
+    expect(PUBLIC_REMOTE_CONFIG_KEYS).toHaveLength(48);
+    expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('discovery.distance_bands_km');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('site.help_cache_limit');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('app.recommended_update_snooze_days');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).not.toContain('admin.invite_valid_hours');
