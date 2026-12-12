@@ -16,6 +16,7 @@ import {
   onAuditCommitted,
 } from './modules/admin-access';
 import { createModerationModule } from './modules/media-moderation';
+import { banRequesterFrom, createBadgeReviewModule } from './modules/verification';
 import { createQueueRegistry, moderationCaseReassigner } from './modules/review-queue';
 import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
@@ -483,6 +484,17 @@ const mediaModeration = createModerationModule({
   logger,
   registry: reviewQueues,
 });
+// MOD-06-API-07: A12, the Black Badge review, on the same registry and claim rules. "Also ban"
+// goes through A11's approval (`member.ban`), asked only by a decider who holds `users.ban`.
+// Refunds are the worker's `badge.refund` (rule 15), never a decision's.
+const badgeReview = createBadgeReviewModule({
+  database: adminDatabase,
+  config: platformConfig.remoteConfig,
+  adminStream,
+  ban: banRequesterFrom(adminAccess),
+  logger,
+  registry: reviewQueues,
+});
 // Product events (MOD-18-API-02). Answers 503 until the owner sets `analytics.batch_max_events`
 // (GAP-MOD18-18).
 const analytics = createAnalyticsModule({
@@ -563,6 +575,11 @@ const app = createApp({
     mediaModeration: {
       moderation: mediaModeration,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+    },
+    badgeReview: {
+      review: badgeReview,
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+      adminChecks: adminAccess.ports,
     },
     memberIdentity: {
       reset: memberRecovery,

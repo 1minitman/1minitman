@@ -235,6 +235,7 @@
   "error.dependency_unavailable": "We can't reach our servers right now. Try again in a moment.",
   "error.provider_error": "A service we use isn't responding properly. Try again in a moment.",
   "error.payment_required": "Your payment hasn't gone through yet. Finish paying to carry on.",
+  "error.vendor_result_pending": "A check is still waiting for its result. Try again in a few minutes.",
   "error.badge_steps_incomplete": "A few verification steps are still open. Finish them to submit.",
   "error.badge_already_submitted": "You've already sent this for review. We'll let you know the result.",
   "error.number_in_use": "That number is already linked to another account. Use a different number.",

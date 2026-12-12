@@ -80,6 +80,11 @@ import {
   type ModerationRoutesDeps,
 } from '../modules/media-moderation';
 import type { IdempotencyStore } from '../platform/idempotency';
+import {
+  mountBadgeAdminRoutes,
+  type BadgeReview,
+  type BadgeRoutesDeps,
+} from '../modules/verification';
 import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
@@ -186,6 +191,15 @@ export interface SurfaceDeps {
   mediaModeration?: {
     moderation: Moderation;
     scopesOf: ModerationRoutesDeps['scopesOf'];
+  };
+  /**
+   * MOD-06-API-07: A12, the Black Badge review. Left out, the routes exist and answer 503;
+   * `adminChecks` (the admin pipeline's ports) decides whether "Also ban" may be asked.
+   */
+  badgeReview?: {
+    review: BadgeReview;
+    scopesOf: NonNullable<BadgeRoutesDeps['scopesOf']>;
+    adminChecks?: BadgeRoutesDeps['adminChecks'];
   };
   /**
    * MOD-00 stage B: the shell's notifications and saved views (GAP-MOD00-07). Left out, those
@@ -410,6 +424,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       scopesOf: deps.mediaModeration?.scopesOf ?? (() => Promise.resolve([])),
       ...(deps.mediaModeration ? { moderation: deps.mediaModeration.moderation } : {}),
+    });
+    mountBadgeAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.badgeReview ? { scopesOf: deps.badgeReview.scopesOf } : {}),
+      ...(deps.badgeReview?.adminChecks ? { adminChecks: deps.badgeReview.adminChecks } : {}),
+      ...(deps.badgeReview ? { review: deps.badgeReview.review } : {}),
     });
     mountBroadcastAdminRoutes(router, {
       guards: deps.auth.admin,
