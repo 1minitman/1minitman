@@ -456,6 +456,28 @@ describe.skipIf(!url || !memberUrl)('A11 sanctions on PostgreSQL', () => {
     expect(await profileOf(id)).toEqual({ is_hidden: true, hidden_reason: 'restricted' });
   });
 
+  test('lifting a suspension of a banned member keeps the profile hidden and the ban in force', async () => {
+    const id = await member();
+    const suspended = await json(
+      await call(lead, `/members/${id}/suspensions`, {
+        reason_code: 'harassment',
+        days: 7,
+        reason,
+      }),
+    );
+    // A ban arrives meanwhile (MOD-05-API-06's path, written directly here).
+    await database.db.execute(sql`
+      INSERT INTO account_restrictions (user_id, kind, source, reason_code)
+      VALUES (${id}::uuid, 'banned', 'moderator', 'ban_evasion')`);
+    await database.db.execute(sql`UPDATE users SET status = 'banned' WHERE id = ${id}::uuid`);
+    const lifted = await call(lead, `/members/${id}/suspensions/${suspended.id as string}/lift`, {
+      credit_days: 1,
+      reason: 'lifted while banned',
+    });
+    expect(await json(lifted)).toMatchObject({ account_status: 'banned' });
+    expect(await profileOf(id)).toEqual({ is_hidden: true, hidden_reason: 'suspended' });
+  });
+
   test('suspend needs a fresh step-up; a banned account takes no new sanction', async () => {
     const id = await member();
     await database.db

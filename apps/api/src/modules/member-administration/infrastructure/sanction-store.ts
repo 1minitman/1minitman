@@ -33,8 +33,6 @@ const AUDIT = {
   restricted: { create: 'member.restriction.create', lift: 'member.restriction.lift' },
   suspended: { create: 'member.suspension.create', lift: 'member.suspension.lift' },
 } as const;
-/** The member's notices: N21 restricted, N36 suspended, N35 lifted (plan §4.2). */
-const NOTICE = { restricted: 'N21', suspended: 'N36', lifted: 'N35' } as const;
 /** `billing_credits.reason` of a credit on lift. */
 const CREDIT_REASON = { restricted: 'restriction_cleared', suspended: 'suspension_overturned' };
 
@@ -219,12 +217,17 @@ export const postgresSanctionStore = ({ database, revoker }: SanctionStoreDeps) 
           UPDATE profiles SET is_hidden = true, hidden_reason = 'suspended'
            WHERE user_id = ${memberId}::uuid AND NOT is_hidden`);
       }
-      await enqueueNotification(tx, {
-        templateCode: NOTICE[kind],
-        recipient: { kind: 'member', userId: memberId },
-        params: {},
+      // The member's notice (plan §4.2): N21 restricted, N36 suspended. Literal codes, so the
+      // enqueue-arguments check (TRX-176) can read each call.
+      const created = {
+        recipient: { kind: 'member' as const, userId: memberId },
         dedupeKey: `sanction:${row!.id}:created`,
-      });
+      };
+      if (kind === 'restricted') {
+        await enqueueNotification(tx, { templateCode: 'N21', params: {}, ...created });
+      } else {
+        await enqueueNotification(tx, { templateCode: 'N36', params: {}, ...created });
+      }
       await audit({
         action: AUDIT[kind].create,
         targetType: 'user',
@@ -282,8 +285,9 @@ export const postgresSanctionStore = ({ database, revoker }: SanctionStoreDeps) 
       if (kind === 'suspended' && status !== 'suspended' && status !== 'banned') {
         await unhideProfile(tx, memberId, 'suspended');
       }
+      // N35 "Restriction lifted" for either kind.
       await enqueueNotification(tx, {
-        templateCode: NOTICE.lifted,
+        templateCode: 'N35',
         recipient: { kind: 'member', userId: memberId },
         params: {},
         dedupeKey: `sanction:${restrictionId}:lifted`,
