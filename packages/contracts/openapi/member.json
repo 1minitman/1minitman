@@ -2694,6 +2694,132 @@
           "refund_policy"
         ]
       },
+      "ReactionResult": {
+        "type": "object",
+        "properties": {
+          "reaction_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "match": {
+            "$ref": "#/components/schemas/ReactionMatch"
+          },
+          "undo_until": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "reaction_id",
+          "replayed"
+        ]
+      },
+      "ReactionMatch": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MatchKind"
+          },
+          "intro_session_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "intro_session_id"
+        ]
+      },
+      "MatchKind": {
+        "type": "string",
+        "enum": [
+          "match",
+          "maybe"
+        ]
+      },
+      "ReactionRequest": {
+        "type": "object",
+        "properties": {
+          "target_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ReactionKind"
+          },
+          "client_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "surface": {
+            "$ref": "#/components/schemas/FeedSurface"
+          }
+        },
+        "required": [
+          "target_id",
+          "kind",
+          "client_id",
+          "surface"
+        ],
+        "additionalProperties": false
+      },
+      "ReactionKind": {
+        "type": "string",
+        "enum": [
+          "like",
+          "somewhat",
+          "pass"
+        ]
+      },
+      "FeedSurface": {
+        "type": "string",
+        "enum": [
+          "for_you",
+          "nearby",
+          "new",
+          "international",
+          "spotlight",
+          "likes",
+          "profile",
+          "group"
+        ]
+      },
+      "ReactionUndone": {
+        "type": "object",
+        "properties": {
+          "reaction_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "reaction_id"
+        ]
+      },
+      "ReactionTarget": {
+        "type": "object",
+        "properties": {
+          "target_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "target_id"
+        ],
+        "additionalProperties": false
+      },
       "Deck": {
         "type": "object",
         "properties": {
@@ -2898,132 +3024,6 @@
         "required": [
           "waitlist_count"
         ]
-      },
-      "ReactionResult": {
-        "type": "object",
-        "properties": {
-          "reaction_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "replayed": {
-            "type": "boolean"
-          },
-          "match": {
-            "$ref": "#/components/schemas/ReactionMatch"
-          },
-          "undo_until": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "reaction_id",
-          "replayed"
-        ]
-      },
-      "ReactionMatch": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/MatchKind"
-          },
-          "intro_session_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          }
-        },
-        "required": [
-          "id",
-          "kind",
-          "intro_session_id"
-        ]
-      },
-      "MatchKind": {
-        "type": "string",
-        "enum": [
-          "match",
-          "maybe"
-        ]
-      },
-      "ReactionRequest": {
-        "type": "object",
-        "properties": {
-          "target_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/ReactionKind"
-          },
-          "client_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "surface": {
-            "$ref": "#/components/schemas/FeedSurface"
-          }
-        },
-        "required": [
-          "target_id",
-          "kind",
-          "client_id",
-          "surface"
-        ],
-        "additionalProperties": false
-      },
-      "ReactionKind": {
-        "type": "string",
-        "enum": [
-          "like",
-          "somewhat",
-          "pass"
-        ]
-      },
-      "FeedSurface": {
-        "type": "string",
-        "enum": [
-          "for_you",
-          "nearby",
-          "new",
-          "international",
-          "spotlight",
-          "likes",
-          "profile",
-          "group"
-        ]
-      },
-      "ReactionUndone": {
-        "type": "object",
-        "properties": {
-          "reaction_id": {
-            "type": "string",
-            "format": "uuid"
-          }
-        },
-        "required": [
-          "reaction_id"
-        ]
-      },
-      "ReactionTarget": {
-        "type": "object",
-        "properties": {
-          "target_id": {
-            "type": "string",
-            "format": "uuid"
-          }
-        },
-        "required": [
-          "target_id"
-        ],
-        "additionalProperties": false
       },
       "SpecProfile": {
         "type": "object",
@@ -7994,120 +7994,6 @@
         }
       }
     },
-    "/v1/discovery/deck": {
-      "get": {
-        "tags": [
-          "Discovery"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "The discovery deck (D1)",
-        "description": "Up to 10 cards for the tab, the daily counter, and the scarcity, empty or opening-soon block when it applies (rules 12–17). At the daily cap: 402 `quota_exhausted` with `limit`, `used` and `upsell` (`B0` for unverified, `D15` Premium for verified Free; rule 11). `international` needs `discovery.international` (Gold).",
-        "x-1mm-status": "not-built",
-        "parameters": [
-          {
-            "schema": {
-              "$ref": "#/components/schemas/DeckTab"
-            },
-            "required": false,
-            "name": "tab",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1
-            },
-            "required": false,
-            "name": "cursor",
-            "in": "query"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "One page of the deck.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Deck"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "402": {
-            "description": "`quota_exhausted`: Quota exhausted",
-            "x-problem-codes": [
-              "quota_exhausted"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`entitlement`: Entitlement required; `restricted`: Account restricted",
-            "x-problem-codes": [
-              "entitlement",
-              "restricted"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`validation`: Validation failed",
-            "x-problem-codes": [
-              "validation"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/reactions": {
       "post": {
         "tags": [
@@ -8120,8 +8006,7 @@
         ],
         "x-rate-limit-policy": "reactions.user",
         "summary": "React to a card: Like, Somewhat or Pass (D1, D4)",
-        "description": "Written only through `record_reaction()` (rules 1–8). `client_id` is the outbox key: a replay returns the first outcome with `replayed: true` and writes nothing. Pass is open to everyone and returns `undo_until`; Like and Somewhat need the Black Badge (403 `entitlement`, upsell `B0`; the pending action is stored). `match` is set when this reaction completed or upgraded the pair’s match.",
-        "x-1mm-status": "not-built",
+        "description": "Written only through `record_reaction()` (rules 1–8). `client_id` is the outbox key: a replay returns the first outcome with `replayed: true` and writes nothing. Pass is open to everyone and returns `undo_until`; Like and Somewhat need the Black Badge (403 `entitlement`, upsell `B0`; the pending action is stored). `match` is set when this reaction completed or upgraded the pair’s match. The target must be a card served to the member that local day or the day before (`feed:served:*`), else 404 `not_found`; 503 `dependency_unavailable` when that cannot be checked. 404 `not_found` too for a target that is not active or is hidden. 403 `restricted` for a member restricted from `discovery` or `new_conversations` (MOD-07-API-04).",
         "requestBody": {
           "required": true,
           "content": {
@@ -8158,10 +8043,24 @@
             }
           },
           "403": {
-            "description": "`entitlement`: Entitlement required; `blocked`: Blocked",
+            "description": "`entitlement`: Entitlement required; `blocked`: Blocked; `restricted`: Account restricted",
             "x-problem-codes": [
               "entitlement",
-              "blocked"
+              "blocked",
+              "restricted"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
             ],
             "content": {
               "application/problem+json": {
@@ -8209,6 +8108,19 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       }
@@ -8226,7 +8138,6 @@
         "x-rate-limit-policy": "reactions.user",
         "summary": "Undo a Pass inside the Undo window (D1)",
         "description": "Inside `undo_until` only; the card returns and the pass cooldown is removed (rule 9). 409 `nothing_to_undo` when the window has passed or there is no Pass. Naturally idempotent.",
-        "x-1mm-status": "not-built",
         "requestBody": {
           "required": true,
           "content": {
@@ -8330,7 +8241,6 @@
         "x-rate-limit-policy": "reactions.user",
         "summary": "Rewind a Pass at any time (Gold)",
         "description": "Needs `discovery.rewind` (403 `entitlement`, upsell `D15` Gold); removes the pass cooldown (rule 9). 409 `nothing_to_undo` when there is no Pass. Naturally idempotent.",
-        "x-1mm-status": "not-built",
         "requestBody": {
           "required": true,
           "content": {
@@ -8409,6 +8319,120 @@
             "description": "`rate_limited`: Too many requests",
             "x-problem-codes": [
               "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/discovery/deck": {
+      "get": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "The discovery deck (D1)",
+        "description": "Up to 10 cards for the tab, the daily counter, and the scarcity, empty or opening-soon block when it applies (rules 12–17). At the daily cap: 402 `quota_exhausted` with `limit`, `used` and `upsell` (`B0` for unverified, `D15` Premium for verified Free; rule 11). `international` needs `discovery.international` (Gold).",
+        "x-1mm-status": "not-built",
+        "parameters": [
+          {
+            "schema": {
+              "$ref": "#/components/schemas/DeckTab"
+            },
+            "required": false,
+            "name": "tab",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of the deck.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Deck"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "`quota_exhausted`: Quota exhausted",
+            "x-problem-codes": [
+              "quota_exhausted"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`entitlement`: Entitlement required; `restricted`: Account restricted",
+            "x-problem-codes": [
+              "entitlement",
+              "restricted"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
             ],
             "content": {
               "application/problem+json": {
