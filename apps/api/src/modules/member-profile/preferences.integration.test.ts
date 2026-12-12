@@ -1,0 +1,329 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { createDatabase, type Database } from '@1minitman/db';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
+import type { EntitlementResolver } from '@1minitman/entitlements';
+import { sql } from 'drizzle-orm';
+import postgres from 'postgres';
+import { ProblemError } from '../../platform/errors';
+import { createPreferencesService, type PreferencesService } from './application/preferences';
+import { DEFAULT_PREFERENCES, type PreferencesDocument } from './domain/preferences';
+import { postgresPreferencesStore } from './infrastructure/preferences-store';
+
+// MOD-04-API-02 on PostgreSQL (P-0385; TRX-068, TRX-202, GAP-MOD04-09). Every candidate sits at a
+// point unique to this run, and the option sets are this run's own, so rows other suites leave
+// behind never change a count here.
+
+const memberUrl = process.env.DATABASE_URL;
+const adminUrl = process.env.ADMIN_DATABASE_URL;
+// Clean-up only: `consent_records` is append-only (as in member-setup.integration.test.ts).
+const ownerUrl = process.env.DATABASE_MIGRATION_URL;
+const run = crypto.randomUUID().slice(0, 8);
+/** Set keys allow letters and underscores only. */
+const tag = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)]!);
+const SMOKING = `t_${tag}_smoking`;
+const FAITH = `t_${tag}_faith`;
+const DRINKING = `t_${tag}_drinking`;
+// A run-unique spot in the Southern Ocean: no seeded or other-suite profile is near it.
+const LON = -170 + (parseInt(run.slice(0, 4), 16) % 3400) / 10;
+const LAT0 = -60 - (parseInt(run.slice(4, 8), 16) % 100) / 10;
+
+describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
+  'answers, preferences and the pool count on PostgreSQL (MOD-04-API-02)',
+  () => {
+    let database: Database;
+    let admin: Database;
+    let held: Record<string, unknown> = {};
+    let service: PreferencesService;
+    const entitlements = {
+      resolve: () => Promise.resolve({ entitlements: held }),
+    } as unknown as EntitlementResolver;
+
+    beforeAll(async () => {
+      database = createDatabase({ url: memberUrl!, surface: 'member', appEnv: 'local' });
+      admin = createDatabase({ url: adminUrl!, surface: 'admin', appEnv: 'local' });
+      service = createPreferencesService({
+        store: postgresPreferencesStore(database),
+        entitlements,
+      });
+      await admin.db.execute(sql`
+      INSERT INTO option_sets (key, label_key, needs_consent, multi_select, premium_only, can_be_dealbreaker)
+      VALUES (${SMOKING}, 'test.smoking', NULL, false, false, true),
+             (${FAITH}, 'test.faith', 'faith', false, false, false),
+             (${DRINKING}, 'test.drinking', NULL, false, true, true)`);
+      await admin.db.execute(sql`
+      INSERT INTO options (set_key, key, label_key, sort, is_prefer_not_to_say)
+      VALUES (${SMOKING}, 'never', 'test.never', 1, false),
+             (${SMOKING}, 'sometimes', 'test.sometimes', 2, false),
+             (${SMOKING}, 'prefer_not_to_say', 'test.pnts', 9, true),
+             (${FAITH}, 'christian', 'test.christian', 1, false),
+             (${DRINKING}, 'never', 'test.never', 1, false)`);
+    });
+    afterAll(async () => {
+      const owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
+      await owner.begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`DELETE FROM consent_records
+                   WHERE user_id IN (SELECT id FROM users WHERE email LIKE ${`prefs.${run}.%`})`;
+      });
+      await owner.end();
+      // Takes the shared-tables lock: the cascade must not deadlock with partition DDL (40P01).
+      await withSharedTablesLock(
+        () => admin.db.execute(sql`DELETE FROM users WHERE email LIKE ${`prefs.${run}.%`}`),
+        adminUrl,
+      );
+      await admin.db.execute(sql`DELETE FROM cities WHERE name = ${`Test ${run}`}`);
+      await admin.db.execute(
+        sql`DELETE FROM option_sets WHERE key IN (${SMOKING}, ${FAITH}, ${DRINKING})`,
+      );
+      await database.close();
+      await admin.close();
+    });
+
+    let n = 0;
+    /** Each seeker opens a new spot, half a degree (about 55 km) south of the last. */
+    let LAT = LAT0;
+    interface Person {
+      gender?: 'man' | 'woman';
+      interestedIn?: 'men' | 'women' | 'both';
+      birthDate?: string;
+      country?: string;
+      /** Metres east of the run's spot; null for no point. */
+      offsetM?: number | null;
+      cityId?: number | null;
+      verified?: boolean;
+      lastActive?: 'now' | 'old';
+      status?: 'active' | 'suspended';
+      hidden?: boolean;
+    }
+    const person = async (values: Person = {}) => {
+      n += 1;
+      const [row] = await admin.db.execute<{ id: string }>(sql`
+      INSERT INTO users (email, first_name, last_name, status, onboarding_step, is_verified,
+                         verified_at, last_active_at)
+      VALUES (${`prefs.${run}.${n}@example.test`}, 'Synthetic', 'Member', ${values.status ?? 'active'}::account_status_t,
+              10, ${values.verified ?? false},
+              ${values.verified ? sql`now()` : null},
+              ${values.lastActive === 'old' ? sql`now() - interval '30 days'` : sql`now()`})
+      RETURNING id::text AS id`);
+      const id = row!.id;
+      const offset = values.offsetM === undefined ? 0 : values.offsetM;
+      // 1° of longitude at this latitude is about 111 km × cos(lat).
+      const lon = LON + (offset ?? 0) / (111_320 * Math.cos((LAT * Math.PI) / 180));
+      await admin.db.execute(sql`
+      INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention,
+                            country, location, city_id, is_hidden)
+      VALUES (${id}::uuid, ${`Syn${n}`}, ${values.birthDate ?? '1995-01-01'}::date,
+              ${values.gender ?? 'woman'}::gender_t, ${values.interestedIn ?? 'men'}::interest_t,
+              'long_term', ${values.country ?? 'NG'},
+              ${offset === null ? null : sql`ST_SetSRID(ST_MakePoint(${lon}, ${LAT}), 4326)::geography`},
+              ${values.cityId ?? null}, ${values.hidden ?? false})`);
+      return id;
+    };
+    /** A man looking for women 18–45 within 25 km, at the run's spot. */
+    const seeker = (values: Person = {}) => {
+      LAT -= 0.5;
+      return person({ gender: 'man', interestedIn: 'women', ...values });
+    };
+    const grantConsent = (id: string, kind: string, action = 'granted') =>
+      admin.db.execute(sql`
+      INSERT INTO consent_records (user_id, kind, action, version, screen_code)
+      VALUES (${id}::uuid, ${kind}::consent_kind_t, ${action}::consent_action_t, 'v1', 'P2')`);
+    const block = (blocker: string, blocked: string) =>
+      admin.db.execute(sql`
+      INSERT INTO blocks (blocker_id, blocked_id, surface)
+      VALUES (${blocker}::uuid, ${blocked}::uuid, 'spec_profile')`);
+    const problemOf = async (promise: Promise<unknown>) => {
+      try {
+        await promise;
+      } catch (error) {
+        if (error instanceof ProblemError) return error;
+        throw error;
+      }
+      throw new Error('expected a problem');
+    };
+    const prefs = (values: Partial<PreferencesDocument> = {}): PreferencesDocument => ({
+      ...DEFAULT_PREFERENCES,
+      ...values,
+    });
+
+    test('saveAnswers replaces the named sets, keeps the others and stores profile strength (TRX-069)', async () => {
+      held = {};
+      const id = await person();
+      await grantConsent(id, 'faith');
+      const first = await service.saveAnswers(id, { [SMOKING]: ['never'], [FAITH]: ['christian'] });
+      expect(first.answers).toEqual({ [FAITH]: ['christian'], [SMOKING]: ['never'] });
+      const second = await service.saveAnswers(id, { [SMOKING]: ['sometimes'] });
+      expect(second.answers).toEqual({ [FAITH]: ['christian'], [SMOKING]: ['sometimes'] });
+      const [row] = await admin.db.execute<{ profile_strength: number }>(sql`
+      SELECT profile_strength FROM profiles WHERE user_id = ${id}::uuid`);
+      expect(row!.profile_strength).toBe(second.profile_strength);
+      expect((await service.saveAnswers(id, { [SMOKING]: [] })).answers).toEqual({
+        [FAITH]: ['christian'],
+      });
+    });
+
+    test('a sensitive answer needs a current consent: a later withdrawal refuses it (rule 4)', async () => {
+      const id = await person();
+      expect((await problemOf(service.saveAnswers(id, { [FAITH]: ['christian'] }))).code).toBe(
+        'consent_missing',
+      );
+      await grantConsent(id, 'faith');
+      await grantConsent(id, 'faith', 'withdrawn');
+      expect((await problemOf(service.saveAnswers(id, { [FAITH]: ['christian'] }))).code).toBe(
+        'consent_missing',
+      );
+      const [row] = await admin.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM profile_answers WHERE user_id = ${id}::uuid`);
+      expect(row!.n).toBe(0);
+    });
+
+    test('a premium-only set is refused from an unverified member and stored from a verified one (TRX-068)', async () => {
+      const unverified = await person();
+      expect(
+        (await problemOf(service.saveAnswers(unverified, { [DRINKING]: ['never'] }))).code,
+      ).toBe('entitlement');
+      const verified = await person({ verified: true });
+      expect((await service.saveAnswers(verified, { [DRINKING]: ['never'] })).answers).toEqual({
+        [DRINKING]: ['never'],
+      });
+    });
+
+    test('savePreferences replaces the whole document, children included', async () => {
+      const id = await seeker({ verified: true });
+      const saved = await service.savePreferences(
+        id,
+        prefs({
+          age_min: 25,
+          intentions: ['friends'],
+          options: { [SMOKING]: ['never', 'sometimes'] },
+          dealbreakers: [SMOKING],
+          languages: ['en'],
+          include_international: true,
+        }),
+      );
+      expect(saved).toMatchObject({
+        age_min: 25,
+        intentions: ['friends'],
+        options: { [SMOKING]: ['never', 'sometimes'] },
+        dealbreakers: [SMOKING],
+        languages: ['en'],
+        include_international: true,
+      });
+      const replaced = await service.savePreferences(id, prefs());
+      expect(replaced).toEqual(DEFAULT_PREFERENCES);
+    });
+
+    test('an unverified member cannot set deal-breakers or international; nothing is written (TRX-068)', async () => {
+      const id = await seeker();
+      const problem = await problemOf(
+        service.savePreferences(
+          id,
+          prefs({ options: { [SMOKING]: ['never'] }, dealbreakers: [SMOKING] }),
+        ),
+      );
+      expect(problem.code).toBe('entitlement');
+      const [row] = await admin.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM partner_preferences WHERE user_id = ${id}::uuid`);
+      expect(row!.n).toBe(0);
+    });
+
+    test('discoveryCount applies the hard filters (TRX-202)', async () => {
+      held = {};
+      const me = await seeker();
+      await service.savePreferences(me, prefs({ age_min: 25, age_max: 35, max_distance_km: 10 }));
+      expect(await service.discoveryCount(me)).toEqual({ count: 0, more: false });
+      await person({ birthDate: '1996-06-01' }); // counted: woman, wants men, 30, here
+      await person({ birthDate: '1996-06-01', offsetM: 5_000 }); // counted: 5 km away
+      await person({ birthDate: '1996-06-01', offsetM: 15_000 }); // too far
+      await person({ birthDate: '2005-01-01' }); // too young
+      await person({ birthDate: '1996-06-01', gender: 'man', interestedIn: 'men' }); // not shown
+      await person({ birthDate: '1996-06-01', interestedIn: 'women' }); // not interested in men
+      await person({ birthDate: '1996-06-01', country: 'GH' }); // another country
+      await person({ birthDate: '1996-06-01', hidden: true }); // hidden
+      await person({ birthDate: '1996-06-01', status: 'suspended' }); // not active
+      await person({ birthDate: '1996-06-01', lastActive: 'old' }); // not active this week
+      expect(await service.discoveryCount(me)).toEqual({ count: 2, more: false });
+
+      await service.savePreferences(
+        me,
+        prefs({ age_min: 25, age_max: 35, max_distance_km: 10, active_this_week: false }),
+      );
+      expect((await service.discoveryCount(me)).count).toBe(3);
+    });
+
+    test('a blocked pair never counts, either way, including a block made after preferences were saved', async () => {
+      held = {};
+      const me = await seeker();
+      await service.savePreferences(me, prefs({ age_min: 25, age_max: 35, max_distance_km: 10 }));
+      const theyBlockMe = await person({ birthDate: '1996-06-01' });
+      const iBlockThem = await person({ birthDate: '1996-06-01' });
+      await person({ birthDate: '1996-06-01' });
+      expect((await service.discoveryCount(me)).count).toBe(3);
+      await block(theyBlockMe, me);
+      await block(me, iBlockThem);
+      expect((await service.discoveryCount(me)).count).toBe(1);
+    });
+
+    test('without a point, the member’s city stands in for distance', async () => {
+      held = {};
+      const [city] = await admin.db.execute<{ id: number }>(sql`
+      INSERT INTO cities (country, name, ascii_name, centroid, timezone)
+      VALUES ('NG', ${`Test ${run}`}, ${`Test ${run}`},
+              ST_SetSRID(ST_MakePoint(${LON}, ${LAT}), 4326)::geography, 'Africa/Lagos')
+      RETURNING id`);
+      const cityId = Number(city!.id);
+      const me = await seeker({ offsetM: null, cityId });
+      await service.savePreferences(me, prefs({ age_min: 98, age_max: 99 }));
+      await person({ birthDate: '1927-01-01', offsetM: null, cityId });
+      await person({ birthDate: '1927-01-01', offsetM: 900_000, cityId: null });
+      expect((await service.discoveryCount(me)).count).toBe(1);
+    });
+
+    test('deal-breakers count only with premium sections held (TRX-068)', async () => {
+      const me = await seeker({ verified: true });
+      await service.savePreferences(
+        me,
+        prefs({
+          age_min: 25,
+          age_max: 35,
+          max_distance_km: 10,
+          options: { [SMOKING]: ['never'] },
+          dealbreakers: [SMOKING],
+        }),
+      );
+      const never = await person({ birthDate: '1996-06-01' });
+      await service.saveAnswers(never, { [SMOKING]: ['never'] });
+      const sometimes = await person({ birthDate: '1996-06-01' });
+      await service.saveAnswers(sometimes, { [SMOKING]: ['sometimes'] });
+      await person({ birthDate: '1996-06-01' }); // no answer
+      held = {};
+      expect((await service.discoveryCount(me)).count).toBe(3);
+      held = { 'profile.premium_sections': true };
+      expect((await service.discoveryCount(me)).count).toBe(1);
+      held = {};
+    });
+
+    test('international drops the place filters only with the entitlement held (TRX-068, TRX-202)', async () => {
+      const me = await seeker({ verified: true });
+      // Ages 98–99 keep other suites' rows out; the far candidate is in another country.
+      await service.savePreferences(
+        me,
+        prefs({ age_min: 98, age_max: 99, include_international: true }),
+      );
+      held = {};
+      const before = (await service.discoveryCount(me)).count;
+      await person({ birthDate: '1927-01-01', country: 'GH', offsetM: 2_000_000 });
+      expect((await service.discoveryCount(me)).count).toBe(before);
+      held = { 'discovery.international': true };
+      expect((await service.discoveryCount(me)).count).toBeGreaterThanOrEqual(before + 1);
+      held = {};
+    });
+
+    test('a member with no saved preferences is counted with the defaults', async () => {
+      held = {};
+      const me = await seeker();
+      await person({ birthDate: '1996-06-01' });
+      expect((await service.discoveryCount(me)).count).toBeGreaterThanOrEqual(1);
+    });
+  },
+);

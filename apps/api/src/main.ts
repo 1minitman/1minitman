@@ -78,7 +78,12 @@ import {
   postgresAbuseHitRecorder,
   postgresAbuseRuleSource,
 } from './modules/member-identity';
-import { createProfileService, postgresProfileStore } from './modules/member-profile';
+import {
+  createPreferencesService,
+  createProfileService,
+  postgresPreferencesStore,
+  postgresProfileStore,
+} from './modules/member-profile';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
 import {
@@ -433,6 +438,11 @@ const memberEntitlements = createEntitlementResolver({
       error: error instanceof Error ? error.message : String(error),
     }),
 });
+// MOD-04-API-02: answers, partner preferences and the pool count (P-0385).
+const profilePreferences = createPreferencesService({
+  store: postgresPreferencesStore(database),
+  entitlements: memberEntitlements,
+});
 // MOD-04-API-01: the member's own profile; bio, job title and employer through the abuse rules.
 const memberProfile = createProfileService({
   store: postgresProfileStore(database),
@@ -519,6 +529,7 @@ const app = createApp({
     configBootstrap,
     readOnlyGate,
     memberProfile,
+    profilePreferences,
     memberIdentity: {
       reset: memberRecovery,
       // MOD-03-API-09: the billing web app's cookie session; writes only from allowed origins.

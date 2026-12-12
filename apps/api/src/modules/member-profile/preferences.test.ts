@@ -1,0 +1,406 @@
+import { describe, expect, test } from 'bun:test';
+import type { EntitlementResolver } from '@1minitman/entitlements';
+import { createMemberGuards, type MemberAuthPorts } from '../../platform/auth';
+import { ProblemError } from '../../platform/errors';
+import { requestContext } from '../../platform/http/middleware';
+import { errorHandler, notFoundHandler } from '../../platform/http/problem';
+import { createRouter, type Router } from '../../platform/http/router';
+import { createLogger } from '../../platform/logger';
+import { createPreferencesService } from './application/preferences';
+import type { CountQuery, PreferencesStore, PreferencesTx } from './application/preferences-ports';
+import { checkAnswers, type Catalogue, type CatalogueSet } from './domain/options';
+import {
+  checkPreferences,
+  DEFAULT_PREFERENCES,
+  type PreferencesDocument,
+} from './domain/preferences';
+import { mountPreferencesRoutes } from './http/preferences-routes';
+
+const MEMBER = '0190a000-0000-7000-8000-000000000385';
+const SESSION = '0190a000-0000-7000-8000-000000000386';
+
+const set = (key: string, values: Partial<CatalogueSet>, optionKeys: string[]): CatalogueSet => ({
+  key,
+  inProfile: true,
+  inPreferences: true,
+  multiSelect: false,
+  maxSelect: null,
+  needsConsent: null,
+  premiumOnly: false,
+  canBeDealbreaker: true,
+  options: new Map(
+    optionKeys.map((option, index) => [
+      option,
+      { id: key.length * 100 + index, preferNotToSay: option === 'prefer_not_to_say' },
+    ]),
+  ),
+  ...values,
+});
+
+const catalogue: Catalogue = new Map([
+  ['smoking', set('smoking', {}, ['never', 'sometimes', 'prefer_not_to_say'])],
+  [
+    'languages_spoken',
+    set('languages_spoken', { multiSelect: true, maxSelect: 2 }, ['a', 'b', 'c']),
+  ],
+  [
+    'faith',
+    set('faith', { needsConsent: 'faith', canBeDealbreaker: false }, [
+      'christian',
+      'prefer_not_to_say',
+    ]),
+  ],
+  ['drinking', set('drinking', { premiumOnly: true }, ['never', 'socially'])],
+  ['pets', set('pets', { inProfile: false, inPreferences: false }, ['dog'])],
+]);
+const member = { verified: true, consents: new Set(['faith']) };
+
+const problemOf = (run: () => unknown) => {
+  try {
+    run();
+  } catch (error) {
+    if (error instanceof ProblemError) return error;
+    throw error;
+  }
+  throw new Error('expected a problem');
+};
+
+describe('checkAnswers (rules 4 and 5, TRX-068)', () => {
+  test('writes each named set with its option ids; an empty list clears the set', () => {
+    expect(
+      checkAnswers(
+        { smoking: ['never'], languages_spoken: ['a', 'c'], drinking: [] },
+        catalogue,
+        member,
+      ),
+    ).toEqual([
+      { setKey: 'smoking', optionIds: [700] },
+      { setKey: 'languages_spoken', optionIds: [1600, 1602] },
+      { setKey: 'drinking', optionIds: [] },
+    ]);
+  });
+
+  test('field errors: unknown or non-profile sets, foreign or repeated options, too many, prefer-not-to-say alone', () => {
+    const problem = problemOf(() =>
+      checkAnswers(
+        {
+          nope: ['x'],
+          pets: ['dog'],
+          smoking: ['never', 'sometimes'],
+          languages_spoken: ['a', 'b', 'c'],
+          faith: ['christian', 'christian'],
+        },
+        catalogue,
+        member,
+      ),
+    );
+    expect(problem.code).toBe('validation');
+    expect(problem.details.errors?.map((e) => [e.path, e.code])).toEqual([
+      ['answers.nope', 'not_allowed'],
+      ['answers.pets', 'not_allowed'],
+      ['answers.smoking', 'out_of_range'],
+      ['answers.languages_spoken', 'out_of_range'],
+      ['answers.faith', 'not_allowed'],
+    ]);
+    const alone = problemOf(() =>
+      checkAnswers({ smoking: ['never', 'prefer_not_to_say'] }, catalogue, member),
+    );
+    expect(alone.details.errors?.[0]).toMatchObject({
+      path: 'answers.smoking',
+      code: 'not_allowed',
+    });
+  });
+
+  test('a sensitive set needs its consent; clearing it and "prefer not to say" do not (rule 4)', () => {
+    const noConsent = { verified: true, consents: new Set<string>() };
+    expect(problemOf(() => checkAnswers({ faith: ['christian'] }, catalogue, noConsent)).code).toBe(
+      'consent_missing',
+    );
+    expect(checkAnswers({ faith: [] }, catalogue, noConsent)).toEqual([
+      { setKey: 'faith', optionIds: [] },
+    ]);
+    expect(checkAnswers({ faith: ['prefer_not_to_say'] }, catalogue, noConsent)).toHaveLength(1);
+  });
+
+  test('a premium-only set needs a verified member (TRX-068); clearing it does not', () => {
+    const unverified = { verified: false, consents: new Set<string>() };
+    const problem = problemOf(() => checkAnswers({ drinking: ['never'] }, catalogue, unverified));
+    expect([problem.code, problem.details.entitlement]).toEqual([
+      'entitlement',
+      'profile.premium_sections',
+    ]);
+    expect(checkAnswers({ drinking: [] }, catalogue, unverified)).toHaveLength(1);
+  });
+});
+
+const prefs = (values: Partial<PreferencesDocument> = {}): PreferencesDocument => ({
+  ...DEFAULT_PREFERENCES,
+  ...values,
+});
+const languages = new Set(['en', 'yo']);
+
+describe('checkPreferences (TRX-068)', () => {
+  test('splits the document into the row, the "open to" options, deal-breakers and languages', () => {
+    const write = checkPreferences(
+      prefs({
+        options: { smoking: ['never', 'sometimes'] },
+        dealbreakers: ['smoking'],
+        languages: ['yo'],
+      }),
+      catalogue,
+      languages,
+      member,
+    );
+    expect(write.options).toEqual([{ setKey: 'smoking', optionIds: [700, 701] }]);
+    expect(write.dealbreakers).toEqual(['smoking']);
+    expect(write.languages).toEqual(['yo']);
+    expect(write.core).toEqual({
+      show_me: 'women',
+      age_min: 18,
+      age_max: 45,
+      max_distance_km: 25,
+      intentions: ['long_term', 'long_open_short'],
+      verified_only: false,
+      active_this_week: true,
+      include_international: false,
+      open_to_long_distance: false,
+      open_to_relocating: false,
+      open_when_travelling: false,
+    });
+  });
+
+  test('field errors: repeated intention, a set not on P3, prefer-not-to-say, a deal-breaker that cannot be one or has no options, unknown or repeated languages', () => {
+    const problem = problemOf(() =>
+      checkPreferences(
+        prefs({
+          intentions: ['friends', 'friends'],
+          options: { pets: ['dog'], smoking: ['prefer_not_to_say'] },
+          dealbreakers: ['faith', 'languages_spoken', 'faith'],
+          languages: ['xx', 'en', 'en'],
+        }),
+        catalogue,
+        languages,
+        member,
+      ),
+    );
+    expect(problem.details.errors?.map((e) => [e.path, e.code])).toEqual([
+      ['intentions', 'not_allowed'],
+      ['options.pets', 'not_allowed'],
+      ['options.smoking', 'not_allowed'],
+      ['dealbreakers', 'not_allowed'],
+      ['dealbreakers', 'not_allowed'],
+      ['dealbreakers', 'not_allowed'],
+      ['languages', 'not_allowed'],
+      ['languages', 'not_allowed'],
+    ]);
+  });
+
+  test('deal-breakers and international need a verified member (TRX-068)', () => {
+    const unverified = { verified: false };
+    expect(
+      problemOf(() =>
+        checkPreferences(
+          prefs({ options: { smoking: ['never'] }, dealbreakers: ['smoking'] }),
+          catalogue,
+          languages,
+          unverified,
+        ),
+      ).details.entitlement,
+    ).toBe('profile.premium_sections');
+    expect(
+      problemOf(() =>
+        checkPreferences(prefs({ include_international: true }), catalogue, languages, unverified),
+      ).details.entitlement,
+    ).toBe('discovery.international');
+    expect(checkPreferences(prefs(), catalogue, languages, unverified).dealbreakers).toEqual([]);
+  });
+});
+
+/** A store in memory: records what the service asked for. */
+const fakeStore = (saved: PreferencesDocument | null = null, matched = 0) => {
+  const calls: { counts: CountQuery[]; strength: number; replaced: unknown[] } = {
+    counts: [],
+    strength: 0,
+    replaced: [],
+  };
+  let current = saved;
+  const tx: PreferencesTx = {
+    catalogue: () => Promise.resolve(catalogue),
+    writer: () => Promise.resolve(member),
+    knownLanguages: (codes) => Promise.resolve(new Set(codes.filter((c) => languages.has(c)))),
+    replaceAnswers: (writes) => {
+      calls.replaced.push(writes);
+      return Promise.resolve();
+    },
+    answers: () => Promise.resolve({ smoking: ['never'] }),
+    writePreferences: (write) => {
+      current = {
+        ...write.core,
+        options: {},
+        dealbreakers: write.dealbreakers,
+        languages: write.languages,
+      };
+      return Promise.resolve();
+    },
+    preferences: () => Promise.resolve(current),
+    dealbreakerOptions: () => Promise.resolve([{ setKey: 'smoking', ids: [700] }]),
+    countMatches: (query) => {
+      calls.counts.push(query);
+      return Promise.resolve(Math.min(matched, query.limit));
+    },
+    recomputeStrength: () => {
+      calls.strength += 1;
+      return Promise.resolve({ score: 35 } as never);
+    },
+  };
+  const store: PreferencesStore = { inTransaction: (_id, run) => run(tx) };
+  return { store, calls };
+};
+const entitlements = (values: Record<string, unknown>): EntitlementResolver =>
+  ({ resolve: () => Promise.resolve({ entitlements: values }) }) as unknown as EntitlementResolver;
+
+describe('the service', () => {
+  test('saveAnswers writes, recomputes strength in the same transaction and answers own answers', async () => {
+    const { store, calls } = fakeStore();
+    const service = createPreferencesService({
+      store,
+      entitlements: entitlements({ 'media.photos_max': 3 }),
+    });
+    expect(await service.saveAnswers(MEMBER, { smoking: ['never'] })).toEqual({
+      answers: { smoking: ['never'] },
+      profile_strength: 35,
+    });
+    expect(calls.replaced).toEqual([[{ setKey: 'smoking', optionIds: [700] }]]);
+    expect(calls.strength).toBe(1);
+  });
+
+  test('a refused answer writes nothing and recomputes nothing', async () => {
+    const { store, calls } = fakeStore();
+    const service = createPreferencesService({ store, entitlements: entitlements({}) });
+    expect(service.saveAnswers(MEMBER, { nope: ['x'] })).rejects.toBeInstanceOf(ProblemError);
+    await Promise.resolve();
+    expect(calls.replaced).toEqual([]);
+    expect(calls.strength).toBe(0);
+  });
+
+  test('savePreferences writes and answers the saved document', async () => {
+    const { store } = fakeStore();
+    const service = createPreferencesService({ store, entitlements: entitlements({}) });
+    expect(
+      await service.savePreferences(MEMBER, prefs({ age_min: 25, languages: ['en'] })),
+    ).toMatchObject({
+      age_min: 25,
+      languages: ['en'],
+    });
+  });
+
+  test('discoveryCount: the defaults with no saved preferences; exact up to 999, then capped with more (GAP-MOD04-09)', async () => {
+    const few = fakeStore(null, 12);
+    const service = createPreferencesService({ store: few.store, entitlements: entitlements({}) });
+    expect(await service.discoveryCount(MEMBER)).toEqual({ count: 12, more: false });
+    expect(few.calls.counts[0]).toMatchObject({
+      limit: 1000,
+      dealbreakers: [],
+      international: false,
+    });
+    expect(few.calls.counts[0]!.preferences.age_max).toBe(45);
+
+    const many = fakeStore(null, 5000);
+    const busy = createPreferencesService({ store: many.store, entitlements: entitlements({}) });
+    expect(await busy.discoveryCount(MEMBER)).toEqual({ count: 999, more: true });
+    const exact = fakeStore(null, 999);
+    expect(
+      await createPreferencesService({
+        store: exact.store,
+        entitlements: entitlements({}),
+      }).discoveryCount(MEMBER),
+    ).toEqual({ count: 999, more: false });
+  });
+
+  test('deal-breakers count only with premium sections, international only with the entitlement (TRX-068, TRX-202)', async () => {
+    const saved = prefs({ include_international: true, dealbreakers: ['smoking'] });
+    const without = fakeStore(saved, 3);
+    await createPreferencesService({
+      store: without.store,
+      entitlements: entitlements({}),
+    }).discoveryCount(MEMBER);
+    expect(without.calls.counts[0]).toMatchObject({ dealbreakers: [], international: false });
+
+    const holding = fakeStore(saved, 3);
+    await createPreferencesService({
+      store: holding.store,
+      entitlements: entitlements({
+        'profile.premium_sections': true,
+        'discovery.international': true,
+      }),
+    }).discoveryCount(MEMBER);
+    expect(holding.calls.counts[0]).toMatchObject({
+      dealbreakers: [{ setKey: 'smoking', ids: [700] }],
+      international: true,
+    });
+  });
+});
+
+const ports: MemberAuthPorts = {
+  tokens: {
+    verify: (token) =>
+      Promise.resolve(token === 'good' ? { memberId: MEMBER, sessionId: SESSION } : null),
+  },
+  denyList: { isDenied: () => Promise.resolve(false) },
+  recentAuth: { isRecent: () => Promise.resolve(false) },
+  accountStatus: { statusOf: () => Promise.resolve('active') },
+};
+
+const appWith = (service?: ReturnType<typeof createPreferencesService>) => {
+  const app = createRouter();
+  app.use('*', requestContext(createLogger('error')));
+  app.onError(errorHandler);
+  app.notFound(notFoundHandler);
+  const v1 = createRouter().basePath('/v1') as Router;
+  mountPreferencesRoutes(v1, {
+    guards: createMemberGuards(ports),
+    ...(service ? { preferences: service } : {}),
+  });
+  app.route('/', v1);
+  return app;
+};
+const call = (app: ReturnType<typeof appWith>, method: string, path: string, body?: unknown) =>
+  app.request(path, {
+    method,
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer good' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+
+describe('the routes', () => {
+  const service = () =>
+    createPreferencesService({ store: fakeStore(null, 7).store, entitlements: entitlements({}) });
+
+  test('PUT /v1/me/answers answers own answers and strength; a body naming no set is 422', async () => {
+    const app = appWith(service());
+    const ok = await call(app, 'PUT', '/v1/me/answers', { answers: { smoking: ['never'] } });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ answers: { smoking: ['never'] }, profile_strength: 35 });
+    expect((await call(app, 'PUT', '/v1/me/answers', { answers: {} })).status).toBe(422);
+    expect(
+      (await call(app, 'PUT', '/v1/me/answers', { answers: { smoking: ['never'] }, extra: 1 }))
+        .status,
+    ).toBe(422);
+  });
+
+  test('PUT /v1/me/preferences saves the document; ages out of order are 422', async () => {
+    const app = appWith(service());
+    const ok = await call(app, 'PUT', '/v1/me/preferences', prefs({ age_min: 30 }));
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toMatchObject({ age_min: 30 });
+    const bad = await call(app, 'PUT', '/v1/me/preferences', prefs({ age_min: 40, age_max: 30 }));
+    expect(bad.status).toBe(422);
+  });
+
+  test('GET /v1/discovery/count answers the count; without a service, 503; without a token, 401', async () => {
+    const ok = await call(appWith(service()), 'GET', '/v1/discovery/count');
+    expect(await ok.json()).toEqual({ count: 7, more: false });
+    expect((await call(appWith(), 'GET', '/v1/discovery/count')).status).toBe(503);
+    const anonymous = await appWith(service()).request('/v1/discovery/count');
+    expect(anonymous.status).toBe(401);
+  });
+});
