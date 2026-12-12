@@ -1,8 +1,10 @@
 import { backupSettingsFromProcess } from '../backups/settings';
 import type { JobDefinition } from '../platform/job';
 import { adminBreakGlassExpire } from './admin-break-glass-expire';
+import { adminGrantsExpireAudit } from './admin-grants-expire-audit';
 import { approvalsExpire } from './approvals-expire';
 import { auditVerifyChain } from './audit-verify-chain';
+import { casesReleaseStale } from './cases-release-stale';
 import { authDeviceChallengesExpire } from './auth-device-challenges-expire';
 import { authOnboardingPurge } from './auth-onboarding-purge';
 import { createBackupsDump } from './backups-dump';
@@ -44,10 +46,14 @@ export const jobs: JobDefinition[] = [
   }),
   // Break-glass closes when its grant ends (MOD-01-API-09 (c), TRX-123).
   adminBreakGlassExpire,
+  // A time-limited role grant's end, in the audit log (TRX-198).
+  adminGrantsExpireAudit,
   // Outbox e-mail (MOD-11-WRK-01a, TRX-149): settings read when each run starts.
   createNotificationsDeliver({ settings: deliverySettingsFromProcess }),
   // MOD-02-WRK-01 (TRX-153): vendor probes and the OTP failover; the snapshot integrity check,
   // whose bucket or directory is read when each run starts.
   createVendorHealth({ fetcher: fetch }),
   createI18nPublishCheck({ source: snapshotSourceFromProcess }),
+  // The shared stale-claim release of every review queue (MOD-04-API-05, TRX-206; R16, R29).
+  casesReleaseStale,
 ];

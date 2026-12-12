@@ -1,4 +1,4 @@
-export { AppEnvMismatchError, assertAppEnv, createDatabase } from './client';
+export { AppEnvMismatchError, assertAppEnv, checkAppEnv, createDatabase } from './client';
 export type { Database, DatabaseOptions, DatabaseSurface, Db } from './client';
 export { listMigrations, migrate, migrationStatus } from './migrator';
 export { TransactionContextError, withAdminTx, withMemberTx, withWorkerTx } from './transactions';
@@ -78,6 +78,13 @@ export {
 } from './otp-sms';
 export type { FailoverState, OtpSmsSettings, QuerySql } from './otp-sms';
 export { PUBLIC_REMOTE_CONFIG_KEYS, REMOTE_CONFIG_KEYS } from './generated/remote-config-keys';
+export {
+  CLAIM_TIMEOUT_DEFAULT_MINUTES,
+  CLAIM_TIMEOUT_KEY,
+  claimTimeoutMinutes,
+  releaseStaleClaims,
+} from './review-claims';
+export type { ReleasedClaim } from './review-claims';
 export type { RemoteConfigKey, RemoteConfigValue } from './generated/remote-config-keys';
 export type {
   RemoteConfigKeySpec,

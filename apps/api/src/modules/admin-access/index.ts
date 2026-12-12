@@ -184,7 +184,11 @@ export const createAdminAccess = ({
     reassigners: queueReassigners,
     ...(sessionsEnded ? { sessionsEnded } : {}),
   });
-  registerDeviceExecutors(approvalRegistry);
+  // An approved device raises `new_trusted_device` (GAP-MOD01-59): N38 needs the field cipher.
+  registerDeviceExecutors(approvalRegistry, {
+    mail: createAlertMailer(cipher, logger),
+    ...(alertRaised ? { alertRaised } : {}),
+  });
   // Opening the break-glass account is an approval too (MOD-01-API-09 (c)).
   registerBreakGlassExecutor(approvalRegistry);
   const session: AdminAccess['session'] = async (request) => {
