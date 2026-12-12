@@ -11,5 +11,5 @@
 --   * Safe to run a second time.
 
 INSERT INTO remote_config (key, value, value_type, description, is_public, source_ref, min_value, max_value, unit, group_key) VALUES
-  ('media.bulk_decide_max', '50', 'int', 'Most media one A13 bulk approve or reject may take', false, 'ADMIN A13, TRX-206', 1, 50, 'items', 'media')
+  ('media.bulk_decide_max', '50', 'int', 'Most media one A13 bulk approve or reject may take', false, 'ADMIN A13, TRX-206', 1, 50, 'items', 'presence')
 ON CONFLICT (key) DO NOTHING;
