@@ -219,7 +219,7 @@ describe.skipIf(!ready)(
       expect(outsiderSends).toBe('42501');
     });
 
-    test('cp_own: a member sees and changes only their own participant rows', async () => {
+    test('cp_member_read and cp_member_update: a member sees and changes only their own participant rows', async () => {
       const seen = await asMemberRolledBack(a, async (tx) => ({
         rows: await tx
           .select({
@@ -497,16 +497,25 @@ describe.skipIf(!ready)('is_blocked_pair() through isBlockedPair', () => {
       ac: await isBlockedPair(tx, a, c),
     }));
     expect(seen).toEqual({ ab: true, ba: true, ac: false });
+    // The caller check (migration 0071, TRX-243): a member asks only about a pair they are in.
+    const foreign = await withMemberTx(member, c, (tx) => isBlockedPair(tx, a, b)).catch(
+      (error: unknown) => error,
+    );
+    expect(foreign).toBeInstanceOf(MessagingGuardError);
+    expect(foreign).toMatchObject({ reason: 'actor_mismatch' });
+    const noContext = await member.db
+      .transaction((tx) => isBlockedPair(tx, a, b))
+      .catch((error: unknown) => error);
+    expect(noContext).toMatchObject({ reason: 'member_context_required' });
     await worker.db.execute(sql`
       UPDATE blocks SET unblocked_at = now(), unblock_via = 'blocked_list' WHERE blocker_id = ${b}::uuid AND blocked_id = ${a}::uuid`);
     expect(await withWorkerTx(worker, (tx) => isBlockedPair(tx, a, b))).toBe(false);
   });
 });
 
-describe.skipIf(!ready)('sensitive content: the roles with no row access cannot read it', () => {
-  // The member words of MOD-08. Only the roles that hold no grant on them are pinned here. The
-  // worker (purge) and backup (dump) roles read them by design; the admin API's access is
-  // narrowed to column grants by GAP-MOD08-17 (P-0442), which pins it.
+describe.skipIf(!ready)('sensitive content: only the worker and backup roles read it', () => {
+  // The member words of MOD-08. The worker (purge) and backup (dump) roles read them by design;
+  // the admin API reads the other columns of these tables by name (roles.sql, TRX-243, P-0442).
   const COLUMNS = [
     ['messages', 'body'],
     ['intro_messages', 'body'],
@@ -531,6 +540,27 @@ describe.skipIf(!ready)('sensitive content: the roles with no row access cannot 
       });
     },
   );
+
+  test('app_admin_api reads every column of the four tables but the member-written text', async () => {
+    const rows = await worker.db.execute<{ table: string; column: string; allowed: boolean }>(sql`
+      SELECT c.relname AS table, a.attname AS column,
+             has_column_privilege('app_admin_api', c.oid, a.attname, 'SELECT') AS allowed
+        FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
+       WHERE c.relname IN ('messages', 'intro_messages', 'dm_requests', 'conversations')
+         AND c.relnamespace = 'public'::regnamespace AND a.attnum > 0 AND NOT a.attisdropped`);
+    const closed = rows
+      .filter((row) => !row.allowed)
+      .map((row) => `${row.table}.${row.column}`)
+      .sort();
+    expect(closed).toEqual([
+      'conversations.last_message_preview',
+      'dm_requests.note',
+      'intro_messages.body',
+      'intro_messages.transcript',
+      'messages.body',
+    ]);
+    expect(rows.length).toBeGreaterThan(40);
+  });
 
   test('message_failures keeps no body, only body_hash', async () => {
     const rows = await worker.db.execute<{ name: string }>(sql`
