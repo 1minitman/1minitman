@@ -181,6 +181,35 @@ test('a field removed inside an allOf branch fails', () => {
   assert.deepEqual(contractBreaks('member', old, noDevice), removed('device'));
 });
 
+test('an allOf nested in a field: a field lost from one of its branches is reported by path', () => {
+  const withDevice = (deviceProps) =>
+    doc(
+      {
+        type: 'object',
+        properties: {
+          session: { allOf: [ref('Base'), { type: 'object', properties: deviceProps }] },
+        },
+      },
+      { Base: base },
+    );
+  const old = withDevice({ device: { type: 'string' } });
+  assert.deepEqual(contractBreaks('member', old, withDevice({})), removed('session.device'));
+  // The same nested fields written as one plain object are not a break.
+  const plain = doc(
+    {
+      type: 'object',
+      properties: {
+        session: {
+          type: 'object',
+          properties: { ...base.properties, device: { type: 'string' } },
+        },
+      },
+    },
+    {},
+  );
+  assert.deepEqual(contractBreaks('member', old, plain), []);
+});
+
 test('a field newly required inside an allOf branch of a request body fails', () => {
   const body = (required) => ({
     paths: {
