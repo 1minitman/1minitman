@@ -16,7 +16,8 @@ export const RUN_MS = 50_000;
 export const POLL_MS = 2_000;
 /**
  * The most one receipts pass may take (MOD-11-WRK-02c, TRX-193); it starts only when the queue is
- * empty and at least this much of the run is left, so it never holds back a send.
+ * empty and at least this much of the run is left, so it holds back a send that comes due
+ * meanwhile by at most this budget.
  */
 export const RECEIPTS_BUDGET_MS = 10_000;
 
