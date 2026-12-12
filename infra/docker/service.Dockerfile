@@ -18,6 +18,10 @@ RUN pnpm install --frozen-lockfile --filter "@1minitman/${SERVICE}..."
 COPY tsconfig.base.json ./
 COPY packages packages
 COPY apps/${SERVICE} apps/${SERVICE}
+# `@1minitman/tokens` exports only its built `dist/` (not committed); the e-mail layout in
+# `@1minitman/messaging` imports it, so it is built before the bundle. Its build has no
+# dependencies (plain Node, `build.mjs`).
+RUN pnpm --filter "@1minitman/tokens" build
 # Bundles the service and its workspace packages into one file.
 RUN pnpm --filter "@1minitman/${SERVICE}" build
 
