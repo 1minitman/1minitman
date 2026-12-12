@@ -1991,21 +1991,6 @@ const viewOf = async (
   return view;
 };
 
-/**
- * MOD-05-API-03b: the permission a 03b tab's member is matched against (rule 2), the tab's own
- * (coordinator, 12 Dec 2026): billing by `billing.read`, support by `support.tickets`, the others
- * by `users.read`. The 03a tabs use the permission their route guarded (`scopePermissionOf`, #396).
- */
-const TABS_03B_SCOPE: Partial<Record<Member360Tab, string>> = {
-  billing: 'billing.read',
-  safety: 'users.read',
-  connections: 'users.read',
-  notifications: 'users.read',
-  support: 'support.tickets',
-  'data-requests': 'users.read',
-  timeline: 'users.read',
-};
-
 const readTab = async <T extends Member360Tab>(
   tx: Tx,
   { tab, memberId, section, cursor, today = new Date() }: Member360TabInput<T>,
@@ -2050,9 +2035,10 @@ export const createMember360Store = (database: Database): Member360Reads => ({
 
   async tab(input) {
     try {
-      const scope = TABS_03B_SCOPE[input.tab];
+      // Rule 2: the tab's own permission (MEMBER_360_TAB_PERMISSIONS), which its route guarded and
+      // put in the context, scopes the member (#396; review of #402).
       const open = async (tx: Tx) => {
-        await inScope(database, input.context, input.memberId, tx, scope);
+        await inScope(database, input.context, input.memberId, tx);
         return viewOf(database, input.context, input.memberId, input.tab, tx);
       };
       const value = AUDITED_TABS.includes(input.tab)
