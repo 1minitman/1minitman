@@ -28,6 +28,7 @@ export * from './member-recovery';
 export * from './member-me';
 export * from './member-account-status';
 export * from './member-admin-actions';
+export * from './member-bans';
 export * from './admin-sanctions';
 export * from './member-setup';
 export * from './admin-console';

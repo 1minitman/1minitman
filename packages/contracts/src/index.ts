@@ -18,6 +18,7 @@ export * from './schemas/member-recovery';
 export * from './schemas/member-me';
 export * from './schemas/member-account-status';
 export * from './schemas/member-admin-actions';
+export * from './schemas/member-bans';
 export * from './schemas/admin-sanctions';
 export * from './errors/registry';
 export * from './errors/field-errors';

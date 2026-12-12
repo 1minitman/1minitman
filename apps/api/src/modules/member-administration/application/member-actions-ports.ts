@@ -69,6 +69,8 @@ export interface BillingPort {
   resumeWebSubscription(memberId: string): Promise<void>;
   /** Paid days the member lost since `since` (the suspension's start). */
   lostPaidDays(memberId: string, since: Date): Promise<number>;
+  /** Rule 13: a banned member's web subscription ends at its period end (MOD-10). */
+  cancelWebSubscriptionAtPeriodEnd(memberId: string): Promise<void>;
 }
 
 export interface ActionLogger {
