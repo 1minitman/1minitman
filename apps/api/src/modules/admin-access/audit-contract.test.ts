@@ -290,6 +290,12 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     proof:
       'audit-log.test.ts › needs step-up; queues one row with hashes always on; audited once; replays by key',
   },
+  'POST /admin/v1/audit/chain-runs': {
+    module: 'MOD-01',
+    writes: [['audit.chain.verify_request']],
+    proof:
+      'audit-log.test.ts › needs audit.verify_chain; files one request with the range; audited once; one waits at a time',
+  },
   'POST /admin/v1/exports/{id}/download-link': {
     module: 'MOD-01',
     writes: [['audit.export.download']],
@@ -478,6 +484,58 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     writes: [['admin.saved_view.delete']],
     proof: CONSOLE_VIEWS,
   },
+  // MOD-11 A26 suppressions (MOD-11-API-06, TRX-165): the exact search reads only and writes no
+  // audit row; a removal writes one (GAP-MOD11-23, GAP-MOD11-24).
+  'POST /admin/v1/email-suppressions/search': {
+    module: 'MOD-11',
+    writes: [[]],
+    proof: 'logs-admin.integration.test.ts › search is exact, in the body, case-insensitive',
+  },
+  'POST /admin/v1/email-suppressions/remove': {
+    module: 'MOD-11',
+    writes: [['email_suppression.remove']],
+    proof:
+      'logs-admin.integration.test.ts › a removal deletes the row and is audited with only the masked address',
+  },
+
+  // MOD-11 broadcasts (MOD-11-API-05a): drafts and estimates are direct writes; scheduling is an
+  // approval request (rule 15); a cancel also withdraws the requester's own open request.
+  'POST /admin/v1/broadcasts': {
+    module: 'MOD-11',
+    writes: [['broadcast.create']],
+    proof: "MOD-11's gate",
+  },
+  'PATCH /admin/v1/broadcasts/{id}': {
+    module: 'MOD-11',
+    writes: [['broadcast.update']],
+    proof: "MOD-11's gate",
+  },
+  'POST /admin/v1/broadcasts/{id}/estimate': {
+    module: 'MOD-11',
+    writes: [['broadcast.update']],
+    proof: "MOD-11's gate",
+  },
+  'POST /admin/v1/broadcasts/{id}/schedule': gated('broadcast.schedule', "MOD-11's gate", 'MOD-11'),
+  'POST /admin/v1/broadcasts/{id}/cancel': {
+    module: 'MOD-11',
+    writes: [['broadcast.cancel'], ['approval.cancel', 'broadcast.cancel']],
+    proof: "MOD-11's gate",
+  },
+
+  // MOD-11 announcements (MOD-11-API-05c, GAP-MOD11-42): a draft is created; a PATCH changes
+  // fields or publishes (`announcement.update`), ends it, or for an all-member audience asks a
+  // second admin to publish it (rule 18).
+  'POST /admin/v1/announcements': {
+    module: 'MOD-11',
+    writes: [['announcement.create']],
+    proof: "MOD-11's gate",
+  },
+  'PATCH /admin/v1/announcements/{id}': {
+    module: 'MOD-11',
+    writes: [['announcement.update'], ['announcement.end'], ['announcement.publish.request']],
+    executes: 'announcement.publish',
+    proof: "MOD-11's gate",
+  },
 };
 
 /** Every write under `/admin/v1` in the built admin document, as `METHOD /path{template}`. */
@@ -495,7 +553,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    expect(writes.length).toBe(92);
+    expect(writes.length).toBe(102);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

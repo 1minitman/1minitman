@@ -5,6 +5,8 @@ on:
     branches: [develop, production]
   push:
     branches: [develop]
+  # The merge queue runs the same checks on the queued merge.
+  merge_group:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -15,8 +17,67 @@ permissions:
   contents: read
 
 jobs:
-  verify:
-    name: verify
+  # `verify` is two jobs in parallel (MOD-00-CI-followup-verify-split): the static checks, and the
+  # database and tests. The required check keeps its name: the `verify` job below passes only when
+  # both did. Every step is the one the single job ran, in the same order within each job.
+  verify-static:
+    name: verify-static
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      # Turbo's task cache for the static checks only (build, typecheck, the generated client).
+      # The test job keeps no cache, so every test runs on every push.
+      - name: Turbo cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo
+          key: turbo-static-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            turbo-static-${{ runner.os }}-
+      # Frozen lockfile: CI installs exactly what was reviewed. Build scripts run only for the
+      # packages allow-listed in pnpm-workspace.yaml (strictDepBuilds fails on any other).
+      - run: pnpm install --frozen-lockfile
+      - name: Dependency audit (high and critical)
+        run: pnpm audit:deps
+      # CI uses the same file layout as a laptop: the example values are the local defaults.
+      - run: cp .env.example .env.development
+      # The gitleaks binary is free; the marketplace action needs a paid licence for organisations.
+      - name: Secret scan
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tar.gz" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm check:banned-terms
+      - name: Workflow and workspace rules
+        run: pnpm check:repo
+      - name: Generated API client is up to date
+        run: pnpm contracts:generate && git diff --exit-code packages/contracts
+      - name: No breaking API change
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: node scripts/check-contract-breaking.mjs "origin/${BASE_REF}"
+      - run: pnpm typecheck
+      - run: pnpm build
+      - name: No server-only settings in client bundles
+        run: pnpm check:client-bundles
+
+  verify-db:
+    name: verify-db
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -48,25 +109,8 @@ jobs:
       # Frozen lockfile: CI installs exactly what was reviewed. Build scripts run only for the
       # packages allow-listed in pnpm-workspace.yaml (strictDepBuilds fails on any other).
       - run: pnpm install --frozen-lockfile
-      - name: Dependency audit (high and critical)
-        run: pnpm audit:deps
       # CI uses the same file layout as a laptop: the example values are the local defaults.
       - run: cp .env.example .env.development
-      # The gitleaks binary is free; the marketplace action needs a paid licence for organisations.
-      - name: Secret scan
-        env:
-          GITLEAKS_VERSION: 8.30.1
-          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
-        run: |
-          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tar.gz" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
-          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check
-          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
-          "$RUNNER_TEMP/gitleaks" git --redact --no-banner
-      - run: pnpm format:check
-      - run: pnpm lint
-      - run: pnpm check:banned-terms
-      - name: Workflow and workspace rules
-        run: pnpm check:repo
       - name: Apply schema to PostgreSQL 16 + PostGIS
         run: pnpm db:migrate
       - name: Apply database roles (least privilege)
@@ -75,14 +119,6 @@ jobs:
         run: pnpm db:seed:legal-drafts
       - name: Drizzle models match the migrated schema
         run: pnpm db:lint-schema
-      - name: Generated API client is up to date
-        run: pnpm contracts:generate && git diff --exit-code packages/contracts
-      - name: No breaking API change
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: node scripts/check-contract-breaking.mjs "origin/${BASE_REF}"
-      - run: pnpm typecheck
       # The backup tests (MOD-00-WRK-02) run the real pg_dump and pg_restore and fail in CI
       # without them. The client must have the server's major version (16, the service above),
       # so the PostgreSQL 16 client goes first on PATH whatever the runner image's default is.
@@ -97,15 +133,40 @@ jobs:
           echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
           /usr/lib/postgresql/16/bin/pg_dump --version
           /usr/lib/postgresql/16/bin/pg_restore --version
+      # One database per package (the owner's option A, 11 Dec 2026, P-0329): packages/db,
+      # apps/api and apps/worker each test on their own copy of the database built above, so
+      # suites running side by side never see each other's rows or locks. Same service, same job.
+      - name: One test database per package
+        run: node scripts/ci-test-databases.mjs
       # The database behaviour tests (parallel connections on the PostgreSQL service above) fail
       # instead of skipping when CI is set and a connection URL is missing (GAP-STD01-09).
       - run: pnpm test
       # MOD-01 rule 50: the admin edge worker is not a workspace, so `pnpm test` never reaches it.
       - name: Admin edge worker tests
         run: node --test infra/workers/admin-edge/worker.test.mjs
-      - run: pnpm build
-      - name: No server-only settings in client bundles
-        run: pnpm check:client-bundles
+      # MOD-02-WEB-02b: the website maintenance worker, likewise outside the workspaces.
+      - name: Site maintenance worker tests
+        run: node --test infra/workers/site-maintenance/worker.test.mjs
+      # P-0340: the staging location echo, likewise outside the workspaces.
+      - name: Location echo worker tests
+        run: node --test infra/workers/location-echo/worker.test.mjs
+
+  # The required check. A job that `needs` a failed or cancelled job is skipped, and a skipped
+  # required check would count as passed, so this one always runs and fails unless both passed.
+  verify:
+    name: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [verify-static, verify-db]
+    if: always()
+    steps:
+      - name: Both halves of verify passed
+        env:
+          STATIC: ${{ needs.verify-static.result }}
+          DB: ${{ needs.verify-db.result }}
+        run: |
+          echo "verify-static: $STATIC, verify-db: $DB"
+          test "$STATIC" = success && test "$DB" = success
 
   # Browser tests of the admin console (MOD-00-ADM-01): the design gallery is built, served and
   # checked with axe and from the keyboard in Chromium. No API, database or secret is used.

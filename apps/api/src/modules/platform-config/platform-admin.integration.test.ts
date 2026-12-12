@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
 import {
   adminAuditLog,
   adminMfaFactors,
@@ -759,41 +760,92 @@ describe.skipIf(!url || !queueUrl || !memberUrl)('the platform admin API on Post
       expect((await call(editor, 'GET', '/jobs/no.such_job/runs')).status).toBe(404);
     });
 
-    test('run now: filed for the worker, once at a time, never for a job that forbids it', async () => {
-      const res = await call(editor, 'POST', `/jobs/${jobOk}/run`, { reason });
-      expect(res.status).toBe(202);
-      const request = await json(res);
-      expect(request).toMatchObject({
-        job_name: jobOk,
-        kind: 'run',
-        status: 'pending',
-        requested_by: editor.adminId,
-      });
-      expect(await lastAudit(request.id as string)).toMatchObject({ action: 'job.run' });
-      expect((await call(editor, 'POST', `/jobs/${jobOk}/run`, { reason })).status).toBe(409);
-      const refused = await call(editor, 'POST', `/jobs/${jobNo}/run`, { reason });
-      expect(refused.status).toBe(409);
-      expect(JSON.stringify(await json(refused))).toContain('destructive');
-      expect((await call(editor, 'POST', '/jobs/no.such_job/run', { reason })).status).toBe(404);
-      const listed = await json(await call(editor, 'GET', '/jobs?limit=100'));
-      const job = (listed.items as Record<string, unknown>[]).find((item) => item.name === jobOk);
-      expect((job?.pending_request as { id: string }).id).toBe(request.id as string);
-    });
+    // The worker's poller suite takes every pending request in the table. These tests file theirs
+    // under the shared lock it holds while it runs, and remove them before letting go.
+    const withRequestsRemoved = (run: () => Promise<void>) =>
+      withSharedTablesLock(async () => {
+        try {
+          await run();
+        } finally {
+          await withAdminTx(database, (tx) =>
+            tx.execute(sql`DELETE FROM job_run_requests WHERE job_name IN (${jobOk}, ${jobNo})`),
+          );
+        }
+      }, url);
 
-    test('retry: only a failed run, once at a time', async () => {
-      const res = await call(editor, 'POST', `/jobs/runs/${runIds.failed}/retry`, { reason });
-      expect(res.status).toBe(202);
-      expect(await json(res)).toMatchObject({ kind: 'retry', source_job_id: runIds.failed });
+    test(
+      'run now: filed for the worker, once at a time, never for a job that forbids it',
+      () =>
+        withRequestsRemoved(async () => {
+          const res = await call(editor, 'POST', `/jobs/${jobOk}/run`, { reason });
+          expect(res.status).toBe(202);
+          const request = await json(res);
+          expect(request).toMatchObject({
+            job_name: jobOk,
+            kind: 'run',
+            status: 'pending',
+            requested_by: editor.adminId,
+          });
+          expect(await lastAudit(request.id as string)).toMatchObject({ action: 'job.run' });
+          expect((await call(editor, 'POST', `/jobs/${jobOk}/run`, { reason })).status).toBe(409);
+          const refused = await call(editor, 'POST', `/jobs/${jobNo}/run`, { reason });
+          expect(refused.status).toBe(409);
+          expect(JSON.stringify(await json(refused))).toContain('destructive');
+          expect((await call(editor, 'POST', '/jobs/no.such_job/run', { reason })).status).toBe(
+            404,
+          );
+          const listed = await json(await call(editor, 'GET', '/jobs?limit=100'));
+          const job = (listed.items as Record<string, unknown>[]).find(
+            (item) => item.name === jobOk,
+          );
+          expect((job?.pending_request as { id: string }).id).toBe(request.id as string);
+        }),
+      120_000,
+    );
+
+    test(
+      'retry: only a failed run, once at a time',
+      () =>
+        withRequestsRemoved(async () => {
+          const res = await call(editor, 'POST', `/jobs/runs/${runIds.failed}/retry`, { reason });
+          expect(res.status).toBe(202);
+          expect(await json(res)).toMatchObject({ kind: 'retry', source_job_id: runIds.failed });
+          expect(
+            (await call(editor, 'POST', `/jobs/runs/${runIds.failed}/retry`, { reason })).status,
+          ).toBe(409);
+          expect(
+            (await call(editor, 'POST', `/jobs/runs/${runIds.done}/retry`, { reason })).status,
+          ).toBe(409);
+          expect(
+            (await call(editor, 'POST', `/jobs/runs/${crypto.randomUUID()}/retry`, { reason }))
+              .status,
+          ).toBe(404);
+          expect((await call(bare, 'POST', `/jobs/${jobOk}/run`, { reason })).status).toBe(403);
+        }),
+      120_000,
+    );
+
+    test('audit.verify_chain is never filed here: a run is 422 params_required, a retry 409 (TRX-181)', async () => {
+      const verify = 'audit.verify_chain';
+      const pending = async () =>
+        (await database.db.execute(sql`
+          SELECT count(*)::int AS n FROM job_run_requests
+           WHERE job_name = ${verify} AND requested_by = ${editor.adminId}::uuid`)) as unknown as {
+          n: number;
+        }[];
+      const run = await call(editor, 'POST', `/jobs/${verify}/run`, { reason });
+      expect(run.status).toBe(422);
+      expect(await json(run)).toMatchObject({ reason: 'validation', cause: 'params_required' });
       expect(
-        (await call(editor, 'POST', `/jobs/runs/${runIds.failed}/retry`, { reason })).status,
-      ).toBe(409);
-      expect(
-        (await call(editor, 'POST', `/jobs/runs/${runIds.done}/retry`, { reason })).status,
-      ).toBe(409);
-      expect(
-        (await call(editor, 'POST', `/jobs/runs/${crypto.randomUUID()}/retry`, { reason })).status,
-      ).toBe(404);
-      expect((await call(bare, 'POST', `/jobs/${jobOk}/run`, { reason })).status).toBe(403);
+        JSON.stringify(await json(await call(editor, 'POST', `/jobs/${verify}/run`, { reason }))),
+      ).toContain('POST /audit/chain-runs');
+      // A retry would repeat another admin's range: refused before the queue is read.
+      const retry = await createPlatformAdminRepository(database).requestRun(
+        { actorKind: 'admin', adminId: editor.adminId, permissionKey: 'jobs.run', reason },
+        { name: verify, kind: 'retry', sourceJobId: crypto.randomUUID() },
+      );
+      expect(retry).toMatchObject({ ok: false, code: 'illegal_state' });
+      expect(await pending()).toEqual([{ n: 0 }]);
     });
 
     test('without a readable queue the catalogue still answers; runs are 503', async () => {
@@ -874,6 +926,13 @@ describe.skipIf(!url || !queueUrl || !memberUrl)('the platform admin API on Post
       );
       expect(city).toMatchObject({ status: 'executed' });
       expect(city?.target_id).toBe(city?.id);
+      // Its audit row names the city too (TRX-178).
+      const [audit] = await rows(
+        database,
+        sql`SELECT target_id FROM admin_audit_log
+             WHERE approval_id = ${created}::uuid AND action = 'config.market.city.create'`,
+      );
+      expect(audit?.target_id).toBe(city?.id);
     });
   });
 

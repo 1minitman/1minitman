@@ -4,6 +4,23 @@ import type { Logger } from '../logger';
 import type { AppEnv } from './context';
 import { requestPathForOutput } from './problem';
 
+/** Cloudflare's visitor city header, added by the zone's visitor location headers (TRX-182). */
+export const EDGE_CITY_HEADER = 'cf-ipcity';
+
+/**
+ * Keeps `cf-ipcity` as `edgeCity` only when `trusted` (`TRUST_EDGE_CITY_HEADER`). Cloudflare's
+ * documentation does not say it drops a client's own `cf-ipcity`, so until the owner has checked
+ * that the zone writes it over (GAP-MOD03-90), the header is ignored and no city is recorded.
+ */
+export const edgeCity = (options: { trusted: boolean }) =>
+  createMiddleware<AppEnv>(async (c, next) => {
+    if (options.trusted) {
+      const value = c.req.header(EDGE_CITY_HEADER);
+      if (value !== undefined) c.set('edgeCity', value);
+    }
+    await next();
+  });
+
 /** A request id on every response and log line. A well-formed inbound id is kept. */
 export const requestContext = (logger: Logger) =>
   createMiddleware<AppEnv>(async (c, next) => {

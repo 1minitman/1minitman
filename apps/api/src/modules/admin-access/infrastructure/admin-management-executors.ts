@@ -195,6 +195,16 @@ const staffDomainProblem = async (tx: Tx, email: string): Promise<ApprovalCheckR
     : field('email', 'not_allowed', 'the address is not on a staff domain');
 };
 
+/** The display name N37 names as the inviter: the admin who asked for the invite or resend. */
+const inviterNameOf = async (tx: Tx, adminId: string): Promise<string> => {
+  const [row] = await tx
+    .select({ name: adminUsers.displayName })
+    .from(adminUsers)
+    .where(eq(adminUsers.id, adminId));
+  if (!row) throw new Error(`requesting admin ${adminId} not found`);
+  return row.name;
+};
+
 /** `admin.invite_valid_hours`, or a 503 problem. */
 const inviteHours = async (tx: Tx): Promise<number> => {
   const hours = await configInt(tx, INVITE_VALID_HOURS_KEY);
@@ -230,12 +240,22 @@ const revokeFactors = async (tx: Tx, adminId: string, by: string) => {
  * Queues N37 with the token sealed (rule 48, GAP-MOD01-14): the address in `recipient_enc` and
  * the token in `params.token_enc`, both sealed for the admin's id (`recipient_ref_id`), which
  * `notifications.deliver` opens to build the link and clears once the e-mail is sent. No role
- * details (rule 45). One row per approval: a retried execution writes none twice.
+ * details (rule 45). One row per approval: a retried execution writes none twice. The copy's
+ * other arguments (TRX-176: `name`, `hours`) travel in plain `params`: the inviter's display name
+ * and `admin.invite_valid_hours` (P-0307; without them the e-mail failed to render).
  */
 const queueInvite = async (
   tx: Tx,
   cipher: FieldCipher,
-  input: { adminId: string; email: string; token: string; expiresAt: Date; approvalId: string },
+  input: {
+    adminId: string;
+    email: string;
+    token: string;
+    expiresAt: Date;
+    approvalId: string;
+    inviterName: string;
+    hours: number;
+  },
 ) => {
   const encoder = new TextEncoder();
   let addressEncrypted: Uint8Array;
@@ -268,6 +288,8 @@ const queueInvite = async (
     params: {
       token_enc: Buffer.from(tokenSealed).toString('base64'),
       invite_expires_at: input.expiresAt.toISOString(),
+      name: input.inviterName,
+      hours: String(input.hours),
     },
     dedupeKey: `admin_invite:${input.approvalId}`,
   });
@@ -281,7 +303,7 @@ const queueInvite = async (
 export const issueInvite = async (
   tx: Tx,
   cipher: FieldCipher | null,
-  input: { adminId: string; email: string; approvalId: string },
+  input: { adminId: string; email: string; approvalId: string; inviterName: string },
 ): Promise<{ token: string; expiresAt: Date }> => {
   const hours = await inviteHours(tx);
   const { token, tokenHash } = newInviteToken();
@@ -294,7 +316,7 @@ export const issueInvite = async (
     .where(eq(adminUsers.id, input.adminId))
     .returning({ expiresAt: adminUsers.inviteExpiresAt });
   const expiresAt = row?.expiresAt as Date;
-  if (cipher) await queueInvite(tx, cipher, { ...input, token, expiresAt });
+  if (cipher) await queueInvite(tx, cipher, { ...input, token, expiresAt, hours });
   return { token, expiresAt };
 };
 
@@ -454,6 +476,7 @@ const inviteExecutor = (cipher: FieldCipher): ApprovalExecutor<Invite> => ({
       adminId,
       email: change.email,
       approvalId,
+      inviterName: await inviterNameOf(tx, requestedBy),
     });
     return {
       before: targetId === null ? null : { status: 'deactivated' },
@@ -465,6 +488,7 @@ const inviteExecutor = (cipher: FieldCipher): ApprovalExecutor<Invite> => ({
         roles: change.roles.map(plainGrant),
       },
       plain: ['id', 'status', 'invite_expires_at', 'reinvite', 'roles'],
+      createdId: adminId,
     };
   },
 });
@@ -490,7 +514,7 @@ const resendExecutor = (cipher: FieldCipher): ApprovalExecutor<Record<string, ne
     return null;
   },
   barred: (_tx, adminId, targetId) => Promise.resolve(adminId === targetId),
-  async execute(tx, { approvalId, targetId }) {
+  async execute(tx, { approvalId, targetId, requestedBy }) {
     const admin = await adminOf(tx, targetId, true);
     if (!admin) throw new Error(`admin ${targetId} vanished under its lock`);
     // The old link stops working: its hash is replaced.
@@ -498,6 +522,7 @@ const resendExecutor = (cipher: FieldCipher): ApprovalExecutor<Record<string, ne
       adminId: admin.id,
       email: admin.email,
       approvalId,
+      inviterName: await inviterNameOf(tx, requestedBy),
     });
     return {
       before: { invite_expires_at: iso(admin.invite_expires_at) },

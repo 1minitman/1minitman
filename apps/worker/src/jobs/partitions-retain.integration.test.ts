@@ -1,8 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
-import { acquireSharedTablesLock } from '@1minitman/db/test-support';
 import postgres from 'postgres';
-import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
+import {
+  databaseTestsReady,
+  LOCK_WAIT_MS,
+  locked,
+  locking,
+  migrationUrl,
+  workerUrl,
+} from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import { partitionsRetain } from './partitions-retain';
 
@@ -24,7 +30,6 @@ const suffix = (month: string) => month.slice(0, 7).replace('-', '');
 describe.skipIf(!ready)('partitions.retain', () => {
   let worker: Database;
   let owner: postgres.Sql;
-  let release: (() => Promise<void>) | undefined;
   const made: [string, string][] = [];
   const exists = async (name: string) => {
     const [row] = await worker.sql<{ found: boolean }[]>`
@@ -36,66 +41,95 @@ describe.skipIf(!ready)('partitions.retain', () => {
     made.push([table, `${table}_p${suffix(month)}`]);
   };
 
+  // Partition DDL locks `users` through foreign keys, so every step that adds or drops partitions
+  // holds the shared-tables lock for that step only: the db package's clean-ups wait meanwhile.
   beforeAll(async () => {
-    // Partition DDL locks `users` through foreign keys; the db package's clean-ups wait meanwhile.
-    release = await acquireSharedTablesLock(workerUrl);
     worker = createDatabase({ url: workerUrl ?? '', surface: 'worker', appEnv: 'local', max: 2 });
     owner = postgres(migrationUrl ?? '', { max: 1, onnotice: () => {} });
-    for (const table of [
-      'api_request_samples',
-      'feed_impressions',
-      'api_request_rollups',
-      'messages',
-      'admin_audit_log',
-      'analytics_events',
-    ]) {
-      await ensure(table, OLD);
-    }
-    // 2 months ago: past 14 days (samples) but inside 13 months (rollups).
-    await ensure('api_request_samples', monthsAgo(2));
-    await ensure('api_request_rollups', monthsAgo(2));
-  });
-  afterAll(async () => {
-    // Detach first: tables referencing `messages` keep a constraint on each attached partition.
-    for (const [table, name] of made) {
-      const [row] = await owner<{ attached: boolean }[]>`
-        SELECT EXISTS (SELECT 1 FROM pg_inherits WHERE inhrelid = to_regclass(${name})) AS attached`;
-      if (row?.attached) await owner.unsafe(`ALTER TABLE "${table}" DETACH PARTITION "${name}"`);
-      await owner.unsafe(`DROP TABLE IF EXISTS "${name}"`);
-    }
-    await Promise.all([owner.end(), worker.close()]);
-    await release?.();
-  });
-
-  test('drops only partitions whose month is past retention, and a rerun changes nothing', async () => {
-    const logger = recordingLogger();
-    await partitionsRetain.handle({}, { database: worker, logger });
-
-    expect(await exists(`api_request_samples_p${suffix(OLD)}`)).toBe(false);
-    expect(await exists(`api_request_samples_p${suffix(monthsAgo(2))}`)).toBe(false);
-    expect(await exists(`feed_impressions_p${suffix(OLD)}`)).toBe(false);
-    expect(await exists(`api_request_rollups_p${suffix(OLD)}`)).toBe(false);
-    // Inside retention.
-    expect(await exists(`api_request_rollups_p${suffix(monthsAgo(2))}`)).toBe(true);
-    // Held: no age-based deletion (messages), cold storage (audit log), aggregation (analytics).
-    expect(await exists(`messages_p${suffix(OLD)}`)).toBe(true);
-    expect(await exists(`admin_audit_log_p${suffix(OLD)}`)).toBe(true);
-    expect(await exists(`analytics_events_p${suffix(OLD)}`)).toBe(true);
-    // The current month and the months ahead are never touched.
-    for (const month of [monthsAgo(0), monthsAgo(-1), monthsAgo(-2)]) {
-      expect(await exists(`api_request_samples_p${suffix(month)}`)).toBe(true);
-    }
-    expect(logger.lines).toContainEqual({
-      level: 'info',
-      message: 'partitions retained',
-      fields: expect.objectContaining({ table: 'feed_impressions', dropped: ['2025-01'] }),
+    await locked(async () => {
+      for (const table of [
+        'api_request_samples',
+        'feed_impressions',
+        'api_request_rollups',
+        'messages',
+        'admin_audit_log',
+        'analytics_events',
+      ]) {
+        await ensure(table, OLD);
+      }
+      // 2 months ago: past 14 days (samples) but inside 13 months (rollups).
+      await ensure('api_request_samples', monthsAgo(2));
+      await ensure('api_request_rollups', monthsAgo(2));
     });
+  }, LOCK_WAIT_MS);
+  // Detach first: tables referencing `messages` keep a constraint on each attached partition.
+  // The held tables' partitions cannot go through detach_monthly_partition(), so this drops them
+  // as that function does (migration 0036, TRX-179): every lock first, in one order, all by one
+  // deadline, up to 5 tries. Raw DETACH deadlocked with a test deleting an admin (P-0305).
+  const dropPartition = async (table: string, name: string) => {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await owner.begin(async (tx) => {
+          const [clock] = await tx<{ deadline: Date }[]>`
+            SELECT clock_timestamp() + interval '500 ms' AS deadline`;
+          if (!clock) throw new Error('no deadline');
+          const { deadline } = clock;
+          await tx`SELECT lock_partitioned_table_for_ddl(${table}::regclass, true, ${deadline})`;
+          await tx`SELECT lock_timeout_until(${deadline})`;
+          const [row] = await tx<{ attached: boolean }[]>`
+            SELECT EXISTS (SELECT 1 FROM pg_inherits WHERE inhrelid = to_regclass(${name})) AS attached`;
+          if (row?.attached) await tx.unsafe(`ALTER TABLE "${table}" DETACH PARTITION "${name}"`);
+          await tx.unsafe(`DROP TABLE IF EXISTS "${name}"`);
+        });
+        return;
+      } catch (error) {
+        const code = (error as { code?: string }).code;
+        if (attempt >= 5 || code !== '55P03') throw error;
+        await Bun.sleep(50 * attempt + Math.random() * 100);
+      }
+    }
+  };
 
-    const again = recordingLogger();
-    await partitionsRetain.handle({}, { database: worker, logger: again });
-    for (const line of again.lines) expect(line.fields?.dropped).toEqual([]);
-    expect(await exists(`api_request_rollups_p${suffix(monthsAgo(2))}`)).toBe(true);
-  });
+  afterAll(async () => {
+    await locked(async () => {
+      for (const [table, name] of made) await dropPartition(table, name);
+    });
+    await Promise.all([owner.end(), worker.close()]);
+  }, LOCK_WAIT_MS);
+
+  test(
+    'drops only partitions whose month is past retention, and a rerun changes nothing',
+    locking(async () => {
+      const logger = recordingLogger();
+      await partitionsRetain.handle({}, { database: worker, logger });
+
+      expect(await exists(`api_request_samples_p${suffix(OLD)}`)).toBe(false);
+      expect(await exists(`api_request_samples_p${suffix(monthsAgo(2))}`)).toBe(false);
+      expect(await exists(`feed_impressions_p${suffix(OLD)}`)).toBe(false);
+      expect(await exists(`api_request_rollups_p${suffix(OLD)}`)).toBe(false);
+      // Inside retention.
+      expect(await exists(`api_request_rollups_p${suffix(monthsAgo(2))}`)).toBe(true);
+      // Held: no age-based deletion (messages), cold storage (audit log), aggregation (analytics).
+      expect(await exists(`messages_p${suffix(OLD)}`)).toBe(true);
+      expect(await exists(`admin_audit_log_p${suffix(OLD)}`)).toBe(true);
+      expect(await exists(`analytics_events_p${suffix(OLD)}`)).toBe(true);
+      // The current month and the months ahead are never touched.
+      for (const month of [monthsAgo(0), monthsAgo(-1), monthsAgo(-2)]) {
+        expect(await exists(`api_request_samples_p${suffix(month)}`)).toBe(true);
+      }
+      expect(logger.lines).toContainEqual({
+        level: 'info',
+        message: 'partitions retained',
+        fields: expect.objectContaining({ table: 'feed_impressions', dropped: ['2025-01'] }),
+      });
+
+      const again = recordingLogger();
+      await partitionsRetain.handle({}, { database: worker, logger: again });
+      for (const line of again.lines) expect(line.fields?.dropped).toEqual([]);
+      expect(await exists(`api_request_rollups_p${suffix(monthsAgo(2))}`)).toBe(true);
+    }),
+    LOCK_WAIT_MS,
+  );
 
   test('the function refuses the current month, a future month and a day that is not the first', async () => {
     const refused = (month: string, table = 'api_request_samples') =>

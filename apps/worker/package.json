@@ -9,8 +9,9 @@
     "start": "bun src/main.ts",
     "build": "bun build src/main.ts --target=bun --outdir=dist --minify-syntax",
     "typecheck": "tsc --noEmit",
-    "test": "bun --env-file=../../.env.development test",
-    "backup:keygen": "bun src/cli/backup-keygen.ts"
+    "test": "bun --env-file=../../.env.development --env-file=.env.ci-test-database test",
+    "backup:keygen": "bun src/cli/backup-keygen.ts",
+    "push:test": "bun src/cli/push-test.ts"
   },
   "dependencies": {
     "@1minitman/contracts": "workspace:*",

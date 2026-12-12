@@ -1,5 +1,5 @@
 import { z } from '@hono/zod-openapi';
-import { DeviceIdSchema, IntegrityTokenSchema } from './member-signup';
+import { DeviceDetailsSchema, DeviceIdSchema, IntegrityTokenSchema } from './member-signup';
 
 // Member sign-in (MOD-03-API-04; plan §4.1 rows L1, L2, L3, reauth and PM6; rules 4, 8, 10, 11,
 // 12, 25, 26; GAP-MOD03-41 to -46, -48).
@@ -18,6 +18,7 @@ export const PasswordLoginRequestSchema = z
     device_id: DeviceIdSchema,
     /** Play Integrity / App Attest token; the web app sends none. */
     integrity_token: IntegrityTokenSchema.optional(),
+    device: DeviceDetailsSchema.optional(),
   })
   .openapi('PasswordLoginRequest');
 export type PasswordLoginRequest = z.infer<typeof PasswordLoginRequestSchema>;

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
+import { acquireSharedTablesLock } from '@1minitman/db/test-support';
 import {
   adminAuditChainRuns,
   adminAuditLog,
@@ -10,7 +11,7 @@ import {
   adminUserRoles,
   adminUsers,
 } from '@1minitman/db/schema';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
 import { createMemoryIdempotencyStore } from '../../platform/idempotency';
@@ -151,6 +152,48 @@ describe('audit log rules without a database (TRX-117)', () => {
     });
     await log.list({ ...base, from: '2026-11-01T00:00:00Z', to: '2026-12-02T00:00:00Z' });
     expect(listed).toBe(1);
+  });
+});
+
+describe('"Verify range now" without a database (TRX-181)', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const filed: unknown[] = [];
+  const log = createAuditLog({
+    repository: {
+      queueChainRun: (_authority: unknown, range: unknown) => {
+        filed.push(range);
+        return Promise.resolve({ requestId: 'r' });
+      },
+    } as unknown as AuditLogRepository,
+  });
+  const authority = {
+    caller: { ip: null, userAgent: null, requestId: null },
+    adminId: 'a',
+    sessionId: 's',
+  } as never;
+
+  test('at most 7 days, ordered, and `to` not in the future; only a good range is filed', async () => {
+    const refused = async (from: string, to: string, limit?: number) =>
+      expect(log.requestChainRun(authority, { from, to }, now)).rejects.toMatchObject({
+        code: 'validation',
+        details: {
+          errors: [{ path: 'to', code: 'out_of_range' }],
+          ...(limit === undefined ? {} : { limit }),
+        },
+      });
+    await refused('2026-12-04T11:59:59.999Z', '2026-12-11T12:00:00Z', 7);
+    await refused('2026-12-10T00:00:00Z', '2026-12-11T12:00:00.001Z');
+    await refused('2026-12-10T00:00:00Z', '2026-12-10T00:00:00Z');
+    await refused('2026-12-10T00:00:00Z', '2026-12-09T00:00:00Z');
+    expect(filed).toEqual([]);
+    await log.requestChainRun(
+      authority,
+      { from: '2026-12-04T12:00:00Z', to: '2026-12-11T12:00:00Z' },
+      now,
+    );
+    expect(filed).toEqual([
+      { from: new Date('2026-12-04T12:00:00Z'), to: new Date('2026-12-11T12:00:00Z') },
+    ]);
   });
 });
 
@@ -428,7 +471,8 @@ describe.skipIf(!url)('the audit log on PostgreSQL (MOD-01-API-10, rules 39 and 
     expect(detail).toMatchObject({ id: item.id, action: 'member.ban', reason: 'Spam reports' });
     expect(detail.row_hash).toMatch(/^[0-9a-f]{64}$/);
     expect(detail.chain_seq).toMatch(/^\d+$/);
-    expect(detail.chain).toEqual({ status: 'unchecked', run_id: null, checked_at: null });
+    // "unchecked" is checked below, after a run of this file's own: the worker's chain tests
+    // insert real nightly runs on the same database, which may already cover this row.
 
     // Runs start in the future so that they are the latest nightly runs whatever else is
     // running on this database; a manual run (`run_by` set) is never read for the status.
@@ -465,7 +509,7 @@ describe.skipIf(!url)('the audit log on PostgreSQL (MOD-01-API-10, rules 39 and 
     const ok = await nightly('ok', seq, null, 1);
     expect(await chainOf()).toMatchObject({ status: 'verified', run_id: ok });
     await nightly('ok', seq - 1, null, 2);
-    expect(await chainOf()).toMatchObject({ status: 'unchecked', run_id: null });
+    expect(await chainOf()).toEqual({ status: 'unchecked', run_id: null, checked_at: null });
     const after = await nightly('broken', seq + 1, seq + 1, 3);
     expect(await chainOf()).toMatchObject({ status: 'verified', run_id: after });
     const broken = await nightly('broken', seq, seq, 4);
@@ -524,6 +568,48 @@ describe.skipIf(!url)('the audit log on PostgreSQL (MOD-01-API-10, rules 39 and 
       null_chain_seq_rows: null,
       run_by: null,
     });
+  });
+
+  test('chain status: a clean range check after a broken nightly run never takes its place (TRX-181)', async () => {
+    const run = (over: Partial<typeof adminAuditChainRuns.$inferInsert>, inSeconds: number) =>
+      withAdminTx(database, async (tx) => {
+        const startedAt = new Date(Date.now() + 60_000 + inSeconds * 1000);
+        const [inserted] = await tx
+          .insert(adminAuditChainRuns)
+          .values({
+            startedAt,
+            finishedAt: new Date(startedAt.getTime() + 500),
+            rangeFrom: new Date(Date.now() - DAY_MS),
+            rangeTo: new Date(Date.now()),
+            rowsChecked: 6,
+            result: 'ok',
+            lastChainSeq: 6,
+            ...over,
+          })
+          .returning({ id: adminAuditChainRuns.id });
+        chainRunIds.push(inserted!.id);
+        return inserted!.id;
+      });
+    const broken = await run(
+      { result: 'broken', firstBadChainSeq: 3, breakCause: 'chain_mismatch' },
+      1,
+    );
+    const status = async () =>
+      json<{ run: { id: string; result: string } | null; range_run: { id: string } | null }>(
+        await send('/audit/chain-status', readerCookie),
+      );
+    expect((await status()).run?.id).toBe(broken);
+    const clean = await run({ runBy: reader.adminId }, 2);
+    const after = await status();
+    expect(after.run).toMatchObject({ id: broken, result: 'broken' });
+    expect(after.range_run).toMatchObject({ id: clean, result: 'ok', run_by: reader.adminId });
+    // A failed nightly run stays as well.
+    const failed = await run({ result: 'failed', lastChainSeq: null, rowsChecked: null }, 3);
+    await run({ runBy: reader.adminId }, 4);
+    expect((await status()).run).toMatchObject({ id: failed, result: 'failed' });
+    await withAdminTx(database, (tx) =>
+      tx.delete(adminAuditChainRuns).where(inArray(adminAuditChainRuns.id, chainRunIds)),
+    );
   });
 
   describe('the export request (rule 40)', () => {
@@ -627,6 +713,145 @@ describe.skipIf(!url)('the audit log on PostgreSQL (MOD-01-API-10, rules 39 and 
       await refused({ filters: { include_hashes: false } });
       await refused({ filters: { action: 'm' } });
       await refused({ reason: 'no' });
+    });
+  });
+
+  describe('"Verify range now" (GAP-MOD01-39, TRX-181)', () => {
+    const JOB = 'audit.verify_chain';
+    const requestIds: string[] = [];
+    const range = () => ({
+      from: new Date(Date.now() - 2 * DAY_MS).toISOString(),
+      to: new Date(Date.now() - 60_000).toISOString(),
+    });
+    /** Pending requests of the job, so a leftover one cannot turn this file's 202 into a 409. */
+    const clearPending = () =>
+      database.db.execute(
+        sql`DELETE FROM job_run_requests WHERE job_name = ${JOB} AND status = 'pending'`,
+      );
+
+    // The worker's run-request suite takes every pending request in the table, holding the shared
+    // lock while it runs. These tests file theirs under the same lock and remove them before
+    // letting go (MOD-00-QA-followup-shared-db-sweep).
+    let releaseLock: (() => Promise<void>) | undefined;
+    beforeAll(async () => {
+      releaseLock = await acquireSharedTablesLock(url);
+    }, 120_000);
+
+    afterAll(async () => {
+      try {
+        if (requestIds.length > 0) {
+          await database.db.execute(
+            sql`DELETE FROM job_run_requests WHERE id IN (${sql.join(
+              requestIds.map((id) => sql`${id}::uuid`),
+              sql`, `,
+            )})`,
+          );
+        }
+        await clearPending();
+      } finally {
+        await releaseLock?.();
+      }
+    });
+
+    test('migration 0040: the permission is granted to super_admin alone, with no reason, approval or step-up', async () => {
+      const rows = (await database.db.execute(sql`
+        SELECT p.is_sensitive, p.requires_reason, p.requires_approval, p.requires_reauth,
+               array(SELECT r.key FROM admin_role_permissions rp
+                       JOIN admin_roles r ON r.id = rp.role_id AND r.is_system
+                      WHERE rp.permission_key = p.key ORDER BY r.key) AS roles,
+               (SELECT run_now_allowed FROM worker_jobs WHERE name = ${JOB}) AS run_now
+          FROM admin_permissions p WHERE p.key = ${JOB}`)) as unknown as Record<string, unknown>[];
+      expect(rows).toEqual([
+        {
+          is_sensitive: false,
+          requires_reason: false,
+          requires_approval: false,
+          requires_reauth: false,
+          roles: ['super_admin'],
+          run_now: true,
+        },
+      ]);
+    });
+
+    test('needs audit.verify_chain; files one request with the range; audited once; one waits at a time', async () => {
+      await clearPending();
+      const reader2 = await sessionOf(await makeAdmin('aud_vr_reader', ['audit.read']));
+      const refused = await send('/audit/chain-runs', reader2, {
+        key: crypto.randomUUID(),
+        body: range(),
+      });
+      expect(refused.status).toBe(403);
+      expect(await json(refused)).toMatchObject({ permission: JOB });
+
+      const checker = await makeAdmin('aud_vr', [JOB]);
+      // Not a step-up permission: a session with no recent factor check is enough.
+      const cookie = await sessionOf(checker, false);
+      const asked = range();
+      const key = crypto.randomUUID();
+      const res = await send('/audit/chain-runs', cookie, { key, body: asked });
+      expect(res.status).toBe(202);
+      const { request_id: requestId } = await json<{ request_id: string }>(res);
+      requestIds.push(requestId);
+      const replay = await send('/audit/chain-runs', cookie, { key, body: asked });
+      expect(replay.status).toBe(202);
+      expect(await json(replay)).toEqual({ request_id: requestId });
+
+      const rows = (await database.db.execute(sql`
+        SELECT job_name, kind, status, requested_by, params FROM job_run_requests
+         WHERE id = ${requestId}::uuid`)) as unknown as Record<string, unknown>[];
+      expect(rows).toEqual([
+        {
+          job_name: JOB,
+          kind: 'run',
+          status: 'pending',
+          requested_by: checker.adminId,
+          params: { from: asked.from, to: asked.to },
+        },
+      ]);
+      const audited = await database.db
+        .select({ action: adminAuditLog.action, permissionKey: adminAuditLog.permissionKey })
+        .from(adminAuditLog)
+        .where(
+          and(
+            eq(adminAuditLog.targetType, 'job_run_requests'),
+            eq(adminAuditLog.targetId, requestId),
+          ),
+        );
+      expect(audited).toEqual([{ action: 'audit.chain.verify_request', permissionKey: JOB }]);
+
+      const second = await send('/audit/chain-runs', cookie, {
+        key: crypto.randomUUID(),
+        body: range(),
+      });
+      expect(second.status).toBe(409);
+      expect(await json(second)).toMatchObject({ reason: 'duplicate' });
+      await clearPending();
+    });
+
+    test('refused: over 7 days, `to` in the future, a reversed range, a malformed time', async () => {
+      await clearPending();
+      const cookie = await sessionOf(await makeAdmin('aud_vr_b', [JOB]));
+      const refused = async (body: Record<string, unknown>) => {
+        const res = await send('/audit/chain-runs', cookie, { key: crypto.randomUUID(), body });
+        expect(res.status).toBe(422);
+        return json<{ errors?: { path: string; code: string }[]; limit?: number }>(res);
+      };
+      const to = new Date(Date.now() - 60_000);
+      const over = await refused({
+        from: new Date(to.getTime() - 7 * DAY_MS - 1).toISOString(),
+        to: to.toISOString(),
+      });
+      expect(over).toMatchObject({ limit: 7, errors: [{ path: 'to', code: 'out_of_range' }] });
+      await refused({
+        from: new Date(Date.now() - DAY_MS).toISOString(),
+        to: new Date(Date.now() + 3_600_000).toISOString(),
+      });
+      await refused({ from: to.toISOString(), to: new Date(to.getTime() - DAY_MS).toISOString() });
+      await refused({ ...range(), from: 'yesterday' });
+      const pending = (await database.db.execute(
+        sql`SELECT id FROM job_run_requests WHERE job_name = ${JOB} AND status = 'pending'`,
+      )) as unknown as unknown[];
+      expect(pending).toEqual([]);
     });
   });
 });

@@ -13,7 +13,15 @@ import {
   type ExportFixture,
 } from './support/audit';
 import { WIDTHS, violations } from './support/axe';
-import { GOOD_CODE, fakeConsoleApi, type FakeConsole, type FakeState } from './support/console-api';
+import {
+  ADMIN_ID,
+  GOOD_CODE,
+  OTHER_ADMIN_ID,
+  fakeConsoleApi,
+  forwardClock,
+  type FakeConsole,
+  type FakeState,
+} from './support/console-api';
 import { fontsReady } from './support/fonts';
 import { answerRbac } from './support/rbac';
 import { mockSystem } from './support/shell';
@@ -216,6 +224,14 @@ test.describe('audit record', () => {
   });
 });
 
+const VERIFIER = [...READER, 'audit.verify_chain'];
+/** A day in Lagos, `YYYY-MM-DD`, `offset` days from today. */
+const lagosDay = (offset: number) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos', dateStyle: 'short' }).format(
+    new Date(Date.now() + offset * 86_400_000),
+  );
+const chainRunCalls = (console: FakeConsole) => console.sent('POST /admin/v1/audit/chain-runs');
+
 test.describe('tamper check', () => {
   test('shows the last nightly run: period, rows, time taken, chain OK', async ({ page }) => {
     await open(page, '/access/audit/chain');
@@ -244,6 +260,109 @@ test.describe('tamper check', () => {
     await expect(page.getByTestId('chain.none')).toContainText('No check has run yet');
   });
 
+  test('"Verify range now" is not offered without audit.verify_chain', async ({ page }) => {
+    await open(page, '/access/audit/chain');
+    await expect(page.getByTestId('chain.run')).toBeVisible();
+    await expect(page.getByTestId('chain.verify')).toHaveCount(0);
+  });
+
+  test('"Verify range now" files a check of whole days; the run shows apart, with who asked', async ({
+    page,
+  }) => {
+    const rangeRuns = { next: 'filed' as const, done: [] as ReturnType<typeof chainRun>[] };
+    const console = await open(
+      page,
+      '/access/audit/chain',
+      { permissions: VERIFIER },
+      { rangeRuns },
+    );
+    await expect(page.getByTestId('chain.range.run')).toHaveCount(0);
+    await page.getByTestId('chain.verify').click();
+    const dialog = page.getByRole('dialog', { name: 'Check a period now' });
+    await expect(dialog).toContainText('Whole days in your time zone, up to now.');
+
+    // Too long: the API's own limit, in the console's words.
+    await dialog.getByTestId('chain.verify-from').fill(lagosDay(-9));
+    await dialog.getByTestId('chain.verify-to').fill(lagosDay(0));
+    await dialog.getByTestId('chain.verify-start').click();
+    await expect(dialog.getByTestId('chain.verify-refusal')).toHaveText(
+      'Pick 5 days or fewer to check.',
+    );
+
+    await dialog.getByTestId('chain.verify-from').fill(lagosDay(-3));
+    await dialog.getByTestId('chain.verify-start').click();
+    await expect(dialog.getByTestId('chain.verify-asked')).toContainText('Check requested');
+    const sent = chainRunCalls(console).at(-1) as { from: string; to: string };
+    // From the first day's midnight in Lagos, up to now (today is the last day).
+    expect(new Date(sent.from).toISOString()).toBe(
+      new Date(`${lagosDay(-3)}T00:00:00+01:00`).toISOString(),
+    );
+    expect(Date.parse(sent.to)).toBeLessThanOrEqual(Date.now());
+    await dialog.getByTestId('chain.verify-close').click();
+
+    const range = page.getByTestId('chain.range.run');
+    await expect(range).toContainText('Latest range check');
+    await expect(range).toContainText('Checked on request');
+    await expect(range).toContainText('Asked by');
+    await expect(range).toContainText('You');
+    await expect(range).toContainText('412');
+    await expect(page.getByTestId('chain.range.result')).toHaveText('Chain OK');
+    // The nightly run is still shown on its own.
+    await expect(page.getByTestId('chain.run')).toContainText('Nightly check');
+  });
+
+  test('the day fields are checked before anything is sent', async ({ page }) => {
+    const rangeRuns = { next: 'filed' as const, done: [] as ReturnType<typeof chainRun>[] };
+    const console = await open(
+      page,
+      '/access/audit/chain',
+      { permissions: VERIFIER },
+      { rangeRuns },
+    );
+    await page.getByTestId('chain.verify').click();
+    const dialog = page.getByRole('dialog', { name: 'Check a period now' });
+    await dialog.getByTestId('chain.verify-from').fill(lagosDay(-1));
+    await dialog.getByTestId('chain.verify-to').fill(lagosDay(-2));
+    await dialog.getByTestId('chain.verify-start').click();
+    await expect(dialog).toContainText('The period must end after it starts.');
+    await dialog.getByTestId('chain.verify-from').fill('');
+    await dialog.getByTestId('chain.verify-start').click();
+    await expect(dialog).toContainText('Pick a day.');
+    expect(chainRunCalls(console)).toEqual([]);
+  });
+
+  test('a check already waiting is refused in words', async ({ page }) => {
+    const rangeRuns = { next: 'waiting' as const, done: [] as ReturnType<typeof chainRun>[] };
+    const console = await open(
+      page,
+      '/access/audit/chain',
+      { permissions: VERIFIER },
+      { rangeRuns },
+    );
+    await page.getByTestId('chain.verify').click();
+    const dialog = page.getByRole('dialog', { name: 'Check a period now' });
+    await dialog.getByTestId('chain.verify-start').click();
+    await expect(dialog.getByTestId('chain.verify-refusal')).toHaveText(
+      "A check is already waiting to start. Its result shows here when it's done.",
+    );
+    // Asking again for the same days sends the same body, so it keeps its request key.
+    await dialog.getByTestId('chain.verify-start').click();
+    await expect.poll(() => chainRunCalls(console).length).toBe(2);
+    const [first, again] = chainRunCalls(console);
+    expect(again).toEqual(first);
+  });
+
+  test("another admin's range check names them; one that didn't finish says to ask again", async ({
+    page,
+  }) => {
+    const rangeRun = { ...chainRun('failed'), run_by: OTHER_ADMIN_ID };
+    await open(page, '/access/audit/chain', {}, { rangeRun });
+    const range = page.getByTestId('chain.range.run');
+    await expect(range).toContainText('Bola Admin');
+    await expect(range).toContainText("It isn't tried again on its own.");
+    await expect(page.getByTestId('chain.range.result')).toHaveText("Didn't finish");
+  });
+
   test('the audit log links to it', async ({ page }) => {
     await open(page, '/access/audit');
     await page.getByTestId('audit.chain-link').click();
@@ -252,12 +371,22 @@ test.describe('tamper check', () => {
 });
 
 const EXPORTER = [...READER, 'audit.export'];
+/** How often the console reads an export that is still building (`audit-export.tsx`). */
+const BUILDING_POLL_MS = 5_000;
+/** Moves the page's clock on one poll at a time until `shown` holds (at most a few polls). */
+const nextPollsUntil = (page: Page, shown: () => Promise<void>) =>
+  expect(async () => {
+    await forwardClock(page, BUILDING_POLL_MS);
+    await shown();
+  }).toPass({ intervals: [0], timeout: 10_000 });
 const exportCalls = (console: FakeConsole) => console.sent('POST /admin/v1/audit/exports');
 
 test.describe('audit export', () => {
   test('exports the listed rows after "Confirm it\'s you", then downloads the ready file', async ({
     page,
   }) => {
+    // The page's clock: the outcome is read again on the next poll, not after real seconds.
+    await page.clock.install();
     const items: ExportFixture[] = [];
     const build = { done: false };
     const console = await open(
@@ -289,8 +418,10 @@ test.describe('audit export', () => {
     const outcome = page.getByTestId('audit.export-outcome');
     await expect(outcome).toContainText('Building your file…');
     build.done = true;
-    // Read again every few seconds while building.
-    await expect(outcome).toContainText('Your export is ready', { timeout: 15_000 });
+    // Read again on each poll while building, until the outcome shows it.
+    await nextPollsUntil(page, () =>
+      expect(outcome).toContainText('Your export is ready', { timeout: 1_000 }),
+    );
     await expect(outcome).toContainText('30,118 rows · 5.2 MB · The link works for 24 hours.');
     expect(exportCalls(console)).toEqual([
       {
@@ -339,14 +470,16 @@ test.describe('audit export', () => {
   });
 
   test('an export that fails says so', async ({ page }) => {
+    await page.clock.install();
     await open(page, '/access/audit', { permissions: EXPORTER }, { exports: { after: 'failed' } });
     await page.getByTestId('audit.export').click();
     const dialog = page.getByRole('dialog', { name: 'Export the audit log' });
     await dialog.getByTestId('audit.export-reason').fill('Regulator evidence for 2026');
     await dialog.getByTestId('audit.export-start').click();
-    await expect(page.getByTestId('audit.export-outcome')).toContainText(
-      "The export didn't finish",
-      { timeout: 15_000 },
+    await nextPollsUntil(page, () =>
+      expect(page.getByTestId('audit.export-outcome')).toContainText("The export didn't finish", {
+        timeout: 1_000,
+      }),
     );
   });
 
@@ -463,6 +596,25 @@ test.describe('follow live', () => {
     await expect(page.getByTestId('audit.table')).toBeVisible();
     await expect(page.getByTestId('audit.live')).toHaveCount(0);
   });
+});
+
+test.describe('tamper check accessibility', () => {
+  for (const theme of ['light', 'dark'] as const) {
+    test(`a range check and the "Verify range now" dialog have no violations in the ${theme} theme`, async ({
+      page,
+    }) => {
+      const rangeRun = { ...chainRun('broken'), run_by: ADMIN_ID };
+      for (const width of WIDTHS) {
+        await page.setViewportSize({ width, height: 900 });
+        await open(page, '/access/audit/chain', { permissions: VERIFIER }, { theme, rangeRun });
+        await expect(page.getByTestId('chain.range.broken')).toBeVisible();
+        expect(await violations(page)).toEqual([]);
+        await page.getByTestId('chain.verify').click();
+        await expect(page.getByRole('dialog', { name: 'Check a period now' })).toBeVisible();
+        expect(await violations(page)).toEqual([]);
+      }
+    });
+  }
 });
 
 test.describe('audit accessibility', () => {

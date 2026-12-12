@@ -211,8 +211,13 @@ describe.skipIf(!url)('the first admins on PostgreSQL (MOD-01-API-09 (d), TRX-13
           ids.map((id) => sql`${id}::uuid`),
           sql`, `,
         )})`);
-      const mail = await tx.execute<{ ref: string; template_code: string }>(sql`
-        SELECT recipient_ref_id::text AS ref, template_code FROM notifications
+      const mail = await tx.execute<{
+        ref: string;
+        template_code: string;
+        name: string | null;
+      }>(sql`
+        SELECT recipient_ref_id::text AS ref, template_code, params->>'name' AS name
+        FROM notifications
         WHERE template_code = 'N37' AND recipient_ref_id IN (${sql.join(
           ids.map((id) => sql`${id}::uuid`),
           sql`, `,
@@ -221,7 +226,10 @@ describe.skipIf(!url)('the first admins on PostgreSQL (MOD-01-API-09 (d), TRX-13
         SELECT actor_kind::text AS actor_kind, after FROM admin_audit_log
         WHERE action = 'admin.invite' AND target_id IN (${sql.join(ids, sql`, `)})`);
       const again = await refusalOf(tx, input('again'));
-      return { invites, users, grants, mail, audit, again };
+      const [team] = await tx.execute<{ value: string }>(sql`
+        SELECT value FROM i18n_strings
+        WHERE key = 'n37.inviter.team' AND locale = 'en' AND status = 'published'`);
+      return { invites, users, grants, mail, audit, again, team };
     });
     const [a, b, glass] = seen.invites as [BootstrapInvite, BootstrapInvite, BootstrapInvite];
     expect([a.breakGlass, b.breakGlass, glass.breakGlass]).toEqual([false, false, true]);
@@ -240,6 +248,10 @@ describe.skipIf(!url)('the first admins on PostgreSQL (MOD-01-API-09 (d), TRX-13
       ].sort(),
     );
     expect(seen.mail.map((m) => m.ref).sort()).toEqual([a.adminId, b.adminId].sort());
+    // No admin invites the first admins: N37's `name` is the published copy (P-0307, 0038).
+    const team = seen.team?.value ?? '';
+    expect(team).not.toBe('');
+    expect(seen.mail.map((m) => m.name)).toEqual([team, team]);
     expect(seen.audit).toHaveLength(3);
     for (const row of seen.audit) {
       expect(row.actor_kind).toBe('system');
@@ -323,6 +335,19 @@ describe.skipIf(!url)('the first admins on PostgreSQL (MOD-01-API-09 (d), TRX-13
       offDomain: 'not_staff_domain',
       active: 'super_admin_exists',
     });
+  });
+
+  test('it refuses when the inviter copy is not published, before making anyone', async () => {
+    const seen = await rolledBack(async (tx) => {
+      await asNew(tx);
+      await tx.execute(sql`
+        UPDATE i18n_strings SET status = 'draft' WHERE key = 'n37.inviter.team' AND locale = 'en'`);
+      const refused = await refusalOf(tx, input('nocopy'));
+      const [made] = await tx.execute<{ n: number }>(sql`
+        SELECT count(*)::int AS n FROM admin_users WHERE email LIKE ${`%nocopy%`}`);
+      return { refused, made: made?.n };
+    });
+    expect(seen).toEqual({ refused: 'no_inviter_copy', made: 0 });
   });
 
   test('the CLI checks --env against what the database reports', async () => {

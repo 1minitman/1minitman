@@ -3,7 +3,7 @@
 |              |                                                                                                                                                                                                                                                                                                                                  |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Document** | 1MM-LOG-02                                                                                                                                                                                                                                                                                                                       |
-| **Status**   | Running log · started 24 Nov 2026 · v1.2                                                                                                                                                                                                                                                                                         |
+| **Status**   | Running log · started 24 Nov 2026 · v1.3                                                                                                                                                                                                                                                                                         |
 | **Audience** | UI and design agents; engineers and coding agents who find a UI need during implementation                                                                                                                                                                                                                                       |
 | **Owner**    | Engineering lead (code owners)                                                                                                                                                                                                                                                                                                   |
 | **Sources**  | The "Gaps raised" tables of every document under `docs/execution/`, `docs/standards/`, `docs/database/` and `docs/resources/`; [INV], [ADM], [WEB], [TR], [SQL], [TOK], [BG], [DDR], [CN], [UF], [OD-nn]                                                                                                                         |
@@ -18,16 +18,16 @@ private spec pack, which is not in this repository.
 
 ## 1. Summary
 
-39 entries: 34 from 31 gaps of type UI (including mixed types), and UIU-035 to UIU-039 from owner decisions. Each entry's **Status** line shows where it stands.
+42 entries: 37 from 34 gaps of type UI (including mixed types), and UIU-035 to UIU-039 from owner decisions. Each entry's **Status** line shows where it stands.
 
 | Surface         | Blocks an API gate | Blocks a client task | Polish | Total  |
 | --------------- | ------------------ | -------------------- | ------ | ------ |
 | Mobile app      | 6                  | 9                    | 2      | 17     |
-| Admin console   | 2                  | 5                    | 4      | 11     |
+| Admin console   | 2                  | 5                    | 6      | 13     |
 | Public website  | 0                  | 1                    | 1      | 2      |
 | Billing web app | 0                  | 1                    | 0      | 1      |
-| Cross-surface   | 0                  | 2                    | 1      | 3      |
-| **Total**       | **8**              | **18**               | **8**  | **34** |
+| Cross-surface   | 0                  | 2                    | 2      | 4      |
+| **Total**       | **8**              | **18**               | **10** | **37** |
 
 Priorities:
 
@@ -429,6 +429,28 @@ By module A01–A36 and view.
 - **Priority:** Blocks a client task
 - **Status:** Open
 
+### UIU-041 · Admin console tables at phone width · Sort control
+
+- **Gaps:** GAP-MOD00-92
+- **Surface:** Admin console
+- **UI part:** Every admin list built on `DataTable` at phone width (cards, header hidden), first met on A06 "Approvals", the column sort.
+- **Change:** Decide: (a) a sort control for phones, such as a sort select above the cards, drawn on a board; or (b) no sort on phones, as built.
+- **Why:** At phone width the header row is hidden, so its sort buttons are not available; the API sorts every sortable column ([ADM §1.5], P-0248).
+- **Blocks:** Nothing
+- **Priority:** Polish
+- **Status:** Open: a design decision on the owner's list (P-0248)
+
+### UIU-042 · A04 · Notifications panel: focus when it opens
+
+- **Gaps:** GAP-MOD00-93
+- **Surface:** Admin console
+- **UI part:** A04 "App shell", top bar bell and its panel (board A-A04d).
+- **Change:** Decide whether opening the panel (a) keeps focus on the bell, as built (the next Tab enters the panel; Esc gives focus back), or (b) moves focus to the panel's first control, as the user menu does.
+- **Why:** The board does not say; both meet WCAG 2.2 AA; the two shell pop-ups behave differently today (P-0225, P-0248).
+- **Blocks:** Nothing
+- **Priority:** Polish
+- **Status:** Open: a design decision on the owner's list (P-0248)
+
 ## 5. Public website
 
 By module W01–W40, then the global system.
@@ -551,6 +573,17 @@ Tablet and landscape boards, tokens, assets, error and state patterns.
 - **Priority:** Blocks a client task
 - **Status:** Open
 
+### UIU-040 · Error colour · Contrast of the error red
+
+- **Gaps:** GAP-MOD00-91
+- **Surface:** Cross-surface
+- **UI part:** Token `error` (light theme, `#b42318`) as text and as a button fill; met on the admin console's destructive buttons ("Remove" on `/account/security`, "Deactivate" on an admin's page).
+- **Change:** Decide: (a) a darker `error` token that reaches 7:1 on white; or (b) a ruling that button labels are secondary text (4.5:1), and the token stays.
+- **Why:** STD-04 asks 7:1 for body text and 4.5:1 for secondary text; the token measures 6.57:1 on white (axe `color-contrast-enhanced`, P-0248).
+- **Blocks:** Nothing
+- **Priority:** Polish
+- **Status:** Decided: option (a), `error` light `#981C13` (8.36:1 on white, 7.14:1 on the darkest light surface), approved by the owner on 11 Dec 2026 (reported by `merger-deployer`); built in P-0349
+
 ## 8. Board changes that wait on an owner decision
 
 These are not entries yet. Each follows from a gap of type DECISION that names a board; when the
@@ -574,7 +607,7 @@ records the answer adds the entry here (section 2.3) or strikes the row.
 
 ## 9. Gap index
 
-Every gap whose type includes UI (31), with the entry or entries that carry it. Generated and checked by
+Every gap whose type includes UI (31 on 24 Nov 2026; rows added since as entries are logged), with the entry or entries that carry it. Generated and checked by
 script against the "Gaps raised" tables on 24 Nov 2026: no UI-type gap is without an entry, and
 no entry cites a gap that is not of type UI.
 
@@ -582,6 +615,9 @@ no entry cites a gap that is not of type UI.
 | ------------ | ---------- | -------------- | ---------------- |
 | GAP-MOD00-09 | UI         | 1MM-EXE-MOD-00 | UIU-018          |
 | GAP-MOD00-10 | UI         | 1MM-EXE-MOD-00 | UIU-032          |
+| GAP-MOD00-91 | UI         | 1MM-EXE-MOD-00 | UIU-040          |
+| GAP-MOD00-92 | UI         | 1MM-EXE-MOD-00 | UIU-041          |
+| GAP-MOD00-93 | UI         | 1MM-EXE-MOD-00 | UIU-042          |
 | GAP-MOD02-11 | UI         | 1MM-EXE-MOD-02 | UIU-022          |
 | GAP-MOD02-12 | UI         | 1MM-EXE-MOD-02 | UIU-023          |
 | GAP-MOD02-13 | UI         | 1MM-EXE-MOD-02 | UIU-004          |
@@ -624,8 +660,9 @@ Notes on merged and split gaps:
 
 ## Change log
 
-| Version | Date        | Change                                                                                                                                                                                         |
-| ------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| v1.2    | 9 Dec 2026  | UIU-004 decided by the owner, 9 Dec 2026: option (a), a fourth OB1 state (GAP-MOD02-13). The board and the app work follow in `MOD-02-MOB-02`.                                                 |
-| v1.1    | 26 Nov 2026 | UIU-035 to UIU-039 added from DEC-006, DEC-015, DEC-024, DEC-032 and DEC-033; their rows in section 8 are answered, as are DEC-016 and DEC-030 (no board change). DEC-023 waits on the lawyer. |
-| v1.0    | 24 Nov 2026 | First issue: 34 entries consolidated from 31 UI-type gaps in the execution, standards, database and resources documents.                                                                       |
+| Version | Date        | Change                                                                                                                                                                                                                                             |
+| ------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v1.3    | 10 Dec 2026 | UIU-040 to UIU-042 added from GAP-MOD00-91 to GAP-MOD00-93 (P-0248, the console accessibility audit): the error red's contrast, a phone sort control for tables, and the bell panel's focus on open. All are design decisions on the owner's list. |
+| v1.2    | 9 Dec 2026  | UIU-004 decided by the owner, 9 Dec 2026: option (a), a fourth OB1 state (GAP-MOD02-13). The board and the app work follow in `MOD-02-MOB-02`.                                                                                                     |
+| v1.1    | 26 Nov 2026 | UIU-035 to UIU-039 added from DEC-006, DEC-015, DEC-024, DEC-032 and DEC-033; their rows in section 8 are answered, as are DEC-016 and DEC-030 (no board change). DEC-023 waits on the lawyer.                                                     |
+| v1.0    | 24 Nov 2026 | First issue: 34 entries consolidated from 31 UI-type gaps in the execution, standards, database and resources documents.                                                                                                                           |

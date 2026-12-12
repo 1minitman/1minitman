@@ -62,8 +62,15 @@ const length = (value: string | undefined | null): number => {
  * The country the edge reports for the caller (`CF-IPCountry`, DEC-009), upper-case alpha-2, or
  * null when unknown: missing, malformed, `XX` (no data) or `T1` (Tor, not a country).
  */
-export const clientCountry = (c: Context): string | null => {
-  const value = c.req.header(CLIENT_COUNTRY_HEADER)?.trim().toUpperCase();
+export const clientCountry = (c: Context): string | null =>
+  countryCode(c.req.header(CLIENT_COUNTRY_HEADER));
+
+/**
+ * A country header's value as upper-case alpha-2, or null when unknown: missing, malformed, `XX`
+ * (no data) or `T1` (Tor, not a country).
+ */
+export const countryCode = (header: string | undefined): string | null => {
+  const value = header?.trim().toUpperCase();
   return value && /^[A-Z]{2}$/.test(value) && value !== 'XX' && value !== 'T1' ? value : null;
 };
 

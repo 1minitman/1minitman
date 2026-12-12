@@ -44,6 +44,11 @@ import {
 const url = process.env.ADMIN_DATABASE_URL;
 const PASSWORD = 'a long synthetic passphrase';
 
+/** One argon2 hash of the test password for every fixture in this file: each hash costs
+ * ~130 ms, and no test here tells two records apart by their hash. */
+let passwordHashOnce: Promise<string> | undefined;
+const sharedPasswordHash = () => (passwordHashOnce ??= hashPassword(PASSWORD));
+
 describe.skipIf(!url)('admin sign-in alerts on PostgreSQL (MOD-01-API-09 (a), rules 22–23)', () => {
   let database: Database;
   let app: ReturnType<typeof createApp>;
@@ -70,7 +75,7 @@ describe.skipIf(!url)('admin sign-in alerts on PostgreSQL (MOD-01-API-09 (a), ru
   const makeAdmin = async (label: string) => {
     const email = `${label}.${run}@1minit.com`;
     const secret = generateTotpSecret();
-    const passwordHash = await hashPassword(PASSWORD);
+    const passwordHash = await sharedPasswordHash();
     const factorId = crypto.randomUUID();
     const adminId = await withAdminTx(database, async (tx) => {
       const [user] = await tx
@@ -153,7 +158,8 @@ describe.skipIf(!url)('admin sign-in alerts on PostgreSQL (MOD-01-API-09 (a), ru
    */
   const signIn = async (admin: Admin, from: string, country?: string) => {
     clock = new Date(clock.getTime() + 60_000);
-    const extra: Record<string, string> = country ? { 'cf-ipcountry': country } : {};
+    // The admin edge Worker's header (TRX-185); a client's CF-IPCountry is never read.
+    const extra: Record<string, string> = country ? { 'x-admin-edge-country': country } : {};
     const pending = cookiesOf(
       await post('/auth/password', { email: admin.email, password: PASSWORD }, from, extra),
     );
@@ -311,8 +317,8 @@ describe.skipIf(!url)('admin sign-in alerts on PostgreSQL (MOD-01-API-09 (a), ru
     });
   });
 
-  describe('the edge country (TRX-121)', () => {
-    test('CF-IPCountry goes on the attempt and the session; XX and T1 are unknown', async () => {
+  describe('the edge country (TRX-121, TRX-185)', () => {
+    test("the edge Worker's country goes on the attempt and the session; XX and T1 are unknown", async () => {
       const admin = await makeAdmin('al-country');
       const net = nextNet();
       const ng = await signIn(admin, net(1), 'ng');
@@ -332,6 +338,36 @@ describe.skipIf(!url)('admin sign-in alerts on PostgreSQL (MOD-01-API-09 (a), ru
         .where(eq(adminLoginAttempts.adminId, admin.adminId))
         .orderBy(adminLoginAttempts.id);
       expect(attempts.map((a) => a.country)).toEqual(['NG', 'NG', null, null, null, null]);
+    });
+
+    test("a client's CF-IPCountry is ignored on admin routes (GAP-MOD01-58)", async () => {
+      const admin = await makeAdmin('al-spoofed');
+      const net = nextNet();
+      clock = new Date(clock.getTime() + 60_000);
+      const spoofed = { 'cf-ipcountry': 'NG' };
+      const pending = cookiesOf(
+        await post('/auth/password', { email: admin.email, password: PASSWORD }, net(1), spoofed),
+      );
+      const res = await post(
+        '/auth/mfa/totp',
+        { factor_id: admin.factorId, code: totpCode(admin.secret, totpStep(clock)) },
+        net(1),
+        { ...spoofed, cookie: pending },
+      );
+      expect(res.status).toBe(204);
+      const me = (await (await get('/me', net(1), cookiesOf(res))).json()) as {
+        session: { id: string };
+      };
+      const [session] = await database.db
+        .select({ country: adminSessions.ipCountry })
+        .from(adminSessions)
+        .where(eq(adminSessions.id, me.session.id));
+      expect(session?.country).toBeNull();
+      const attempts = await database.db
+        .select({ country: adminLoginAttempts.ipCountry })
+        .from(adminLoginAttempts)
+        .where(eq(adminLoginAttempts.adminId, admin.adminId));
+      expect(attempts.map((a) => a.country)).toEqual([null, null]);
     });
   });
 
