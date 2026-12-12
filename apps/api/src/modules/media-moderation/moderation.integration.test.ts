@@ -456,7 +456,7 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
     ).toBe(200);
     const [profile] = await database.db.execute<{ is_hidden: boolean; hidden_reason: string }>(sql`
       SELECT is_hidden, hidden_reason FROM profiles WHERE user_id = ${main.userId}::uuid`);
-    expect(profile).toEqual({ is_hidden: true, hidden_reason: 'restricted' });
+    expect(profile).toEqual({ is_hidden: true, hidden_reason: 'main_photo' });
     expect(await auditOf(main.mediaId)).toEqual(['media.hide']);
 
     const extra = await waiting({ moderation: 'approved' });
@@ -545,9 +545,70 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
     const slots = await database.db.execute(sql`
       SELECT 1 FROM profile_media WHERE media_id = ${main.mediaId}::uuid`);
     expect(slots).toHaveLength(0);
-    const [profile] = await database.db.execute<{ is_hidden: boolean }>(sql`
-      SELECT is_hidden FROM profiles WHERE user_id = ${main.userId}::uuid`);
-    expect(profile!.is_hidden).toBe(true);
+    expect(await profileOf(main.userId)).toEqual({ is_hidden: true, hidden_reason: 'main_photo' });
+  });
+
+  const profileOf = async (userId: string) => {
+    const [row] = await database.db.execute<{
+      is_hidden: boolean;
+      hidden_reason: string | null;
+    }>(sql`
+      SELECT is_hidden, hidden_reason FROM profiles WHERE user_id = ${userId}::uuid`);
+    return row!;
+  };
+  /** A new main photo for the member, waiting for review, in the main slot. */
+  const newMain = async (userId: string) => {
+    await database.db.execute(
+      sql`DELETE FROM profile_media WHERE user_id = ${userId}::uuid AND is_main`,
+    );
+    return waiting({ userId, slot: 'main' });
+  };
+
+  test('a new main photo that passes lifts the main-photo hide (rule 18, TRX-212)', async () => {
+    const main = await waiting({ slot: 'main' });
+    await call(global, 'POST', `/media/${main.mediaId}/decide`, { decision: 'hide', reason });
+    expect(await profileOf(main.userId)).toEqual({ is_hidden: true, hidden_reason: 'main_photo' });
+    // Approving a photo that is not the main one changes nothing.
+    const extra = await waiting({ userId: main.userId });
+    await call(global, 'POST', `/media/${extra.mediaId}/decide`, { decision: 'approve', reason });
+    expect(await profileOf(main.userId)).toEqual({ is_hidden: true, hidden_reason: 'main_photo' });
+    const next = await newMain(main.userId);
+    expect(
+      (await call(global, 'POST', `/media/${next.mediaId}/decide`, { decision: 'approve', reason }))
+        .status,
+    ).toBe(200);
+    expect(await profileOf(main.userId)).toEqual({ is_hidden: false, hidden_reason: null });
+  });
+
+  test("a sanction's restricted hide is never lifted by the main-photo path, in either order", async () => {
+    // Sanction first: hiding the main photo keeps `restricted`; a new main photo lifts nothing.
+    const first = await waiting({ slot: 'main' });
+    await database.db.execute(sql`
+      UPDATE profiles SET is_hidden = true, hidden_reason = 'restricted'
+       WHERE user_id = ${first.userId}::uuid`);
+    await call(global, 'POST', `/media/${first.mediaId}/decide`, { decision: 'hide', reason });
+    expect(await profileOf(first.userId)).toEqual({ is_hidden: true, hidden_reason: 'restricted' });
+    const firstNext = await newMain(first.userId);
+    await call(global, 'POST', `/media/${firstNext.mediaId}/decide`, {
+      decision: 'approve',
+      reason,
+    });
+    expect(await profileOf(first.userId)).toEqual({ is_hidden: true, hidden_reason: 'restricted' });
+
+    // Main-photo hide first, then a sanction (MOD-05 replaces the reason): still never lifted.
+    const second = await waiting({ slot: 'main' });
+    await call(global, 'POST', `/media/${second.mediaId}/decide`, { decision: 'hide', reason });
+    await database.db.execute(sql`
+      UPDATE profiles SET hidden_reason = 'restricted' WHERE user_id = ${second.userId}::uuid`);
+    const secondNext = await newMain(second.userId);
+    await call(global, 'POST', `/media/${secondNext.mediaId}/decide`, {
+      decision: 'approve',
+      reason,
+    });
+    expect(await profileOf(second.userId)).toEqual({
+      is_hidden: true,
+      hidden_reason: 'restricted',
+    });
   });
 
   // Every decision takes the member's media lock first (#385's rule), so a member reorder never
