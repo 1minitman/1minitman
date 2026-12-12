@@ -1,0 +1,385 @@
+import { openIntro, sendIntroMessage, withMemberTx, type Database, type Tx } from '@1minitman/db';
+import type { EntitlementResolver } from '@1minitman/entitlements';
+import { sql } from 'drizzle-orm';
+import { ProblemError } from '../../../platform/errors';
+import type { Logger } from '../../../platform/logger';
+import type { AbuseRuleEvaluator } from '../../member-identity';
+import {
+  configInt,
+  messageOpen,
+  openRefusal,
+  sideOf,
+  textLength,
+  type IntroState,
+} from '../domain/intro';
+
+// `POST /v1/intros/{id}/open` and `/message` (MOD-08-API-03, P-0446, TRX-247; plan §4.3 rules 1–3,
+// 13). Each runs in the member's transaction under the participant policies of TRX-243. Message
+// bodies are the members' own: never logged, never in an error. Expiry is `intro.expire`'s.
+
+/** `intro:presence:{session_id}:{user_id}`, 120 s (plan §3.3): the member has the intro open. */
+export const INTRO_PRESENCE_SECONDS = 120;
+export const introPresenceKey = (sessionId: string, userId: string) =>
+  `intro:presence:${sessionId}:${userId}`;
+
+/** The Redis commands presence needs (Bun's `RedisClient` has `send`). */
+export interface PresenceRedis {
+  send(command: string, args: string[]): Promise<unknown>;
+}
+
+export interface IntroPresence {
+  /** Marks the member present for `INTRO_PRESENCE_SECONDS`. Throws when Redis cannot be reached. */
+  mark(sessionId: string, userId: string): Promise<void>;
+  /** Whether the member has the intro open now. Throws when Redis cannot be reached. */
+  isPresent(sessionId: string, userId: string): Promise<boolean>;
+}
+
+export const redisIntroPresence = (redis: PresenceRedis): IntroPresence => ({
+  mark: async (sessionId, userId) => {
+    await redis.send('SET', [
+      introPresenceKey(sessionId, userId),
+      '1',
+      'EX',
+      String(INTRO_PRESENCE_SECONDS),
+    ]);
+  },
+  isPresent: async (sessionId, userId) =>
+    Number(await redis.send('EXISTS', [introPresenceKey(sessionId, userId)])) > 0,
+});
+
+/** A frame for one member's channel (the gateway's `publishToUser`). */
+export type PublishToUser = (
+  userId: string,
+  frame: { type: string; data: Record<string, unknown> },
+) => Promise<unknown>;
+
+export type IntroMessageView = {
+  id: string;
+  intro_session_id: string;
+  sender_id: string;
+  kind: 'text' | 'voice';
+  body: string | null;
+  media_id: string | null;
+  duration_ms: number | null;
+  created_at: string;
+};
+
+export interface IntroSessionView {
+  id: string;
+  match_id: string;
+  status: string;
+  my_opened_at: string | null;
+  other_opened_at: string | null;
+  started_at: string | null;
+  ends_at: string | null;
+  duration_s: number;
+  untimed: boolean;
+  expires_at: string;
+  decide_by: string | null;
+  outcome: string | null;
+  messages: IntroMessageView[];
+}
+
+export type IntroMessageInput =
+  { kind: 'text'; body: string } | { kind: 'voice'; media_id: string };
+
+export interface IntroService {
+  open(memberId: string, sessionId: string): Promise<IntroSessionView>;
+  message(
+    memberId: string,
+    sessionId: string,
+    input: IntroMessageInput,
+    locale: string,
+  ): Promise<IntroMessageView>;
+}
+
+export interface IntroServiceDeps {
+  database: Database;
+  entitlements: EntitlementResolver;
+  abuse: AbuseRuleEvaluator;
+  presence: IntroPresence;
+  publish: PublishToUser;
+  logger: Logger;
+}
+
+type SessionRow = {
+  id: string;
+  match_id: string;
+  user_a: string;
+  user_b: string;
+  status: string;
+  a_opened_at: string | null;
+  b_opened_at: string | null;
+  started_at: string | null;
+  ends_at: string | null;
+  duration_s: number;
+  untimed: boolean;
+  expires_at: string;
+  decide_by: string | null;
+  outcome: string | null;
+};
+
+const iso = (column: string) =>
+  sql`to_char(${sql.identifier(column)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+
+const SESSION = sql`id::text AS id, match_id::text AS match_id, user_a::text AS user_a,
+  user_b::text AS user_b, status::text AS status, ${iso('a_opened_at')} AS a_opened_at,
+  ${iso('b_opened_at')} AS b_opened_at, ${iso('started_at')} AS started_at,
+  ${iso('ends_at')} AS ends_at, duration_s, untimed, ${iso('expires_at')} AS expires_at,
+  ${iso('decide_by')} AS decide_by, outcome`;
+
+const MESSAGE = sql`id::text AS id, intro_session_id::text AS intro_session_id,
+  sender_id::text AS sender_id, kind::text AS kind, body, media_id::text AS media_id, duration_ms,
+  ${iso('created_at')} AS created_at`;
+
+const state = (row: SessionRow): IntroState => ({
+  user_a: row.user_a,
+  user_b: row.user_b,
+  status: row.status,
+  expires_at: new Date(row.expires_at),
+  ends_at: row.ends_at ? new Date(row.ends_at) : null,
+  untimed: row.untimed,
+});
+
+/**
+ * The session if the member takes part in it; else 404 (non-participants never learn). A plain
+ * read: members cannot lock or write intro_sessions (TRX-243); the definer functions lock.
+ */
+const readSession = async (tx: Tx, memberId: string, sessionId: string): Promise<SessionRow> => {
+  const [row] = await tx.execute<SessionRow>(sql`
+    SELECT ${SESSION} FROM intro_sessions
+     WHERE id = ${sessionId}::uuid AND ${memberId}::uuid IN (user_a, user_b)`);
+  if (!row) throw new ProblemError('not_found');
+  return row;
+};
+
+const view = async (tx: Tx, memberId: string, row: SessionRow): Promise<IntroSessionView> => {
+  const messages = await tx.execute<IntroMessageView>(sql`
+    SELECT ${MESSAGE} FROM intro_messages WHERE intro_session_id = ${row.id}::uuid
+     ORDER BY created_at, id`);
+  const mine = sideOf(row, memberId) === 'a';
+  return {
+    id: row.id,
+    match_id: row.match_id,
+    status: row.status,
+    my_opened_at: mine ? row.a_opened_at : row.b_opened_at,
+    other_opened_at: mine ? row.b_opened_at : row.a_opened_at,
+    started_at: row.started_at,
+    ends_at: row.ends_at,
+    duration_s: row.duration_s,
+    untimed: row.untimed,
+    expires_at: row.expires_at,
+    decide_by: row.decide_by,
+    outcome: row.outcome,
+    messages: [...messages],
+  };
+};
+
+const config = async (tx: Tx, keys: readonly string[]): Promise<Map<string, unknown>> => {
+  const rows = await tx.execute<{ key: string; value: unknown }>(sql`
+    SELECT key, value FROM remote_config WHERE key = ANY(${`{${keys.join(',')}}`}::text[])`);
+  return new Map(rows.map((r) => [r.key, r.value]));
+};
+
+export const createIntroService = (deps: IntroServiceDeps): IntroService => {
+  /** Rule 7's gate: the 1-Minute Intro (`intro.one_minute`, Black Badge and up). */
+  const requireIntro = async (memberId: string) => {
+    const resolved = await deps.entitlements.resolve(memberId);
+    if (resolved?.entitlements['intro.one_minute'] !== true) {
+      throw new ProblemError('entitlement', { entitlement: 'intro.one_minute', upsell: 'B0' });
+    }
+  };
+
+  /** Frames go out after the commit, best effort: clients also read the state on open. */
+  const send = async (
+    frames: { userId: string; type: string; data: Record<string, unknown> }[],
+  ) => {
+    for (const { userId, type, data } of frames) {
+      try {
+        await deps.publish(userId, { type, data });
+      } catch (error) {
+        deps.logger.warn('intro frame not published', {
+          type,
+          error: error instanceof Error ? error.name : 'unknown',
+        });
+      }
+    }
+  };
+
+  return {
+    open: async (memberId, sessionId) => {
+      await requireIntro(memberId);
+      const now = new Date();
+      // Who is on the other side, and whether the intro may open (a plain read; the writes are
+      // `open_intro()`'s, since members write nothing in intro_sessions, TRX-243).
+      const before = await withMemberTx(deps.database, memberId, async (tx) => {
+        const row = await readSession(tx, memberId, sessionId);
+        const refusal = openRefusal(state(row), now);
+        if (refusal) throw new ProblemError(refusal);
+        // Rule 13: a member restricted from new threads cannot open one.
+        const [restricted] = await tx.execute<{ yes: boolean }>(sql`
+          SELECT EXISTS (
+            SELECT 1 FROM account_restrictions
+             WHERE user_id = ${memberId}::uuid AND lifted_at IS NULL AND starts_at <= now()
+               AND (ends_at IS NULL OR ends_at > now()) AND 'new_conversations' = ANY(scope)
+          ) AS yes`);
+        if (restricted?.yes) throw new ProblemError('restricted');
+        return row;
+      });
+      const other = sideOf(before, memberId) === 'a' ? before.user_b : before.user_a;
+      // Rule 2: the timer starts only when both have the intro open (presence).
+      let otherPresent: boolean;
+      try {
+        await deps.presence.mark(sessionId, memberId);
+        otherPresent = await deps.presence.isPresent(sessionId, other);
+      } catch (error) {
+        // Presence unreachable (coordinator, 12 Dec 2026): the other having opened is taken as
+        // presence; `open_intro()` still requires both opened times.
+        otherPresent = true;
+        deps.logger.warn('intro presence unavailable, both opened taken as present', {
+          error: error instanceof Error ? error.name : 'unknown',
+        });
+      }
+      const result = await withMemberTx(deps.database, memberId, async (tx) => {
+        const opened = await openIntro(tx, { sessionId, userId: memberId, otherPresent });
+        if (!opened.ok) {
+          throw new ProblemError(
+            opened.refusal === 'not_participant' ? 'not_found' : opened.refusal,
+          );
+        }
+        const row = await readSession(tx, memberId, sessionId);
+        return { opened, row, view: await view(tx, memberId, row) };
+      });
+      const { row } = result;
+      const frames: { userId: string; type: string; data: Record<string, unknown> }[] = [];
+      if (result.opened.firstOpen) {
+        frames.push({
+          userId: other,
+          type: 'intro.opened',
+          data: {
+            intro_session_id: row.id,
+            match_id: row.match_id,
+            user_id: memberId,
+            opened_at: result.view.my_opened_at,
+          },
+        });
+      }
+      if (result.opened.started) {
+        for (const userId of [row.user_a, row.user_b]) {
+          frames.push({
+            userId,
+            type: 'intro.started',
+            data: {
+              intro_session_id: row.id,
+              match_id: row.match_id,
+              started_at: row.started_at,
+              ends_at: row.ends_at,
+              duration_s: row.duration_s,
+              untimed: row.untimed,
+            },
+          });
+        }
+      }
+      await send(frames);
+      return result.view;
+    },
+
+    message: async (memberId, sessionId, input, locale) => {
+      await requireIntro(memberId);
+      return withMemberTx(deps.database, memberId, async (tx) => {
+        const row = await readSession(tx, memberId, sessionId);
+        if (!messageOpen(state(row), new Date())) throw new ProblemError('conversation_not_live');
+        const settings = await config(tx, ['intro.text_max_chars', 'intro.voice_max_seconds']);
+        let verdict: 'clean' | 'warned' = 'clean';
+        let voice: { media_id: string; duration_ms: number } | null = null;
+        if (input.kind === 'text') {
+          if (textLength(input.body) > configInt(settings.get('intro.text_max_chars'), 280)) {
+            throw new ProblemError('validation', {
+              errors: [
+                { path: 'body', code: 'too_long', message: 'The intro message is too long.' },
+              ],
+            });
+          }
+          // GAP-MOD08-21: the intro message is checked as an early-chat message (rule 14).
+          const check = await deps.abuse.evaluate({
+            surface: 'message_early',
+            text: input.body,
+            locale,
+            userId: memberId,
+            subjectRef: row.id,
+          });
+          if (check.blocked) throw new ProblemError('safety_filter');
+          // A `warn_receiver` rule stores it marked, so the receiver can be warned (rule 14).
+          if (check.matches.some((m) => m.action === 'warn_receiver')) verdict = 'warned';
+        } else {
+          // Only a processed, moderated recording of the member's own reaches the other member.
+          const [media] = await tx.execute<{ duration_ms: number | null }>(sql`
+            SELECT duration_ms FROM media_assets
+             WHERE id = ${input.media_id}::uuid AND user_id = ${memberId}::uuid
+               AND kind = 'voice_intro' AND status = 'active' AND deleted_at IS NULL`);
+          if (!media || media.duration_ms === null) {
+            throw new ProblemError('validation', {
+              errors: [
+                {
+                  path: 'media_id',
+                  code: 'invalid_format',
+                  message: 'No finished voice note with this id.',
+                },
+              ],
+            });
+          }
+          if (media.duration_ms > configInt(settings.get('intro.voice_max_seconds'), 20) * 1000) {
+            throw new ProblemError('validation', {
+              errors: [
+                { path: 'media_id', code: 'too_long', message: 'The voice note is too long.' },
+              ],
+            });
+          }
+          voice = { media_id: input.media_id, duration_ms: media.duration_ms };
+        }
+        // `send_intro_message()` (TRX-250) re-checks live state and media ownership under a lock
+        // and sets the retention and the kept flag itself; members cannot write those columns.
+        const sent = await sendIntroMessage(tx, {
+          sessionId: row.id,
+          senderId: memberId,
+          kind: input.kind,
+          body: input.kind === 'text' ? input.body : null,
+          mediaId: voice?.media_id ?? null,
+          durationMs: voice?.duration_ms ?? null,
+          safetyVerdict: verdict,
+        });
+        if (!sent.ok) {
+          switch (sent.refusal) {
+            case 'not_participant':
+              throw new ProblemError('not_found');
+            case 'not_live':
+              throw new ProblemError('conversation_not_live');
+            case 'already_sent':
+              throw new ProblemError('already_sent');
+            case 'media_not_owned':
+              throw new ProblemError('validation', {
+                errors: [
+                  {
+                    path: 'media_id',
+                    code: 'invalid_format',
+                    message: 'No finished voice note with this id.',
+                  },
+                ],
+              });
+          }
+        }
+        const m = sent.message;
+        return {
+          id: m.id,
+          intro_session_id: m.introSessionId,
+          sender_id: m.senderId,
+          kind: m.kind as IntroMessageView['kind'],
+          body: m.body,
+          media_id: m.mediaId,
+          duration_ms: m.durationMs,
+          created_at: new Date(m.createdAt).toISOString(),
+        };
+      });
+    },
+  };
+};

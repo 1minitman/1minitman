@@ -75,6 +75,7 @@ import {
 import type { AdminGuards, MemberGuards } from '../platform/auth';
 import { createRouter, type Router } from '../platform/http/router';
 import type { IdempotencyStore } from '../platform/idempotency';
+import { mountIntroRoutes, type IntroService } from '../modules/messaging';
 import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
@@ -215,6 +216,8 @@ export interface SurfaceDeps {
   /** MOD-03-API-03b: `PATCH /v1/me/onboarding`, `POST /v1/me/onboarding/complete`. Absent, 503. */
   memberOnboarding?: Onboarding;
   memberSetup?: MemberSetup;
+  /** MOD-08-API-03: intro open and message. Absent, both routes answer 503. */
+  memberIntros?: IntroService;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
@@ -270,6 +273,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountMemberSetupRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberSetup ? { setup: deps.memberSetup } : {}),
+    });
+    // MOD-08-API-03: intro open and message.
+    mountIntroRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.memberIntros ? { intros: deps.memberIntros } : {}),
     });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);

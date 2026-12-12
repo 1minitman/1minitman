@@ -267,3 +267,6 @@ export {
   mountSignInMethodsRoutes,
   type SignInMethodsRoutesDeps,
 } from './http/sign-in-methods-routes';
+// MOD-08-API-03 (P-0446): the abuse-rule evaluator, for the intro message filter (GAP-MOD08-21).
+export { createAbuseRuleEvaluator } from './application/abuse-rules';
+export { postgresAbuseHitRecorder, postgresAbuseRuleSource } from './infrastructure/signup-store';

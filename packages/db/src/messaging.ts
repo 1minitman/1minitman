@@ -255,3 +255,43 @@ export const isBlockedPair = async (tx: Tx, a: string, b: string): Promise<boole
     throw error;
   }
 };
+
+export interface OpenIntroInput {
+  sessionId: string;
+  /** The member opening: the access token's subject, never a request value. */
+  userId: string;
+  /** The other member has the intro open now (`intro:presence:*`, the API's to read). */
+  otherPresent: boolean;
+}
+
+export type OpenIntroResult =
+  | { ok: true; firstOpen: boolean; started: boolean }
+  /** Decided (409 `already_decided`), or expired or past the start window (410 `expired`). */
+  | { ok: false; refusal: 'already_decided' | 'expired' }
+  /** No such session, or the member is not one of its pair (42501). Nothing was written. */
+  | { ok: false; refusal: 'not_participant' };
+
+/**
+ * `open_intro(p_session, p_user, p_other_present)` (MOD-08-API-03, P-0446, TRX-247, migration
+ * 0079), D6: sets the member's opened time once, and starts the timer once when both have opened
+ * and the other is present (rules 1–2).
+ */
+export const openIntro = async (tx: Tx, input: OpenIntroInput): Promise<OpenIntroResult> => {
+  try {
+    const rows = await tx.transaction((savepoint) =>
+      savepoint.execute<{
+        outcome: 'ok' | 'already_decided' | 'expired';
+        first_open: boolean;
+        started: boolean;
+      }>(sql`
+        SELECT outcome, first_open, started
+          FROM open_intro(${input.sessionId}::uuid, ${input.userId}::uuid, ${input.otherPresent})`),
+    );
+    const row = rows[0]!;
+    return row.outcome === 'ok'
+      ? { ok: true, firstOpen: row.first_open, started: row.started }
+      : { ok: false, refusal: row.outcome };
+  } catch (error) {
+    return { ok: false, refusal: refusalOf(error) };
+  }
+};

@@ -75,6 +75,12 @@ import {
   postgresEntitlementSource,
   redisEntitlementCache,
 } from './modules/member-identity';
+import {
+  createAbuseRuleEvaluator,
+  postgresAbuseHitRecorder,
+  postgresAbuseRuleSource,
+} from './modules/member-identity';
+import { createIntroService, redisIntroPresence } from './modules/messaging';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
 import {
@@ -532,6 +538,22 @@ const app = createApp({
     ...(memberOAuth ? { memberOAuth } : {}),
     memberOnboarding,
     memberSetup,
+    // MOD-08-API-03 (TRX-247): intro open and message; presence in Redis, frames on the gateway.
+    memberIntros: createIntroService({
+      database,
+      entitlements: createEntitlementResolver({
+        source: postgresEntitlementSource(database),
+        cache: redisEntitlementCache(redis),
+      }),
+      abuse: createAbuseRuleEvaluator({
+        source: postgresAbuseRuleSource(database),
+        hits: postgresAbuseHitRecorder(database),
+        logger,
+      }),
+      presence: redisIntroPresence(redis),
+      publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
+      logger,
+    }),
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
     memberAnnouncements: createMemberAnnouncements(database),

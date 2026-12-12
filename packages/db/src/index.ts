@@ -129,3 +129,6 @@ export type {
   UnmatchInput,
   UnmatchResult,
 } from './messaging';
+// MOD-08-API-03 (P-0446, TRX-247): opening the intro through `open_intro()` (migration 0079).
+export { openIntro } from './messaging';
+export type { OpenIntroInput, OpenIntroResult } from './messaging';

@@ -14,8 +14,6 @@ import {
   directSpecCreateRoute,
   discoveryDeckRoute,
   introDecisionRoute,
-  introMessageRoute,
-  introOpenRoute,
   introSkipRoute,
   matchesListRoute,
   matchUnmatchRoute,
@@ -75,9 +73,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   spotlightOptOutRoute,
   // MOD-08-API-02
   matchesListRoute,
-  // MOD-08-API-03
-  introOpenRoute,
-  introMessageRoute,
   // MOD-08-API-04
   introDecisionRoute,
   introSkipRoute,
