@@ -3941,7 +3941,7 @@ export interface paths {
         };
         /**
          * A match or maybe match (D5, MF1)
-         * @description The match, the other member’s card, `intro_expires_at` and the intro session id. Reading it sets the reader’s `seen_by_*_at` (rule 21). 404 when the reader is not a participant.
+         * @description The match, the other member’s card, `intro_expires_at`, the intro session id, and (MOD-08-API-02, GAP-MOD07-16) the session’s `intro_status` and `decide_by`, null before a session exists. Reading it sets the reader’s `seen_by_*_at` (rule 21). 404 when the reader is not a participant.
          */
         get: {
             parameters: {
@@ -3960,7 +3960,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["MatchView"];
+                        "application/json": components["schemas"]["MatchSummary"];
                     };
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
@@ -8415,7 +8415,7 @@ export interface components {
         };
         /** @enum {string} */
         LikesDirection: "received" | "sent";
-        MatchView: {
+        MatchSummary: {
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["MatchKind"];
@@ -8427,9 +8427,14 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             other: components["schemas"]["SpecCard"];
+            intro_status: components["schemas"]["IntroStatus"];
+            /** Format: date-time */
+            decide_by: string | null;
         };
         /** @enum {string} */
         MatchStatus: "active" | "intro_expired" | "moved_on" | "unmatched" | "blocked" | "closed";
+        /** @enum {string|null} */
+        IntroStatus: "waiting" | "live" | "ended" | "decided" | "expired" | null;
         MemberStatusSaved: {
             presence: components["schemas"]["Presence"];
             note: string | null;
@@ -8466,24 +8471,6 @@ export interface components {
             next_cursor: string | null;
             has_more: boolean;
         };
-        MatchSummary: {
-            /** Format: uuid */
-            id: string;
-            kind: components["schemas"]["MatchKind"];
-            status: components["schemas"]["MatchStatus"];
-            /** Format: uuid */
-            intro_session_id: string | null;
-            /** Format: date-time */
-            intro_expires_at: string;
-            /** Format: date-time */
-            created_at: string;
-            other: components["schemas"]["SpecCard"];
-            intro_status: components["schemas"]["IntroStatus"];
-            /** Format: date-time */
-            decide_by: string | null;
-        };
-        /** @enum {string|null} */
-        IntroStatus: "waiting" | "live" | "ended" | "decided" | "expired" | null;
         IntroSession: {
             /** Format: uuid */
             id: string;

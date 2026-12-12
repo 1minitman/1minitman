@@ -3292,7 +3292,7 @@
           "sent"
         ]
       },
-      "MatchView": {
+      "MatchSummary": {
         "type": "object",
         "properties": {
           "id": {
@@ -3322,6 +3322,16 @@
           },
           "other": {
             "$ref": "#/components/schemas/SpecCard"
+          },
+          "intro_status": {
+            "$ref": "#/components/schemas/IntroStatus"
+          },
+          "decide_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         },
         "required": [
@@ -3331,7 +3341,9 @@
           "intro_session_id",
           "intro_expires_at",
           "created_at",
-          "other"
+          "other",
+          "intro_status",
+          "decide_by"
         ]
       },
       "MatchStatus": {
@@ -3343,6 +3355,20 @@
           "unmatched",
           "blocked",
           "closed"
+        ]
+      },
+      "IntroStatus": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "waiting",
+          "live",
+          "ended",
+          "decided",
+          "expired",
+          null
         ]
       },
       "MemberStatusSaved": {
@@ -3497,74 +3523,6 @@
           "items",
           "next_cursor",
           "has_more"
-        ]
-      },
-      "MatchSummary": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/MatchKind"
-          },
-          "status": {
-            "$ref": "#/components/schemas/MatchStatus"
-          },
-          "intro_session_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "intro_expires_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "other": {
-            "$ref": "#/components/schemas/SpecCard"
-          },
-          "intro_status": {
-            "$ref": "#/components/schemas/IntroStatus"
-          },
-          "decide_by": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "kind",
-          "status",
-          "intro_session_id",
-          "intro_expires_at",
-          "created_at",
-          "other",
-          "intro_status",
-          "decide_by"
-        ]
-      },
-      "IntroStatus": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "enum": [
-          "waiting",
-          "live",
-          "ended",
-          "decided",
-          "expired",
-          null
         ]
       },
       "IntroSession": {
@@ -10353,7 +10311,7 @@
         ],
         "x-rate-limit-policy": null,
         "summary": "A match or maybe match (D5, MF1)",
-        "description": "The match, the other member’s card, `intro_expires_at` and the intro session id. Reading it sets the reader’s `seen_by_*_at` (rule 21). 404 when the reader is not a participant.",
+        "description": "The match, the other member’s card, `intro_expires_at`, the intro session id, and (MOD-08-API-02, GAP-MOD07-16) the session’s `intro_status` and `decide_by`, null before a session exists. Reading it sets the reader’s `seen_by_*_at` (rule 21). 404 when the reader is not a participant.",
         "x-1mm-status": "not-built",
         "parameters": [
           {
@@ -10372,7 +10330,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MatchView"
+                  "$ref": "#/components/schemas/MatchSummary"
                 }
               }
             }
