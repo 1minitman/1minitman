@@ -11,18 +11,28 @@
 
 import { scrubCredentials } from './credentials';
 import { scrubEmails } from './email';
+import { errorSummary, isQueryError } from './errors';
 import { isSensitiveKey, REDACTED } from './keys';
 
 // A bearer secret carried in a path segment: the admin invite link (MOD-01 rule 16).
 const INVITE_PATH = /(\/invites\/)[^/\s?#"']+/g;
 
+// A failed query's text and parameters (Drizzle's "Failed query: <sql>\nparams: <values>"), up to
+// the first stack frame or the end of the text (P-0468). The query may span lines and a parameter
+// may hold a newline, so nothing short of a frame or the end is taken as its end.
+const FAILED_QUERY = /Failed query:[\s\S]*?(?=\n\s+at\s|$)/g;
+
 /**
- * Scrubs credentials and e-mail addresses out of free text. The order is fixed: credentials
- * (`scrubCredentials`), then e-mail addresses (`scrubEmails`), then the invite path. Each reads
- * the text once.
+ * Scrubs a failed query's text and parameters, credentials and e-mail addresses out of free text.
+ * The order is fixed: the failed query first (its parameters may hold anything), then credentials
+ * (`scrubCredentials`), e-mail addresses (`scrubEmails`) and the invite path. Each reads the text
+ * once.
  */
 export const redactText = (text: string): string =>
-  scrubEmails(scrubCredentials(text)).replace(INVITE_PATH, `$1${REDACTED}`);
+  scrubEmails(scrubCredentials(text.replace(FAILED_QUERY, `Failed query: ${REDACTED}`))).replace(
+    INVITE_PATH,
+    `$1${REDACTED}`,
+  );
 
 const MAX_DEPTH = 8;
 
@@ -32,6 +42,13 @@ const hasToJSON = (value: object): value is { toJSON: () => unknown } =>
 const redactValue = (value: unknown, depth: number, seen: WeakSet<object>): unknown => {
   if (typeof value === 'string') return redactText(value);
   if (value instanceof Error) {
+    // A database error (a failed query, the driver's own error, anywhere in its cause chain) is
+    // written as its class, driver code and cause class only: its message, detail, where and hint
+    // may quote what the request sent (P-0468).
+    if (isQueryError(value)) {
+      const { query: _query, ...summary } = errorSummary(value);
+      return summary;
+    }
     return { name: value.name, message: redactText(value.message) };
   }
   if (value === null || typeof value !== 'object' || value instanceof Date) return value;
