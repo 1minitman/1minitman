@@ -132,9 +132,22 @@ export type RoleHistoryItem = {
   grantee_display_name: string | null;
   reason: string | null;
   approval_id: string | null;
+  /** The admin who asked for `approval_id`, in any state; null without one (TRX-195). */
+  requester_display_name: string | null;
+  /** The admin who approved `approval_id`; null when none did (TRX-195, GAP-MOD01-60). */
+  approver_display_name: string | null;
+  /** A `role.clone` row's source role, while it exists; null on every other row (TRX-195). */
+  source_role_name: string | null;
   before: Record<string, unknown> | null;
   after: Record<string, unknown> | null;
 };
+
+/**
+ * The approval states that follow an approval: the request was approved, then executed or failed
+ * on execution (a `failed` request keeps its decider and may be retried). `rejected` also has a
+ * decider, who did not approve it.
+ */
+const APPROVED_STATES = sql`'approved', 'executed', 'failed'`;
 
 /**
  * A list of uuids as one `text[]` parameter (an array literal), so a role with many grants never
@@ -344,6 +357,23 @@ export const createRbacReader = (database: Database) => {
       WHEN 'admin_user_role' THEN (SELECT g.admin_id FROM admin_user_roles g
                                    WHERE g.id = ${adminAuditLog.targetId}::uuid)
     END`;
+    // Three more names, each a primary-key lookup per row of the page, as the actor's (TRX-195):
+    // who asked for the row's request, who approved it, and a clone's source role while it
+    // exists. Subqueries in the select list run only for the rows the limit keeps; a join would
+    // run before the sort. The source id is cast only when it is shaped as a uuid, so an odd
+    // value gives null, not an error.
+    const requesterName = sql<string | null>`(SELECT u.display_name
+      FROM admin_approvals a JOIN admin_users u ON u.id = a.requested_by
+      WHERE a.id = ${adminAuditLog.approvalId})`;
+    const approverName = sql<string | null>`(SELECT u.display_name
+      FROM admin_approvals a JOIN admin_users u ON u.id = a.decided_by
+      WHERE a.id = ${adminAuditLog.approvalId} AND a.status IN (${APPROVED_STATES}))`;
+    const sourceId = sql`${adminAuditLog.after} ->> 'source_role_id'`;
+    const sourceName = sql<string | null>`CASE
+      WHEN ${adminAuditLog.action} = 'role.clone'
+       AND ${sourceId} ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      THEN (SELECT r.name FROM admin_roles r WHERE r.id = (${sourceId})::uuid)
+    END`;
     const rows = await db
       .select({
         id: sql<string>`(${adminAuditLog.id})::text`,
@@ -363,6 +393,9 @@ export const createRbacReader = (database: Database) => {
         >`(SELECT u.display_name FROM admin_users u WHERE u.id = ${granteeId})`,
         reason: adminAuditLog.reason,
         approvalId: adminAuditLog.approvalId,
+        requesterName,
+        approverName,
+        sourceName,
         before: adminAuditLog.before,
         after: adminAuditLog.after,
         cursor_key: page.key,
@@ -384,6 +417,9 @@ export const createRbacReader = (database: Database) => {
       grantee_display_name: row.granteeName,
       reason: row.reason,
       approval_id: row.approvalId,
+      requester_display_name: row.requesterName,
+      approver_display_name: row.approverName,
+      source_role_name: row.sourceName,
       before: shownFields(row.before),
       after: shownFields(row.after),
     }));
