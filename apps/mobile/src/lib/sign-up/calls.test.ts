@@ -5,7 +5,12 @@ import { appInfo } from '../app-info';
 import { routeForStep, saveNickname, saveStep, sendCode, tokenPairOf, verifyCode } from './calls';
 
 jest.mock('../auth/device', () => ({
-  signInDevice: jest.fn(() => Promise.resolve({ device_id: 'device-0001' })),
+  signInDevice: jest.fn(() =>
+    Promise.resolve({
+      device_id: 'device-0001',
+      device: { model: 'iPhone 15', os_version: 'iOS 18.2' },
+    }),
+  ),
 }));
 
 const json = (status: number, body: unknown) =>
@@ -44,7 +49,8 @@ afterEach(() => {
 });
 
 describe('sendCode', () => {
-  it('posts email/start with the device and language, and keeps the times for E2', async () => {
+  // `email/start` takes the device id only, so the details `signInDevice()` gives stay out.
+  it('posts email/start with the device id and language, and keeps the times for E2', async () => {
     usePreferencesStore.getState().setLocale('pcm');
     answer(
       json(202, {
@@ -76,14 +82,20 @@ describe('sendCode', () => {
 });
 
 describe('verifyCode', () => {
-  it('posts email/verify and reads the outcome', async () => {
+  it('posts email/verify with the whole device result and reads the outcome', async () => {
     answer(json(200, { outcome: 'account_exists' }));
     await expect(verifyCode('ada@example.com', '123456')).resolves.toEqual({
       outcome: 'account_exists',
     });
     expect(await sent()).toMatchObject({
       path: '/v1/auth/email/verify',
-      body: { email: 'ada@example.com', code: '123456', device_id: 'device-0001', locale: 'en' },
+      body: {
+        email: 'ada@example.com',
+        code: '123456',
+        device_id: 'device-0001',
+        device: { model: 'iPhone 15', os_version: 'iOS 18.2' },
+        locale: 'en',
+      },
     });
   });
 

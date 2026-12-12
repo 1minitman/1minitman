@@ -46,12 +46,15 @@ export const sendCode = async (email: string, now: () => number = Date.now): Pro
   });
 };
 
-/** E2: checks the code. */
+/**
+ * E2: checks the code. The whole device result is spread in (`device_id` and, when the phone says
+ * anything, `device`), as `email/verify` takes both; `email/start` above takes the id only.
+ */
 export const verifyCode = async (email: string, code: string): Promise<EmailVerifyResponse> => {
-  const { device_id } = await signInDevice();
+  const device = await signInDevice();
   const { data } = await api.POST('/v1/auth/email/verify', {
     params: { header: signupHeaders() },
-    body: { email, code, device_id, locale: locale() },
+    body: { email, code, ...device, locale: locale() },
   });
   return parseResponse(EmailVerifyResponseSchema, data);
 };
