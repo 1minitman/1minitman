@@ -126,14 +126,9 @@ const onboardingTx = (tx: Tx, memberId: string, outbox: NotificationOutbox): Onb
   },
 
   async complete() {
-    await tx.execute(sql`
-      UPDATE users SET status = 'active', role = 'BASIC', onboarding_completed_at = now(),
-                       updated_at = now()
-       WHERE id = ${memberId}::uuid`);
-    await tx.execute(sql`
-      INSERT INTO role_history (user_id, from_role, to_role, from_plan, to_plan, reason, actor_kind)
-      SELECT id, NULL, 'BASIC', NULL, plan, 'signup_complete', 'member'
-        FROM users WHERE id = ${memberId}::uuid`);
+    // Status and role are not the member API's to write (P-0459, TRX-251): the guarded
+    // definer function sets them and writes the role_history row.
+    await tx.execute(sql`SELECT complete_onboarding(${memberId}::uuid)`);
     // N11's copy takes the member's first name (TRX-176, GAP-MOD03-88): `users.first_name` is
     // NOT NULL, and onboarding cannot complete before its name step.
     const [member] = await tx.execute<{ name: string }>(
