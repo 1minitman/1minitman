@@ -1,0 +1,178 @@
+import { describe, expect, test } from 'bun:test';
+import { noopBillingPort as noBilling } from './infrastructure/billing-port';
+import { createSanctions } from './application/sanctions';
+import {
+  DEFAULT_SANCTION_DURATIONS,
+  isRefusal,
+  parseSanctionDurations,
+  recomputedStatus,
+  restrictionEnd,
+  suspensionEnd,
+} from './domain/sanctions';
+
+// A11 restrict, suspend and lift as rules (MOD-05-API-05, rules 9–12; TRX-214).
+
+const now = new Date('2026-12-12T10:00:00Z');
+const durations = parseSanctionDurations(DEFAULT_SANCTION_DURATIONS);
+
+describe('safety.sanction_durations', () => {
+  test('read as offered; a malformed part falls back to the seed', () => {
+    expect(parseSanctionDurations({ restrict_hours: [1], suspend_days: [3] })).toEqual({
+      restrictHours: [1],
+      suspendDays: [3],
+    });
+    expect(parseSanctionDurations({ restrict_hours: [0, 'x'] })).toEqual({
+      restrictHours: [24, 168, 720],
+      suspendDays: [7, 30],
+    });
+    expect(parseSanctionDurations(null).suspendDays).toEqual([7, 30]);
+  });
+});
+
+describe('ends (rules 9, 11)', () => {
+  test('a restriction: an offered duration, a future custom end, or none', () => {
+    expect(restrictionEnd({ durationHours: 24 }, durations, now)).toEqual(
+      new Date('2026-12-13T10:00:00Z'),
+    );
+    expect(restrictionEnd({ durationHours: 5 }, durations, now)).toMatchObject({
+      path: 'duration_hours',
+    });
+    expect(restrictionEnd({ endsAt: '2026-12-15T00:00:00Z' }, durations, now)).toEqual(
+      new Date('2026-12-15T00:00:00Z'),
+    );
+    expect(restrictionEnd({ endsAt: '2026-12-01T00:00:00Z' }, durations, now)).toMatchObject({
+      path: 'ends_at',
+    });
+    expect(restrictionEnd({}, durations, now)).toBeNull();
+  });
+
+  test('a suspension: an offered number of days, or no end only under a permanent reason', () => {
+    expect(suspensionEnd({ days: 7, reasonCode: 'harassment' }, durations, now)).toEqual(
+      new Date('2026-12-19T10:00:00Z'),
+    );
+    expect(suspensionEnd({ days: 3, reasonCode: 'harassment' }, durations, now)).toMatchObject({
+      path: 'days',
+    });
+    expect(suspensionEnd({ reasonCode: 'permanent_minor' }, durations, now)).toBeNull();
+    const refused = suspensionEnd({ reasonCode: 'harassment' }, durations, now);
+    expect(isRefusal(refused)).toBe(true);
+    expect(isRefusal(null)).toBe(false);
+    expect(isRefusal(now)).toBe(false);
+  });
+});
+
+describe('the account status (rules 9–12)', () => {
+  test('the most severe live sanction, else active', () => {
+    expect(recomputedStatus('active', ['restricted'])).toBe('restricted');
+    expect(recomputedStatus('restricted', ['restricted', 'suspended'])).toBe('suspended');
+    expect(recomputedStatus('suspended', ['restricted'])).toBe('restricted');
+    expect(recomputedStatus('suspended', [])).toBe('active');
+    expect(recomputedStatus('active', ['banned'])).toBe('banned');
+  });
+
+  test('a ban is lifted only by the unban path (rule 14)', () => {
+    expect(recomputedStatus('banned', [], { liftingBan: true })).toBe('active');
+    expect(recomputedStatus('banned', ['restricted'], { liftingBan: true })).toBe('restricted');
+    expect(recomputedStatus('deleted', [], { liftingBan: true })).toBe('deleted');
+  });
+
+  test('onboarding, deletion pending, banned and deleted are never changed by it', () => {
+    for (const status of ['onboarding', 'deletion_pending', 'banned', 'deleted'] as const) {
+      expect(recomputedStatus(status, [])).toBe(status);
+      expect(recomputedStatus(status, ['suspended'])).toBe(status);
+    }
+  });
+});
+
+describe('the sanctions service', () => {
+  const sanction = {
+    id: 'r1',
+    member_id: 'm1',
+    kind: 'suspended' as const,
+    scope: [],
+    reason_code: 'harassment',
+    member_message_key: 'sanction.harassment',
+    starts_at: '2026-12-12T10:00:00.000000Z',
+    ends_at: null,
+    lifted_at: null,
+    lifted_by: null,
+    paid_days_credited: 0,
+    account_status: 'suspended' as const,
+  };
+
+  test('a failed follow-up after commit is logged and the answer still comes back', async () => {
+    const warnings: string[] = [];
+    const sanctions = createSanctions({
+      store: {
+        create: () => Promise.resolve({ sanction, revokedSessions: ['s1'] }),
+        lift: () => Promise.resolve({ sanction, revokedSessions: [] }),
+        startOf: () => Promise.resolve(null),
+      },
+      scope: { inScope: () => Promise.resolve(true) },
+      durations: () => Promise.resolve({}),
+      denyList: { deny: () => Promise.reject(new Error('redis down')) },
+      billing: noBilling,
+      signal: {
+        changed: () => Promise.reject(new Error('relay down')),
+        entitlementsChanged: () => Promise.resolve(),
+      },
+      warn: (message) => {
+        warnings.push(message);
+      },
+    });
+    const actor = {
+      context: { actorKind: 'system' as const },
+      adminId: 'a',
+      permission: 'users.suspend',
+    };
+    expect(
+      await sanctions.suspend(actor, 'm1', { reason_code: 'harassment', days: 7, reason: 'r' }),
+    ).toEqual(sanction);
+    expect(warnings).toHaveLength(2);
+    // A suspension that no longer exists has no start to count lost days from.
+    expect(sanctions.liftSuspension(actor, 'm1', 'gone', { reason: 'r' })).rejects.toThrow();
+  });
+
+  test('a member outside the admin scope is 404 and nothing is written (rule 2)', async () => {
+    let writes = 0;
+    const sanctions = createSanctions({
+      store: {
+        create: () => {
+          writes += 1;
+          return Promise.resolve({ sanction, revokedSessions: [] });
+        },
+        lift: () => {
+          writes += 1;
+          return Promise.resolve({ sanction, revokedSessions: [] });
+        },
+        startOf: () => Promise.resolve(null),
+      },
+      scope: { inScope: () => Promise.resolve(false) },
+      durations: () => Promise.resolve({}),
+      denyList: { deny: () => Promise.resolve() },
+      billing: noBilling,
+      signal: { changed: () => Promise.resolve(), entitlementsChanged: () => Promise.resolve() },
+    });
+    const actor = {
+      context: { actorKind: 'system' as const },
+      adminId: 'a',
+      permission: 'users.restrict',
+    };
+    for (const call of [
+      () => sanctions.restrict(actor, 'm1', { reason_code: 'harassment', reason: 'r' }),
+      () => sanctions.suspend(actor, 'm1', { reason_code: 'harassment', days: 7, reason: 'r' }),
+      () => sanctions.liftRestriction(actor, 'm1', 'r1', { reason: 'r' }),
+      () => sanctions.liftSuspension(actor, 'm1', 'r1', { reason: 'r' }),
+    ]) {
+      expect(call()).rejects.toMatchObject({ code: 'not_found' });
+    }
+    await Bun.sleep(0);
+    expect(writes).toBe(0);
+  });
+
+  test('no billing until MOD-10 (GAP-MOD05-10): nothing paused or resumed, no days lost', async () => {
+    expect(await noBilling.pauseWebSubscription('m1')).toBeUndefined();
+    expect(await noBilling.resumeWebSubscription('m1')).toBeUndefined();
+    expect(await noBilling.lostPaidDays('m1', new Date())).toBe(0);
+  });
+});

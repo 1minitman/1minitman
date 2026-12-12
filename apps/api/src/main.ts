@@ -115,10 +115,13 @@ import {
   createAccountSignal,
   createAppealService,
   createMemberActions,
+  createSanctions,
   createStandingService,
   noopBillingPort,
   postgresMemberActionStore,
   postgresMemberScope,
+  postgresRestrictionReader,
+  postgresSanctionStore,
   postgresStandingStore,
 } from './modules/member-administration';
 import {
@@ -229,6 +232,8 @@ const memberAuthPorts = {
   ...denyAllMemberAuthPorts(),
   denyList: createRedisSessionDenyList(redis),
   accountStatus: postgresAccountStatus(database),
+  // MOD-05-API-05: the live restriction's scopes for routes that name one (rule 9).
+  restrictions: postgresRestrictionReader(database),
   ...(accessTokens && sessionTokens
     ? { tokens: accessTokens, recentAuth: sessionTokens.recentAuth }
     : {}),
@@ -391,6 +396,26 @@ const metricsFlusher = startMetricsFlusher({
 // MOD-02: remote config and flags (API-01), `GET /v1/config` on the member login (API-02), and the
 // website's config behind `GET /public/v1/config` and the website form guard (API-03).
 const platformConfig = createPlatformConfigModule({ database, redis, logger });
+// MOD-05: a sanction tells the member's sockets after commit (`ent:{id}` cleared first).
+const accountSignal = createAccountSignal({
+  del: (key) => redis.del(key),
+  publishToUser: (memberId, frame) => gateway.publishToUser(memberId, frame),
+  logger,
+});
+// MOD-05-API-05: A11 restrict, suspend and lift. A suspension ends the member's sessions through
+// MOD-03's session tokens, so without the token key pair the routes answer 503. Web billing is not
+// paused until MOD-10 (GAP-MOD05-10).
+const memberSanctions = sessionTokens
+  ? createSanctions({
+      store: postgresSanctionStore({ database: adminDatabase, revoker: sessionTokens }),
+      scope: postgresMemberScope(adminDatabase),
+      durations: () => platformConfig.remoteConfig.getOr('safety.sanction_durations', {}),
+      denyList: sessionTokens,
+      billing: noopBillingPort,
+      signal: accountSignal,
+      warn: (message, fields) => logger.warn(message, fields),
+    })
+  : null;
 // `i18n` in the bootstrap is each locale's published catalogue version (TRX-035, TRX-142).
 const configBootstrap = createConfigBootstrapModule({
   database,
@@ -551,16 +576,13 @@ const app = createApp({
             store: postgresMemberActionStore({ database: adminDatabase, sessions: sessionTokens }),
             scope: postgresMemberScope(adminDatabase),
             sessions: sessionTokens,
-            signal: createAccountSignal({
-              del: (key) => redis.del(key),
-              publishToUser: gateway.publishToUser,
-              logger,
-            }),
+            signal: accountSignal,
             billing: noopBillingPort,
             logger,
           }),
         }
       : {}),
+    ...(memberSanctions ? { memberSanctions } : {}),
     memberStanding: {
       standing: createStandingService({ store: postgresStandingStore(database) }),
       appeals: createAppealService({ store: postgresStandingStore(database) }),

@@ -45,6 +45,9 @@ const appWith = (p: MemberAuthPorts) => {
   app.get('/unguarded-recent', guards.requireRecentAuth(), (c) => c.text('ok'));
   app.get('/unguarded-current', (c) => c.json(currentMember(c)));
   app.get('/signup-step', guards.requireMember({ allow: ['onboarding'] }), (c) => c.text('ok'));
+  app.post('/conversations', guards.requireMember({ restrictedScope: 'new_conversations' }), (c) =>
+    c.text('ok'),
+  );
   return app;
 };
 const bearer = (token: string) => ({ headers: { authorization: `Bearer ${token}` } });
@@ -429,5 +432,80 @@ describe('Redis session denylist timeout', () => {
   test('the coded default stays inside the 200 ms read budget', () => {
     expect(SESSION_DENY_LIST_TIMEOUT_MS).toBeGreaterThan(0);
     expect(SESSION_DENY_LIST_TIMEOUT_MS).toBeLessThan(200);
+  });
+});
+
+describe('restriction scopes (MOD-05 rule 9, TRX-214)', () => {
+  const restricted = (restrictions?: MemberAuthPorts['restrictions']) =>
+    appWith(
+      ports({
+        accountStatus: { statusOf: () => Promise.resolve('restricted') },
+        ...(restrictions ? { restrictions } : {}),
+      }),
+    );
+  const post = { method: 'POST', ...bearer('good.token.sig') };
+
+  test('a restricted member is refused on a route their restriction covers, with its scope and end', async () => {
+    const app = restricted({
+      liveRestriction: () =>
+        Promise.resolve({
+          scope: ['new_conversations', 'discovery'],
+          endsAt: '2026-12-20T10:00:00.000000Z',
+        }),
+    });
+    const res = await app.request('/v1/conversations', post);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({
+      reason: 'restricted',
+      cause: 'new_conversations',
+      until: '2026-12-20T10:00:00.000000Z',
+    });
+    // Routes that name no scope (replies in existing chats) still pass.
+    expect((await app.request('/v1/me', bearer('good.token.sig'))).status).toBe(200);
+  });
+
+  test('other scopes, no live restriction, or an active member: the route passes', async () => {
+    const other = restricted({
+      liveRestriction: () => Promise.resolve({ scope: ['spotlight'], endsAt: null }),
+    });
+    expect((await other.request('/v1/conversations', post)).status).toBe(200);
+    const none = restricted({ liveRestriction: () => Promise.resolve(null) });
+    expect((await none.request('/v1/conversations', post)).status).toBe(200);
+    let reads = 0;
+    const active = appWith(
+      ports({
+        restrictions: {
+          liveRestriction: () => {
+            reads += 1;
+            return Promise.resolve(null);
+          },
+        },
+      }),
+    );
+    expect((await active.request('/v1/conversations', post)).status).toBe(200);
+    expect(reads).toBe(0);
+  });
+
+  test('a restriction with no end is refused without until', async () => {
+    const res = await restricted({
+      liveRestriction: () => Promise.resolve({ scope: ['new_conversations'], endsAt: null }),
+    }).request('/v1/conversations', post);
+    expect(await res.json()).not.toHaveProperty('until');
+  });
+
+  test('unreadable or unwired: fails closed with 503', async () => {
+    await expectProblem(
+      await restricted({ liveRestriction: () => Promise.reject(new Error('db down')) }).request(
+        '/v1/conversations',
+        post,
+      ),
+      503,
+      'dependency_unavailable',
+    );
+    await expectProblem(
+      await restricted().request('/v1/conversations', post),
+      503,
+      'dependency_unavailable',
+    );
   });
 });
