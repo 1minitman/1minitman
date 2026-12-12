@@ -509,7 +509,10 @@ describe.skipIf(!ready)('0077 · profile_media', () => {
     expect(seen).toEqual({ own: 4, other: 3, hiddenProfile: 0, blockedPair: 0 });
   });
 
-  test('a slot holds only the member’s own media; no update; only own slots are removed', async () => {
+  // Migration 0086 (TRX-259) took INSERT and DELETE on profile_media from app_api and dropped the
+  // member insert and delete policies: the member writes slots only through its definer functions
+  // (change-set-0086.test.ts), so every direct write is refused here.
+  test('no direct slot insert, update or delete by the member, own or another’s', async () => {
     const seen = await asMember(a, async (tx) => ({
       ownMedia: await attempt(
         tx,
@@ -540,18 +543,18 @@ describe.skipIf(!ready)('0077 · profile_media', () => {
         tx,
         (i) => i`UPDATE profile_media SET hidden_reason = NULL WHERE user_id = ${a}`,
       ),
-      removeOther: await rows(tx`DELETE FROM profile_media WHERE user_id = ${b} RETURNING 1`),
-      removeOwn: await rows(tx`DELETE FROM profile_media WHERE user_id = ${a} RETURNING 1`),
+      removeOther: await attempt(tx, (i) => i`DELETE FROM profile_media WHERE user_id = ${b}`),
+      removeOwn: await attempt(tx, (i) => i`DELETE FROM profile_media WHERE user_id = ${a}`),
     }));
     expect(seen).toEqual({
-      ownMedia: 'ok',
+      ownMedia: '42501',
       otherMedia: '42501',
       otherSlot: '42501',
       otherShownMedia: '42501',
       ownMediaOnOtherSlot: '42501',
       update: '42501',
-      removeOther: 0,
-      removeOwn: 5,
+      removeOther: '42501',
+      removeOwn: '42501',
     });
   });
 });

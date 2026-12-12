@@ -1,0 +1,220 @@
+import { describe, expect, test } from 'bun:test';
+import { MEDIA_PROCESS_JOB, MediaProcessJobSchema } from '@1minitman/contracts';
+import { createMemberGuards, type MemberAuthPorts } from '../../platform/auth';
+import { requestContext } from '../../platform/http/middleware';
+import { errorHandler, notFoundHandler } from '../../platform/http/problem';
+import { createRouter, type Router } from '../../platform/http/router';
+import { createLogger } from '../../platform/logger';
+import {
+  createMemoryRateLimiter,
+  createPolicyStore,
+  staticPolicySource,
+} from '../../platform/rate-limit';
+import { pendingRowMediaQueue } from './application/media';
+import {
+  isSlotted,
+  MAX_SLOTS,
+  parseUploadLimits,
+  planMain,
+  planOrder,
+  sameOrder,
+  slotsOf,
+  urlTtlSeconds,
+  wholeNumber,
+  type SlotRef,
+} from './domain/media';
+import { mountMediaRoutes } from './http/media-routes';
+
+// MOD-04-API-04: the pure media rules, and the routes before a service is wired. The behaviour
+// on PostgreSQL and the storage stand-in is in media.integration.test.ts.
+
+const TYPES = {
+  photo: ['image/jpeg', 'image/png'],
+  clip: ['video/mp4'],
+  voice_prompt: ['audio/ogg'],
+};
+const SIZES = { photo: 100, clip: 200, voice_prompt: 50 };
+
+describe('parseUploadLimits (GAP-MOD04-10)', () => {
+  test('reads both keys, lower-cases the types and holds a size at the schema ceiling', () => {
+    expect(
+      parseUploadLimits({ ...TYPES, photo: [' IMAGE/JPEG '] }, { ...SIZES, clip: 500_000_000 }),
+    ).toEqual({
+      mimeTypes: { ...TYPES, photo: ['image/jpeg'] },
+      maxBytes: { ...SIZES, clip: 104_857_600 },
+    });
+  });
+
+  test('a key not set, a kind missing or a value of the wrong shape is no limits at all', () => {
+    expect(parseUploadLimits(null, SIZES)).toBeNull();
+    expect(parseUploadLimits(TYPES, [1, 2])).toBeNull();
+    expect(parseUploadLimits({ photo: TYPES.photo, clip: TYPES.clip }, SIZES)).toBeNull();
+    expect(parseUploadLimits({ ...TYPES, clip: 'video/mp4' }, SIZES)).toBeNull();
+    expect(parseUploadLimits({ ...TYPES, clip: [1] }, SIZES)).toBeNull();
+    expect(parseUploadLimits(TYPES, { ...SIZES, photo: 0 })).toBeNull();
+    expect(parseUploadLimits(TYPES, { ...SIZES, photo: 1.5 })).toBeNull();
+    expect(parseUploadLimits(TYPES, { ...SIZES, photo: '100' })).toBeNull();
+  });
+});
+
+describe('config numbers', () => {
+  test('wholeNumber takes a whole number at or above its floor, else the fallback', () => {
+    expect(wholeNumber(10, 3)).toBe(10);
+    expect(wholeNumber(0, 3)).toBe(0);
+    expect(wholeNumber(0, 3, 1)).toBe(3);
+    expect(wholeNumber(null, 3)).toBe(3);
+    expect(wholeNumber(2.5, 3)).toBe(3);
+  });
+
+  test('urlTtlSeconds stays inside 60–3600', () => {
+    expect(urlTtlSeconds(600, 900)).toBe(600);
+    expect(urlTtlSeconds(5, 900)).toBe(60);
+    expect(urlTtlSeconds(99_999, 900)).toBe(3600);
+    expect(urlTtlSeconds(undefined, 900)).toBe(900);
+  });
+});
+
+const slot = (media_id: string, kind: 'photo' | 'clip', position: number, is_main = false) =>
+  ({ media_id, kind, position, is_main }) satisfies SlotRef;
+const SLOTS = [
+  slot('p1', 'photo', 1, true),
+  slot('c1', 'clip', 1),
+  slot('p2', 'photo', 2),
+  slot('p3', 'photo', 3),
+  slot('c2', 'clip', 2),
+];
+
+describe('slot arithmetic', () => {
+  test('isSlotted: photos and clips take slots, voice prompts none; 20 slots at most', () => {
+    expect([isSlotted('photo'), isSlotted('clip'), isSlotted('voice_prompt')]).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    expect(MAX_SLOTS).toBe(20);
+  });
+
+  test('slotsOf lists one kind by position; sameOrder compares with a list of ids', () => {
+    const photos = slotsOf([...SLOTS].reverse(), 'photo');
+    expect(photos.map((s) => s.media_id)).toEqual(['p1', 'p2', 'p3']);
+    expect(sameOrder(photos, ['p1', 'p2', 'p3'])).toBe(true);
+    expect(sameOrder(photos, ['p1', 'p3', 'p2'])).toBe(false);
+    expect(sameOrder(photos, ['p1', 'p2'])).toBe(false);
+  });
+
+  test('planOrder splits the order per kind and keeps the main photo first (rule 11)', () => {
+    expect(planOrder(SLOTS, ['c2', 'p1', 'p3', 'c1', 'p2'])).toEqual({
+      outcome: 'ok',
+      photo: ['p1', 'p3', 'p2'],
+      clip: ['c2', 'c1'],
+    });
+    expect(planOrder(SLOTS, ['p2', 'p1', 'p3', 'c1', 'c2'])).toEqual({ outcome: 'main_moved' });
+    // With no main photo, any photo may lead.
+    const noMain = SLOTS.map((s) => ({ ...s, is_main: false }));
+    expect(planOrder(noMain, ['p2', 'p1', 'p3', 'c1', 'c2']).outcome).toBe('ok');
+  });
+
+  test('planOrder refuses a list that is not exactly the slots', () => {
+    for (const order of [
+      ['p1', 'p2', 'p3', 'c1'],
+      ['p1', 'p2', 'p3', 'c1', 'c2', 'x'],
+      ['p1', 'p2', 'p3', 'c1', 'x'],
+      ['p1', 'p1', 'p3', 'c1', 'c2'],
+    ]) {
+      expect(planOrder(SLOTS, order)).toEqual({ outcome: 'not_the_slots' });
+    }
+  });
+
+  test('planMain swaps the new main into slot 1 and the old slot-1 photo into its place', () => {
+    expect(planMain(SLOTS, 'p3')).toEqual(['p3', 'p2', 'p1']);
+    expect(planMain(SLOTS, 'p1')).toEqual(['p1', 'p2', 'p3']);
+    expect(planMain(SLOTS, 'nope')).toEqual(['p1', 'p2', 'p3']);
+  });
+});
+
+describe('the media routes before the service is wired', () => {
+  const ports: MemberAuthPorts = {
+    tokens: {
+      verify: (token) =>
+        Promise.resolve(
+          token === 'good' ? { memberId: crypto.randomUUID(), sessionId: 's' } : null,
+        ),
+    },
+    denyList: { isDenied: () => Promise.resolve(false) },
+    recentAuth: { isRecent: () => Promise.resolve(false) },
+    accountStatus: { statusOf: () => Promise.resolve('active') },
+  };
+
+  const app = async () => {
+    const policies = createPolicyStore(
+      staticPolicySource([
+        {
+          key: 'media.upload',
+          scope: 'account',
+          maxRequests: 30,
+          windowSeconds: 3600,
+          lockoutSeconds: null,
+          algorithm: 'sliding_window',
+          isActive: true,
+        },
+      ]),
+    );
+    await policies.reload();
+    const root = createRouter();
+    root.use('*', requestContext(createLogger('error')));
+    root.onError(errorHandler);
+    root.notFound(notFoundHandler);
+    const v1 = createRouter().basePath('/v1') as Router;
+    mountMediaRoutes(v1, {
+      guards: createMemberGuards(ports),
+      rateLimits: { policies, limiter: createMemoryRateLimiter() },
+    });
+    root.route('/', v1);
+    return root;
+  };
+  const id = '0190a000-0000-7000-8000-000000000387';
+
+  test('every route asks for sign-in first, then answers 503', async () => {
+    const routes: [string, string, unknown?][] = [
+      [
+        'POST',
+        '/v1/media/upload-url',
+        { kind: 'photo', mime_type: 'image/jpeg', bytes: 1, sha256: 'a'.repeat(64) },
+      ],
+      ['POST', `/v1/media/${id}/complete`],
+      ['POST', `/v1/media/${id}/review-request`],
+      ['PATCH', '/v1/me/media/order', { order: [id] }],
+      ['PUT', '/v1/me/media/main', { media_id: id }],
+      ['DELETE', `/v1/me/media/${id}`],
+      ['POST', `/v1/me/media/${id}/restore`],
+    ];
+    const root = await app();
+    for (const [method, path, body] of routes) {
+      const init = (token?: string) => ({
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      expect({ path, status: (await root.request(path, init())).status }).toEqual({
+        path,
+        status: 401,
+      });
+      const res = await root.request(path, init('good'));
+      expect({ path, status: res.status }).toEqual({ path, status: 503 });
+    }
+  });
+
+  test('the default hand-off sends nothing: the processing row is the job', async () => {
+    expect(
+      await pendingRowMediaQueue.enqueue({
+        name: MEDIA_PROCESS_JOB,
+        data: { media_id: id },
+        singletonKey: id,
+      }),
+    ).toBeUndefined();
+    expect(MediaProcessJobSchema.safeParse({ media_id: id, extra: 1 }).success).toBe(false);
+  });
+});
