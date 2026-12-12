@@ -5,6 +5,7 @@ export type {
   EmailSender,
   PushMessage,
   PushSender,
+  PushReceipt,
   PushTicket,
   PushTicketError,
   SendFailure,
@@ -19,7 +20,15 @@ export { argumentsOf, buildLink, plainValues, renderCopy } from './render';
 export type { Copy, Link, Rendered } from './render';
 export { smsSegments } from './sms-segments';
 export type { SmsSegments } from './sms-segments';
-export { createExpoPushSender, EXPO_BATCH_MAX, EXPO_PROVIDER, EXPO_PUSH_URL } from './expo';
+export {
+  createExpoPushSender,
+  EXPO_BATCH_MAX,
+  EXPO_PROVIDER,
+  EXPO_PUSH_URL,
+  EXPO_RECEIPT_KEPT_MS,
+  EXPO_RECEIPT_READY_AFTER_MS,
+  EXPO_RECEIPTS_MAX,
+} from './expo';
 export type { ExpoConfig } from './expo';
 export { createResendEmailSender, RESEND_API_URL, RESEND_PROVIDER } from './resend';
 export type { ResendConfig } from './resend';
