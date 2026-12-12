@@ -28,6 +28,7 @@ describe.skipIf(!memberUrl || !adminUrl)('member identity and profile grants (P-
   let api: Database;
   let admin: Database;
   const members: string[] = [];
+  const admins: string[] = [];
   let a = '';
   let b = '';
 
@@ -60,6 +61,9 @@ describe.skipIf(!memberUrl || !adminUrl)('member identity and profile grants (P-
       () => admin.db.execute(sql`DELETE FROM users WHERE id IN ${members}`),
       adminUrl!,
     );
+    // The synthetic admin wrote no audit row, so it can go.
+    if (admins.length > 0)
+      await admin.db.execute(sql`DELETE FROM admin_users WHERE id IN ${admins}`);
     await api.close();
     await admin.close();
   });
@@ -272,7 +276,16 @@ describe.skipIf(!memberUrl || !adminUrl)('member identity and profile grants (P-
     expect(
       await codeOf(api.db.execute(sql`SELECT refresh_member_role(${paid}::uuid, 'test')`)),
     ).toBe('42501');
-    await asMember(paid, sql`SELECT refresh_member_role(${paid}::uuid, 'grants_test', 'admin')`);
+    // An admin id passed by the member is not recorded either (reviewer, #444).
+    const [someAdmin] = await admin.db.execute<{ id: string }>(sql`
+      INSERT INTO admin_users (email, full_name, display_name, status)
+      VALUES (${`grants-admin.${run}@1minit.com`}, 'Synthetic Admin', 'grants', 'invited')
+      RETURNING id::text AS id`);
+    admins.push(someAdmin!.id);
+    await asMember(
+      paid,
+      sql`SELECT refresh_member_role(${paid}::uuid, 'grants_test', 'admin', ${someAdmin!.id}::uuid)`,
+    );
     expect(
       await one(
         admin.db.execute(sql`
