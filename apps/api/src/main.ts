@@ -1,6 +1,8 @@
 import { createAnalyticsModule } from './modules/analytics';
 import {
   createDiscoveryModule,
+  createHideList,
+  postgresHiddenProfiles,
   noPendingActionCapture,
   postgresRestrictionCheck,
 } from './modules/discovery';
@@ -574,6 +576,8 @@ const app = createApp({
     },
     analyticsEvents: analytics.ingest,
     discoveryReactions: discovery.reactions,
+    // MOD-07-API-05: the hide list (H5).
+    discoveryHideList: createHideList(postgresHiddenProfiles(database)),
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),

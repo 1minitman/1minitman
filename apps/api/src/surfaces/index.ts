@@ -8,7 +8,12 @@ import {
   type MemberOptionsSource,
 } from '../modules/catalogues';
 import { mountEventRoutes, type EventIngest } from '../modules/analytics';
-import { mountReactionRoutes, type Reactions } from '../modules/discovery';
+import {
+  mountHideRoutes,
+  mountReactionRoutes,
+  type HideList,
+  type Reactions,
+} from '../modules/discovery';
 import {
   mountAccountRoutes,
   mountMemberSetupRoutes,
@@ -234,6 +239,8 @@ export interface SurfaceDeps {
   analyticsEvents?: EventIngest;
   /** MOD-07-API-04: `POST /v1/reactions`, `/undo`, `/rewind`. Absent, each answers 503. */
   discoveryReactions?: Reactions;
+  /** MOD-07-API-05: the hide list (H5); the spec profile read is mounted by the follow-up. */
+  discoveryHideList?: HideList;
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
@@ -278,6 +285,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
       ...(deps.discoveryReactions ? { reactions: deps.discoveryReactions } : {}),
+    });
+    // MOD-07-API-05: hide and unhide (rule 22).
+    mountHideRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.discoveryHideList ? { hideList: deps.discoveryHideList } : {}),
     });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);
