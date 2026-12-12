@@ -470,6 +470,86 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
     expect((await mediaOf(extra.mediaId)).status).toBe('hidden');
   });
 
+  const holders = async (mediaId: string) =>
+    (
+      await database.db.execute<{ claimed_by: string | null }>(sql`
+        SELECT claimed_by FROM moderation_cases WHERE source_id = ${mediaId}::uuid ORDER BY kind`)
+    ).map((row) => row.claimed_by);
+
+  test("another reviewer's fresh claim holds against claim and decide; after the timeout it may be taken", async () => {
+    const { mediaId } = await waiting({
+      cases: ['media_review', 'face_mismatch_review'],
+      faceMatch: 'manual_review',
+    });
+    expect((await call(other, 'POST', `/media/${mediaId}/claim`)).status).toBe(200);
+    expect((await call(global, 'POST', `/media/${mediaId}/claim`)).status).toBe(409);
+    const decide = await call(global, 'POST', `/media/${mediaId}/decide`, {
+      decision: 'approve',
+      face_match: 'match',
+      reason,
+    });
+    expect(decide.status).toBe(409);
+    expect((await json(decide)).type).toContain('already_claimed');
+    expect(await holders(mediaId)).toEqual([other.adminId, other.adminId]);
+    expect((await mediaOf(mediaId)).status).toBe('processing');
+    await database.db.execute(sql`
+      UPDATE moderation_cases SET claimed_at = now() - interval '31 minutes'
+       WHERE source_id = ${mediaId}::uuid`);
+    expect(
+      (
+        await call(global, 'POST', `/media/${mediaId}/decide`, {
+          decision: 'approve',
+          face_match: 'match',
+          reason,
+        })
+      ).status,
+    ).toBe(200);
+  });
+
+  test("a non-holder's release changes nothing: the holder keeps the claim", async () => {
+    const { mediaId } = await waiting();
+    await call(global, 'POST', `/media/${mediaId}/claim`);
+    const refused = await call(other, 'POST', `/media/${mediaId}/release`, { reason });
+    expect(refused.status).toBe(409);
+    expect(await holders(mediaId)).toEqual([global.adminId]);
+    expect((await casesOf(mediaId))[0]).toMatchObject({ status: 'claimed' });
+  });
+
+  test('approve shows only a slot hidden for review; a lapsed-plan or pending-upgrade slot stays hidden', async () => {
+    for (const reasonHidden of ['plan_lapsed', 'pending_upgrade']) {
+      const { mediaId, userId } = await waiting();
+      await database.db.execute(sql`
+        INSERT INTO profile_media (user_id, media_id, kind, position, hidden_reason)
+        VALUES (${userId}::uuid, ${mediaId}::uuid, 'photo', 2, ${reasonHidden})`);
+      expect(
+        (await call(global, 'POST', `/media/${mediaId}/decide`, { decision: 'approve', reason }))
+          .status,
+      ).toBe(200);
+      const [slot] = await database.db.execute<{ hidden_reason: string }>(sql`
+        SELECT hidden_reason FROM profile_media WHERE media_id = ${mediaId}::uuid`);
+      expect(slot!.hidden_reason).toBe(reasonHidden);
+    }
+  });
+
+  test('rejecting the main photo frees the slot and hides the profile (rules 17, 18)', async () => {
+    const main = await waiting({ slot: 'main' });
+    expect(
+      (
+        await call(global, 'POST', `/media/${main.mediaId}/decide`, {
+          decision: 'reject',
+          reason_code: 'nudity',
+          reason,
+        })
+      ).status,
+    ).toBe(200);
+    const slots = await database.db.execute(sql`
+      SELECT 1 FROM profile_media WHERE media_id = ${main.mediaId}::uuid`);
+    expect(slots).toHaveLength(0);
+    const [profile] = await database.db.execute<{ is_hidden: boolean }>(sql`
+      SELECT is_hidden FROM profiles WHERE user_id = ${main.userId}::uuid`);
+    expect(profile!.is_hidden).toBe(true);
+  });
+
   test('escalate: back to the queue at priority 1, the media unchanged', async () => {
     const { mediaId } = await waiting();
     await call(global, 'POST', `/media/${mediaId}/claim`);
@@ -518,6 +598,17 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
        WHERE action = 'media.bulk_decide' AND after::text LIKE ${`%${one.mediaId}%`}`);
     expect(bulk!.n).toBe(1);
     expect(await auditOf(one.mediaId)).toEqual([]);
+
+    // An unknown reason is refused before anything is decided.
+    const third = await waiting();
+    const unknown = await call(global, 'POST', '/media/bulk-decide', {
+      decision: 'reject',
+      media_ids: [third.mediaId],
+      reason_code: 'not_a_reason',
+      reason,
+    });
+    expect(unknown.status).toBe(422);
+    expect((await mediaOf(third.mediaId)).status).toBe('processing');
 
     const voice = await waiting({ kind: 'voice_prompt' });
     const photo = await waiting();

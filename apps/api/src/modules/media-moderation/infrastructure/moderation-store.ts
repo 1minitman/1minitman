@@ -15,12 +15,12 @@ import {
   claimCases,
   decideCases,
   escalateCases,
-  heldByOther,
   openCasesFor,
   casesFor,
   releaseCases,
   scopeCondition,
   type CaseRow,
+  uuidArray,
 } from '../../review-queue/infrastructure/case-claims';
 import type {
   CaseView,
@@ -165,8 +165,30 @@ const mediaInScope = (
   );
 };
 
-/** The media, locked, with its open cases, or 404 when it is missing or out of scope. */
+/**
+ * The member's media lock (#385, P-0387): every transaction that changes a member's slots holds it,
+ * taken before any row lock, so an admin decision and a member reorder never interleave (a reorder
+ * rewrites the slot rows, and a decision's slot change would find the old row gone).
+ */
+const lockMemberMedia = (tx: Tx, memberId: string) =>
+  tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`media:${memberId}`}, 0))`);
+
+/** The owners of `mediaIds`, sorted: bulk takes their locks in this one order. */
+const ownersOf = async (tx: Tx, mediaIds: readonly string[]): Promise<string[]> =>
+  (
+    await tx.execute<{ user_id: string }>(sql`
+      SELECT DISTINCT user_id::text AS user_id FROM media_assets
+       WHERE id = ANY(${uuidArray(mediaIds)}) ORDER BY 1`)
+  ).map((row) => row.user_id);
+
+/**
+ * The media, locked, with its open cases, or 404 when it is missing or out of scope. The member's
+ * media lock comes first (re-taking it in the same transaction is a no-op).
+ */
 const loadForWrite = async (tx: Tx, actor: ModerationActor, mediaId: string) => {
+  const [owner] = await ownersOf(tx, [mediaId]);
+  if (!owner) throw new ProblemError('not_found');
+  await lockMemberMedia(tx, owner);
   const row = await mediaRow(tx, mediaId, true);
   if (!row) throw new ProblemError('not_found');
   const open = await openCasesFor(tx, { table: SOURCE, id: mediaId, kinds: MEDIA_CASE_KINDS });
@@ -193,10 +215,8 @@ const takeCases = async (
     }
     throw new ProblemError('illegal_state', { detail: 'This media is not waiting for a review.' });
   }
-  const now = new Date();
-  if (open.some((c) => heldByOther(c, actor.adminId, timeoutMinutes, now))) {
-    throw new ProblemError('already_claimed');
-  }
+  // One guarded UPDATE decides, under the row locks `openCasesFor` holds: a case held by another
+  // reviewer within the timeout is left out, and any case left out is a refusal.
   const taken = await claimCases(
     tx,
     open.map((c) => c.id),
@@ -286,14 +306,14 @@ const applyMediaPlan = async (
           UPDATE profile_media SET hidden_reason = 'moderation'
            WHERE media_id = ${row.id}::uuid AND NOT is_main`);
         break;
-      case 'hide_profile':
-        // Rule 18: the main photo is never hidden alone; the profile is, until a new main passes.
-        await tx.execute(sql`
-          UPDATE profiles SET is_hidden = true, hidden_reason = 'restricted'
-           WHERE user_id = ${row.user_id}::uuid AND NOT is_hidden`);
-        break;
       case 'none':
         break;
+    }
+    if (plan.hideProfile) {
+      // Rule 18: the main photo is never hidden alone; the profile is, until a new main passes.
+      await tx.execute(sql`
+        UPDATE profiles SET is_hidden = true, hidden_reason = 'restricted'
+         WHERE user_id = ${row.user_id}::uuid AND NOT is_hidden`);
     }
   }
   const closed =
@@ -601,6 +621,8 @@ export const postgresModerationStore = (
     return withAuditedAdminTx(database, actor.context, async (tx, audit) => {
       if (input.reason_code) await checkRejectReason(tx, input.reason_code);
       const ids = [...new Set(input.media_ids)].sort();
+      // Every member's media lock first, in one order, so two bulk decisions never deadlock.
+      for (const owner of await ownersOf(tx, ids)) await lockMemberMedia(tx, owner);
       const effects: WriteEffects[] = [];
       for (const mediaId of ids) {
         const { row, open } = await loadForWrite(tx, actor, mediaId);

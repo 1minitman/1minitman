@@ -4,7 +4,6 @@ import { sql, type SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import {
   createQueueRegistry,
-  heldByOther,
   moderationCaseReassigner,
   QueueRegistryError,
   scopeCondition,
@@ -36,22 +35,6 @@ describe('the queue registry', () => {
 });
 
 describe('claim rules', () => {
-  const now = new Date('2026-12-12T10:00:00Z');
-  const claim = (by: string | null, minutesAgo: number) => ({
-    status: 'claimed' as const,
-    claimed_by: by,
-    claimed_at: new Date(now.getTime() - minutesAgo * 60_000).toISOString(),
-  });
-
-  test("another reviewer's claim holds until the timeout; one's own never blocks", () => {
-    expect(heldByOther(claim('b', 10), 'a', 30, now)).toBe(true);
-    expect(heldByOther(claim('b', 31), 'a', 30, now)).toBe(false);
-    expect(heldByOther(claim('a', 10), 'a', 30, now)).toBe(false);
-    expect(
-      heldByOther({ status: 'queued', claimed_by: null, claimed_at: null }, 'a', 30, now),
-    ).toBe(false);
-  });
-
   test('a list keeps to the admin scopes: global, country, queue, own; city and none see nothing', () => {
     const columns = { country: sql`c.country`, queue: sql`c.kind`, claimedBy: sql`c.claimed_by` };
     expect(render(scopeCondition([{ kind: 'global', value: null }], 'a', columns)).sql).toBe(

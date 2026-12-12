@@ -13,7 +13,6 @@ export {
   claimCases,
   decideCases,
   escalateCases,
-  heldByOther,
   moderationCaseReassigner,
   openCasesFor,
   releaseCases,

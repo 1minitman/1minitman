@@ -60,18 +60,6 @@ export const casesFor = (
        AND kind::text = ANY(${wordArray(source.kinds)})
      ORDER BY created_at DESC, id`);
 
-/** True when another admin holds the case and the claim is younger than the timeout. */
-export const heldByOther = (
-  row: Pick<CaseRow, 'status' | 'claimed_by' | 'claimed_at'>,
-  adminId: string,
-  timeoutMinutes: number,
-  now: Date,
-): boolean =>
-  row.status === 'claimed' &&
-  row.claimed_by !== adminId &&
-  row.claimed_at !== null &&
-  now.getTime() - Date.parse(row.claimed_at) < timeoutMinutes * 60_000;
-
 /**
  * Claims `ids` for `adminId`: a queued case, the admin's own claim (renewed), or a claim idle
  * past the timeout. Answers the cases now held; a case held by someone else is left out, so the

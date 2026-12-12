@@ -107,9 +107,20 @@ describe('media decisions (rules 16–18)', () => {
   test('hide: a main photo hides the profile, another its slot; escalate changes no media (rule 18)', () => {
     expect(planMediaDecision(photo({ isMain: true }), { decision: 'hide' })).toMatchObject({
       status: 'hidden',
-      slot: 'hide_profile',
+      slot: 'none',
+      hideProfile: true,
     });
-    expect(planMediaDecision(photo(), { decision: 'hide' })).toMatchObject({ slot: 'hide' });
+    expect(planMediaDecision(photo(), { decision: 'hide' })).toMatchObject({
+      slot: 'hide',
+      hideProfile: false,
+    });
+    // A rejected main photo leaves no main: the slot goes and the profile is hidden too.
+    expect(
+      planMediaDecision(photo({ isMain: true }), { decision: 'reject', reasonCode: 'nudity' }),
+    ).toMatchObject({ slot: 'remove', hideProfile: true });
+    expect(planMediaDecision(photo(), { decision: 'reject', reasonCode: 'nudity' })).toMatchObject({
+      hideProfile: false,
+    });
     expect(planMediaDecision(photo(), { decision: 'escalate' })).toMatchObject({
       status: 'processing',
       cases: 'escalate',

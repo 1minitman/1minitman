@@ -35,7 +35,12 @@ export interface MediaPlan {
   /** The cases close (decided), or go back to the queue escalated. */
   cases: 'decide' | 'escalate';
   /** What happens to the media's profile slot. */
-  slot: 'unhide' | 'remove' | 'hide' | 'hide_profile' | 'none';
+  slot: 'unhide' | 'remove' | 'hide' | 'none';
+  /**
+   * Rule 18: the main photo is never hidden alone, and a profile is never shown without one; when
+   * a main photo is hidden or rejected, the profile is hidden until a new main photo passes.
+   */
+  hideProfile: boolean;
   /** The member is told (rule 17). */
   notify: boolean;
 }
@@ -99,11 +104,13 @@ export const planMediaDecision = (
         audit: 'media.approve',
         cases: 'decide',
         slot: 'unhide',
+        hideProfile: false,
         notify: false,
       };
     }
     case 'reject':
-      // Rule 17: with a `media_reject` reason (the store checks the catalogue).
+      // Rule 17: with a `media_reject` reason (the store checks the catalogue). The slot goes; a
+      // rejected main photo hides the profile too (rule 18).
       if (!input.reasonCode) {
         return {
           code: 'validation',
@@ -120,6 +127,7 @@ export const planMediaDecision = (
         audit: 'media.reject',
         cases: 'decide',
         slot: 'remove',
+        hideProfile: state.isMain,
         notify: true,
       };
     case 'hide':
@@ -131,7 +139,8 @@ export const planMediaDecision = (
         action: 'hide_content',
         audit: 'media.hide',
         cases: 'decide',
-        slot: state.isMain ? 'hide_profile' : 'hide',
+        slot: state.isMain ? 'none' : 'hide',
+        hideProfile: state.isMain,
         notify: false,
       };
     case 'escalate':
@@ -143,6 +152,7 @@ export const planMediaDecision = (
         audit: 'media.escalate',
         cases: 'escalate',
         slot: 'none',
+        hideProfile: false,
         notify: false,
       };
   }
