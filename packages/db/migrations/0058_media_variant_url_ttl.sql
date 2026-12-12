@@ -13,5 +13,5 @@
 --   * Safe to run a second time.
 
 INSERT INTO remote_config (key, value, value_type, description, is_public, source_ref, min_value, max_value, unit, group_key) VALUES
-  ('media.variant_url_ttl_seconds', '300', 'int', 'Seconds a signed link to a processed photo, clip or voice rendition lives (console links at most 300)', false, 'ADMIN A01, TRX-219', 60, 3600, 'seconds', 'media')
+  ('media.variant_url_ttl_seconds', '300', 'int', 'Seconds a signed link to a processed photo, clip or voice rendition lives (console links at most 300)', false, 'ADMIN A01, TRX-219', 60, 3600, 'seconds', 'presence')
 ON CONFLICT (key) DO NOTHING;
