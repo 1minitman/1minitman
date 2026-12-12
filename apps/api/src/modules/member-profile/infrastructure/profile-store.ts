@@ -1,7 +1,12 @@
-import { withMemberTx, type Database, type Tx } from '@1minitman/db';
+import {
+  readStrengthInputs,
+  withMemberTx,
+  writeStrength,
+  type Database,
+  type Tx,
+} from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import type { ProfileChange } from '../domain/profile';
-import type { StrengthInputs } from '../domain/strength';
 import type {
   MediaSlotRow,
   ProfileRow,
@@ -74,49 +79,6 @@ export const readUpgradeProgress = async (
   return progress;
 };
 
-/**
- * What TRX-069 scores, for one member. `specs`: the profile's option sets (`in_profile`) open to
- * the member's plan (a `premium_only` set only with `profile.premium_sections`), and how many of
- * them have an answer.
- */
-export const readStrengthInputs = async (
-  tx: Tx,
-  memberId: string,
-  plan: { photosMax: number; premiumSections: boolean },
-): Promise<StrengthInputs> => {
-  const [row] = await tx.execute<Record<string, unknown>>(sql`
-    SELECT
-      (SELECT count(*) FROM profile_media pm JOIN media_assets a ON a.id = pm.media_id
-        WHERE pm.user_id = ${memberId}::uuid AND pm.kind = 'photo' AND pm.hidden_reason IS NULL
-          AND a.status = 'active' AND a.moderation_status = 'approved' AND a.deleted_at IS NULL)
-        AS approved_photos,
-      (SELECT count(*) FROM prompt_answers
-        WHERE user_id = ${memberId}::uuid AND removed_at IS NULL) AS live_prompts,
-      EXISTS (SELECT 1 FROM prompt_answers
-        WHERE user_id = ${memberId}::uuid AND removed_at IS NULL AND kind = 'voice')
-        AS has_voice_prompt,
-      (SELECT coalesce(btrim(bio), '') <> '' FROM profiles WHERE user_id = ${memberId}::uuid)
-        AS has_bio,
-      (SELECT count(*) FROM profile_vibes WHERE user_id = ${memberId}::uuid) AS vibes,
-      (SELECT count(*) FROM profile_languages WHERE user_id = ${memberId}::uuid) AS languages,
-      (SELECT count(*) FROM option_sets s
-        WHERE s.in_profile AND (NOT s.premium_only OR ${plan.premiumSections})) AS open_spec_sets,
-      (SELECT count(DISTINCT pa.set_key) FROM profile_answers pa JOIN option_sets s ON s.key = pa.set_key
-        WHERE pa.user_id = ${memberId}::uuid AND s.in_profile
-          AND (NOT s.premium_only OR ${plan.premiumSections})) AS answered_spec_sets`);
-  return {
-    approvedPhotos: Number(row?.approved_photos ?? 0),
-    photosMax: plan.photosMax,
-    livePrompts: Number(row?.live_prompts ?? 0),
-    hasVoicePrompt: Boolean(row?.has_voice_prompt),
-    hasBio: Boolean(row?.has_bio),
-    vibes: Number(row?.vibes ?? 0),
-    languages: Number(row?.languages ?? 0),
-    openSpecSets: Number(row?.open_spec_sets ?? 0),
-    answeredSpecSets: Number(row?.answered_spec_sets ?? 0),
-  };
-};
-
 export const readConfigValue = async (tx: Tx, key: string): Promise<unknown> => {
   const [row] = await tx.execute<{ value: unknown }>(
     sql`SELECT value FROM remote_config WHERE key = ${key}`,
@@ -183,13 +145,6 @@ export const updateProfile = async (
     }
   }
   return { outcome: 'updated', version: Number(updated.version) };
-};
-
-/** Stores a recomputed strength; the profile's version stays (it names the member's edits). */
-export const writeStrength = async (tx: Tx, memberId: string, score: number): Promise<void> => {
-  await tx.execute(sql`
-    UPDATE profiles SET profile_strength = ${score}
-     WHERE user_id = ${memberId}::uuid AND profile_strength IS DISTINCT FROM ${score}`);
 };
 
 const readLocale = async (tx: Tx, memberId: string): Promise<string> => {

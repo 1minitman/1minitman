@@ -1,6 +1,6 @@
 import type { MEDIA_PROCESS_JOB, MediaProcessJob } from '@1minitman/contracts';
 import type { ProfileChange } from '../domain/profile';
-import type { StrengthInputs } from '../domain/strength';
+import type { StrengthInputs, StrengthPlan } from '@1minitman/db';
 
 /** One member's profile row with its languages, as stored. */
 export interface ProfileRow {
@@ -35,11 +35,7 @@ export interface MediaSlotRow {
 export type ProfileUpdate =
   { outcome: 'updated'; version: number } | { outcome: 'stale' | 'missing' };
 
-/** What profile strength needs to know about the member's plan. */
-export interface StrengthPlan {
-  photosMax: number;
-  premiumSections: boolean;
-}
+export type { StrengthPlan };
 
 /** The member's rows inside one member transaction (every method is bound to that member). */
 export interface ProfileTx {

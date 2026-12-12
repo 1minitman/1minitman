@@ -94,3 +94,24 @@ export {
   partitionName,
 } from './analytics';
 export type { PartitionCoverage, PartitionMonth } from './analytics';
+export {
+  DEFAULT_STRENGTH_WEIGHTS,
+  parseStrengthWeights,
+  profileStrength,
+  readStrengthInputs,
+  readStrengthWeights,
+  recomputeProfileStrength,
+  STRENGTH_ELEMENTS,
+  STRENGTH_PHOTO_TARGET,
+  STRENGTH_PROMPT_TARGET,
+  strengthPlanOfRole,
+  strengthShares,
+  writeStrength,
+} from './profile-strength';
+export type {
+  Strength,
+  StrengthElement,
+  StrengthInputs,
+  StrengthPlan,
+  StrengthWeights,
+} from './profile-strength';

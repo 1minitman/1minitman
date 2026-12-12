@@ -3,7 +3,7 @@ import type { FieldCode } from '@1minitman/contracts';
 import { ProblemError } from '../../../platform/errors';
 import type { AbuseRuleEvaluator } from '../../member-identity';
 import { TEXT_FIELD_SURFACES, type ProfileChange } from '../domain/profile';
-import { parseStrengthWeights, profileStrength, type Strength } from '../domain/strength';
+import { parseStrengthWeights, profileStrength, type Strength } from '@1minitman/db';
 import type { MediaSlotRow, ProfileRow, ProfileStore, ProfileTx, StrengthPlan } from './ports';
 
 // The member's own profile (MOD-04-API-01; MOD-04 plan §4.1, §4.3 rules 1–5; TRX-068, TRX-069).

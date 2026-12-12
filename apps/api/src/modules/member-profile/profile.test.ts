@@ -9,7 +9,7 @@ import type { AbuseRuleEvaluator } from '../member-identity';
 import { createProfileService, strengthPlanOf } from './application/profile';
 import type { ProfileRow, ProfileStore, ProfileTx, StrengthPlan } from './application/ports';
 import type { ProfileChange } from './domain/profile';
-import { DEFAULT_STRENGTH_WEIGHTS } from './domain/strength';
+import { DEFAULT_STRENGTH_WEIGHTS } from '@1minitman/db';
 import { mountProfileRoutes } from './http/profile-routes';
 
 const MEMBER = '0190a000-0000-7000-8000-000000000384';
@@ -226,7 +226,7 @@ describe('PATCH /v1/me/profile', () => {
   });
 
   test('a stale, weak or non-version If-Match is 412 and changes nothing', async () => {
-    for (const tag of ['"2"', 'W/"3"', '"abc"']) {
+    for (const tag of ['"2"', 'W/"3"', '"abc"', '"5a"']) {
       const h = harness();
       const res = await patch(appWith(h.service), { bio: 'Hello' }, { 'If-Match': tag });
       expect(res.status).toBe(412);
