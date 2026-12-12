@@ -520,6 +520,101 @@ describe.skipIf(!ready)('0071 · participant-scoped reads and writes (GAP-MOD08-
     });
   });
 
+  // Each clause of the member policies below holds on its own (review of #433).
+  test('a Direct Spec request goes to the other member of its own conversation only', async () => {
+    // A pair of its own: one live conversation per pair, and b and outsider already have one.
+    const fresh = await newMember();
+    const [low, high] = b < fresh ? [b, fresh] : [fresh, b];
+    const [spec] = await worker<{ id: string }[]>`
+      INSERT INTO conversations (kind, user_a, user_b, state)
+      VALUES ('direct_spec', ${low}, ${high}, 'open') RETURNING id`;
+    const seen = await asMember(b, async (tx) => ({
+      toSomeoneOutsideThePair: await attempt(
+        tx,
+        (i) => i`
+        INSERT INTO dm_requests (conversation_id, sender_id, recipient_id, kind, note)
+        VALUES (${spec!.id}, ${b}, ${a}, 'direct_spec', 'Synthetic')`,
+      ),
+      toSelf: await attempt(
+        tx,
+        (i) => i`
+        INSERT INTO dm_requests (conversation_id, sender_id, recipient_id, kind, note)
+        VALUES (${spec!.id}, ${b}, ${b}, 'direct_spec', 'Synthetic')`,
+      ),
+      toTheOtherMember: await attempt(
+        tx,
+        (i) => i`
+        INSERT INTO dm_requests (conversation_id, sender_id, recipient_id, kind, note)
+        VALUES (${spec!.id}, ${b}, ${fresh}, 'direct_spec', 'Synthetic')`,
+      ),
+    }));
+    expect(seen).toEqual({
+      toSomeoneOutsideThePair: '42501',
+      toSelf: '42501',
+      toTheOtherMember: 'ok',
+    });
+  });
+
+  test('a participant removes only their own reactions', async () => {
+    // The fixture's one reaction in the thread is b's; a sees it and removes nothing.
+    const seen = await asMember(a, async (tx) => ({
+      visible: await count(
+        tx,
+        tx<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM message_reactions WHERE conversation_id = ${thread.id}`,
+      ),
+      removed: await count(
+        tx,
+        tx<{ n: number }[]>`
+        WITH d AS (DELETE FROM message_reactions WHERE conversation_id = ${thread.id} RETURNING 1)
+        SELECT count(*)::int AS n FROM d`,
+      ),
+    }));
+    expect(seen).toEqual({ visible: 1, removed: 0 });
+  });
+
+  test('a participant who hid the thread reads none of its reactions or attachments', async () => {
+    await worker`
+      UPDATE conversation_participants SET hidden_at = now()
+       WHERE conversation_id = ${thread.id} AND user_id = ${a}`;
+    try {
+      const seen = await asMember(a, (tx) => visible(tx, thread.id, thread.callId));
+      expect(seen).toMatchObject({ messages: 0, reactions: 0, attachments: 0 });
+    } finally {
+      await worker`
+        UPDATE conversation_participants SET hidden_at = NULL
+         WHERE conversation_id = ${thread.id} AND user_id = ${a}`;
+    }
+  });
+
+  test('attachments are read by the thread’s own participants only', async () => {
+    const [outsiderSees, otherSees, aSees] = [
+      await asMember(outsider, (tx) => visible(tx, thread.id, thread.callId)),
+      await asMember(other, (tx) => visible(tx, thread.id, thread.callId)),
+      await asMember(a, (tx) => visible(tx, thread.id, thread.callId)),
+    ];
+    // outsider and other are participants of a thread of their own, with an attachment of its own.
+    // The policy's subquery reads conversation_participants under cp_member_read (own rows only),
+    // so its own-participant clause and that policy say the same thing.
+    expect([outsiderSees.attachments, otherSees.attachments, aSees.attachments]).toEqual([0, 0, 1]);
+  });
+
+  test('call feedback comes from the call’s caller or callee only', async () => {
+    // A call in a and b's thread between a and outsider: b is a participant but was not on it.
+    // The policy's subquery reads calls under their caller-or-callee read policy, which says the same.
+    const [call] = await worker<{ id: string }[]>`
+      INSERT INTO calls (conversation_id, caller_id, callee_id, kind, daily_room_name)
+      VALUES (${thread.id}, ${a}, ${outsider}, 'audio', ${`test-p0442-${randomUUID()}`}) RETURNING id`;
+    const seen = await asMember(b, (tx) =>
+      attempt(
+        tx,
+        (i) =>
+          i`INSERT INTO call_feedback (call_id, user_id, feeling) VALUES (${call!.id}, ${b}, 'ok')`,
+      ),
+    );
+    expect(seen).toBe('42501');
+  });
+
   test('v_likes_received: the target reads the likes aimed at them; the actor reads their own outgoing rows', async () => {
     const [actor, target] = [await newMember(), await newMember()];
     await worker`SELECT * FROM record_reaction(${actor}, ${target}, 'like', ${randomUUID()})`;
