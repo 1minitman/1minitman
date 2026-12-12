@@ -111,11 +111,21 @@ export type {
   UndoReactionInput,
   UndoReactionResult,
 } from './discovery';
-export { decideIntro, isBlockedPair, MessagingGuardError, unmatch } from './messaging';
+export {
+  decideIntro,
+  isBlockedPair,
+  MessagingGuardError,
+  sendIntroMessage,
+  unmatch,
+} from './messaging';
 export type {
   DecideIntroInput,
   DecideIntroOutcome,
   DecideIntroResult,
+  IntroMessageRow,
+  SendIntroMessageInput,
+  SendIntroMessageRefusal,
+  SendIntroMessageResult,
   UnmatchInput,
   UnmatchResult,
 } from './messaging';
