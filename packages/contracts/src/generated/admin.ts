@@ -16423,6 +16423,240 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The member directory
+         * @description A09: members newest first (or oldest), 25, 50 or 100 a page, within the admin’s country or city scope (rule 2: rows outside it are never listed). Every filter is "any of". `q` matches a full e-mail or E.164 phone exactly (written to the audit log masked, as `member.search.identifier`, rule 4), else the last 8 characters of a member id, else the start of a nickname. Rows carry no contact details and no birth date (rule 3; TRX-211).
+         */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                    cursor?: string;
+                    sort?: "created_at:desc" | "created_at:asc" | "created_at";
+                    /** @description A full e-mail or E.164 phone (an identifier search, audited masked as `member.search.identifier`), the last 8 characters of a member id, or the start of a nickname. */
+                    q?: string;
+                    /** @description Any of: onboarding, active, restricted, suspended, banned, deletion_pending, deleted (comma-separated). */
+                    status?: string;
+                    /** @description Any of: BASIC, PENDING_REVIEW, ACTIVE, CLASSIC, SUPER (comma-separated). */
+                    role?: string;
+                    /** @description Any of: free, premium, gold (comma-separated). */
+                    plan?: string;
+                    verified?: "true" | "false";
+                    /** @description ISO 3166-1 alpha-2 codes, comma-separated. */
+                    country?: string;
+                    /** @description City ids, comma-separated. */
+                    city?: string;
+                    /** @description Any of: email, google, apple (comma-separated). */
+                    signup_path?: string;
+                    /** @description Steps 1–10, comma-separated. */
+                    onboarding_step?: string;
+                    signed_up_from?: string;
+                    signed_up_to?: string;
+                    last_active_from?: string;
+                    last_active_to?: string;
+                    /** @description Any of: restricted, suspended, banned (comma-separated). */
+                    restriction?: string;
+                    open_reports?: "true" | "false";
+                    deletion_pending?: "true" | "false";
+                    /** @description Any of: man, woman (comma-separated). */
+                    gender?: string;
+                    /** @description Any of: long_term, long_open_short, short_term, friends, figuring_out (comma-separated). */
+                    intention?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of members. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberDirectoryPage"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/members/exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask for approval to export selected members
+         * @description A09 "export selected": a request for a second admin’s approval (`member.export.request`; the permission’s flags ask for a reason and a step-up). Once approved, an `admin_exports` row (A09, `members`, CSV) is built by `exports.admin.build` with the directory’s columns only, never contact details (GAP-MOD05-08), and appears in the requester’s exports. At most `admin.bulk_action_max` members; a member outside the requester’s scope, unknown or erased is 404 for the whole request.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["MemberExportRequest"];
+                };
+            };
+            responses: {
+                /** @description Sent for approval; nothing is exported yet. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminApprovalAccepted"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/security/rate-limits": {
         parameters: {
             query?: never;
@@ -20939,6 +21173,53 @@ export interface components {
         MemberRevealRequest: {
             fields: ("email" | "phone" | "birth_date" | "first_name" | "last_name")[];
             reason: string;
+        };
+        MemberDirectoryPage: {
+            items: components["schemas"]["MemberDirectoryRow"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        MemberDirectoryRow: {
+            /** Format: uuid */
+            id: string;
+            id_last8: string;
+            nickname: string | null;
+            /** @description Whole years; never the birth date. */
+            age: number | null;
+            has_photo: boolean;
+            /** @enum {string} */
+            tier: "BASIC" | "PENDING_REVIEW" | "ACTIVE" | "CLASSIC" | "SUPER";
+            /** @enum {string} */
+            plan: "free" | "premium" | "gold";
+            /** @enum {string} */
+            status: "onboarding" | "active" | "restricted" | "suspended" | "banned" | "deletion_pending" | "deleted";
+            verified: boolean;
+            country: string | null;
+            city: string | null;
+            /** Format: date-time */
+            signed_up_at: string;
+            /** Format: date-time */
+            last_active_at: string | null;
+            onboarding_step: number;
+            restrictions: ("restricted" | "suspended" | "banned")[];
+            open_reports: boolean;
+            /**
+             * Format: date-time
+             * @description "Erased on …" rows (A09).
+             */
+            erased_at: string | null;
+        };
+        MemberExportRequest: {
+            /** @description The selected members, at most `admin.bulk_action_max` (GAP-MOD05-08: selected members only, never a filter). */
+            member_ids: string[];
+            reason: string;
+            /**
+             * Format: uuid
+             * @description An admin to ask; any holder of `users.export` may decide when absent.
+             */
+            approver_id?: string;
         };
         AdminRateLimitPage: {
             items: components["schemas"]["AdminRateLimit"][];

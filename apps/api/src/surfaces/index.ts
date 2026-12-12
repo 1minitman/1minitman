@@ -7,7 +7,12 @@ import {
   type MemberOptionsSource,
 } from '../modules/catalogues';
 import { mountEventRoutes, type EventIngest } from '../modules/analytics';
-import { mountMemberAdminRoutes, type MemberReveals } from '../modules/member-administration';
+import {
+  mountMemberAdminRoutes,
+  mountMemberDirectoryRoutes,
+  type MemberDirectory,
+  type MemberReveals,
+} from '../modules/member-administration';
 import {
   mountAccountRoutes,
   mountMemberSetupRoutes,
@@ -235,7 +240,7 @@ export interface SurfaceDeps {
    * MOD-05 member administration on the admin login. API-01: the PII reveal
    * (`POST /admin/v1/members/{id}/pii/reveal`). Absent, it answers 503 after its guard.
    */
-  memberAdmin?: { reveals?: MemberReveals };
+  memberAdmin?: { reveals?: MemberReveals; directory?: MemberDirectory };
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
@@ -396,6 +401,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountMemberAdminRoutes(router, {
       guards: deps.auth.admin,
       ...(deps.memberAdmin?.reveals ? { reveals: deps.memberAdmin.reveals } : {}),
+    });
+    mountMemberDirectoryRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.memberAdmin?.directory ? { directory: deps.memberAdmin.directory } : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
     mountPlatformAdminRoutes(router, {
       guards: deps.auth.admin,

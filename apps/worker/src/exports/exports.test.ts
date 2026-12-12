@@ -221,6 +221,7 @@ describe('what a claim builds', () => {
   test('a matrix in another format, or a kind the job does not know, is refused', () => {
     expect(() => planOf(claim('A05', 'role_matrix', 'jsonl'))).toThrow('format');
     expect(() => planOf(claim('A07', 'role_matrix'))).toThrow('kind');
-    expect(() => planOf(claim('A09', 'members'))).toThrow('kind');
+    // A09 `members` is the member export's plan now (MOD-05-API-02); A12 has none.
+    expect(() => planOf(claim('A12', 'members'))).toThrow('kind');
   });
 });

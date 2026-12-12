@@ -111,7 +111,12 @@ import {
 } from './platform/rate-limit';
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
-import { createMemberReveals, createRevealStore } from './modules/member-administration';
+import {
+  createMemberDirectory,
+  createMemberReveals,
+  createRevealStore,
+  registerMemberExportExecutors,
+} from './modules/member-administration';
 import {
   createWebhookIntake,
   pendingRowWebhookQueue,
@@ -315,6 +320,7 @@ registerPlatformExecutors(
 registerCatalogueExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
+registerMemberExportExecutors(adminAccess.approvalRegistry);
 registerAnnouncementExecutors(adminAccess.approvalRegistry);
 // Admin global search (MOD-00 stage B): modules register their result types here; each is read
 // only by the holders of its permission, checked by MOD-01's pipeline. None is registered yet
@@ -587,7 +593,10 @@ const app = createApp({
     notificationLogs: createDeliveryLogs({ database: adminDatabase }),
     console: { repository: createConsoleRepository(adminDatabase) },
     // MOD-05-API-01: the PII reveal on the admin pool.
-    memberAdmin: { reveals: createMemberReveals({ store: createRevealStore(adminDatabase) }) },
+    memberAdmin: {
+      reveals: createMemberReveals({ store: createRevealStore(adminDatabase) }),
+      directory: createMemberDirectory(adminDatabase),
+    },
     configAdmin: {
       repository: createConfigAdminRepository(adminDatabase),
       dropFlagCache: async () => {

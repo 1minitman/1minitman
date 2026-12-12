@@ -373,7 +373,8 @@ describe.skipIf(!ready)('console exports', () => {
   });
 
   test('a kind the job does not know fails, and is never built as an audit export', async () => {
-    const unknown = await queueKind('A09', 'members');
+    // A09 `members` is the member export's plan now (MOD-05-API-02); A12 has none.
+    const unknown = await queueKind('A12', 'members');
     const matrixJsonl = await queueKind('A05', 'role_matrix', 'jsonl');
     await build();
     await build();
