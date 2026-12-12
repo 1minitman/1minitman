@@ -33,14 +33,14 @@ the detail.
 
 **3. Tokens needed before Terraform** (password manager; where each is set)
 
-| Token                                                                                                                                                                                                                                                                          | Set as                                       | Where                          |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- | ------------------------------ |
-| Cloudflare, Terraform's: Zone Read, DNS Edit, Zone Settings Edit, Zone WAF Edit, Transform Rules Edit, Workers R2 Storage Edit, Cloudflare Pages Edit, Access: Apps and Policies Edit, Access: Service Tokens Edit, Workers Scripts Edit, Workers Routes Edit (all zones used) | `CLOUDFLARE_API_TOKEN`                       | Owner's shell only             |
-| Cloudflare, CI's: Account, Cloudflare Pages, Edit and nothing else                                                                                                                                                                                                             | `CLOUDFLARE_PAGES_API_TOKEN`                 | GitHub `staging` and `preview` |
-| R2 state bucket token, Object Read & Write on that bucket only ("Terraform state")                                                                                                                                                                                             | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Owner's shell only             |
-| Neon API key                                                                                                                                                                                                                                                                   | `NEON_API_KEY`                               | Owner's shell only             |
-| Upstash management API key                                                                                                                                                                                                                                                     | `UPSTASH_EMAIL`, `UPSTASH_API_KEY`           | Owner's shell only             |
-| Railway account or workspace token                                                                                                                                                                                                                                             | `RAILWAY_TOKEN`                              | Owner's shell only             |
+| Token                                                                                                                                                                                                                                                                                                                                                                                                 | Set as                                       | Where                          |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ------------------------------ |
+| Cloudflare, Terraform's: Zone Read, DNS Edit, Zone Settings Edit, Zone WAF Edit, Transform Rules Edit, Workers R2 Storage Edit, Cloudflare Pages Edit, Access: Apps and Policies Edit, Access: Service Tokens Edit, Workers Scripts Edit, Workers Routes Edit, Email Routing Rules Edit, Email Routing Addresses Edit (all zones used; the two Email Routing ones only for the staff mailbox, P-0342) | `CLOUDFLARE_API_TOKEN`                       | Owner's shell only             |
+| Cloudflare, CI's: Account, Cloudflare Pages, Edit and nothing else                                                                                                                                                                                                                                                                                                                                    | `CLOUDFLARE_PAGES_API_TOKEN`                 | GitHub `staging` and `preview` |
+| R2 state bucket token, Object Read & Write on that bucket only ("Terraform state")                                                                                                                                                                                                                                                                                                                    | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Owner's shell only             |
+| Neon API key                                                                                                                                                                                                                                                                                                                                                                                          | `NEON_API_KEY`                               | Owner's shell only             |
+| Upstash management API key                                                                                                                                                                                                                                                                                                                                                                            | `UPSTASH_EMAIL`, `UPSTASH_API_KEY`           | Owner's shell only             |
+| Railway account or workspace token                                                                                                                                                                                                                                                                                                                                                                    | `RAILWAY_TOKEN`                              | Owner's shell only             |
 
 **4. GitHub environments, before any secret goes in** (Settings, Environments)
 
@@ -113,17 +113,17 @@ keys, Expo push credentials; then one test e-mail and one test SMS.
 resource: the KMS key and the Rekognition role are created only at production go-live
 (`MOD-19-OPS-01`, Rekognition with Black Badge), per 1MM-ADR-0083.
 
-| Path                                | What it is                                                                                                                  |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `terraform/modules/r2_buckets`      | The five private buckets (EU jurisdiction) with a name prefix; `exports` 7 days, `backups` `daily/` 30 days, `monthly/` 365 |
-| `terraform/modules/neon_project`    | One Neon project, PostgreSQL 16, aws-eu-central-1. Extensions come from migration 0001, roles from `pnpm db:roles`          |
-| `terraform/modules/upstash_redis`   | One Upstash Redis database, primary region eu-central-1, TLS                                                                |
-| `terraform/modules/cloudflare_edge` | Zone-wide: zone settings, WAF custom rules (none yet), the rule that sets `X-Origin-Secret` per API host                    |
-| `terraform/envs/edge`               | Root applied once per zone (Cloudflare keeps one entry-point ruleset per phase per zone)                                    |
-| `terraform/modules/railway_app`     | Railway project, `api` and `worker` services (EU West), the API's custom and origin-check domains, plain variables (OPS-02) |
-| `terraform/modules/pages_projects`  | Cloudflare Pages Direct Upload projects, optional custom host per project with its proxied record (OPS-04)                  |
-| `terraform/modules/access_app`      | One Cloudflare Access application and its allow-list policy (one-time PIN sign-in), for non-public hosts (OPS-04)           |
-| `terraform/envs/staging`            | Root for staging: buckets, Neon, Upstash, Railway, the API record, Pages, Access. Production becomes `envs/production`      |
+| Path                                | What it is                                                                                                                                                               |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `terraform/modules/r2_buckets`      | The six private buckets (EU jurisdiction) with a name prefix; `exports` 7 days, `backups` `daily/` 30 days, `monthly/` 365; `i18n-snapshots` no lifecycle rule (TRX-189) |
+| `terraform/modules/neon_project`    | One Neon project, PostgreSQL 16, aws-eu-central-1. Extensions come from migration 0001, roles from `pnpm db:roles`                                                       |
+| `terraform/modules/upstash_redis`   | One Upstash Redis database, primary region eu-central-1, TLS                                                                                                             |
+| `terraform/modules/cloudflare_edge` | Zone-wide: zone settings, WAF custom rules (none yet), the rule that sets `X-Origin-Secret` per API host, the visitor location headers (off), the staff mailbox (off)    |
+| `terraform/envs/edge`               | Root applied once per zone (Cloudflare keeps one entry-point ruleset per phase per zone)                                                                                 |
+| `terraform/modules/railway_app`     | Railway project, `api` and `worker` services (EU West), the API's custom and origin-check domains, plain variables (OPS-02)                                              |
+| `terraform/modules/pages_projects`  | Cloudflare Pages Direct Upload projects, optional custom host per project with its proxied record (OPS-04)                                                               |
+| `terraform/modules/access_app`      | One Cloudflare Access application and its allow-list policy (one-time PIN sign-in), for non-public hosts (OPS-04)                                                        |
+| `terraform/envs/staging`            | Root for staging: buckets, Neon, Upstash, Railway, the API record, Pages, Access. Production becomes `envs/production`                                                   |
 
 IP Access Rules belong to MOD-17 (`ip_rules.sync`). Open choices and owner inputs are
 GAP-MOD00-41 (and, for Pages and Access, GAP-MOD00-44) in the MOD-00 plan.
@@ -170,7 +170,7 @@ the S3 backend. One-time bootstrap by the owner:
 4. `export AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=…`, then
    `terraform init -backend-config=backend.hcl`.
 
-The resources that hold data (the Neon project, the Upstash database, the five R2 buckets) carry
+The resources that hold data (the Neon project, the Upstash database, the six R2 buckets) carry
 `prevent_destroy`: a plan that would delete one fails. To retire one on purpose, remove that
 `lifecycle` block in a reviewed pull request first.
 
@@ -184,6 +184,52 @@ Each root has its own key (`edge/terraform.tfstate`, `staging/terraform.tfstate`
 stops two applies at once. R2 keeps no object versions, so save `terraform state pull` (outside
 the repo) before each apply. State holds secrets (the origin secret, database and Redis
 passwords): never copy it into the repository.
+
+### Terraform in Actions (`MOD-00-OPS-followup-terraform-actions`)
+
+The owner chose this on 11 Dec 2026. `.github/workflows/infra.yml` plans and applies the
+`staging` and `edge` roots from GitHub Actions; production stays a manual apply. On a push to
+`develop` that touches their Terraform, or by hand (Actions, Infra, Run workflow, on
+`develop`), each root runs:
+
+1. **plan**, in environment `infra-<root>-plan`. Terraform's output is not printed, because the
+   logs of this public repository are public. The run page lists only the resource addresses
+   and actions. The saved plan is encrypted with `TF_PLAN_KEY` before it leaves the job.
+2. **apply**, in environment `infra-<root>`, only when the plan has changes. The job waits for
+   the owner's approval. It applies exactly the plan made in that run, after checking its digest,
+   and Terraform refuses it if anything changed in between.
+
+Pull requests never run with these credentials: ci.yml's `terraform` job checks them without
+any. The plan job runs merged `develop` code with full credentials, so the code-owner review of
+`/infra/` and `/.github/` changes on pull requests is the gate.
+
+One-time setup (owner; repository settings and secrets):
+
+1. Settings, Environments: create `infra-staging-plan`, `infra-staging`, `infra-edge-plan`
+   and `infra-edge`. For each, Deployment branches and tags, **Selected branches**, `develop`
+   only. For `infra-staging` and `infra-edge` also: Required reviewers, yourself, and
+   "Prevent self-review" off (you approve your own runs).
+2. Generate one plan key and keep it in the password manager: `openssl rand -hex 32`.
+3. Set the secrets on each environment of a root, the `-plan` one and the other alike, with
+   `gh secret set <NAME> --env <environment>` (it prompts for the value; nothing goes in shell
+   history):
+   - both roots: `TF_BACKEND_HCL` (the root's filled-in `backend.hcl`, from a file:
+     `gh secret set TF_BACKEND_HCL --env <environment> < backend.hcl`), `TF_VARS` (the root's
+     `terraform.tfvars`, the same way), `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (the
+     state bucket token), `CLOUDFLARE_API_TOKEN`, `TF_PLAN_KEY`;
+   - `staging` only: `NEON_API_KEY`, `UPSTASH_EMAIL`, `UPSTASH_API_KEY`, `RAILWAY_TOKEN`,
+     `TF_VAR_admin_edge_secret`, `TF_VAR_origin_shared_secret`;
+   - `edge` only: `TF_VAR_origin_secrets` (the map, as Terraform's HCL or JSON).
+     A secret left unset is not passed to Terraform at all, so a variable with a default keeps it.
+4. Settings, Variables: set the repository variable `INFRA_ACTIONS` to `on`. Until then the
+   workflow's jobs are skipped.
+5. Run it once by hand for each root (Actions, Infra, Run workflow) and read the plan summary
+   before approving the apply.
+
+These environments are separate from `staging`, which deploys the apps and holds no Terraform
+credential (the checklist above keeps them out of it). R2 keeps no object versions: before
+approving a change to a resource that holds data, save `terraform state pull` outside the
+repository from your own shell, as for a manual apply.
 
 ## Staging on Railway (`MOD-00-OPS-02`)
 
@@ -232,6 +278,7 @@ Seal); a sealed value can never be read back, not by the dashboard, the API or T
 | `API_PORT`                                                    | yes |        | TF     | `4000`; both Railway domains route to it                                                                                                                                                    |
 | `APP_VERSION`                                                 | yes | yes    | CD     | The deployed commit, set by CD before each `railway up`                                                                                                                                     |
 | `CORS_ALLOWED_ORIGINS`                                        | yes |        | TF     | The staging Pages origins from `module.pages`, plus any extra in `cors_allowed_origins`                                                                                                     |
+| `TRUST_EDGE_CITY_HEADER`                                      | yes |        | Unset  | Not set, so `false` (TRX-182): the API records no city from `cf-ipcity` until the owner has checked the zone writes it over (GAP-MOD03-90); `false` in every environment                    |
 | `R2_ACCOUNT_ID`                                               | yes | yes    | TF     | `TF_VAR_cloudflare_account_id`                                                                                                                                                              |
 | `R2_ENDPOINT`                                                 | yes | yes    | TF     | `module.r2.s3_endpoint`: the EU jurisdiction endpoint (GAP-MOD00-38 (e))                                                                                                                    |
 | `R2_BUCKET_QUARANTINE`, `_ORIGINALS`, `_VARIANTS`, `_EXPORTS` | yes |        | TF     | `module.r2.bucket_names` (`staging-` prefix)                                                                                                                                                |
@@ -295,6 +342,14 @@ origin lock answers `404` to every admin call (MOD-01-OPS-followup-admin-edge-or
 also sends the caller's address as `X-Real-IP` and `CF-Connecting-IP`; on a same-zone subrequest
 Cloudflare sets the origin's `CF-Connecting-IP` from `X-Real-IP`, and the API takes the client
 address from `CF-Connecting-IP` alone (`originLock`).
+
+The Worker also sends the caller's country as `X-Admin-Edge-Country`, from `request.cf.country`,
+which Cloudflare's edge derives itself, after removing any copy the caller sent; with no edge
+country it sends none. The admin API reads the country from this header only, never from
+`CF-IPCountry`, which Cloudflare does not document overwriting when a client sends its own
+(TRX-185, GAP-MOD01-58): a spoofed country could otherwise suppress the `new_country` alert. A
+change to `workers/admin-edge/worker.js` reaches staging only with `terraform apply` (the script's
+`content` is the file), which waits for the owner.
 
 ### Rotating the origin and admin edge secrets
 
@@ -360,6 +415,89 @@ before one exists. When one does:
 
 To turn it off: `site_maintenance_edge = false` and apply; the plan removes only the script and
 its routes.
+
+### Visitor location headers and the spoof test (owner, P-0340)
+
+DEC-009 takes the caller's location from Cloudflare's headers. Only `CF-IPCountry` reaches the
+API today; city, coordinates and time zone need the zone's managed transform "Add visitor
+location headers" (GAP-MOD01-32). Before the API trusts any of them, the test below shows whether
+Cloudflare overwrites a value a client forges (GAP-MOD01-32; the country alert, GAP-MOD01-58).
+Both switches are off by default. Agents never run this test: it reaches the hosted zone.
+
+1. Token: Terraform's Cloudflare token (table above) already holds what both switches need:
+   **Transform Rules Edit** (zone, the managed transform) and **Workers Scripts Edit** (account)
+   with **Workers Routes Edit** (zone, the echo). `access_header_check_token = true` must already
+   be applied in `envs/staging`: the echo sits behind the website host's own Access application.
+2. `envs/staging/terraform.tfvars`: `location_echo_edge = true`. `terraform plan` must show
+   **only additions**: `cloudflare_workers_script.location_echo` and
+   `cloudflare_workers_route.location_echo` (`<site host>/__edge-location`). Anything else: stop
+   and report it. Then `terraform apply`.
+3. First run, transform off. From `envs/staging`:
+   `export CF_ACCESS_CLIENT_ID="$(terraform output -raw access_header_check_client_id)"`,
+   `export CF_ACCESS_CLIENT_SECRET="$(terraform output -raw access_header_check_client_secret)"`,
+   `export EDGE_ECHO_URL="https://<site host>/__edge-location"`, then from the repository root
+   `node scripts/edge-location-spoof-test.mjs`. Keep the printed lines; they hold no address and
+   no real location.
+4. `envs/edge/terraform.tfvars`: `visitor_location_headers = true`. `terraform plan` must show
+   one addition, `module.edge.cloudflare_managed_transforms.this[0]`, and nothing else; apply.
+   Run the script again (step 3's exports).
+5. Read the second run:
+   - every header `overwritten` and `equals request.cf`: Cloudflare replaces forged values. Keep
+     the transform on; the API may read city and coordinates (GAP-MOD01-32) and staging may set
+     `TRUST_EDGE_CITY_HEADER=true`.
+   - any header `forged`: a client can set it. Set `visitor_location_headers = false` and apply;
+     keep `TRUST_EDGE_CITY_HEADER=false`; impossible travel stays deferred.
+   - `cf-ipcountry` `forged` in either run: the `new_country` alert can be fooled (GAP-MOD01-58).
+6. Turn the echo off at once: `location_echo_edge = false` in `envs/staging`; the plan shows only
+   the two destroys; apply.
+7. Send both runs' lines to api-coordinator, who closes or adjusts GAP-MOD01-32 and GAP-MOD01-58.
+
+### Translation snapshots bucket (owner, P-0341)
+
+MOD-02 keeps each translation publish as a snapshot file (TRX-082). On a hosted environment that
+file needs a bucket of its own, with no lifecycle rule, because a snapshot is the live catalogue
+(GAP-MOD02-17, TRX-189). R2 is already enabled on the account (the five buckets above), and
+Terraform's Cloudflare token already has **Workers R2 Storage Edit**.
+
+1. In `envs/staging`: `terraform plan` must show **one addition**,
+   `module.r2.cloudflare_r2_bucket.this["i18n_snapshots"]` (`staging-i18n-snapshots`), and no
+   `cloudflare_r2_bucket_lifecycle` for it. Anything else: stop and report it. Then
+   `terraform apply`.
+2. Nothing reads the bucket yet: publishing stays refused on staging (503) until
+   `MOD-02-API-followup-r2-snapshot-store` adds the API's R2 adapter, its
+   `R2_BUCKET_I18N_SNAPSHOTS` setting and the API token's reach to the bucket.
+
+### Staff test mailbox (owner, P-0342)
+
+Admin C's acceptance on staging was not walked because no staff mailbox received the invite
+(GAP-MOD01-55). Cloudflare Email Routing can give one staff address on a **subdomain** of the zone
+and forward it to an inbox the owner already reads. The zone already has Email Routing on at its
+apex (set up outside Terraform), so the subdomain gets only its own MX and SPF records, as plain DNS
+records. The zone's own MX records are never touched: the plan refuses the zone itself, another
+zone and deeper names. Terraform never manages the zone's Email Routing switch
+(`cloudflare_email_routing_dns`): destroying that resource disables Email Routing for the whole
+zone and removes the apex MX records (P-0360), and a test refuses it. The destination is personal
+data and never goes in the repository.
+
+1. Token: Terraform's Cloudflare token needs **Email Routing Rules Edit** (zone) and **Email
+   Routing Addresses Edit** (account), beside the **DNS Edit** it already has.
+2. Pick a subdomain no one uses for mail (not the Resend sending subdomain, MOD-11-OPS-01), e.g.
+   `staff.<zone>`. In `envs/edge/terraform.tfvars`: `staff_mail_subdomain = "staff.<zone>"`
+   (and `staff_mail_local_part` if not `admin-c`). In the shell only:
+   `export TF_VAR_staff_mail_destination="<your inbox>"`.
+3. `terraform plan` in `envs/edge` must show **six additions** and nothing else:
+   `module.edge.cloudflare_dns_record.staff_mail_mx["route1"]`, `["route2"]` and `["route3"]`
+   and `module.edge.cloudflare_dns_record.staff_mail_spf[0]` (MX and SPF records on the subdomain
+   only), `module.edge.cloudflare_email_routing_address.staff[0]` and
+   `module.edge.cloudflare_email_routing_rule.staff[0]`. Anything else, above all any
+   `cloudflare_email_routing_dns`: stop and report it.
+4. `terraform apply`. Cloudflare mails the destination a verification link: click it; nothing is
+   forwarded before. `terraform output` is not needed: the address is `admin-c@staff.<zone>`.
+5. Send a test message to the address and see it arrive; then invite Admin C on staging with
+   that address and walk the link (GAP-MOD01-55). Report the result to api-coordinator.
+6. To remove it later: `staff_mail_subdomain = ""` and apply. The plan must show only those six
+   destroys, which touch the subdomain's records, the destination address and the rule; the apex
+   routing and its MX records stay.
 
 ### One-time bootstrap (owner)
 
@@ -504,6 +642,31 @@ curl -sS "$TERMII_BASE_URL/api/sms/send" -H "Content-Type: application/json" \
       from `/webhooks/termii` (it also settles the receipt shape, GAP-MOD11-11).
 - [ ] Record the two vendor ids and the date in the progress log. Never paste a key, an
       address or a number there.
+
+## Product analytics: PostHog (`MOD-18-OPS-01`)
+
+One PostHog project per environment, `1minitman staging` and `1minitman production`, on EU
+Cloud. They capture as little as possible (MOD-18 §5, [WEB §8]): IP addresses dropped, and
+autocapture, session replay, heatmaps, console logs, performance, web vitals, exceptions and
+surveys all off. `apps/api/src/cli/posthog-bootstrap.ts` creates them and sets those settings.
+It finds a project by name, so it can be run again: it puts back any setting that drifted, and
+`--check` only reports. The owner runs it in their own shell, never CI:
+
+1. Sign up at `https://eu.posthog.com` (the EU region; a project stays in the region it was
+   made in).
+2. Personal settings, Personal API keys: create a key with the scopes `organization:read` and
+   `project:write`. Keep it in the password manager.
+3. In `apps/api`, without putting the key in shell history:
+   `read -rs POSTHOG_PERSONAL_API_KEY && export POSTHOG_PERSONAL_API_KEY`, then
+   `bun src/cli/posthog-bootstrap.ts --check`, then `bun src/cli/posthog-bootstrap.ts`. If the
+   key reads more than one organization, also set `POSTHOG_ORGANIZATION_ID`. Then
+   `unset POSTHOG_PERSONAL_API_KEY`.
+4. It prints each project's id, and no key of any kind. Copy each environment's project key, the
+   public key clients send events with, from PostHog: the project, Settings, Project, "Project API
+   key". Set it for the builds, for example `gh secret set EXPO_PUBLIC_POSTHOG_KEY --env staging`
+   (it prompts for the value), and the same for `VITE_POSTHOG_KEY` and `PUBLIC_POSTHOG_KEY`, with
+   `--env production` for production's key. `POSTHOG_HOST` stays `https://eu.i.posthog.com`
+   (`.env.example`).
 
 ## Continuous deployment (`MOD-00-OPS-03`)
 

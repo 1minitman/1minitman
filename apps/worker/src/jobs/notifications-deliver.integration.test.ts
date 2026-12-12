@@ -1,7 +1,11 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { createDatabase, withWorkerTx, type Database } from '@1minitman/db';
-import type { TestTemplateCode } from '@1minitman/db/test-support';
+import {
+  acquireSharedTablesLock,
+  type TestTemplateCode,
+  withSharedTablesLock,
+} from '@1minitman/db/test-support';
 import {
   createRecordingSenders,
   createTwilioSmsSender,
@@ -110,7 +114,17 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     memberId = member!.id;
   });
 
+  // Delivery takes the oldest due row in the whole table, so these tests also take rows other
+  // suites queued (the API's invite mail, whose sealed token delivery strips). Each test holds the
+  // shared lock, which the API tests that read their queued rows take too.
+  let releaseLock: (() => Promise<void>) | undefined;
+  beforeEach(async () => {
+    releaseLock = await acquireSharedTablesLock(workerUrl);
+  }, 120_000);
+
   afterEach(async () => {
+    await releaseLock?.();
+    releaseLock = undefined;
     if (made.length > 0) await owner`DELETE FROM notifications WHERE id IN ${owner(made)}`;
     made.length = 0;
   });
@@ -118,7 +132,8 @@ describe.skipIf(!ready)('notifications.deliver', () => {
   afterAll(async () => {
     await owner`DELETE FROM inbox_items WHERE user_id = ${memberId}`;
     await clearTest();
-    await owner`DELETE FROM users WHERE id = ${memberId}`;
+    // The cascade must not deadlock with partition DDL (40P01): under the shared lock.
+    await withSharedTablesLock(() => owner`DELETE FROM users WHERE id = ${memberId}`, migrationUrl);
     await Promise.all([owner.end(), worker.close()]);
   });
 

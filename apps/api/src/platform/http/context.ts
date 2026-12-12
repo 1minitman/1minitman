@@ -16,5 +16,10 @@ export interface AppVariables {
   admin?: AdminPrincipal;
   /** Set by `requireIfMatch()`: the entity tag of `If-Match`; read it with `expectedVersion(c)`. */
   ifMatch?: string;
+  /**
+   * Cloudflare's visitor city (`cf-ipcity`), set by `edgeCity()` only where the deployment trusts
+   * the edge to have written it (`TRUST_EDGE_CITY_HEADER`, TRX-182). Display only.
+   */
+  edgeCity?: string;
 }
 export type AppEnv = { Variables: AppVariables };

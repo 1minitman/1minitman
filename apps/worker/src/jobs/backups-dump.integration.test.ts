@@ -73,10 +73,15 @@ describe.skipIf(!backupTestsReady)('backups.dump end to end', () => {
     worker = createDatabase({ url: workerUrl ?? '', surface: 'worker', appEnv: 'local', max: 2 });
     admin = postgres(migrationUrl ?? '', { max: 1, onnotice: () => {} });
   });
+  // The restore target is a full copy of the schema, and DROP DATABASE requests a checkpoint: on
+  // a busy CI runner that took longer than the 5 s default and failed the suite after its test
+  // had passed (run 48827204422, P-0350). WITH (FORCE) ends any session still on the target; the
+  // hook gets its own bound, and the clients that need no database close first.
   afterAll(async () => {
+    await Promise.all([worker.close(), s3.stop()]);
     await admin.unsafe(`DROP DATABASE IF EXISTS ${restoreName} WITH (FORCE)`);
-    await Promise.all([admin.end(), worker.close(), s3.stop()]);
-  });
+    await admin.end();
+  }, 60_000);
 
   test('a dump of the test database is stored encrypted and restores into an empty database', async () => {
     // Concurrent test files insert and delete rows while this runs, so counts taken before or
