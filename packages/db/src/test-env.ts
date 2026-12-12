@@ -18,10 +18,43 @@ export const TEST_CATALOGUE_KEY_PREFIX = 'test_';
 export const TEST_LANGUAGE_CODE = /^q[a-t][a-z](-[A-Z]{2})?$/;
 /** Countries tests add: ISO 3166-1 leaves `QM`–`QZ` to users; no seed takes one. */
 export const TEST_COUNTRY_CODES: readonly string[] = [...'MNOPQRSTUVWXYZ'].map((c) => `Q${c}`);
+/**
+ * `admin_area` prefix of the cities tests add in a real (seeded) country: no seeded city has an
+ * admin area starting `t-`, so the seeds test leaves these rows out (MOD-00-QA-followup-shared-db-sweep).
+ */
+export const TEST_ADMIN_AREA_PREFIX = 't-';
 /** Their dial code: +999 is reserved by the ITU and dials no country. */
 export const TEST_DIAL_CODE = '+999';
 /** Store URLs of the app versions tests add: the `.invalid` name never resolves (RFC 2606). */
 export const TEST_STORE_URL_PREFIX = 'https://test.invalid/';
+/**
+ * Notification template codes tests add: `N80`–`N99`. The seeds use `N01`–`N39` and `W01`–`W08`
+ * (migrations 0033 and 0034), so a test that reads every template leaves these out, and each
+ * suite that adds templates takes its codes from here (MOD-11-QA-followup-notification-copy-test-codes).
+ */
+export const TEST_TEMPLATE_CODES = [
+  'N80',
+  'N81',
+  'N82',
+  'N83',
+  'N84',
+  'N85',
+  'N86',
+  'N87',
+  'N88',
+  'N89',
+  'N90',
+  'N91',
+  'N92',
+  'N93',
+  'N94',
+  'N95',
+  'N96',
+  'N97',
+  'N98',
+  'N99',
+] as const;
+export type TestTemplateCode = (typeof TEST_TEMPLATE_CODES)[number];
 /** Secret references tests set on a seeded vendor, cleared again afterwards. */
 export const TEST_SECRET_REF_PREFIX = 'vault://test/';
 

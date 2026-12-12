@@ -16,9 +16,21 @@ import type { AdminCheckInput } from '../../platform/auth/admin';
 import { testAppDeps } from '../../platform/observability/test-support';
 import { adminScopes, createAdminAccess, scopeAllows, type AdminAccess } from './index';
 import { sessionCookie } from './infrastructure/session-cookie';
+import { uuidTextArray } from './infrastructure/rbac-reader';
 
 // MOD-01-API-07: roles, permissions and grants (rules 25–31; [ADM A05]) through the approval
 // engine, and the coordinator's decisions of 8 Dec 2026 (TRX-115).
+
+describe('uuidTextArray (TRX-183)', () => {
+  test('binds uuids as one array literal and refuses anything else', () => {
+    const id = '01a263f4-e9de-7eee-8eab-0354767d5c21';
+    expect(() => uuidTextArray([id, crypto.randomUUID()])).not.toThrow();
+    expect(() => uuidTextArray([])).not.toThrow();
+    for (const bad of ['a,b', '{x}', `${id}"`, 'not-a-uuid']) {
+      expect(() => uuidTextArray([id, bad])).toThrow('uuidTextArray takes uuids only');
+    }
+  });
+});
 
 const url = process.env.ADMIN_DATABASE_URL;
 
@@ -172,6 +184,16 @@ describe.skipIf(!url)('roles and grants on PostgreSQL (rules 25–31)', () => {
     return access.approvals.approve(actor(decider), asked.approvalId, null);
   };
 
+  /** The approval's `target_id` and its action's audit row's, after execution (TRX-178). */
+  const targetsOf = async (approvalId: string, action: string) => {
+    const [row] = await database.db.execute<{ approval: string | null; audit: string | null }>(sql`
+      SELECT a.target_id AS approval,
+             (SELECT l.target_id FROM admin_audit_log l
+               WHERE l.approval_id = a.id AND l.action = ${action}) AS audit
+        FROM admin_approvals a WHERE a.id = ${approvalId}::uuid`);
+    return row;
+  };
+
   const permissionsOf = async (roleId: string) =>
     (
       await database.db
@@ -230,6 +252,12 @@ describe.skipIf(!url)('roles and grants on PostgreSQL (rules 25–31)', () => {
       .where(eq(adminRoles.key, `c_reviewer_${letters}`));
     expect(copy?.isSystem).toBe(false);
     expect(await permissionsOf(copy?.id ?? '')).toEqual(await permissionsOf(reviewer));
+    // The clone's request names the role it made (TRX-178).
+    expect(clone.ok && clone.approval.targetId).toBe(copy?.id ?? null);
+    expect(await targetsOf(clone.ok ? clone.approval.id : '', 'role.clone')).toEqual({
+      approval: copy?.id ?? null,
+      audit: copy?.id ?? null,
+    });
   });
 
   test('create: a key in use is 409 duplicate; a missing dependency is 422 naming it', async () => {
@@ -251,6 +279,15 @@ describe.skipIf(!url)('roles and grants on PostgreSQL (rules 25–31)', () => {
       permissions: ['users.ban', 'users.read'],
     });
     expect(made.ok).toBe(true);
+    // The request names the role it made (TRX-178).
+    const [created] = await database.db
+      .select({ id: adminRoles.id })
+      .from(adminRoles)
+      .where(eq(adminRoles.key, key));
+    expect(await targetsOf(made.ok ? made.approval.id : '', 'role.create')).toEqual({
+      approval: created?.id ?? null,
+      audit: created?.id ?? null,
+    });
     expect(await ask(manager, 'role.create', null, { ...base, permissions: [] })).toMatchObject({
       ok: false,
       code: 'duplicate',
@@ -931,6 +968,140 @@ describe.skipIf(!url)('roles and grants on PostgreSQL (rules 25–31)', () => {
           })
         ).status,
       ).toBe(422);
+    });
+
+    test("a role's history (TRX-183): its rows and its grants', under roles.read, without what audit.read alone shows", async () => {
+      const custom = await role('history', ['users.read']);
+      const other = await role('history_other', ['users.read']);
+      const subject = await makeAdmin('history-subject');
+      const day = 86_400_000;
+      const grantOf = (roleId: string) => ({
+        role_id: roleId,
+        scope_kind: 'global',
+        scope_value: null,
+        expires_at: new Date(Date.now() + day).toISOString(),
+      });
+      expect((await through('role.update', custom, { name: 'History renamed' })).ok).toBe(true);
+      expect((await through('grant.create', subject.adminId, grantOf(custom))).ok).toBe(true);
+      // The grantee's grant of another role, and an unrelated row on the grantee that names the
+      // role in `after` and carries an IP: neither is this role's history.
+      expect((await through('grant.create', subject.adminId, grantOf(other))).ok).toBe(true);
+      const [given] = await database.db
+        .select({ id: adminUserRoles.id })
+        .from(adminUserRoles)
+        .where(and(eq(adminUserRoles.adminId, subject.adminId), eq(adminUserRoles.roleId, custom)));
+      const grantId = given?.id ?? '';
+      const later = new Date(Date.now() + 2 * day).toISOString();
+      expect((await through('grant.extend', grantId, { expires_at: later })).ok).toBe(true);
+      await withAdminTx(database, (tx) =>
+        tx.insert(adminAuditLog).values([
+          {
+            adminId: manager.adminId,
+            action: 'admin.update',
+            targetType: 'admin_user',
+            targetId: subject.adminId,
+            after: { role_id: custom, display_name: 'not this role' },
+            ip: '203.0.113.99',
+          },
+          // A role row with a field the history does not show.
+          {
+            adminId: manager.adminId,
+            sessionId: manager.sessionId,
+            action: 'role.update',
+            targetType: 'admin_role',
+            targetId: custom,
+            before: { name: 'History renamed', email: 'hidden@example.invalid' },
+            after: { name: 'History renamed', email: 'hidden@example.invalid' },
+            ip: '203.0.113.98',
+            userAgent: 'history-test',
+            requestId: 'history-req',
+          },
+        ]),
+      );
+
+      const outsider = await makeAdmin('history-outsider');
+      expect((await call(outsider, 'GET', `/roles/${custom}/history`)).status).toBe(403);
+      expect((await call(reader, 'GET', `/roles/${crypto.randomUUID()}/history`)).status).toBe(404);
+      expect((await call(reader, 'GET', `/roles/${custom}/history?sort=ip:desc`)).status).toBe(422);
+
+      type Entry = Record<string, unknown> & {
+        id: string;
+        action: string;
+        target_type: string;
+        after: Record<string, unknown> | null;
+        before: Record<string, unknown> | null;
+      };
+      const res = await call(reader, 'GET', `/roles/${custom}/history`);
+      expect(res.status).toBe(200);
+      const page = (await res.json()) as { items: Entry[]; next_cursor: string | null };
+      expect(page.next_cursor).toBeNull();
+      expect(page.items.map((row) => row.action).sort()).toEqual(
+        [
+          'role.update.request',
+          'role.update',
+          'grant.create',
+          'grant.extend.request',
+          'grant.extend',
+          'role.update',
+        ].sort(),
+      );
+      const fields = [
+        'id',
+        'created_at',
+        'actor_kind',
+        'admin_id',
+        'admin_display_name',
+        'action',
+        'target_type',
+        'target_id',
+        'grantee_id',
+        'grantee_display_name',
+        'reason',
+        'approval_id',
+        'before',
+        'after',
+      ].sort();
+      for (const row of page.items) expect(Object.keys(row).sort()).toEqual(fields);
+      expect(JSON.stringify(page)).not.toMatch(/203\.0\.113|history-test|history-req|hidden@/);
+
+      const created = page.items.find((row) => row.action === 'grant.create');
+      expect(created).toMatchObject({
+        target_type: 'admin_user',
+        target_id: subject.adminId,
+        grantee_id: subject.adminId,
+        grantee_display_name: 'history-subject',
+        // The executed row is written by the approver.
+        admin_display_name: 'decider',
+        reason: REASON,
+      });
+      expect(created?.after).toMatchObject({ role_id: custom, scope_kind: 'global' });
+      const extended = page.items.find((row) => row.action === 'grant.extend');
+      expect(extended).toMatchObject({
+        target_type: 'admin_user_role',
+        target_id: grantId,
+        grantee_display_name: 'history-subject',
+      });
+      expect(extended?.after).toMatchObject({ expires_at: later, replaces: grantId });
+      const own = page.items.filter((row) => row.target_type === 'admin_role');
+      for (const row of own) expect(row).toMatchObject({ grantee_id: null, target_id: custom });
+      expect(own.find((row) => row.after?.['name'] === 'History renamed')?.after).toEqual({
+        name: 'History renamed',
+      });
+
+      // Newest first by default; `created_at:asc` is the same rows the other way.
+      const times = page.items.map((row) => `${String(row.created_at)} ${row.id.padStart(20)}`);
+      expect(times).toEqual([...times].sort().reverse());
+      const ascending = (await (
+        await call(reader, 'GET', `/roles/${custom}/history?sort=created_at:asc`)
+      ).json()) as { items: Entry[] };
+      expect(ascending.items.map((row) => row.id)).toEqual(
+        page.items.map((row) => row.id).reverse(),
+      );
+      // The other role's history has its own grant, and none of this role's rows.
+      const others = (await (await call(reader, 'GET', `/roles/${other}/history`)).json()) as {
+        items: Entry[];
+      };
+      expect(others.items.map((row) => row.action)).toEqual(['grant.create']);
     });
   });
 });

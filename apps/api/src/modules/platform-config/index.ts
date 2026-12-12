@@ -8,6 +8,8 @@ import {
   createConfigBootstrap,
   NO_PUBLISHES,
   type CatalogueVersions,
+  type OAuthClientIds,
+  type SignInMethods,
   type ConfigBootstrapReader,
 } from './application/bootstrap';
 import { createPlatformConfig, type PlatformConfig } from './application/platform-config';
@@ -158,11 +160,17 @@ export const createConfigBootstrapModule = (deps: {
   database: Database;
   config: PlatformConfig;
   catalogueVersions?: CatalogueVersions;
+  /** The public OAuth client ids (TRX-171); absent, both read null. */
+  oauthClientIds?: OAuthClientIds;
+  /** Whether phone sign-in is offered (TRX-194); absent, it reads false. */
+  signInMethods?: () => SignInMethods;
 }): ConfigBootstrapReader =>
   createConfigBootstrap({
     config: deps.config,
     source: createPostgresBootstrapSource(deps.database),
     catalogueVersions: deps.catalogueVersions ?? NO_PUBLISHES,
+    ...(deps.oauthClientIds ? { oauthClientIds: deps.oauthClientIds } : {}),
+    ...(deps.signInMethods ? { signInMethods: deps.signInMethods } : {}),
   });
 
 /** Read-only mode for member writes (MOD-02-API-04, rule 12) on the member login. */

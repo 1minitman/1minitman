@@ -207,21 +207,26 @@ module "access" {
 
   # Order, so the website's host is never without Access: the site's own application exists
   # before the host leaves this one, and when the variable is turned off the host is back here
-  # before the site's application is destroyed. For a moment both list the host. If Cloudflare
-  # refuses that overlap the apply stops before this application changes, with the host still
-  # protected here; do not work around it (infra/README.md).
+  # before the site's application is destroyed. For a moment both cover the host: this one as
+  # the bare host, the site's as `<host>/*` (Cloudflare refused the same bare host in two
+  # applications, 409 code 12132, on 11 Dec 2026). If Cloudflare refuses this overlap too, the
+  # apply stops before this application changes, with the host still protected here; do not work
+  # around it (infra/README.md).
   depends_on = [module.access_site]
 }
 
 # The website's custom host alone, with the same e-mail allow list plus the Service Auth policy
-# of the deploy's header check (MOD-00-OPS-03 follow-up). Off by default.
+# of the deploy's header check (MOD-00-OPS-03 follow-up). Off by default. Its destination is the
+# host with every path, `<host>/*`: it covers what the bare host covers (the host and every path
+# under it, per Cloudflare's application paths), and is not the same destination as the bare host
+# the shared application lists until the switch completes (MOD-00-OPS-followup-site-access-overlap).
 module "access_site" {
   source = "../../modules/access_app"
   count  = var.access_header_check_token ? 1 : 0
 
   account_id            = var.cloudflare_account_id
   name                  = "1minitman ${local.env} site"
-  destinations          = local.site_access_hosts
+  destinations          = [for host in local.site_access_hosts : "${host}/*"]
   allowed_emails        = var.access_allowed_emails
   allowed_email_domains = var.access_allowed_email_domains
   session_duration      = var.access_session_duration
@@ -277,6 +282,91 @@ resource "cloudflare_workers_route" "admin_edge" {
     precondition {
       condition     = local.admin_zone == var.zone_name
       error_message = "The admin host must be in the API's zone (zone_name) for the admin edge to pass the caller's address; put the API on a proxied host in the admin zone first."
+    }
+  }
+}
+
+# Website maintenance edge (MOD-02-WEB-02b, GAP-MOD00-56 (c), [WEB W39]): a real 503 with
+# Retry-After on the site's form pages while maintenance is on; every other path never reaches
+# the Worker. Only adds: a script and one route per listed path, none while the list is empty.
+# Off by default (site_maintenance_edge). Workers' free tier; token needs Workers Scripts Edit
+# and Workers Routes Edit (infra/README.md).
+locals {
+  site_zone        = try(coalesce(var.pages_hosts["site"].zone_name, var.zone_name), null)
+  site_maintenance = var.site_maintenance_edge && local.site_host != null
+}
+
+resource "cloudflare_workers_script" "site_maintenance" {
+  count = local.site_maintenance ? 1 : 0
+
+  account_id         = var.cloudflare_account_id
+  script_name        = "1minitman-${local.env}-site-maintenance"
+  content            = file("${path.module}/../../../workers/site-maintenance/worker.js")
+  main_module        = "worker.js"
+  compatibility_date = "2026-12-01"
+
+  bindings = [
+    { type = "plain_text", name = "CONFIG_URL", text = "https://${var.api_hostname}/public/v1/config" },
+    {
+      type = "plain_text"
+      name = "FORMS"
+      text = jsonencode({ for path, form in var.site_maintenance_paths : "${local.site_host}${path}" => form })
+    },
+    # The config read is a same-zone subrequest the zone's Transform Rule does not reach, so the
+    # Worker sends X-Origin-Secret itself, as the admin edge does (P-0280).
+    { type = "secret_text", name = "ORIGIN_SHARED_SECRET", text = var.origin_shared_secret },
+  ]
+
+  lifecycle {
+    precondition {
+      condition     = var.origin_shared_secret != null
+      error_message = "The website maintenance edge needs origin_shared_secret (TF_VAR_origin_shared_secret, the value Railway's ORIGIN_SHARED_SECRET holds): without it the API's origin lock refuses the config read and the Worker never pauses a page."
+    }
+  }
+}
+
+resource "cloudflare_workers_route" "site_maintenance" {
+  for_each = local.site_maintenance ? var.site_maintenance_paths : {}
+
+  zone_id = data.cloudflare_zone.pages[local.site_zone].zone_id
+  pattern = "${local.site_host}${each.key}"
+  script  = cloudflare_workers_script.site_maintenance[0].script_name
+}
+
+# Location echo (MOD-00-OPS-followup-location-headers, P-0340; GAP-MOD01-32, GAP-MOD01-58): for
+# the spoof test of the visitor-location headers. Staging only (this root), on the website host
+# behind its own Access application, so only the header-check service token or an allowed
+# sign-in reaches it. Answers only the location headers and request.cf fields. Off by default
+# (location_echo_edge); turned off again right after the test.
+locals {
+  location_echo = var.location_echo_edge && local.site_own_access
+}
+
+resource "cloudflare_workers_script" "location_echo" {
+  count = local.location_echo ? 1 : 0
+
+  account_id         = var.cloudflare_account_id
+  script_name        = "1minitman-${local.env}-location-echo"
+  content            = file("${path.module}/../../../workers/location-echo/worker.js")
+  main_module        = "worker.js"
+  compatibility_date = "2026-12-01"
+}
+
+resource "cloudflare_workers_route" "location_echo" {
+  count = local.location_echo ? 1 : 0
+
+  zone_id = data.cloudflare_zone.pages[local.site_zone].zone_id
+  pattern = "${local.site_host}/__edge-location"
+  script  = cloudflare_workers_script.location_echo[0].script_name
+
+  lifecycle {
+    precondition {
+      condition     = local.env == "staging" && contains(local.site_access_hosts, local.site_host)
+      error_message = "The location echo runs on staging only, on the website host its own Access application covers."
+    }
+    precondition {
+      condition     = local.site_zone == var.zone_name
+      error_message = "The website host must be in zone_name: the managed transform under test is set on that zone (envs/edge)."
     }
   }
 }

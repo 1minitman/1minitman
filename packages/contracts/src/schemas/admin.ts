@@ -1,5 +1,5 @@
 import { z } from '@hono/zod-openapi';
-import { cursorPage, directedListQuerySchema, listQuerySchema } from './pagination';
+import { cursorPage, directedListQuerySchema } from './pagination';
 import { EnvironmentSchema } from './system';
 import { boundedText } from './text';
 
@@ -746,7 +746,7 @@ export type AuditFilters = z.infer<typeof AuditFiltersSchema>;
  * (rule 39); a wider range is a 422 `out_of_range` on `to`. Newest first unless
  * `sort=created_at:asc` ([ADM §1.4] `sort=<field>:<asc|desc>`).
  */
-export const AuditListQuerySchema = listQuerySchema(
+export const AuditListQuerySchema = directedListQuerySchema(
   ['created_at:desc', 'created_at:asc'],
   'created_at:desc',
 )
@@ -775,6 +775,44 @@ export const AuditEntrySchema = z
   .openapi('AuditEntry');
 
 export const AuditEntryPageSchema = cursorPage(AuditEntrySchema).openapi('AuditEntryPage');
+
+/**
+ * `GET /roles/{role_id}/history` ([ADM A05] "History (audit rows for this role)"; TRX-183): the
+ * role's own rows (`admin_role`), the rows of its grants (`admin_user_role`) and the executed
+ * `grant.create` rows that gave it (`admin_user`, `after.role_id`). Served under `roles.read`, not
+ * `audit.read`, so a row carries no session, IP, user agent or request id, the grantee comes as a
+ * display name, and `before` and `after` keep only the role and grant fields.
+ */
+export const AdminRoleHistoryQuerySchema = directedListQuerySchema(
+  ['created_at:desc', 'created_at:asc'],
+  'created_at:desc',
+);
+
+export const ROLE_HISTORY_TARGET_TYPES = ['admin_role', 'admin_user_role', 'admin_user'] as const;
+
+export const AdminRoleHistoryEntrySchema = z
+  .object({
+    id: BigintTextSchema,
+    created_at: z.iso.datetime(),
+    actor_kind: z.enum(AUDIT_ACTOR_KINDS),
+    admin_id: z.uuid().nullable(),
+    admin_display_name: z.string().nullable(),
+    action: z.string(),
+    target_type: z.enum(ROLE_HISTORY_TARGET_TYPES),
+    target_id: z.string().nullable(),
+    /** The admin a grant row is about; null on the role's own rows. */
+    grantee_id: z.uuid().nullable(),
+    grantee_display_name: z.string().nullable(),
+    reason: z.string().nullable(),
+    approval_id: z.uuid().nullable(),
+    before: z.record(z.string(), z.unknown()).nullable(),
+    after: z.record(z.string(), z.unknown()).nullable(),
+  })
+  .openapi('AdminRoleHistoryEntry');
+
+export const AdminRoleHistoryPageSchema = cursorPage(AdminRoleHistoryEntrySchema).openapi(
+  'AdminRoleHistoryPage',
+);
 
 /**
  * Where a row stands in the chain (TRX-117 (5) as amended by TRX-119), read from the latest
@@ -828,10 +866,60 @@ export const AuditChainRunSchema = z
   })
   .openapi('AuditChainRun');
 
-/** `GET /audit/chain-status`: the latest run by start time, or null before the first. */
+/**
+ * `GET /audit/chain-status`: the latest nightly run by start time (`run_by` null), and apart from
+ * it the latest "Verify range now" run (TRX-181). A range check covers 7 days at most, so a clean
+ * one never stands for the whole chain: it never takes the nightly run's place.
+ */
 export const AuditChainStatusSchema = z
-  .object({ run: AuditChainRunSchema.nullable() })
+  .object({
+    /** The latest nightly run, running or finished; null before the first. */
+    run: AuditChainRunSchema.nullable(),
+    /** The latest range check (`run_by` set), running or finished; null before the first. */
+    range_run: AuditChainRunSchema.nullable(),
+  })
   .openapi('AuditChainStatus');
+
+/**
+ * "Verify range now" ([ADM A07], GAP-MOD01-39, TRX-181): a check of at most 7 days, as the CHECK
+ * on `admin_audit_chain_runs` holds every run with `run_by`. The span is the schema's, so it is a
+ * constant here and not a setting.
+ */
+export const AUDIT_VERIFY_RANGE_MAX_DAYS = 7;
+/** The job a range check runs as. */
+export const AUDIT_VERIFY_CHAIN_JOB = 'audit.verify_chain';
+
+/** `POST /audit/chain-runs`: the range to check (other keys are dropped, as on every admin body). */
+export const AuditChainRunRequestSchema = z
+  .object({
+    from: z.iso.datetime({ offset: true }),
+    to: z.iso.datetime({ offset: true }),
+  })
+  .openapi('AuditChainRunRequest');
+
+/** The job's stored `job_run_requests.params`: the range and nothing else. */
+export const AuditChainRunParamsSchema = AuditChainRunRequestSchema.strict();
+
+export const AuditChainRunRequestedSchema = z
+  .object({
+    /** The `job_run_requests` row; the run itself shows in `GET /audit/chain-status`. */
+    request_id: z.uuid(),
+  })
+  .openapi('AuditChainRunRequested');
+
+/**
+ * Jobs whose runs carry parameters (`job_run_requests.params`, TRX-181), with the one route that
+ * files them. The Jobs page's run and retry refuse such a job, and the worker refuses a request
+ * for it whose parameters do not parse. Every other job takes none.
+ */
+export const JOB_RUN_PARAMS: Readonly<
+  Record<string, { schema: z.ZodType<Record<string, unknown>>; filedBy: string }>
+> = {
+  [AUDIT_VERIFY_CHAIN_JOB]: {
+    schema: AuditChainRunParamsSchema,
+    filedBy: 'POST /audit/chain-runs',
+  },
+};
 
 /**
  * `POST /audit/exports` (rule 40): at most one year, CSV or JSONL. The file always carries
@@ -872,7 +960,7 @@ export const AdminExportSchema = z
  * `GET /exports` (GAP-MOD01-05 (d), TRX-118): the caller's own exports, newest first. Filters:
  * `status`, and `module` (the console page code, `A07`).
  */
-export const AdminExportListQuerySchema = listQuerySchema(
+export const AdminExportListQuerySchema = directedListQuerySchema(
   ['created_at:desc'],
   'created_at:desc',
 ).extend({
@@ -932,10 +1020,10 @@ export const AdminSecurityAlertSchema = z
 export const AdminSecurityAlertPageSchema =
   cursorPage(AdminSecurityAlertSchema).openapi('AdminSecurityAlertPage');
 
-/** `GET /security-alerts`: newest first; filters are joined with "and". */
-export const AdminSecurityAlertListQuerySchema = listQuerySchema(
-  ['created_at'],
-  'created_at',
+/** `GET /security-alerts`: newest first (`created_at:desc`); filters are joined with "and". */
+export const AdminSecurityAlertListQuerySchema = directedListQuerySchema(
+  ['created_at:desc'],
+  'created_at:desc',
 ).extend({
   admin_id: z.uuid().optional(),
   status: z.enum(ADMIN_ALERT_STATUSES).optional(),
@@ -1003,23 +1091,24 @@ export const ADMIN_LIST_SORTS = ['created_at:desc', 'display_name:asc'] as const
  * (TRX-120): the status filter and `inactive_days` cover them. `q` is an exact e-mail when it holds
  * `@`, otherwise the start of either name.
  */
-export const AdminUserListQuerySchema = listQuerySchema(ADMIN_LIST_SORTS, 'created_at:desc').extend(
-  {
-    status: z.enum(ADMIN_STATUSES).optional(),
-    role: z
-      .string()
-      .regex(/^[a-z_]{3,40}$/)
-      .optional(),
-    country: z
-      .string()
-      .regex(/^[A-Z]{2}$/)
-      .optional(),
-    mfa_gap: z.enum(['true', 'false']).optional(),
-    /** No audit row in this many days. */
-    inactive_days: z.enum(['30', '60', '90']).optional(),
-    q: z.string().trim().min(1).max(254).optional(),
-  },
-);
+export const AdminUserListQuerySchema = directedListQuerySchema(
+  ADMIN_LIST_SORTS,
+  'created_at:desc',
+).extend({
+  status: z.enum(ADMIN_STATUSES).optional(),
+  role: z
+    .string()
+    .regex(/^[a-z_]{3,40}$/)
+    .optional(),
+  country: z
+    .string()
+    .regex(/^[A-Z]{2}$/)
+    .optional(),
+  mfa_gap: z.enum(['true', 'false']).optional(),
+  /** No audit row in this many days. */
+  inactive_days: z.enum(['30', '60', '90']).optional(),
+  q: z.string().trim().min(1).max(254).optional(),
+});
 
 export const AdminUserRoleChipSchema = z.object({
   key: z.string(),
@@ -1147,7 +1236,7 @@ export const AdminDevicePageSchema = cursorPage(AdminDeviceSchema).openapi('Admi
  * `GET /admin-devices`: newest first. Without `admins.manage` only the caller's own devices, and
  * `admin_id` of another admin is 403; with it, everyone's unless `admin_id` is given.
  */
-export const AdminDeviceListQuerySchema = listQuerySchema(
+export const AdminDeviceListQuerySchema = directedListQuerySchema(
   ['registered_at:desc'],
   'registered_at:desc',
 ).extend({

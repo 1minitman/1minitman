@@ -44,10 +44,33 @@ export interface BootstrapQuery {
 
 const iso = (date: Date | null) => (date ? date.toISOString() : null);
 
+/**
+ * The public OAuth client ids (TRX-171): the audiences the API already checks Google and Apple id
+ * tokens against (`GOOGLE_OAUTH_WEB_CLIENT_ID`, `APPLE_SERVICES_ID`). A client id is public by
+ * design; an empty one is null.
+ */
+export interface OAuthClientIds {
+  googleWeb?: string | undefined;
+  appleServices?: string | undefined;
+}
+
+const orNull = (value: string | undefined) => (value ? value : null);
+
+/** `sign_in` in the bootstrap (TRX-194): whether P1 is offered. */
+export interface SignInMethods {
+  phone: boolean;
+}
+
 export const createConfigBootstrap = (deps: {
   config: PlatformConfig;
   source: BootstrapSource;
   catalogueVersions: CatalogueVersions;
+  oauthClientIds?: OAuthClientIds;
+  /**
+   * The sign-in methods a client may offer besides e-mail (GAP-MOD03-99): phone sign-in only where
+   * the phone module says it can work. Asked on every call; absent, phone reads false.
+   */
+  signInMethods?: () => SignInMethods;
   now?: () => Date;
 }) => {
   const now = deps.now ?? (() => new Date());
@@ -119,6 +142,11 @@ export const createConfigBootstrap = (deps: {
       })),
       i18n,
       contacts,
+      oauth: {
+        google_web_client_id: orNull(deps.oauthClientIds?.googleWeb),
+        apple_services_id: orNull(deps.oauthClientIds?.appleServices),
+      },
+      sign_in: { phone: deps.signInMethods?.().phone ?? false },
     };
   };
 };

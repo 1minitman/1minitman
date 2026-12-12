@@ -537,11 +537,18 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
       [configChangedEvent({ kind: 'flag', key: flag, action: 'config.flag.create' })],
       [configChangedEvent({ kind: 'remote_config', key, action: 'config.remote.update' })],
     ]);
+    // Only the config notices this test can cause: a break-glass close in another suite notifies
+    // every super admin, this grant's admin too (`breakglass.closed`; P-0293).
     expect([
       await database.db
         .select({ type: adminNotifications.type })
         .from(adminNotifications)
-        .where(eq(adminNotifications.adminId, glassGrant.adminId)),
+        .where(
+          and(
+            eq(adminNotifications.adminId, glassGrant.adminId),
+            like(adminNotifications.type, 'config.%'),
+          ),
+        ),
       news.filter((item) => item.adminId === glassGrant.adminId),
     ]).toEqual([[], []]);
   });
@@ -786,27 +793,34 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
           tx.execute(sql`UPDATE remote_config SET value = ${JSON.stringify(value)}::jsonb
                           WHERE key = ${key}`),
         );
-      await setIdle('admin.session_idle_warning_minutes', 2);
-      try {
-        let second: Promise<unknown> | undefined;
-        await withAdminTx(database, async (tx) => {
-          const key = 'admin.session_idle_warning_minutes';
-          expect(await executor.check?.(tx, key, { value: 5 })).toBeNull();
-          second = withAdminTx(
-            database,
-            async (other) =>
-              (await executor.check?.(other, 'admin.session_idle_minutes', { value: 5 })) ?? null,
+      // These are seeded keys: changed and put back under the shared lock the db seeds test
+      // reads them under, and put back to what they held, not to fixed numbers.
+      const keys = ['admin.session_idle_warning_minutes', 'admin.session_idle_minutes'];
+      await withSharedTablesLock(async () => {
+        const held = await database.sql<{ key: string; value: number }[]>`
+        SELECT key, value FROM remote_config WHERE key IN ${database.sql(keys)}`;
+        expect(held).toHaveLength(2);
+        await setIdle('admin.session_idle_warning_minutes', 2);
+        try {
+          let second: Promise<unknown> | undefined;
+          await withAdminTx(database, async (tx) => {
+            const key = 'admin.session_idle_warning_minutes';
+            expect(await executor.check?.(tx, key, { value: 5 })).toBeNull();
+            second = withAdminTx(
+              database,
+              async (other) =>
+                (await executor.check?.(other, 'admin.session_idle_minutes', { value: 5 })) ?? null,
+            );
+            await Bun.sleep(200);
+            await tx.execute(sql`UPDATE remote_config SET value = '5'::jsonb WHERE key = ${key}`);
+          });
+          expect(JSON.stringify(await second)).toContain(
+            'MOD-01 rule 46: must stay above the idle warning (5 minutes)',
           );
-          await Bun.sleep(200);
-          await tx.execute(sql`UPDATE remote_config SET value = '5'::jsonb WHERE key = ${key}`);
-        });
-        expect(JSON.stringify(await second)).toContain(
-          'MOD-01 rule 46: must stay above the idle warning (5 minutes)',
-        );
-      } finally {
-        await setIdle('admin.session_idle_warning_minutes', 5);
-        await setIdle('admin.session_idle_minutes', 30);
-      }
+        } finally {
+          for (const row of held) await setIdle(row.key, Number(row.value));
+        }
+      }, url);
     });
 
     test('the list filters by group and pages by key', async () => {
@@ -930,6 +944,14 @@ describe.skipIf(!url)('the admin config API on PostgreSQL', () => {
       ).find((item) => item.approval_id === id);
       expect(created?.is_active).toBe(true);
       windowIds.push(created?.id ?? '');
+      // The request names the window it made, as does its audit row (TRX-178).
+      const [named] = await database.db.execute<{ approval: string | null; audit: string | null }>(
+        sql`SELECT a.target_id AS approval,
+                   (SELECT l.target_id FROM admin_audit_log l
+                     WHERE l.approval_id = a.id AND l.action = 'config.maintenance.start') AS audit
+              FROM admin_approvals a WHERE a.id = ${id}::uuid`,
+      );
+      expect(named).toEqual({ approval: created?.id ?? null, audit: created?.id ?? null });
     });
 
     test('a window already over, or ending before it starts, is 422', async () => {

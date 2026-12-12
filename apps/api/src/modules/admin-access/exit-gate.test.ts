@@ -55,9 +55,7 @@ const EXIT_GATE: Record<number, Row> = {
       `${CONTRACT} › every admin write in the OpenAPI document has a row, and every row a write`,
     ],
     record:
-      'P-0166: API gate items 1–5 passed, with the exceptions GAP-MOD01-39, GAP-MOD01-32 and rule 46',
-    ownerPending:
-      'The owner runs API gate item 6 on staging: invite → password → MFA → session through the API alone, and a sign-in without a second factor is impossible',
+      'P-0166: API gate items 1–5 passed, with the exceptions GAP-MOD01-39, GAP-MOD01-32 and rule 46; P-0272: item 6 walked on staging by the owner, 11 Dec 2026 (invite → password → MFA → session through the API alone, no sign-in without a second factor)',
   },
   // Acceptance checklists of [ADM A02], A03, A05, A06, A07, A08 ticked on staging.
   2: {
@@ -147,7 +145,6 @@ const EXIT_GATE: Record<number, Row> = {
  * A gap that opens or closes fails the test until this list follows it.
  */
 const OPEN_GAPS: Record<string, string> = {
-  'GAP-MOD01-32': 'impossible travel, city and ASN on sessions wait on an owner edge setting',
   'GAP-MOD01-34': "device enforcement and device certificates are the owner's (production, guards)",
 };
 
@@ -156,7 +153,8 @@ type Status = 'open' | 'decided' | 'closed' | 'resolved' | 'deferred' | 'carried
 /**
  * How a §12 status cell reads, first match wins. `carried`: a named later task, module or test
  * builds it. `waits`: the cell names what waits on the gap and the row's decision is still open
- * or the owner's, so it counts as open. GAP-MOD01-33 (nothing until incident 10,000) is MOD-17's.
+ * or the owner's, so it counts as open. A re-homed gap is carried by the module named in its row
+ * (GAP-MOD01-33, MOD-17's since 11 Dec 2026, P-0311).
  */
 const STATUS_FORMS: [RegExp, Status][] = [
   [/^Open\b/, 'open'],
@@ -166,8 +164,7 @@ const STATUS_FORMS: [RegExp, Status][] = [
   [/^Resolved$/, 'resolved'],
   [/^No$/, 'resolved'],
   [/^Deferred: /, 'deferred'],
-  [/^Impossible travel; city and ASN on sessions$/, 'waits'],
-  [/^Nothing yet \(incident 10,000\)$/, 'carried'],
+  [/^Re-homed to MOD-\d\d §12$/, 'carried'],
   [/^Device enforcement; device certificates$/, 'waits'],
   [/^Audit contract test$/, 'carried'],
   [/^Owner: the module that creates each queue table$/, 'carried'],
@@ -228,7 +225,7 @@ describe("MOD-01's exit gate: items 1–10", () => {
   });
 
   test('the items still open are exactly those agreed', () => {
-    expect(itemsWhere((row) => row.ownerPending !== undefined)).toEqual([1, 2, 3, 4, 5, 6, 7, 9]);
+    expect(itemsWhere((row) => row.ownerPending !== undefined)).toEqual([2, 3, 4, 5, 6, 7, 9]);
     expect(itemsWhere((row) => row.pending !== undefined)).toEqual([2, 3]);
     expect(itemsWhere((row) => row.missing !== undefined)).toEqual([]);
     expect(itemsWhere((row) => row.limits !== undefined)).toEqual([8]);
@@ -258,6 +255,7 @@ describe("MOD-01's exit gate: items 1–10", () => {
     expect(classify('Owner decides; MOD-01-API-12 waits')).toBeUndefined();
     expect(classify('Part of MOD-01-API-04')).toBe('carried');
     expect(classify('`MOD-01-ADM-06b`')).toBe('carried');
+    expect(classify('Re-homed to MOD-17 §12')).toBe('carried');
   });
 
   test('item 8: what the scan does not reach is a decided §12 gap', async () => {

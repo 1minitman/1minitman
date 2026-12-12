@@ -65,3 +65,92 @@ resource "cloudflare_ruleset" "waf_custom" {
     }
   ]
 }
+
+# Visitor location headers (DEC-009, GAP-MOD01-32, GAP-MOD01-58; P-0340): Cloudflare's managed
+# request transform "Add visitor location headers" adds cf-ipcity, cf-ipcontinent, coordinates,
+# region and time zone to every proxied request in the zone; CF-IPCountry is sent without it.
+# Zone-wide, so applied here once per zone. Off by default. Only the request transform is listed;
+# whether a client's forged value is overwritten is what scripts/edge-location-spoof-test.mjs
+# measures, and the API trusts the city only with TRUST_EDGE_CITY_HEADER (P-0316).
+resource "cloudflare_managed_transforms" "this" {
+  count = var.visitor_location_headers ? 1 : 0
+
+  zone_id = var.zone_id
+  managed_request_headers = [
+    { id = "add_visitor_location_headers", enabled = true },
+  ]
+}
+
+# Staff mail routing (MOD-01-OPS-followup-staff-mail-routing, P-0342; GAP-MOD01-55): one staff
+# address on a subdomain of the zone, forwarded by Cloudflare Email Routing to a destination the
+# owner gives (never in the repository). Off while staff_mail_subdomain is empty. Cloudflare mails
+# the destination a verification link; nothing is forwarded until it is clicked.
+#
+# The zone already has Email Routing on, at its apex (outside Terraform). The subdomain therefore
+# needs only its own MX and SPF records, as plain DNS records (P-0360). Never the
+# `cloudflare_email_routing_dns` resource: its destroy calls Cloudflare's zone-wide "Disable Email
+# Routing" (DELETE /zones/{zone}/email/routing/dns, no subdomain sent), which would turn routing
+# off for the whole zone and remove the apex MX records. Destroying these records touches only the
+# subdomain. envs/edge/tests/staff_mail_routing.tftest.hcl holds that no such resource exists.
+locals {
+  staff_mail         = var.staff_mail_subdomain != ""
+  staff_mail_address = "${var.staff_mail_local_part}@${var.staff_mail_subdomain}"
+  # Cloudflare Email Routing's inbound hosts, with the priorities the zone's apex records carry.
+  staff_mail_mx = { route1 = 74, route2 = 84, route3 = 39 }
+}
+
+resource "cloudflare_dns_record" "staff_mail_mx" {
+  for_each = local.staff_mail ? local.staff_mail_mx : {}
+
+  zone_id  = var.zone_id
+  name     = var.staff_mail_subdomain
+  type     = "MX"
+  content  = "${each.key}.mx.cloudflare.net"
+  priority = each.value
+  proxied  = false
+  ttl      = 1
+  comment  = "Staff test mailbox (GAP-MOD01-55), Email Routing inbound, managed by Terraform"
+}
+
+resource "cloudflare_dns_record" "staff_mail_spf" {
+  count = local.staff_mail ? 1 : 0
+
+  zone_id = var.zone_id
+  name    = var.staff_mail_subdomain
+  type    = "TXT"
+  content = "\"v=spf1 include:_spf.mx.cloudflare.net ~all\""
+  proxied = false
+  ttl     = 1
+  comment = "Staff test mailbox (GAP-MOD01-55), Email Routing SPF, managed by Terraform"
+}
+
+resource "cloudflare_email_routing_address" "staff" {
+  count = local.staff_mail ? 1 : 0
+
+  account_id = var.account_id
+  email      = var.staff_mail_destination
+
+  lifecycle {
+    precondition {
+      condition     = var.account_id != null && var.staff_mail_destination != null
+      error_message = "Staff mail routing needs the account id and staff_mail_destination (TF_VAR_staff_mail_destination or the git-ignored terraform.tfvars)."
+    }
+  }
+}
+
+resource "cloudflare_email_routing_rule" "staff" {
+  count = local.staff_mail ? 1 : 0
+
+  zone_id = var.zone_id
+  name    = "Staff test mailbox (GAP-MOD01-55)"
+  enabled = true
+  matchers = [
+    { type = "literal", field = "to", value = local.staff_mail_address },
+  ]
+  actions = [
+    { type = "forward", value = [cloudflare_email_routing_address.staff[0].email] },
+  ]
+
+  depends_on = [cloudflare_dns_record.staff_mail_mx]
+}
+

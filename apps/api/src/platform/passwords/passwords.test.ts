@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { ProblemError } from '../errors';
 import { OutboundTimeoutError } from '../outbound';
@@ -9,6 +9,7 @@ import {
   needsRehash,
   verifyPassword,
 } from './index';
+import type * as HashModule from './hash';
 
 describe('Argon2id password hashing (rule 17)', () => {
   test('a hash verifies its own password only, and carries the current cost', async () => {
@@ -40,6 +41,36 @@ describe('Argon2id password hashing (rule 17)', () => {
     const a = await dummyPasswordHash();
     expect(a).toBe(await dummyPasswordHash());
     expect(await verifyPassword('', a)).toBe(false);
+  });
+
+  test('the dummy hash is made by its first call and never again, and says when it is ready (P-0296)', async () => {
+    // A fresh copy of the module, so the hash is not made yet whatever ran before in this file.
+    const fresh = (await import(`./hash.ts?fresh=${crypto.randomUUID()}`)) as typeof HashModule;
+    const hashing = spyOn(Bun.password, 'hash');
+    try {
+      expect(fresh.dummyPasswordHashReady()).toBe(false);
+      const first = fresh.dummyPasswordHash();
+      expect(fresh.dummyPasswordHashReady()).toBe(false);
+      const made = await first;
+      expect(fresh.dummyPasswordHashReady()).toBe(true);
+      expect(made).toStartWith('$argon2id$');
+      // Later calls reuse it: checking an unknown e-mail costs the check, not a new hash.
+      expect(await fresh.dummyPasswordHash()).toBe(made);
+      expect(hashing).toHaveBeenCalledTimes(1);
+    } finally {
+      hashing.mockRestore();
+    }
+  });
+
+  test('the API makes the dummy hash before it listens (rule 8, P-0296)', async () => {
+    // Made on the first unknown e-mail instead, that one request would also pay for an Argon2id
+    // hash: a timing difference after every start. main.ts runs no tests itself, so this reads it.
+    const main = await Bun.file(new URL('../../main.ts', import.meta.url).pathname).text();
+    const warm = main.indexOf('\nawait dummyPasswordHash();\n');
+    const listen = main.indexOf('Bun.serve(');
+    expect(warm).toBeGreaterThan(0);
+    expect(listen).toBeGreaterThan(warm);
+    expect(main.split('dummyPasswordHash()').length - 1).toBe(1);
   });
 });
 

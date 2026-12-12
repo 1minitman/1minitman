@@ -1,5 +1,6 @@
 import { createAnalyticsModule } from './modules/analytics';
 import { assertAppEnv, createDatabase } from '@1minitman/db';
+import { INBOX_CHANGED_EVENT } from '@1minitman/contracts';
 import { RedisClient } from 'bun';
 import { createApp } from './app';
 import { loadEnv } from './config/env';
@@ -13,7 +14,7 @@ import {
   AUDIT_APPENDED_PERMISSION,
   onAuditCommitted,
 } from './modules/admin-access';
-import { createRangeBreachCheck } from './platform/passwords';
+import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
 import { createEntitlementResolver } from '@1minitman/entitlements';
 import {
@@ -24,6 +25,9 @@ import {
 import {
   createAnnouncementRepository,
   createMemberAnnouncements,
+  createMemberPushTokens,
+  createMemberPreferences,
+  createMemberActivity,
   createNotifications,
   createBroadcastRepository,
   createDeliveryLogs,
@@ -82,11 +86,7 @@ import {
 import { createRedisIdempotencyStore } from './platform/idempotency';
 import { createLogger } from './platform/logger';
 import { createR2Storage, r2ConfigFromEnv } from './platform/storage';
-import {
-  createDirectorySnapshotStore,
-  createTranslationsModule,
-  icuProblem,
-} from './modules/translations';
+import { createTranslationsModule, snapshotStoreFromEnv, icuProblem } from './modules/translations';
 import {
   createRequestMetrics,
   createSentryTelemetry,
@@ -99,6 +99,8 @@ import {
   createRedisConnectionRegistry,
   createRedisRelay,
   createWebSocketGateway,
+  REALTIME_REDIS_TIMEOUT_MS,
+  withTimeout,
 } from './platform/realtime';
 import {
   createPolicyStore,
@@ -351,19 +353,19 @@ if (env.APP_ENV !== 'local' && !env.ADMIN_EDGE_SECRET) {
   });
 }
 
-// Translations (MOD-02-API-08): publish snapshots go to a directory until the owner creates an
-// R2 bucket for them (TRX-129). On a hosted service that directory does not outlive a deploy, so
-// there it is not durable and a publish is refused with 503 (GAP-MOD02-17).
+// Translations (MOD-02-API-08): publish snapshots go to the R2 bucket when
+// R2_BUCKET_I18N_SNAPSHOTS is set (P-0346), else to a directory (TRX-129). On a hosted service
+// that directory does not outlive a deploy, so there it is not durable and a publish is refused
+// with 503 (GAP-MOD02-17).
+const snapshots = snapshotStoreFromEnv(env);
 const translations = createTranslationsModule({
   adminDatabase,
   memberDatabase: database,
-  snapshots: createDirectorySnapshotStore(env.I18N_SNAPSHOT_DIR, {
-    durable: env.APP_ENV === 'local',
-  }),
+  snapshots,
 });
-if (env.APP_ENV !== 'local') {
-  logger.warn('translation publishing is off: no R2 bucket for snapshots yet', {
-    missing: ['an R2 bucket for i18n snapshots (owner item, TRX-129)'],
+if (!snapshots.durable) {
+  logger.warn('translation publishing is off: no R2 bucket for snapshots', {
+    missing: ['R2_BUCKET_I18N_SNAPSHOTS'],
   });
 }
 
@@ -384,6 +386,14 @@ const configBootstrap = createConfigBootstrapModule({
   database,
   config: platformConfig,
   catalogueVersions: translations.versions,
+  // The public OAuth client ids for the web app (TRX-171): the audiences the API checks.
+  oauthClientIds: {
+    googleWeb: env.GOOGLE_OAUTH_WEB_CLIENT_ID,
+    appleServices: env.APPLE_SERVICES_ID,
+  },
+  // Whether P1 is offered (TRX-194, GAP-MOD03-99): the phone module's own answer, asked per call.
+  // `memberPhone` is composed further down, before the server takes its first request.
+  signInMethods: () => ({ phone: memberPhone?.offered ?? false }),
 });
 const readOnlyGate = createReadOnlyGateModule({ database, logger });
 // Email sign-up (MOD-03-API-03a). The code e-mail waits for MOD-11's "Your code" template
@@ -525,6 +535,24 @@ const app = createApp({
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
     memberAnnouncements: createMemberAnnouncements(database),
+    memberPushTokens: createMemberPushTokens(database),
+    memberPreferences: createMemberPreferences(database),
+    memberActivity: createMemberActivity(database),
+    // D16 read-all: as the worker after an inbox row (TRX-151 (3)), the cached count first.
+    inboxChanged: async (memberId) => {
+      try {
+        await withTimeout(redis.del(`badge:${memberId}`), REALTIME_REDIS_TIMEOUT_MS, 'badge clear');
+        await withTimeout(
+          gateway.publishToUser(memberId, { type: INBOX_CHANGED_EVENT, data: {} }),
+          REALTIME_REDIS_TIMEOUT_MS,
+          'publish',
+        );
+      } catch (error) {
+        logger.warn('activity read-all: inbox signal failed', {
+          error: error instanceof Error ? error.name : 'unknown',
+        });
+      }
+    },
     analyticsEvents: analytics.ingest,
     adminAccess: {
       readMe: adminAccess.readMe,
@@ -571,6 +599,11 @@ const app = createApp({
     },
   },
 });
+
+// The dummy hash an unknown e-mail is checked against (admin and member sign-in), made before the
+// server listens: otherwise the first unknown e-mail after each start also pays for making it, a
+// timing difference rule 8 (MOD-01) forbids (P-0296).
+await dummyPasswordHash();
 
 // `fetch` passes the server on, so the WebSocket route can upgrade the request.
 const server = Bun.serve({

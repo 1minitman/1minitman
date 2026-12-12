@@ -3,6 +3,10 @@ export { SenderError } from './ports';
 export type {
   EmailMessage,
   EmailSender,
+  PushMessage,
+  PushSender,
+  PushTicket,
+  PushTicketError,
   SendFailure,
   SendOptions,
   SendResult,
@@ -15,6 +19,8 @@ export { argumentsOf, buildLink, plainValues, renderCopy } from './render';
 export type { Copy, Link, Rendered } from './render';
 export { smsSegments } from './sms-segments';
 export type { SmsSegments } from './sms-segments';
+export { createExpoPushSender, EXPO_BATCH_MAX, EXPO_PROVIDER, EXPO_PUSH_URL } from './expo';
+export type { ExpoConfig } from './expo';
 export { createResendEmailSender, RESEND_API_URL, RESEND_PROVIDER } from './resend';
 export type { ResendConfig } from './resend';
 export {

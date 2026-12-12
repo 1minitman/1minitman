@@ -61,6 +61,26 @@ export const ConfigMaintenanceSchema = z
   })
   .openapi('ConfigMaintenance');
 
+/**
+ * The public OAuth client ids a browser needs to start Google or Apple sign-in
+ * (MOD-03-API-followup-oauth-public-ids, TRX-171): the API's own audience values, so they change
+ * per environment without a rebuild. Null when unset; the web app then hides that button.
+ */
+export const ConfigOAuthSchema = z
+  .object({
+    google_web_client_id: z.string().nullable(),
+    apple_services_id: z.string().nullable(),
+  })
+  .openapi('ConfigOAuth');
+
+/**
+ * The sign-in methods a client may offer besides e-mail (MOD-03-API-followup-phone-signin-offered,
+ * TRX-194): `phone` is true only where phone sign-in can work, with an SMS sender wired and no
+ * block (production refuses it until a SIM-swap vendor answers, GAP-MOD03-77). A client shows
+ * "Continue with phone number" only when it is true (GAP-MOD03-99).
+ */
+export const ConfigSignInSchema = z.object({ phone: z.boolean() }).openapi('ConfigSignIn');
+
 export const ConfigBootstrapSchema = z
   .object({
     update: ConfigUpdateSchema,
@@ -82,6 +102,8 @@ export const ConfigBootstrapSchema = z
       },
     ),
     contacts: z.record(z.string(), z.string()),
+    oauth: ConfigOAuthSchema,
+    sign_in: ConfigSignInSchema,
   })
   .openapi('ConfigBootstrap');
 export type ConfigBootstrap = z.infer<typeof ConfigBootstrapSchema>;
