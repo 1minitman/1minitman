@@ -102,14 +102,15 @@ jobs:
       # the Gradle Plugin Portal answering (MOD-00-CI-followup-app-size-foojay: on 11 Dec 2026 two
       # runs were told the foojay-resolver plugin, which the portal does hold, was not there). Only
       # downloads are kept, never build output, so the bundle measured is built afresh each time.
-      # The key follows the lockfile, which fixes React Native, Expo and so their Gradle versions.
+      # The key follows the lockfile, which fixes React Native, Expo and so their Gradle versions,
+      # and the Android build's own Gradle files, so a change to either writes a new cache (P-0466).
       - name: Restore the Gradle downloads
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.gradle/wrapper/dists
             ~/.gradle/caches/modules-2
-          key: gradle-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          key: gradle-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/android/**/*.gradle', 'apps/mobile/android/gradle.properties', 'apps/mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ runner.os }}-
       # A dependency that cannot be resolved (a plugin repository that does not answer, or answers
       # "not found" for a while) is tried again, at most three times in all, a minute and then two
@@ -188,7 +189,7 @@ jobs:
           path: |
             ~/.gradle/wrapper/dists
             ~/.gradle/caches/modules-2
-          key: gradle-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          key: gradle-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/android/**/*.gradle', 'apps/mobile/android/gradle.properties', 'apps/mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
       - name: Install bundletool
         env:
           BUNDLETOOL_VERSION: 1.18.3
