@@ -78,6 +78,13 @@ export {
 } from './otp-sms';
 export type { FailoverState, OtpSmsSettings, QuerySql } from './otp-sms';
 export { PUBLIC_REMOTE_CONFIG_KEYS, REMOTE_CONFIG_KEYS } from './generated/remote-config-keys';
+export {
+  CLAIM_TIMEOUT_DEFAULT_MINUTES,
+  CLAIM_TIMEOUT_KEY,
+  claimTimeoutMinutes,
+  releaseStaleClaims,
+} from './review-claims';
+export type { ReleasedClaim } from './review-claims';
 export type { RemoteConfigKey, RemoteConfigValue } from './generated/remote-config-keys';
 export type {
   RemoteConfigKeySpec,
