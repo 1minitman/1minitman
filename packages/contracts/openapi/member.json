@@ -1712,6 +1712,419 @@
         },
         "additionalProperties": false
       },
+      "Answers": {
+        "type": "object",
+        "properties": {
+          "answers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]{1,40}$",
+                "description": "An option of that set (`options.key`).",
+                "example": "never"
+              }
+            },
+            "description": "The member’s own answers, every set they have answered. Sensitive sets are returned to the member only, never to another member or the console (rule 4)."
+          },
+          "profile_strength": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "answers",
+          "profile_strength"
+        ]
+      },
+      "AnswersPut": {
+        "type": "object",
+        "properties": {
+          "answers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]{1,40}$",
+                "description": "An option of that set (`options.key`).",
+                "example": "never"
+              },
+              "maxItems": 20
+            },
+            "description": "Each named set is replaced by these options; an empty list clears it. Sets not named are kept. A set takes one option unless it is multi-select (then up to its `max_select`); \"prefer not to say\" is always accepted (rule 5). Faith and genotype need their consent (403 `consent_missing`, rule 4). A premium-only set is accepted from a verified member and used only while `profile.premium_sections` is held (TRX-068)."
+          }
+        },
+        "required": [
+          "answers"
+        ],
+        "additionalProperties": false
+      },
+      "Preferences": {
+        "type": "object",
+        "properties": {
+          "show_me": {
+            "$ref": "#/components/schemas/Interest"
+          },
+          "age_min": {
+            "type": "integer",
+            "minimum": 18,
+            "maximum": 99
+          },
+          "age_max": {
+            "type": "integer",
+            "minimum": 18,
+            "maximum": 99
+          },
+          "max_distance_km": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "intentions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Intention"
+            },
+            "minItems": 1,
+            "maxItems": 5
+          },
+          "verified_only": {
+            "type": "boolean"
+          },
+          "active_this_week": {
+            "type": "boolean"
+          },
+          "include_international": {
+            "type": "boolean",
+            "description": "Gold (`discovery.international`); stored from a verified member (TRX-068)."
+          },
+          "open_to_long_distance": {
+            "type": "boolean"
+          },
+          "open_to_relocating": {
+            "type": "boolean"
+          },
+          "open_when_travelling": {
+            "type": "boolean"
+          },
+          "options": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]{1,40}$",
+                "description": "An option of that set (`options.key`).",
+                "example": "never"
+              },
+              "maxItems": 20
+            },
+            "description": "The options the member is open to, per set that can be a deal-breaker."
+          },
+          "dealbreakers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z_]{2,40}$",
+              "description": "An option set (`option_sets.key`).",
+              "example": "smoking"
+            },
+            "maxItems": 30,
+            "description": "Sets that must match (Premium, `profile.premium_sections`; stored from a verified member, TRX-068). Each needs options in `options`."
+          },
+          "languages": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z]{2,3}(-[a-z0-9]{2,8})?$",
+              "example": "yo"
+            },
+            "maxItems": 34
+          }
+        },
+        "required": [
+          "show_me",
+          "age_min",
+          "age_max",
+          "max_distance_km",
+          "intentions",
+          "verified_only",
+          "active_this_week",
+          "include_international",
+          "open_to_long_distance",
+          "open_to_relocating",
+          "open_when_travelling",
+          "options",
+          "dealbreakers",
+          "languages"
+        ],
+        "additionalProperties": false
+      },
+      "Interest": {
+        "type": "string",
+        "enum": [
+          "men",
+          "women",
+          "both"
+        ]
+      },
+      "Intention": {
+        "type": "string",
+        "enum": [
+          "long_term",
+          "long_open_short",
+          "short_term",
+          "friends",
+          "figuring_out"
+        ]
+      },
+      "DiscoveryCount": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 999
+          },
+          "more": {
+            "type": "boolean",
+            "description": "True when more than 999 members match (GAP-MOD04-09)."
+          }
+        },
+        "required": [
+          "count",
+          "more"
+        ]
+      },
+      "MediaUpload": {
+        "type": "object",
+        "properties": {
+          "media_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "media_id",
+          "url",
+          "headers",
+          "expires_at"
+        ]
+      },
+      "MediaUploadRequest": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "photo",
+              "clip",
+              "voice_prompt"
+            ]
+          },
+          "mime_type": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 127
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 104857600
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "required": [
+          "kind",
+          "mime_type",
+          "bytes",
+          "sha256"
+        ],
+        "additionalProperties": false
+      },
+      "MediaAssetState": {
+        "type": "object",
+        "properties": {
+          "media_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "photo",
+              "clip",
+              "voice_prompt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "quarantine",
+              "processing",
+              "active",
+              "hidden",
+              "rejected",
+              "deleted"
+            ]
+          },
+          "face_match": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "match",
+              "no_match",
+              "manual_review",
+              "not_required"
+            ]
+          },
+          "moderation_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "flagged",
+              "rejected"
+            ]
+          },
+          "slot": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MediaSlot"
+              },
+              {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            ]
+          }
+        },
+        "required": [
+          "media_id",
+          "kind",
+          "status",
+          "face_match",
+          "moderation_status",
+          "slot"
+        ]
+      },
+      "MediaReviewRequested": {
+        "type": "object",
+        "properties": {
+          "case_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "case_id"
+        ]
+      },
+      "MediaSlots": {
+        "type": "object",
+        "properties": {
+          "media": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MediaSlot"
+            }
+          }
+        },
+        "required": [
+          "media"
+        ]
+      },
+      "MediaOrder": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 1,
+            "maxItems": 40
+          }
+        },
+        "required": [
+          "order"
+        ],
+        "additionalProperties": false
+      },
+      "MediaMain": {
+        "type": "object",
+        "properties": {
+          "media_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "media_id"
+        ],
+        "additionalProperties": false
+      },
+      "MediaDeleted": {
+        "type": "object",
+        "properties": {
+          "undo_until": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "undo_until"
+        ]
+      },
+      "MediaRestored": {
+        "type": "object",
+        "properties": {
+          "media_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "slot": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MediaSlot"
+              },
+              {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            ]
+          }
+        },
+        "required": [
+          "media_id",
+          "slot"
+        ]
+      },
       "PasswordLoginResponse": {
         "anyOf": [
           {
@@ -2726,7 +3139,14 @@
                 ]
               },
               "intention": {
-                "$ref": "#/components/schemas/Intention"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/Intention"
+                  },
+                  {
+                    "description": "C4. Creates the profile; the nickname defaults to the first name cut to 20 characters. When that cannot be a nickname, 422 on `nickname`: set one on E4, then send C4 again (GAP-MOD03-53)."
+                  }
+                ]
               }
             },
             "required": [
@@ -2742,25 +3162,6 @@
           "man",
           "woman"
         ]
-      },
-      "Interest": {
-        "type": "string",
-        "enum": [
-          "men",
-          "women",
-          "both"
-        ]
-      },
-      "Intention": {
-        "type": "string",
-        "enum": [
-          "long_term",
-          "long_open_short",
-          "short_term",
-          "friends",
-          "figuring_out"
-        ],
-        "description": "C4. Creates the profile; the nickname defaults to the first name cut to 20 characters. When that cannot be a nickname, 422 on `nickname`: set one on E4, then send C4 again (GAP-MOD03-53)."
       },
       "OnboardingCompleteResponse": {
         "type": "object",
@@ -5687,6 +6088,1165 @@
             "description": "`dependency_unavailable`: Dependency unavailable",
             "x-problem-codes": [
               "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/answers": {
+      "put": {
+        "tags": [
+          "Member profile"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Save option answers",
+        "description": "P1, P2, P4 and GD2: replaces the named option sets. Faith and genotype need their consent (403 `consent_missing`); a premium-only set needs a verified member (403 `entitlement`), and is used only while `profile.premium_sections` is held (TRX-068). Profile strength is recomputed in the same transaction (TRX-069).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswersPut"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The member’s own answers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answers"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`entitlement`: Entitlement required; `consent_missing`: Consent missing",
+            "x-problem-codes": [
+              "entitlement",
+              "consent_missing"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/preferences": {
+      "put": {
+        "tags": [
+          "Member profile"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Save partner preferences",
+        "description": "P3: replaces the whole preferences document. Deal-breakers (Premium) and international (Gold) are accepted from a verified member and used only while the entitlement is held (TRX-068); an unverified member setting either gets 403 `entitlement`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Preferences"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The preferences as saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preferences"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`entitlement`: Entitlement required",
+            "x-problem-codes": [
+              "entitlement"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/discovery/count": {
+      "get": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Count the pool for the saved preferences",
+        "description": "P3’s pool meter: how many members the saved preferences match (TRX-202). Exact up to 999; beyond, `{count: 999, more: true}` (GAP-MOD04-09). A member with no saved preferences is counted with the defaults.",
+        "responses": {
+          "200": {
+            "description": "The count.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoveryCount"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/media/upload-url": {
+      "post": {
+        "tags": [
+          "Member media"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": "media.upload",
+        "summary": "Ask for an upload URL (PM1, PM2, PM8, P4, GD4)",
+        "description": "Checks, in order: the `media.upload` rate limit (429); the type against `media.upload.mime_types` for the kind (415 `unsupported_media_type`); the size against `media.upload.max_bytes` (413 `payload_too_large`, with `limit`); for a photo or clip, the member's biometric consent (403 `consent_missing`, rule 7); for a photo or clip, the plan's cap, counting the slots and the uploads not yet completed (403 `entitlement` with the `upsell` target, rule 6). Answers a presigned `PUT` to the quarantine bucket (rule 8) that accepts exactly the declared `Content-Type` and `Content-Length`, the headers to send, and when the URL expires (`media.upload.url_ttl_seconds`). The same kind and `sha256` while that upload is not completed returns the same `media_id` with a fresh URL.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaUploadRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Where and how to upload.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaUpload"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `consent_missing`: Consent missing; `entitlement`: Entitlement required",
+            "x-problem-codes": [
+              "suspended",
+              "consent_missing",
+              "entitlement"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`payload_too_large`: Payload too large",
+            "x-problem-codes": [
+              "payload_too_large"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_media_type`: Unsupported media type",
+            "x-problem-codes": [
+              "unsupported_media_type"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/media/{id}/complete": {
+      "post": {
+        "tags": [
+          "Member media"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Finish an upload",
+        "description": "The member's own upload only (404 otherwise). The object must be in quarantine with the declared size and type, and its SHA-256, read from the stored object, must equal the declared `sha256`; otherwise 409 `upload_mismatch` (with `cause` `missing`, `size_mismatch`, `type_mismatch` or `hash_mismatch`) and the asset stays as it was. Then the asset moves to `processing`, a photo or clip takes the next free slot of its kind (never the main photo), and `media.process` is queued. Completing again answers the current state.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The asset and its slot.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaAssetState"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`upload_mismatch`: Upload mismatch",
+            "x-problem-codes": [
+              "upload_mismatch"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`provider_error`: Provider error",
+            "x-problem-codes": [
+              "provider_error"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "`provider_timeout`: Provider timeout",
+            "x-problem-codes": [
+              "provider_timeout"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/media/{id}/review-request": {
+      "post": {
+        "tags": [
+          "Member media"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Ask for a human review of a face mismatch (PM2)",
+        "description": "The member's own upload whose face match is `no_match` (409 `illegal_state`, cause `no_face_mismatch`, otherwise). Sets the face match to `manual_review` and opens a `face_mismatch_review` case due in `media.review_sla_hours`. Once per asset: a second request is 409 `already_requested` (rule 10).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The case opened.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaReviewRequested"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`already_requested`: Already requested; `illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "already_requested",
+              "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/media/order": {
+      "patch": {
+        "tags": [
+          "Member media"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Reorder photos and clips (PM1)",
+        "description": "`order` lists every one of the member's slots once (422 `validation` otherwise). Positions are rewritten per kind in that order. While a main photo exists it must stay the first photo (409 `main_photo_required`, rule 11).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaOrder"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The slots in their new order.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaSlots"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`main_photo_required`: Main photo required",
+            "x-problem-codes": [
+              "main_photo_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/media/main": {
+      "put": {
+        "tags": [
+          "Member media"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Make a photo the main photo (PM2)",
+        "description": "The member's own photo, `active` and shown (409 `media_not_ready` otherwise; 404 for another member's). It moves to slot 1 and becomes the main photo; the photo that was in slot 1 takes its old place.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaMain"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The slots.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaSlots"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`media_not_ready`: Media not ready",
+            "x-problem-codes": [
+              "media_not_ready"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/media/{id}": {
+      "delete": {
+        "tags": [
+          "Member media"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Delete a photo or clip (PM2)",
+        "description": "The main photo cannot be deleted: make another photo main first (409 `main_photo_required`, rule 11). Sets `deleted_at` and a purge date `media.soft_delete_days` ahead, frees the slot and closes the positions up (rule 12). Answers until when it can be restored (`media.delete_undo_seconds`); deleting again answers the same time.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted; restorable until `undo_until`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaDeleted"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`main_photo_required`: Main photo required",
+            "x-problem-codes": [
+              "main_photo_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/media/{id}/restore": {
+      "post": {
+        "tags": [
+          "Member media"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Undo a delete (PM2)",
+        "description": "Only before `undo_until` (410 `window_closed`, rule 12). The cap is checked again (403 `entitlement`); the slot is added back at the end of its kind. Restoring media that is not deleted answers its slot.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Restored.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRestored"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required",
+            "x-problem-codes": [
+              "suspended",
+              "entitlement"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`window_closed`: Window closed",
+            "x-problem-codes": [
+              "window_closed"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
             ],
             "content": {
               "application/problem+json": {
