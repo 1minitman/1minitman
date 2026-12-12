@@ -3,6 +3,7 @@
 export * from './admin';
 export * from './analytics';
 export * from './catalogues';
+export * from './discovery';
 export * from './i18n-publishes';
 export * from './identity';
 export * from './notifications';

@@ -94,3 +94,20 @@ export {
   partitionName,
 } from './analytics';
 export type { PartitionCoverage, PartitionMonth } from './analytics';
+export {
+  dailySpecCap,
+  DiscoveryGuardError,
+  recordReaction,
+  spendSpecView,
+  undoReaction,
+} from './discovery';
+export type {
+  ReactionOutcome,
+  ReactionRefusal,
+  RecordReactionInput,
+  RecordReactionResult,
+  SpendSpecViewInput,
+  SpendSpecViewResult,
+  UndoReactionInput,
+  UndoReactionResult,
+} from './discovery';
