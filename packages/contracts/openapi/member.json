@@ -1601,14 +1601,167 @@
           "channel"
         ]
       },
-      "MemberSignedInResponse": {
+      "DeviceVerifyResponse": {
         "anyOf": [
           {
-            "$ref": "#/components/schemas/MemberSignedIn"
+            "$ref": "#/components/schemas/MemberConfirmedSignedIn"
           },
           {
-            "$ref": "#/components/schemas/MemberWebSignedIn"
+            "$ref": "#/components/schemas/MemberWebConfirmedSignedIn"
           }
+        ]
+      },
+      "MemberConfirmedSignedIn": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "signed_in"
+            ]
+          },
+          "token_type": {
+            "type": "string",
+            "enum": [
+              "Bearer"
+            ]
+          },
+          "access_token": {
+            "type": "string"
+          },
+          "access_token_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "refresh_token": {
+            "type": "string"
+          },
+          "refresh_token_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "account_status": {
+            "type": "string",
+            "enum": [
+              "onboarding",
+              "active",
+              "restricted",
+              "suspended",
+              "banned",
+              "deletion_pending"
+            ]
+          },
+          "onboarding_step": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 10
+          },
+          "new_device": {
+            "type": "boolean"
+          },
+          "device": {
+            "$ref": "#/components/schemas/ConfirmedDevice"
+          }
+        },
+        "required": [
+          "status",
+          "token_type",
+          "access_token",
+          "access_token_expires_at",
+          "refresh_token",
+          "refresh_token_expires_at",
+          "account_status",
+          "onboarding_step",
+          "new_device",
+          "device"
+        ]
+      },
+      "ConfirmedDevice": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "city"
+        ]
+      },
+      "MemberWebConfirmedSignedIn": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "signed_in"
+            ]
+          },
+          "token_type": {
+            "type": "string",
+            "enum": [
+              "Bearer"
+            ]
+          },
+          "access_token": {
+            "type": "string"
+          },
+          "access_token_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "refresh_token_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "account_status": {
+            "type": "string",
+            "enum": [
+              "onboarding",
+              "active",
+              "restricted",
+              "suspended",
+              "banned",
+              "deletion_pending"
+            ]
+          },
+          "onboarding_step": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 10
+          },
+          "new_device": {
+            "type": "boolean"
+          },
+          "device": {
+            "$ref": "#/components/schemas/ConfirmedDevice"
+          }
+        },
+        "required": [
+          "status",
+          "token_type",
+          "access_token",
+          "access_token_expires_at",
+          "refresh_token_expires_at",
+          "account_status",
+          "onboarding_step",
+          "new_device",
+          "device"
         ]
       },
       "DeviceVerifyRequest": {
@@ -2584,6 +2737,16 @@
         "required": [
           "e164",
           "device_id"
+        ]
+      },
+      "MemberSignedInResponse": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/MemberSignedIn"
+          },
+          {
+            "$ref": "#/components/schemas/MemberWebSignedIn"
+          }
         ]
       },
       "PhoneVerifyRequest": {
@@ -5121,7 +5284,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MemberSignedInResponse"
+                  "$ref": "#/components/schemas/DeviceVerifyResponse"
                 }
               }
             }

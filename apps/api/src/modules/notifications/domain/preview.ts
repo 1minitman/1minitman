@@ -1,6 +1,8 @@
 import {
   argumentsOf,
   buildLink,
+  chooseEmailCopy,
+  emailCopyKeys,
   plainValues,
   renderCopy,
   smsSegments,
@@ -46,6 +48,8 @@ export interface PreviewItem {
 }
 
 export interface PreviewTemplate {
+  /** The template's code: its own e-mail keys are derived from it (`emailCopyKeys`). */
+  code: string;
   channels: readonly string[];
   title_key: string;
   body_key: string;
@@ -132,9 +136,18 @@ export const previewItems = (
     input.channels.map((channel): PreviewItem => {
       const part = (key: string) =>
         renderPart(pickCopy(strings, key, locale), values, linkProblem, icuCheck);
+      // An e-mail takes the template's own subject and body when both are published, as delivery
+      // chooses them (one shared function, P-0285).
+      const keys =
+        channel === 'email'
+          ? chooseEmailCopy(
+              { code: template.code, titleKey: template.title_key, bodyKey: template.body_key },
+              (key) => pickCopy(strings, key, locale) !== null,
+            )
+          : { subjectKey: template.title_key, bodyKey: template.body_key };
       // An SMS is its body alone, as delivery sends it.
-      const title = channel === 'sms' ? null : part(template.title_key);
-      const body = part(template.body_key);
+      const title = channel === 'sms' ? null : part(keys.subjectKey);
+      const body = part(keys.bodyKey);
       return {
         locale,
         channel,
@@ -191,4 +204,10 @@ export const testEmail = (
     }
   }
   return { ok: true, subject: `${TEST_PREFIX}${item!.title!.text}`, text: item!.body.text! };
+};
+
+/** Every key the copy of a template may be read from: its title and body, and its e-mail pair. */
+export const copyKeysOf = (template: Pick<PreviewTemplate, 'code' | 'title_key' | 'body_key'>) => {
+  const email = emailCopyKeys(template.code);
+  return [template.title_key, template.body_key, email.subject, email.body];
 };

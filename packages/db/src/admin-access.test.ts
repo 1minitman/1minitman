@@ -82,6 +82,8 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
       'admin.audit_query_max_days': 31,
       'admin.export_link_valid_hours': 24,
       'admin.recovery_codes_low_water': 2,
+      // Trusted-device enforcement, off until set (migration 0041, GAP-MOD01-59).
+      'admin.trusted_device_enforcement': false,
     };
     expect(Object.keys(byKey).sort()).toEqual(Object.keys(expected).sort());
     for (const [key, value] of Object.entries(expected)) expect(byKey[key]?.value).toEqual(value);
