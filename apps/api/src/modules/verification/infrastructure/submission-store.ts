@@ -3,8 +3,11 @@ import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
 import type { BadgePayment, BadgeRefundView } from '../application/badge-payment';
 import { effectiveSteps, withStep, type BadgeStep } from '../domain/steps';
+import { SERVER_REPLAY_KINDS } from '../domain/pending-replay';
 import { fixStepRedone, missingBeforePay, slaHoursOf } from '../domain/submission';
 import { derivedState, readApplicationView, type BadgeApplicationView } from './application-store';
+import type { BadgeOverview } from './badge-store';
+import type { PendingReplay } from './pending-replay';
 
 // Submit, status and fix (MOD-06-API-05, P-0415, TRX-224; plan §4.3 rules 2, 11, 12, 14, 15).
 // Each runs in one member transaction with the open application locked:
@@ -26,6 +29,8 @@ export interface BadgeStatusView {
   member_message_key: string | null;
   sla_hours: number;
   refund: BadgeRefundView | null;
+  /** TRX-229: a client-kind pending action, delivered once after approval. */
+  pending_action: BadgeOverview['pending_action'];
 }
 
 export interface SubmissionStore {
@@ -102,9 +107,35 @@ const sinceDecision = async (tx: Tx, memberId: string, applicationId: string) =>
   return { newMainPhotoAccepted: row?.photo === true, profileChanged: row?.profile === true };
 };
 
+const SERVER_KINDS = `{${[...SERVER_REPLAY_KINDS].join(',')}}`;
+const iso = (column: string) =>
+  sql`to_char(${sql.identifier(column)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+
+/**
+ * TRX-229 (coordinator, 12 Dec 2026): after approval, the open client-kind action is handed to the
+ * app once and completed in the same read.
+ */
+const deliverClientAction = async (
+  tx: Tx,
+  memberId: string,
+): Promise<BadgeStatusView['pending_action']> => {
+  const [action] = await tx.execute<NonNullable<BadgeStatusView['pending_action']>>(sql`
+    UPDATE pending_actions SET completed_at = now()
+     WHERE id = (SELECT id FROM pending_actions
+                  WHERE user_id = ${memberId}::uuid AND gate = 'black_badge'
+                    AND completed_at IS NULL AND expires_at > now()
+                    AND NOT (kind = ANY(${SERVER_KINDS}::text[]))
+                  ORDER BY created_at DESC LIMIT 1
+                    FOR UPDATE SKIP LOCKED)
+    RETURNING kind, gate, target_user_id::text AS target_user_id, target_ref::text AS target_ref,
+              ${iso('created_at')} AS created_at, ${iso('expires_at')} AS expires_at`);
+  return action ?? null;
+};
+
 export const postgresSubmissionStore = (
   database: Database,
   payment: BadgePayment,
+  replay?: PendingReplay,
 ): SubmissionStore => ({
   submit: (memberId) =>
     withMemberTx(database, memberId, async (tx) => {
@@ -161,8 +192,10 @@ export const postgresSubmissionStore = (
       return submitted(tx, memberId);
     }),
 
-  status: (memberId) =>
-    withMemberTx(database, memberId, async (tx) => {
+  status: async (memberId) => {
+    // TRX-229: a verified member's open Like or Somewhat replays here too (crash recovery).
+    await replay?.replay(memberId);
+    return withMemberTx(database, memberId, async (tx) => {
       const [row] = await tx.execute<{
         status: string;
         fix_step: BadgeStep | null;
@@ -184,6 +217,8 @@ export const postgresSubmissionStore = (
         sla_hours: await slaHours(tx),
         refund:
           row.status === 'not_approved' ? await payment.refundStatus(tx, row.refund_id) : null,
+        pending_action: row.status === 'approved' ? await deliverClientAction(tx, memberId) : null,
       };
-    }),
+    });
+  },
 });

@@ -6054,6 +6054,8 @@ export interface components {
             gate: "black_badge" | "premium" | "gold";
             /** Format: uuid */
             target_user_id: string | null;
+            /** Format: uuid */
+            target_ref: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -6094,6 +6096,7 @@ export interface components {
             member_message_key: string | null;
             sla_hours: number;
             refund: components["schemas"]["BadgeRefund"];
+            pending_action: components["schemas"]["PendingActionSummary"] & unknown;
         };
         BadgeRefund: {
             /** @enum {string} */
