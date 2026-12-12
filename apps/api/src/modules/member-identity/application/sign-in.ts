@@ -89,6 +89,12 @@ export interface PendingSignIn {
   otp?: { channel: CodeChannel; challengeId: string };
 }
 
+/** The confirmed device as L4 shows it (TRX-197): its model and last city, null when unknown. */
+export interface ConfirmedDevice {
+  name: string | null;
+  city: string | null;
+}
+
 export type SignInOutcome =
   | {
       kind: 'signed_in';
@@ -137,7 +143,7 @@ export interface SignInStore {
   confirmDevice(
     tx: Tx,
     input: { memberId: string; deviceId: string; challengeId: string; otpChallengeId: string },
-  ): Promise<void>;
+  ): Promise<ConfirmedDevice>;
   /** The code channels open to this member: e-mail, and phone channels with a verified number. */
   channels(tx: Tx, memberId: string): Promise<CodeChannel[]>;
 }
@@ -277,15 +283,15 @@ export const confirmPendingSignIn = async (
   deps: SignInDeps,
   tx: Tx,
   input: { pending: PendingSignIn; member: SignInMember; otpChallengeId: string },
-): Promise<Extract<SignInOutcome, { kind: 'signed_in' }>> => {
+): Promise<Extract<SignInOutcome, { kind: 'signed_in' }> & { device: ConfirmedDevice }> => {
   const { pending } = input;
-  await deps.store.confirmDevice(tx, {
+  const device = await deps.store.confirmDevice(tx, {
     memberId: pending.memberId,
     deviceId: pending.deviceId,
     challengeId: pending.challengeId,
     otpChallengeId: input.otpChallengeId,
   });
-  return openSession(deps, tx, {
+  const opened = await openSession(deps, tx, {
     member: input.member,
     method: pending.method,
     identifierHash: pending.identifierHash,
@@ -295,4 +301,5 @@ export const confirmPendingSignIn = async (
     city: pending.city,
     newDevice: true,
   });
+  return { ...opened, device };
 };

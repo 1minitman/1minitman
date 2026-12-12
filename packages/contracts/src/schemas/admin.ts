@@ -1,5 +1,5 @@
 import { z } from '@hono/zod-openapi';
-import { cursorPage, directedListQuerySchema, listQuerySchema } from './pagination';
+import { cursorPage, directedListQuerySchema } from './pagination';
 import { EnvironmentSchema } from './system';
 import { boundedText } from './text';
 
@@ -93,6 +93,11 @@ export const AdminMeSchema = z
       expires_at: z.iso.datetime(),
       /** Step-up holds until then; null when no fresh factor check is in effect. */
       reauth_until: z.iso.datetime().nullable(),
+      /**
+       * Trusted-device enforcement (GAP-MOD01-59): this session must register a device first and
+       * reaches nothing else (403 `device_required`). Always false while enforcement is off.
+       */
+      device_required: z.boolean(),
     }),
     /** What is left to set up (rule 16); all done for an active admin with a factor. */
     enrolment: z.object({
@@ -746,7 +751,7 @@ export type AuditFilters = z.infer<typeof AuditFiltersSchema>;
  * (rule 39); a wider range is a 422 `out_of_range` on `to`. Newest first unless
  * `sort=created_at:asc` ([ADM §1.4] `sort=<field>:<asc|desc>`).
  */
-export const AuditListQuerySchema = listQuerySchema(
+export const AuditListQuerySchema = directedListQuerySchema(
   ['created_at:desc', 'created_at:asc'],
   'created_at:desc',
 )
@@ -805,6 +810,23 @@ export const AdminRoleHistoryEntrySchema = z
     grantee_display_name: z.string().nullable(),
     reason: z.string().nullable(),
     approval_id: z.uuid().nullable(),
+    /**
+     * The display name of the admin who asked for `approval_id`, whatever its state (TRX-195);
+     * null when the row has no approval. On an executed row the actor is the approver, so this
+     * is how the row names who asked.
+     */
+    requester_display_name: z.string().nullable(),
+    /**
+     * The display name of the admin who approved `approval_id` (TRX-195, GAP-MOD01-60): set
+     * while the request is `approved`, `executed` or `failed`; null when the row has no approval
+     * or it is pending, rejected, expired or cancelled. A name only, as the actor's.
+     */
+    approver_display_name: z.string().nullable(),
+    /**
+     * A `role.clone` row's source role (`after.source_role_id`) by name (TRX-195); null on every
+     * other row, and when that role no longer exists.
+     */
+    source_role_name: z.string().nullable(),
     before: z.record(z.string(), z.unknown()).nullable(),
     after: z.record(z.string(), z.unknown()).nullable(),
   })
@@ -935,6 +957,16 @@ export const AuditExportRequestSchema = z
   })
   .openapi('AuditExportRequest');
 
+/** The permission matrix export ([ADM A05], GAP-MOD01-42, TRX-184): CSV only. */
+export const ROLE_MATRIX_EXPORT_FORMATS = ['csv'] as const;
+
+export const RoleMatrixExportRequestSchema = z
+  .object({
+    format: z.enum(ROLE_MATRIX_EXPORT_FORMATS),
+    reason: AdminReasonSchema,
+  })
+  .openapi('RoleMatrixExportRequest');
+
 export const AdminExportSchema = z
   .object({
     id: z.uuid(),
@@ -960,7 +992,7 @@ export const AdminExportSchema = z
  * `GET /exports` (GAP-MOD01-05 (d), TRX-118): the caller's own exports, newest first. Filters:
  * `status`, and `module` (the console page code, `A07`).
  */
-export const AdminExportListQuerySchema = listQuerySchema(
+export const AdminExportListQuerySchema = directedListQuerySchema(
   ['created_at:desc'],
   'created_at:desc',
 ).extend({
@@ -988,6 +1020,7 @@ export const ADMIN_ALERT_RULES = [
   'spray',
   'offhours_super_admin',
   'passkey_anomaly',
+  'new_trusted_device',
 ] as const;
 
 export const ADMIN_ALERT_STATUSES = ['open', 'expected', 'not_me', 'network_blocked'] as const;
@@ -1020,10 +1053,10 @@ export const AdminSecurityAlertSchema = z
 export const AdminSecurityAlertPageSchema =
   cursorPage(AdminSecurityAlertSchema).openapi('AdminSecurityAlertPage');
 
-/** `GET /security-alerts`: newest first; filters are joined with "and". */
-export const AdminSecurityAlertListQuerySchema = listQuerySchema(
-  ['created_at'],
-  'created_at',
+/** `GET /security-alerts`: newest first (`created_at:desc`); filters are joined with "and". */
+export const AdminSecurityAlertListQuerySchema = directedListQuerySchema(
+  ['created_at:desc'],
+  'created_at:desc',
 ).extend({
   admin_id: z.uuid().optional(),
   status: z.enum(ADMIN_ALERT_STATUSES).optional(),
@@ -1091,23 +1124,24 @@ export const ADMIN_LIST_SORTS = ['created_at:desc', 'display_name:asc'] as const
  * (TRX-120): the status filter and `inactive_days` cover them. `q` is an exact e-mail when it holds
  * `@`, otherwise the start of either name.
  */
-export const AdminUserListQuerySchema = listQuerySchema(ADMIN_LIST_SORTS, 'created_at:desc').extend(
-  {
-    status: z.enum(ADMIN_STATUSES).optional(),
-    role: z
-      .string()
-      .regex(/^[a-z_]{3,40}$/)
-      .optional(),
-    country: z
-      .string()
-      .regex(/^[A-Z]{2}$/)
-      .optional(),
-    mfa_gap: z.enum(['true', 'false']).optional(),
-    /** No audit row in this many days. */
-    inactive_days: z.enum(['30', '60', '90']).optional(),
-    q: z.string().trim().min(1).max(254).optional(),
-  },
-);
+export const AdminUserListQuerySchema = directedListQuerySchema(
+  ADMIN_LIST_SORTS,
+  'created_at:desc',
+).extend({
+  status: z.enum(ADMIN_STATUSES).optional(),
+  role: z
+    .string()
+    .regex(/^[a-z_]{3,40}$/)
+    .optional(),
+  country: z
+    .string()
+    .regex(/^[A-Z]{2}$/)
+    .optional(),
+  mfa_gap: z.enum(['true', 'false']).optional(),
+  /** No audit row in this many days. */
+  inactive_days: z.enum(['30', '60', '90']).optional(),
+  q: z.string().trim().min(1).max(254).optional(),
+});
 
 export const AdminUserRoleChipSchema = z.object({
   key: z.string(),
@@ -1235,7 +1269,7 @@ export const AdminDevicePageSchema = cursorPage(AdminDeviceSchema).openapi('Admi
  * `GET /admin-devices`: newest first. Without `admins.manage` only the caller's own devices, and
  * `admin_id` of another admin is 403; with it, everyone's unless `admin_id` is given.
  */
-export const AdminDeviceListQuerySchema = listQuerySchema(
+export const AdminDeviceListQuerySchema = directedListQuerySchema(
   ['registered_at:desc'],
   'registered_at:desc',
 ).extend({

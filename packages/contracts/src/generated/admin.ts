@@ -2697,10 +2697,10 @@ export interface paths {
                 query?: {
                     limit?: number;
                     cursor?: string;
-                    sort?: "created_at";
+                    sort?: "created_at:desc" | "created_at";
                     admin_id?: string;
                     status?: "open" | "expected" | "not_me" | "network_blocked";
-                    rule?: "new_network" | "new_country" | "impossible_travel" | "repeated_failures" | "spray" | "offhours_super_admin" | "passkey_anomaly";
+                    rule?: "new_network" | "new_country" | "impossible_travel" | "repeated_failures" | "spray" | "offhours_super_admin" | "passkey_anomaly" | "new_trusted_device";
                 };
                 header?: never;
                 path?: never;
@@ -5325,7 +5325,7 @@ export interface paths {
                 query?: {
                     limit?: number;
                     cursor?: string;
-                    sort?: "created_at:desc" | "display_name:asc";
+                    sort?: "created_at:desc" | "display_name:asc" | "created_at" | "display_name";
                     status?: "invited" | "active" | "suspended" | "deactivated";
                     role?: string;
                     country?: string;
@@ -6535,7 +6535,7 @@ export interface paths {
                 query?: {
                     limit?: number;
                     cursor?: string;
-                    sort?: "registered_at:desc";
+                    sort?: "registered_at:desc" | "registered_at";
                     admin_id?: string;
                     status?: "pending" | "active" | "rejected" | "cancelled" | "expired" | "revoked";
                 };
@@ -7115,7 +7115,7 @@ export interface paths {
                 query: {
                     limit?: number;
                     cursor?: string;
-                    sort?: "created_at:desc" | "created_at:asc";
+                    sort?: "created_at:desc" | "created_at:asc" | "created_at";
                     from: string;
                     to: string;
                     admin_id?: string;
@@ -7516,6 +7516,123 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/matrix/exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask for a permission matrix export
+         * @description [ADM A05] "Export CSV" (GAP-MOD01-42, TRX-184): a reason and step-up under `audit.export`. Queues a CSV of every permission against every live role for `exports.admin.build` (module `A05`, kind `role_matrix`); a granted cell holds the allowed scope kinds. Writes `role.matrix.export` (GAP-MOD01-57).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RoleMatrixExportRequest"];
+                };
+            };
+            responses: {
+                /** @description The queued export. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminExport"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/audit/{created_at}/{id}": {
         parameters: {
             query?: never;
@@ -7628,7 +7745,7 @@ export interface paths {
                 query?: {
                     limit?: number;
                     cursor?: string;
-                    sort?: "created_at:desc";
+                    sort?: "created_at:desc" | "created_at";
                     status?: "queued" | "building" | "ready" | "expired" | "failed";
                     module?: string;
                 };
@@ -18876,6 +18993,7 @@ export interface components {
                 expires_at: string;
                 /** Format: date-time */
                 reauth_until: string | null;
+                device_required: boolean;
             };
             enrolment: {
                 password_set: boolean;
@@ -19130,7 +19248,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            rule: "new_network" | "new_country" | "impossible_travel" | "repeated_failures" | "spray" | "offhours_super_admin" | "passkey_anomaly";
+            rule: "new_network" | "new_country" | "impossible_travel" | "repeated_failures" | "spray" | "offhours_super_admin" | "passkey_anomaly" | "new_trusted_device";
             /** Format: uuid */
             admin_id: string | null;
             ip: string | null;
@@ -19297,6 +19415,9 @@ export interface components {
             reason: string | null;
             /** Format: uuid */
             approval_id: string | null;
+            requester_display_name: string | null;
+            approver_display_name: string | null;
+            source_role_name: string | null;
             before: {
                 [key: string]: unknown;
             } | null;
@@ -19709,6 +19830,11 @@ export interface components {
             from: string;
             /** Format: date-time */
             to: string;
+        };
+        RoleMatrixExportRequest: {
+            /** @enum {string} */
+            format: "csv";
+            reason: string;
         };
         AuditEntryDetail: components["schemas"]["AuditEntry"] & {
             before: {

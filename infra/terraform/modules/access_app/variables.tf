@@ -22,12 +22,16 @@ variable "allowed_emails" {
   description = "E-mail addresses allowed through. Personal data: set in terraform.tfvars only, never committed."
   type        = list(string)
   default     = []
+  # Never shown in plan output or a failed check's message: the Actions logs are public (P-0344).
+  sensitive = true
 }
 
 variable "allowed_email_domains" {
   description = "E-mail domains whose addresses are allowed through (for example the company domain)."
   type        = list(string)
   default     = []
+  # Never shown in plan output or a failed check's message: the Actions logs are public (P-0344).
+  sensitive = true
 }
 
 variable "session_duration" {
