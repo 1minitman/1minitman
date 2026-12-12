@@ -23,13 +23,13 @@ INSERT INTO remote_config (key, value, value_type, description, is_public, sourc
    '{"photo":["image/jpeg","image/png","image/heic","image/heif"],"clip":["video/mp4","video/quicktime"],"voice_prompt":["audio/ogg","audio/opus","audio/mp4","audio/aac"]}',
    'json',
    'Media types accepted per upload kind by POST /v1/media/upload-url; another type is refused (415)',
-   true, 'PM2, PM8, TRX-204', NULL, NULL, NULL, 'media'),
+   true, 'PM2, PM8, TRX-204', NULL, NULL, NULL, 'presence'),
   ('media.upload.max_bytes',
    '{"photo":15728640,"clip":104857600,"voice_prompt":2097152}',
    'json',
    'Largest declared upload in bytes per kind (at most 104857600, the media_assets ceiling); larger is refused (413)',
-   true, 'PM2, PM8, TRX-204', NULL, NULL, 'bytes', 'media'),
+   true, 'PM2, PM8, TRX-204', NULL, NULL, 'bytes', 'presence'),
   ('media.upload.url_ttl_seconds', '600', 'int',
    'Life of a presigned upload URL from POST /v1/media/upload-url',
-   false, 'PM2, TRX-204', 60, 3600, 'seconds', 'media')
+   false, 'PM2, TRX-204', 60, 3600, 'seconds', 'presence')
 ON CONFLICT (key) DO NOTHING;

@@ -704,7 +704,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: 'bytes',
     min: null,
     max: null,
-    group: 'media',
+    group: 'presence',
   },
   'media.upload.mime_types': {
     valueType: 'json',
@@ -713,7 +713,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: 'media',
+    group: 'presence',
   },
   'media.upload.url_ttl_seconds': {
     valueType: 'int',
@@ -722,7 +722,7 @@ export const REMOTE_CONFIG_KEYS = {
     unit: 'seconds',
     min: 60,
     max: 3600,
-    group: 'media',
+    group: 'presence',
   },
   'meetup.default_duration_minutes': {
     valueType: 'int',
