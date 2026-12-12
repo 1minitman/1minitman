@@ -1,3 +1,4 @@
+import { mountStatusRoutes, type MemberStatusService } from '../modules/discovery';
 import { registerDocsOnlyMemberRoutes } from './docs-only';
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
 import { mountAdminAccessRoutes, type AdminAccessRoutesDeps } from '../modules/admin-access';
@@ -215,6 +216,8 @@ export interface SurfaceDeps {
   /** MOD-03-API-03b: `PATCH /v1/me/onboarding`, `POST /v1/me/onboarding/complete`. Absent, 503. */
   memberOnboarding?: Onboarding;
   memberSetup?: MemberSetup;
+  /** MOD-07-API-07: D2 status. */
+  memberStatus?: MemberStatusService;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
@@ -270,6 +273,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountMemberSetupRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberSetup ? { setup: deps.memberSetup } : {}),
+    });
+    // MOD-07-API-07: D2 status.
+    mountStatusRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberStatus ? { status: deps.memberStatus } : {}),
     });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);

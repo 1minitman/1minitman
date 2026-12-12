@@ -5,7 +5,6 @@ import {
   likesListRoute,
   likesSummaryRoute,
   matchViewRoute,
-  memberStatusRoute,
   reactionCreateRoute,
   reactionRewindRoute,
   reactionUndoRoute,
@@ -43,8 +42,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   likesSummaryRoute,
   likesFilterRoute,
   matchViewRoute,
-  // MOD-07-API-07
-  memberStatusRoute,
   // MOD-07-API-08
   spotlightViewRoute,
   spotlightOptOutRoute,

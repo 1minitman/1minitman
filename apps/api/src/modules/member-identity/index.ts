@@ -187,6 +187,9 @@ export type {
   AbuseHitRecorder,
   AbuseVerdict,
 } from './application/abuse-rules';
+// The evaluator for other surfaces (MOD-07-API-07: `status_note`).
+export { createAbuseRuleEvaluator } from './application/abuse-rules';
+export { postgresAbuseHitRecorder, postgresAbuseRuleSource } from './infrastructure/signup-store';
 export { mountSignupRoutes, type SignupRoutesDeps } from './http/signup-routes';
 
 // GAP-MOD03-62, GAP-MOD03-63: the account status the member guard reads.
