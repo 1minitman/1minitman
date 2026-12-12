@@ -142,3 +142,22 @@ export type {
 // MOD-08-API-03 (P-0446, TRX-247): opening the intro through `open_intro()` (migration 0079).
 export { openIntro } from './messaging';
 export type { OpenIntroInput, OpenIntroResult } from './messaging';
+// MOD-08-WRK-01 and -03 (P-0440, P-0441, TRX-242, TRX-245): the intro and DM request expiry
+// writes, shared with MOD-08-API-04.
+export {
+  endLiveIntro,
+  EXPIRED_CLOSE_REASON,
+  expireDmRequest,
+  expireIntroSession,
+} from './messaging-expiry';
+export type { EndedIntro, ExpiredDmRequest, ExpiredIntro } from './messaging-expiry';
+// MOD-08-API-08 (P-0452, TRX-264): Direct Specs and DM request answers (migration 0089).
+export { acceptDmRequest, declineDmRequest, sendDirectSpec } from './direct-specs';
+export type {
+  DirectSpecRow,
+  DmAnswerRefusal,
+  DmAnswerResult,
+  SendDirectSpecInput,
+  SendDirectSpecRefusal,
+  SendDirectSpecResult,
+} from './direct-specs';

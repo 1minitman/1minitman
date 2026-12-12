@@ -1,0 +1,281 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { randomUUID } from 'node:crypto';
+import { sql } from 'drizzle-orm';
+import { createDatabase, type Database } from './client';
+import {
+  acceptDmRequest,
+  declineDmRequest,
+  sendDirectSpec,
+  type SendDirectSpecInput,
+} from './direct-specs';
+import { MessagingGuardError } from './messaging';
+import { databaseReady, withSharedTablesLock } from './test-env';
+import { withMemberTx } from './transactions';
+
+// MOD-08-API-08 (P-0452, TRX-264): migration 0089's send_direct_spec(), accept_dm_request() and
+// decline_dm_request() through their wrappers, as the member API (app_api with the member
+// context). Fixtures and reads use the worker login, which bypasses row-level security. Every
+// member is synthetic and made here; the rows go in afterAll.
+
+const urls = { api: process.env.DATABASE_URL, worker: process.env.WORKER_DATABASE_URL };
+const ready = databaseReady(urls);
+
+describe.skipIf(!ready)('Direct Specs and DM request answers (migration 0089)', () => {
+  let member: Database;
+  let worker: Database;
+  const made: string[] = [];
+
+  beforeAll(() => {
+    member = createDatabase({ url: urls.api!, surface: 'member', appEnv: 'local', max: 2 });
+    worker = createDatabase({ url: urls.worker!, surface: 'worker', appEnv: 'local', max: 2 });
+  });
+  afterAll(async () => {
+    await withSharedTablesLock(
+      () => worker.db.execute(sql`DELETE FROM users WHERE id IN ${made}`),
+      urls.worker,
+    );
+    await member.close();
+    await worker.close();
+  });
+
+  const newMember = async (country = 'NG') => {
+    const [row] = await worker.db.execute<{ id: string }>(sql`
+      INSERT INTO users (email, first_name, status, onboarding_step, country, role, is_verified, verified_at)
+      VALUES (${`mod08-ds-${randomUUID()}@example.test`}, 'Synthetic', 'active', 10, ${country},
+              'SUPER', true, now())
+      RETURNING id::text AS id`);
+    await worker.db.execute(sql`
+      INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
+      VALUES (${row!.id}::uuid, ${`Ds${made.length}x`}, DATE '1995-01-01', 'woman', 'men', 'long_term')`);
+    made.push(row!.id);
+    return row!.id;
+  };
+  const input = (sender: string, target: string, over: Partial<SendDirectSpecInput> = {}) => ({
+    senderId: sender,
+    targetId: target,
+    note: 'Your hiking photo made me smile.',
+    promptAnswerId: null,
+    spamScore: null,
+    filtered: false,
+    weekLimit: 20,
+    abroadLimit: 2,
+    expiryDays: 14,
+    ...over,
+  });
+  const send = (sender: string, target: string, over: Partial<SendDirectSpecInput> = {}) =>
+    withMemberTx(member, sender, (tx) => sendDirectSpec(tx, input(sender, target, over)));
+  const accept = (memberId: string, requestId: string, slotLimit: number | null = 20) =>
+    withMemberTx(member, memberId, (tx) => acceptDmRequest(tx, { requestId, memberId, slotLimit }));
+  const decline = (memberId: string, requestId: string) =>
+    withMemberTx(member, memberId, (tx) => declineDmRequest(tx, { requestId, memberId }));
+  const one = async <T>(query: Promise<T[]>) => (await query)[0];
+
+  test('a Direct Spec writes the request, its conversation and both participant rows', async () => {
+    const [a, b] = [await newMember('NG'), await newMember('GH')];
+    const sent = await send(a, b, { expiryDays: 3 });
+    expect(sent).toMatchObject({ ok: true, status: 'pending', isCrossBorder: true });
+    if (!sent.ok) return;
+    const days = (sent.expiresAt.getTime() - sent.createdAt.getTime()) / 86_400_000;
+    expect(Math.round(days)).toBe(3);
+    expect(
+      await one(
+        worker.db.execute(sql`
+          SELECT c.kind::text AS kind, c.state::text AS state,
+                 (SELECT count(*)::int FROM conversation_participants p
+                   WHERE p.conversation_id = c.id AND NOT p.holds_slot) AS participants,
+                 d.sender_id::text AS sender, d.recipient_id::text AS recipient, d.spam_score
+            FROM dm_requests d JOIN conversations c ON c.id = d.conversation_id
+           WHERE d.id = ${sent.id}::uuid`),
+      ),
+    ).toEqual({
+      kind: 'direct_spec',
+      state: 'request',
+      participants: 2,
+      sender: a,
+      recipient: b,
+      spam_score: null,
+    });
+    // One pending request per sender and recipient, one live thread per pair, either way round.
+    expect(await send(a, b)).toEqual({ ok: false, refusal: 'conversation_exists' });
+    expect(await send(b, a)).toEqual({ ok: false, refusal: 'conversation_exists' });
+    // A filtered request is written filtered.
+    const c = await newMember();
+    expect(await send(a, c, { filtered: true, spamScore: 0.9 })).toMatchObject({
+      ok: true,
+      status: 'filtered',
+      isCrossBorder: false,
+    });
+  });
+
+  test('a target the sender cannot reach is one answer: blocked either way, hidden, not active, or self', async () => {
+    const a = await newMember();
+    const [blocker, blocked, hidden, gone] = [
+      await newMember(),
+      await newMember(),
+      await newMember(),
+      await newMember(),
+    ];
+    await worker.db.execute(sql`
+      INSERT INTO blocks (blocker_id, blocked_id, surface)
+      VALUES (${blocker}::uuid, ${a}::uuid, 'spec_profile'), (${a}::uuid, ${blocked}::uuid, 'spec_profile')`);
+    await worker.db.execute(
+      sql`UPDATE profiles SET is_hidden = true, hidden_reason = 'suspended' WHERE user_id = ${hidden}::uuid`,
+    );
+    await worker.db.execute(sql`UPDATE users SET status = 'suspended' WHERE id = ${gone}::uuid`);
+    for (const target of [blocker, blocked, hidden, gone, a]) {
+      expect(await send(a, target)).toEqual({ ok: false, refusal: 'unreachable' });
+    }
+  });
+
+  test('a restriction from Direct Specs refuses; a prompt answer must be the target’s, approved', async () => {
+    const [a, b, c] = [await newMember(), await newMember(), await newMember()];
+    const [prompt] = await worker.db.execute<{ id: number }>(
+      sql`SELECT min(id) AS id FROM prompts`,
+    );
+    const answer = async (owner: string, status: string) => {
+      const [row] = await worker.db.execute<{ id: string }>(sql`
+        INSERT INTO prompt_answers (user_id, prompt_id, position, kind, text_answer, moderation_status)
+        VALUES (${owner}::uuid, ${prompt!.id}, 1, 'text', 'A sunny day', ${status}::moderation_status_t)
+        RETURNING id::text AS id`);
+      return row!.id;
+    };
+    expect(await send(a, b, { promptAnswerId: await answer(c, 'approved') })).toEqual({
+      ok: false,
+      refusal: 'prompt_answer_not_found',
+    });
+    expect(await send(a, b, { promptAnswerId: await answer(b, 'approved') })).toMatchObject({
+      ok: true,
+    });
+    await worker.db.execute(sql`
+      INSERT INTO account_restrictions (user_id, kind, scope, source, reason_code)
+      VALUES (${c}::uuid, 'restricted', '{direct_specs}', 'moderator', 'test')`);
+    expect(await send(c, a)).toEqual({ ok: false, refusal: 'restricted' });
+  });
+
+  test('the week’s quota counts this ISO week; abroad, the first 7 days of Gold have their own', async () => {
+    const a = await newMember('NG');
+    const targets = [await newMember('NG'), await newMember('NG'), await newMember('NG')];
+    expect(await send(a, targets[0]!, { weekLimit: 2 })).toMatchObject({ ok: true });
+    expect(await send(a, targets[1]!, { weekLimit: 2 })).toMatchObject({ ok: true });
+    expect(await send(a, targets[2]!, { weekLimit: 2 })).toEqual({
+      ok: false,
+      refusal: 'week_limit',
+      used: 2,
+    });
+    expect(await send(a, targets[2]!, { weekLimit: null })).toMatchObject({ ok: true });
+
+    const gold = await newMember('NG');
+    await worker.db.execute(sql`
+      INSERT INTO role_history (user_id, from_role, to_role, from_plan, to_plan, reason, actor_kind)
+      VALUES (${gold}::uuid, 'ACTIVE', 'SUPER', 'free', 'gold', 'subscription', 'system')`);
+    const [abroad1, abroad2, home] = [
+      await newMember('GH'),
+      await newMember('KE'),
+      await newMember('NG'),
+    ];
+    expect(await send(gold, abroad1, { abroadLimit: 1 })).toMatchObject({
+      ok: true,
+      isCrossBorder: true,
+    });
+    expect(await send(gold, abroad2, { abroadLimit: 1 })).toEqual({
+      ok: false,
+      refusal: 'abroad_limit',
+      used: 1,
+    });
+    expect(await send(gold, home, { abroadLimit: 1 })).toMatchObject({ ok: true });
+    // Gold for more than 7 days: no abroad limit.
+    await worker.db.execute(
+      sql`UPDATE role_history SET created_at = now() - interval '8 days' WHERE user_id = ${gold}::uuid`,
+    );
+    expect(await send(gold, abroad2, { abroadLimit: 1 })).toMatchObject({ ok: true });
+  });
+
+  test('accept: the recipient only, once; it opens the chat and takes the recipient’s slot', async () => {
+    const [a, b] = [await newMember(), await newMember()];
+    const sent = await send(a, b);
+    if (!sent.ok) throw new Error('send failed');
+    expect(await accept(a, sent.id)).toEqual({ ok: false, refusal: 'not_found' });
+    expect(await accept(b, sent.id, 0)).toEqual({ ok: false, refusal: 'conversation_limit' });
+    expect(await accept(b, sent.id)).toEqual({ ok: true, conversationId: sent.conversationId });
+    expect(
+      await one(
+        worker.db.execute(sql`
+          SELECT c.state::text AS state, c.opened_via, d.status::text AS status,
+                 d.responded_at IS NOT NULL AS responded,
+                 (SELECT holds_slot FROM conversation_participants
+                   WHERE conversation_id = c.id AND user_id = ${b}::uuid) AS slot
+            FROM dm_requests d JOIN conversations c ON c.id = d.conversation_id
+           WHERE d.id = ${sent.id}::uuid`),
+      ),
+    ).toEqual({
+      state: 'open',
+      opened_via: 'dm_accepted',
+      status: 'accepted',
+      responded: true,
+      slot: true,
+    });
+    expect(await accept(b, sent.id)).toEqual({ ok: false, refusal: 'not_pending' });
+  });
+
+  test('a filtered request can be accepted; an expired one or one across a block cannot', async () => {
+    const [a, b, c, d] = [
+      await newMember(),
+      await newMember(),
+      await newMember(),
+      await newMember(),
+    ];
+    const filtered = await send(a, b, { filtered: true });
+    const expired = await send(a, c);
+    const blocked = await send(a, d);
+    if (!filtered.ok || !expired.ok || !blocked.ok) throw new Error('send failed');
+    expect(await accept(b, filtered.id)).toMatchObject({ ok: true });
+    await worker.db.execute(
+      sql`UPDATE dm_requests SET expires_at = now() - interval '1 minute' WHERE id = ${expired.id}::uuid`,
+    );
+    expect(await accept(c, expired.id)).toEqual({ ok: false, refusal: 'not_pending' });
+    await worker.db.execute(sql`
+      INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES (${a}::uuid, ${d}::uuid, 'dm_thread')`);
+    expect(await accept(d, blocked.id)).toEqual({ ok: false, refusal: 'not_pending' });
+    expect(await decline(d, blocked.id)).toEqual({ ok: false, refusal: 'not_pending' });
+  });
+
+  test('decline: the recipient only, once; the conversation closes declined', async () => {
+    const [a, b] = [await newMember(), await newMember()];
+    const sent = await send(a, b);
+    if (!sent.ok) throw new Error('send failed');
+    expect(await decline(a, sent.id)).toEqual({ ok: false, refusal: 'not_found' });
+    expect(await decline(b, sent.id)).toEqual({ ok: true, conversationId: sent.conversationId });
+    expect(
+      await one(
+        worker.db.execute(sql`
+          SELECT c.state::text AS state, c.closed_reason, d.status::text AS status
+            FROM dm_requests d JOIN conversations c ON c.id = d.conversation_id
+           WHERE d.id = ${sent.id}::uuid`),
+      ),
+    ).toEqual({ state: 'closed', closed_reason: 'declined', status: 'declined' });
+    expect(await decline(b, sent.id)).toEqual({ ok: false, refusal: 'not_pending' });
+    // A declined pair may write again: the thread is closed and nothing is pending.
+    expect(await send(a, b)).toMatchObject({ ok: true });
+  });
+
+  test('the actor guard: a member acts only as itself', async () => {
+    const [a, b] = [await newMember(), await newMember()];
+    const sent = await send(a, b);
+    if (!sent.ok) throw new Error('send failed');
+    expect(withMemberTx(member, a, (tx) => sendDirectSpec(tx, input(b, a)))).rejects.toBeInstanceOf(
+      MessagingGuardError,
+    );
+    expect(
+      withMemberTx(member, a, (tx) =>
+        acceptDmRequest(tx, { requestId: sent.id, memberId: b, slotLimit: 20 }),
+      ),
+    ).rejects.toBeInstanceOf(MessagingGuardError);
+    expect(
+      withMemberTx(member, a, (tx) => declineDmRequest(tx, { requestId: sent.id, memberId: b })),
+    ).rejects.toBeInstanceOf(MessagingGuardError);
+    // With no member context, the member login is refused.
+    expect(member.db.transaction((tx) => sendDirectSpec(tx, input(a, b)))).rejects.toBeInstanceOf(
+      MessagingGuardError,
+    );
+  });
+});

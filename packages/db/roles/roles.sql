@@ -139,6 +139,11 @@ GRANT EXECUTE ON FUNCTION send_message(uuid, uuid, uuid, message_kind_t, text, u
 GRANT EXECUTE ON FUNCTION record_message_failure(uuid, uuid, uuid, send_failure_t, uuid[], bytea) TO app_api;
 -- acquire_conversation_slot() (migration 0084): send_message() calls it; the member API's intro skip, decide and request accept will too.
 GRANT EXECUTE ON FUNCTION acquire_conversation_slot(uuid, uuid, int) TO app_api;
+-- Direct Specs and their answers (migration 0089, P-0452, TRX-264): the only writers of dm_requests'
+-- server-set columns and of a request's conversation.
+GRANT EXECUTE ON FUNCTION send_direct_spec(uuid, uuid, text, uuid, real, boolean, int, int, int) TO app_api;
+GRANT EXECUTE ON FUNCTION accept_dm_request(uuid, uuid, int) TO app_api;
+GRANT EXECUTE ON FUNCTION decline_dm_request(uuid, uuid) TO app_api;
 -- The intro message write path (migration 0074, TRX-250), same actor guard.
 GRANT EXECUTE ON FUNCTION send_intro_message(uuid, uuid, prompt_answer_kind_t, text, uuid, int, safety_verdict_t)
   TO app_api, app_worker;
