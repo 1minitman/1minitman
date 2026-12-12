@@ -48,6 +48,7 @@ import {
   registerConfigExecutors,
   registerPlatformExecutors,
 } from '../platform-config';
+import { createMemberReveals, createRevealStore } from '../member-administration';
 import {
   createDirectorySnapshotStore,
   createTranslationsModule,
@@ -248,6 +249,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
   let a: Seeded;
   let b: Seeded;
   let session = '';
+  /** The member whose fields the MOD-05 reveal shows; removed in the scan's `finally`. */
+  let memberId = '';
   let ip = 0;
   /** A new documentation-range address per call (the sign-in limits count per address). */
   const from = () => {
@@ -633,6 +636,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         }),
       },
       notificationLogs: createDeliveryLogs({ database }),
+      memberAdmin: { reveals: createMemberReveals({ store: createRevealStore(database) }) },
       notificationBroadcasts: { repository: createBroadcastRepository(database) },
       notificationAnnouncements: { repository: createAnnouncementRepository(database) },
       configAdmin: {
@@ -1269,6 +1273,47 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           expect(unsuppressed.status).toBe(200);
           expect(answers.at(-1)!.body).not.toContain(suppressed);
 
+          // MOD-05-API-01: a reveal of every field of a synthetic member. Its answer carries them
+          // on purpose; from the next answer on (the audit log reads among them) none may.
+          const pii = {
+            email: `scan.member.${run}@example.test`,
+            phone: `+234803${String(Math.floor(Math.random() * 10_000_000)).padStart(7, '0')}`,
+            birthDate: '1994-03-21',
+            firstName: `Scanfirst${letters}`,
+            lastName: `Scanlast${letters}`,
+          };
+          memberId = await withAdminTx(database, async (tx) => {
+            const [row] = (await tx.execute(sql`
+              INSERT INTO users (email, first_name, last_name, status, onboarding_step, country)
+              VALUES (${pii.email}, ${pii.firstName}, ${pii.lastName}, 'active', 10, 'NG')
+              RETURNING id`)) as unknown as { id: string }[];
+            await tx.execute(sql`
+              INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
+              VALUES (${row!.id}::uuid, 'Synthetic', ${pii.birthDate}::date, 'woman', 'men',
+                      'long_term')`);
+            await tx.execute(sql`
+              INSERT INTO phone_numbers (user_id, e164, country, verified_at)
+              VALUES (${row!.id}::uuid, ${pii.phone}, 'NG', now())`);
+            return row!.id;
+          });
+          const revealed = await call(
+            'POST /members/{id}/pii/reveal',
+            'POST',
+            `/members/${memberId}/pii/reveal`,
+            session,
+            {
+              fields: ['email', 'phone', 'birth_date', 'first_name', 'last_name'],
+              reason: REASON,
+            },
+          );
+          expect(revealed.status).toBe(200);
+          expect(revealed.res.headers.get('cache-control')).toBe('no-store');
+          add(
+            'the revealed member fields',
+            [pii.email, pii.phone, pii.birthDate, pii.firstName, pii.lastName],
+            answers.length,
+          );
+
           // MOD-11 broadcasts (MOD-11-API-05a): a draft is written, edited, estimated, sent for
           // approval and cancelled by its requester, which also withdraws the request. Its audience is a
           // user-assigned country code, so the estimate reaches no real member.
@@ -1555,6 +1600,9 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           await database.db.execute(
             sql`DELETE FROM job_run_requests WHERE job_name = 'audit.verify_chain' AND status = 'pending'`,
           );
+          if (memberId) {
+            await database.db.execute(sql`DELETE FROM users WHERE id = ${memberId}::uuid`);
+          }
         }
       }, url),
     300_000,
