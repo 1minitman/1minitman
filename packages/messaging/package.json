@@ -17,5 +17,9 @@
     "@types/bun": "catalog:",
     "bun": "catalog:",
     "typescript": "catalog:"
+  },
+  "dependencies": {
+    "@formatjs/icu-messageformat-parser": "3.5.23",
+    "intl-messageformat": "12.2.1"
   }
 }

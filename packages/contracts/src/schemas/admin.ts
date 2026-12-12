@@ -805,6 +805,23 @@ export const AdminRoleHistoryEntrySchema = z
     grantee_display_name: z.string().nullable(),
     reason: z.string().nullable(),
     approval_id: z.uuid().nullable(),
+    /**
+     * The display name of the admin who asked for `approval_id`, whatever its state (TRX-195);
+     * null when the row has no approval. On an executed row the actor is the approver, so this
+     * is how the row names who asked.
+     */
+    requester_display_name: z.string().nullable(),
+    /**
+     * The display name of the admin who approved `approval_id` (TRX-195, GAP-MOD01-60): set
+     * while the request is `approved`, `executed` or `failed`; null when the row has no approval
+     * or it is pending, rejected, expired or cancelled. A name only, as the actor's.
+     */
+    approver_display_name: z.string().nullable(),
+    /**
+     * A `role.clone` row's source role (`after.source_role_id`) by name (TRX-195); null on every
+     * other row, and when that role no longer exists.
+     */
+    source_role_name: z.string().nullable(),
     before: z.record(z.string(), z.unknown()).nullable(),
     after: z.record(z.string(), z.unknown()).nullable(),
   })
@@ -934,6 +951,16 @@ export const AuditExportRequestSchema = z
     reason: AdminReasonSchema,
   })
   .openapi('AuditExportRequest');
+
+/** The permission matrix export ([ADM A05], GAP-MOD01-42, TRX-184): CSV only. */
+export const ROLE_MATRIX_EXPORT_FORMATS = ['csv'] as const;
+
+export const RoleMatrixExportRequestSchema = z
+  .object({
+    format: z.enum(ROLE_MATRIX_EXPORT_FORMATS),
+    reason: AdminReasonSchema,
+  })
+  .openapi('RoleMatrixExportRequest');
 
 export const AdminExportSchema = z
   .object({
