@@ -106,6 +106,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media par
               ${deleted}, ${purge}, ${created})
       RETURNING id::text AS id`;
     s3.seed('media-quarantine', key, bytes, 'image/jpeg');
+    s3.seed('media-originals', key, bytes, 'image/jpeg');
     s3.seed('media-variants', variants.review.key, bytes, 'image/jpeg');
     s3.seed('media-variants', variants.w640.key, bytes, 'image/avif');
     return { id: row!.id, key, variantKeys: [variants.review.key, variants.w640.key] };
@@ -128,10 +129,16 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media par
   test('a soft-deleted asset past purge_after leaves R2 (upload and every rendition) and the database; one not yet due stays', async () => {
     const due = await asset({ deletedDaysAgo: 31, purgeInDays: -1 });
     const notYet = await asset({ deletedDaysAgo: 2, purgeInDays: 28 });
+    // Due tomorrow: the cutoff is purge_after itself, not a day or two early.
+    const tomorrow = await asset({ deletedDaysAgo: 29, purgeInDays: 1 });
     const result = await purge();
     expect(result!.assets).toBeGreaterThanOrEqual(1);
     expect(await exists(due.id)).toBe(false);
     expect(has('media-quarantine', due.key)).toBe(false);
+    expect(has('media-originals', due.key)).toBe(false);
+    expect(await exists(tomorrow.id)).toBe(true);
+    expect(has('media-quarantine', tomorrow.key)).toBe(true);
+    expect(has('media-originals', tomorrow.key)).toBe(true);
     for (const key of due.variantKeys) expect(has('media-variants', key)).toBe(false);
     expect(await exists(notYet.id)).toBe(true);
     expect(has('media-quarantine', notYet.key)).toBe(true);
@@ -217,12 +224,21 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media par
         RETURNING id::text AS id`;
       return row!.id;
     };
+    const shared = await asset({ kind: 'voice_prompt', status: 'active' });
     const oldVoiceAnswer = await answer(1, 31, oldVoice.id);
     const oldText = await answer(2, 31, null);
     const newVoiceAnswer = await answer(3, 5, newVoice.id);
+    // Removed 29 days ago: inside the 30 days, kept.
+    const recentText = await answer(2, 29, null);
+    // Removed long ago, but the same voice is on a live answer: the asset stays.
+    const sharedRemoved = await answer(1, 45, shared.id);
+    const [live] = await owner<{ id: string }[]>`
+      INSERT INTO prompt_answers (user_id, prompt_id, position, kind, media_id, voice_duration_ms)
+      VALUES (${member}::uuid, ${prompt!.id}, 1, 'voice', ${shared.id}::uuid, 4000)
+      RETURNING id::text AS id`;
     const result = await purge();
     expect(result!.voiceAnswers).toBeGreaterThanOrEqual(1);
-    expect(result!.textAnswers).toBeGreaterThanOrEqual(1);
+    expect(result!.removedAnswers).toBeGreaterThanOrEqual(1);
     const left = async (id: string) =>
       (await owner`SELECT 1 FROM prompt_answers WHERE id = ${id}::uuid`).length === 1;
     expect(await exists(oldVoice.id)).toBe(false);
@@ -231,6 +247,12 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media par
     expect(await left(oldText)).toBe(false);
     expect(await exists(newVoice.id)).toBe(true);
     expect(await left(newVoiceAnswer)).toBe(true);
+    expect(await left(recentText)).toBe(true);
+    expect(await exists(shared.id)).toBe(true);
+    expect(has('media-quarantine', shared.key)).toBe(true);
+    // Its own row goes at 30 days all the same: only the recording is still in use.
+    expect(await left(sharedRemoved)).toBe(false);
+    expect(await left(live!.id)).toBe(true);
   });
 
   test('without storage settings: skipped with a warning in local, an error elsewhere; the part reports counts', async () => {
@@ -259,7 +281,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media par
       'abandoned',
       'assets',
       'held',
-      'textAnswers',
+      'removedAnswers',
       'voiceAnswers',
     ]);
   });

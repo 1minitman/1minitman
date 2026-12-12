@@ -190,15 +190,23 @@ const abandonUploads = async (
   return abandoned;
 };
 
-/** Removed text answers past the cutoff (voice ones go with their asset). */
-const purgeTextAnswers = async (database: Database, cutoff: Date, signal?: AbortSignal) => {
+/**
+ * Removed answers past the cutoff that no asset purge takes: text ones, and voice ones whose
+ * recording is still on a live answer (the asset stays for it). A voice answer whose asset is
+ * held as evidence keeps its row with it.
+ */
+const purgeRemovedAnswers = async (database: Database, cutoff: Date, signal?: AbortSignal) => {
   let purged = 0;
   for (;;) {
     if (signal?.aborted) break;
     const deleted = (await database.db.execute(sql`
       DELETE FROM prompt_answers WHERE id IN (
         SELECT id FROM prompt_answers
-         WHERE kind = 'text' AND removed_at < ${cutoff.toISOString()}::timestamptz
+         WHERE removed_at < ${cutoff.toISOString()}::timestamptz
+           AND (kind = 'text'
+                OR EXISTS (SELECT 1 FROM prompt_answers live
+                            WHERE live.media_id = prompt_answers.media_id
+                              AND live.removed_at IS NULL))
          ORDER BY removed_at LIMIT ${PURGE_BATCH * 10})
       RETURNING id`)) as unknown as unknown[];
     purged += deleted.length;
@@ -227,7 +235,7 @@ export interface MediaPurgeResult {
   abandoned: number;
   assets: number;
   voiceAnswers: number;
-  textAnswers: number;
+  removedAnswers: number;
   held: number;
 }
 
@@ -264,9 +272,9 @@ export const runMediaPurge = async (
     removedVoiceDue(cutoff),
     signal,
   );
-  const textAnswers = await purgeTextAnswers(database, cutoff, signal);
+  const removedAnswers = await purgeRemovedAnswers(database, cutoff, signal);
   const held = await countHeld(database, now, cutoff);
-  return { abandoned, assets, voiceAnswers, textAnswers, held };
+  return { abandoned, assets, voiceAnswers, removedAnswers, held };
 };
 
 /** The part `retention.purge` runs (MOD-04's; MOD-16-WRK-03 adds the others). */
