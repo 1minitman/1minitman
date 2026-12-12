@@ -4,6 +4,7 @@ import { getObjectBytes } from '@1minitman/storage';
 import { decide, lengthLimitMs, type DecideInput } from './decide';
 import {
   placeholderProviders,
+  placeholderFaceMatcherFromProcess,
   placeholderProvidersFromProcess,
   PlaceholderProviderError,
   stripJpegMetadata,
@@ -247,5 +248,24 @@ describe('placeholderProvidersFromProcess', () => {
       (await placeholderProvidersFromProcess({}).moderator.review({ kind: 'photo', rendition }))
         .result,
     ).toBe('approved');
+  });
+});
+
+describe('placeholderFaceMatcherFromProcess', () => {
+  test('matches every face, and refuses in production', async () => {
+    const rendition = { name: 'x', mime: 'image/jpeg', bytes: new Uint8Array() };
+    const local = await placeholderFaceMatcherFromProcess({}).compare({
+      userId: 'u',
+      kind: 'photo',
+      rendition,
+    });
+    expect(local.result).toBe('match');
+    expect(() =>
+      placeholderFaceMatcherFromProcess({ APP_ENV: 'production' }).compare({
+        userId: 'u',
+        kind: 'photo',
+        rendition,
+      }),
+    ).toThrow();
   });
 });
