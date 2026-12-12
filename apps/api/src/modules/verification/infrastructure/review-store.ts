@@ -1,5 +1,5 @@
 import { maskPhone } from '@1minitman/contracts';
-import { enqueueNotification, withAdminTx, type Database, type Tx } from '@1minitman/db';
+import { enqueueNotification, type Database, type Tx } from '@1minitman/db';
 import { badgeApplications } from '@1minitman/db/schema';
 import { sql, type SQL } from 'drizzle-orm';
 import { pgTable, timestamp, uuid } from 'drizzle-orm/pg-core';
@@ -680,13 +680,21 @@ export const postgresBadgeReviewStore = (database: Database): BadgeReviewStore =
     });
   },
 
-  async recordBanApproval(caseId, approvalId) {
-    // The approval request wrote its own audit row (`member.ban.request`) with this id.
-    await withAdminTx(database, (tx) =>
-      tx.execute(sql`
+  async recordBanApproval(actor, caseId, approvalId) {
+    // The approval request wrote its own audit row (`member.ban.request`); linking it to the case
+    // is a write of its own, so it is audited too (MOD-01 rule 37).
+    await withAuditedAdminTx(database, actor.context, async (tx, audit) => {
+      await tx.execute(sql`
         UPDATE moderation_cases SET pending_approval_id = ${approvalId}::uuid
-         WHERE id = ${caseId}::uuid`),
-    );
+         WHERE id = ${caseId}::uuid`);
+      await audit({
+        action: 'badge.ban.link',
+        targetType: 'moderation_case',
+        targetId: caseId,
+        after: { pending_approval_id: approvalId },
+        plain: ['pending_approval_id'],
+      });
+    });
   },
 
   verdict(actor, caseId, input) {

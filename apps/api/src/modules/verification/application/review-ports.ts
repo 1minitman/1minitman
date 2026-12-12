@@ -59,8 +59,11 @@ export interface BadgeReviewStore {
     input: BadgeDecisionBody,
     timeoutMinutes: number,
   ): Promise<BadgeDecideOutcome>;
-  /** Records the `member.ban` approval an "Also ban" opened on the case (`pending_approval_id`). */
-  recordBanApproval(caseId: string, approvalId: string): Promise<void>;
+  /**
+   * Records the `member.ban` approval an "Also ban" opened on the case (`pending_approval_id`),
+   * audited `badge.ban.link` as the deciding admin (MOD-01 rule 37: every admin write is audited).
+   */
+  recordBanApproval(actor: BadgeActor, caseId: string, approvalId: string): Promise<void>;
   verdict(
     actor: BadgeActor,
     caseId: string,

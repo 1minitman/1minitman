@@ -488,7 +488,7 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     ['badge.approve'],
     ['badge.needs_fix'],
     ['badge.not_approve'],
-    ['badge.not_approve', 'member.ban.request'],
+    ['badge.ban.link', 'badge.not_approve', 'member.ban.request'],
   ),
   'POST /admin/v1/badges/qa/{case_id}/verdict': mod06(
     ['QA list and verdict: sampled auto-decisions; disagree needs a reason; audited badge.qa.*'],
