@@ -2890,6 +2890,187 @@
           }
         ]
       },
+      "AccountStanding": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "onboarding",
+              "active",
+              "restricted",
+              "suspended",
+              "banned",
+              "deletion_pending",
+              "deleted"
+            ]
+          },
+          "restriction": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "restricted",
+                  "suspended",
+                  "banned"
+                ]
+              },
+              "scope": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "new_conversations",
+                    "direct_specs",
+                    "group_posts",
+                    "discovery",
+                    "spotlight"
+                  ]
+                }
+              },
+              "ends_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "message_key": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reason_category": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "scope",
+              "ends_at",
+              "message_key",
+              "reason_category"
+            ]
+          },
+          "appeal": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "public_ref": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "submitted",
+                  "in_review",
+                  "upheld",
+                  "overturned",
+                  "withdrawn"
+                ]
+              }
+            },
+            "required": [
+              "public_ref",
+              "status"
+            ]
+          },
+          "can_appeal": {
+            "type": "boolean"
+          },
+          "appeal_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "appeal_reply_hours": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "credited_days": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "appeal",
+                "export",
+                "help",
+                "sign_out"
+              ]
+            }
+          }
+        },
+        "required": [
+          "status",
+          "restriction",
+          "appeal",
+          "can_appeal",
+          "appeal_until",
+          "appeal_reply_hours",
+          "credited_days",
+          "actions"
+        ]
+      },
+      "Appeal": {
+        "type": "object",
+        "properties": {
+          "public_ref": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "submitted",
+              "in_review",
+              "upheld",
+              "overturned",
+              "withdrawn"
+            ]
+          }
+        },
+        "required": [
+          "public_ref",
+          "status"
+        ]
+      },
+      "AppealCreate": {
+        "type": "object",
+        "properties": {
+          "restriction_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "restriction_id",
+          "text"
+        ],
+        "additionalProperties": false
+      },
       "MemberAnnouncementList": {
         "type": "object",
         "properties": {
@@ -7784,6 +7965,202 @@
             "description": "`last_method`: Last sign-in method",
             "x-problem-codes": [
               "last_method"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/account-status": {
+      "get": {
+        "tags": [
+          "Member account status"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Account standing",
+        "description": "H6 and AS1: the live sanction (the most severe when several are live), the appeal of it, whether and until when an appeal is accepted (`appeals.window_days`), the reply promise (`appeals.sla_hours`), paid days credited back at the last lift, and the actions offered. Open to every live account status, suspended and banned included (TRX-005).",
+        "responses": {
+          "200": {
+            "description": "The standing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountStanding"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/appeals": {
+      "post": {
+        "tags": [
+          "Member account status"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Appeal a sanction",
+        "description": "One appeal per sanction, for the member's own sanction, within `appeals.window_days` (rule 19). Opens an `appeal` case due within `appeals.sla_hours`. A second appeal of the same sanction is 409 `already_requested` with the first one's reference; an expired window is 410 `window_closed`; another member's sanction is 404.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppealCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The appeal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Appeal"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`already_requested`: Already requested",
+            "x-problem-codes": [
+              "already_requested"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`window_closed`: Window closed",
+            "x-problem-codes": [
+              "window_closed"
             ],
             "content": {
               "application/problem+json": {

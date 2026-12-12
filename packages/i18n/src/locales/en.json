@@ -186,6 +186,8 @@
   "error.password_reset_required": "For your security, reset your password to change it.",
   "error.approval_self": "You can't decide your own request. Someone else needs to approve it.",
   "error.approval_target_changed": "This has changed since the request was made. Ask for a new approval.",
+  "error.already_requested": "You've already sent this. Refresh to see where it stands now.",
+  "error.window_closed": "The time to do this has passed.",
   "error.no_connection": "You're offline. Check your connection and try again.",
   "error.timeout": "This is taking too long. Check your connection and try again.",
   "error.bad_response": "We got an answer we didn't expect. Try again, or contact support and quote reference {request_id}.",
