@@ -19,8 +19,6 @@ export const pendingJobs: readonly PendingJob[] = [
   { name: 'cooldowns.purge', owner: 'MOD-07' },
   { name: 'feed.refill', owner: 'MOD-07' },
   { name: 'quota.reset', owner: 'MOD-07' },
-  { name: 'spotlight.schedule', owner: 'MOD-07' },
-  { name: 'spotlight.start', owner: 'MOD-07' },
   { name: 'dm.expire', owner: 'MOD-08' },
   { name: 'intro.audio.purge', owner: 'MOD-08' },
   { name: 'intro.expire', owner: 'MOD-08' },

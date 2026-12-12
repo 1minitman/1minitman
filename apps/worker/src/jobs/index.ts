@@ -2,6 +2,8 @@ import { backupSettingsFromProcess } from '../backups/settings';
 import type { JobDefinition } from '../platform/job';
 import { adminBreakGlassExpire } from './admin-break-glass-expire';
 import { approvalsExpire } from './approvals-expire';
+import { spotlightSchedule } from './spotlight-schedule';
+import { spotlightStart } from './spotlight-start';
 import { auditVerifyChain } from './audit-verify-chain';
 import { authDeviceChallengesExpire } from './auth-device-challenges-expire';
 import { authOnboardingPurge } from './auth-onboarding-purge';
@@ -33,6 +35,9 @@ export const jobs: JobDefinition[] = [
   }),
   auditVerifyChain,
   approvalsExpire,
+  // MOD-07-WRK-02 (P-0436, TRX-240): Spotlight planning and turns.
+  spotlightSchedule,
+  spotlightStart,
   // Member auth (MOD-03-WRK-01).
   authDeviceChallengesExpire,
   authOnboardingPurge,
