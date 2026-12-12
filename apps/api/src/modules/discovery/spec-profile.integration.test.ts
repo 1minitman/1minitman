@@ -1,0 +1,214 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { sql } from 'drizzle-orm';
+import { postgresHiddenProfiles, postgresSpecProfileReader, visibleToViewer } from './index';
+
+// D4's reads and the hide list on PostgreSQL (MOD-07-API-05, P-0431; rules 18 and 22), as the
+// viewer (RLS applies). Every row is this run's own and removed after.
+
+const memberUrl = process.env.DATABASE_URL;
+const adminUrl = process.env.ADMIN_DATABASE_URL;
+const run = crypto.randomUUID().slice(0, 8);
+// Option-set keys take letters and underscores only (`^[a-z_]{2,40}$`): digits become letters.
+const tag = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)]!);
+const SET = `t_${tag}_smoking`;
+
+describe.skipIf(!memberUrl || !adminUrl)('the spec profile on PostgreSQL (MOD-07-API-05)', () => {
+  let database: Database;
+  let admin: Database;
+  let n = 0;
+  const tags: number[] = [];
+  const options: Record<string, number> = {};
+
+  beforeAll(async () => {
+    database = createDatabase({ url: memberUrl!, surface: 'member', appEnv: 'local' });
+    admin = createDatabase({ url: adminUrl!, surface: 'admin', appEnv: 'local' });
+    const made = await admin.db.execute<{ id: number }>(sql`
+      INSERT INTO vibe_tags (slug, category, label_key)
+      VALUES (${`a-${run}`}, 'interest', 'vibe.test'), (${`b-${run}`}, 'interest', 'vibe.test')
+      RETURNING id`);
+    tags.push(...made.map((row) => Number(row.id)));
+    await admin.db.execute(sql`
+      INSERT INTO option_sets (key, label_key, needs_consent, multi_select, premium_only,
+                               can_be_dealbreaker)
+      VALUES (${SET}, 'test.smoking', NULL, false, false, true)`);
+    const opts = await admin.db.execute<{ id: number; key: string }>(sql`
+      INSERT INTO options (set_key, key, label_key, sort, is_prefer_not_to_say)
+      VALUES (${SET}, 'never', 'test.never', 1, false),
+             (${SET}, 'pnts', 'test.pnts', 9, true)
+      RETURNING id, key`);
+    for (const row of opts) options[row.key] = Number(row.id);
+  });
+  afterAll(async () => {
+    await withSharedTablesLock(
+      () => admin.db.execute(sql`DELETE FROM users WHERE email LIKE ${`spec.${run}.%`}`),
+      adminUrl,
+    );
+    await admin.db.execute(sql`DELETE FROM option_sets WHERE key = ${SET}`);
+    await admin.db.execute(sql`DELETE FROM vibe_tags WHERE slug LIKE ${`%-${run}`}`);
+    await database.close();
+    await admin.close();
+  });
+
+  /** A member at a coarse point `east` hundredths of a degree from the run's spot. */
+  const member = async ({
+    role = 'ACTIVE',
+    east = 0,
+    showDistance = true,
+    incognito = false,
+  }: { role?: string; east?: number; showDistance?: boolean; incognito?: boolean } = {}) => {
+    n += 1;
+    const verified = role !== 'BASIC';
+    const [row] = await admin.db.execute<{ id: string }>(sql`
+      INSERT INTO users (email, first_name, last_name, status, onboarding_step, is_verified,
+                         verified_at, role)
+      VALUES (${`spec.${run}.${n}@example.test`}, 'Synthetic', 'Member', 'active', 10, ${verified},
+              ${verified ? sql`now()` : null}, ${role}::member_role_t)
+      RETURNING id::text AS id`);
+    await admin.db.execute(sql`
+      INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention, bio,
+                            location, show_distance, incognito)
+      VALUES (${row!.id}::uuid, ${`Spc${n}`}, DATE '1995-01-01', 'woman', 'men', 'long_term',
+              'Hello', ST_SetSRID(ST_MakePoint(-150 + ${east}::float / 100, -70), 4326)::geography,
+              ${showDistance}, ${incognito})`);
+    return row!.id;
+  };
+  const photo = async (
+    userId: string,
+    status: string,
+    isMain: boolean,
+    position: number,
+    approved = status === 'active',
+  ) => {
+    const active = status === 'active';
+    const [media] = await admin.db.execute<{ id: string }>(sql`
+      INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, face_match,
+                                moderation_status)
+      VALUES (${userId}::uuid, 'photo', ${`s/${run}/${userId}/${position}`}, 'image/jpeg', 100,
+              ${status}, ${active ? 'match' : 'pending'}, ${approved ? 'approved' : 'pending'})
+      RETURNING id::text AS id`);
+    await admin.db.execute(sql`
+      INSERT INTO profile_media (user_id, media_id, kind, position, is_main)
+      VALUES (${userId}::uuid, ${media!.id}::uuid, 'photo', ${position}, ${isMain})`);
+    return media!.id;
+  };
+  const reader = () => postgresSpecProfileReader(database);
+  const hidden = () => postgresHiddenProfiles(database);
+  /** The deck's visibility condition, as the candidate query uses it. */
+  const inDeckSource = (viewerId: string, targetId: string) =>
+    withMemberTx(database, viewerId, async (tx) => {
+      const found = await tx.execute(sql`
+        SELECT 1 FROM profiles p
+         WHERE p.user_id = ${targetId}::uuid AND ${visibleToViewer(viewerId, 'p')}`);
+      return found.length > 0;
+    });
+
+  test('the profile row as the viewer may see it, with a distance from coarse points', async () => {
+    const viewer = await member();
+    const target = await member({ east: 10 });
+    expect(await reader().role(viewer)).toBe('ACTIVE');
+    const row = await reader().profile(viewer, target);
+    expect(row).toMatchObject({
+      userId: target,
+      nickname: expect.stringMatching(/^Spc/),
+      age: expect.any(Number),
+      isVerified: true,
+      intention: 'long_term',
+      bio: 'Hello',
+      incognito: false,
+      likedViewerOrMatched: false,
+    });
+    // 0.1° of longitude at 70° S is about 3.8 km.
+    expect(row!.distanceKm).toBeGreaterThan(3);
+    expect(row!.distanceKm).toBeLessThan(5);
+    const hiddenDistance = await member({ east: 10, showDistance: false });
+    expect((await reader().profile(viewer, hiddenDistance))!.distanceKm).toBeNull();
+    expect(await reader().role(crypto.randomUUID())).toBeNull();
+  });
+
+  test('liked the viewer: a live like or somewhat counts; an undone one does not', async () => {
+    const viewer = await member();
+    const target = await member({ incognito: true });
+    await admin.db.execute(sql`
+      INSERT INTO reactions (actor_id, target_id, kind, client_reaction_id, undone_at, undone_via)
+      VALUES (${target}::uuid, ${viewer}::uuid, 'like', ${crypto.randomUUID()}::uuid, now(), 'rewind')`);
+    expect((await reader().profile(viewer, target))!.likedViewerOrMatched).toBe(false);
+    await admin.db.execute(sql`
+      UPDATE reactions SET undone_at = NULL, undone_via = NULL
+       WHERE actor_id = ${target}::uuid AND target_id = ${viewer}::uuid`);
+    expect((await reader().profile(viewer, target))!.likedViewerOrMatched).toBe(true);
+  });
+
+  test('a pass from them is not a like: an Incognito member who passed on the viewer stays hidden', async () => {
+    const viewer = await member();
+    const target = await member({ incognito: true });
+    await admin.db.execute(sql`
+      INSERT INTO reactions (actor_id, target_id, kind, client_reaction_id)
+      VALUES (${target}::uuid, ${viewer}::uuid, 'pass', ${crypto.randomUUID()}::uuid)`);
+    const row = await reader().profile(viewer, target);
+    expect(row!.incognito).toBe(true);
+    expect(row!.likedViewerOrMatched).toBe(false);
+  });
+
+  test('photos: approved and active only, main first, then by position', async () => {
+    const viewer = await member();
+    const target = await member();
+    // The main photo sits at position 1 (the profile_media CHECK); added last, it still comes first.
+    const third = await photo(target, 'active', false, 3);
+    await photo(target, 'processing', false, 2);
+    // Approved once, hidden since: approved is not enough, it must be active too. (Active but not
+    // approved cannot be stored: the media_assets CHECK ties an active photo to approval.)
+    await photo(target, 'hidden', false, 4, true);
+    const main = await photo(target, 'active', true, 1);
+    expect(await reader().photoIds(viewer, target)).toEqual([main, third]);
+  });
+
+  test('interests are the vibe tags in order; shared specs are answers both hold, never prefer-not-to-say', async () => {
+    const viewer = await member();
+    const target = await member();
+    await admin.db.execute(sql`
+      INSERT INTO profile_vibes (user_id, vibe_tag_id, position)
+      VALUES (${target}::uuid, ${tags[1]!}, 1), (${target}::uuid, ${tags[0]!}, 2)`);
+    expect(await reader().interests(viewer, target)).toEqual([`b-${run}`, `a-${run}`]);
+    for (const id of [viewer, target]) {
+      await admin.db.execute(sql`
+        INSERT INTO profile_answers (user_id, option_id, set_key)
+        VALUES (${id}::uuid, ${options.never!}, ${SET}), (${id}::uuid, ${options.pnts!}, ${SET})`);
+    }
+    expect(await reader().sharedSpecKeys(viewer, target)).toEqual([`${SET}:never`]);
+    expect(await reader().config('discovery.distance_bands_km')).toBeDefined();
+  });
+
+  test('hide: gone from the spec read and from the deck source; unhide brings both back; repeats are fine', async () => {
+    const viewer = await member();
+    const target = await member();
+    expect(await inDeckSource(viewer, target)).toBe(true);
+    expect(await hidden().hide(viewer, target)).toBe('hidden');
+    expect(await hidden().hide(viewer, target)).toBe('hidden');
+    expect(await reader().profile(viewer, target)).toBeNull();
+    expect(await inDeckSource(viewer, target)).toBe(false);
+    // The hidden person is not told and still sees the viewer.
+    expect(await inDeckSource(target, viewer)).toBe(true);
+    expect(await hidden().unhide(viewer, target)).toBe('shown');
+    expect(await hidden().unhide(viewer, target)).toBe('shown');
+    expect(await reader().profile(viewer, target)).not.toBeNull();
+    expect(await inDeckSource(viewer, target)).toBe(true);
+  });
+
+  test('hide refuses self, an unknown member and a blocked pair; unhide refuses only an unknown member', async () => {
+    const viewer = await member();
+    const blocked = await member();
+    await admin.db.execute(sql`
+      INSERT INTO blocks (blocker_id, blocked_id, surface)
+      VALUES (${blocked}::uuid, ${viewer}::uuid, 'spec_profile')`);
+    expect(await hidden().hide(viewer, viewer)).toBe('missing');
+    expect(await hidden().hide(viewer, crypto.randomUUID())).toBe('missing');
+    expect(await hidden().hide(viewer, blocked)).toBe('missing');
+    expect(await hidden().unhide(viewer, crypto.randomUUID())).toBe('missing');
+    expect(await hidden().unhide(viewer, blocked)).toBe('shown');
+    const [rows] = await admin.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM hidden_profiles WHERE user_id = ${viewer}::uuid`);
+    expect(rows!.n).toBe(0);
+  });
+});
