@@ -26,17 +26,10 @@ import {
   requestAcceptRoute,
   requestDeclineRoute,
   requestsListRoute,
-  likesFilterRoute,
   likesListRoute,
-  likesSummaryRoute,
   matchViewRoute,
   memberStatusRoute,
-  reactionCreateRoute,
-  reactionRewindRoute,
-  reactionUndoRoute,
-  specHideRoute,
   specProfileRoute,
-  specUnhideRoute,
   spotlightOptOutRoute,
   spotlightViewRoute,
 } from '@1minitman/contracts/routes';
@@ -55,18 +48,10 @@ import type { Router } from '../platform/http/router';
 export const DOCS_ONLY_MEMBER_ROUTES = [
   // MOD-07-API-02
   discoveryDeckRoute,
-  // MOD-07-API-04
-  reactionCreateRoute,
-  reactionUndoRoute,
-  reactionRewindRoute,
   // MOD-07-API-05
   specProfileRoute,
-  specHideRoute,
-  specUnhideRoute,
   // MOD-07-API-06
   likesListRoute,
-  likesSummaryRoute,
-  likesFilterRoute,
   matchViewRoute,
   // MOD-07-API-07
   memberStatusRoute,
