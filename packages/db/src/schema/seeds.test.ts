@@ -60,7 +60,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   const keysOf = async (rows: Promise<{ key: string }[]>) =>
     (await rows).map((row) => row.key).sort();
 
-  test('remote_config: 129 keys, 49 public, 11 not set', async () => {
+  test('remote_config: 130 keys, 49 public, 12 not set', async () => {
     // 86 in the baseline, 11 added by 0007 (TRX change set), 13 by 0009 (admin access), 4 by
     // 0014 (admin sign-in alerts, none public); 0018 (MOD-03) removes 3 (one public,
     // login.lockout_minutes) and adds 2, neither public; 0025 (MOD-02-WRK-01) adds 3, none public;
@@ -71,7 +71,8 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // keys, not public, set to an empty string (not null) until the owner fills them; 0049
     // (TRX-069, MOD-04-API-01) adds profile.strength_weights, not public; 0052 (TRX-204,
     // MOD-04-API-04) adds 3 media upload limits, two of them public; 0053 (TRX-206,
-    // MOD-04-API-05) adds media.bulk_decide_max, not public.
+    // MOD-04-API-05) adds media.bulk_decide_max, not public; 0063 (TRX-230, MOD-06-WRK-01) adds
+    // badge.autodecide_rules, not public and not set.
     // Public: 41 in the baseline, 4 of the added keys, and 2 SLA keys made public by 0007 (SC-11),
     // less the one 0018 removes, plus 0030's and 0052's two.
     const [row] = await admin.db
@@ -82,7 +83,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       })
       .from(remoteConfig)
       .where(sql`NOT starts_with(${remoteConfig.key}, ${TEST_KEY_PREFIX})`);
-    expect(row).toEqual({ all: 129, public: 49, notSet: 11 });
+    expect(row).toEqual({ all: 130, public: 49, notSet: 12 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
