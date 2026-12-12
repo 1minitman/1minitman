@@ -342,6 +342,31 @@ describe.skipIf(!databaseTestsReady)('liveness.template on PostgreSQL and S3 (P-
     expect(stored).toEqual({ deleted: false, consent_action: 'granted' });
   });
 
+  test('a check running when consent is withdrawn and passing afterwards stores nothing', async () => {
+    const member = await newMember();
+    // Granted an hour ago (newMember); withdrawn 10 minutes ago, while the check was running.
+    await worker.db.execute(sql`
+      INSERT INTO consent_records (user_id, kind, action, version, screen_code, created_at)
+      VALUES (${member}::uuid, 'biometric', 'withdrawn', '1.0', 'PM4', now() - interval '10 minutes')`);
+    // Started before the withdrawal, completed as a pass after it.
+    const [row] = await worker.db.execute<{ id: string }>(sql`
+      INSERT INTO liveness_sessions (user_id, vendor, vendor_session_id, attempt_no, status, created_at, completed_at)
+      VALUES (${member}::uuid, 'test', ${crypto.randomUUID()}, 1, 'pass',
+              now() - interval '20 minutes', now() - interval '2 minutes')
+      RETURNING id::text AS id`);
+    const sent: string[] = [];
+    const queue = {
+      send: (_name: string, data: { session_id: string }) => (
+        sent.push(data.session_id),
+        Promise.resolve('job')
+      ),
+    };
+    await pollLivenessTemplates({ database: worker, queue: queue as never, batchSize: 500 });
+    expect(sent).not.toContain(row!.id);
+    await runJob(row!.id);
+    expect(await template(member)).toBeUndefined();
+  });
+
   test('the poller sends passed sessions without a template, once each', async () => {
     const member = await newMember();
     const due = await passed(member);
