@@ -232,13 +232,18 @@ RESET ROLE;
 
 -- L2 (migration 0080, TRX-253) · Every partition carries exactly its parent's table privileges for
 -- the app roles: the blanket grant above reaches partitions too, so this runs last, on every run.
--- New partitions get the same from ensure_monthly_partitions().
+-- New partitions get the same from ensure_monthly_partitions(). Only `public`: pg-boss partitions
+-- its own tables in `pgboss` (owned by app_queue); the admin API reads the queue only through the
+-- SELECT on pgboss.job above, and a partition holds no row its parent does not show.
 DO $$
 DECLARE item record;
 BEGIN
   FOR item IN
     SELECT i.inhrelid::regclass AS part
       FROM pg_inherits i JOIN pg_partitioned_table pt ON pt.partrelid = i.inhparent
+      JOIN pg_class c ON c.oid = i.inhrelid
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'public'
   LOOP
     PERFORM match_partition_privileges(item.part);
   END LOOP;

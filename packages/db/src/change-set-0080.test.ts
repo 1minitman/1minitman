@@ -190,6 +190,8 @@ describe.skipIf(!ready)('migration 0080: member and admin access', () => {
   });
 
   test('L2: partitions carry their parent’s table privileges, also when created later', async () => {
+    // Partitions in `public` only: pg-boss partitions its own tables in `pgboss` once a worker has
+    // run (pgboss.job_common), and those are not 0080's (see roles.sql).
     const mismatches = await owner<{ part: string; role: string; priv: string }[]>`
       SELECT i.inhrelid::regclass::text AS part, r.role, p.priv
         FROM pg_inherits i
@@ -197,7 +199,8 @@ describe.skipIf(!ready)('migration 0080: member and admin access', () => {
         CROSS JOIN unnest(ARRAY['app_api', 'app_admin_api', 'app_worker']) AS r(role)
         CROSS JOIN unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']) AS p(priv)
         JOIN pg_class parent ON parent.oid = i.inhparent
-       WHERE has_table_privilege(r.role, i.inhrelid, p.priv)
+       WHERE parent.relnamespace = 'public'::regnamespace
+         AND has_table_privilege(r.role, i.inhrelid, p.priv)
              <> (has_table_privilege(r.role, i.inhparent, p.priv)
                  AND NOT (parent.relrowsecurity AND r.role IN ('app_api', 'app_admin_api')))`;
     expect([...mismatches]).toEqual([]);
