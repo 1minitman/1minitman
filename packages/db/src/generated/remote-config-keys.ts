@@ -724,6 +724,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: 3600,
     group: 'media',
   },
+  'media.variant_url_ttl_seconds': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'seconds',
+    min: 60,
+    max: 3600,
+    group: 'media',
+  },
   'meetup.default_duration_minutes': {
     valueType: 'int',
     isPublic: true,

@@ -33,3 +33,13 @@ export {
 export type { MediaJobQueue, MediaStore, MediaTx } from './application/ports';
 export { mediaTx, postgresMediaStore } from './infrastructure/media-store';
 export { mountMediaRoutes, type MediaRoutesDeps } from './http/media-routes';
+
+// MOD-04-API-followup-variant-url-signer (P-0407, TRX-219): signed GETs of processed renditions.
+export {
+  ADMIN_URL_MAX_SECONDS,
+  createVariantSigner,
+  urlSeconds,
+  variantKeyOf,
+  type SignedVariant,
+  type VariantSigner,
+} from './infrastructure/variant-signer';

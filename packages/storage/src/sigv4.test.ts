@@ -67,6 +67,26 @@ describe('presignUrl', () => {
     expect(url.searchParams.get('X-Amz-Date')).toBe('20261128T120000Z');
     expect(url.searchParams.get('X-Amz-Expires')).toBe('60');
   });
+
+  test('signs query parameters it is given: a changed response-content-type is a different URL', () => {
+    const sign = (type: string) =>
+      new URL(
+        presignUrl(credentials, {
+          method: 'GET',
+          endpoint,
+          bucket: 'media-variants',
+          key: 'u/1/2/original.jpg',
+          expiresInSeconds: 300,
+          now: new Date('2026-12-12T12:00:00Z'),
+          signedQuery: { 'response-content-type': type },
+        }),
+      );
+    const jpeg = sign('image/jpeg');
+    expect(jpeg.searchParams.get('response-content-type')).toBe('image/jpeg');
+    expect(jpeg.searchParams.get('X-Amz-Signature')).not.toBe(
+      sign('text/html').searchParams.get('X-Amz-Signature'),
+    );
+  });
 });
 
 test('reproduces the AWS presigned-URL example signature', () => {
