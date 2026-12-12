@@ -3675,7 +3675,9 @@
           },
           {
             "schema": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60
             },
             "required": false,
             "name": "q",
