@@ -68,6 +68,7 @@ describe('readAlertPrefix', () => {
     expect(readAlertPrefix([24, 48])).toEqual(DEFAULT_ALERT_PREFIX);
     expect(readAlertPrefix({ v4: 33, v6: 48 })).toEqual(DEFAULT_ALERT_PREFIX);
     expect(readAlertPrefix({ v4: 24, v6: 0 })).toEqual(DEFAULT_ALERT_PREFIX);
+    expect(readAlertPrefix({ v4: 16, v6: 0 })).toEqual(DEFAULT_ALERT_PREFIX);
     expect(readAlertPrefix({ v4: 24.5, v6: 48 })).toEqual(DEFAULT_ALERT_PREFIX);
   });
 });
