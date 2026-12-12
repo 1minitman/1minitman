@@ -1,0 +1,34 @@
+import { defineJob } from '../platform/job';
+import type { RetentionPart } from '../retention/parts';
+
+/**
+ * `retention.purge` (daily; [TR §11], [TR §16.1]; TRX-207). Runs each part in order. A part that
+ * fails does not stop the others; the job then fails, so the queue retries it, and every part is
+ * idempotent, so the parts that succeeded change nothing on the retry. Destructive: never run on
+ * demand (`worker_jobs.run_now_allowed` is false, `is_destructive` true). The parts so far:
+ * MOD-04's media and removed prompt answers; MOD-16-WRK-03 adds the rest.
+ */
+export const createRetentionPurge = (parts: readonly RetentionPart[]) => {
+  const names = new Set(parts.map((part) => part.name));
+  if (names.size !== parts.length) throw new Error('retention.purge parts need unique names');
+  return defineJob({
+    name: 'retention.purge',
+    async handle(_payload, context) {
+      const failed: string[] = [];
+      for (const part of parts) {
+        if (context.signal?.aborted) break;
+        try {
+          const counts = await part.run(context);
+          context.logger.info('retention.purge part done', { part: part.name, ...counts });
+        } catch (error) {
+          failed.push(part.name);
+          context.logger.error('retention.purge part failed', {
+            part: part.name,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+      if (failed.length > 0) throw new Error(`retention.purge parts failed: ${failed.join(', ')}`);
+    },
+  });
+};

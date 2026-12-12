@@ -1,0 +1,314 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { createDatabase, type Database } from '@1minitman/db';
+import { startLocalS3 } from '@1minitman/storage/testing';
+import postgres from 'postgres';
+import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
+import { recordingLogger } from '../platform/test-support';
+import { mediaRetentionPart, runMediaPurge, uploadTtlSeconds, variantKeys } from './purge';
+import type { MediaStorage } from './settings';
+
+// The media part of retention.purge on PostgreSQL and the local S3 double (MOD-04-WRK-02,
+// TRX-207). The suites share one database, so every assertion is about this file's own rows; the
+// purge may also take other suites' due rows, which is what it is for.
+
+describe('variantKeys', () => {
+  test('collects every key property, at any depth, and nothing else', () => {
+    expect(
+      variantKeys({
+        review: { key: 'u/1/m/original.jpg', mime: 'image/jpeg', bytes: 48213 },
+        avif_640: { key: 'u/1/m/640.avif', mime: 'image/avif', bytes: 900 },
+        hls: { segments: [{ key: 'u/1/m/s0.ts' }, { key: 'u/1/m/s1.ts' }], playlist: 'x.m3u8' },
+        note: 'not a key',
+        empty: { key: '' },
+      }),
+    ).toEqual(['u/1/m/original.jpg', 'u/1/m/640.avif', 'u/1/m/s0.ts', 'u/1/m/s1.ts']);
+    expect(variantKeys({})).toEqual([]);
+    expect(variantKeys(null)).toEqual([]);
+  });
+});
+
+describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media part', () => {
+  let worker: Database;
+  const owner = postgres(migrationUrl ?? '', { max: 1, onnotice: () => {} });
+  const s3 = startLocalS3();
+  const target = (bucket: string) => ({
+    endpoint: s3.endpoint,
+    credentials: { ...s3.credentials, region: 'auto' },
+    bucket,
+  });
+  const storage = (): MediaStorage => ({
+    ok: true,
+    targets: {
+      quarantine: target('media-quarantine'),
+      originals: target('media-originals'),
+      variants: target('media-variants'),
+    },
+  });
+  const run = crypto.randomUUID().slice(0, 8);
+  const NOW = new Date();
+  const DAY = 24 * 60 * 60 * 1000;
+  let member: string;
+
+  beforeAll(async () => {
+    worker = createDatabase({ url: workerUrl!, surface: 'worker', appEnv: 'local' });
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO users (email, first_name, status, onboarding_step)
+      VALUES (${`purge.${run}@example.test`}, 'Synthetic', 'active', 10) RETURNING id::text AS id`;
+    member = row!.id;
+  });
+  afterAll(async () => {
+    await owner.begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      await tx`DELETE FROM appeal_evidence WHERE media_id IN
+                 (SELECT id FROM media_assets WHERE user_id = ${member}::uuid)`;
+      await tx`DELETE FROM appeals WHERE user_id = ${member}::uuid`;
+    });
+    await owner`DELETE FROM reports WHERE reporter_id = ${member}::uuid`;
+    await owner`DELETE FROM users WHERE id = ${member}::uuid`;
+    await owner.end();
+    await worker.close();
+    await s3.stop();
+  });
+
+  let n = 0;
+  const bytes = new TextEncoder().encode('synthetic');
+  /** An asset with its objects in the double: the upload in quarantine, two renditions. */
+  const asset = async (values: {
+    kind?: string;
+    status?: string;
+    deletedDaysAgo?: number | null;
+    purgeInDays?: number | null;
+    createdHoursAgo?: number;
+  }) => {
+    n += 1;
+    const key = `u/${member}/${run}-${n}/upload`;
+    const variants = {
+      review: { key: `u/${member}/${run}-${n}/review.jpg`, mime: 'image/jpeg', bytes: 9 },
+      w640: { key: `u/${member}/${run}-${n}/640.avif`, mime: 'image/avif', bytes: 9 },
+    };
+    const deleted =
+      values.deletedDaysAgo === undefined || values.deletedDaysAgo === null
+        ? null
+        : new Date(NOW.getTime() - values.deletedDaysAgo * DAY);
+    const purge =
+      values.purgeInDays === undefined || values.purgeInDays === null
+        ? null
+        : new Date(NOW.getTime() + values.purgeInDays * DAY);
+    const created = new Date(NOW.getTime() - (values.createdHoursAgo ?? 1) * 60 * 60 * 1000);
+    const kind = values.kind ?? 'photo';
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, duration_ms, status,
+                                variants, deleted_at, purge_after, created_at)
+      VALUES (${member}::uuid, ${kind}::media_kind_t, ${key},
+              ${kind === 'voice_prompt' ? 'audio/ogg' : 'image/jpeg'}, 9,
+              ${kind === 'voice_prompt' ? 4000 : null},
+              ${values.status ?? 'hidden'}::media_status_t, ${JSON.stringify(variants)}::jsonb,
+              ${deleted}, ${purge}, ${created})
+      RETURNING id::text AS id`;
+    s3.seed('media-quarantine', key, bytes, 'image/jpeg');
+    s3.seed('media-originals', key, bytes, 'image/jpeg');
+    s3.seed('media-variants', variants.review.key, bytes, 'image/jpeg');
+    s3.seed('media-variants', variants.w640.key, bytes, 'image/avif');
+    return { id: row!.id, key, variantKeys: [variants.review.key, variants.w640.key] };
+  };
+  const has = (bucket: string, key: string) => s3.objects.has(`${bucket}/${key}`);
+  const exists = async (id: string) =>
+    (await owner`SELECT 1 FROM media_assets WHERE id = ${id}::uuid`).length === 1;
+  const state = async (id: string) => {
+    const [row] = await owner<{ status: string; deleted: boolean; purge_after: Date | null }[]>`
+      SELECT status::text AS status, deleted_at IS NOT NULL AS deleted, purge_after
+        FROM media_assets WHERE id = ${id}::uuid`;
+    return row;
+  };
+  const purge = (now = NOW) =>
+    runMediaPurge(
+      { storage, appEnv: 'test', now: () => now },
+      { database: worker, logger: recordingLogger() },
+    );
+
+  test('a soft-deleted asset past purge_after leaves R2 (upload and every rendition) and the database; one not yet due stays', async () => {
+    const due = await asset({ deletedDaysAgo: 31, purgeInDays: -1 });
+    const notYet = await asset({ deletedDaysAgo: 2, purgeInDays: 28 });
+    // Due tomorrow: the cutoff is purge_after itself, not a day or two early.
+    const tomorrow = await asset({ deletedDaysAgo: 29, purgeInDays: 1 });
+    const result = await purge();
+    expect(result!.assets).toBeGreaterThanOrEqual(1);
+    expect(await exists(due.id)).toBe(false);
+    expect(has('media-quarantine', due.key)).toBe(false);
+    expect(has('media-originals', due.key)).toBe(false);
+    expect(await exists(tomorrow.id)).toBe(true);
+    expect(has('media-quarantine', tomorrow.key)).toBe(true);
+    expect(has('media-originals', tomorrow.key)).toBe(true);
+    for (const key of due.variantKeys) expect(has('media-variants', key)).toBe(false);
+    expect(await exists(notYet.id)).toBe(true);
+    expect(has('media-quarantine', notYet.key)).toBe(true);
+    for (const key of notYet.variantKeys) expect(has('media-variants', key)).toBe(true);
+  });
+
+  test('a second run changes nothing (idempotent)', async () => {
+    const due = await asset({ deletedDaysAgo: 40, purgeInDays: -10 });
+    await purge();
+    expect(await exists(due.id)).toBe(false);
+    const again = await purge();
+    expect(await exists(due.id)).toBe(false);
+    expect(again).not.toBeNull();
+  });
+
+  test('an asset held as report or appeal evidence keeps its row and objects, and is counted as held (TRX-207)', async () => {
+    const reported = await asset({ deletedDaysAgo: 31, purgeInDays: -1 });
+    const appealed = await asset({ deletedDaysAgo: 31, purgeInDays: -1 });
+    const [reason] = await owner<
+      { key: string }[]
+    >`SELECT key FROM report_reasons ORDER BY key LIMIT 1`;
+    const [report] = await owner<{ id: string }[]>`
+      INSERT INTO reports (reporter_id, subject_type, context, reason_key, severity, sla_due_at)
+      VALUES (${member}::uuid, 'media', 'spec_profile', ${reason!.key}, 3, now() + interval '1 day')
+      RETURNING id::text AS id`;
+    await owner`INSERT INTO report_evidence (report_id, kind, media_id)
+                VALUES (${report!.id}::uuid, 'media', ${reported.id}::uuid)`;
+    // An appeal needs a restriction or an action; foreign keys are skipped for this fixture only.
+    await owner.begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      const [appeal] = await tx<{ id: string }[]>`
+        INSERT INTO appeals (user_id, restriction_id, text)
+        VALUES (${member}::uuid, ${crypto.randomUUID()}::uuid, 'Synthetic appeal') RETURNING id::text AS id`;
+      await tx`INSERT INTO appeal_evidence (appeal_id, media_id)
+               VALUES (${appeal!.id}::uuid, ${appealed.id}::uuid)`;
+    });
+    const result = await purge();
+    expect(result!.held).toBeGreaterThanOrEqual(2);
+    for (const held of [reported, appealed]) {
+      expect(await exists(held.id)).toBe(true);
+      expect(has('media-quarantine', held.key)).toBe(true);
+      for (const key of held.variantKeys) expect(has('media-variants', key)).toBe(true);
+    }
+  });
+
+  test('an upload never completed is soft-deleted after the URL life plus 24 h, its quarantine object removed; newer ones and processing ones stay', async () => {
+    const ttl = await uploadTtlSeconds(worker);
+    const hours = ttl / 3600 + 24;
+    const abandoned = await asset({ status: 'quarantine', createdHoursAgo: hours + 1 });
+    const recent = await asset({ status: 'quarantine', createdHoursAgo: hours - 1 });
+    const waiting = await asset({ status: 'processing', createdHoursAgo: hours + 48 });
+    const result = await purge();
+    expect(result!.abandoned).toBeGreaterThanOrEqual(1);
+    const after = await state(abandoned.id);
+    expect(after?.status).toBe('deleted');
+    expect(after?.deleted).toBe(true);
+    expect(Math.round((after!.purge_after!.getTime() - NOW.getTime()) / DAY)).toBe(30);
+    expect(has('media-quarantine', abandoned.key)).toBe(false);
+    expect((await state(recent.id))?.status).toBe('quarantine');
+    expect(has('media-quarantine', recent.key)).toBe(true);
+    expect((await state(waiting.id))?.status).toBe('processing');
+    // 30 days later the soft-deleted row itself goes.
+    await purge(new Date(NOW.getTime() + 31 * DAY));
+    expect(await exists(abandoned.id)).toBe(false);
+  });
+
+  test('prompt answers removed more than 30 days ago go: a voice one with its asset, a text one alone; recent ones stay', async () => {
+    const oldVoice = await asset({ kind: 'voice_prompt', status: 'active' });
+    const newVoice = await asset({ kind: 'voice_prompt', status: 'active' });
+    const [prompt] = await owner<{ id: number }[]>`SELECT id FROM prompts ORDER BY id LIMIT 1`;
+    const answer = async (
+      position: number,
+      removedDaysAgo: number,
+      media: string | null,
+    ): Promise<string> => {
+      const removed = new Date(NOW.getTime() - removedDaysAgo * DAY);
+      const [row] = await owner<{ id: string }[]>`
+        INSERT INTO prompt_answers (user_id, prompt_id, position, kind, text_answer, media_id,
+                                    voice_duration_ms, removed_at)
+        VALUES (${member}::uuid, ${prompt!.id}, ${position}, ${media ? 'voice' : 'text'},
+                ${media ? null : 'Synthetic answer'}, ${media}::uuid, ${media ? 4000 : null},
+                ${removed})
+        RETURNING id::text AS id`;
+      return row!.id;
+    };
+    const shared = await asset({ kind: 'voice_prompt', status: 'active' });
+    const oldVoiceAnswer = await answer(1, 31, oldVoice.id);
+    const oldText = await answer(2, 31, null);
+    const newVoiceAnswer = await answer(3, 5, newVoice.id);
+    // Removed 29 days ago: inside the 30 days, kept.
+    const recentText = await answer(2, 29, null);
+    // Removed long ago, but the same voice is on a live answer: the asset stays.
+    const sharedRemoved = await answer(1, 45, shared.id);
+    const [live] = await owner<{ id: string }[]>`
+      INSERT INTO prompt_answers (user_id, prompt_id, position, kind, media_id, voice_duration_ms)
+      VALUES (${member}::uuid, ${prompt!.id}, 1, 'voice', ${shared.id}::uuid, 4000)
+      RETURNING id::text AS id`;
+    const result = await purge();
+    expect(result!.voiceAnswers).toBeGreaterThanOrEqual(1);
+    expect(result!.removedAnswers).toBeGreaterThanOrEqual(1);
+    const left = async (id: string) =>
+      (await owner`SELECT 1 FROM prompt_answers WHERE id = ${id}::uuid`).length === 1;
+    expect(await exists(oldVoice.id)).toBe(false);
+    expect(has('media-quarantine', oldVoice.key)).toBe(false);
+    expect(await left(oldVoiceAnswer)).toBe(false);
+    expect(await left(oldText)).toBe(false);
+    expect(await exists(newVoice.id)).toBe(true);
+    expect(await left(newVoiceAnswer)).toBe(true);
+    expect(await left(recentText)).toBe(true);
+    expect(await exists(shared.id)).toBe(true);
+    expect(has('media-quarantine', shared.key)).toBe(true);
+    // Its own row goes at 30 days all the same: only the recording is still in use.
+    expect(await left(sharedRemoved)).toBe(false);
+    expect(await left(live!.id)).toBe(true);
+  });
+
+  test('a long-removed voice answer whose recording is report evidence keeps its row and its asset (TRX-207)', async () => {
+    const held = await asset({ kind: 'voice_prompt', status: 'active' });
+    const [prompt] = await owner<{ id: number }[]>`SELECT id FROM prompts ORDER BY id LIMIT 1`;
+    const [removed] = await owner<{ id: string }[]>`
+      INSERT INTO prompt_answers (user_id, prompt_id, position, kind, media_id, voice_duration_ms,
+                                  removed_at)
+      VALUES (${member}::uuid, ${prompt!.id}, 2, 'voice', ${held.id}::uuid, 4000,
+              ${new Date(NOW.getTime() - 45 * DAY)})
+      RETURNING id::text AS id`;
+    const [reason] = await owner<
+      { key: string }[]
+    >`SELECT key FROM report_reasons ORDER BY key LIMIT 1`;
+    const [report] = await owner<{ id: string }[]>`
+      INSERT INTO reports (reporter_id, subject_type, context, reason_key, severity, sla_due_at)
+      VALUES (${member}::uuid, 'media', 'spec_profile', ${reason!.key}, 3, now() + interval '1 day')
+      RETURNING id::text AS id`;
+    await owner`INSERT INTO report_evidence (report_id, kind, media_id)
+                VALUES (${report!.id}::uuid, 'media', ${held.id}::uuid)`;
+    await purge();
+    expect(await exists(held.id)).toBe(true);
+    expect(has('media-quarantine', held.key)).toBe(true);
+    expect((await owner`SELECT 1 FROM prompt_answers WHERE id = ${removed!.id}::uuid`).length).toBe(
+      1,
+    );
+  });
+
+  test('without storage settings: skipped with a warning in local, an error elsewhere; the part reports counts', async () => {
+    const missing = (): MediaStorage => ({ ok: false, missing: ['R2_ACCESS_KEY_ID'] });
+    const logger = recordingLogger();
+    expect(
+      await runMediaPurge({ storage: missing, appEnv: 'local' }, { database: worker, logger }),
+    ).toBeNull();
+    expect(logger.lines[0]).toMatchObject({
+      level: 'warn',
+      fields: { missing: ['R2_ACCESS_KEY_ID'] },
+    });
+    expect(
+      runMediaPurge({ storage: missing, appEnv: 'staging' }, { database: worker, logger }),
+    ).rejects.toThrow('R2_ACCESS_KEY_ID');
+    const skipped = await mediaRetentionPart({ storage: missing, appEnv: 'local' }).run({
+      database: worker,
+      logger,
+    });
+    expect(skipped).toEqual({ skipped: 1 });
+    const counted = await mediaRetentionPart({ storage, appEnv: 'test', now: () => NOW }).run({
+      database: worker,
+      logger,
+    });
+    expect(Object.keys(counted).sort()).toEqual([
+      'abandoned',
+      'assets',
+      'held',
+      'removedAnswers',
+      'voiceAnswers',
+    ]);
+  });
+});

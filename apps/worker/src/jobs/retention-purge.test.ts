@@ -1,0 +1,62 @@
+import { describe, expect, test } from 'bun:test';
+import { recordingLogger, unusedDatabase } from '../platform/test-support';
+import type { RetentionPart } from '../retention/parts';
+import { createRetentionPurge } from './retention-purge';
+
+const part = (name: string, run: RetentionPart['run']): RetentionPart => ({
+  name,
+  owner: 'MOD-04',
+  run,
+});
+
+describe('retention.purge (TRX-207)', () => {
+  test('runs every part in order and logs its counts', async () => {
+    const order: string[] = [];
+    const logger = recordingLogger();
+    await createRetentionPurge([
+      part('a', () => (order.push('a'), Promise.resolve({ assets: 2 }))),
+      part('b', () => (order.push('b'), Promise.resolve({ rows: 0 }))),
+    ]).handle({}, { database: unusedDatabase, logger });
+    expect(order).toEqual(['a', 'b']);
+    expect(logger.lines).toEqual([
+      { level: 'info', message: 'retention.purge part done', fields: { part: 'a', assets: 2 } },
+      { level: 'info', message: 'retention.purge part done', fields: { part: 'b', rows: 0 } },
+    ]);
+  });
+
+  test('a failing part does not stop the others, and the job then fails for a retry', async () => {
+    const order: string[] = [];
+    const logger = recordingLogger();
+    const job = createRetentionPurge([
+      part('a', () => Promise.reject(new Error('object store down'))),
+      part('b', () => (order.push('b'), Promise.resolve({}))),
+    ]);
+    expect(job.handle({}, { database: unusedDatabase, logger })).rejects.toThrow(
+      'retention.purge parts failed: a',
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(order).toEqual(['b']);
+    expect(logger.lines[0]).toMatchObject({
+      level: 'error',
+      fields: { part: 'a', error: 'object store down' },
+    });
+  });
+
+  test('stops between parts once aborted', async () => {
+    const order: string[] = [];
+    const controller = new AbortController();
+    await createRetentionPurge([
+      part('a', () => (order.push('a'), controller.abort(), Promise.resolve({}))),
+      part('b', () => (order.push('b'), Promise.resolve({}))),
+    ]).handle(
+      {},
+      { database: unusedDatabase, logger: recordingLogger(), signal: controller.signal },
+    );
+    expect(order).toEqual(['a']);
+  });
+
+  test('part names must be unique', () => {
+    const noop = () => Promise.resolve({});
+    expect(() => createRetentionPurge([part('a', noop), part('a', noop)])).toThrow('unique');
+  });
+});

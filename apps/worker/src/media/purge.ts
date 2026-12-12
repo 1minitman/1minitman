@@ -1,0 +1,289 @@
+import { withWorkerTx, type Database } from '@1minitman/db';
+import { deleteObject } from '@1minitman/storage';
+import { sql, type SQL } from 'drizzle-orm';
+import type { Logger } from '../platform/logger';
+import type { RetentionCounts, RetentionPart } from '../retention/parts';
+import type { MediaStorage, MediaTargets } from './settings';
+
+// The media part of `retention.purge` (MOD-04-WRK-02, TRX-207; MOD-04 plan §3.1, §4.2;
+// [TR §16.1]): soft-deleted media past `purge_after`, and prompt answers removed more than 30 days
+// ago, leave R2 and the database; uploads never completed are soft-deleted first, so they stop
+// holding a place under the member's media cap.
+
+/** Assets claimed per query; the part loops until none is left. */
+export const PURGE_BATCH = 100;
+/** Removed prompt answers are kept this long (plan §3.1: "removed rows 30 days"). */
+export const REMOVED_ANSWER_DAYS = 30;
+/** A soft-deleted asset is purged this long after (plan §3.1: "soft delete 30 days"). */
+export const SOFT_DELETE_DAYS = 30;
+/** The presigned upload URL's life (migration 0052, 60–3600 s). */
+export const UPLOAD_TTL_KEY = 'media.upload.url_ttl_seconds';
+/** Used when the key is missing or unreadable: its seeded maximum, so the wait is never shorter. */
+export const UPLOAD_TTL_FALLBACK_SECONDS = 3600;
+/** How long after the URL expires an upload still in `quarantine` counts as abandoned. */
+export const ABANDON_MARGIN_HOURS = 24;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Held as evidence: a report or an appeal points at the asset. `report_evidence` would lose the link
+ * (ON DELETE SET NULL) and `appeal_evidence` refuses the delete (RESTRICT), so the asset and its
+ * objects stay until MOD-09 releases the case (TRX-207).
+ */
+const notHeld = sql`NOT EXISTS (SELECT 1 FROM report_evidence r WHERE r.media_id = m.id)
+                AND NOT EXISTS (SELECT 1 FROM appeal_evidence a WHERE a.media_id = m.id)`;
+
+/** Soft-deleted and past `purge_after`. */
+const softDeletedDue = (now: Date) =>
+  sql`m.deleted_at IS NOT NULL AND m.purge_after IS NOT NULL AND m.purge_after < ${now.toISOString()}::timestamptz`;
+
+/** The voice of a prompt answer removed before the cutoff, and of no live answer. */
+const removedVoiceDue = (cutoff: Date) =>
+  sql`EXISTS (SELECT 1 FROM prompt_answers pa WHERE pa.media_id = m.id AND pa.removed_at < ${cutoff.toISOString()}::timestamptz)
+      AND NOT EXISTS (SELECT 1 FROM prompt_answers pa WHERE pa.media_id = m.id AND pa.removed_at IS NULL)`;
+
+/**
+ * The object keys in `variants`, which `media.process` writes as
+ * `{"<rendition>": {"key": "u/<user>/<media>/<rendition>", "mime": …, "bytes": …}}` (MOD-04-WRK-01):
+ * every string under a `key` property, at any depth, so a later nesting still purges.
+ */
+export const variantKeys = (variants: unknown): string[] => {
+  const keys = new Set<string>();
+  const walk = (value: unknown, property: string | null) => {
+    if (typeof value === 'string') {
+      if (property === 'key' && value.length > 0) keys.add(value);
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item, property);
+      return;
+    }
+    if (value && typeof value === 'object') {
+      for (const [name, item] of Object.entries(value)) walk(item, name);
+    }
+  };
+  walk(variants, null);
+  return [...keys];
+};
+
+interface AssetRow {
+  id: string;
+  storage_key: string;
+  variants: unknown;
+}
+
+/**
+ * One asset, in its own transaction: the row is claimed (`FOR UPDATE SKIP LOCKED`) and still due,
+ * then its objects are deleted, then the row. A restore waits on the lock and then finds no row; an
+ * object delete that fails rolls the claim back, so the row and the rest of its objects stay for the
+ * next run. Answers whether the asset was purged.
+ */
+const purgeAsset = async (
+  database: Database,
+  targets: MediaTargets,
+  id: string,
+  due: SQL,
+  signal?: AbortSignal,
+): Promise<boolean> =>
+  withWorkerTx(database, async (tx) => {
+    const [row] = (await tx.execute(sql`
+      SELECT m.id::text AS id, m.storage_key, m.variants FROM media_assets m
+       WHERE m.id = ${id}::uuid AND ${due} AND ${notHeld}
+       FOR UPDATE SKIP LOCKED`)) as unknown as AssetRow[];
+    if (!row) return false;
+    const options = signal ? { signal } : {};
+    await deleteObject(targets.quarantine, row.storage_key, options);
+    await deleteObject(targets.originals, row.storage_key, options);
+    // The raw query hands jsonb back as text.
+    const variants: unknown =
+      typeof row.variants === 'string' ? JSON.parse(row.variants) : row.variants;
+    for (const key of variantKeys(variants)) {
+      await deleteObject(targets.variants, key, options);
+    }
+    await tx.execute(sql`DELETE FROM media_assets WHERE id = ${id}::uuid`);
+    return true;
+  });
+
+/** Purges every due asset, batch by batch; stops when a batch purges nothing. */
+const purgeAssets = async (
+  database: Database,
+  targets: MediaTargets,
+  due: SQL,
+  signal?: AbortSignal,
+) => {
+  let purged = 0;
+  for (;;) {
+    if (signal?.aborted) break;
+    const ids = (await database.db.execute(sql`
+      SELECT m.id::text AS id FROM media_assets m
+       WHERE ${due} AND ${notHeld}
+       ORDER BY m.purge_after NULLS LAST, m.id
+       LIMIT ${PURGE_BATCH}`)) as unknown as { id: string }[];
+    if (ids.length === 0) break;
+    let batch = 0;
+    for (const { id } of ids) {
+      if (signal?.aborted) break;
+      if (await purgeAsset(database, targets, id, due, signal)) batch += 1;
+    }
+    purged += batch;
+    // Every row was taken by another run or stopped being due: leave the rest to it.
+    if (batch === 0) break;
+  }
+  return purged;
+};
+
+/** The upload URL's life in seconds, from `remote_config`, or the fallback. */
+export const uploadTtlSeconds = async (database: Database): Promise<number> => {
+  const [row] = (await database.db.execute(sql`
+    SELECT (value #>> '{}') AS value FROM remote_config WHERE key = ${UPLOAD_TTL_KEY}`)) as unknown as {
+    value: string | null;
+  }[];
+  const seconds = Number(row?.value);
+  return Number.isInteger(seconds) && seconds > 0 ? seconds : UPLOAD_TTL_FALLBACK_SECONDS;
+};
+
+/**
+ * Uploads never completed: still `quarantine` (completing moves an asset to `processing`) and
+ * created before the cutoff. Each is claimed in its own transaction, its quarantine object
+ * deleted, then the row soft-deleted (`deleted`, `purge_after` 30 days on), which frees its place
+ * under the cap; the soft-deleted pass removes the row later.
+ */
+const abandonUploads = async (
+  database: Database,
+  targets: MediaTargets,
+  now: Date,
+  cutoff: Date,
+  signal?: AbortSignal,
+) => {
+  const due = sql`m.status = 'quarantine' AND m.deleted_at IS NULL AND m.created_at < ${cutoff.toISOString()}::timestamptz`;
+  let abandoned = 0;
+  for (;;) {
+    if (signal?.aborted) break;
+    const ids = (await database.db.execute(sql`
+      SELECT m.id::text AS id FROM media_assets m
+       WHERE ${due} AND ${notHeld} ORDER BY m.created_at, m.id LIMIT ${PURGE_BATCH}`)) as unknown as {
+      id: string;
+    }[];
+    if (ids.length === 0) break;
+    let batch = 0;
+    for (const { id } of ids) {
+      if (signal?.aborted) break;
+      const done = await withWorkerTx(database, async (tx) => {
+        const [row] = (await tx.execute(sql`
+          SELECT m.storage_key FROM media_assets m
+           WHERE m.id = ${id}::uuid AND ${due} AND ${notHeld}
+           FOR UPDATE SKIP LOCKED`)) as unknown as { storage_key: string }[];
+        if (!row) return false;
+        await deleteObject(targets.quarantine, row.storage_key, signal ? { signal } : {});
+        await tx.execute(sql`
+          UPDATE media_assets
+             SET status = 'deleted', deleted_at = ${now.toISOString()}::timestamptz,
+                 purge_after = ${new Date(now.getTime() + SOFT_DELETE_DAYS * DAY_MS).toISOString()}::timestamptz
+           WHERE id = ${id}::uuid`);
+        return true;
+      });
+      if (done) batch += 1;
+    }
+    abandoned += batch;
+    if (batch === 0) break;
+  }
+  return abandoned;
+};
+
+/**
+ * Removed answers past the cutoff that no asset purge takes: text ones, and voice ones whose
+ * recording is still on a live answer (the asset stays for it). A voice answer whose asset is
+ * held as evidence keeps its row with it.
+ */
+const purgeRemovedAnswers = async (database: Database, cutoff: Date, signal?: AbortSignal) => {
+  let purged = 0;
+  for (;;) {
+    if (signal?.aborted) break;
+    const deleted = (await database.db.execute(sql`
+      DELETE FROM prompt_answers WHERE id IN (
+        SELECT id FROM prompt_answers
+         WHERE removed_at < ${cutoff.toISOString()}::timestamptz
+           AND (kind = 'text'
+                OR EXISTS (SELECT 1 FROM prompt_answers live
+                            WHERE live.media_id = prompt_answers.media_id
+                              AND live.removed_at IS NULL))
+         ORDER BY removed_at LIMIT ${PURGE_BATCH * 10})
+      RETURNING id`)) as unknown as unknown[];
+    purged += deleted.length;
+    if (deleted.length === 0) break;
+  }
+  return purged;
+};
+
+const countHeld = async (database: Database, now: Date, cutoff: Date) => {
+  const [row] = (await database.db.execute(sql`
+    SELECT count(*)::int AS n FROM media_assets m
+     WHERE (${softDeletedDue(now)} OR ${removedVoiceDue(cutoff)}) AND NOT (${notHeld})`)) as unknown as {
+    n: number;
+  }[];
+  return Number(row?.n ?? 0);
+};
+
+export interface MediaPurgeDeps {
+  /** Read at run time, so a worker without storage settings still starts. */
+  storage: () => MediaStorage;
+  appEnv: string;
+  now?: () => Date;
+}
+
+export interface MediaPurgeResult {
+  abandoned: number;
+  assets: number;
+  voiceAnswers: number;
+  removedAnswers: number;
+  held: number;
+}
+
+/**
+ * Destructive: never run on demand. Without storage settings the part is skipped in `local` and
+ * fails elsewhere, as `exports.admin.purge` does. Idempotent: a second run finds nothing due.
+ */
+export const runMediaPurge = async (
+  deps: MediaPurgeDeps,
+  context: { database: Database; logger: Logger; signal?: AbortSignal },
+): Promise<MediaPurgeResult | null> => {
+  const storage = deps.storage();
+  if (!storage.ok) {
+    if (deps.appEnv === 'local') {
+      context.logger.warn('retention.purge media skipped: not configured', {
+        missing: storage.missing,
+      });
+      return null;
+    }
+    throw new Error(`retention.purge media is not configured: set ${storage.missing.join(', ')}`);
+  }
+  const now = (deps.now ?? (() => new Date()))();
+  const cutoff = new Date(now.getTime() - REMOVED_ANSWER_DAYS * DAY_MS);
+  const { database, signal } = context;
+  const ttl = await uploadTtlSeconds(database);
+  const abandonCutoff = new Date(
+    now.getTime() - ttl * 1000 - ABANDON_MARGIN_HOURS * 60 * 60 * 1000,
+  );
+  const abandoned = await abandonUploads(database, storage.targets, now, abandonCutoff, signal);
+  const assets = await purgeAssets(database, storage.targets, softDeletedDue(now), signal);
+  const voiceAnswers = await purgeAssets(
+    database,
+    storage.targets,
+    removedVoiceDue(cutoff),
+    signal,
+  );
+  const removedAnswers = await purgeRemovedAnswers(database, cutoff, signal);
+  const held = await countHeld(database, now, cutoff);
+  return { abandoned, assets, voiceAnswers, removedAnswers, held };
+};
+
+/** The part `retention.purge` runs (MOD-04's; MOD-16-WRK-03 adds the others). */
+export const mediaRetentionPart = (deps: MediaPurgeDeps): RetentionPart => ({
+  name: 'media',
+  owner: 'MOD-04',
+  async run(context) {
+    const result = await runMediaPurge(deps, context);
+    const counts: RetentionCounts = result ? { ...result } : { skipped: 1 };
+    return counts;
+  },
+});
