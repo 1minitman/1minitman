@@ -73,6 +73,9 @@ REVOKE INSERT, UPDATE, DELETE ON media_assets FROM app_api;
 GRANT INSERT (id, user_id, kind, storage_key, mime_type, bytes, sha256) ON media_assets TO app_api;
 GRANT UPDATE (mime_type, bytes, status, face_match, deleted_at, purge_after) ON media_assets TO app_api;
 REVOKE UPDATE ON profile_media, profile_answers, profile_languages, profile_vibes FROM app_api;
+-- profile_media is written by the member only through the definer functions of migration 0086
+-- (TRX-259), which keep each slot's hide: no direct INSERT or DELETE either.
+REVOKE INSERT, DELETE ON profile_media FROM app_api;
 REVOKE INSERT, UPDATE, DELETE ON prompt_answers FROM app_api;
 GRANT INSERT (user_id, prompt_id, position, kind, text_answer, media_id, voice_duration_ms)
   ON prompt_answers TO app_api;
@@ -118,6 +121,10 @@ GRANT EXECUTE ON FUNCTION member_profile_shown(uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION dealbreaker_match_count(uuid, uuid[]) TO app_api;
 -- nickname_is_held() answers the nickname change's held check (definer, 0007 actor guard).
 GRANT EXECUTE ON FUNCTION nickname_is_held(text) TO app_api, app_worker;
+-- Migration 0086 (TRX-259): the member's only writes to profile_media (definer, 0007 actor guard).
+GRANT EXECUTE ON FUNCTION reorder_profile_media(uuid, media_kind_t, uuid[], uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION append_profile_media(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION remove_profile_media(uuid, uuid) TO app_api;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;
