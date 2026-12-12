@@ -19414,6 +19414,9 @@ export interface components {
             reason: string | null;
             /** Format: uuid */
             approval_id: string | null;
+            requester_display_name: string | null;
+            approver_display_name: string | null;
+            source_role_name: string | null;
             before: {
                 [key: string]: unknown;
             } | null;
