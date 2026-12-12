@@ -321,6 +321,9 @@
           },
           "oauth": {
             "$ref": "#/components/schemas/ConfigOAuth"
+          },
+          "sign_in": {
+            "$ref": "#/components/schemas/ConfigSignIn"
           }
         },
         "required": [
@@ -332,7 +335,8 @@
           "countries",
           "i18n",
           "contacts",
-          "oauth"
+          "oauth",
+          "sign_in"
         ]
       },
       "ConfigUpdate": {
@@ -471,6 +475,17 @@
         "required": [
           "google_web_client_id",
           "apple_services_id"
+        ]
+      },
+      "ConfigSignIn": {
+        "type": "object",
+        "properties": {
+          "phone": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "phone"
         ]
       },
       "MemberOptionsPage": {
@@ -1132,6 +1147,13 @@
               "pcm",
               "fr"
             ]
+          },
+          "coach_tips_done_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         },
         "required": [
@@ -1144,7 +1166,8 @@
           "discreet_mode",
           "show_plan_ring",
           "send_read_receipts",
-          "locale"
+          "locale",
+          "coach_tips_done_at"
         ]
       },
       "MemberSettingsUpdate": {
@@ -1191,6 +1214,12 @@
               "en",
               "pcm",
               "fr"
+            ]
+          },
+          "coach_tips_done": {
+            "type": "boolean",
+            "enum": [
+              true
             ]
           }
         },
@@ -1572,14 +1601,167 @@
           "channel"
         ]
       },
-      "MemberSignedInResponse": {
+      "DeviceVerifyResponse": {
         "anyOf": [
           {
-            "$ref": "#/components/schemas/MemberSignedIn"
+            "$ref": "#/components/schemas/MemberConfirmedSignedIn"
           },
           {
-            "$ref": "#/components/schemas/MemberWebSignedIn"
+            "$ref": "#/components/schemas/MemberWebConfirmedSignedIn"
           }
+        ]
+      },
+      "MemberConfirmedSignedIn": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "signed_in"
+            ]
+          },
+          "token_type": {
+            "type": "string",
+            "enum": [
+              "Bearer"
+            ]
+          },
+          "access_token": {
+            "type": "string"
+          },
+          "access_token_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "refresh_token": {
+            "type": "string"
+          },
+          "refresh_token_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "account_status": {
+            "type": "string",
+            "enum": [
+              "onboarding",
+              "active",
+              "restricted",
+              "suspended",
+              "banned",
+              "deletion_pending"
+            ]
+          },
+          "onboarding_step": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 10
+          },
+          "new_device": {
+            "type": "boolean"
+          },
+          "device": {
+            "$ref": "#/components/schemas/ConfirmedDevice"
+          }
+        },
+        "required": [
+          "status",
+          "token_type",
+          "access_token",
+          "access_token_expires_at",
+          "refresh_token",
+          "refresh_token_expires_at",
+          "account_status",
+          "onboarding_step",
+          "new_device",
+          "device"
+        ]
+      },
+      "ConfirmedDevice": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "city"
+        ]
+      },
+      "MemberWebConfirmedSignedIn": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "signed_in"
+            ]
+          },
+          "token_type": {
+            "type": "string",
+            "enum": [
+              "Bearer"
+            ]
+          },
+          "access_token": {
+            "type": "string"
+          },
+          "access_token_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "refresh_token_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "account_status": {
+            "type": "string",
+            "enum": [
+              "onboarding",
+              "active",
+              "restricted",
+              "suspended",
+              "banned",
+              "deletion_pending"
+            ]
+          },
+          "onboarding_step": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 10
+          },
+          "new_device": {
+            "type": "boolean"
+          },
+          "device": {
+            "$ref": "#/components/schemas/ConfirmedDevice"
+          }
+        },
+        "required": [
+          "status",
+          "token_type",
+          "access_token",
+          "access_token_expires_at",
+          "refresh_token_expires_at",
+          "account_status",
+          "onboarding_step",
+          "new_device",
+          "device"
         ]
       },
       "DeviceVerifyRequest": {
@@ -2555,6 +2737,16 @@
         "required": [
           "e164",
           "device_id"
+        ]
+      },
+      "MemberSignedInResponse": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/MemberSignedIn"
+          },
+          {
+            "$ref": "#/components/schemas/MemberWebSignedIn"
+          }
         ]
       },
       "PhoneVerifyRequest": {
@@ -5092,7 +5284,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MemberSignedInResponse"
+                  "$ref": "#/components/schemas/DeviceVerifyResponse"
                 }
               }
             }

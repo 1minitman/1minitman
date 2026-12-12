@@ -30,6 +30,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "turbo run test",
+    "test:isolated": "node scripts/test-isolated.mjs",
     "check": "pnpm format:check && pnpm lint && pnpm check:repo && pnpm typecheck && pnpm test",
     "check:banned-terms": "node scripts/check-banned-terms.mjs",
     "check:repo": "node scripts/check-repo-rules.mjs",

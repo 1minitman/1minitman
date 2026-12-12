@@ -90,6 +90,9 @@ describe('pageAccess', () => {
   it('refuses a page whose view permission is not held, and the pages under it', () => {
     expect(pageAccess('/access/audit', me([]))).toBe('denied');
     expect(pageAccess('/access/audit/chain', me([]))).toBe('denied');
+    // The sign-in log sits with Sessions & security but needs audit.read (A03e).
+    expect(pageAccess('/access/sign-in-log', me([]))).toBe('denied');
+    expect(pageAccess('/access/sign-in-log', me(['audit.read']))).toBe('open');
   });
   it('says an account with no role has no access yet, on every page of the navigation', () => {
     expect(pageAccess('/access/sessions', me([], []))).toBe('no-role');

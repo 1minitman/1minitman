@@ -1,4 +1,4 @@
-export { AppEnvMismatchError, assertAppEnv, createDatabase } from './client';
+export { AppEnvMismatchError, assertAppEnv, checkAppEnv, createDatabase } from './client';
 export type { Database, DatabaseOptions, DatabaseSurface, Db } from './client';
 export { listMigrations, migrate, migrationStatus } from './migrator';
 export { TransactionContextError, withAdminTx, withMemberTx, withWorkerTx } from './transactions';
@@ -57,6 +57,7 @@ export {
   openBreakGlass,
   openBreakGlassGrant,
   superAdminRecipients,
+  superAdminRecipientsSql,
 } from './break-glass';
 export type {
   BreakGlassAccount,
@@ -65,6 +66,7 @@ export type {
   BreakGlassClosed,
   BreakGlassOpened,
   BreakGlassRefusal,
+  SqlTag,
 } from './break-glass';
 export {
   DEFAULT_FAILOVER_THRESHOLD,

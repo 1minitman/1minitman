@@ -1576,7 +1576,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["MemberSignedInResponse"];
+                        "application/json": components["schemas"]["DeviceVerifyResponse"];
                     };
                 };
                 /** @description `unauthenticated`: Not signed in */
@@ -4545,6 +4545,7 @@ export interface components {
                 [key: string]: string;
             };
             oauth: components["schemas"]["ConfigOAuth"];
+            sign_in: components["schemas"]["ConfigSignIn"];
         };
         ConfigUpdate: {
             /** @enum {string} */
@@ -4571,6 +4572,9 @@ export interface components {
         ConfigOAuth: {
             google_web_client_id: string | null;
             apple_services_id: string | null;
+        };
+        ConfigSignIn: {
+            phone: boolean;
         };
         MemberOptionsPage: {
             items: components["schemas"]["MemberOptionItem"][];
@@ -4723,6 +4727,8 @@ export interface components {
             send_read_receipts: boolean;
             /** @enum {string} */
             locale: "en" | "pcm" | "fr";
+            /** Format: date-time */
+            coach_tips_done_at: string | null;
         };
         MemberSettingsUpdate: {
             /** @enum {string} */
@@ -4737,6 +4743,8 @@ export interface components {
             send_read_receipts?: boolean;
             /** @enum {string} */
             locale?: "en" | "pcm" | "fr";
+            /** @enum {boolean} */
+            coach_tips_done?: true;
         };
         MemberSessionList: {
             items: components["schemas"]["MemberSession"][];
@@ -4827,7 +4835,44 @@ export interface components {
             /** @enum {string} */
             channel: "email" | "sms" | "whatsapp" | "voice";
         };
-        MemberSignedInResponse: components["schemas"]["MemberSignedIn"] | components["schemas"]["MemberWebSignedIn"];
+        DeviceVerifyResponse: components["schemas"]["MemberConfirmedSignedIn"] | components["schemas"]["MemberWebConfirmedSignedIn"];
+        MemberConfirmedSignedIn: {
+            /** @enum {string} */
+            status: "signed_in";
+            /** @enum {string} */
+            token_type: "Bearer";
+            access_token: string;
+            /** Format: date-time */
+            access_token_expires_at: string;
+            refresh_token: string;
+            /** Format: date-time */
+            refresh_token_expires_at: string;
+            /** @enum {string} */
+            account_status: "onboarding" | "active" | "restricted" | "suspended" | "banned" | "deletion_pending";
+            onboarding_step: number | null;
+            new_device: boolean;
+            device: components["schemas"]["ConfirmedDevice"];
+        };
+        ConfirmedDevice: {
+            name: string | null;
+            city: string | null;
+        };
+        MemberWebConfirmedSignedIn: {
+            /** @enum {string} */
+            status: "signed_in";
+            /** @enum {string} */
+            token_type: "Bearer";
+            access_token: string;
+            /** Format: date-time */
+            access_token_expires_at: string;
+            /** Format: date-time */
+            refresh_token_expires_at: string;
+            /** @enum {string} */
+            account_status: "onboarding" | "active" | "restricted" | "suspended" | "banned" | "deletion_pending";
+            onboarding_step: number | null;
+            new_device: boolean;
+            device: components["schemas"]["ConfirmedDevice"];
+        };
         DeviceVerifyRequest: {
             pending_token: string;
             code: string;
@@ -5065,6 +5110,7 @@ export interface components {
             device_id: string;
             integrity_token?: string | null;
         };
+        MemberSignedInResponse: components["schemas"]["MemberSignedIn"] | components["schemas"]["MemberWebSignedIn"];
         PhoneVerifyRequest: {
             /** Format: uuid */
             challenge_id: string;

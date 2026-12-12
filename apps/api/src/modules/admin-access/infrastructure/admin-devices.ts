@@ -7,6 +7,9 @@ import type {
   ApprovalExecutor,
   ApprovalRegistry,
 } from '../application/approval-registry';
+import type { AlertRaised } from '../application/security-alerts';
+import type { AlertMailer } from './alert-mail';
+import { writeAlert } from './alerts-repository';
 import { MANAGE_PERMISSION } from './admin-management-executors';
 import {
   contextOf,
@@ -17,9 +20,9 @@ import {
 import { withAuditedAdminTx, type AuditContext } from './audit-writer';
 
 // Trusted devices (MOD-01-API-09 (b), [ADM A03]; TRX-122). A device is one of the admin's own
-// confirmed passkeys (`mfa_factor_id`); device certificates wait for mTLS on the hosted zones,
-// and refusing sign-in to holders of `admin.trusted_device_required_roles` without an approved
-// device stays off (GAP-MOD01-34, the owner's). Built here: the list, registration through an
+// confirmed passkeys (`mfa_factor_id`); device certificates are not adopted (GAP-MOD01-34, decided
+// 11 Dec 2026). What a holder of `admin.trusted_device_required_roles` without an approved device
+// may reach is `device-enforcement.ts` (GAP-MOD01-59). Built here: the list, registration through an
 // approval, its approval, rejection and cancellation, revocation, and `last_used_at` (stamped by
 // `completeSignIn` when the device's passkey signs in).
 //
@@ -147,8 +150,18 @@ const lockDevice = async (tx: Tx, deviceId: string) => {
   return row ?? null;
 };
 
+/** What the approval of a device tells: `new_trusted_device` (GAP-MOD01-59, TRX-186). */
+export interface DeviceAlertDeps {
+  /** N38 to the device's admin, queued in the approval's transaction. */
+  mail?: AlertMailer;
+  /** `security.alert` to the bell recipients' open tabs, after the commit. */
+  alertRaised?: AlertRaised;
+}
+
 /** `admin.device.register`: a new row under no parent, written pending at request time. */
-export const registerDeviceExecutor = (): ApprovalExecutor<DeviceChange> => ({
+export const registerDeviceExecutor = (
+  alerts: DeviceAlertDeps = {},
+): ApprovalExecutor<DeviceChange> => ({
   action: REGISTER_ACTION,
   permissionKey: MANAGE_PERMISSION,
   targetType: DEVICE_TARGET,
@@ -184,20 +197,36 @@ export const registerDeviceExecutor = (): ApprovalExecutor<DeviceChange> => ({
       approvalId,
     });
   },
-  async execute(tx, { approvalId, targetId }) {
+  async execute(tx, { approvalId, targetId, audit }) {
     if (!targetId) throw new Error('a device approval needs its id');
     // The decider, as the engine recorded it on the approval being executed.
     const [decision] = await tx.execute<{ decided_by: string }>(sql`
       SELECT decided_by::text AS decided_by FROM admin_approvals WHERE id = ${approvalId}::uuid`);
     if (!decision?.decided_by) throw new Error(`approval ${approvalId} has no decider`);
-    await tx
+    const [device] = await tx
       .update(adminTrustedDevices)
       .set({ approvedBy: decision.decided_by, approvalId })
-      .where(eq(adminTrustedDevices.id, targetId));
+      .where(eq(adminTrustedDevices.id, targetId))
+      .returning({ adminId: adminTrustedDevices.adminId });
+    if (!device) throw new Error(`device ${targetId} is gone`);
+    // A new device can sign in from now on: its admin and every manager hear of it on the bell,
+    // and its admin by N38 (GAP-MOD01-59). Identifiers only; the label is the admin's own text.
+    const raised = await writeAlert(
+      tx,
+      audit,
+      {
+        rule: 'new_trusted_device',
+        adminId: device.adminId,
+        ip: null,
+        evidence: { device_id: targetId, approved_by: decision.decided_by },
+      },
+      alerts.mail,
+    );
     return {
       before: { status: 'pending' },
       after: { status: 'active', approved_by: decision.decided_by },
       plain: ['status', 'approved_by'],
+      ...(alerts.alertRaised ? { afterCommit: () => alerts.alertRaised!(raised) } : {}),
     };
   },
   async onClosed(tx, { targetId, status, note, closedBy, audit }) {
@@ -230,8 +259,11 @@ export const registerDeviceExecutor = (): ApprovalExecutor<DeviceChange> => ({
   },
 });
 
-export const registerDeviceExecutors = (registry: ApprovalRegistry) => {
-  registry.register(registerDeviceExecutor());
+export const registerDeviceExecutors = (
+  registry: ApprovalRegistry,
+  alerts: DeviceAlertDeps = {},
+) => {
+  registry.register(registerDeviceExecutor(alerts));
 };
 
 /** `GET /admin-devices`: newest first. Few rows per admin; `idx_admin_devices_live` serves. */
