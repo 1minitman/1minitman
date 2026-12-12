@@ -63,7 +63,10 @@ export const historyWhat = (
     case 'role.create':
       return { key: 'admin.role.history_created' };
     case 'role.clone':
-      return { key: 'admin.role.history_cloned' };
+      // The source by name while it exists (TRX-195); both lines are provisional (GAP-MOD01-61).
+      return entry.source_role_name
+        ? { key: 'admin.role.history_cloned_from', values: { source: entry.source_role_name } }
+        : { key: 'admin.role.history_cloned' };
     case 'role.update': {
       const fields = Object.keys(after ?? {}).map(fieldLabel);
       return fields.length === 0
@@ -90,9 +93,7 @@ export const historyWhat = (
           }
         : { key: 'admin.role.history_granted', values: { name, scope } };
     }
-    // Removed by an admin, or ended by its time limit (TRX-198): the board's same line.
     case 'grant.revoke':
-    case 'grant.expire':
       return { key: 'admin.role.history_ended', values: { name: granteeOf(entry, names) } };
     case 'grant.extend': {
       const name = granteeOf(entry, names);
@@ -107,17 +108,26 @@ export const historyWhat = (
 };
 
 /**
- * Who did it: the admin's name, or "System". The board adds "· approved by …", but a row
- * carries only `approval_id`, and a `roles.read` viewer may not read approvals, so the
- * approver is not shown (GAP-MOD01-60).
+ * Who did it (board A05b). A row of an approved request reads "{requester} · approved by
+ * {approver}" (TRX-195, GAP-MOD01-60): on the executed row the actor is the approver, so the
+ * requester comes from `requester_display_name`. Any other row names its actor, or "An admin" or
+ * "System", with "· approved by …" only when there is an approver who is not the name shown.
  */
 export const historyWho = (
-  entry: Pick<RoleHistoryEntry, 'actor_kind' | 'admin_display_name' | 'action'>,
-) =>
-  // A grant that reached its end time (TRX-198): board A05b's "System · time limit reached".
-  entry.action === 'grant.expire' && entry.actor_kind === 'system'
-    ? t('admin.role.history_time_limit')
-    : actorText(entry);
+  entry: Pick<
+    RoleHistoryEntry,
+    'actor_kind' | 'admin_display_name' | 'requester_display_name' | 'approver_display_name'
+  >,
+) => {
+  const { requester_display_name: requester, approver_display_name: approver } = entry;
+  if (requester && approver) {
+    return t('admin.role.history_who_approved', { who: requester, approver });
+  }
+  const who = actorText(entry);
+  return approver && approver !== who
+    ? t('admin.role.history_who_approved', { who, approver })
+    : who;
+};
 
 /** The keys of the whole line, filled in. */
 export const historyLine = (
