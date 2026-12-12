@@ -18,7 +18,11 @@ export {
   type BadgeOverview,
   type BadgeStore,
 } from './infrastructure/badge-store';
-export { mountBadgeRoutes, type BadgeRoutesDeps } from './http/badge-routes';
+// The member routes' deps under another name: MOD-06-API-07's admin routes export BadgeRoutesDeps.
+export {
+  mountBadgeRoutes,
+  type BadgeRoutesDeps as BadgeMemberRoutesDeps,
+} from './http/badge-routes';
 
 // MOD-06-API-06 (P-0416, TRX-225): PM4 and biometric consent withdrawal (rule 21).
 export {
@@ -30,3 +34,25 @@ export {
   type VerificationStore,
 } from './infrastructure/verification-store';
 export { mountVerificationRoutes, type VerificationRoutesDeps } from './http/verification-routes';
+
+// MOD-06-API-07: admin review (queue, claim, decide, QA)
+export {
+  badgeEvents,
+  banRequesterFrom,
+  createBadgeReviewModule,
+  MEMBER_BAN_ACTION,
+  registerBadgeQueue,
+} from './admin-review-module';
+export {
+  createBadgeReview,
+  type BadgeReview,
+  type BadgeReviewDeps,
+} from './application/review-service';
+export type { BanRequester } from './application/review-ports';
+export { planBadgeDecision, NEVER_A_FIX_STEP } from './domain/review-decision';
+export { mountBadgeAdminRoutes, type BadgeRoutesDeps } from './http/admin-review-routes';
+export {
+  BADGE_CASE_KIND,
+  BADGE_PERMISSION,
+  postgresBadgeReviewStore,
+} from './infrastructure/review-store';
