@@ -1,6 +1,6 @@
 import type { Catalogue, SetWrite, Writer } from '../domain/options';
 import type { PreferencesDocument, PreferencesWrite } from '../domain/preferences';
-import type { Strength } from '../domain/strength';
+import type { Strength } from '@1minitman/db';
 import type { StrengthPlan } from './ports';
 
 // Ports of answers, preferences and the pool count (MOD-04-API-02, P-0385). The PostgreSQL side is

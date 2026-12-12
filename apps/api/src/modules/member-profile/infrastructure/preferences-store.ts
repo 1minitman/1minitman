@@ -1,6 +1,5 @@
-import { withMemberTx, type Database, type Tx } from '@1minitman/db';
+import { recomputeProfileStrength, withMemberTx, type Database, type Tx } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
-import { recomputeProfileStrength } from './strength';
 import type { StrengthPlan } from '../application/ports';
 import type { CountQuery, PreferencesStore } from '../application/preferences-ports';
 import type { Catalogue, CatalogueSet, SetWrite } from '../domain/options';
