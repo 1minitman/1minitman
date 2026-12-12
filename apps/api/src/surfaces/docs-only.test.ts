@@ -10,10 +10,6 @@ import { DOCS_ONLY_MEMBER_ROUTES } from './docs-only';
 const EXPECTED = [
   // MOD-07-API-02
   'GET /v1/discovery/deck',
-  // MOD-07-API-04
-  'POST /v1/reactions',
-  'POST /v1/reactions/undo',
-  'POST /v1/reactions/rewind',
   // MOD-07-API-05
   'GET /v1/specs/:userId',
   'POST /v1/specs/:userId/hide',

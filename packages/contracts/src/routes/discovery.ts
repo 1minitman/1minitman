@@ -83,10 +83,19 @@ export const reactionCreateRoute = createRoute({
   path: '/reactions',
   summary: 'React to a card: Like, Somewhat or Pass (D1, D4)',
   description:
-    'Written only through `record_reaction()` (rules 1–8). `client_id` is the outbox key: a replay returns the first outcome with `replayed: true` and writes nothing. Pass is open to everyone and returns `undo_until`; Like and Somewhat need the Black Badge (403 `entitlement`, upsell `B0`; the pending action is stored). `match` is set when this reaction completed or upgraded the pair’s match.',
+    'Written only through `record_reaction()` (rules 1–8). `client_id` is the outbox key: a replay returns the first outcome with `replayed: true` and writes nothing. Pass is open to everyone and returns `undo_until`; Like and Somewhat need the Black Badge (403 `entitlement`, upsell `B0`; the pending action is stored). `match` is set when this reaction completed or upgraded the pair’s match. The target must be a card served to the member that local day or the day before (`feed:served:*`), else 404 `not_found`; 503 `dependency_unavailable` when that cannot be checked. 404 `not_found` too for a target that is not active or is hidden. 403 `restricted` for a member restricted from `discovery` or `new_conversations` (MOD-07-API-04).',
   request: { body: { content: json(ReactionRequestSchema), required: true } },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'entitlement', 'blocked', 'rate_limited'),
+    ...problemResponses(
+      ...SESSION,
+      'validation',
+      'entitlement',
+      'blocked',
+      'restricted',
+      'not_found',
+      'rate_limited',
+      'dependency_unavailable',
+    ),
     200: { description: 'The reaction.', content: json(ReactionResultSchema) },
   },
 });
