@@ -249,6 +249,21 @@ describe.skipIf(!databaseTestsReady)('Spotlight jobs', () => {
             .sort(),
         ).toEqual([...golds].sort());
         expect(first.slice(0, 2).every((t) => t.is_priority)).toBe(true);
+        // Five rotations configured with five weekdays: still at most three (the turn_no CHECK).
+        await setConfig('spotlight.rotations_per_week', 5);
+        await setConfig('spotlight.rotation_weekdays', [1, 2, 3, 4, 5]);
+        try {
+          const many = await member('CLASSIC');
+          await scheduleSpotlight(db, {
+            logger: recordingLogger(),
+            now: SUNDAY,
+            onlyUserIds: [many],
+          });
+          expect((await turnsOf([many])).map((t) => t.turn_no)).toEqual([1, 2, 3]);
+        } finally {
+          await setConfig('spotlight.rotations_per_week', 3);
+          await setConfig('spotlight.rotation_weekdays', [1, 3, 5]);
+        }
         // One turn a week for Premium: only the first rotation.
         await db.db.execute(sql`
           UPDATE role_entitlements SET value = '1'::jsonb
@@ -327,6 +342,23 @@ describe.skipIf(!databaseTestsReady)('Spotlight jobs', () => {
         expect(
           await startSpotlight(db, { logger: recordingLogger(), now, redis, onlyIds: [due] }),
         ).toMatchObject({ started: 0 });
+        // The member's second turn of the week counts too.
+        const laterNow = new Date('2027-01-06T18:05:00Z');
+        const second = await db.db.execute<{ id: string }>(sql`
+          INSERT INTO spotlight_rotations (user_id, week_start, turn_no, city_id, starts_at, ends_at,
+                                           position)
+          VALUES (${id}::uuid, DATE '2027-01-04', 2, ${cityId}, '2027-01-06T18:00:00Z',
+                  '2027-01-06T18:30:00Z', 1)
+          RETURNING id::text AS id`);
+        await startSpotlight(db, {
+          logger: recordingLogger(),
+          now: laterNow,
+          onlyIds: [second[0]!.id],
+        });
+        const [twice] = await db.db.execute<{ count: number }>(sql`
+          SELECT count FROM usage_counters
+           WHERE user_id = ${id}::uuid AND metric = 'spotlight_turns' AND period_start = DATE '2027-01-04'`);
+        expect(twice!.count).toBe(2);
       }),
     ),
     LOCK_WAIT_MS,

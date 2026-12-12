@@ -105,10 +105,15 @@ describe.skipIf(!databaseReady || !workerUrl)(
             goldPriority: true,
           });
           expect(await withWorkerTx(db, spotlightConfigured)).toBe(true);
+          // At most three rotations a week, whatever is configured (the turn_no CHECK).
+          await setConfig('spotlight.rotations_per_week', 5);
+          expect((await withWorkerTx(db, spotlightConfig)).rotationsPerWeek).toBe(3);
+          await setConfig('spotlight.rotations_per_week', 3);
           await setFlag(false);
           expect((await withWorkerTx(db, spotlightConfig)).off).toBe('disabled');
           expect(await withWorkerTx(db, spotlightConfigured)).toBe(false);
         } finally {
+          await setConfig('spotlight.rotations_per_week', 3);
           await setFlag(true);
           await setConfig('spotlight.peak_window', null);
           await setConfig('spotlight.turn_minutes', null);
