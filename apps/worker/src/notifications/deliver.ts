@@ -2,9 +2,12 @@ import type { Tx } from '@1minitman/db';
 import {
   argumentsOf,
   buildLink,
+  chooseEmailCopy,
   DEFAULT_SEND_TIMEOUT_MS,
+  emailCopyKeys,
   plainValues,
   renderCopy,
+  renderEmailLayout,
   SenderError,
   type Copy,
   type EmailSender,
@@ -19,7 +22,6 @@ import { FieldEncryptionUnavailableError, type FieldCipher } from '@1minitman/st
 import { sql } from 'drizzle-orm';
 import { BROADCAST_CANCELLED } from './broadcasts';
 import { pushIsSilent, ticketsOutcome } from './push';
-import { decide, groupKeyOf, nowOf, type Throttle } from './throttle';
 
 // One row of `notifications.deliver` v1: e-mail (MOD-11-WRK-01a, TRX-149), SMS and in-app
 // (MOD-11-WRK-01b, TRX-151), push (MOD-11-WRK-02a, TRX-191). Broadcast rows (MOD-11-API-05b, TRX-167) are
@@ -97,10 +99,6 @@ export interface DeliveryDeps {
   consoleOrigin?: string;
   /** `PUBLIC_SITE_URL`: the base of every other web link (GAP-MOD11-14). */
   siteUrl?: string;
-  /** "Now" for claims and throttles; the database's when absent (tests move it, TRX-192 (8)). */
-  clock?: () => Date;
-  /** The bound on waiting for a recipient's throttle lock; RECIPIENT_LOCK_TIMEOUT_MS when absent. */
-  lockTimeoutMs?: number;
 }
 
 /** What the process settings give; the job adds `smsVendor`, read from the database. */
@@ -121,18 +119,14 @@ export type WaitReason =
   /** The inbox holds template rows only, so content written for a broadcast waits (GAP-MOD11-53). */
   | 'in_app_content_not_in_v1'
   /** No template sends SMS to a member, and v1 reads no member's number (TRX-151). */
-  | 'member_sms_not_in_v1'
-  /** Another run held the recipient's throttle lock past its bound (TRX-192 (7)). */
-  | 'recipient_busy';
+  | 'member_sms_not_in_v1';
 
 export type Outcome =
   | { kind: 'sent' }
   /** A suppression or the member's preference: not sent, by rule. */
   | { kind: 'suppressed'; reason: string }
   | { kind: 'failed'; error: string }
-  | { kind: 'waiting'; reason: WaitReason }
-  /** Held by its template's throttle (rule 10, TRX-192): `batched` or `throttled` until a time. */
-  | { kind: 'held'; status: 'batched' | 'throttled'; until: string };
+  | { kind: 'waiting'; reason: WaitReason };
 
 export interface Delivered {
   id: string;
@@ -169,13 +163,6 @@ interface Row {
   is_marketing: boolean;
   /** Set on a queued SMS row once its send was marked (TRX-158). */
   provider: string | null;
-  status: 'queued' | 'batched' | 'throttled';
-  created_at: string;
-  recipient_hash: Uint8Array | null;
-  collapse_key: string | null;
-  dedupe_key: string | null;
-  /** The template's throttle (GAP-MOD11-01); null for content written for a broadcast. */
-  throttle: Throttle | null;
 }
 
 /** A broadcast row with the broadcast's content, once its status was checked. */
@@ -188,7 +175,7 @@ const one = async <T>(tx: Tx, query: ReturnType<typeof sql>) =>
   ((await tx.execute(query)) as unknown as T[])[0];
 
 /** The oldest due e-mail, SMS, in-app or push row not in `skip`, locked; undefined when none is. */
-const claim = (tx: Tx, skip: readonly string[], now: ReturnType<typeof sql>) =>
+const claim = (tx: Tx, skip: readonly string[]) =>
   one<Row>(
     tx,
     sql`SELECT n.id, n.channel::text AS channel, n.user_id, n.template_code, n.broadcast_id,
@@ -198,15 +185,13 @@ const claim = (tx: Tx, skip: readonly string[], now: ReturnType<typeof sql>) =>
                coalesce(b.deep_link, t.deep_link, '') AS deep_link,
                coalesce(t.required_channels::text[], '{}') AS required, c.default_email,
                c.default_push, coalesce(t.bypass_quiet_hours, false) AS bypass_quiet_hours,
-               c.is_marketing, n.provider, n.status::text AS status, n.created_at::text AS created_at,
-               n.recipient_hash, n.collapse_key, n.dedupe_key, t.throttle
+               c.is_marketing, n.provider
           FROM notifications n
           LEFT JOIN notification_templates t ON t.code = n.template_code
           LEFT JOIN broadcast_campaigns b ON b.id = n.broadcast_id
           JOIN notification_categories c ON c.key = coalesce(t.category_key, b.category_key)
-         WHERE n.channel IN ('email', 'sms', 'in_app', 'push')
-           AND n.status IN ('queued', 'batched', 'throttled')
-           AND n.scheduled_for <= ${now}
+         WHERE n.channel IN ('email', 'sms', 'in_app', 'push') AND n.status = 'queued'
+           AND n.scheduled_for <= now()
            AND NOT (n.id = ANY(${`{${skip.join(',')}}`}::uuid[]))
          ORDER BY n.scheduled_for, n.id
          LIMIT 1
@@ -336,11 +321,27 @@ const wanted = async (tx: Tx, row: Row) => {
   return preference?.enabled ?? row.default_email;
 };
 
-/** The published title and body in the row's locale, each falling back to English (rule 14). */
-const copyOf = async (tx: Tx, row: Row & { title_key: string; body_key: string }) => {
+/**
+ * The published title and body in the row's locale, each falling back to English (rule 14). An
+ * e-mail of a template is rendered from the template's own e-mail subject and body when both are
+ * published, else from its title and body (`chooseEmailCopy`, shared with the A25 preview, P-0285).
+ */
+const copyOf = async (
+  tx: Tx,
+  row: Row & { title_key: string; body_key: string },
+): Promise<{ title: Copy | undefined; body: Copy | undefined }> => {
+  const template =
+    row.channel === 'email' && row.template_code !== null
+      ? { code: row.template_code, titleKey: row.title_key, bodyKey: row.body_key }
+      : null;
+  const email = template && emailCopyKeys(template.code);
+  const keys = [row.title_key, row.body_key, ...(email ? [email.subject, email.body] : [])];
   const strings = (await tx.execute(sql`
     SELECT key, locale::text AS locale, value, is_icu FROM i18n_strings
-     WHERE key IN (${row.title_key}, ${row.body_key}) AND status = 'published'
+     WHERE key IN (${sql.join(
+       keys.map((key) => sql`${key}`),
+       sql`, `,
+     )}) AND status = 'published'
        AND locale::text IN (${row.locale}, ${FALLBACK_LOCALE})`)) as unknown as {
     key: string;
     locale: string;
@@ -351,13 +352,22 @@ const copyOf = async (tx: Tx, row: Row & { title_key: string; body_key: string }
     const found =
       strings.find((s) => s.key === key && s.locale === row.locale) ??
       strings.find((s) => s.key === key && s.locale === FALLBACK_LOCALE);
-    return found && { value: found.value, isIcu: found.is_icu };
+    return found && { value: found.value, isIcu: found.is_icu, locale: found.locale };
   };
-  return { title: pick(row.title_key), body: pick(row.body_key) };
+  if (!template) return { title: pick(row.title_key), body: pick(row.body_key) };
+  const chosen = chooseEmailCopy(template, (key) => pick(key) !== undefined);
+  return { title: pick(chosen.subjectKey), body: pick(chosen.bodyKey) };
 };
 
 /** Content written for a broadcast: plain text, the member's locale, else English (rule 14). */
-const contentOf = (row: Row, content: Content): Step<{ subject: string; text: string }> => {
+/** A rendered e-mail: its subject and text, and the web link the copy was given, if any. */
+interface RenderedMessage {
+  subject: string;
+  text: string;
+  link?: string;
+}
+
+const contentOf = (row: Row, content: Content): Step<RenderedMessage> => {
   if (row.channel === 'push') {
     const byLocale = content?.push as Record<string, { title: string; body: string }> | undefined;
     const push = byLocale?.[row.locale] ?? byLocale?.[FALLBACK_LOCALE];
@@ -377,7 +387,7 @@ const render = async (
   deps: DeliveryDeps,
   row: Row,
   content: Content = null,
-): Promise<Step<{ subject: string; text: string }>> => {
+): Promise<Step<RenderedMessage>> => {
   if (row.title_key === null || row.body_key === null) return contentOf(row, content);
   const copy = await copyOf(tx, { ...row, title_key: row.title_key, body_key: row.body_key });
   // An SMS is its body alone; an e-mail needs both.
@@ -416,7 +426,11 @@ const render = async (
   }
   return {
     ok: true,
-    value: { subject: (subject as { text: string }).text, text: (text as { text: string }).text },
+    value: {
+      subject: (subject as { text: string }).text,
+      text: (text as { text: string }).text,
+      ...(values.link === undefined ? {} : { link: values.link }),
+    },
   };
 };
 
@@ -455,33 +469,48 @@ const attempt = async (
 };
 
 /**
- * Rule 10 (TRX-192), after the member's switch: null to go on and send, else the row's end or its
- * hold. A held row that comes due is queued again before its send, so the SMS and push result
- * writes (which expect `queued`) still match.
+ * The NT3 layout of an e-mail (P-0339): the rendered title as the heading, the rendered body, the
+ * button when the copy was given a web link, and the footer from config and the catalogue
+ * (`email.*`, migration 0043), in the member's locale, else English. The text part is sent as
+ * it always was; this is its HTML twin. A piece whose value is not set is left out.
  */
-const throttled = async (
-  tx: Tx,
-  deps: DeliveryDeps,
-  row: Row,
-  done: Done,
-): Promise<Delivered | null> => {
-  const decision = await decide(tx, row, deps.clock, deps.lockTimeoutMs);
-  if (decision.kind === 'busy') return done({ kind: 'waiting', reason: 'recipient_busy' });
-  if (decision.kind === 'suppress') {
-    await finish(tx, row, { status: 'suppressed', error: decision.reason });
-    return done({ kind: 'suppressed', reason: decision.reason });
-  }
-  if (decision.kind === 'hold') {
-    await tx.execute(sql`
-      UPDATE notifications
-         SET status = ${decision.status}::delivery_status_t, scheduled_for = ${decision.until}::timestamptz
-       WHERE id = ${row.id}`);
-    return done({ kind: 'held', status: decision.status, until: decision.until });
-  }
-  if (row.status !== 'queued') {
-    await tx.execute(sql`UPDATE notifications SET status = 'queued' WHERE id = ${row.id}`);
-  }
-  return null;
+const htmlOf = async (tx: Tx, row: Row, message: RenderedMessage): Promise<string> => {
+  const copy = (key: string) => sql`
+    (SELECT value FROM i18n_strings
+      WHERE key = ${key} AND status = 'published' AND locale::text IN (${row.locale}, ${FALLBACK_LOCALE})
+      ORDER BY locale::text = ${row.locale} DESC LIMIT 1)`;
+  const setting = (key: string) =>
+    sql`(SELECT value #>> '{}' FROM remote_config WHERE key = ${key})`;
+  const [found] = (await tx.execute(sql`
+    SELECT ${setting('email.footer.legal_name')} AS legal_name,
+           ${setting('email.footer.registration')} AS registration,
+           ${setting('email.footer.address')} AS address,
+           ${setting('email.logo_url')} AS logo_url,
+           ${copy('email.safety_line')} AS safety_line,
+           ${copy('email.cta.open')} AS cta_open`)) as unknown as {
+    legal_name: string | null;
+    registration: string | null;
+    address: string | null;
+    logo_url: string | null;
+    safety_line: string | null;
+    cta_open: string | null;
+  }[];
+  return renderEmailLayout({
+    lang: row.locale,
+    subject: message.subject,
+    heading: message.subject,
+    paragraphs: [message.text],
+    ...(message.link && found?.cta_open
+      ? { cta: { label: found.cta_open, url: message.link } }
+      : {}),
+    ...(found?.safety_line ? { safetyLine: found.safety_line } : {}),
+    legal: {
+      name: found?.legal_name ?? '',
+      registration: found?.registration ?? '',
+      address: found?.address ?? '',
+    },
+    ...(found?.logo_url ? { logoUrl: found.logo_url } : {}),
+  });
 };
 
 const deliverEmail = async (
@@ -499,15 +528,15 @@ const deliverEmail = async (
     await finish(tx, row, { status: 'suppressed', error: reason });
     return done({ kind: 'suppressed', reason });
   }
-  const held = await throttled(tx, deps, row, done);
-  if (held) return held;
   const message = await render(tx, deps, row, content);
   if (!message.ok) return settle(tx, row, done, message.outcome);
+  const html = await htmlOf(tx, row, message.value);
   return attempt(tx, row, done, () =>
     deps.sender.send({
       to: address.value,
       subject: message.value.subject,
       text: message.value.text,
+      html,
       idempotencyKey: `notification:${row.id}`,
     }),
   );
@@ -537,8 +566,6 @@ const deliverSms = async (
     await finish(tx, row, { status: 'failed', error: SEND_OUTCOME_UNKNOWN, marked: true });
     return done({ kind: 'failed', error: SEND_OUTCOME_UNKNOWN });
   }
-  const held = await throttled(tx, deps, row, done);
-  if (held) return held;
   const number = await numberOf(deps, row);
   if (!number.ok) return settle(tx, row, done, number.outcome);
   const message = await render(tx, deps, row);
@@ -694,8 +721,6 @@ const deliverPush = async (
     await finish(tx, row, { status: 'suppressed', error: 'preference_off' });
     return done({ kind: 'suppressed', reason: 'preference_off' });
   }
-  const held = await throttled(tx, deps, row, done);
-  if (held) return held;
   const targets = await pushTargets(tx, row.user_id);
   if (targets.length === 0) {
     await finish(tx, row, { status: 'suppressed', error: NO_PUSH_TOKEN });
@@ -723,11 +748,7 @@ const deliverPush = async (
     to: target.token,
     title: message.value.subject,
     body: message.value.text,
-    data: {
-      deep_link: row.deep_link,
-      notification_id: row.id,
-      ...(row.collapse_key ? { collapse_key: row.collapse_key } : {}),
-    },
+    data: { deep_link: row.deep_link, notification_id: row.id },
     priority: silent ? 'normal' : 'high',
     ...(silent ? {} : { sound: 'default' as const }),
   }));
@@ -795,9 +816,8 @@ const deliverPush = async (
 
 /**
  * In-app: the D16 row, which the client renders from the template's keys and the params
- * [SQL `inbox_items`]. No sealed param is copied into it. In-app is never held by a throttle:
- * `group_key` carries the batch window or the collapse key instead, so D16 can group the rows
- * (TRX-192 (1)). `actor_user_id` is left to the enqueuing modules.
+ * [SQL `inbox_items`]. No sealed param is copied into it. `group_key` (collapse) and
+ * `actor_user_id` are left for MOD-11-WRK-02 and the enqueuing modules.
  */
 const deliverInApp = async (
   tx: Tx,
@@ -809,9 +829,8 @@ const deliverInApp = async (
     Object.entries(row.params).filter(([name]) => !sealed.has(name)),
   );
   await tx.execute(sql`
-    INSERT INTO inbox_items (user_id, template_code, params, deep_link, group_key)
-    VALUES (${row.user_id}, ${row.template_code}, ${JSON.stringify(params)}::jsonb, ${row.deep_link},
-            ${groupKeyOf(row.throttle, row.template_code, row.collapse_key, new Date(row.created_at))})`);
+    INSERT INTO inbox_items (user_id, template_code, params, deep_link)
+    VALUES (${row.user_id}, ${row.template_code}, ${JSON.stringify(params)}::jsonb, ${row.deep_link})`);
   await finish(tx, row, { status: 'sent', error: null, sent: { provider: null, id: null } });
   return done({ kind: 'sent' }, row.user_id);
 };
@@ -827,7 +846,7 @@ export const deliverNext = async (
   deps: DeliveryDeps,
   skip: readonly string[] = [],
 ): Promise<Delivered | PendingSms | null> => {
-  const row = await claim(tx, skip, nowOf(deps.clock));
+  const row = await claim(tx, skip);
   if (!row) return null;
   const done: Done = (outcome, inboxOf) => ({
     id: row.id,

@@ -8,11 +8,13 @@ import {
   type PushSender,
   type PushTicket,
 } from '@1minitman/messaging';
+import { createFieldCipher, localMasterKeySource } from '@1minitman/storage';
 import postgres from 'postgres';
 import {
   deliverNext,
   deliverOne,
   NO_PUSH_TOKEN,
+  paramColumn,
   PUSH_LEASE_MS,
   SEND_OUTCOME_UNKNOWN,
   type DeliveryDeps,
@@ -43,6 +45,7 @@ const vendor = (answer: (messages: readonly PushMessage[]) => PushTicket[]): Ven
     },
   };
 };
+const cipher = createFieldCipher(localMasterKeySource(new Uint8Array(32).fill(9)));
 const allOk = () => vendor((messages) => messages.map((_, i) => ({ status: 'ok', id: `tk_${i}` })));
 
 describe.skipIf(!ready)('notifications.deliver: push', () => {
@@ -140,6 +143,27 @@ describe.skipIf(!ready)('notifications.deliver: push', () => {
               '1999-01-01T00:00:00Z') RETURNING id`;
     made.push(row!.id);
     return row!.id;
+  };
+
+  /** A push row with a sealed `code` param (GAP-MOD11-13), bound to its `recipient_ref_id`. */
+  const sealedRow = async (userId: string) => {
+    const refId = crypto.randomUUID();
+    const sealed = Buffer.from(
+      await cipher.encrypt(paramColumn('code_enc'), refId, new TextEncoder().encode('424242')),
+    ).toString('base64');
+    const params = { name: 'Ada', code_enc: sealed };
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO notifications (user_id, template_code, channel, locale, params, scheduled_for,
+                                 recipient_ref_id)
+      VALUES (${userId}, 'N85', 'push', 'en', ${owner.json(params as never)},
+              '1999-01-01T00:00:00Z', ${refId}) RETURNING id`;
+    made.push(row!.id);
+    return row!.id;
+  };
+  const paramsOf = async (id: string) => {
+    const [row] = await owner<{ params: Record<string, unknown> }[]>`
+      SELECT params FROM notifications WHERE id = ${id}`;
+    return row!.params;
   };
 
   const state = async (id: string) => {
@@ -380,20 +404,20 @@ describe.skipIf(!ready)('notifications.deliver: push', () => {
     expect([...(await tickets(down))]).toEqual([]);
   });
 
-  test('a collapse key rides in the push data (TRX-192 (3))', async () => {
+  test('a sealed param is cleared after a send and after a vendor failure', async () => {
     const m = await member({ settings: { quiet: false } });
-    const [row] = await owner<{ id: string }[]>`
-      INSERT INTO notifications (user_id, template_code, channel, locale, params, scheduled_for, collapse_key)
-      VALUES (${m.id}, 'N85', 'push', 'en', ${owner.json({ name: 'Ada' } as never)},
-              '1999-01-01T00:00:00Z', 'chat-7') RETURNING id`;
-    made.push(row!.id);
-    const expo = allOk();
-    expect((await deliver(deps(expo)))?.outcome).toEqual({ kind: 'sent' });
-    expect(expo.calls[0]![0]!.data).toEqual({
-      deep_link: 'D5-Match',
-      notification_id: row!.id,
-      collapse_key: 'chat-7',
+    const sent = await sealedRow(m.id);
+    expect((await deliver({ ...deps(allOk()), cipher }))?.outcome).toEqual({ kind: 'sent' });
+    expect(await paramsOf(sent)).toEqual({ name: 'Ada' });
+    const failed = await sealedRow(m.id);
+    const failing: PushSender = {
+      provider: 'expo',
+      send: () => Promise.reject(new SenderError('expo', 'unavailable', { status: 503 })),
+    };
+    expect((await deliver({ ...deps(failing), cipher }))?.outcome).toMatchObject({
+      kind: 'failed',
     });
+    expect(await paramsOf(failed)).toEqual({ name: 'Ada' });
   });
 
   test('no push sender: the row waits, unmarked', async () => {
