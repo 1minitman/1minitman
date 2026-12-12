@@ -91,9 +91,9 @@ END $$;
 -- messages.edited_at has no member action (MOD-08 plan §3.2), so neither is granted (migration
 -- 0074, TRX-250). Same pattern: table UPDATE taken back, columns granted by name.
 REVOKE UPDATE ON conversation_participants, messages FROM app_api;
-GRANT UPDATE (last_read_message_id, last_read_at, unread_count, muted_until, archived_at,
-              send_read_receipts) ON conversation_participants TO app_api;
-GRANT UPDATE (body, deleted_at) ON messages TO app_api;
+-- Migration 0087 (TRX-262): the read position and the unread count move only through mark_read(),
+-- and a message changes only through delete_message() (a member could otherwise forge either).
+GRANT UPDATE (muted_until, archived_at, send_read_receipts) ON conversation_participants TO app_api;
 -- What a member writes on insert (migration 0074, TRX-250; the row policies messages_send,
 -- intro_messages_send and dm_requests_send pick the row): the member-chosen columns only. Server
 -- columns take their defaults (created_at, safety_flags, safety_verdict, status, spam_score,
@@ -139,6 +139,9 @@ GRANT EXECUTE ON FUNCTION send_message(uuid, uuid, uuid, message_kind_t, text, u
 GRANT EXECUTE ON FUNCTION record_message_failure(uuid, uuid, uuid, send_failure_t, uuid[], bytea) TO app_api;
 -- acquire_conversation_slot() (migration 0084): send_message() calls it; the member API's intro skip, decide and request accept will too.
 GRANT EXECUTE ON FUNCTION acquire_conversation_slot(uuid, uuid, int) TO app_api;
+-- delete_message() and mark_read() (migration 0087, TRX-262): the member API's delete and read marking.
+GRANT EXECUTE ON FUNCTION delete_message(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION mark_read(uuid, uuid, uuid) TO app_api;
 -- The intro message write path (migration 0074, TRX-250), same actor guard.
 GRANT EXECUTE ON FUNCTION send_intro_message(uuid, uuid, prompt_answer_kind_t, text, uuid, int, safety_verdict_t)
   TO app_api, app_worker;

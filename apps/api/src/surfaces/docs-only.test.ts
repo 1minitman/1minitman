@@ -38,11 +38,6 @@ const EXPECTED = [
   'GET /v1/conversations/:id/media',
   // MOD-08-API-06
   // MOD-08-API-07
-  'POST /v1/conversations/:id/read',
-  'PUT /v1/messages/:id/reaction',
-  'DELETE /v1/messages/:id/reaction',
-  'DELETE /v1/messages/:id',
-  'PATCH /v1/conversations/:id',
   // MOD-08-API-08
   'POST /v1/direct-specs',
   'GET /v1/requests',
