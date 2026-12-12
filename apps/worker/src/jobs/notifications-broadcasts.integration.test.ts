@@ -1,6 +1,10 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { createDatabase, withWorkerTx, type Database } from '@1minitman/db';
-import { withSharedTablesLock } from '@1minitman/db/test-support';
+import {
+  acquireSharedTablesLock,
+  type TestTemplateCode,
+  withSharedTablesLock,
+} from '@1minitman/db/test-support';
 import { createRecordingSenders } from '@1minitman/messaging';
 import { createFieldCipher, localMasterKeySource } from '@1minitman/storage';
 import postgres from 'postgres';
@@ -42,7 +46,7 @@ interface Stats {
   by_channel: Record<string, Record<string, Record<string, number>>>;
   updated_at: string;
 }
-const TEMPLATE = 'N89';
+const TEMPLATE: TestTemplateCode = 'N89';
 
 describe.skipIf(!ready)('broadcast fan-out', () => {
   let worker: Database;
@@ -85,7 +89,17 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
       ON CONFLICT (code) DO NOTHING`;
   });
 
+  // Delivery takes the oldest due row in the whole table, so these tests also take rows other
+  // suites queued (the API's invite mail, whose sealed token delivery strips). Each test holds the
+  // shared lock, which the API tests that read their queued rows take too.
+  let releaseLock: (() => Promise<void>) | undefined;
+  beforeEach(async () => {
+    releaseLock = await acquireSharedTablesLock(workerUrl);
+  }, 120_000);
+
   afterEach(async () => {
+    await releaseLock?.();
+    releaseLock = undefined;
     if (broadcasts.length > 0) {
       await owner`DELETE FROM notifications WHERE broadcast_id IN ${owner(broadcasts)}`;
       await owner`DELETE FROM broadcast_campaigns WHERE id IN ${owner(broadcasts)}`;
@@ -233,16 +247,18 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
     return row!;
   };
 
+  /** Every live broadcast but `id`, other suites' too: a fan-out must not take theirs. */
+  const othersThan = async (id: string) =>
+    (
+      await owner<{ id: string }[]>`
+        SELECT id FROM broadcast_campaigns WHERE id <> ${id}
+           AND status IN ('scheduled', 'sending')`
+    ).map((row) => row.id);
+
   /** Every batch of `id` (others skipped), until its fan-out is done. */
   const fanOut = async (id: string, batch = 1000) => {
-    const others = async () =>
-      (
-        await owner<{ id: string }[]>`
-          SELECT id FROM broadcast_campaigns WHERE id <> ${id}
-             AND status IN ('scheduled', 'sending')`
-      ).map((row) => row.id);
     for (let turn = 0; turn < 50; turn += 1) {
-      const skip = await others();
+      const skip = await othersThan(id);
       const mine = await inTx((tx) => fanOutNext(tx, skip, batch));
       if (!mine || (mine.kind === 'batch' && mine.done)) return mine;
     }
@@ -297,15 +313,19 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
     );
     expect(after.stats.by_channel.email?.fr?.queued).toBe(1);
     expect(after.stats.updated_at).toBeString();
-    // A done fan-out is not taken again.
-    expect(
-      await inTx((tx) =>
-        fanOutNext(
-          tx,
-          broadcasts.filter((b) => b !== id),
-        ),
-      ),
-    ).toBeNull();
+    // A done fan-out is not taken again. Every other live broadcast is skipped, other suites'
+    // too; one created since the skip list was read may still be taken, so only this
+    // broadcast's absence is asserted, and the check's transaction is rolled back so it never
+    // writes another suite's batch (P-0294).
+    const rollback = new Error('roll back the check');
+    let again: Awaited<ReturnType<typeof fanOutNext>> = null;
+    await inTx(async (tx) => {
+      again = await fanOutNext(tx, await othersThan(id));
+      throw rollback;
+    }).catch((error: unknown) => {
+      if (error !== rollback) throw error;
+    });
+    expect(again === null || (again as { id: string }).id !== id).toBe(true);
   });
 
   test('push: a member whose only active token has OS permission denied gets no push row', async () => {
@@ -434,6 +454,12 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
         },
       };
     };
+    /**
+     * The mail sent to this file's members. Delivering until each of its rows has been taken once
+     * also sends rows other suites have due (the API's sign-in mail, on CI's shared database).
+     */
+    const ours = (emails: { to: string; subject: string; text: string }[]) =>
+      emails.filter((e) => e.to.endsWith(`.${run}@example.test`));
     /** Makes the broadcast's rows the oldest due, then delivers until each has been taken once. */
     const deliverAll = async (id: string, d: DeliveryDeps) => {
       await owner`UPDATE notifications SET scheduled_for = '2000-01-01T00:00:01Z'
@@ -458,8 +484,12 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
       await fanOut(id);
       const { emails, deps: d } = deps();
       const seen = await deliverAll(id, d);
-      expect(emails.map((e) => e.subject).sort()).toEqual(['Bonjour', 'Hello']);
-      expect(emails.find((e) => e.subject === 'Bonjour')?.text).toBe('En français');
+      expect(
+        ours(emails)
+          .map((e) => e.subject)
+          .sort(),
+      ).toEqual(['Bonjour', 'Hello']);
+      expect(ours(emails).find((e) => e.subject === 'Bonjour')?.text).toBe('En français');
       const waits = seen.filter((s) => s.outcome.kind === 'waiting');
       expect(waits).toHaveLength(2);
       for (const wait of waits) {
@@ -498,7 +528,7 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
       expect(seen.map((s) => s.outcome)).toEqual([
         { kind: 'suppressed', reason: BROADCAST_CANCELLED },
       ]);
-      expect(emails).toHaveLength(0);
+      expect(ours(emails)).toHaveLength(0);
       expect((await rowsOf(id))[0]).toMatchObject({
         status: 'suppressed',
         error: BROADCAST_CANCELLED,

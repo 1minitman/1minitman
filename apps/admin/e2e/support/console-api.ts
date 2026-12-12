@@ -63,6 +63,8 @@ export interface FakeState {
     query: string;
     body: unknown;
     idempotencyKey: string | null;
+    /** The `If-Match` the request carried (MOD-02-ADM-01a). */
+    ifMatch: string | null;
   }[];
 }
 
@@ -129,6 +131,8 @@ export const fakeSession = (change: Partial<FakeSession> = {}): FakeSession => (
 export interface Answer {
   status: number;
   json?: unknown;
+  /** Extra response headers, such as a row's `ETag`. */
+  headers?: Record<string, string>;
 }
 type Handler = (
   body: unknown,
@@ -563,6 +567,16 @@ const PATTERNS: [RegExp, string][] = [
     /^\/admin\/v1\/notifications\/[0-9a-f-]{36}\/read$/,
     '/admin/v1/notifications/{notification_id}/read',
   ],
+  [/^\/admin\/v1\/catalogues\/prompts\/[a-z0-9_]+$/, '/admin/v1/catalogues/prompts/{id}'],
+  [/^\/admin\/v1\/catalogues\/vibes\/[a-z0-9_]+$/, '/admin/v1/catalogues/vibes/{id}'],
+  [/^\/admin\/v1\/catalogues\/effects\/[a-z0-9_]+$/, '/admin/v1/catalogues/effects/{id}'],
+  [/^\/admin\/v1\/catalogues\/options\/[a-z0-9_]+$/, '/admin/v1/catalogues/options/{id}'],
+  [/^\/admin\/v1\/catalogues\/industries\/[a-z0-9_]+$/, '/admin/v1/catalogues/industries/{id}'],
+  [/^\/admin\/v1\/catalogues\/languages\/[A-Za-z0-9-]+$/, '/admin/v1/catalogues/languages/{id}'],
+  [
+    /^\/admin\/v1\/catalogues\/report-reasons\/[a-z0-9_]+$/,
+    '/admin/v1/catalogues/report-reasons/{id}',
+  ],
   [/^\/admin\/v1\/invites\/[^/]+\/accept$/, '/admin/v1/invites/{token}/accept'],
   [/^\/admin\/v1\/audit\/[^/]+\/\d+$/, '/admin/v1/audit/{created_at}/{id}'],
   [/^\/admin\/v1\/exports\/[0-9a-f-]{36}\/download-link$/, '/admin/v1/exports/{id}/download-link'],
@@ -584,8 +598,27 @@ const PATTERNS: [RegExp, string][] = [
   [/^\/admin\/v1\/roles\/[0-9a-f-]{36}\/retire$/, '/admin/v1/roles/{role_id}/retire'],
   [/^\/admin\/v1\/roles\/[0-9a-f-]{36}\/restore$/, '/admin/v1/roles/{role_id}/restore'],
   [/^\/admin\/v1\/roles\/[0-9a-f-]{36}\/permissions$/, '/admin/v1/roles/{role_id}/permissions'],
+  [/^\/admin\/v1\/roles\/[0-9a-f-]{36}\/history$/, '/admin/v1/roles/{role_id}/history'],
   [/^\/admin\/v1\/grants\/[0-9a-f-]{36}\/revoke$/, '/admin/v1/grants/{grant_id}/revoke'],
   [/^\/admin\/v1\/grants\/[0-9a-f-]{36}\/extend$/, '/admin/v1/grants/{grant_id}/extend'],
+  [
+    /^\/admin\/v1\/config\/flags\/[a-z0-9_.]+\/overrides$/,
+    '/admin/v1/config/flags/{key}/overrides',
+  ],
+  [/^\/admin\/v1\/config\/flags\/[a-z0-9_.]+$/, '/admin/v1/config/flags/{key}'],
+  [/^\/admin\/v1\/config\/remote\/[a-z0-9_.]+$/, '/admin/v1/config/remote/{key}'],
+  [
+    /^\/admin\/v1\/config\/maintenance\/[0-9a-f-]{36}\/cancel$/,
+    '/admin/v1/config/maintenance/{id}/cancel',
+  ],
+  [/^\/admin\/v1\/security\/rate-limits\/[a-z0-9_.]+$/, '/admin/v1/security/rate-limits/{key}'],
+  [/^\/admin\/v1\/config\/markets\/cities\/[0-9]+$/, '/admin/v1/config/markets/cities/{id}'],
+  [
+    /^\/admin\/v1\/config\/vendors\/[a-z_]+\/rotate-secret$/,
+    '/admin/v1/config/vendors/{vendor}/rotate-secret',
+  ],
+  [/^\/admin\/v1\/jobs\/runs\/[0-9a-f-]{36}\/retry$/, '/admin/v1/jobs/runs/{id}/retry'],
+  [/^\/admin\/v1\/jobs\/[a-z_.]+\/run$/, '/admin/v1/jobs/{name}/run'],
   [/^\/admin\/v1\/approvals\/[0-9a-f-]{36}$/, '/admin/v1/approvals/{approval_id}'],
   [/^\/admin\/v1\/approvals\/[0-9a-f-]{36}\/approve$/, '/admin/v1/approvals/{approval_id}/approve'],
   [/^\/admin\/v1\/approvals\/[0-9a-f-]{36}\/reject$/, '/admin/v1/approvals/{approval_id}/reject'],
@@ -699,6 +732,7 @@ export const fakeConsoleApi = async (
       query: url.search.slice(1),
       body,
       idempotencyKey: (await request.headerValue('idempotency-key')) ?? null,
+      ifMatch: (await request.headerValue('if-match')) ?? null,
     });
     const handler = overrides[operation] ?? DEFAULTS[operation];
     const answer = handler
@@ -707,7 +741,10 @@ export const fakeConsoleApi = async (
     await route.fulfill({
       status: answer.status,
       // The API's clock: this process's, moved on with the page's by `forwardClock`.
-      headers: { date: new Date(Date.now() + state.clockAhead).toUTCString() },
+      headers: {
+        date: new Date(Date.now() + state.clockAhead).toUTCString(),
+        ...answer.headers,
+      },
       ...(answer.json === undefined
         ? {}
         : {

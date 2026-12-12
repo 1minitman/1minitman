@@ -459,6 +459,14 @@ describe.skipIf(!adminUrl || !memberUrl)('the catalogue API on PostgreSQL', () =
         .from(adminAuditLog)
         .where(eq(adminAuditLog.approvalId, approvalId));
       expect(actions.map((entry) => entry.action)).toContain('report_reason.create');
+      // Executed, the request names the reason by its key, as its audit row does (TRX-178).
+      const [named] = (await database.db.execute(
+        sql`SELECT a.target_id AS approval,
+                   (SELECT l.target_id FROM admin_audit_log l
+                     WHERE l.approval_id = a.id AND l.action = 'report_reason.create') AS audit
+              FROM admin_approvals a WHERE a.id = ${approvalId}::uuid`,
+      )) as unknown as { approval: string | null; audit: string | null }[];
+      expect(named).toEqual({ approval: reasonKey, audit: reasonKey });
     });
 
     test('a second create of the same key is refused when decided (duplicate)', async () => {
@@ -673,18 +681,21 @@ describe.skipIf(!adminUrl || !memberUrl)('the catalogue API on PostgreSQL', () =
       expect((await ask('en', { is_app_locale: false, reason })).status).toBe(409);
       expect((await ask(languageCode, { is_app_locale: true, reason })).status).toBe(422);
       expect((await ask('zz', { is_app_locale: true, reason }, '"x"')).status).toBe(404);
-      const res = await ask('pcm', { is_app_locale: false, reason });
-      expect(res.status).toBe(202);
-      await approve((await json(res)).approval_id as string);
-      expect((await json(await call(markets, 'GET', path))).is_app_locale).toBe(false);
-      expect(await lastAudit('pcm')).toMatchObject({
-        action: 'language.app_locale.update',
-        permissionKey: 'config.markets',
-      });
-      const back = await ask('pcm', { is_app_locale: true, reason });
-      expect(back.status).toBe(202);
-      await approve((await json(back)).approval_id as string);
-      expect((await json(await call(markets, 'GET', path))).is_app_locale).toBe(true);
+      // `pcm` is seeded: off and on again under the lock the db seeds test reads it under.
+      await withSharedTablesLock(async () => {
+        const res = await ask('pcm', { is_app_locale: false, reason });
+        expect(res.status).toBe(202);
+        await approve((await json(res)).approval_id as string);
+        expect((await json(await call(markets, 'GET', path))).is_app_locale).toBe(false);
+        expect(await lastAudit('pcm')).toMatchObject({
+          action: 'language.app_locale.update',
+          permissionKey: 'config.markets',
+        });
+        const back = await ask('pcm', { is_app_locale: true, reason });
+        expect(back.status).toBe(202);
+        await approve((await json(back)).approval_id as string);
+        expect((await json(await call(markets, 'GET', path))).is_app_locale).toBe(true);
+      }, adminUrl);
       // There is no create here: a new language is added in the catalogue (TRX-027).
       expect((await call(markets, 'POST', base, { code: 'xx', reason })).status).toBe(404);
     });

@@ -1,5 +1,6 @@
-# The five private buckets of MOD-00 §3.1 [TR §4.3]. Base names match the R2_BUCKET_* defaults
-# in .env.example; each environment adds its own prefix so no bucket is shared [TR §4.4].
+# The five private buckets of MOD-00 §3.1 [TR §4.3], and the translation snapshots bucket
+# (GAP-MOD02-17, TRX-082, TRX-129). Base names match the R2_BUCKET_* defaults in .env.example;
+# each environment adds its own prefix so no bucket is shared [TR §4.4].
 locals {
   buckets = {
     quarantine = "media-quarantine"
@@ -7,6 +8,9 @@ locals {
     variants   = "media-variants"
     exports    = "exports"
     backups    = "backups"
+    # A published catalogue lives here until the next publish replaces it: never a lifecycle rule
+    # (GAP-MOD02-17); only R2's default abort of incomplete multipart uploads applies.
+    i18n_snapshots = "i18n-snapshots"
   }
 
   day = 86400
@@ -22,9 +26,14 @@ locals {
     }
   }
 
+  # Each list is in the order Cloudflare's API returns the rules (abort-multipart first, then the
+  # rest by id). The provider compares the list in order, so any other order leaves a permanent
+  # in-place diff in every plan although the rules are the same. tests/r2_lifecycle_order in
+  # envs/staging holds the order.
   lifecycle_rules = {
     # exports: 7-day life (MOD-00 §3.1).
     exports = [
+      local.abort_multipart,
       {
         id         = "expire-7d"
         enabled    = true
@@ -33,11 +42,11 @@ locals {
           condition = { type = "Age", max_age = 7 * local.day }
         }
       },
-      local.abort_multipart,
     ]
     # backups: daily/ 30 days, monthly/ 12 months (365 days); key layout from
     # apps/worker/src/jobs/backups-dump.ts, GAP-MOD00-40 (c).
     backups = [
+      local.abort_multipart,
       {
         id         = "expire-daily-30d"
         enabled    = true
@@ -54,7 +63,6 @@ locals {
           condition = { type = "Age", max_age = 365 * local.day }
         }
       },
-      local.abort_multipart,
     ]
   }
 }
@@ -79,4 +87,22 @@ resource "cloudflare_r2_bucket_lifecycle" "this" {
   bucket_name  = cloudflare_r2_bucket.this[each.key].name
   jurisdiction = var.jurisdiction
   rules        = each.value
+
+  # Provider defect (cloudflare/cloudflare 5.29.0, and 5.30.0, the latest on 11 Dec 2026): for a
+  # transition a rule does not use, Cloudflare's API returns an empty transition with an empty
+  # condition, which the provider keeps in state, so every plan shows
+  # `- condition = {} -> null` on those transitions. The module cannot declare the empty value
+  # (`condition.type` is required), so only the unused slot of each rule is ignored. The paths are
+  # rule positions: rule 0 is abort-incomplete-multipart-7d (uses only the abort transition), every
+  # later rule uses only the delete transition; tests/r2_lifecycle_order in envs/staging holds
+  # both. Drift in a used transition, `enabled` or `conditions` still shows. What this hides: a
+  # transition added by hand in an unused slot (for example a delete transition on the abort
+  # rule). Changing the rules means revisiting this list (infra/README.md).
+  lifecycle {
+    ignore_changes = [
+      rules[0].delete_objects_transition,
+      rules[1].abort_multipart_uploads_transition,
+      rules[2].abort_multipart_uploads_transition,
+    ]
+  }
 }

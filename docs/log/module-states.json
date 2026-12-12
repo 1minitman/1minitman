@@ -1,0 +1,157 @@
+{
+  "MOD-00": {
+    "title": "Foundations and platform runtime",
+    "plan": "execution/1MM-EXE-MOD-00-FOUNDATIONS.md",
+    "state": "Mobile",
+    "since": "11 Dec 2026",
+    "openGaps": 60
+  },
+  "MOD-01": {
+    "title": "Admin access and governance",
+    "plan": "execution/1MM-EXE-MOD-01-ADMIN-ACCESS-AND-GOVERNANCE.md",
+    "state": "API gate passed",
+    "since": "11 Dec 2026",
+    "openGaps": 0
+  },
+  "MOD-02": {
+    "title": "Platform configuration, catalogues and localisation",
+    "plan": "execution/1MM-EXE-MOD-02-PLATFORM-CONFIG-AND-CATALOGUES.md",
+    "state": "Admin",
+    "since": "10 Dec 2026",
+    "openGaps": 7
+  },
+  "MOD-03": {
+    "title": "Member identity and authentication",
+    "plan": "execution/1MM-EXE-MOD-03-MEMBER-IDENTITY-AND-AUTH.md",
+    "state": "API gate passed",
+    "since": "10 Dec 2026",
+    "openGaps": 12
+  },
+  "MOD-04": {
+    "title": "Profile, media and prompts",
+    "plan": "execution/1MM-EXE-MOD-04-PROFILE-MEDIA-AND-PROMPTS.md",
+    "state": "Not started",
+    "since": "24 Nov 2026",
+    "openGaps": 8,
+    "lastEntryBefore": "P-0005"
+  },
+  "MOD-05": {
+    "title": "Member administration",
+    "plan": "execution/1MM-EXE-MOD-05-MEMBER-ADMINISTRATION.md",
+    "state": "Not started",
+    "since": "24 Nov 2026",
+    "openGaps": 5,
+    "lastEntryBefore": "P-0005"
+  },
+  "MOD-06": {
+    "title": "Black Badge verification",
+    "plan": "execution/1MM-EXE-MOD-06-BLACK-BADGE-VERIFICATION.md",
+    "state": "Not started",
+    "since": "24 Nov 2026",
+    "openGaps": 11,
+    "lastEntryBefore": "P-0005"
+  },
+  "MOD-07": {
+    "title": "Discovery, reactions, matching and Spotlight",
+    "plan": "execution/1MM-EXE-MOD-07-DISCOVERY-AND-MATCHING.md",
+    "state": "Not started",
+    "since": "24 Nov 2026",
+    "openGaps": 10,
+    "lastEntryBefore": "P-0005"
+  },
+  "MOD-08": {
+    "title": "1-Minute Intro, chat, Direct Specs and calls",
+    "plan": "execution/1MM-EXE-MOD-08-INTRO-CHAT-AND-DIRECT-SPECS.md",
+    "state": "Not started",
+    "since": "24 Nov 2026",
+    "openGaps": 13,
+    "lastEntryBefore": "P-0005"
+  },
+  "MOD-09": {
+    "title": "Trust and safety",
+    "plan": "execution/1MM-EXE-MOD-09-TRUST-AND-SAFETY.md",
+    "state": "Not started",
+    "since": "24 Nov 2026",
+    "openGaps": 13,
+    "lastEntryBefore": "P-0005"
+  },
+  "MOD-10": {
+    "title": "Billing, plans and entitlements",
+    "plan": "execution/1MM-EXE-MOD-10-BILLING-PLANS-AND-ENTITLEMENTS.md",
+    "state": "Not started",
+    "since": "24 Nov 2026",
+    "openGaps": 12,
+    "lastEntryBefore": "P-0005"
+  },
+  "MOD-11": {
+    "title": "Notifications and communications",
+    "plan": "execution/1MM-EXE-MOD-11-NOTIFICATIONS-AND-COMMUNICATIONS.md",
+    "state": "API in progress",
+    "since": "11 Dec 2026",
+    "openGaps": 13
+  },
+  "MOD-12": {
+    "title": "Groups",
+    "plan": "execution/1MM-EXE-MOD-12-GROUPS.md",
+    "state": "Not started",
+    "since": "24 Nov 2026",
+    "openGaps": 12,
+    "lastEntryBefore": "P-0005"
+  },
+  "MOD-13": {
+    "title": "Meet-ups and personal safety",
+    "plan": "execution/1MM-EXE-MOD-13-MEETUPS-AND-PERSONAL-SAFETY.md",
+    "state": "Not started",
+    "since": "24 Nov 2026",
+    "openGaps": 12,
+    "lastEntryBefore": "P-0005"
+  },
+  "MOD-14": {
+    "title": "Support and help",
+    "plan": "execution/1MM-EXE-MOD-14-SUPPORT-AND-HELP.md",
+    "state": "Not started",
+    "since": "24 Nov 2026",
+    "openGaps": 17,
+    "lastEntryBefore": "P-0005"
+  },
+  "MOD-15": {
+    "title": "CMS and public website",
+    "plan": "execution/1MM-EXE-MOD-15-CMS-AND-PUBLIC-WEBSITE.md",
+    "state": "Not started",
+    "since": "24 Nov 2026",
+    "openGaps": 16,
+    "lastEntryBefore": "P-0005"
+  },
+  "MOD-16": {
+    "title": "Legal, privacy and data operations",
+    "plan": "execution/1MM-EXE-MOD-16-LEGAL-PRIVACY-AND-DATA-OPERATIONS.md",
+    "state": "Not started",
+    "since": "24 Nov 2026",
+    "openGaps": 11,
+    "lastEntryBefore": "P-0005"
+  },
+  "MOD-17": {
+    "title": "Network and security operations",
+    "plan": "execution/1MM-EXE-MOD-17-NETWORK-AND-SECURITY-OPERATIONS.md",
+    "state": "Not started",
+    "since": "24 Nov 2026",
+    "openGaps": 9,
+    "lastEntryBefore": "P-0005"
+  },
+  "MOD-18": {
+    "title": "Analytics, overview and research",
+    "plan": "execution/1MM-EXE-MOD-18-ANALYTICS-OVERVIEW-AND-RESEARCH.md",
+    "state": "API in progress",
+    "since": "10 Dec 2026",
+    "openGaps": 13,
+    "lastEntryBefore": "P-0005"
+  },
+  "MOD-19": {
+    "title": "Hardening, end-to-end verification and launch",
+    "plan": "execution/1MM-EXE-MOD-19-HARDENING-AND-LAUNCH.md",
+    "state": "Not started",
+    "since": "24 Nov 2026",
+    "openGaps": 6,
+    "lastEntryBefore": "P-0005"
+  }
+}

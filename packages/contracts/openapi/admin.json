@@ -2097,6 +2097,151 @@
           }
         ]
       },
+      "AdminRoleHistoryPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminRoleHistoryEntry"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "prev_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "count_estimate": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "has_more"
+        ]
+      },
+      "AdminRoleHistoryEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^\\d{1,19}$"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actor_kind": {
+            "type": "string",
+            "enum": [
+              "system",
+              "member",
+              "admin"
+            ]
+          },
+          "admin_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "admin_display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "action": {
+            "type": "string"
+          },
+          "target_type": {
+            "type": "string",
+            "enum": [
+              "admin_role",
+              "admin_user_role",
+              "admin_user"
+            ]
+          },
+          "target_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "grantee_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "grantee_display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approval_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "before": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {}
+          },
+          "after": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "actor_kind",
+          "admin_id",
+          "admin_display_name",
+          "action",
+          "target_type",
+          "target_id",
+          "grantee_id",
+          "grantee_display_name",
+          "reason",
+          "approval_id",
+          "before",
+          "after"
+        ]
+      },
       "AdminRoleMatrix": {
         "type": "object",
         "properties": {
@@ -3395,10 +3540,14 @@
         "properties": {
           "run": {
             "$ref": "#/components/schemas/AuditChainRun"
+          },
+          "range_run": {
+            "$ref": "#/components/schemas/AuditChainRun"
           }
         },
         "required": [
-          "run"
+          "run",
+          "range_run"
         ]
       },
       "AuditChainRun": {
@@ -3691,6 +3840,35 @@
           "to",
           "format",
           "reason"
+        ]
+      },
+      "AuditChainRunRequested": {
+        "type": "object",
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "request_id"
+        ]
+      },
+      "AuditChainRunRequest": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "from",
+          "to"
         ]
       },
       "AuditEntryDetail": {
@@ -13078,9 +13256,10 @@
             "schema": {
               "type": "string",
               "enum": [
+                "created_at:desc",
                 "created_at"
               ],
-              "default": "created_at"
+              "default": "created_at:desc"
             },
             "required": false,
             "name": "sort",
@@ -15077,6 +15256,161 @@
         }
       }
     },
+    "/admin/v1/roles/{role_id}/history": {
+      "get": {
+        "tags": [
+          "Admin roles"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "roles.read",
+        "x-rate-limit-policy": null,
+        "summary": "The role's audit rows, newest first",
+        "description": "The role's own changes, its grants' revokes and extensions, and the grants that gave it (TRX-183). `sort=created_at:desc` (default) or `created_at:asc`; keyset pages of 25, 50 or 100. No session, IP or user agent: the full row is `GET /audit/{created_at}/{id}` under `audit.read`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "role_id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "number",
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "created_at:desc",
+                "created_at:asc",
+                "created_at"
+              ],
+              "default": "created_at:desc"
+            },
+            "required": false,
+            "name": "sort",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of audit rows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRoleHistoryPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/v1/matrix": {
       "get": {
         "tags": [
@@ -16801,7 +17135,9 @@
               "type": "string",
               "enum": [
                 "created_at:desc",
-                "display_name:asc"
+                "display_name:asc",
+                "created_at",
+                "display_name"
               ],
               "default": "created_at:desc"
             },
@@ -18605,7 +18941,8 @@
             "schema": {
               "type": "string",
               "enum": [
-                "registered_at:desc"
+                "registered_at:desc",
+                "registered_at"
               ],
               "default": "registered_at:desc"
             },
@@ -19464,7 +19801,8 @@
               "type": "string",
               "enum": [
                 "created_at:desc",
-                "created_at:asc"
+                "created_at:asc",
+                "created_at"
               ],
               "default": "created_at:desc"
             },
@@ -19687,8 +20025,8 @@
         "tags": [
           "Admin access"
         ],
-        "summary": "The latest audit chain verification",
-        "description": "The newest `admin_audit_chain_runs` row by start time, running or finished.",
+        "summary": "The latest audit chain verifications",
+        "description": "The newest nightly `admin_audit_chain_runs` row by start time (`run_by` null), running or finished, and apart from it the newest range check (`run_by` set; TRX-181). A clean range check never replaces a broken or failed nightly run.",
         "security": [
           {
             "adminSession": []
@@ -19698,7 +20036,7 @@
         "x-rate-limit-policy": null,
         "responses": {
           "200": {
-            "description": "The latest run, or null before the first.",
+            "description": "The latest nightly run and the latest range check, each null before the first.",
             "content": {
               "application/json": {
                 "schema": {
@@ -19864,6 +20202,168 @@
             "x-problem-codes": [
               "idempotency_key_reused",
               "idempotency_in_progress"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/audit/chain-runs": {
+      "post": {
+        "tags": [
+          "Admin access"
+        ],
+        "summary": "Check a range of the audit chain now",
+        "description": "[ADM A07] \"Verify range now\": up to 7 days, `to` not in the future. Files a run of `audit.verify_chain` for the worker, which checks that range only and stores the run with `run_by` and the range; it shows as `range_run` in `GET /audit/chain-status`. One request waits at a time (409 `duplicate`). The only way to file this job. Writes `audit.chain.verify_request`.",
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "audit.verify_chain",
+        "x-rate-limit-policy": null,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuditChainRunRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The request is filed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditChainRunRequested"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "x-problem-codes": [
+              "idempotency_key_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `duplicate`: Duplicate; `illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress",
+              "duplicate",
+              "illegal_state"
             ],
             "content": {
               "application/problem+json": {
@@ -20097,7 +20597,8 @@
             "schema": {
               "type": "string",
               "enum": [
-                "created_at:desc"
+                "created_at:desc",
+                "created_at"
               ],
               "default": "created_at:desc"
             },

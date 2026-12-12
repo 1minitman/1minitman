@@ -67,6 +67,22 @@ export {
   createMemberAnnouncements,
   type MemberAnnouncements,
 } from './infrastructure/member-announcements';
+// MOD-11-API-02: a member's push tokens.
+export {
+  mountPushTokenMemberRoutes,
+  type PushTokenMemberDeps,
+} from './http/push-token-member-routes';
+export { createMemberPushTokens, type MemberPushTokens } from './infrastructure/member-push-tokens';
+// MOD-11-API-03: NT1 preferences and the D16 inbox.
+export {
+  mountPreferenceMemberRoutes,
+  type PreferenceMemberDeps,
+} from './http/preference-member-routes';
+export {
+  createMemberPreferences,
+  type MemberPreferences,
+} from './infrastructure/member-preferences';
+export { createMemberActivity, type MemberActivity } from './infrastructure/member-activity';
 
 /** What other modules receive (`SurfaceDeps.notifications`). */
 export interface Notifications {

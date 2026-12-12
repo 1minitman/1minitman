@@ -12,6 +12,7 @@ import {
   adminUsers,
   remoteConfig,
 } from '@1minitman/db/schema';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
@@ -86,6 +87,8 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
   let mode: 'ok' | 'provider' | 'bug' = 'ok';
   /** A pause inside the execution, so a second approval overlaps the first. */
   let pauseMs = 0;
+  /** A `createdId` the executors report, as an action that creates its target would. */
+  let made: string | undefined;
 
   type Change = { description: string; country: string };
   const executor: ApprovalExecutor<Change> = {
@@ -125,6 +128,7 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
         before: before ?? null,
         after: { description: change.description },
         plain: ['description'],
+        ...(made === undefined ? {} : { createdId: made }),
       };
     },
   };
@@ -189,7 +193,12 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
       hookCalls.push({ hook: 'onClosed', approvalId, status, note });
       return Promise.resolve();
     },
-    execute: () => Promise.resolve({ before: null, after: null }),
+    execute: () =>
+      Promise.resolve({
+        before: null,
+        after: null,
+        ...(made === undefined ? {} : { createdId: made }),
+      }),
   };
 
   const role = async (key: string, permissions: string[]) => {
@@ -433,15 +442,18 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
           .where(eq(adminApprovals.requestedBy, requester.adminId))
       ).length;
     const before = await count();
-    try {
-      // Only this engine reads the key, so the moment it is out of range touches nothing else.
-      for (const bad of [0, 169, 'soon', 1.5]) {
-        await setValue(bad);
-        expect(await ask('rule 47')).toEqual({ ok: false, code: 'dependency_unavailable' });
+    // The db seeds test reads the seeded admin.* values under the shared lock, so it never sees
+    // the moment this key is out of range.
+    await withSharedTablesLock(async () => {
+      try {
+        for (const bad of [0, 169, 'soon', 1.5]) {
+          await setValue(bad);
+          expect(await ask('rule 47')).toEqual({ ok: false, code: 'dependency_unavailable' });
+        }
+      } finally {
+        await setValue(config?.value);
       }
-    } finally {
-      await setValue(config?.value);
-    }
+    }, url);
     expect(await count()).toBe(before);
   });
 
@@ -596,6 +608,46 @@ describe.skipIf(!url)('the approval engine on PostgreSQL (rules 7, 32–36, 47)'
       code: 'not_pending',
     });
     expect(executions.get(id)).toBe(1);
+  });
+
+  test('GAP-MOD01-56: a created target is named on the request and its audit row; a set one stays', async () => {
+    made = crypto.randomUUID();
+    let createId = '';
+    try {
+      const create = await access.approvals.request(actor(requester), {
+        action: hookExecutor.action,
+        targetId: null,
+        change: { fail: false },
+        reason: 'a synthetic create for the approval test',
+      });
+      if (!create.ok) throw new Error(`request refused: ${create.code}`);
+      createId = create.approvalId;
+      expect((await rowOf(create.approvalId))?.targetId).toBeNull();
+      const done = await access.approvals.approve(actor(decider), create.approvalId, null);
+      expect(done.ok && done.approval.targetId).toBe(made);
+      expect((await rowOf(create.approvalId))?.targetId).toBe(made);
+      const [verb] = await database.db
+        .select({ targetId: adminAuditLog.targetId })
+        .from(adminAuditLog)
+        .where(
+          and(
+            eq(adminAuditLog.approvalId, create.approvalId),
+            eq(adminAuditLog.action, hookExecutor.action),
+          ),
+        );
+      expect(verb?.targetId).toBe(made);
+
+      // A request with a target keeps it, whatever the executor reports.
+      const id = await asked('GAP-MOD01-56');
+      expect((await access.approvals.approve(actor(decider), id, null)).ok).toBe(true);
+      expect((await rowOf(id))?.targetId).toBe(target);
+    } finally {
+      made = undefined;
+      // The TRX-122 test counts the hook's calls: this request's are not its own.
+      for (let i = hookCalls.length - 1; i >= 0; i -= 1) {
+        if (hookCalls[i]?.approvalId === createId) hookCalls.splice(i, 1);
+      }
+    }
   });
 
   test('two approvers at once: one executes, the other is not_pending', async () => {

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
-import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { type TestTemplateCode, withSharedTablesLock } from '@1minitman/db/test-support';
 import {
   adminAuditLog,
   adminMfaFactors,
@@ -27,7 +27,7 @@ import {
 // this file adds take codes N81 and N82 and synthetic keys; everything it adds is removed after.
 
 const url = process.env.ADMIN_DATABASE_URL;
-const CODES = ['N81', 'N82'];
+const CODES: TestTemplateCode[] = ['N81', 'N82'];
 
 describe.skipIf(!url)('the admin template API on PostgreSQL', () => {
   let database: Database;
@@ -108,6 +108,9 @@ describe.skipIf(!url)('the admin template API on PostgreSQL', () => {
 
   const clear = () =>
     withAdminTx(database, async (tx) => {
+      // A run beside the worker suite can deliver this file's rows into the inbox; the inbox rows
+      // reference the templates, so they go first (P-0293).
+      await tx.execute(sql`DELETE FROM inbox_items WHERE template_code IN ${CODES}`);
       await tx.execute(sql`DELETE FROM notifications WHERE template_code IN ${CODES}`);
       await tx.execute(sql`DELETE FROM notification_templates WHERE code IN ${CODES}`);
       await tx.execute(sql`DELETE FROM i18n_strings WHERE key LIKE ${`test.api04a_${letters}.%`}`);
@@ -270,13 +273,15 @@ describe.skipIf(!url)('the admin template API on PostgreSQL', () => {
   });
 
   test('list and get: paged by code, locales ready and sends of the last 7 days', async () => {
+    // The unsent row is scheduled a day ahead: the worker's notifications.deliver takes queued
+    // rows due now, and a run beside the worker suite would otherwise deliver it (P-0293).
     await withAdminTx(database, (tx) =>
       tx.execute(sql`
         INSERT INTO notifications (user_id, template_code, channel, locale, status, sent_at,
-                                   recipient_kind)
-        VALUES (${memberId}::uuid, 'N81', 'email', 'en', 'sent', now(), 'member'),
-               (${memberId}::uuid, 'N81', 'push', 'en', 'sent', now() - interval '8 days', 'member'),
-               (${memberId}::uuid, 'N81', 'in_app', 'en', 'queued', NULL, 'member')`),
+                                   recipient_kind, scheduled_for)
+        VALUES (${memberId}::uuid, 'N81', 'email', 'en', 'sent', now(), 'member', now()),
+               (${memberId}::uuid, 'N81', 'push', 'en', 'sent', now() - interval '8 days', 'member', now()),
+               (${memberId}::uuid, 'N81', 'in_app', 'en', 'queued', NULL, 'member', now() + interval '1 day')`),
     );
     const first = await json(await call(editor, 'GET', '/templates?limit=25'));
     const codes = (first.items as { code: string }[]).map((t) => t.code);

@@ -2697,7 +2697,7 @@ export interface paths {
                 query?: {
                     limit?: number;
                     cursor?: string;
-                    sort?: "created_at";
+                    sort?: "created_at:desc" | "created_at";
                     admin_id?: string;
                     status?: "open" | "expected" | "not_me" | "network_blocked";
                     rule?: "new_network" | "new_country" | "impossible_travel" | "repeated_failures" | "spray" | "offhours_super_admin" | "passkey_anomaly";
@@ -4050,6 +4050,105 @@ export interface paths {
         };
         trace?: never;
     };
+    "/admin/v1/roles/{role_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The role's audit rows, newest first
+         * @description The role's own changes, its grants' revokes and extensions, and the grants that gave it (TRX-183). `sort=created_at:desc` (default) or `created_at:asc`; keyset pages of 25, 50 or 100. No session, IP or user agent: the full row is `GET /audit/{created_at}/{id}` under `audit.read`.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                    cursor?: string;
+                    sort?: "created_at:desc" | "created_at:asc" | "created_at";
+                };
+                header?: never;
+                path: {
+                    role_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of audit rows. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminRoleHistoryPage"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/matrix": {
         parameters: {
             query?: never;
@@ -5226,7 +5325,7 @@ export interface paths {
                 query?: {
                     limit?: number;
                     cursor?: string;
-                    sort?: "created_at:desc" | "display_name:asc";
+                    sort?: "created_at:desc" | "display_name:asc" | "created_at" | "display_name";
                     status?: "invited" | "active" | "suspended" | "deactivated";
                     role?: string;
                     country?: string;
@@ -6436,7 +6535,7 @@ export interface paths {
                 query?: {
                     limit?: number;
                     cursor?: string;
-                    sort?: "registered_at:desc";
+                    sort?: "registered_at:desc" | "registered_at";
                     admin_id?: string;
                     status?: "pending" | "active" | "rejected" | "cancelled" | "expired" | "revoked";
                 };
@@ -7016,7 +7115,7 @@ export interface paths {
                 query: {
                     limit?: number;
                     cursor?: string;
-                    sort?: "created_at:desc" | "created_at:asc";
+                    sort?: "created_at:desc" | "created_at:asc" | "created_at";
                     from: string;
                     to: string;
                     admin_id?: string;
@@ -7116,8 +7215,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The latest audit chain verification
-         * @description The newest `admin_audit_chain_runs` row by start time, running or finished.
+         * The latest audit chain verifications
+         * @description The newest nightly `admin_audit_chain_runs` row by start time (`run_by` null), running or finished, and apart from it the newest range check (`run_by` set; TRX-181). A clean range check never replaces a broken or failed nightly run.
          */
         get: {
             parameters: {
@@ -7128,7 +7227,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description The latest run, or null before the first. */
+                /** @description The latest nightly run and the latest range check, each null before the first. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -7300,6 +7399,123 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/audit/chain-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check a range of the audit chain now
+         * @description [ADM A07] "Verify range now": up to 7 days, `to` not in the future. Files a run of `audit.verify_chain` for the worker, which checks that range only and stores the run with `run_by` and the range; it shows as `range_run` in `GET /audit/chain-status`. One request waits at a time (409 `duplicate`). The only way to file this job. Writes `audit.chain.verify_request`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AuditChainRunRequest"];
+                };
+            };
+            responses: {
+                /** @description The request is filed. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AuditChainRunRequested"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `duplicate`: Duplicate; `illegal_state`: Illegal state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/audit/{created_at}/{id}": {
         parameters: {
             query?: never;
@@ -7412,7 +7628,7 @@ export interface paths {
                 query?: {
                     limit?: number;
                     cursor?: string;
-                    sort?: "created_at:desc";
+                    sort?: "created_at:desc" | "created_at";
                     status?: "queued" | "building" | "ready" | "expired" | "failed";
                     module?: string;
                 };
@@ -19055,6 +19271,39 @@ export interface components {
                 scopable: boolean;
             }[];
         };
+        AdminRoleHistoryPage: {
+            items: components["schemas"]["AdminRoleHistoryEntry"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminRoleHistoryEntry: {
+            id: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @enum {string} */
+            actor_kind: "system" | "member" | "admin";
+            /** Format: uuid */
+            admin_id: string | null;
+            admin_display_name: string | null;
+            action: string;
+            /** @enum {string} */
+            target_type: "admin_role" | "admin_user_role" | "admin_user";
+            target_id: string | null;
+            /** Format: uuid */
+            grantee_id: string | null;
+            grantee_display_name: string | null;
+            reason: string | null;
+            /** Format: uuid */
+            approval_id: string | null;
+            before: {
+                [key: string]: unknown;
+            } | null;
+            after: {
+                [key: string]: unknown;
+            } | null;
+        };
         AdminRoleMatrix: {
             permissions: string[];
             roles: {
@@ -19376,6 +19625,7 @@ export interface components {
         };
         AuditChainStatus: {
             run: components["schemas"]["AuditChainRun"];
+            range_run: components["schemas"]["AuditChainRun"];
         };
         AuditChainRun: {
             /** Format: uuid */
@@ -19449,6 +19699,16 @@ export interface components {
             /** @enum {string} */
             format: "csv" | "jsonl";
             reason: string;
+        };
+        AuditChainRunRequested: {
+            /** Format: uuid */
+            request_id: string;
+        };
+        AuditChainRunRequest: {
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
         };
         AuditEntryDetail: components["schemas"]["AuditEntry"] & {
             before: {

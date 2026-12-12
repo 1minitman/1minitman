@@ -3819,6 +3819,480 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/push-tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register this device's push token (C7, NT1)
+         * @description Records the token for the signed-in member on the session's device, with the phone's notification permission; the app sends it again whenever that permission changes. One call for a new token and for a known one (GAP-MOD11-58): a token another account held moves to this member, an invalidated one is active again, and the member's older tokens of the same device are deleted. A `denied` token is kept and never sent to. 422 for a token that is not an Expo push token, or for `web` (no web push).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RegisterPushToken"];
+                };
+            };
+            responses: {
+                /** @description The token as recorded. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PushToken"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        /**
+         * Remove a push token (sign-out, permission withdrawn)
+         * @description Deletes the member's own token. 204 also when the member holds no such token: nothing tells whether another account holds it.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ForgetPushToken"];
+                };
+            };
+            responses: {
+                /** @description Removed, or not held. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/notification-preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My notification preferences (NT1)
+         * @description One entry per category in `sort` order, each with its push and e-mail switches: only the channels its active templates use, both for a marketing category (in-app has no switch). A switch reads the member’s choice, else the category default; a locked switch (transactional category, or a required channel of one of its templates, rule 5) reads on. `news` reads on only with a current `marketing` consent (rule 6). Quiet hours and discreet mode come from the member’s settings, else the defaults (on, 23:00–07:00; discreet off). `push_permission` sums up the phone’s permission from the member’s push tokens.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The preferences. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["NotificationPreferences"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        /**
+         * Change my notification preferences (NT1)
+         * @description Any of `preferences`, `quiet_hours` and `discreet_mode`; what is left out stays as it is, and the answer is the whole object, as `GET` gives it. All or nothing: a refused change saves nothing. 409 `category_locked` for turning off a locked switch (turning one on is accepted and changes nothing); 403 `consent_missing` for turning `news` on without a current `marketing` consent; 422 `validation` for an unknown category, a channel the category does not offer, the same switch twice, or quiet hours that start when they end. `discreet_mode` is the same setting `PUT /v1/me/settings` writes (GAP-MOD11-03).
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["NotificationPreferencesUpdate"];
+                };
+            };
+            responses: {
+                /** @description The preferences after the change. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["NotificationPreferences"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `consent_missing`: Consent missing */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `category_locked`: Category locked */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My activity inbox (D16)
+         * @description The member’s inbox rows, newest first, with the count of unread rows. Each row carries the template’s title and body keys and its values: the app renders the text (TRX-190). Rows are kept 180 days.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of the inbox. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ActivityPage"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/activity/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark all my activity read (D16)
+         * @description Marks every unread row of the member read; 204 also when none is unread. The member’s other devices are told to refresh (`inbox.changed`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description All read. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/events": {
         parameters: {
             query?: never;
@@ -4070,6 +4544,8 @@ export interface components {
             contacts: {
                 [key: string]: string;
             };
+            oauth: components["schemas"]["ConfigOAuth"];
+            sign_in: components["schemas"]["ConfigSignIn"];
         };
         ConfigUpdate: {
             /** @enum {string} */
@@ -4093,6 +4569,13 @@ export interface components {
             until: string | null;
             status_page_url: string | null;
         } | null;
+        ConfigOAuth: {
+            google_web_client_id: string | null;
+            apple_services_id: string | null;
+        };
+        ConfigSignIn: {
+            phone: boolean;
+        };
         MemberOptionsPage: {
             items: components["schemas"]["MemberOptionItem"][];
             next_cursor: string | null;
@@ -4330,6 +4813,11 @@ export interface components {
             /** @description Install identifier, 8 to 128 printable ASCII characters. */
             device_id: string;
             integrity_token?: string | null;
+            device?: components["schemas"]["DeviceDetails"];
+        };
+        DeviceDetails: {
+            model?: string;
+            os_version?: string;
         };
         CodeSent: {
             destination_hint: string;
@@ -4388,6 +4876,7 @@ export interface components {
             integrity_token?: string | null;
             /** @enum {string} */
             locale: "en" | "pcm" | "fr";
+            device?: components["schemas"]["DeviceDetails"];
         };
         OAuthSignInResponse: components["schemas"]["MemberSignedIn"] | components["schemas"]["MemberWebSignedIn"] | components["schemas"]["DeviceConfirmationRequired"] | components["schemas"]["OAuthLinkRequired"] | components["schemas"]["OAuthNotLinked"] | components["schemas"]["OAuthAccountExists"];
         OAuthLinkRequired: {
@@ -4422,6 +4911,7 @@ export interface components {
                 first?: string;
                 last?: string;
             };
+            device?: components["schemas"]["DeviceDetails"];
         };
         OAuthLinkStartRequest: {
             link_token: string;
@@ -4586,6 +5076,7 @@ export interface components {
             /** @description Install identifier, 8 to 128 printable ASCII characters. */
             device_id: string;
             integrity_token?: string | null;
+            device?: components["schemas"]["DeviceDetails"];
         };
         SignInMethods: {
             methods: components["schemas"]["SignInMethod"][];
@@ -4632,6 +5123,119 @@ export interface components {
             starts_at: string;
             /** Format: date-time */
             ends_at: string | null;
+        };
+        PushToken: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            platform: "ios" | "android";
+            /** @enum {string} */
+            os_permission: "granted" | "denied" | "provisional";
+            is_active: boolean;
+            /** Format: date-time */
+            created_at: string;
+        };
+        RegisterPushToken: {
+            /**
+             * @description An Expo push token (`ExponentPushToken[…]` or `ExpoPushToken[…]`).
+             * @example ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]
+             */
+            token: string;
+            /** @enum {string} */
+            platform: "ios" | "android";
+            /** @enum {string} */
+            os_permission: "granted" | "denied" | "provisional";
+        };
+        ForgetPushToken: {
+            /**
+             * @description An Expo push token (`ExponentPushToken[…]` or `ExpoPushToken[…]`).
+             * @example ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]
+             */
+            token: string;
+        };
+        NotificationPreferences: {
+            categories: components["schemas"]["NotificationPreferenceCategory"][];
+            quiet_hours: components["schemas"]["QuietHours"];
+            discreet_mode: boolean;
+            marketing_consent: boolean;
+            /** @enum {string} */
+            push_permission: "granted" | "denied" | "not_registered";
+        };
+        NotificationPreferenceCategory: {
+            /** @example likes */
+            key: string;
+            label_key: string;
+            is_transactional: boolean;
+            is_marketing: boolean;
+            switches: components["schemas"]["NotificationPreferenceSwitch"][];
+        };
+        NotificationPreferenceSwitch: {
+            /** @enum {string} */
+            channel: "push" | "email";
+            enabled: boolean;
+            locked: boolean;
+        };
+        QuietHours: {
+            enabled: boolean;
+            /**
+             * @description "HH:MM", 24-hour, local time.
+             * @example 23:00
+             */
+            start: string;
+            /**
+             * @description "HH:MM", 24-hour, local time.
+             * @example 23:00
+             */
+            end: string;
+        };
+        NotificationPreferencesUpdate: {
+            preferences?: components["schemas"]["NotificationPreferenceChange"][];
+            quiet_hours?: components["schemas"]["QuietHoursChange"];
+            discreet_mode?: boolean;
+        };
+        NotificationPreferenceChange: {
+            /** @example likes */
+            category: string;
+            /** @enum {string} */
+            channel: "push" | "email";
+            enabled: boolean;
+        };
+        QuietHoursChange: {
+            enabled?: boolean;
+            /**
+             * @description "HH:MM", 24-hour, local time.
+             * @example 23:00
+             */
+            start?: string;
+            /**
+             * @description "HH:MM", 24-hour, local time.
+             * @example 23:00
+             */
+            end?: string;
+        };
+        ActivityPage: {
+            items: components["schemas"]["ActivityItem"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+            unread_count: number;
+        };
+        ActivityItem: {
+            /** Format: uuid */
+            id: string;
+            template_code: string;
+            title_key: string;
+            body_key: string;
+            params: {
+                [key: string]: unknown;
+            };
+            deep_link: string;
+            group_key: string | null;
+            /** Format: date-time */
+            read_at: string | null;
+            /** Format: date-time */
+            created_at: string;
         };
         EventBatchResponse: {
             accepted: number;

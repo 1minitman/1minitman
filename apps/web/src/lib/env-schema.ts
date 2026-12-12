@@ -25,6 +25,12 @@ const EnvSchema = z.object({
   ),
   /** The commit this build was made from, set by the deploy workflow; names the release. */
   VITE_RELEASE: z.preprocess(emptyAsAbsent, z.string().max(64).optional()),
+  /**
+   * The website's address, shared with the website (`.env.example`). Sign-in links "Create an
+   * account" to its download page (coordinator Q2: no sign-up on the web); without it the link
+   * is not shown.
+   */
+  PUBLIC_SITE_URL: z.preprocess(emptyAsAbsent, webUrl().optional()),
 });
 
 export interface Env {
@@ -32,6 +38,7 @@ export interface Env {
   readonly sentryDsn: string | undefined;
   readonly appEnv: 'local' | 'staging' | 'production';
   readonly release: string | undefined;
+  readonly siteUrl: string | undefined;
 }
 
 export const parseEnv = (raw: unknown): Env => {
@@ -52,5 +59,6 @@ export const parseEnv = (raw: unknown): Env => {
     sentryDsn: parsed.data.VITE_SENTRY_DSN,
     appEnv: parsed.data.VITE_APP_ENV,
     release: parsed.data.VITE_RELEASE,
+    siteUrl: parsed.data.PUBLIC_SITE_URL,
   };
 };

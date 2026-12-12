@@ -40,8 +40,17 @@ export const needsRehash = (hash: string): boolean => !hash.includes(`$${PARAMS}
 
 /**
  * A hash of a random password, computed once: verifying against it costs what a real check
- * costs, so an unknown e-mail takes as long as a wrong password (MOD-01 rule 8).
+ * costs, so an unknown e-mail takes as long as a wrong password (MOD-01 rule 8). The API makes it
+ * before it listens (`main.ts`), so the first unknown e-mail after a start does not also pay for
+ * making it (P-0296).
  */
 let dummy: Promise<string> | undefined;
+let dummyMade = false;
 export const dummyPasswordHash = (): Promise<string> =>
-  (dummy ??= hashPassword(crypto.randomUUID()));
+  (dummy ??= hashPassword(crypto.randomUUID()).then((hash) => {
+    dummyMade = true;
+    return hash;
+  }));
+
+/** True once the dummy hash exists, so checking against it costs only the check. */
+export const dummyPasswordHashReady = (): boolean => dummyMade;

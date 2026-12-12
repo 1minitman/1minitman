@@ -1,6 +1,8 @@
 import type { Database } from '@1minitman/db';
 import { translate, type MessageKey } from '@1minitman/i18n';
 import { defineJob } from '../platform/job';
+import type { Logger } from '../platform/logger';
+import { adminEventsFromProcess, type AdminEvents } from '../realtime/admin-events';
 
 /** Requests closed per transaction: each batch is one short transaction (TRX-119 (6)). */
 export const EXPIRE_BATCH_SIZE = 200;
@@ -53,10 +55,18 @@ interface ExpiredRow {
  *   writer, and both fields here are plain, so nothing is masked either way;
  * - the requester's bell row `approval.decided` with the decided-request title, link
  *   `/access/approvals/<id>` and `dedupe_key` `approval:<id>:expired`. No one else: no admin
- *   decided. No stream event: the worker has no admin stream (GAP-MOD01-30).
+ *   decided.
  *
- * Rows are claimed with `FOR UPDATE SKIP LOCKED` and re-checked by the UPDATE, so a request an
- * admin is deciding at that moment is left to them, and a second run changes nothing. The API
+ * Once a batch has committed, each request's requester gets the stream event `approval.decided`
+ * with status `expired`, the one a human decision sends (TRX-116), so open consoles update at once
+ * instead of on their 30-second poll (GAP-MOD01-30). Once per request, as only the run that
+ * closed it publishes. A failed publish is logged with the request's id and changes nothing else:
+ * the bell row stands and the poll still catches up.
+ *
+ * Rows are claimed with `FOR UPDATE SKIP LOCKED`, in a materialized CTE so the rows locked are the
+ * rows closed, and re-checked by the UPDATE, so a request an admin is deciding at that moment is
+ * left to them, and a second run changes nothing. A run ends on its first empty batch: a short
+ * batch can mean only that rows were locked at that moment. The API
  * already refuses a decision once `expires_at` has passed; this makes the stored status agree.
  * Executors' `onClosed` hooks are not called: they take rejections and cancellations only, and
  * the device registration closes its lapsed rows itself (`closeLapsed`).
@@ -67,9 +77,14 @@ export const expireApprovals = async (
     batchSize = EXPIRE_BATCH_SIZE,
     signal,
     onlyIds,
+    events,
+    logger,
   }: {
     batchSize?: number;
     signal?: AbortSignal;
+    /** The admin stream; null or absent sends no event (no `REDIS_URL`). */
+    events?: AdminEvents | null;
+    logger?: Logger;
     /**
      * Tests only: consider these requests and no others. The API and worker suites share one
      * database in CI, and an API test keeps a request past its expiry on purpose (rule 36).
@@ -83,15 +98,21 @@ export const expireApprovals = async (
   for (;;) {
     if (signal?.aborted) break;
     const rows = await database.sql.begin(async (tx) => {
+      // The claim is a MATERIALIZED CTE: it runs once, so the rows it locks are exactly the rows
+      // the UPDATE closes. As a subquery in FROM, a plan could run it again (a nested loop
+      // rescans its inner side), locking rows the UPDATE never closes: held, so the other run
+      // skipped them, and then left pending (P-0367).
       const closed = await tx<ExpiredRow[]>`
+        WITH due AS MATERIALIZED (
+          SELECT id FROM admin_approvals
+           WHERE status = 'pending' AND expires_at <= now()
+             AND (${scope}::uuid[] IS NULL OR id = ANY(${scope}::uuid[]))
+           ORDER BY expires_at, id
+           LIMIT ${batchSize}
+           FOR UPDATE SKIP LOCKED)
         UPDATE admin_approvals a
            SET status = 'expired'
-          FROM (SELECT id FROM admin_approvals
-                 WHERE status = 'pending' AND expires_at <= now()
-                   AND (${scope}::uuid[] IS NULL OR id = ANY(${scope}::uuid[]))
-                 ORDER BY expires_at, id
-                 LIMIT ${batchSize}
-                 FOR UPDATE SKIP LOCKED) due
+          FROM due
          WHERE a.id = due.id AND a.status = 'pending'
         RETURNING a.id, a.action, a.requested_by`;
       if (closed.length === 0) return closed;
@@ -116,22 +137,47 @@ export const expireApprovals = async (
       return closed;
     });
     if (rows.length === 0) break;
+    if (events) {
+      // After the commit: an event never announces an expiry that was rolled back.
+      const sent = await Promise.allSettled(
+        rows.map((row) => events.approvalDecided(row.requested_by, row.id, 'expired')),
+      );
+      sent.forEach((result, index) => {
+        if (result.status === 'rejected') {
+          logger?.warn('approval event not sent', {
+            approval_id: rows[index]!.id,
+            error: result.reason instanceof Error ? result.reason.message : String(result.reason),
+          });
+        }
+      });
+    }
     expired += rows.length;
     batches += 1;
-    if (rows.length < batchSize) break;
+    // Only an empty batch ends the run. A short one means only that some due rows were locked
+    // when it ran (another run's batch, or a decision in progress), and they may be free now: a
+    // decision that rolls back leaves its request pending (P-0367).
   }
   return { expired, batches };
 };
 
 /**
  * `approvals.expire` ([ADM A06], rule 36, TRX-119 (6)): every 15 minutes, `pending` requests past
- * `expires_at` become `expired`, each with its audit row and the requester's bell row. Schedule:
- * `worker_jobs.cron` (migration 0013).
+ * `expires_at` become `expired`, each with its audit row, the requester's bell row and stream
+ * event. Schedule: `worker_jobs.cron` (migration 0013). The Redis connection is opened when a run
+ * starts and closed when it ends, so a worker without `REDIS_URL` still starts.
  */
-export const approvalsExpire = defineJob({
-  name: 'approvals.expire',
-  async handle(_payload, { database, logger, signal }) {
-    const outcome = await expireApprovals(database, { signal });
-    logger.info('approvals expired', { expired: outcome.expired, batches: outcome.batches });
-  },
-});
+export const createApprovalsExpire = (deps: { events: () => AdminEvents | null }) =>
+  defineJob({
+    name: 'approvals.expire',
+    async handle(_payload, { database, logger, signal }) {
+      const events = deps.events();
+      try {
+        const outcome = await expireApprovals(database, { signal, events, logger });
+        logger.info('approvals expired', { expired: outcome.expired, batches: outcome.batches });
+      } finally {
+        events?.close();
+      }
+    },
+  });
+
+export const approvalsExpire = createApprovalsExpire({ events: adminEventsFromProcess });

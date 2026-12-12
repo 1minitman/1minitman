@@ -70,6 +70,24 @@ are absent, except in CI, where `databaseReady()` in `packages/db/src/test-env.t
 instead (GAP-STD01-09, closed). CI also runs `pnpm db:lint-schema`, which fails when a Drizzle
 model names a table or column the migrations do not have.
 
+In CI the package suites run side by side under `pnpm test`, each on its own database (the owner's
+option A, 11 Dec 2026; `MOD-00-OPS-followup-ci-db-per-package`). The step "One test database per
+package" (`scripts/ci-test-databases.mjs`) copies the migrated, seeded database once each for
+`packages/db`, `apps/api` and `apps/worker` (`CREATE DATABASE … TEMPLATE`, on the same PostgreSQL
+service) and writes the package's git-ignored `.env.ci-test-database` with every database URL
+pointed at its copy. Each package's `test` script reads that file after `.env.development`, so a
+local run, which has none, is unchanged. One package's rows and advisory locks never reach another
+package's tests; tests within a package still share their database, so the shared-table rules of
+this section still apply.
+
+Locally `pnpm test` is unchanged: every package on the one database. `pnpm test:isolated` (opt in,
+`scripts/test-isolated.mjs`) runs the same suites as CI does, each of the three packages on a copy
+of its own (`<source>_local_<run>_db`, `_api`, `_worker`; a suffix per run, so two runs never meet), passing on any turbo arguments after `--`. It
+copies the migrated database named in `DATABASE_MIGRATION_URL`, or the one `--from` names, which
+PostgreSQL allows only while nobody else is connected to it (stop `pnpm dev`, or use a database of
+your own). It deletes the per-package env files afterwards, on Ctrl-C and on failure too, so the
+next plain `pnpm test` is unchanged, and drops the copies unless `--keep`.
+
 Tools the Technical Reference names for CI [TR §17.3]: unit tests, API integration tests against
 PostgreSQL 16 + PostGIS in a container, schema behaviour tests with parallel connections,
 Playwright (web, admin, site), Maestro (app), axe, bundle budgets, EXPLAIN checks on hot queries.
@@ -471,3 +489,5 @@ follow-ups).
 | v1.10   | 8 Dec 2026  | `MOD-00-MOB-followup-coverage-thresholds`: `apps/mobile` and `packages/ui-native` enforce 90% / 85% in their Jest configuration, above the 70% / 65% floor of section 4.1, which is unchanged                                                                                                                             |
 | v1.11   | 8 Dec 2026  | `MOD-00-OPS-05-bundletool-size`: the app size budget of section 4.2 is held in CI on `bundletool`'s figure per phone (1MM-ADR-0086); the estimate stays for local use; the universal APK's file size is recorded, not a budget                                                                                            |
 | v1.12   | 9 Dec 2026  | `MOD-00-OPS-05` (Lighthouse CI part): `apps/site/lighthouserc.json` holds the website's Lighthouse budgets of section 4.2 and the CI job `site` enforces them (GAP-STD01-06 closed). `@lhci/cli` 0.16.1 with Lighthouse 13.6.0, under the owner's trust-policy exception for `chromium-bidi@157.0.8090-0` (GAP-MOD00-64). |
+| v1.13   | 11 Dec 2026 | `MOD-00-OPS-followup-ci-db-per-package` (P-0329): section 3 says how CI gives `packages/db`, `apps/api` and `apps/worker` a database each (the owner's option A, 11 Dec 2026); local runs unchanged                                                                                                                       |
+| v1.14   | 11 Dec 2026 | `MOD-00-QA-followup-local-test-db-per-package` (P-0347): section 3 adds `pnpm test:isolated`, the opt-in local run with a database per package; plain `pnpm test` unchanged                                                                                                                                               |

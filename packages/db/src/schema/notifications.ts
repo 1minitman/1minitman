@@ -85,6 +85,28 @@ export const notifications = pgTable('notifications', {
   broadcastId: uuid('broadcast_id'),
 });
 
+/** `notification_templates.throttle` kinds (migration 0033, GAP-MOD11-01). */
+export const NOTIFICATION_THROTTLE_KINDS = [
+  'instant',
+  'batch',
+  'collapse',
+  'daily',
+  'once',
+  'schedule',
+] as const;
+/**
+ * A template's machine-readable throttle (GAP-MOD11-01, TRX-081). `daily` without `local_time` is
+ * the first eligible send of the member's local day; `once` without `window_seconds` is once ever
+ * (per `by` when given); `schedule` days count from the trigger (day 0).
+ */
+export type NotificationThrottle =
+  | { kind: 'instant' }
+  | { kind: 'batch'; window_seconds: number }
+  | { kind: 'collapse'; by: string }
+  | { kind: 'daily'; local_time?: string }
+  | { kind: 'once'; by?: string; window_seconds?: number }
+  | { kind: 'schedule'; days: number[] };
+
 /**
  * The template catalogue (`N01`…, `W01`…) [DD §1]: which channels a template uses and whether it
  * is switched on. The enqueue port reads it to write one outbox row per channel.
@@ -99,6 +121,7 @@ export const notificationTemplates = pgTable('notification_templates', {
   deepLink: text('deep_link').notNull(),
   emailTemplate: text('email_template'),
   throttleRule: text('throttle_rule').notNull(),
+  throttle: jsonb().$type<NotificationThrottle>().notNull().default({ kind: 'instant' }),
   bypassQuietHours: boolean('bypass_quiet_hours').notNull().default(false),
   isActive: boolean('is_active').notNull().default(true),
   updatedAt: timestamp('updated_at', TIMESTAMPTZ).notNull().defaultNow(),
@@ -140,4 +163,21 @@ export const trustedContactMessages = pgTable('trusted_contact_messages', {
   status: deliveryStatus().notNull().default('queued'),
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
   channel: notifChannel(),
+});
+
+/**
+ * D16 rows [SQL `inbox_items`]: one for every push (rule 3), written by `notifications.deliver`.
+ * Row-level security `inbox_own`: a member transaction sees its own rows only. Read by
+ * `GET /v1/me/activity` and marked by `POST /v1/me/activity/read-all` (MOD-11-API-03).
+ */
+export const inboxItems = pgTable('inbox_items', {
+  id: uuid().primaryKey().default(sql`uuid_v7()`),
+  userId: uuid('user_id').notNull(),
+  templateCode: text('template_code').notNull(),
+  params: jsonb().notNull().default({}),
+  actorUserId: uuid('actor_user_id'),
+  deepLink: text('deep_link').notNull(),
+  groupKey: text('group_key'),
+  readAt: timestamp('read_at', TIMESTAMPTZ),
+  createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
 });
