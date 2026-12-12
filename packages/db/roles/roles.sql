@@ -60,6 +60,49 @@ GRANT SELECT (user_id, vendor, dedupe_fingerprint, consent_record_id, created_at
 -- writes it, so no app login can change what app_env() reports.
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON app_environment FROM app_api, app_admin_api, app_worker;
 
+-- Migration 0080 (TRX-253, P-0462): member writes bounded to the columns each member route sets,
+-- and admin reads kept off secret columns. Each pairs with a row policy in 0080; a column grant
+-- cannot narrow a table grant, so the table privilege is taken back first, after the blanket grant.
+-- M1 · Data export requests: the member files one; the worker builds and updates it.
+REVOKE INSERT, UPDATE, DELETE ON data_export_requests FROM app_api;
+GRANT INSERT (user_id, requested_on, privacy_request_id) ON data_export_requests TO app_api;
+-- M5 · Trusted contacts: added waiting for the contact's opt-in; the descriptive fields edited;
+-- removal sets removed_at.
+REVOKE INSERT, UPDATE, DELETE ON trusted_contacts FROM app_api;
+GRANT INSERT (user_id, name, phone, channel, relationship) ON trusted_contacts TO app_api;
+GRANT UPDATE (name, relationship, channel, removed_at, updated_at) ON trusted_contacts TO app_api;
+-- L6 · Blocks are kept: a member ends one by setting unblocked_at. Inbox items are written by the
+-- worker; a member marks them read.
+REVOKE UPDATE, DELETE ON blocks FROM app_api;
+GRANT UPDATE (unblocked_at, unblock_via) ON blocks TO app_api;
+REVOKE INSERT, UPDATE, DELETE ON inbox_items FROM app_api;
+GRANT UPDATE (read_at) ON inbox_items TO app_api;
+-- M6 · The admin API reads no credential hash, token or payment token reference.
+REVOKE SELECT ON password_credentials, refresh_tokens, otp_challenges, push_tokens, payment_methods
+  FROM app_admin_api;
+GRANT SELECT (user_id, set_at, breach_checked_at, must_change, updated_at)
+  ON password_credentials TO app_admin_api;
+GRANT SELECT (id, session_id, issued_at, expires_at, used_at, replaced_by) ON refresh_tokens TO app_admin_api;
+GRANT SELECT (id, purpose, channel, user_id, destination_hash, destination_hint, new_email, expires_at,
+              attempts, max_attempts, sends, last_sent_at, locked_until, consumed_at, provider,
+              provider_msg_id, device_id, ip, created_at)
+  ON otp_challenges TO app_admin_api;
+GRANT SELECT (id, user_id, device_id, provider, platform, os_permission, is_active, last_success_at,
+              invalidated_at, created_at, token_last4)
+  ON push_tokens TO app_admin_api;
+GRANT SELECT (id, user_id, provider, method, card_brand, exp_month, exp_year, is_default, created_at,
+              updated_at, removed_at)
+  ON payment_methods TO app_admin_api;
+-- L3 · The member API takes no numbers from the audit chain sequence.
+REVOKE ALL ON SEQUENCE admin_audit_chain_seq FROM app_api;
+-- L4 · PostGIS's spatial reference table is read-only to every app role.
+DO $$
+BEGIN
+  IF to_regclass('public.spatial_ref_sys') IS NOT NULL THEN
+    REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON spatial_ref_sys FROM app_api, app_admin_api, app_worker;
+  END IF;
+END $$;
+
 -- The two DDL actions the worker may perform, through SECURITY DEFINER functions: creating
 -- partitions (migration 0006) and dropping expired ones (migration 0008, TRX-055).
 GRANT EXECUTE ON FUNCTION ensure_monthly_partitions(text, date, int) TO app_worker;
@@ -189,3 +232,22 @@ BEGIN
   END IF;
 END $$;
 RESET ROLE;
+
+-- L2 (migration 0080, TRX-253) · Every partition carries exactly its parent's table privileges for
+-- the app roles: the blanket grant above reaches partitions too, so this runs last, on every run.
+-- New partitions get the same from ensure_monthly_partitions(). Only `public`: pg-boss partitions
+-- its own tables in `pgboss` (owned by app_queue); the admin API reads the queue only through the
+-- SELECT on pgboss.job above, and a partition holds no row its parent does not show.
+DO $$
+DECLARE item record;
+BEGIN
+  FOR item IN
+    SELECT i.inhrelid::regclass AS part
+      FROM pg_inherits i JOIN pg_partitioned_table pt ON pt.partrelid = i.inhparent
+      JOIN pg_class c ON c.oid = i.inhrelid
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'public'
+  LOOP
+    PERFORM match_partition_privileges(item.part);
+  END LOOP;
+END $$;
