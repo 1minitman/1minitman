@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { contractBreaks } from '../../../scripts/check-contract-breaking.mjs';
+import { contractBreaks, flattened } from '../../../scripts/check-contract-breaking.mjs';
 
 // CI's "No breaking API change" step (scripts/check-contract-breaking.mjs), tested here because
 // this workspace has the test runner. Unions (MOD-00-CI-followup-contract-checker-unions, P-0226):
 // a union that keeps the old schema as a branch keeps its fields; any other union is checked
-// against every branch; a plain removal still fails.
+// against every branch; a plain removal still fails. allOf (MOD-00-CI-followup-breaking-check-allof,
+// P-0411): the branches are read as one object, so a removal hidden in a branch is found and a
+// schema that only moved its fields into an allOf (zod's `.extend()`) is not a break.
 
 const tokenPair = {
   type: 'object',
@@ -139,4 +141,88 @@ test('removed routes, removed responses and newly required request fields still 
   assert.deepEqual(contractBreaks('member', body(['a']), body(['a', 'b'])), [
     'member: POST /x: request field "b" is newly required',
   ]);
+});
+
+const base = {
+  type: 'object',
+  properties: { token_type: { type: 'string' }, access_token: { type: 'string' } },
+  required: ['token_type', 'access_token'],
+};
+const extended = (extra) => ({ allOf: [ref('Base'), { type: 'object', ...extra }] });
+
+test("#374's shape passes: the same fields moved into an allOf by zod's .extend()", () => {
+  const plain = doc(ref('Signed'), {
+    Signed: {
+      type: 'object',
+      properties: { ...base.properties, device: { type: 'string' } },
+      required: base.required,
+    },
+  });
+  const after = doc(ref('Signed'), {
+    Base: base,
+    Signed: extended({ properties: { device: { type: 'string' } } }),
+  });
+  assert.deepEqual(contractBreaks('member', plain, after), []);
+  // And back again: an allOf flattened into a plain object with the same fields.
+  assert.deepEqual(contractBreaks('member', after, plain), []);
+});
+
+test('a field removed inside an allOf branch fails', () => {
+  const old = doc(ref('Signed'), {
+    Base: base,
+    Signed: extended({ properties: { device: { type: 'string' } } }),
+  });
+  const shrunk = doc(ref('Signed'), {
+    Base: { ...base, properties: { token_type: { type: 'string' } }, required: ['token_type'] },
+    Signed: extended({ properties: { device: { type: 'string' } } }),
+  });
+  assert.deepEqual(contractBreaks('member', old, shrunk), removed('access_token'));
+  const noDevice = doc(ref('Signed'), { Base: base, Signed: extended({ properties: {} }) });
+  assert.deepEqual(contractBreaks('member', old, noDevice), removed('device'));
+});
+
+test('a field newly required inside an allOf branch of a request body fails', () => {
+  const body = (required) => ({
+    paths: {
+      '/x': {
+        post: {
+          requestBody: {
+            content: {
+              'application/json': {
+                schema: {
+                  allOf: [
+                    { type: 'object', properties: { a: { type: 'string' } }, required: ['a'] },
+                    { type: 'object', properties: { b: { type: 'string' } }, required },
+                  ],
+                },
+              },
+            },
+          },
+          responses: {},
+        },
+      },
+    },
+  });
+  assert.deepEqual(contractBreaks('member', body([]), body(['b'])), [
+    'member: POST /x: request field "b" is newly required',
+  ]);
+  assert.deepEqual(contractBreaks('member', body(['b']), body(['b'])), []);
+});
+
+test('flattened merges nested allOf through $ref, and leaves other schemas as they are', () => {
+  const nested = {
+    components: {
+      schemas: {
+        A: { type: 'object', properties: { a: {} }, required: ['a'] },
+        B: { allOf: [{ $ref: '#/components/schemas/A' }, { properties: { b: {} } }] },
+      },
+    },
+  };
+  const merged = flattened(nested, {
+    allOf: [{ $ref: '#/components/schemas/B' }, { required: ['b'] }],
+  });
+  assert.deepEqual(Object.keys(merged.properties).sort(), ['a', 'b']);
+  assert.deepEqual(merged.required.sort(), ['a', 'b']);
+  assert.equal(merged.type, 'object');
+  assert.deepEqual(flattened(nested, { type: 'string' }), { type: 'string' });
 });
