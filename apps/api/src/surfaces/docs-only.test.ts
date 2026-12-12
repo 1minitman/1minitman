@@ -17,9 +17,6 @@ const EXPECTED = [
   'POST /v1/badge/submit',
   'GET /v1/badge/status',
   'POST /v1/badge/fix',
-  // MOD-06-API-06
-  'GET /v1/me/verification',
-  'DELETE /v1/me/verification/face',
 ];
 
 type Operation = Record<string, unknown>;

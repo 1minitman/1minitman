@@ -267,3 +267,6 @@ export {
   mountSignInMethodsRoutes,
   type SignInMethodsRoutesDeps,
 } from './http/sign-in-methods-routes';
+
+// The member's entitlement cache key, for modules that change entitlements (MOD-06-API-06).
+export { entitlementCacheKey } from './infrastructure/onboarding-store';

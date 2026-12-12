@@ -19,3 +19,14 @@ export {
   type BadgeStore,
 } from './infrastructure/badge-store';
 export { mountBadgeRoutes, type BadgeRoutesDeps } from './http/badge-routes';
+
+// MOD-06-API-06 (P-0416, TRX-225): PM4 and biometric consent withdrawal (rule 21).
+export {
+  ENTITLEMENTS_CHANGED_EVENT,
+  postgresVerificationStore,
+  WITHDRAW_REASON,
+  WITHDRAW_SCREEN,
+  type MyVerification,
+  type VerificationStore,
+} from './infrastructure/verification-store';
+export { mountVerificationRoutes, type VerificationRoutesDeps } from './http/verification-routes';

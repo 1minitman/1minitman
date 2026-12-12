@@ -10,6 +10,7 @@ import { createExportsAdminBuild } from './exports-admin-build';
 import { createExportsAdminPurge } from './exports-admin-purge';
 import { createI18nPublishCheck, snapshotSourceFromProcess } from './i18n-publish';
 import { exportStorageFromProcess } from '../exports/settings';
+import { createFaceTemplateDelete, faceTemplateDeleteFromProcess } from './face-template-delete';
 import { deliverySettingsFromProcess } from '../notifications/settings';
 import { createNotificationsDeliver } from './notifications-deliver';
 import { partitionsEnsure } from './partitions-ensure';
@@ -50,4 +51,6 @@ export const jobs: JobDefinition[] = [
   // whose bucket or directory is read when each run starts.
   createVendorHealth({ fetcher: fetch }),
   createI18nPublishCheck({ source: snapshotSourceFromProcess }),
+  // Rule 21 at the vendor after a biometric consent withdrawal (MOD-06-API-06, TRX-225).
+  createFaceTemplateDelete({ deps: () => faceTemplateDeleteFromProcess() }),
 ];
