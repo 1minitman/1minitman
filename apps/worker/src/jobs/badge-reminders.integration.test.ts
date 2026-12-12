@@ -8,9 +8,9 @@ import {
   NEEDS_FIX_REMINDER_KEY,
   NEEDS_FIX_TEMPLATE,
   parseReminderHours,
+  remindNeedsFix,
   REVIEW_REMINDER_KEY,
   sendBadgeReminders,
-  STILL_REVIEWING_TEMPLATE,
 } from './badge-reminders';
 
 // badge.reminders as app_worker (MOD-06-WRK-02, P-0419; plan §4.2; TRX-231), with the seeded
@@ -91,7 +91,7 @@ describe.skipIf(!databaseTestsReady)('badge.reminders', () => {
     const outcome = await sendBadgeReminders(worker, {
       onlyUsers: [due.userId, early.userId, done.userId],
     });
-    expect(outcome).toEqual({ needsFixSent: 1, reviewSent: 0, reviewAwaitingTemplate: 0 });
+    expect(outcome).toEqual({ needsFixSent: 1, reviewAwaitingTemplate: 0 });
     expect(await stateOf(due.id)).toBe(true);
     expect(await stateOf(early.id)).toBe(false);
     const sent = await notices(due.userId);
@@ -121,31 +121,44 @@ describe.skipIf(!databaseTestsReady)('badge.reminders', () => {
     expect(await notices(app.userId)).toHaveLength(first * 2);
   });
 
-  test('review: due after the seeded 12 hours, but held back while its template is not seeded (GAP-MOD06-24)', async () => {
-    expect(STILL_REVIEWING_TEMPLATE).toBeNull();
+  test('review: due after the seeded 12 hours, but only counted while its template is not seeded (GAP-MOD06-24)', async () => {
     const submitted = await application({ status: 'submitted', hoursAgo: 13 });
     const inReview = await application({ status: 'in_review', hoursAgo: 13 });
     const early = await application({ status: 'in_review', hoursAgo: 11 });
     const scope = [submitted.userId, inReview.userId, early.userId];
     const outcome = await sendBadgeReminders(worker, { onlyUsers: scope });
-    expect(outcome).toEqual({ needsFixSent: 0, reviewSent: 0, reviewAwaitingTemplate: 2 });
+    expect(outcome).toEqual({ needsFixSent: 0, reviewAwaitingTemplate: 2 });
     for (const app of [submitted, inReview, early]) {
       // Not marked: the reminder goes once the template exists.
       expect(await stateOf(app.id)).toBe(false);
       expect(await notices(app.userId)).toHaveLength(0);
     }
-    // Once a template code is set, the same rows are reminded, once.
-    const withTemplate = await sendBadgeReminders(worker, {
-      onlyUsers: scope,
-      stillReviewingTemplate: 'N12',
-    });
-    expect(withTemplate.reviewSent).toBe(2);
-    expect(await stateOf(submitted.id)).toBe(true);
-    expect(await stateOf(early.id)).toBe(false);
-    expect(
-      (await sendBadgeReminders(worker, { onlyUsers: scope, stillReviewingTemplate: 'N12' }))
-        .reviewSent,
-    ).toBe(0);
+  });
+
+  test('one reminder only: sent already, or fixed meanwhile, between the scan and the send', async () => {
+    const sentFirst = await application({ status: 'needs_fix', hoursAgo: 25 });
+    // Another worker stamped it after this run's scan.
+    await worker.sql`UPDATE badge_applications SET reminder_sent_at = now() WHERE id = ${sentFirst.id}`;
+    expect(await remindNeedsFix(worker, sentFirst.id)).toBe(false);
+    expect(await notices(sentFirst.userId)).toHaveLength(0);
+    // The member fixed it after the scan.
+    const fixed = await application({ status: 'needs_fix', hoursAgo: 25 });
+    await worker.sql`
+      UPDATE badge_applications SET status = 'submitted', fix_step = NULL WHERE id = ${fixed.id}`;
+    expect(await remindNeedsFix(worker, fixed.id)).toBe(false);
+    expect(await notices(fixed.userId)).toHaveLength(0);
+    expect(await stateOf(fixed.id)).toBe(false);
+    // Two at once: one outbox send.
+    const raced = await application({ status: 'needs_fix', hoursAgo: 25 });
+    const results = await Promise.all([
+      remindNeedsFix(worker, raced.id),
+      remindNeedsFix(worker, raced.id),
+    ]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    const once = (await notices(raced.userId)).length;
+    expect(once).toBeGreaterThan(0);
+    expect(await remindNeedsFix(worker, raced.id)).toBe(false);
+    expect(await notices(raced.userId)).toHaveLength(once);
   });
 
   test('a stopping worker ends the run; the job logs its outcome', async () => {
@@ -155,16 +168,6 @@ describe.skipIf(!databaseTestsReady)('badge.reminders', () => {
     expect(
       (await sendBadgeReminders(worker, { signal: aborted.signal, onlyUsers: [app.userId] }))
         .needsFixSent,
-    ).toBe(0);
-    const review = await application({ status: 'submitted', hoursAgo: 13 });
-    expect(
-      (
-        await sendBadgeReminders(worker, {
-          signal: aborted.signal,
-          onlyUsers: [review.userId],
-          stillReviewingTemplate: 'N12',
-        })
-      ).reviewSent,
     ).toBe(0);
     expect(badgeReminders.name).toBe('badge.reminders');
     const logger = recordingLogger();
