@@ -21,6 +21,7 @@ import {
   createMemberDirectory,
   IDENTIFIER_SEARCH_ACTION,
   MEMBER_EXPORT_ACTION,
+  memberExportExecutor,
   registerMemberExportExecutors,
 } from './index';
 
@@ -154,6 +155,8 @@ describe.skipIf(!url)('the member directory on PostgreSQL (MOD-05-API-02)', () =
       gender?: 'man' | 'woman';
       intention?: string;
       createdDaysAgo?: number;
+      /** After the run's prefix; else a letter and the label. */
+      nicknameTail?: string;
     } = {},
   ): Promise<Member> => {
     n += 1;
@@ -164,7 +167,7 @@ describe.skipIf(!url)('the member directory on PostgreSQL (MOD-05-API-02)', () =
       birthDate: '1994-03-02',
       firstName: `Synthia${letters}`,
       lastName: `Directory${letters}`,
-      nickname: `${PREFIX}${'abcdefghij'[n % 10]}${label.slice(0, 6)}`,
+      nickname: `${PREFIX}${values.nicknameTail ?? `${'abcdefghij'[n % 10]}${label.slice(0, 6)}`}`,
     };
     const status = values.status ?? 'active';
     const id = await withAdminTx(database, async (tx) => {
@@ -256,6 +259,7 @@ describe.skipIf(!url)('the member directory on PostgreSQL (MOD-05-API-02)', () =
     await makeMember('abuja', { country: 'NG', cityId: 2, intention: 'friends', gender: 'man' });
     await makeMember('accra', { country: 'GH', cityId: 3, status: 'suspended' });
     await makeMember('erased', { country: 'NG', cityId: 1, status: 'deleted' });
+    await makeMember('like', { country: 'NG', cityId: 1, nicknameTail: 'zabcq' });
     const base = testAppDeps();
     app = createApp({
       ...base,
@@ -305,7 +309,7 @@ describe.skipIf(!url)('the member directory on PostgreSQL (MOD-05-API-02)', () =
     const { res, body } = await list(reader);
     expect(res.status).toBe(200);
     expect(body.items.map((item) => item.nickname)).toEqual(
-      ['lagos', 'abuja', 'accra', 'erased'].map((label) => made[label]!.nickname),
+      ['lagos', 'abuja', 'accra', 'erased', 'like'].map((label) => made[label]!.nickname),
     );
     const erased = body.items.find((item) => item.id === made.erased!.id) as Record<
       string,
@@ -313,7 +317,7 @@ describe.skipIf(!url)('the member directory on PostgreSQL (MOD-05-API-02)', () =
     >;
     expect(erased).toMatchObject({ status: 'deleted', age: expect.any(Number) });
     const firstPage = await list(reader, { limit: '25', sort: 'created_at:asc' });
-    expect(firstPage.body.items[0]!.id).toBe(made.erased!.id);
+    expect(firstPage.body.items[0]!.id).toBe(made.like!.id);
   });
 
   test('scope (rule 2): a country grant sees its country, a city grant its city, no grant nothing', async () => {
@@ -463,5 +467,111 @@ describe.skipIf(!url)('the member directory on PostgreSQL (MOD-05-API-02)', () =
         UPDATE remote_config SET value = ${JSON.stringify(kept?.value ?? 50)}::jsonb
          WHERE key = 'admin.bulk_action_max'`);
     }
+  });
+
+  test('scope none (rule 2): an admin with no country, city or global grant lists nobody and can export nobody', async () => {
+    const directory = createMemberDirectory(database);
+    const page = await directory.list({ actorKind: 'system' } as never, nobody.adminId, {
+      query: { limit: 100, sort: 'created_at:desc' },
+      q: PREFIX.toLowerCase(),
+      filters: {},
+    });
+    expect(page.items).toEqual([]);
+    expect(await directory.allInScope(nobody.adminId, 'users.export', [made.lagos!.id])).toBe(
+      false,
+    );
+  });
+
+  test('a typed % or _ in the nickname search is a character, not a wildcard', async () => {
+    const wildcard = await app.request(
+      `/admin/v1/members?${new URLSearchParams({ q: `${PREFIX.toLowerCase()}za_c` })}`,
+      { headers: headers(reader) },
+    );
+    expect(((await wildcard.json()) as { items: unknown[] }).items).toEqual([]);
+    const percent = await app.request(
+      `/admin/v1/members?${new URLSearchParams({ q: `${PREFIX.toLowerCase()}z%q` })}`,
+      { headers: headers(reader) },
+    );
+    expect(((await percent.json()) as { items: unknown[] }).items).toEqual([]);
+    const plain = await list(reader, { q: `${PREFIX.toLowerCase()}zab` });
+    expect(ids(plain.body)).toEqual([made.like!.id]);
+  });
+
+  test('export: an erased member is 404 up front even within scope; a member erased before the approval makes it fail and queues nothing', async () => {
+    expect(
+      (await exportRequest(exporter, { member_ids: [made.erased!.id], reason: REASON })).status,
+    ).toBe(404);
+    // The up-front check alone refuses an erased member, before the executor's own check (rule 2).
+    const directory = createMemberDirectory(database);
+    expect(await directory.allInScope(exporter.adminId, 'users.export', [made.erased!.id])).toBe(
+      false,
+    );
+    expect(await directory.allInScope(exporter.adminId, 'users.export', [made.lagos!.id])).toBe(
+      true,
+    );
+    const victim = await makeMember('gone', { country: 'NG', cityId: 2 });
+    const res = await exportRequest(exporter, {
+      member_ids: [victim.id, made.abuja!.id],
+      reason: REASON,
+    });
+    expect(res.status).toBe(202);
+    const { approval_id } = (await res.json()) as { approval_id: string };
+    await database.db.execute(sql`
+      UPDATE users SET status = 'deleted', deleted_at = now() WHERE id = ${victim.id}::uuid`);
+    const approved = await access.approvals.approve(
+      {
+        caller: { ip: '203.0.113.9', userAgent: 'member-directory-test' },
+        adminId: decider.adminId,
+        sessionId: decider.sessionId,
+      },
+      approval_id,
+      null,
+    );
+    expect(approved).toMatchObject({ ok: false, code: 'not_found' });
+    const [count] = await database.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM admin_exports WHERE approval_id = ${approval_id}::uuid`);
+    expect(Number(count!.n)).toBe(0);
+  });
+
+  test('the executor: a second execution of one approval queues no second export; scopeOf names a shared place only', async () => {
+    const res = await exportRequest(exporter, { member_ids: [made.lagos!.id], reason: REASON });
+    const { approval_id } = (await res.json()) as { approval_id: string };
+    const approved = await access.approvals.approve(
+      {
+        caller: { ip: '203.0.113.9', userAgent: 'member-directory-test' },
+        adminId: decider.adminId,
+        sessionId: decider.sessionId,
+      },
+      approval_id,
+      null,
+    );
+    expect(approved).toMatchObject({ ok: true });
+    const again = await withAdminTx(database, (tx) =>
+      memberExportExecutor.execute(tx, {
+        approvalId: approval_id,
+        targetId: null,
+        change: { member_ids: [made.lagos!.id] },
+        requestedBy: exporter.adminId,
+        audit: () => Promise.resolve(undefined),
+      }),
+    );
+    const [count] = await database.db.execute<{ id: string; n: number }>(sql`
+      SELECT min(id::text) AS id, count(*)::int AS n FROM admin_exports WHERE approval_id = ${approval_id}::uuid`);
+    expect(Number(count!.n)).toBe(1);
+    expect(again.createdId).toBe(count!.id);
+    const places = await withAdminTx(database, async (tx) => ({
+      mixed: await memberExportExecutor.scopeOf!(tx, null, {
+        member_ids: [made.lagos!.id, made.accra!.id],
+      }),
+      sameCountry: await memberExportExecutor.scopeOf!(tx, null, {
+        member_ids: [made.lagos!.id, made.abuja!.id],
+      }),
+      one: await memberExportExecutor.scopeOf!(tx, null, { member_ids: [made.accra!.id] }),
+    }));
+    expect(places).toEqual({
+      mixed: { country: null, city: null },
+      sameCountry: { country: 'NG', city: null },
+      one: { country: 'GH', city: '3' },
+    });
   });
 });
