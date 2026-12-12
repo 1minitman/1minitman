@@ -2912,6 +2912,221 @@
           }
         ]
       },
+      "ConversationsPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConversationRow"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "has_more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "has_more"
+        ]
+      },
+      "ConversationRow": {
+        "type": "object",
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ConversationKind"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ConversationState"
+          },
+          "other_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "other_nickname": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "other_photo_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "last_message_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "last_message_preview": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unread_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "holds_slot": {
+            "type": "boolean"
+          },
+          "muted": {
+            "type": "boolean"
+          },
+          "read_only_reason": {
+            "$ref": "#/components/schemas/ReadOnlyReason"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "kind",
+          "state",
+          "other_user_id",
+          "other_nickname",
+          "other_photo_url",
+          "last_message_at",
+          "last_message_preview",
+          "unread_count",
+          "holds_slot",
+          "muted",
+          "read_only_reason"
+        ]
+      },
+      "ConversationKind": {
+        "type": "string",
+        "enum": [
+          "match",
+          "direct_spec",
+          "group_dm"
+        ]
+      },
+      "ConversationState": {
+        "type": "string",
+        "enum": [
+          "request",
+          "open",
+          "read_only",
+          "closed"
+        ]
+      },
+      "ReadOnlyReason": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "plan_lapsed",
+          "restricted",
+          null
+        ]
+      },
+      "ConversationSearchPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConversationSearchHit"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "has_more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "has_more"
+        ]
+      },
+      "ConversationSearchHit": {
+        "type": "object",
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "other_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "other_nickname": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "other_photo_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "matched": {
+            "type": "string",
+            "enum": [
+              "nickname",
+              "message"
+            ]
+          },
+          "message_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "message_preview": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "message_created_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "other_user_id",
+          "other_nickname",
+          "other_photo_url",
+          "matched",
+          "message_id",
+          "message_preview",
+          "message_created_at"
+        ]
+      },
       "Deck": {
         "type": "object",
         "properties": {
@@ -3857,215 +4072,6 @@
         "required": [
           "outcome",
           "conversation_id"
-        ]
-      },
-      "ConversationsPage": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ConversationRow"
-            }
-          },
-          "next_cursor": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "minLength": 1
-          },
-          "has_more": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "items",
-          "next_cursor",
-          "has_more"
-        ]
-      },
-      "ConversationRow": {
-        "type": "object",
-        "properties": {
-          "conversation_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/ConversationKind"
-          },
-          "state": {
-            "$ref": "#/components/schemas/ConversationState"
-          },
-          "other_user_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "other_nickname": {
-            "type": "string"
-          },
-          "other_photo_url": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uri"
-          },
-          "last_message_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "last_message_preview": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "unread_count": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "holds_slot": {
-            "type": "boolean"
-          },
-          "muted": {
-            "type": "boolean"
-          },
-          "read_only_reason": {
-            "$ref": "#/components/schemas/ReadOnlyReason"
-          }
-        },
-        "required": [
-          "conversation_id",
-          "kind",
-          "state",
-          "other_user_id",
-          "other_nickname",
-          "other_photo_url",
-          "last_message_at",
-          "last_message_preview",
-          "unread_count",
-          "holds_slot",
-          "muted",
-          "read_only_reason"
-        ]
-      },
-      "ConversationKind": {
-        "type": "string",
-        "enum": [
-          "match",
-          "direct_spec",
-          "group_dm"
-        ]
-      },
-      "ConversationState": {
-        "type": "string",
-        "enum": [
-          "request",
-          "open",
-          "read_only",
-          "closed"
-        ]
-      },
-      "ReadOnlyReason": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "enum": [
-          "plan_lapsed",
-          "restricted",
-          null
-        ]
-      },
-      "ConversationSearchPage": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ConversationSearchHit"
-            }
-          },
-          "next_cursor": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "minLength": 1
-          },
-          "has_more": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "items",
-          "next_cursor",
-          "has_more"
-        ]
-      },
-      "ConversationSearchHit": {
-        "type": "object",
-        "properties": {
-          "conversation_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "other_user_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "other_nickname": {
-            "type": "string"
-          },
-          "other_photo_url": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uri"
-          },
-          "matched": {
-            "type": "string",
-            "enum": [
-              "nickname",
-              "message"
-            ]
-          },
-          "message_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "message_preview": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "message_created_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "conversation_id",
-          "other_user_id",
-          "other_nickname",
-          "other_photo_url",
-          "matched",
-          "message_id",
-          "message_preview",
-          "message_created_at"
         ]
       },
       "ThreadPage": {
@@ -9649,6 +9655,194 @@
         }
       }
     },
+    "/v1/conversations": {
+      "get": {
+        "tags": [
+          "Chat"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "My chats (D8)",
+        "description": "`v_chat_list` rows, by `last_message_at` newest first, keyset paginated. Closed, hidden and archived conversations are not listed.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationsPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/conversations/search": {
+      "get": {
+        "tags": [
+          "Chat"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Search matches and messages (D8, D10)",
+        "description": "Nicknames and message bodies in the caller’s own conversations; `conversation_id` limits it to one thread (D10 search in chat). `q` is at least 2 characters (422 `validation`). Scope per GAP-MOD08-12 (Recommendation).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 100
+            },
+            "required": true,
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "conversation_id",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching conversations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationSearchPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/discovery/deck": {
       "get": {
         "tags": [
@@ -11256,196 +11450,6 @@
             "description": "`already_decided`: Already decided",
             "x-problem-codes": [
               "already_decided"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/conversations": {
-      "get": {
-        "tags": [
-          "Chat"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "My chats (D8)",
-        "description": "`v_chat_list` rows, by `last_message_at` newest first, keyset paginated. Closed, hidden and archived conversations are not listed.",
-        "x-1mm-status": "not-built",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1
-            },
-            "required": false,
-            "name": "cursor",
-            "in": "query"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "One page.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConversationsPage"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`validation`: Validation failed",
-            "x-problem-codes": [
-              "validation"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/conversations/search": {
-      "get": {
-        "tags": [
-          "Chat"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "Search matches and messages (D8, D10)",
-        "description": "Nicknames and message bodies in the caller’s own conversations; `conversation_id` limits it to one thread (D10 search in chat). `q` is at least 2 characters (422 `validation`). Scope per GAP-MOD08-12 (Recommendation).",
-        "x-1mm-status": "not-built",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 2,
-              "maxLength": 100
-            },
-            "required": true,
-            "name": "q",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": false,
-            "name": "conversation_id",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1
-            },
-            "required": false,
-            "name": "cursor",
-            "in": "query"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Matching conversations.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConversationSearchPage"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`not_found`: Not found",
-            "x-problem-codes": [
-              "not_found"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`validation`: Validation failed",
-            "x-problem-codes": [
-              "validation"
             ],
             "content": {
               "application/problem+json": {
