@@ -88,7 +88,9 @@ const serve = async (memberId: string, ...targets: string[]) => {
 
 const frames: { to: string; frame: ServerFrame }[] = [];
 const captured: PendingReaction[] = [];
-const service = (overrides: { servedSet?: ServedSet; publishFails?: boolean } = {}): Reactions =>
+const service = (
+  overrides: { servedSet?: ServedSet; publishFails?: boolean; now?: Date } = {},
+): Reactions =>
   createReactions({
     store: postgresReactionStore(member),
     servedSet: overrides.servedSet ?? served,
@@ -106,7 +108,7 @@ const service = (overrides: { servedSet?: ServedSet; publishFails?: boolean } = 
       return Promise.resolve();
     },
     logger: createLogger('error'),
-    now: () => NOW,
+    now: () => overrides.now ?? NOW,
   });
 
 const react = (
@@ -252,6 +254,25 @@ describe.skipIf(!ready)('reactions on PostgreSQL and Redis (MOD-07-API-04)', () 
       `N03 ${n03}:in_app`,
       `N03 ${n03}:push`,
     ]);
+  });
+
+  // A reaction on a pair that already has its match makes nothing new (review of #424): no second
+  // N03 and no event, for either member.
+  test('a reaction on a pair already matched: no N03 again, no event', async () => {
+    const [a, b] = await Promise.all([newMember('ACTIVE'), newMember('ACTIVE')]);
+    await serve(a, b);
+    await serve(b, a);
+    const reactions = service();
+    await react(reactions, a, b, 'like');
+    const matched = await react(reactions, b, a, 'like');
+    expect(matched.match?.kind).toBe('match');
+    const outboxBefore = [await outboxOf(a), await outboxOf(b)];
+    const framesBefore = [framesTo(a).length, framesTo(b).length];
+    // a likes b again under a new client id: the pair already has its match.
+    const again = await react(reactions, a, b, 'like');
+    expect(again.match).toBeUndefined();
+    expect([await outboxOf(a), await outboxOf(b)]).toEqual(outboxBefore);
+    expect([framesTo(a).length, framesTo(b).length]).toEqual(framesBefore);
   });
 
   test('Somewhat then Like is a maybe (maybe.created, no N03); two Likes upgrade it to a match', async () => {
@@ -496,6 +517,34 @@ describe.skipIf(!ready)('restricted actors and unavailable targets (GAP-MOD07-21
       expect(await reactionRow(a, target)).toBeUndefined();
     }
     expect(await outboxOf(hidden)).toEqual([]);
+  });
+
+  // Served first, hidden after: the served set alone never lets a reaction through (review of #424).
+  test('a served target hidden afterwards is 404: no reaction, no notice, no event', async () => {
+    const [a, b] = await Promise.all([newMember('ACTIVE'), newMember('ACTIVE')]);
+    await serve(a, b);
+    await worker.db.execute(sql`UPDATE profiles SET is_hidden = true WHERE user_id = ${b}::uuid`);
+    const framesBefore = framesTo(b).length;
+    expect(await problemOf(react(service(), a, b, 'like'))).toEqual({ code: 'not_found' });
+    expect(await reactionRow(a, b)).toBeUndefined();
+    expect(await outboxOf(b)).toEqual([]);
+    expect(framesTo(b).length).toBe(framesBefore);
+  });
+
+  // The hourly N01 key is the first answer's hour: a replay after the hour turns adds no second N01
+  // (review of #424).
+  test('a replay after the hour boundary still gives one N01', async () => {
+    const [a, b] = await Promise.all([newMember('ACTIVE'), newMember('ACTIVE')]);
+    await serve(a, b);
+    const key = randomUUID();
+    const first = await react(service(), a, b, 'like', key);
+    const later = new Date(NOW.getTime() + 61 * 60_000);
+    expect(await react(service({ now: later }), a, b, 'like', key)).toEqual({
+      ...first,
+      replayed: true,
+    });
+    const n01 = outboxKeys.n01(NOW);
+    expect(await outboxOf(b)).toEqual([`N01 ${n01}:in_app`, `N01 ${n01}:push`]);
   });
 
   test('an outbox replay still answers after the target became unavailable', async () => {
