@@ -339,7 +339,7 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       expect(next.map((row) => row.id)).toEqual([lower]);
     });
 
-    test('MOD-08-API-02: the single read carries the intro status and deadline; the intro entitlement follows the role', async () => {
+    test('MOD-08-API-02: the single read carries the intro status and deadline', async () => {
       const me = await member();
       const other = await member(10);
       const id = await matchOf(me, other, { intro: 'ended', decideBy: '2026-12-31T10:00:00Z' });
@@ -348,11 +348,6 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
         introStatus: 'ended',
         decideBy: '2026-12-31T10:00:00.000Z',
       });
-      expect(await reader.introEntitled(me)).toBe(true);
-      await admin.db.execute(
-        sql`UPDATE users SET role = 'BASIC', is_verified = false, verified_at = NULL WHERE id = ${me}::uuid`,
-      );
-      expect(await reader.introEntitled(me)).toBe(false);
     });
 
     test('the tab badge key goes', async () => {

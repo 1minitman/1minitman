@@ -1,3 +1,4 @@
+import type { EntitlementResolver } from '@1minitman/entitlements';
 import { ProblemError } from '../../../platform/errors';
 import { distanceBand, parseDistanceBands } from '../domain/deck';
 import {
@@ -48,8 +49,6 @@ export interface MatchReader {
   markSeen(memberId: string, matchId: string): Promise<void>;
   /** MOD-08-API-02: the member's fresh matches after `after`, newest first, at most `limit`. */
   fresh(memberId: string, after: MatchCursor | null, limit: number): Promise<MatchRow[]>;
-  /** Whether the member's role holds `intro.one_minute`. */
-  introEntitled(memberId: string): Promise<boolean>;
   config(key: string): Promise<unknown>;
 }
 
@@ -100,6 +99,8 @@ export const createMatchViews = (deps: {
   consent: SpecConsent;
   presence: PresenceReader;
   badge: UnreadBadge;
+  /** The shared resolver every entitlement gate reads (`intro.one_minute` for the list). */
+  entitlements: EntitlementResolver;
   onBadgeError?: (error: unknown) => void;
 }): MatchViews => {
   const cardOf = async (
@@ -158,7 +159,9 @@ export const createMatchViews = (deps: {
      * list marks nothing seen (rule 21 is the single read's).
      */
     async fresh(memberId, cursor) {
-      if (!(await deps.reader.introEntitled(memberId))) {
+      const held: Readonly<Record<string, unknown>> =
+        (await deps.entitlements.resolve(memberId))?.entitlements ?? {};
+      if (held[INTRO_ENTITLEMENT] !== true) {
         throw new ProblemError('entitlement', {
           entitlement: INTRO_ENTITLEMENT,
           upsell: BLACK_BADGE_UPSELL,

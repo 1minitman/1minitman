@@ -1,7 +1,7 @@
 import { withMemberTx, type Database, type Tx } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import type { MatchReader, MatchRow } from '../application/match-view';
-import { INTRO_ENTITLEMENT, type MatchCursor } from '../domain/matches';
+import type { MatchCursor } from '../domain/matches';
 
 // `GET /v1/matches/{id}` (MOD-07-API-06, P-0432) and `GET /v1/matches` (MOD-08-API-02, P-0447) on
 // PostgreSQL, as the member: `matches_member_read` (migration 0075) shows only the member's own
@@ -132,18 +132,6 @@ export const postgresMatchReader = (database: Database): MatchReader => {
           ),
         );
         return found.map(toMatchRow);
-      }),
-    introEntitled: (memberId) =>
-      as(memberId, async (tx) => {
-        const [row] = await rows<{ entitled: boolean }>(
-          tx,
-          sql`
-          SELECT COALESCE((SELECT (re.value #>> '{}')::boolean FROM role_entitlements re
-                            WHERE re.role = u.role AND re.entitlement_key = ${INTRO_ENTITLEMENT}),
-                          false) AS entitled
-            FROM users u WHERE u.id = ${memberId}::uuid`,
-        );
-        return row?.entitled === true;
       }),
     markSeen: (memberId, matchId) =>
       // matches has no member UPDATE policy (migration 0075): the definer function writes the

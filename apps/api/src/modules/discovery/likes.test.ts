@@ -388,18 +388,23 @@ describe('the match read', () => {
       },
       config: () => Promise.resolve([2, 5, 10]),
       fresh: () => Promise.resolve([]),
-      introEntitled: () => Promise.resolve(true),
       ...over,
     };
     return { reader, seen };
   };
-  const views = (reader: MatchReader, present: string[] = [ADA], fail = false) =>
+  /** The resolver the list asks: `intro` is `intro.one_minute`, whatever the role. */
+  const resolver = (intro: boolean) =>
+    ({
+      resolve: () => Promise.resolve({ entitlements: { 'intro.one_minute': intro } }),
+    }) as unknown as EntitlementResolver;
+  const views = (reader: MatchReader, present: string[] = [ADA], fail = false, intro = true) =>
     createMatchViews({
       reader,
       signer,
       consent,
       presence: { present: () => Promise.resolve(new Set(present)) },
       badge: badge(fail).store,
+      entitlements: resolver(intro),
     });
 
   test('the match and the other member’s card; the read marks it seen', async () => {
@@ -484,8 +489,11 @@ describe('the match read', () => {
       next_cursor: null,
     });
     expect(seen).toEqual([]);
-    const free = matchReader({ introEntitled: () => Promise.resolve(false) });
-    expect(views(free.reader).fresh(ME)).rejects.toMatchObject({
+    // The resolver decides, not the role: a BASIC member the resolver grants the intro gets the
+    // list (reviewer, #451); one it does not gets 403.
+    const basic = matchReader({ role: () => Promise.resolve('BASIC') });
+    expect((await views(basic.reader).fresh(ME)).items).toHaveLength(0);
+    expect(views(basic.reader, [ADA], false, false).fresh(ME)).rejects.toMatchObject({
       code: 'entitlement',
       details: { entitlement: 'intro.one_minute', upsell: 'B0' },
     });
