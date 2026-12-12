@@ -59,4 +59,23 @@ describe('the native plugins (P-0364)', () => {
     expect(plugin('expo-apple-authentication')).toBe('expo-apple-authentication');
     expect(plugin('@react-native-google-signin/google-signin')).toBeUndefined();
   });
+
+  it('adds the Google plugin with its URL scheme once an iOS client id is set', () => {
+    const before = process.env.EXPO_PUBLIC_GOOGLE_OAUTH_IOS_CLIENT_ID;
+    process.env.EXPO_PUBLIC_GOOGLE_OAUTH_IOS_CLIENT_ID = '123-abc.apps.googleusercontent.com';
+    try {
+      jest.isolateModules(() => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const withId = require('../../app.config').default as typeof makeConfig;
+        const plugins = withId({ config: {} } as Parameters<typeof makeConfig>[0]).plugins ?? [];
+        expect(plugins).toContainEqual([
+          '@react-native-google-signin/google-signin',
+          { iosUrlScheme: 'com.googleusercontent.apps.123-abc' },
+        ]);
+      });
+    } finally {
+      if (before === undefined) delete process.env.EXPO_PUBLIC_GOOGLE_OAUTH_IOS_CLIENT_ID;
+      else process.env.EXPO_PUBLIC_GOOGLE_OAUTH_IOS_CLIENT_ID = before;
+    }
+  });
 });
