@@ -196,9 +196,23 @@ describe.skipIf(!ready)('migration 0080: member and admin access', () => {
         JOIN pg_partitioned_table pt ON pt.partrelid = i.inhparent
         CROSS JOIN unnest(ARRAY['app_api', 'app_admin_api', 'app_worker']) AS r(role)
         CROSS JOIN unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']) AS p(priv)
+        JOIN pg_class parent ON parent.oid = i.inhparent
        WHERE has_table_privilege(r.role, i.inhrelid, p.priv)
-             <> has_table_privilege(r.role, i.inhparent, p.priv)`;
+             <> (has_table_privilege(r.role, i.inhparent, p.priv)
+                 AND NOT (parent.relrowsecurity AND r.role IN ('app_api', 'app_admin_api')))`;
     expect([...mismatches]).toEqual([]);
+    // A partition of a table with row security is closed to the API roles: they read through the
+    // parent, where the policies apply (messages, member words).
+    const [messagesPart] = await owner<{ part: string | null }[]>`
+      SELECT min(i.inhrelid::regclass::text) AS part FROM pg_inherits i
+       WHERE i.inhparent = 'messages'::regclass`;
+    if (messagesPart?.part) {
+      const [open] = await owner<{ api: boolean; admin: boolean; worker: boolean }[]>`
+        SELECT has_table_privilege('app_api', ${messagesPart.part}, 'SELECT') AS api,
+               has_table_privilege('app_admin_api', ${messagesPart.part}, 'SELECT') AS admin,
+               has_table_privilege('app_worker', ${messagesPart.part}, 'SELECT') AS worker`;
+      expect(open).toEqual({ api: false, admin: false, worker: true });
+    }
     // A partition made now by ensure_monthly_partitions() opens no further than its parent.
     const [made] = await owner<{ part: string }[]>`
       SELECT 'admin_audit_log_p' || to_char(date_trunc('month', now()) + interval '30 months', 'YYYYMM') AS part`;
@@ -212,6 +226,23 @@ describe.skipIf(!ready)('migration 0080: member and admin access', () => {
     } finally {
       await owner`DROP TABLE IF EXISTS ${owner(made!.part)}`;
     }
+    // And a new partition of messages is closed to the API roles too. Made and checked in one
+    // transaction that is rolled back: a messages partition has dependants and is not dropped.
+    let msgPrivs: { api: boolean; worker: boolean } | undefined;
+    try {
+      await owner.begin(async (tx) => {
+        const [madeMsg] = await tx<{ part: string }[]>`
+          SELECT 'messages_p' || to_char(date_trunc('month', now()) + interval '30 months', 'YYYYMM') AS part`;
+        await tx`SELECT ensure_monthly_partitions('messages', (now() + interval '30 months')::date, 1)`;
+        [msgPrivs] = await tx<{ api: boolean; worker: boolean }[]>`
+          SELECT has_table_privilege('app_api', ${madeMsg!.part}, 'SELECT') AS api,
+                 has_table_privilege('app_worker', ${madeMsg!.part}, 'SELECT') AS worker`;
+        throw new Rollback();
+      });
+    } catch (error) {
+      if (!(error instanceof Rollback)) throw error;
+    }
+    expect(msgPrivs).toEqual({ api: false, worker: true });
   });
 
   test('L3: the member API takes no audit chain numbers', async () => {

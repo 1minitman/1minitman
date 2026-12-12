@@ -14,7 +14,8 @@
 -- M6 · The admin API reads every column of the member credential, token and payment tables except
 --      the secret ones: password_hash, token_hash, code_hash, push_tokens.token and
 --      provider_token_ref. Column grants only: roles.sql.
--- L2 · Partitions carry exactly the table privileges of their parent, never more:
+-- L2 · Partitions carry exactly the table privileges of their parent, never more, and none for the
+--      two API roles where the parent has row security (the rows are reached through the parent):
 --      match_partition_privileges() applies that to one partition; roles.sql applies it to every
 --      partition after its blanket grant, and ensure_monthly_partitions() to each new one.
 -- L3 · The member API takes no numbers from the audit chain sequence (roles.sql).
@@ -59,19 +60,23 @@ CREATE POLICY trusted_member_edit ON trusted_contacts FOR UPDATE
 
 -- L2 -------------------------------------------------------------------------------------------
 -- Gives one partition the table privileges its parent holds for each app role, and nothing else.
--- Column grants are not copied: a parent reached only through column grants (as for member text)
--- leaves its partitions closed to direct reads.
+-- Column grants are not copied. Row policies apply to a partitioned table through its parent, not to
+-- a partition queried by name: so where the parent has row security, the two API roles get nothing on
+-- the partition (they reach the rows through the parent), and only the worker, which bypasses row
+-- security, keeps its parent's privileges.
 CREATE OR REPLACE FUNCTION match_partition_privileges(p_partition regclass)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
-DECLARE v_parent regclass; v_role text; v_priv text;
+DECLARE v_parent regclass; v_role text; v_priv text; v_rls boolean;
 BEGIN
   SELECT i.inhparent::regclass INTO v_parent FROM pg_inherits i WHERE i.inhrelid = p_partition;
   IF v_parent IS NULL THEN
     RAISE EXCEPTION 'match_partition_privileges: % is not a partition', p_partition USING ERRCODE = '22023';
   END IF;
+  SELECT c.relrowsecurity INTO v_rls FROM pg_class c WHERE c.oid = v_parent;
   FOREACH v_role IN ARRAY ARRAY['app_api', 'app_admin_api', 'app_worker'] LOOP
     CONTINUE WHEN NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = v_role);
     EXECUTE format('REVOKE ALL ON %s FROM %I', p_partition, v_role);
+    CONTINUE WHEN v_rls AND v_role IN ('app_api', 'app_admin_api');
     FOREACH v_priv IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'] LOOP
       IF has_table_privilege(v_role, v_parent, v_priv) THEN
         EXECUTE format('GRANT %s ON %s TO %I', v_priv, p_partition, v_role);
