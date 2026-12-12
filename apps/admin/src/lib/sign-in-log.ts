@@ -178,14 +178,12 @@ export const failureText = (
 };
 
 /**
- * Who tried: the name the API sends (`admin_display_name`, GAP-MOD01-66, TRX-201), else the name
- * the console knows, else "An admin"; with no admin, "Unknown email" when the e-mail matched
- * nobody, else "Unknown admin" (the attempt was refused before the account was looked up, or the
- * admin has been deleted).
+ * Who tried (GAP-MOD01-66: the API sends no name): the name when the console knows it, else
+ * "An admin"; with no admin, "Unknown email" when the e-mail matched nobody, else "Unknown admin"
+ * (the attempt was refused before the account was looked up, or the admin has been deleted).
  */
 export const whoText = (
-  attempt: Pick<LoginAttempt, 'admin_id' | 'failure_reason'> &
-    Partial<Pick<LoginAttempt, 'admin_display_name'>>,
+  attempt: Pick<LoginAttempt, 'admin_id' | 'failure_reason'>,
   names: ReadonlyMap<string, string>,
 ): { name: string; known: boolean } => {
   if (attempt.admin_id === null) {
@@ -198,147 +196,6 @@ export const whoText = (
       known: false,
     };
   }
-  const name = attempt.admin_display_name || names.get(attempt.admin_id);
+  const name = names.get(attempt.admin_id);
   return name ? { name, known: true } : { name: t('admin.audit.actor_admin'), known: false };
 };
-
-// The filter toolbar (GAP-MOD01-64, TRX-201): search by admin or network, result, period and
-// step. Every filter is a URL parameter, so a view can be shared and the back button works.
-
-/** The periods offered, the first the default; "any" sends no range. Provisional list. */
-export const SIGN_IN_LOG_PERIODS = ['24h', 'today', '7d', '30d', 'any'] as const;
-export type SignInLogPeriod = (typeof SIGN_IN_LOG_PERIODS)[number];
-export const SIGN_IN_LOG_RESULTS = ['all', 'failed', 'success'] as const;
-export type SignInLogResult = (typeof SIGN_IN_LOG_RESULTS)[number];
-export const SIGN_IN_LOG_STEPS = ['password', 'mfa', 'invite'] as const;
-type Step = LoginAttempt['step'];
-
-/** The page's URL: each filter only when it is not the default. */
-export interface SignInLogSearch {
-  q?: string;
-  result?: Exclude<SignInLogResult, 'all'>;
-  period?: Exclude<SignInLogPeriod, '24h'>;
-  step?: Step;
-}
-
-/** Longest search text kept; an address, a block or a name is far shorter. */
-const MAX_SEARCH = 100;
-
-/** Keeps only the URL parameters the page knows, in their known forms. */
-export const signInLogSearch = (raw: Record<string, unknown>): SignInLogSearch => {
-  const search: SignInLogSearch = {};
-  const q = typeof raw.q === 'string' ? raw.q.trim().slice(0, MAX_SEARCH) : '';
-  if (q !== '') search.q = q;
-  if (raw.result === 'failed' || raw.result === 'success') search.result = raw.result;
-  const period = SIGN_IN_LOG_PERIODS.find((item) => item === raw.period);
-  if (period && period !== '24h') search.period = period;
-  const step = SIGN_IN_LOG_STEPS.find((item) => item === raw.step);
-  if (step) search.step = step;
-  return search;
-};
-
-const OCTET = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
-const isIpv4 = (text: string) => {
-  const parts = text.split('.');
-  return parts.length === 4 && parts.every((part) => OCTET.test(part));
-};
-const isIpv6 = (text: string) => {
-  const mapped = /^(.*:)(\d+\.\d+\.\d+\.\d+)$/.exec(text);
-  // An IPv4 tail ("::ffff:1.2.3.4") stands for the last two groups.
-  if (mapped) return isIpv4(mapped[2] ?? '') && ipv6Groups(`${mapped[1]}0:0`) !== null;
-  return ipv6Groups(text) !== null;
-};
-const PREFIX = /^(0|[1-9]\d{0,2})$/;
-
-/**
- * Whether the text is a network the API takes: one IPv4 or IPv6 address, or a CIDR block
- * ("102.89.34.0/24", "2001:db8::/48"). A zone ("%en0") is not part of one.
- */
-export const isNetworkText = (text: string): boolean => {
-  const [address = '', bits, ...rest] = text.trim().split('/');
-  if (rest.length > 0) return false;
-  const v4 = isIpv4(address);
-  if (!v4 && !isIpv6(address)) return false;
-  if (bits === undefined) return true;
-  return PREFIX.test(bits) && Number(bits) <= (v4 ? 32 : 128);
-};
-
-export type SearchMeaning =
-  | { kind: 'none' }
-  | { kind: 'network'; network: string }
-  | { kind: 'admin'; adminId: string; name: string }
-  | { kind: 'no_match' }
-  | { kind: 'several'; matches: { id: string; name: string }[] };
-
-/**
- * What the search text asks for: a network when it is one, else the one admin whose name holds
- * it among the names the console knows (an exact name wins over names that only contain it).
- * None, or several, cannot be sent to the API: the page says so rather than guessing.
- */
-export const readSearchText = (
-  text: string | undefined,
-  names: ReadonlyMap<string, string>,
-): SearchMeaning => {
-  const value = text?.trim() ?? '';
-  if (value === '') return { kind: 'none' };
-  if (isNetworkText(value)) return { kind: 'network', network: value };
-  const wanted = value.toLocaleLowerCase();
-  const matches = [...names]
-    .filter(([, name]) => name.toLocaleLowerCase().includes(wanted))
-    .map(([id, name]) => ({ id, name }))
-    .sort((a, b) => a.name.localeCompare(b.name));
-  const exact = matches.filter((match) => match.name.toLocaleLowerCase() === wanted);
-  const one = exact.length === 1 ? exact[0] : matches.length === 1 ? matches[0] : undefined;
-  if (one) return { kind: 'admin', adminId: one.id, name: one.name };
-  return matches.length === 0 ? { kind: 'no_match' } : { kind: 'several', matches };
-};
-
-/** The query of one page: the filters, the range and the cursor. */
-export const signInLogQuery = (
-  search: SignInLogSearch,
-  meaning: SearchMeaning,
-  range: { from: Date; to: Date } | undefined,
-  cursor?: string,
-) => ({
-  limit: SIGN_IN_LOG_PAGE_SIZE,
-  sort: 'created_at:desc' as const,
-  ...(search.result
-    ? { success: search.result === 'success' ? ('true' as const) : ('false' as const) }
-    : {}),
-  ...(search.step ? { step: search.step } : {}),
-  ...(range ? { from: range.from.toISOString(), to: range.to.toISOString() } : {}),
-  ...(meaning.kind === 'admin' ? { admin_id: meaning.adminId } : {}),
-  ...(meaning.kind === 'network' ? { network: meaning.network } : {}),
-  ...(cursor ? { cursor } : {}),
-});
-
-const PERIOD_LABEL: Record<SignInLogPeriod, MessageKey> = {
-  '24h': 'admin.date_range.last_24_hours',
-  today: 'admin.date_range.today',
-  '7d': 'admin.date_range.last_7_days',
-  '30d': 'admin.date_range.last_30_days',
-  any: 'admin.sign_in_log.period_any',
-};
-export const periodText = (period: SignInLogPeriod) => t(PERIOD_LABEL[period]);
-
-/**
- * The table's caption, as the board words it: "Last 24 hours · 3 attempts shown · failed only ·
- * newest first", with the step, admin or network searched for when there is one.
- */
-export const signInLogCaption = (
-  search: SignInLogSearch,
-  meaning: SearchMeaning,
-  count: number,
-): string =>
-  [
-    periodText(search.period ?? '24h'),
-    count === 1
-      ? t('admin.sign_in_log.caption_shown_one')
-      : t('admin.sign_in_log.caption_shown', { count }),
-    ...(search.result === 'failed' ? [t('admin.sign_in_log.caption_failed_only')] : []),
-    ...(search.result === 'success' ? [t('admin.sign_in_log.caption_successful_only')] : []),
-    ...(search.step ? [t('admin.sign_in_log.caption_step', { step: stepText(search.step) })] : []),
-    ...(meaning.kind === 'admin' ? [meaning.name] : []),
-    ...(meaning.kind === 'network' ? [meaning.network] : []),
-    t('admin.sign_in_log.caption_newest_first'),
-  ].join(' · ');

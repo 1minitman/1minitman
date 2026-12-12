@@ -2,17 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_ALERT_PREFIX,
   browserLabel,
-  SIGN_IN_LOG_PAGE_SIZE,
   failureText,
-  isNetworkText,
   networkOf,
-  periodText,
   placeOf,
   readAlertPrefix,
-  readSearchText,
-  signInLogCaption,
-  signInLogQuery,
-  signInLogSearch,
   stepText,
   whoText,
 } from './sign-in-log';
@@ -164,15 +157,6 @@ describe('whoText', () => {
     });
   });
 
-  it('takes the name the API sends first (GAP-MOD01-66)', () => {
-    expect(
-      whoText({ admin_id: ADMIN, admin_display_name: 'Bola A.', failure_reason: null }, names),
-    ).toEqual({ name: 'Bola A.', known: true });
-    expect(
-      whoText({ admin_id: ADMIN, admin_display_name: null, failure_reason: null }, names),
-    ).toEqual({ name: 'Bola Admin', known: true });
-  });
-
   it('is "An admin" when it does not', () => {
     expect(whoText({ admin_id: ADMIN, failure_reason: null }, new Map())).toEqual({
       name: 'An admin',
@@ -203,188 +187,5 @@ describe('stepText and placeOf', () => {
     expect(placeOf({ ip_city: 'Lagos', ip_country: 'NG' })).toBe('Lagos, NG');
     expect(placeOf({ ip_city: null, ip_country: 'NG' })).toBe('NG');
     expect(placeOf({ ip_city: null, ip_country: null })).toBe('');
-  });
-});
-
-const OTHER = '00000000-0000-4000-8000-0000000000a2';
-const THIRD = '00000000-0000-4000-8000-0000000000a3';
-
-describe('signInLogSearch', () => {
-  it('keeps the known filters, leaving out the defaults', () => {
-    expect(
-      signInLogSearch({ q: '  bola ', result: 'failed', period: '7d', step: 'mfa', other: 'x' }),
-    ).toEqual({ q: 'bola', result: 'failed', period: '7d', step: 'mfa' });
-    expect(signInLogSearch({ result: 'success', period: 'any' })).toEqual({
-      result: 'success',
-      period: 'any',
-    });
-    expect(signInLogSearch({ q: '', result: 'all', period: '24h', step: 'root' })).toEqual({});
-    expect(signInLogSearch({ q: 7, result: true, period: '1y' })).toEqual({});
-  });
-
-  it('cuts a long search text', () => {
-    expect(signInLogSearch({ q: 'a'.repeat(300) }).q).toHaveLength(100);
-  });
-});
-
-describe('isNetworkText', () => {
-  it('takes addresses and CIDR blocks of either family', () => {
-    for (const text of [
-      '102.89.34.17',
-      '102.89.34.0/24',
-      '0.0.0.0/0',
-      '2001:db8::1',
-      '2001:db8::/48',
-      '::1',
-      '::ffff:102.89.34.17',
-      '::/0',
-      ' 10.0.0.0/8 ',
-    ]) {
-      expect(isNetworkText(text)).toBe(true);
-    }
-  });
-
-  it('refuses names, bad numbers, bad prefixes and zones', () => {
-    for (const text of [
-      'bola',
-      '102.89.34',
-      '300.1.1.1',
-      '01.2.3.4',
-      '102.89.34.0/33',
-      '102.89.34.0/',
-      '102.89.34.0/024',
-      '2001:db8::/129',
-      '1::2::3',
-      'fe80::1%en0',
-      '::ffff:300.1.1.1',
-      '1.2.3.4/8/8',
-    ]) {
-      expect(isNetworkText(text)).toBe(false);
-    }
-  });
-});
-
-describe('readSearchText', () => {
-  const names = new Map([
-    [ADMIN, 'Bola Admin'],
-    [OTHER, 'Kemi Admin'],
-    [THIRD, 'Bola'],
-  ]);
-
-  it('is nothing for no text', () => {
-    expect(readSearchText(undefined, names)).toEqual({ kind: 'none' });
-    expect(readSearchText('  ', names)).toEqual({ kind: 'none' });
-  });
-
-  it('is a network when the text is one', () => {
-    expect(readSearchText('102.89.34.0/24', names)).toEqual({
-      kind: 'network',
-      network: '102.89.34.0/24',
-    });
-  });
-
-  it('is the one admin whose name holds the text, in any case', () => {
-    expect(readSearchText('kemi', names)).toEqual({
-      kind: 'admin',
-      adminId: OTHER,
-      name: 'Kemi Admin',
-    });
-  });
-
-  it('prefers the one exact name over names that only contain it', () => {
-    expect(readSearchText('BOLA', names)).toEqual({ kind: 'admin', adminId: THIRD, name: 'Bola' });
-  });
-
-  it('lists several matches, by name, and says when nothing matches', () => {
-    expect(readSearchText('admin', names)).toEqual({
-      kind: 'several',
-      matches: [
-        { id: ADMIN, name: 'Bola Admin' },
-        { id: OTHER, name: 'Kemi Admin' },
-      ],
-    });
-    expect(readSearchText('tobi', names)).toEqual({ kind: 'no_match' });
-  });
-
-  it('keeps two admins of one exact name apart', () => {
-    const twins = new Map([
-      [ADMIN, 'Ada'],
-      [OTHER, 'Ada'],
-    ]);
-    expect(readSearchText('ada', twins).kind).toBe('several');
-  });
-});
-
-describe('signInLogQuery', () => {
-  const range = { from: new Date('2026-12-11T10:00:00Z'), to: new Date('2026-12-12T10:00:00Z') };
-
-  it('sends only the page size and order with no filter', () => {
-    expect(signInLogQuery({}, { kind: 'none' }, undefined)).toEqual({
-      limit: SIGN_IN_LOG_PAGE_SIZE,
-      sort: 'created_at:desc',
-    });
-  });
-
-  it('maps each filter to its query parameter', () => {
-    expect(
-      signInLogQuery(
-        { result: 'failed', step: 'invite' },
-        { kind: 'admin', adminId: ADMIN, name: 'Bola Admin' },
-        range,
-        'c1',
-      ),
-    ).toEqual({
-      limit: SIGN_IN_LOG_PAGE_SIZE,
-      sort: 'created_at:desc',
-      success: 'false',
-      step: 'invite',
-      from: '2026-12-11T10:00:00.000Z',
-      to: '2026-12-12T10:00:00.000Z',
-      admin_id: ADMIN,
-      cursor: 'c1',
-    });
-    expect(
-      signInLogQuery({ result: 'success' }, { kind: 'network', network: '10.0.0.0/8' }, undefined),
-    ).toMatchObject({ success: 'true', network: '10.0.0.0/8' });
-  });
-
-  it('sends no admin or network for a search it cannot resolve', () => {
-    const query = signInLogQuery({ q: 'admin' }, { kind: 'several', matches: [] }, undefined);
-    expect(query).not.toHaveProperty('admin_id');
-    expect(query).not.toHaveProperty('network');
-  });
-});
-
-describe('periodText and signInLogCaption', () => {
-  it('names each period', () => {
-    expect(periodText('24h')).toBe('Last 24 hours');
-    expect(periodText('today')).toBe('Today');
-    expect(periodText('7d')).toBe('7 days');
-    expect(periodText('30d')).toBe('30 days');
-    expect(periodText('any')).toBe('Any time');
-  });
-
-  it('reads as the board words it', () => {
-    expect(signInLogCaption({ result: 'failed' }, { kind: 'none' }, 3)).toBe(
-      'Last 24 hours · 3 attempts shown · failed only · newest first',
-    );
-    expect(signInLogCaption({ period: 'today' }, { kind: 'none' }, 1)).toBe(
-      'Today · 1 attempt shown · newest first',
-    );
-  });
-
-  it('names the result, step, admin or network searched for', () => {
-    expect(
-      signInLogCaption(
-        { period: 'any', result: 'success', step: 'mfa' },
-        { kind: 'admin', adminId: ADMIN, name: 'Bola Admin' },
-        2,
-      ),
-    ).toBe(
-      'Any time · 2 attempts shown · successful only · Second factor step · Bola Admin · newest first',
-    );
-    expect(signInLogCaption({}, { kind: 'network', network: '10.0.0.0/8' }, 5)).toBe(
-      'Last 24 hours · 5 attempts shown · 10.0.0.0/8 · newest first',
-    );
   });
 });
