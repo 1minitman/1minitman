@@ -4131,6 +4131,133 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My verification (PM4) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The member’s checks. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MyVerification"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/verification/face": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Withdraw biometric consent (PM4)
+         * @description Needs a sign-in within the last 5 minutes. Deletes the face template, withdraws the consent and removes the badge. Naturally idempotent.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Withdrawn. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `illegal_state`: Illegal state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/verification/phone/start": {
         parameters: {
             query?: never;
@@ -4731,133 +4858,6 @@ export interface paths {
             };
         };
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/me/verification": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** My verification (PM4) */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description The member’s checks. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["MyVerification"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/me/verification/face": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Withdraw biometric consent (PM4)
-         * @description Needs a sign-in within the last 5 minutes. Deletes the face template, withdraws the consent and removes the badge. Naturally idempotent.
-         */
-        delete: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Withdrawn. */
-                204: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `reauth_required`: Re-authentication required */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `illegal_state`: Illegal state */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
         options?: never;
         head?: never;
         patch?: never;
@@ -7018,6 +7018,32 @@ export interface components {
         VibeSuggestions: {
             vibe_tag_ids: number[];
         };
+        MyVerification: {
+            phone: {
+                masked: string;
+                /** Format: date-time */
+                verified_at: string | null;
+            } | null;
+            face_check: {
+                /** @enum {string} */
+                result: "pass" | "fail" | "review";
+                /** Format: date-time */
+                checked_at: string;
+            } | null;
+            template_held: {
+                held: boolean;
+                /** Format: date-time */
+                since: string | null;
+            };
+            /** Format: date-time */
+            verified_since: string | null;
+            /** @description Present only while `verification.carrier_check` is on. */
+            carrier?: {
+                result: string;
+                /** Format: date-time */
+                checked_at: string;
+            } | null;
+        };
         BadgePhoneChallenge: {
             /** Format: uuid */
             challenge_id: string;
@@ -7078,32 +7104,6 @@ export interface components {
             /** @description True when the refund must be asked of Apple (store purchase). */
             apple_guidance: boolean;
         } | null;
-        MyVerification: {
-            phone: {
-                masked: string;
-                /** Format: date-time */
-                verified_at: string | null;
-            } | null;
-            face_check: {
-                /** @enum {string} */
-                result: "pass" | "fail" | "review";
-                /** Format: date-time */
-                checked_at: string;
-            } | null;
-            template_held: {
-                held: boolean;
-                /** Format: date-time */
-                since: string | null;
-            };
-            /** Format: date-time */
-            verified_since: string | null;
-            /** @description Present only while `verification.carrier_check` is on. */
-            carrier?: {
-                result: string;
-                /** Format: date-time */
-                checked_at: string;
-            } | null;
-        };
         PhoneCodeSent: components["schemas"]["CodeSent"] & {
             /** Format: uuid */
             challenge_id: string;
