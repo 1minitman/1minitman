@@ -61,3 +61,18 @@ describe('readEnv', () => {
     },
   );
 });
+
+describe('readEnv: Google sign-in client ids', () => {
+  it('keeps them when set and treats blanks as not set', () => {
+    const set = readEnv(
+      {
+        EXPO_PUBLIC_API_URL: 'http://localhost:4000',
+        EXPO_PUBLIC_GOOGLE_OAUTH_WEB_CLIENT_ID: ' web-1.apps.googleusercontent.com ',
+        EXPO_PUBLIC_GOOGLE_OAUTH_IOS_CLIENT_ID: '',
+      },
+      'local',
+    );
+    expect(set.googleWebClientId).toBe('web-1.apps.googleusercontent.com');
+    expect(set.googleIosClientId).toBeUndefined();
+  });
+});
