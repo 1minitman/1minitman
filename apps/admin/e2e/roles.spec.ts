@@ -2,7 +2,14 @@ import { expect, test, type Page } from '@playwright/test';
 import { WIDTHS, violations } from './support/axe';
 import { fakeConsoleApi, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
-import { PENDING_ID, REJECTED_ID, ROLE, THIRD_ADMIN_ID, answerRbac } from './support/rbac';
+import {
+  HISTORY_CURSOR,
+  PENDING_ID,
+  REJECTED_ID,
+  ROLE,
+  THIRD_ADMIN_ID,
+  answerRbac,
+} from './support/rbac';
 import { mockSystem } from './support/shell';
 
 // Admin spec A05, the reads (MOD-01-ADM-03a): the roles list, a role, the permission catalogue,
@@ -142,7 +149,7 @@ test.describe('a role', () => {
     await expect(page.getByTestId('role.permissions')).toContainText(
       'Review Black Badge applications',
     );
-    await expect(page.getByRole('tab')).toHaveText(['Permissions', 'Holders']);
+    await expect(page.getByRole('tab')).toHaveText(['Permissions', 'Holders', 'History']);
 
     // Arrow keys move between the tabs (WAI-ARIA tabs).
     await page.getByRole('tab', { name: 'Permissions' }).focus();
@@ -201,6 +208,111 @@ test.describe('a role', () => {
     ).toBeVisible();
     await expect(page.getByRole('tab')).toHaveCount(0);
     await expect(page.getByTestId('role.back')).toHaveAttribute('href', '/access/roles');
+  });
+});
+
+test.describe("a role's history", () => {
+  const HISTORY = `/admin/v1/roles/${ROLE.lagos}/history`;
+
+  test('lists the rows newest first: when, what and who; Show more reads the next page', async ({
+    page,
+  }) => {
+    const console = await open(page, `/access/roles/${ROLE.lagos}`);
+    await expect(page.getByRole('tab')).toHaveText(['Permissions', 'Holders', 'History']);
+    // Arrow keys reach the third tab, and wrap back to the first.
+    await page.getByRole('tab', { name: 'Holders' }).click();
+    await page.keyboard.press('ArrowRight');
+    const tab = page.getByRole('tab', { name: 'History' });
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect(tab).toBeFocused();
+    const panel = page.getByRole('tabpanel', { name: 'History' });
+    const rows = panel.getByRole('list').getByRole('listitem');
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(0)).toContainText('21 Nov 2026');
+    await expect(rows.nth(0)).toContainText("Sent for approval: Change a role's permissions");
+    // Pending: the requester, with no approver yet.
+    await expect(rows.nth(0)).toContainText('Bola Admin');
+    await expect(rows.nth(0)).not.toContainText('approved by');
+    await expect(rows.nth(0)).toContainText('Reason: Night shift cover');
+    await expect(rows.nth(1)).toContainText(
+      'Granted to Tobi Admin (City: Lagos, ends 31 Dec 2026)',
+    );
+    // The executed grant, written by its approver, reads as board A05b draws it (TRX-195).
+    await expect(rows.nth(1)).toContainText('Femi Ojo · approved by Kemi Admin');
+    // No approval: the actor alone.
+    await expect(rows.nth(2)).toContainText('Grant to Bola Admin ended');
+    await expect(rows.nth(2)).toContainText('Kemi Admin');
+    await expect(rows.nth(2)).not.toContainText('approved by');
+    expect(queries(console, HISTORY)).toEqual(['limit=25']);
+
+    await panel.getByRole('button', { name: 'Show more' }).click();
+    await expect(rows).toHaveCount(5);
+    await expect(rows.nth(3)).toContainText('Role edited: Name');
+    // Board A05b's "{requester} · approved by {approver}" (TRX-195, GAP-MOD01-60).
+    await expect(rows.nth(3)).toContainText('Bola Admin · approved by Kemi Admin');
+    await expect(rows.nth(4)).toContainText('Role created as a copy of Badge and media reviewer');
+    await expect(rows.nth(4)).toContainText('Bola Admin · approved by Kemi Admin');
+    await expect(rows.nth(4)).toContainText('2 Nov 2026');
+    await expect(panel.getByRole('button', { name: 'Show more' })).toHaveCount(0);
+    expect(queries(console, HISTORY)).toEqual(['limit=25', `limit=25&cursor=${HISTORY_CURSOR}`]);
+
+    await tab.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByRole('tab', { name: 'Permissions' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
+
+  test('says when nothing has been recorded for the role', async ({ page }) => {
+    await open(page, `/access/roles/${ROLE.reviewer}`);
+    await page.getByRole('tab', { name: 'History' }).click();
+    await expect(page.getByTestId('role.history-empty')).toContainText(
+      'Nothing has been recorded for this role yet.',
+    );
+  });
+
+  test('shows the error with its reference, and tries again', async ({ page }) => {
+    await mockSystem(page);
+    const console = await fakeConsoleApi(page, { permissions: ALL });
+    answerRbac(console);
+    let refuse = true;
+    console.answer('GET /admin/v1/roles/{role_id}/history', () =>
+      refuse
+        ? { status: 503, json: { status: 503, reason: 'unavailable', request_id: 'req_hist_1' } }
+        : {
+            status: 200,
+            json: { items: [], next_cursor: null, prev_cursor: null, has_more: false },
+          },
+    );
+    await page.goto(`/access/roles/${ROLE.lagos}`);
+    await page.getByRole('tab', { name: 'History' }).click();
+    await expect(page.getByText("We couldn't load this role's history.")).toBeVisible();
+    await expect(page.getByText('req_hist_1', { exact: true })).toBeVisible();
+    refuse = false;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByTestId('role.history-empty')).toBeVisible();
+  });
+
+  test('is not reachable without `roles.read`: the page itself is refused', async ({ page }) => {
+    await mockSystem(page);
+    const console = await fakeConsoleApi(page, { permissions: ['admins.read'] });
+    answerRbac(console);
+    await page.goto(`/access/roles/${ROLE.lagos}`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText("You can't open this page");
+    await expect(page.getByRole('tab')).toHaveCount(0);
+    expect(queries(console, HISTORY)).toEqual([]);
+  });
+
+  test('shows a refusal from the API with its reference', async ({ page }) => {
+    const console = await open(page, `/access/roles/${ROLE.lagos}`);
+    console.answer('GET /admin/v1/roles/{role_id}/history', () => ({
+      status: 403,
+      json: { status: 403, reason: 'permission', request_id: 'req_hist_2' },
+    }));
+    await page.getByRole('tab', { name: 'History' }).click();
+    await expect(page.getByText("We couldn't load this role's history.")).toBeVisible();
+    await expect(page.getByText('req_hist_2', { exact: true })).toBeVisible();
   });
 });
 
@@ -336,5 +448,20 @@ test.describe('accessibility', () => {
         }
       });
     }
+  }
+  for (const theme of ['light', 'dark'] as const) {
+    test(`a role's History tab has no violations in the ${theme} theme at every width`, async ({
+      page,
+    }) => {
+      await open(page, `/access/roles/${ROLE.lagos}`, {}, theme);
+      await page.getByRole('tab', { name: 'History' }).click();
+      await page.getByRole('button', { name: 'Show more' }).click();
+      await expect(page.getByTestId('role.history-list').getByRole('listitem')).toHaveCount(5);
+      for (const width of WIDTHS) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+        expect(await violations(page)).toEqual([]);
+      }
+    });
   }
 });

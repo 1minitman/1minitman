@@ -1,9 +1,10 @@
 import { Button, Field, Notice, TextInput } from '@1minitman/ui-web';
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 import { adminRefusal, useAdminWrite } from '../access/admin-actions';
-import { rolesQuery, useHolds } from '../access/rbac-queries';
+import { ScopeChoice, ScopeValue } from '../access/grant-actions';
+import { grantsQuery, roleQuery, rolesQuery, useCityNames, useHolds } from '../access/rbac-queries';
 import {
   ErrorSummary,
   LoadFailed,
@@ -14,27 +15,56 @@ import {
   useSent,
 } from '../access/rbac-ui';
 import { isStepUpCancelled } from '../auth/step-up';
-import { inviteBody, inviteErrors, type InviteDraft, type InviteField } from '../lib/admin-writes';
+import {
+  inviteBody,
+  inviteErrors,
+  limitOf,
+  type InviteDraft,
+  type InviteError,
+  type InviteField,
+} from '../lib/admin-writes';
 import { t } from '../lib/i18n';
-import { sortRoles } from '../lib/rbac';
+import {
+  dayOf,
+  grantScopes,
+  sortRoles,
+  type GrantLimit,
+  type GrantScope,
+  type Role,
+} from '../lib/rbac';
 import { PageHeader } from '../shell/page-header';
 
 // Admin spec A08 `/access/admins/invite` (MOD-01-ADM-06b): full name, display name, work e-mail,
-// one or more roles and a reason; a request a second admin approves (rule 7). Each role is granted
-// everywhere; a narrower grant is made with "Grant a role" once the admin exists. The staff
-// domains are the API's to check (`admin.allowed_email_domains`, rule 45).
+// one or more roles and a reason; a request a second admin approves (rule 7). Each chosen role
+// takes a scope and an end as "Grant a role" does (GAP-MOD01-52, P-0315): only the kinds its
+// permissions allow ([ADM A06], rule 29), and an end when someone else holds Super admin (rule 5).
+// The staff domains are the API's to check (`admin.allowed_email_domains`, rule 45).
 
 export const Route = createFileRoute('/access/admins/invite')({ component: InvitePage });
 
-const FIELD_ID: Record<InviteField, string> = {
+const FIELD_ID: Record<Exclude<InviteField, 'scope_value' | 'ends'>, string> = {
   full_name: 'ai-full',
   display_name: 'ai-display',
   email: 'ai-email',
   roles: 'ai-roles',
   reason: 'ai-reason',
 };
+const SUPER_ADMIN = 'super_admin';
 
-const EMPTY: InviteDraft = { fullName: '', displayName: '', email: '', roleIds: [], reason: '' };
+/** The id of a field: a role's scope value and end are one per role. */
+const fieldId = ({ field, roleId }: Pick<InviteError, 'field' | 'roleId'>) =>
+  field === 'scope_value' || field === 'ends' ? `ai-${field}-${roleId ?? ''}` : FIELD_ID[field];
+
+const tomorrow = () => dayOf(Date.now() + 86_400_000);
+
+const EMPTY: InviteDraft = {
+  fullName: '',
+  displayName: '',
+  email: '',
+  roleIds: [],
+  limits: {},
+  reason: '',
+};
 
 function InvitePage() {
   const { me, holds } = useHolds();
@@ -68,13 +98,36 @@ function InviteForm() {
   const [draft, setDraft] = useState<InviteDraft>(EMPTY);
   const [tried, setTried] = useState(false);
   const [refusal, setRefusal] = useState<string>();
-  const errors = inviteErrors(draft);
+  // Each chosen role's permissions, for the scopes it allows.
+  const details = useQueries({ queries: draft.roleIds.map((roleId) => roleQuery(roleId)) });
+  const superRole = roles.data?.items.find((role) => role.key === SUPER_ADMIN);
+  const superChosen = superRole !== undefined && draft.roleIds.includes(superRole.id);
+  const superHolders = useQuery({
+    ...grantsQuery({ role_id: superRole?.id ?? '', status: 'live' }),
+    enabled: superChosen,
+  });
+  // The invited admin holds nothing yet: any live grant but break-glass is someone else's.
+  const endRequired = new Set<string>(
+    superRole && superChosen && (superHolders.data?.items ?? []).some((g) => !g.is_break_glass)
+      ? [superRole.id]
+      : [],
+  );
+  const errors = inviteErrors(draft, { endRequired });
   const done = sent.length > 0;
-  const errorOf = (field: InviteField) => {
-    const found = errors.find((error) => error.field === field);
+  const errorOf = (field: InviteField, roleId?: string) => {
+    const found = errors.find((error) => error.field === field && error.roleId === roleId);
     return tried && found ? t(found.message) : undefined;
   };
   const update = (patch: Partial<InviteDraft>) => setDraft((current) => ({ ...current, ...patch }));
+  const setLimit = (roleId: string, patch: Partial<GrantLimit>) =>
+    setDraft((current) => ({
+      ...current,
+      limits: { ...current.limits, [roleId]: { ...limitOf(current, roleId), ...patch } },
+    }));
+  const scopesOf = (roleId: string): readonly GrantScope[] => {
+    const detail = details[draft.roleIds.indexOf(roleId)]?.data;
+    return detail ? grantScopes(detail.permissions) : ['global'];
+  };
 
   if (roles.isPending) return <Loading />;
   if (roles.isError) {
@@ -109,7 +162,15 @@ function InviteForm() {
     <div className="flex max-w-2xl flex-col gap-4" data-testid="invite.form">
       {tried && errors.length > 0 ? (
         <ErrorSummary
-          errors={errors.map((error) => ({ id: FIELD_ID[error.field], message: t(error.message) }))}
+          errors={errors.map((error) => ({
+            id: fieldId(error),
+            message: error.roleId
+              ? t('admin.admins.invite_role_error', {
+                  role: listed.find((role) => role.id === error.roleId)?.name ?? '',
+                  message: t(error.message),
+                })
+              : t(error.message),
+          }))}
         />
       ) : null}
       <Field
@@ -180,22 +241,42 @@ function InviteForm() {
         <p id="ai-roles-hint" className="text-body-sm text-fg-2">
           {t('admin.admins.invite_roles_hint')}
         </p>
-        {listed.map((role) => (
-          <label key={role.id} className="inline-flex items-center gap-2 text-body">
-            <input
-              type="checkbox"
-              checked={draft.roleIds.includes(role.id)}
-              onChange={(event) =>
-                update({
-                  roleIds: event.target.checked
-                    ? [...draft.roleIds, role.id]
-                    : draft.roleIds.filter((id) => id !== role.id),
-                })
-              }
-            />
-            {role.name}
-          </label>
-        ))}
+        {listed.map((role) => {
+          const chosen = draft.roleIds.includes(role.id);
+          return (
+            <div key={role.id} className="flex flex-col gap-2">
+              <label className="inline-flex items-center gap-2 text-body">
+                <input
+                  type="checkbox"
+                  checked={chosen}
+                  onChange={(event) =>
+                    setDraft((current) => {
+                      const { [role.id]: _dropped, ...limits } = current.limits;
+                      return {
+                        ...current,
+                        roleIds: event.target.checked
+                          ? [...current.roleIds, role.id]
+                          : current.roleIds.filter((id) => id !== role.id),
+                        limits,
+                      };
+                    })
+                  }
+                />
+                {role.name}
+              </label>
+              {chosen ? (
+                <RoleLimit
+                  role={role}
+                  scopes={scopesOf(role.id)}
+                  limit={limitOf(draft, role.id)}
+                  onChange={(patch) => setLimit(role.id, patch)}
+                  endRequired={endRequired.has(role.id)}
+                  errorOf={(field) => errorOf(field, role.id)}
+                />
+              ) : null}
+            </div>
+          );
+        })}
         {errorOf('roles') ? (
           <p className="text-body-sm font-bold text-error" data-testid="invite.roles-error">
             {errorOf('roles')}
@@ -227,6 +308,73 @@ function InviteForm() {
           </Button>
         )}
       </div>
+    </div>
+  );
+}
+
+/** A chosen role's scope and end, under its box: "Grant a role"'s fields, one set per role. */
+function RoleLimit({
+  role,
+  scopes,
+  limit,
+  onChange,
+  endRequired,
+  errorOf,
+}: {
+  role: Role;
+  scopes: readonly GrantScope[];
+  limit: GrantLimit;
+  onChange: (patch: Partial<GrantLimit>) => void;
+  endRequired: boolean;
+  errorOf: (field: 'scope_value' | 'ends') => string | undefined;
+}) {
+  const cities = useCityNames(limit.scope === 'city');
+  const ends = fieldId({ field: 'ends', roleId: role.id });
+  return (
+    <div
+      className="ml-6 flex flex-col gap-3 border-l border-border pl-4"
+      data-testid={`invite.limit.${role.key}`}
+    >
+      <ScopeChoice
+        name={`invite-scope-${role.id}`}
+        legend={t('admin.admins.invite_limit_to', { role: role.name })}
+        scopes={scopes}
+        value={limit.scope}
+        onChange={(scope) => onChange({ scope, scopeValue: '' })}
+        roleName={role.name}
+        testId={`invite.scope.${role.key}`}
+      />
+      {limit.scope === 'global' ? null : (
+        <ScopeValue
+          id={fieldId({ field: 'scope_value', roleId: role.id })}
+          testId={`invite.value.${role.key}`}
+          scope={limit.scope}
+          value={limit.scopeValue}
+          onChange={(scopeValue) => onChange({ scopeValue })}
+          error={errorOf('scope_value')}
+          cities={cities}
+        />
+      )}
+      <Field
+        id={ends}
+        label={t('admin.admins.invite_ends', { role: role.name })}
+        requirement={t(endRequired ? 'admin.common.required' : 'admin.common.optional')}
+        required={endRequired}
+        hint={t(endRequired ? 'admin.grant.ends_second_super' : 'admin.grant.ends_hint')}
+        error={errorOf('ends')}
+        className="w-64"
+      >
+        {(control) => (
+          <TextInput
+            {...control}
+            type="date"
+            min={tomorrow()}
+            value={limit.ends}
+            onChange={(event) => onChange({ ends: event.target.value })}
+            data-testid={`invite.ends.${role.key}`}
+          />
+        )}
+      </Field>
     </div>
   );
 }

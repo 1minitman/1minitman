@@ -75,7 +75,7 @@ export interface LoginAttempt {
   step: 'password' | 'mfa' | 'invite';
   success: boolean;
   failureReason: string | null;
-  /** ISO 3166 alpha-2 from the edge (`CF-IPCountry`), or null (TRX-121). */
+  /** ISO 3166 alpha-2 from the admin edge (`X-Admin-Edge-Country`), or null (TRX-121, TRX-185). */
   ipCountry: string | null;
 }
 
@@ -85,7 +85,8 @@ export interface Caller {
   userAgent: string | null;
   requestId?: string;
   /**
-   * The country the edge reports for the address (`CF-IPCountry`, DEC-009), upper-case alpha-2;
+   * The country the admin edge Worker reports for the address (`X-Admin-Edge-Country`, from
+   * `request.cf.country`; DEC-009 as amended by TRX-185), upper-case alpha-2;
    * absent when unknown (`XX`, `T1` or missing). City and network are not sent yet
    * (GAP-MOD01-32).
    */

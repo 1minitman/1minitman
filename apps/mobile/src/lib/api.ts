@@ -5,7 +5,7 @@ import type { z } from 'zod';
 import { useSessionStore } from '@/stores/session';
 import { appInfo } from './app-info';
 import { env } from './env';
-import { clientError, errorFromResponse, isAppError } from './errors';
+import { AppError, clientError, errorFromResponse, isAppError } from './errors';
 import { REQUEST_POLICY } from './policy';
 
 // Named by GAP-MOD00-39 (b); the API's request metrics read them.
@@ -18,7 +18,37 @@ export interface ApiFetchOptions {
   platform: string | undefined;
   version: string;
   accessToken: () => string | null;
+  /**
+   * The auth client's refresh (MOD-03-MOB-01): the next access token, or null when the session
+   * has ended. Without it a `401` reaches the caller as it is.
+   */
+  refresh?: () => Promise<string | null>;
+  /** When the current access token stops working, in epoch milliseconds; null when unknown. */
+  accessTokenExpiresAt?: () => number | null;
+  now?: () => number;
 }
+
+/** An access token this close to its end is refreshed before the call, not after a `401`. */
+export const REFRESH_AHEAD_MS = 30_000;
+
+/**
+ * The `401` reasons that say the access token itself was refused (`platform/auth/member.ts`): no
+ * token or an expired one (`unauthenticated`), or a revoked session (`session_expired`).
+ */
+export const TOKEN_REFUSALS: ReadonlySet<string> = new Set(['unauthenticated', 'session_expired']);
+
+/** The refusal a call gets, without being sent, when its session has ended. */
+const sessionEnded = () =>
+  new AppError({
+    reason: 'session_expired',
+    status: 401,
+    requestId: null,
+    retry: 'never',
+    fields: [],
+    upsell: null,
+    until: null,
+    retryAfterSeconds: null,
+  });
 
 const parseJson = (body: string): unknown => {
   try {
@@ -28,21 +58,12 @@ const parseJson = (body: string): unknown => {
   }
 };
 
-/**
- * The `fetch` every API call goes through. It says which build is calling, signs the request
- * when a member is signed in, gives up after the timeout, and turns every failure into an
- * `AppError` (1MM-STD-13 section 6.1), so a call either returns data or throws one.
- *
- * Refreshing an expired access token is the auth module's (MOD-03): `session_expired` reaches
- * the caller as an `AppError` of the `auth` class until then.
- */
-export const createApiFetch =
+const sendWith =
   (options: ApiFetchOptions) =>
-  async (input: Request): Promise<Response> => {
+  async (input: Request, token: string | null): Promise<Response> => {
     const headers = new Headers(input.headers);
     if (options.platform) headers.set(CLIENT_PLATFORM_HEADER, options.platform);
     headers.set(CLIENT_VERSION_HEADER, options.version);
-    const token = options.accessToken();
     if (token) headers.set('Authorization', `Bearer ${token}`);
 
     const controller = new AbortController();
@@ -89,6 +110,50 @@ export const createApiFetch =
     }
   };
 
+/**
+ * The `fetch` every API call goes through. It says which build is calling, signs the request
+ * when a member is signed in, gives up after the timeout, and turns every failure into an
+ * `AppError` (1MM-STD-13 section 6.1), so a call either returns data or throws one.
+ *
+ * With `refresh` (MOD-03-MOB-01): an access token within `REFRESH_AHEAD_MS` of its end is renewed
+ * first, and a signed call refused because of its access token (`TOKEN_REFUSALS`) is sent once
+ * more with a renewed token. Any other `401`, such as a wrong current password
+ * (`invalid_credentials`, which counts toward the pause), reaches the caller as it is, and so does
+ * the refusal when the session has ended.
+ */
+export const createApiFetch = (options: ApiFetchOptions) => {
+  const send = sendWith(options);
+  return async (input: Request): Promise<Response> => {
+    let token = options.accessToken();
+    const { refresh } = options;
+    if (!token || !refresh) return send(input, token);
+    const expiresAt = options.accessTokenExpiresAt?.() ?? null;
+    const now = (options.now ?? Date.now)();
+    if (expiresAt !== null && expiresAt - now <= REFRESH_AHEAD_MS) token = await refresh();
+    // A signed call with no session left can only be refused: it is not sent.
+    if (!token) throw sessionEnded();
+    // The body can be read once: a copy is kept for the one retry.
+    const again = input.clone();
+    try {
+      return await send(input, token);
+    } catch (thrown) {
+      if (!isAppError(thrown) || thrown.status !== 401 || !TOKEN_REFUSALS.has(thrown.reason)) {
+        throw thrown;
+      }
+      const renewed = await refresh();
+      if (!renewed) throw thrown;
+      return send(again, renewed);
+    }
+  };
+};
+
+let refreshHandler: (() => Promise<string | null>) | null = null;
+
+/** The auth client (`lib/auth/session`) says how an access token is renewed. */
+export const setAccessTokenRefresh = (handler: (() => Promise<string | null>) | null) => {
+  refreshHandler = handler;
+};
+
 /** Typed client for the member surface (/v1), generated from the API's OpenAPI document. */
 export const api = createMemberClient({
   baseUrl: env.apiUrl,
@@ -98,6 +163,8 @@ export const api = createMemberClient({
     platform: appInfo.platform,
     version: appInfo.version,
     accessToken: () => useSessionStore.getState().accessToken,
+    accessTokenExpiresAt: () => useSessionStore.getState().accessTokenExpiresAt,
+    refresh: () => (refreshHandler ? refreshHandler() : Promise.resolve(null)),
   }),
 });
 
