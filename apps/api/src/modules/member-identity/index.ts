@@ -187,6 +187,9 @@ export type {
   AbuseHitRecorder,
   AbuseVerdict,
 } from './application/abuse-rules';
+// The same evaluator for every text surface (ruling R9): MOD-04's prompts use it on `prompt_text`.
+export { createAbuseRuleEvaluator } from './application/abuse-rules';
+export { postgresAbuseHitRecorder, postgresAbuseRuleSource } from './infrastructure/signup-store';
 export { mountSignupRoutes, type SignupRoutesDeps } from './http/signup-routes';
 
 // GAP-MOD03-62, GAP-MOD03-63: the account status the member guard reads.

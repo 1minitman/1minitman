@@ -4,6 +4,7 @@ import { INBOX_CHANGED_EVENT } from '@1minitman/contracts';
 import { RedisClient } from 'bun';
 import { createApp } from './app';
 import { loadEnv } from './config/env';
+import { createPromptsModule } from './modules/profile-prompts';
 import {
   createAdminAccess,
   createPasskeyVerifier,
@@ -460,6 +461,8 @@ const memberPhone = memberSignIn
     })
   : null;
 // MOD-03-API-06b: D17's sign-in methods, beside the providers they link.
+// MOD-04-API-03: PM8 prompts. Profile strength (API-01) is recomputed on each change once it lands.
+const memberPrompts = createPromptsModule({ database, config: platformConfig, logger });
 const memberSignInMethods = memberOAuth
   ? createSignInMethodsModule({
       database,
@@ -534,6 +537,7 @@ const app = createApp({
     memberSetup,
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
+    memberPrompts,
     memberAnnouncements: createMemberAnnouncements(database),
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),
