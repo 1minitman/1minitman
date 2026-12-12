@@ -14,8 +14,6 @@ const EXPECTED = [
   'GET /v1/specs/:userId',
   // MOD-07-API-06
   'GET /v1/likes',
-  'GET /v1/likes/summary',
-  'PUT /v1/me/likes-filter',
   'GET /v1/matches/:id',
   // MOD-07-API-07
   'PUT /v1/me/status',
