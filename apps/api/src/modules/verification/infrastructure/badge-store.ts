@@ -26,6 +26,9 @@ export interface BadgeOverview {
   } | null;
 }
 
+/** The largest `smallint`, the type of `vibe_tags.id`. */
+const SMALLINT_MAX = 32767;
+
 const iso = (column: string) =>
   sql`to_char(${sql.identifier(column)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
@@ -55,9 +58,11 @@ export const postgresBadgeStore = (database: Database) => ({
   ): Promise<{ vibe_tag_ids: number[]; application: BadgeApplicationView | null }> =>
     withMemberTx(database, memberId, async (tx) => {
       const ids = input.vibe_tag_ids;
+      // `vibe_tags.id` is a smallint: a larger id cannot be a tag (and would not cast).
+      const castable = ids.filter((id) => id <= SMALLINT_MAX);
       const active = await tx.execute<{ id: number }>(sql`
         SELECT id FROM vibe_tags
-         WHERE id = ANY(${`{${ids.join(',')}}`}::smallint[]) AND is_active`);
+         WHERE id = ANY(${`{${castable.join(',')}}`}::smallint[]) AND is_active`);
       const known = new Set(active.map((row) => Number(row.id)));
       const missing = ids.filter((id) => !known.has(id));
       if (missing.length > 0) {
