@@ -1,6 +1,7 @@
 export { assertObjectKey, trimTrailingSlashes } from './keys';
 export {
   deleteObject,
+  getObjectBytes,
   getObjectText,
   headObject,
   MAX_SINGLE_PUT_BYTES,
