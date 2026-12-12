@@ -1,21 +1,32 @@
-// MOD-06-API-07: admin review (queue, claim, decide, QA)
+// MOD-06 Black Badge verification. Each task adds its own block of exports.
+
+// MOD-06-API-02 (P-0410, TRX-221): the application lifecycle and the step tracker, for the step
+// endpoints of MOD-06-API-03, -04 and -05; B0 and B7.
 export {
-  badgeEvents,
-  banRequesterFrom,
-  createBadgeReviewModule,
-  MEMBER_BAN_ACTION,
-  registerBadgeQueue,
-} from './admin-review-module';
+  capturePendingAction,
+  ensureDraft,
+  mainPhotoAccepted,
+  markStepDone,
+  readApplicationView,
+  type BadgeApplicationView,
+  type BadgeContext,
+} from './infrastructure/application-store';
+export { derivedSteps, effectiveSteps, RECORDED_STEPS, type BadgeStep } from './domain/steps';
+export { suggestVibes } from './domain/vibes';
 export {
-  createBadgeReview,
-  type BadgeReview,
-  type BadgeReviewDeps,
-} from './application/review-service';
-export type { BanRequester } from './application/review-ports';
-export { planBadgeDecision, NEVER_A_FIX_STEP } from './domain/review-decision';
-export { mountBadgeAdminRoutes, type BadgeRoutesDeps } from './http/admin-review-routes';
+  postgresBadgeStore,
+  type BadgeOverview,
+  type BadgeStore,
+} from './infrastructure/badge-store';
+export { mountBadgeRoutes, type BadgeRoutesDeps } from './http/badge-routes';
+
+// MOD-06-API-06 (P-0416, TRX-225): PM4 and biometric consent withdrawal (rule 21).
 export {
-  BADGE_CASE_KIND,
-  BADGE_PERMISSION,
-  postgresBadgeReviewStore,
-} from './infrastructure/review-store';
+  ENTITLEMENTS_CHANGED_EVENT,
+  postgresVerificationStore,
+  WITHDRAW_REASON,
+  WITHDRAW_SCREEN,
+  type MyVerification,
+  type VerificationStore,
+} from './infrastructure/verification-store';
+export { mountVerificationRoutes, type VerificationRoutesDeps } from './http/verification-routes';
