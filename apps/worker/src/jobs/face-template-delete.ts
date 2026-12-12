@@ -24,8 +24,17 @@ export interface FaceTemplateDeleteDeps {
   cipher: FieldCipher | null;
 }
 
+/**
+ * The ban hold (interim, coordinator 12 Dec 2026, pending DEC-021; TRX-225): a template a ban holds
+ * as evidence (`retained_for_ban`, rule 13's retention) stays at the vendor and with us after a
+ * withdrawal. Set to false to delete regardless: this one line is the whole switch.
+ */
+export const BAN_HOLD_KEEPS_TEMPLATE = true;
+
 export interface FaceTemplateDeleteOutcome {
   deleted: number;
+  /** Withdrawn templates kept because a ban holds them (BAN_HOLD_KEEPS_TEMPLATE); counted each run. */
+  heldForBan: number;
   /** The vendor threw: retried on the next run. */
   failed: number;
   /** The sealed reference would not open (edited or wrong key): logged, left for a person. */
@@ -51,7 +60,8 @@ interface WaitingRow {
  * - Idempotent: the vendor treats "already gone" as success, and the UPDATE re-checks that the row
  *   is still marked and still waiting, so a second worker or a retry changes nothing. A template
  *   enrolled again between the read and the UPDATE is left alone.
- * - `retained_for_ban` rows are not touched: a ban holds the template as evidence.
+ * - While BAN_HOLD_KEEPS_TEMPLATE holds, `retained_for_ban` rows are not touched (a ban holds the
+ *   template as evidence) and each run counts them.
  * - No field key: the run stops before calling the vendor and the rows wait. A reference that will
  *   not open is logged by member id and skipped; the vendor throwing is logged and retried.
  */
@@ -69,8 +79,16 @@ export const deleteWithdrawnTemplates = async (
   } = {},
 ): Promise<FaceTemplateDeleteOutcome> => {
   const scope = onlyUsers ? [...onlyUsers] : null;
+  const scoped = scope ? database.sql`AND user_id = ANY(${scope}::uuid[])` : database.sql``;
+  const banHold = BAN_HOLD_KEEPS_TEMPLATE ? database.sql`AND NOT retained_for_ban` : database.sql``;
+  const [held] = BAN_HOLD_KEEPS_TEMPLATE
+    ? await database.sql<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM face_templates
+         WHERE deleted_at IS NOT NULL AND vendor_deleted_at IS NULL AND retained_for_ban ${scoped}`
+    : [{ n: 0 }];
   const outcome: FaceTemplateDeleteOutcome = {
     deleted: 0,
+    heldForBan: held?.n ?? 0,
     failed: 0,
     unreadable: 0,
     stopped: null,
@@ -81,8 +99,7 @@ export const deleteWithdrawnTemplates = async (
       SELECT user_id::text AS user_id, vendor, vendor_template_ref_enc AS ref,
              to_char(deleted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS deleted_at
         FROM face_templates
-       WHERE deleted_at IS NOT NULL AND vendor_deleted_at IS NULL AND NOT retained_for_ban
-         ${scope ? database.sql`AND user_id = ANY(${scope}::uuid[])` : database.sql``}
+       WHERE deleted_at IS NOT NULL AND vendor_deleted_at IS NULL ${banHold} ${scoped}
          ${
            after
              ? database.sql`AND (deleted_at, user_id) > (${after.at}::timestamptz, ${after.id}::uuid)`
@@ -124,7 +141,7 @@ export const deleteWithdrawnTemplates = async (
            SET vendor_deleted_at = now(), vendor_template_ref_enc = '\\x'::bytea,
                dedupe_fingerprint = NULL
          WHERE user_id = ${row.user_id}::uuid AND deleted_at = ${row.deleted_at}::timestamptz
-           AND vendor_deleted_at IS NULL AND NOT retained_for_ban`;
+           AND vendor_deleted_at IS NULL ${banHold}`;
       if (done.count > 0) outcome.deleted += 1;
     }
     const last = page[page.length - 1]!;

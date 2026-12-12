@@ -11,6 +11,7 @@ import { databaseTestsReady, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import type { LivenessVendorDeletion } from '../verification/liveness-vendor';
 import {
+  BAN_HOLD_KEEPS_TEMPLATE,
   createFaceTemplateDelete,
   deleteWithdrawnTemplates,
   FACE_TEMPLATE_DELETE_BATCH,
@@ -95,13 +96,15 @@ describe.skipIf(!databaseTestsReady)('face_template.delete', () => {
     const outcome = await deleteWithdrawnTemplates(worker, { vendor, cipher }, recordingLogger(), {
       onlyUsers: [a, b, live, banned],
     });
-    expect(outcome).toEqual({ deleted: 2, failed: 0, unreadable: 0, stopped: null });
+    expect(outcome).toEqual({ deleted: 2, heldForBan: 1, failed: 0, unreadable: 0, stopped: null });
     expect(calls.map((c) => c.ref).sort()).toEqual([`ref-${a}`, `ref-${b}`].sort());
     expect(calls.every((c) => c.vendor === 'aws_rekognition')).toBe(true);
     for (const id of [a, b]) {
       expect(await rowOf(id)).toEqual({ vendor_deleted: true, ref_bytes: 0, fingerprint: false });
     }
-    // A template still held, and one a ban holds as evidence, are never touched.
+    // A template still held, and (interim, pending DEC-021) one a ban holds as evidence, are
+    // never touched; the held one is counted.
+    expect(BAN_HOLD_KEEPS_TEMPLATE).toBe(true);
     for (const id of [live, banned]) {
       expect((await rowOf(id)).vendor_deleted).toBe(false);
       expect((await rowOf(id)).fingerprint).toBe(true);
@@ -133,7 +136,7 @@ describe.skipIf(!databaseTestsReady)('face_template.delete', () => {
     const outcome = await deleteWithdrawnTemplates(worker, { vendor, cipher }, logger, {
       onlyUsers: [bad, good],
     });
-    expect(outcome).toEqual({ deleted: 1, failed: 1, unreadable: 0, stopped: null });
+    expect(outcome).toEqual({ deleted: 1, heldForBan: 0, failed: 1, unreadable: 0, stopped: null });
     expect((await rowOf(bad)).vendor_deleted).toBe(false);
     expect((await rowOf(good)).vendor_deleted).toBe(true);
     expect(logger.lines).toContainEqual({
@@ -152,6 +155,42 @@ describe.skipIf(!databaseTestsReady)('face_template.delete', () => {
     expect((await rowOf(bad)).vendor_deleted).toBe(true);
   });
 
+  test('a template enrolled again during the vendor call keeps its new reference and still waits', async () => {
+    const reenrolled = await template();
+    const rewithdrawn = await template();
+    const fresh = new Uint8Array([9, 9, 9]);
+    // The vendor call races a new enrolment (the upsert clears deleted_at), and for the second
+    // member a new enrolment then a second withdrawal (a newer deleted_at).
+    const vendor: LivenessVendorDeletion = {
+      name: 'racing',
+      deleteTemplate: async () => {
+        await worker.sql`
+          UPDATE face_templates SET deleted_at = NULL, vendor_template_ref_enc = ${Buffer.from(fresh)}
+           WHERE user_id = ${reenrolled}`;
+        await worker.sql`
+          UPDATE face_templates SET deleted_at = now() + interval '1 second',
+                 vendor_template_ref_enc = ${Buffer.from(fresh)}
+           WHERE user_id = ${rewithdrawn}`;
+      },
+      deleteSessionVideo: () => Promise.resolve(),
+    };
+    const outcome = await deleteWithdrawnTemplates(worker, { vendor, cipher }, recordingLogger(), {
+      onlyUsers: [reenrolled],
+    });
+    expect(outcome.deleted).toBe(0);
+    const second = await deleteWithdrawnTemplates(worker, { vendor, cipher }, recordingLogger(), {
+      onlyUsers: [rewithdrawn],
+    });
+    expect(second.deleted).toBe(0);
+    for (const id of [reenrolled, rewithdrawn]) {
+      const [row] = await worker.sql<{ vendor_deleted: boolean; ref: Uint8Array }[]>`
+        SELECT vendor_deleted_at IS NOT NULL AS vendor_deleted, vendor_template_ref_enc AS ref
+          FROM face_templates WHERE user_id = ${id}`;
+      expect(row!.vendor_deleted).toBe(false);
+      expect([...row!.ref]).toEqual([...fresh]);
+    }
+  });
+
   test('an unreadable reference is logged by member id and skipped, never recorded as deleted', async () => {
     const id = await template({ sealed: new Uint8Array([1, 2, 3]) });
     const logger = recordingLogger();
@@ -159,7 +198,7 @@ describe.skipIf(!databaseTestsReady)('face_template.delete', () => {
     const outcome = await deleteWithdrawnTemplates(worker, { vendor, cipher }, logger, {
       onlyUsers: [id],
     });
-    expect(outcome).toEqual({ deleted: 0, failed: 0, unreadable: 1, stopped: null });
+    expect(outcome).toEqual({ deleted: 0, heldForBan: 0, failed: 0, unreadable: 1, stopped: null });
     expect(calls).toEqual([]);
     expect((await rowOf(id)).vendor_deleted).toBe(false);
     expect(logger.lines).toContainEqual({
@@ -176,7 +215,7 @@ describe.skipIf(!databaseTestsReady)('face_template.delete', () => {
       await deleteWithdrawnTemplates(worker, { vendor, cipher: null }, recordingLogger(), {
         onlyUsers: [id],
       }),
-    ).toEqual({ deleted: 0, failed: 0, unreadable: 0, stopped: 'no_field_key' });
+    ).toEqual({ deleted: 0, heldForBan: 0, failed: 0, unreadable: 0, stopped: 'no_field_key' });
     const unavailable = {
       ...cipher,
       decrypt: () => Promise.reject(new FieldEncryptionUnavailableError('no key')),
