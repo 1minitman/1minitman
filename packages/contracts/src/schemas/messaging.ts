@@ -469,7 +469,8 @@ export const ConversationRowSchema = z
     kind: ConversationKindSchema,
     state: ConversationStateSchema,
     other_user_id: z.uuid(),
-    other_nickname: z.string(),
+    /** Null when the other member's profile is hidden or blocked: a placeholder (TRX-255). */
+    other_nickname: z.string().nullable(),
     other_photo_url: z.url().nullable(),
     last_message_at: z.iso.datetime().nullable(),
     last_message_preview: z.string().nullable(),
@@ -497,7 +498,8 @@ export const ConversationSearchHitSchema = z
   .object({
     conversation_id: z.uuid(),
     other_user_id: z.uuid(),
-    other_nickname: z.string(),
+    /** Null when the other member's profile is hidden or blocked: a placeholder (TRX-255). */
+    other_nickname: z.string().nullable(),
     other_photo_url: z.url().nullable(),
     /** `nickname` when the other member's name matched; `message` for a message body. */
     matched: z.enum(['nickname', 'message']),
