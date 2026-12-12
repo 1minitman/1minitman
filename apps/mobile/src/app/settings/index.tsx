@@ -1,0 +1,299 @@
+import type { MemberSettingsUpdate } from '@1minitman/contracts';
+import { Button, Skeleton, Text } from '@1minitman/ui-native';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouter, type Href } from 'expo-router';
+import { useState, type ReactNode } from 'react';
+import { Pressable, ScrollView, Switch, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { AuthHeader } from '@/components/auth/auth-header';
+import { ErrorText } from '@/components/feedback';
+import { securityCalls, SESSIONS_KEY } from '@/lib/auth/security';
+import { session } from '@/lib/auth/session';
+import { messageKeyFor, toAppError } from '@/lib/errors';
+import { fillMessage } from '@/lib/format';
+import { messageOr, useTranslate } from '@/lib/i18n';
+import {
+  linkedProviders,
+  ME_KEY,
+  phoneHint,
+  SETTINGS_KEY,
+  settingsCalls,
+  SIGN_IN_METHODS_KEY,
+  type MemberSettings,
+} from '@/lib/settings';
+import { settingsLink, type SettingsLink } from '@/lib/settings-links';
+
+const THEMES = ['system', 'light', 'dark'] as const;
+
+/**
+ * D17 Settings (MOD-03-MOB-08b; board M-D17), the rows the API backs today. ACCOUNT shows the plan,
+ * the e-mail and the devices (both opening PM5), the verification, and the phone and the linked
+ * providers when there are any; PRIVACY & PRESENCE the plan ring and "Active now"; APP the
+ * appearance. Each switch saves at once through `PUT /v1/me/settings` and goes back if refused.
+ * A row whose screen is not built opens nothing (`SETTINGS_LINKS`); a row with neither a screen nor
+ * a value is not shown. Hidden until their APIs land (GAP-MOD03-104): DISCOVERY, NOTIFICATIONS,
+ * read receipts, incognito, trusted contacts, privacy and data, language and delete account.
+ */
+export default function Settings() {
+  const t = useTranslate();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me });
+  const settings = useQuery({ queryKey: SETTINGS_KEY, queryFn: settingsCalls.settings });
+  const methods = useQuery({ queryKey: SIGN_IN_METHODS_KEY, queryFn: settingsCalls.signInMethods });
+  const sessions = useQuery({ queryKey: SESSIONS_KEY, queryFn: securityCalls.sessions });
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const save = async (change: MemberSettingsUpdate) => {
+    const before = settings.data;
+    if (!before) return;
+    setFailure(null);
+    // A read still on its way must not overwrite the change shown below.
+    await queryClient.cancelQueries({ queryKey: SETTINGS_KEY });
+    // Shown at once; the API's answer replaces it, a refusal puts back only the fields this
+    // change touched, so another change that succeeded meanwhile stays.
+    queryClient.setQueryData<MemberSettings>(SETTINGS_KEY, (now) => ({
+      ...(now ?? before),
+      ...change,
+    }));
+    try {
+      queryClient.setQueryData(SETTINGS_KEY, await settingsCalls.update(change));
+    } catch (thrown) {
+      const undo = Object.fromEntries(
+        Object.keys(change).map((field) => [field, before[field as keyof MemberSettings]]),
+      );
+      queryClient.setQueryData<MemberSettings>(SETTINGS_KEY, (now) => ({
+        ...(now ?? before),
+        ...undo,
+      }));
+      setFailure(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+    }
+  };
+
+  const signOut = async () => {
+    if (busy) return;
+    setBusy(true);
+    await session.signOut();
+    router.replace('/');
+  };
+
+  const open = (link: SettingsLink) => {
+    const route = settingsLink(link);
+    return route ? () => router.push(route as Href) : null;
+  };
+  const providers = methods.data ? linkedProviders(methods.data) : null;
+  const phone = methods.data ? phoneHint(methods.data) : null;
+  const loadError = me.error ?? settings.error ?? methods.error ?? sessions.error;
+  const message =
+    failure ??
+    (loadError ? messageOr(t, messageKeyFor(toAppError(loadError)), 'error.internal') : null);
+
+  return (
+    <SafeAreaView className="flex-1 bg-bg" testID="settings">
+      <ScrollView contentContainerClassName="grow px-4 pb-8">
+        <AuthHeader onBack={() => router.back()} title={t('settings.title')} />
+        {message ? (
+          <View className="mt-3">
+            <ErrorText testID="settings.error">{message}</ErrorText>
+          </View>
+        ) : null}
+
+        <Section label={t('settings.account')}>
+          {me.data ? (
+            <>
+              <Row
+                label={t('settings.plan')}
+                value={t(`plan.${me.data.plan}`)}
+                onPress={open('plan')}
+                testID="settings.plan"
+              />
+              <Row
+                label={t('settings.email')}
+                value={me.data.email}
+                onPress={open('security')}
+                testID="settings.email"
+              />
+              {phone ? (
+                <Row
+                  label={t('settings.phone')}
+                  value={phone}
+                  onPress={open('phone')}
+                  testID="settings.phone"
+                />
+              ) : null}
+              {providers ? (
+                <Row
+                  label={t('settings.providers')}
+                  value={t(`settings.providers.${providers}`)}
+                  onPress={open('providers')}
+                  testID="settings.providers"
+                />
+              ) : null}
+              <Row
+                label={t('settings.security')}
+                value={
+                  sessions.data
+                    ? fillMessage(
+                        t(
+                          sessions.data.length === 1
+                            ? 'settings.devices.one'
+                            : 'settings.devices.other',
+                        ),
+                        { count: sessions.data.length },
+                      )
+                    : ''
+                }
+                onPress={open('security')}
+                testID="settings.security"
+              />
+              <Row
+                label={t('settings.verification')}
+                value={me.data.is_verified ? t('settings.verified') : t('settings.notVerified')}
+                onPress={open('verification')}
+                testID="settings.verification"
+              />
+            </>
+          ) : (
+            <Skeleton className="h-52" />
+          )}
+        </Section>
+
+        {settings.data ? (
+          <>
+            <Section label={t('settings.presence')}>
+              <SwitchRow
+                label={t('settings.planRing')}
+                hint={t('settings.planRingHint')}
+                value={settings.data.show_plan_ring}
+                onChange={(on) => void save({ show_plan_ring: on })}
+                testID="settings.planRing"
+              />
+              <SwitchRow
+                label={t('settings.activeNow')}
+                hint={t('settings.activeNowHint')}
+                value={settings.data.show_active_status}
+                onChange={(on) => void save({ show_active_status: on })}
+                testID="settings.activeNow"
+              />
+            </Section>
+            <Section label={t('settings.app')}>
+              <View className="min-h-13 flex-row items-center gap-3 px-3.5 py-1.5">
+                <Text className="flex-1 font-title">{t('settings.appearance')}</Text>
+                <View
+                  accessibilityRole="radiogroup"
+                  accessibilityLabel={t('settings.appearance')}
+                  className="flex-row rounded bg-surface p-0.5"
+                >
+                  {THEMES.map((theme) => {
+                    const on = settings.data.theme === theme;
+                    return (
+                      <Pressable
+                        key={theme}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: on }}
+                        testID={`settings.theme.${theme}`}
+                        onPress={() => (on ? undefined : void save({ theme }))}
+                        className={`h-7 justify-center rounded-sm px-2.5 ${on ? 'bg-bg' : ''}`}
+                      >
+                        <Text variant="caption" className={on ? 'font-title text-fg' : 'text-fg-2'}>
+                          {t(`settings.theme.${theme}`)}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            </Section>
+          </>
+        ) : null}
+
+        <View className="mt-6">
+          <Button
+            label={t('settings.signOut')}
+            variant="ghost"
+            testID="settings.signOut"
+            disabled={busy}
+            onPress={() => void signOut()}
+          />
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const Section = ({ label, children }: { label: string; children: ReactNode }) => (
+  <View>
+    <Text variant="label" className="mb-2 mt-4.5 text-fg-2">
+      {label}
+    </Text>
+    <View className="overflow-hidden rounded border border-border">{children}</View>
+  </View>
+);
+
+/** A row with a value; it opens its screen only when one is built (`onPress`). */
+const Row = ({
+  label,
+  value,
+  onPress,
+  testID,
+}: {
+  label: string;
+  value: string;
+  onPress: (() => void) | null;
+  testID: string;
+}) => {
+  const body = (
+    <>
+      <Text className="flex-1 font-title">{label}</Text>
+      <Text variant="body-sm" className="max-w-[55%] text-fg-2" numberOfLines={1}>
+        {value}
+      </Text>
+      {onPress ? (
+        <Text className="text-fg-3" accessibilityElementsHidden>
+          ›
+        </Text>
+      ) : null}
+    </>
+  );
+  const style = 'min-h-13 flex-row items-center gap-3 border-b border-border px-3.5 py-1.5';
+  return onPress ? (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={`${label}: ${value}`}
+      onPress={onPress}
+      className={style}
+      testID={testID}
+    >
+      {body}
+    </Pressable>
+  ) : (
+    <View accessible accessibilityLabel={`${label}: ${value}`} className={style} testID={testID}>
+      {body}
+    </View>
+  );
+};
+
+const SwitchRow = ({
+  label,
+  hint,
+  value,
+  onChange,
+  testID,
+}: {
+  label: string;
+  hint: string;
+  value: boolean;
+  onChange: (on: boolean) => void;
+  testID: string;
+}) => (
+  <View className="min-h-13 flex-row items-center gap-3 border-b border-border px-3.5 py-1.5">
+    <View className="flex-1">
+      <Text className="font-title">{label}</Text>
+      <Text variant="caption" muted>
+        {hint}
+      </Text>
+    </View>
+    <Switch value={value} onValueChange={onChange} accessibilityLabel={label} testID={testID} />
+  </View>
+);
