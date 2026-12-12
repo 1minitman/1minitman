@@ -23,10 +23,16 @@
 --    superset of 0071's (its messages branch is unchanged); once 0071 is in, ensure_monthly_partitions
 --    calls it for every new partition. roles.sql applies it on every run.
 --
+-- 5. The views over these tables run with the caller's rights (security_invoker), so the policies
+--    above apply through them: v_fresh_matches (matches) and v_likes_received (reactions).
+--    Migration 0071 sets the same; repeated here so 0075's bounds never depend on it.
+--
 -- Run notes
 --   * Run `pnpm db:roles` straight after this file (the function grants live there).
 --   * Every statement is safe to run a second time.
---   * app_readonly does not bypass RLS: it reads none of these tables' rows from now on.
+--   * app_readonly is unaffected: it has no grant on any of these tables (roles.sql grants it
+--     eight aggregate views only), and those views and materialized views run as their owner, which
+--     owns the base tables and is not held by their row policies.
 --   * Down: drop the policies and functions added here, disable row-level security on the eight
 --     tables, restore reactions_insert and the earlier reactions_own, and spend_spec_view as INVOKER.
 
@@ -157,3 +163,9 @@ BEGIN
     PERFORM restrict_partition_privileges('feed_impressions', p.relname);
   END LOOP;
 END $$;
+
+-- ---------------------------------------------------------------------------------------------
+-- 5. Views over these tables run as the caller
+-- ---------------------------------------------------------------------------------------------
+ALTER VIEW v_fresh_matches SET (security_invoker = true);
+ALTER VIEW v_likes_received SET (security_invoker = true);

@@ -170,6 +170,26 @@ describe.skipIf(!ready)('migration 0075: H1 · matches', () => {
   });
 });
 
+describe.skipIf(!ready)('migration 0075: the views run as the caller', () => {
+  test('v_fresh_matches and v_likes_received are security_invoker, so no match or pass leaks through them', async () => {
+    const views = await owner<{ name: string; options: string[] | null }[]>`
+      SELECT relname AS name, reloptions AS options FROM pg_class
+       WHERE relname IN ('v_fresh_matches', 'v_likes_received') ORDER BY relname`;
+    expect(views.map((v) => [v.name, (v.options ?? []).includes('security_invoker=true')])).toEqual(
+      [
+        ['v_fresh_matches', true],
+        ['v_likes_received', true],
+      ],
+    );
+    const fresh = await asMember(
+      ids.a,
+      (tx) => tx<{ match_id: string }[]>`
+      SELECT match_id::text AS match_id FROM v_fresh_matches WHERE match_id = ${ids.mBC}`,
+    );
+    expect([...fresh]).toEqual([]);
+  });
+});
+
 describe.skipIf(!ready)('migration 0075: M3 · reactions', () => {
   test('P23: a direct insert is refused (record_reaction is the only writer), even toward a member who blocked them', async () => {
     expect(
@@ -239,6 +259,17 @@ describe.skipIf(!ready)('migration 0075: M4 · discovery state', () => {
       return row!;
     });
     expect(spent).toMatchObject({ o_allowed: true, o_used: 21 });
+    // The member login with no member set is refused (the guard's second branch).
+    let noContext = '';
+    try {
+      await api.begin(async (tx) => {
+        await tx`SELECT * FROM spend_spec_view(${ids.a}, current_date)`;
+        throw new Rollback();
+      });
+    } catch (error) {
+      noContext = error instanceof Rollback ? 'ok' : ((error as { code?: string }).code ?? 'error');
+    }
+    expect(noContext).toBe('42501');
     expect(
       await outcome(ids.a, (tx) => tx`SELECT * FROM spend_spec_view(${ids.b}, current_date)`),
     ).toBe('42501');
@@ -303,6 +334,27 @@ describe.skipIf(!ready)('migration 0075: M4 · discovery state', () => {
     const [parent] = await owner<{ api: boolean }[]>`
       SELECT has_table_privilege('app_api', 'feed_impressions', 'SELECT') AS api`;
     expect(parent!.api).toBe(true);
+  });
+
+  test('a feed_impressions partition made after 0075 is restricted too (not only messages)', async () => {
+    let privileges: { api: boolean; admin: boolean } | undefined;
+    try {
+      await owner.begin(async (tx) => {
+        // A far-future month, made and dropped inside this rolled-back transaction.
+        await tx`CREATE TABLE feed_impressions_p209901 PARTITION OF feed_impressions
+                   FOR VALUES FROM ('2099-01-01') TO ('2099-02-01')`;
+        await tx`GRANT SELECT ON feed_impressions_p209901 TO app_api, app_admin_api`;
+        await tx`SELECT restrict_partition_privileges('feed_impressions', 'feed_impressions_p209901')`;
+        const [row] = await tx<{ api: boolean; admin: boolean }[]>`
+          SELECT has_table_privilege('app_api', 'feed_impressions_p209901', 'SELECT') AS api,
+                 has_table_privilege('app_admin_api', 'feed_impressions_p209901', 'SELECT') AS admin`;
+        privileges = row;
+        throw new Rollback();
+      });
+    } catch (error) {
+      if (!(error instanceof Rollback)) throw error;
+    }
+    expect(privileges).toEqual({ api: false, admin: false });
   });
 
   test('hidden_profiles: a member keeps their own list, and neither reads nor writes another’s', async () => {
