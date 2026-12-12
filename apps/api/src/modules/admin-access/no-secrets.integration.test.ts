@@ -48,7 +48,14 @@ import {
   registerConfigExecutors,
   registerPlatformExecutors,
 } from '../platform-config';
-import { createMemberReveals, createRevealStore } from '../member-administration';
+import {
+  createMember360Store,
+  createMemberReveals,
+  createRevealStore,
+  createRowReveals,
+  createRowRevealStore,
+} from '../member-administration';
+import postgres from 'postgres';
 import {
   createDirectorySnapshotStore,
   createTranslationsModule,
@@ -76,6 +83,9 @@ import { softwareAuthenticator } from './software-authenticator.test-support';
 
 const url = process.env.ADMIN_DATABASE_URL;
 const memberUrl = process.env.DATABASE_URL;
+// MOD-05-API-03a clean-up only: the scan member's consent records are append-only, so they go
+// with the owner login and the triggers off for the statement.
+const ownerUrl = process.env.DATABASE_MIGRATION_URL;
 const PASSWORD = 'a long synthetic passphrase for the scan';
 const ORIGIN = 'http://localhost:5173';
 const breach = { isBreached: () => Promise.resolve(false) };
@@ -453,7 +463,11 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     real: boolean,
     ids: Record<string, string>,
   ) => {
-    // The audit row's `id` is a number; every other `{id}` names a row of another kind.
+    // The audit row's `id` is a number; every other `{id}` names a row of another kind. Under
+    // `/members/` it is the scan member (MOD-05-API-03a).
+    if (real && name === 'id' && template.startsWith('/members/') && ids.member_id) {
+      return ids.member_id;
+    }
     const own = real && (name !== 'id' || template.startsWith('/audit/')) ? ids[name] : undefined;
     if (own) return own;
     if (name === 'created_at') return '2000-01-01T00:00:00.000Z';
@@ -637,6 +651,10 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       },
       notificationLogs: createDeliveryLogs({ database }),
       memberAdmin: { reveals: createMemberReveals({ store: createRevealStore(database) }) },
+      member360: {
+        reads: createMember360Store(database),
+        rowReveals: createRowReveals({ store: createRowRevealStore(database) }),
+      },
       notificationBroadcasts: { repository: createBroadcastRepository(database) },
       notificationAnnouncements: { repository: createAnnouncementRepository(database) },
       configAdmin: {
@@ -1314,6 +1332,75 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             answers.length,
           );
 
+          // MOD-05-API-03a: the scan member gets a device, a consent record, a password, a push
+          // token, a face template, a liveness session and a precise location. Member 360 reads
+          // them all in the loop below (the member's id fills `/members/{id}…`); none of these
+          // values may appear in any answer but the row-level reveal of the device address.
+          const scan = {
+            deviceIp: '102.89.201.77',
+            consentIp: '198.18.44.91',
+            userAgent: `Mozilla/5.0 (Linux; Android 14) Chrome/120.0.0.0 Mobile scan-${run}`,
+            passwordHash: `$argon2id$v=19$m=65536,t=3,p=4$scan${run}$scansynthetichash`,
+            pushToken: `ExponentPushToken[scan-${run}-${letters}]`,
+            livenessRef: `liveness-scan-${run}-${letters}`,
+            templateRef: new Uint8Array(randomBytes(48)),
+            fingerprint: new Uint8Array(randomBytes(32)),
+          };
+          const scanDevice = await withAdminTx(database, async (tx) => {
+            const id = sql`${memberId}::uuid`;
+            const [device] = (await tx.execute(sql`
+              INSERT INTO devices (user_id, fingerprint_hash, platform, last_ip)
+              VALUES (${id}, ${Buffer.from(randomBytes(32))}, 'android', ${scan.deviceIp}::inet)
+              RETURNING id`)) as unknown as { id: string }[];
+            await tx.execute(sql`
+              INSERT INTO password_credentials (user_id, password_hash)
+              VALUES (${id}, ${scan.passwordHash})`);
+            await tx.execute(sql`
+              INSERT INTO push_tokens (user_id, device_id, token, platform)
+              VALUES (${id}, ${device!.id}::uuid, ${scan.pushToken}, 'android')`);
+            await tx.execute(sql`
+              INSERT INTO face_templates (user_id, vendor, vendor_template_ref_enc, dedupe_fingerprint)
+              VALUES (${id}, 'aws_rekognition', ${Buffer.from(scan.templateRef)},
+                      ${Buffer.from(scan.fingerprint)})`);
+            await tx.execute(sql`
+              INSERT INTO liveness_sessions (user_id, vendor, vendor_session_id, attempt_no)
+              VALUES (${id}, 'aws_rekognition', ${scan.livenessRef}, 1)`);
+            await tx.execute(sql`
+              UPDATE profiles SET location = ST_SetSRID(ST_MakePoint(3.412345, 6.454321), 4326)::geography
+               WHERE user_id = ${id}`);
+            if (ownerUrl) {
+              await tx.execute(sql`
+                INSERT INTO consent_records (user_id, kind, action, version, screen_code, ip, user_agent)
+                VALUES (${id}, 'terms', 'granted', '0.9', 'C5', ${scan.consentIp}::inet, ${scan.userAgent})`);
+            }
+            return device!.id;
+          });
+          add('MOD-05 member secrets: password hash, push token, liveness reference', [
+            scan.passwordHash,
+            scan.pushToken,
+            scan.livenessRef,
+          ]);
+          add('MOD-05 member face template and fingerprint', [
+            ...byteForms(scan.templateRef),
+            ...byteForms(scan.fingerprint),
+          ]);
+          add('MOD-05 member location and consent address', [
+            '3.412345',
+            '6.454321',
+            scan.consentIp,
+            scan.userAgent,
+          ]);
+          // The row-level reveal shows the device address on purpose; no later answer may.
+          const rowRevealed = await call(
+            'POST /members/{id}/pii/reveal (row)',
+            'POST',
+            `/members/${memberId}/pii/reveal`,
+            session,
+            { target: { device_id: scanDevice }, fields: ['last_ip'], reason: REASON },
+          );
+          expect(rowRevealed.status).toBe(200);
+          add('MOD-05 member device address', [scan.deviceIp], answers.length);
+
           // MOD-11 broadcasts (MOD-11-API-05a): a draft is written, edited, estimated, sent for
           // approval and cancelled by its requester, which also withdraws the request. Its audience is a
           // user-assigned country code, so the estimate reaches no real member.
@@ -1506,6 +1593,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             approval_id: executed,
             device_id: device!.id,
             alert_id: alert!.id,
+            member_id: memberId,
             created_at: audit?.createdAt.toISOString() ?? '',
             id: String(audit?.id ?? ''),
           };
@@ -1559,6 +1647,13 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             }
           }
 
+          // MOD-05-API-03a: Member 360 was read for the scan member itself, every part of it.
+          const member360 = answers.filter(
+            (x) => x.route.startsWith('GET /members/{id}') && !x.route.endsWith('(unknown)'),
+          );
+          expect(member360.length).toBe(8);
+          expect(member360.filter((x) => x.status !== 200).map((x) => x.route)).toEqual([]);
+
           const scanned = new Set(answers.map((answer) => answer.route.replace(/ \(.*\)$/, '')));
           const notScanned = operations
             .map((op) => `${op.method} ${op.template}`)
@@ -1601,6 +1696,14 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             sql`DELETE FROM job_run_requests WHERE job_name = 'audit.verify_chain' AND status = 'pending'`,
           );
           if (memberId) {
+            if (ownerUrl) {
+              const owner = postgres(ownerUrl, { max: 1, onnotice: () => {} });
+              await owner.begin(async (tx) => {
+                await tx`SET LOCAL session_replication_role = replica`;
+                await tx`DELETE FROM consent_records WHERE user_id = ${memberId}::uuid`;
+              });
+              await owner.end();
+            }
             await database.db.execute(sql`DELETE FROM users WHERE id = ${memberId}::uuid`);
           }
         }

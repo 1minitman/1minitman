@@ -113,6 +113,11 @@ import { createAdminSearch, createAdminSearchRegistry } from './platform/search'
 import { createConsoleRepository } from './modules/console';
 import { createMemberReveals, createRevealStore } from './modules/member-administration';
 import {
+  createMember360Store,
+  createRowReveals,
+  createRowRevealStore,
+} from './modules/member-administration';
+import {
   createWebhookIntake,
   pendingRowWebhookQueue,
   postgresWebhookStore,
@@ -588,6 +593,11 @@ const app = createApp({
     console: { repository: createConsoleRepository(adminDatabase) },
     // MOD-05-API-01: the PII reveal on the admin pool.
     memberAdmin: { reveals: createMemberReveals({ store: createRevealStore(adminDatabase) }) },
+    // MOD-05-API-03a: Member 360 and the row-level reveal on the admin pool.
+    member360: {
+      reads: createMember360Store(adminDatabase),
+      rowReveals: createRowReveals({ store: createRowRevealStore(adminDatabase) }),
+    },
     configAdmin: {
       repository: createConfigAdminRepository(adminDatabase),
       dropFlagCache: async () => {
