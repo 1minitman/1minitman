@@ -7,6 +7,7 @@ import {
   distanceBand,
   emptyReason,
   needsRefill,
+  pageAllowance,
   parseDistanceBands,
   positiveIntOr,
   rankCandidates,
@@ -131,6 +132,8 @@ interface Options {
   invisible?: string[];
   consentHeld?: Record<string, string[]>;
   gone?: string[];
+  quota?: { used: number; limit: number | null; remaining: number | null };
+  outstanding?: number;
 }
 
 const harness = (options: Options = {}) => {
@@ -197,13 +200,65 @@ const harness = (options: Options = {}) => {
         Promise.resolve(options.restricted === true && scope === 'discovery'),
     },
     entitlements: { international: () => Promise.resolve(options.international ?? false) },
-    quota: { peek: () => Promise.resolve({ used: 3, limit: 25 }) },
+    quota: {
+      remaining: () => Promise.resolve(options.quota ?? { used: 3, limit: 25, remaining: 22 }),
+      outstanding: () => Promise.resolve(options.outstanding ?? 0),
+      capProblem: (_m, used, limit) => Promise.resolve({ upsell: 'B0', limit, used }),
+    },
   };
   return { deck: createDeck(deps), calls, store, served };
 };
 
 describe('deck', () => {
   const tab: DeckTab = 'for_you';
+
+  test('rule 11: at the cap, 402 quota_exhausted with the reaction route’s body', async () => {
+    const { deck, calls } = harness({
+      candidates: [candidate(1)],
+      quota: { used: 25, limit: 25, remaining: 0 },
+    });
+    const error = await deck.deck(VIEWER, tab).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ProblemError);
+    expect(error).toMatchObject({
+      code: 'quota_exhausted',
+      details: { upsell: 'B0', limit: 25, used: 25 },
+    });
+    expect(calls).toEqual([]);
+  });
+
+  test('a page never puts more unreacted cards in hand than the quota left', async () => {
+    const candidates = Array.from({ length: 30 }, (_, i) => candidate(i + 1));
+    const four = harness({
+      candidates,
+      quota: { used: 20, limit: 25, remaining: 5 },
+      outstanding: 1,
+    });
+    const page = (await four.deck.deck(VIEWER, tab)) as { cards: unknown[]; quota: unknown };
+    expect(page.cards).toHaveLength(4);
+    expect(page.quota).toEqual({ used: 20, limit: 25 });
+    const held = harness({
+      candidates,
+      quota: { used: 20, limit: 25, remaining: 5 },
+      outstanding: 5,
+    });
+    const none = (await held.deck.deck(VIEWER, tab)) as Record<string, unknown>;
+    expect(none.cards).toEqual([]);
+    expect(none.empty).toBeUndefined();
+    expect(held.calls.some((call) => call.startsWith('served'))).toBe(false);
+    const open = harness({
+      candidates,
+      quota: { used: 40, limit: null, remaining: null },
+      outstanding: 99,
+    });
+    expect(((await open.deck.deck(VIEWER, tab)) as { cards: unknown[] }).cards).toHaveLength(10);
+  });
+
+  test('pageAllowance: min(10, remaining − outstanding), never below 0; no cap is a full page', () => {
+    expect(pageAllowance(5, 1)).toBe(4);
+    expect(pageAllowance(25, 0)).toBe(10);
+    expect(pageAllowance(5, 9)).toBe(0);
+    expect(pageAllowance(null, 50)).toBe(10);
+  });
 
   test('serves 10 ranked cards, adds them to the served set, caches the rest', async () => {
     const candidates = Array.from({ length: 30 }, (_, i) => candidate(i + 1, { distanceKm: i }));

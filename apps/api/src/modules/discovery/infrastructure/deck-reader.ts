@@ -2,6 +2,7 @@ import { withMemberTx, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import type { CardRow, DeckReader } from '../application/deck-ports';
 import { memberLocalDay } from './member-local-day';
+import { visibleToViewer } from './visibility';
 
 // PostgreSQL side of the deck's own reads (MOD-07-API-02): the cards' rows, the viewer's city and
 // filters, the scarcity count, the markets and the waitlist. Base tables only; the discovery query
@@ -40,7 +41,12 @@ export const postgresDeckReader = (
     },
     async cards(viewerId, ids) {
       if (ids.length === 0) return [];
-      // Card photos: the main photo, approved and active only (rule 9, MOD-04).
+      // Cached candidates are re-checked here: `profiles_read` does not see `users.status` or the
+      // viewer's own hides, so a member banned, suspended or hidden since the cache was built
+      // would still become a card for up to 15 minutes (reviewer, #426). `visibleToViewer` is the
+      // one fragment. Card photos: the main photo, approved and active only (rule 9, MOD-04); the
+      // schema already refuses an active photo that is not approved (`media_assets` CHECK), so the
+      // `moderation_status` test is a second guard that no row can reach today.
       const rows = await read(viewerId, (tx) =>
         tx.execute<Record<string, unknown>>(sql`
           SELECT u.id::text AS user_id, p.nickname,
@@ -53,7 +59,8 @@ export const postgresDeckReader = (
            WHERE u.id IN (${sql.join(
              ids.map((id) => sql`${id}::uuid`),
              sql`, `,
-           )})`),
+           )})
+             AND ${visibleToViewer(viewerId, 'p')}`),
       );
       return rows.map((row): CardRow => ({
         userId: String(row.user_id),
