@@ -1576,7 +1576,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["MemberSignedInResponse"];
+                        "application/json": components["schemas"]["DeviceVerifyResponse"];
                     };
                 };
                 /** @description `unauthenticated`: Not signed in */
@@ -4831,7 +4831,15 @@ export interface components {
             /** @enum {string} */
             channel: "email" | "sms" | "whatsapp" | "voice";
         };
-        MemberSignedInResponse: components["schemas"]["MemberSignedIn"] | components["schemas"]["MemberWebSignedIn"];
+        DeviceVerifyResponse: (components["schemas"]["MemberSignedIn"] & {
+            device: components["schemas"]["ConfirmedDevice"];
+        }) | (components["schemas"]["MemberWebSignedIn"] & {
+            device: components["schemas"]["ConfirmedDevice"];
+        });
+        ConfirmedDevice: {
+            name: string | null;
+            city: string | null;
+        };
         DeviceVerifyRequest: {
             pending_token: string;
             code: string;
@@ -5069,6 +5077,7 @@ export interface components {
             device_id: string;
             integrity_token?: string | null;
         };
+        MemberSignedInResponse: components["schemas"]["MemberSignedIn"] | components["schemas"]["MemberWebSignedIn"];
         PhoneVerifyRequest: {
             /** Format: uuid */
             challenge_id: string;

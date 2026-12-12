@@ -1587,14 +1587,65 @@
           "channel"
         ]
       },
-      "MemberSignedInResponse": {
+      "DeviceVerifyResponse": {
         "anyOf": [
           {
-            "$ref": "#/components/schemas/MemberSignedIn"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MemberSignedIn"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "device": {
+                    "$ref": "#/components/schemas/ConfirmedDevice"
+                  }
+                },
+                "required": [
+                  "device"
+                ]
+              }
+            ]
           },
           {
-            "$ref": "#/components/schemas/MemberWebSignedIn"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MemberWebSignedIn"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "device": {
+                    "$ref": "#/components/schemas/ConfirmedDevice"
+                  }
+                },
+                "required": [
+                  "device"
+                ]
+              }
+            ]
           }
+        ]
+      },
+      "ConfirmedDevice": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "city"
         ]
       },
       "DeviceVerifyRequest": {
@@ -2570,6 +2621,16 @@
         "required": [
           "e164",
           "device_id"
+        ]
+      },
+      "MemberSignedInResponse": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/MemberSignedIn"
+          },
+          {
+            "$ref": "#/components/schemas/MemberWebSignedIn"
+          }
         ]
       },
       "PhoneVerifyRequest": {
@@ -5107,7 +5168,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MemberSignedInResponse"
+                  "$ref": "#/components/schemas/DeviceVerifyResponse"
                 }
               }
             }
