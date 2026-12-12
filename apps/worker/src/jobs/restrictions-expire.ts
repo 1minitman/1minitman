@@ -90,7 +90,7 @@ export const expireOne = (
        FOR UPDATE SKIP LOCKED`);
     if (!row) return null;
     // Lost paid days are counted before the write, so a slow port holds no row lock longer than
-    // the count itself; a figure outside 1–366 is no credit.
+    // the count itself; none or a negative figure is no credit, and more than 366 days (the column's limit) are credited as 366.
     const lost =
       row.kind === 'suspended'
         ? Math.min(

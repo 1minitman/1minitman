@@ -11,6 +11,7 @@ import {
 import {
   createRestrictionsExpire,
   EXPIRE_AUDIT,
+  expireOne,
   expireRestrictions,
   noExpiryBilling,
   restrictionsExpire,
@@ -246,6 +247,60 @@ describe.skipIf(!databaseTestsReady)('restrictions.expire on PostgreSQL', () => 
     });
     expect(outcome!.expired).toEqual([]);
     expect((await rowOf(held)).lifted).toBe(false);
+  });
+
+  test('a candidate whose end moved into the future meanwhile is not lifted', async () => {
+    const userId = await member('restricted');
+    const id = await sanction(userId, 'restricted', -1);
+    await worker.sql`UPDATE account_restrictions SET ends_at = now() + interval '5 hours' WHERE id = ${id}`;
+    expect(
+      await expireOne(worker, { id, user_id: userId, kind: 'restricted' }, noExpiryBilling),
+    ).toBeNull();
+    expect((await rowOf(id)).lifted).toBe(false);
+  });
+
+  test('an ended suspension of a banned member keeps the profile hidden and the ban', async () => {
+    const userId = await member('suspended', 'suspended');
+    const ended = await sanction(userId, 'suspended', -1);
+    await sanction(userId, 'banned', null);
+    await worker.sql`UPDATE users SET status = 'banned' WHERE id = ${userId}`;
+    await expireRestrictions(worker, { onlyIds: [ended] });
+    expect((await rowOf(ended)).lifted).toBe(true);
+    expect(await accountOf(userId)).toEqual({ status: 'banned', hidden_reason: 'suspended' });
+  });
+
+  test('more lost days than a credit can hold are credited as 366', async () => {
+    const userId = await member('suspended', 'suspended');
+    const ended = await sanction(userId, 'suspended', -1);
+    await expireRestrictions(worker, {
+      onlyIds: [ended],
+      billing: { ...noExpiryBilling, lostPaidDays: () => Promise.resolve(500) },
+    });
+    expect(await rowOf(ended)).toEqual({ lifted: true, credited: 366 });
+  });
+
+  // The member's row is locked first (the order of the API's admin lift), so a lift waits for an
+  // admin transaction holding the member; racing them does not overlap reliably, so the lock is
+  // held from another connection, as #385's and #390's tests do.
+  test("a lift waits for the member's row, then goes through", async () => {
+    // A member whose status does not change, so only the lock itself can make the lift wait.
+    const userId = await member('active');
+    const ended = await sanction(userId, 'restricted', -1);
+    let settled = false;
+    let pending: Promise<unknown> | undefined;
+    await worker.sql.begin(async (tx) => {
+      // FOR NO KEY UPDATE, as an admin's status write holds it: the lift's own FOR UPDATE waits
+      // for it, while the foreign-key checks of its inserts (KEY SHARE) would not.
+      await tx`SELECT 1 FROM users WHERE id = ${userId} FOR NO KEY UPDATE`;
+      pending = expireRestrictions(worker, { onlyIds: [ended] }).then((outcome) => {
+        settled = true;
+        return outcome;
+      });
+      await Bun.sleep(750);
+      expect(settled).toBe(false);
+    });
+    await pending;
+    expect((await rowOf(ended)).lifted).toBe(true);
   });
 
   test('a failed follow-up after commit is logged; the lift stands', async () => {
