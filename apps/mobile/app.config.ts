@@ -52,7 +52,7 @@ const SENTRY_UPLOAD = Boolean(process.env.SENTRY_AUTH_TOKEN);
 /**
  * The iOS URL scheme Google sign-in returns to: the iOS client id with its parts reversed
  * (`123-abc.apps.googleusercontent.com` → `com.googleusercontent.apps.123-abc`). Null when no
- * iOS client id is set: the Google plugin is then left out and the Google buttons stay hidden
+ * iOS client id is set: the scheme is then not registered and the Google buttons stay hidden
  * (GAP-MOD03-105, PLACEHOLDER). Client ids are not secret, but they are never committed: they come
  * from the build's environment.
  */
@@ -81,7 +81,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   owner: 'minitnetwork',
   version: '0.1.0',
   // URL schemes must start with a letter, so the scheme spells the name out.
-  scheme: 'oneminitman',
+  // Google's iOS sign-in returns to the reversed iOS client id (GAP-MOD03-105: only when set).
+  scheme: GOOGLE_IOS_URL_SCHEME ? ['oneminitman', GOOGLE_IOS_URL_SCHEME] : 'oneminitman',
   orientation: 'portrait',
   userInterfaceStyle: 'automatic',
   icon: './assets/images/icon.png',
@@ -126,15 +127,6 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-notifications',
     // Sign in with Apple (AP1, MOD-03-MOB-04): adds the iOS capability.
     'expo-apple-authentication',
-    // Google sign-in (G1): only with an iOS client id (`googleIosUrlScheme`).
-    ...(GOOGLE_IOS_URL_SCHEME
-      ? [
-          [
-            '@react-native-google-signin/google-signin',
-            { iosUrlScheme: GOOGLE_IOS_URL_SCHEME },
-          ] as [string, object],
-        ]
-      : []),
     [
       '@sentry/react-native/expo',
       {
