@@ -60,6 +60,56 @@ GRANT SELECT (user_id, vendor, dedupe_fingerprint, consent_record_id, created_at
 -- writes it, so no app login can change what app_env() reports.
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON app_environment FROM app_api, app_admin_api, app_worker;
 
+-- Member identity and profile bounds (P-0459, TRX-251; access review P-0443 H5 and H2). A column
+-- grant cannot narrow a table grant, so each table privilege is taken back and the columns the
+-- member API uses are granted by name; a column added later is granted to nobody until it is
+-- listed here. This runs after the blanket grant above, so every run takes it back again.
+--   users: no `email` for app_api (read it through member_id_by_email / member_email, migration
+--   0076); no write to status, role, plan or is_verified (onboarding ends through
+--   complete_onboarding).
+REVOKE SELECT, INSERT, UPDATE ON users FROM app_api;
+GRANT SELECT (id, email_verified_at, first_name, last_name, status, role, plan, is_verified,
+              verified_at, signup_path, onboarding_step, onboarding_completed_at, onboarding_draft,
+              locale, country, signup_country_hint, last_active_at, deletion_scheduled_for,
+              deleted_at, role_recomputed_at, created_at, updated_at) ON users TO app_api;
+GRANT INSERT (id, email, email_verified_at, first_name, last_name, status, onboarding_step,
+              signup_path, locale) ON users TO app_api;
+GRANT UPDATE (first_name, last_name, onboarding_draft, onboarding_step, locale, email_verified_at,
+              updated_at) ON users TO app_api;
+--   profiles: no write to is_hidden or hidden_reason (moderation and trust and safety, on the admin
+--   and worker logins), birth_date once created, incognito, show_distance, profile_strength
+--   (set_profile_strength, 0076) or premium_sections_done. spotlight_opt_out is the member's own
+--   MF6 switch.
+REVOKE INSERT, UPDATE ON profiles FROM app_api;
+GRANT UPDATE (nickname, nickname_is_default, nickname_changed_at, gender, interested_in, intention,
+              bio, height_cm, relationship_history, job_title, employer, show_employer, industry_id,
+              location, location_source, location_precise_ok, city_id, city_name, country,
+              timezone, location_updated_at, presence_pref, status_note, status_note_expires_at,
+              spotlight_opt_out, version, updated_at) ON profiles TO app_api;
+GRANT INSERT (user_id, nickname, nickname_is_default, birth_date, birth_date_locked_at, gender,
+              interested_in, intention) ON profiles TO app_api;
+
+-- Admin credentials and the audit chain are not the member API's (P-0459; P-0443 H7,
+-- GAP-DB05-07). The partitions of admin_audit_log carry their own grants from the blanket grant,
+-- so each existing one is taken back too; a partition made later is covered when this file runs
+-- again (the partition hygiene of P-0443 L2 is its own task).
+REVOKE ALL ON admin_users, admin_sessions, admin_mfa_factors, admin_trusted_devices,
+              admin_login_attempts, admin_security_alerts, admin_user_roles, admin_roles,
+              admin_role_permissions, admin_permissions, admin_approvals, admin_exports,
+              admin_macros, admin_saved_views, admin_notifications, admin_audit_chain_runs,
+              pending_actions FROM app_api;
+REVOKE INSERT ON admin_audit_log FROM app_api;
+REVOKE SELECT ON v_admin_effective_permissions, v_admin_mfa_gaps, v_role_drift, v_offer_pool_stock
+  FROM app_api;
+REVOKE USAGE, SELECT, UPDATE ON SEQUENCE admin_audit_chain_seq FROM app_api;
+DO $$
+DECLARE part regclass;
+BEGIN
+  FOR part IN SELECT inhrelid::regclass FROM pg_inherits WHERE inhparent = 'admin_audit_log'::regclass LOOP
+    EXECUTE format('REVOKE INSERT, UPDATE, DELETE ON %s FROM app_api', part);
+  END LOOP;
+END $$;
+
 -- The two DDL actions the worker may perform, through SECURITY DEFINER functions: creating
 -- partitions (migration 0006) and dropping expired ones (migration 0008, TRX-055).
 GRANT EXECUTE ON FUNCTION ensure_monthly_partitions(text, date, int) TO app_worker;
@@ -78,6 +128,11 @@ GRANT EXECUTE ON FUNCTION record_reaction(uuid, uuid, reaction_t, uuid, feed_sur
 GRANT EXECUTE ON FUNCTION undo_reaction(uuid, uuid, text) TO app_api, app_worker;
 GRANT EXECUTE ON FUNCTION decide_intro(uuid, uuid, intro_decision_t) TO app_api, app_worker;
 GRANT EXECUTE ON FUNCTION unmatch(uuid, uuid) TO app_api, app_worker;
+-- The identity and profile paths the member API keeps (migration 0076, P-0459).
+GRANT EXECUTE ON FUNCTION member_id_by_email(citext) TO app_api;
+GRANT EXECUTE ON FUNCTION member_email(uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION complete_onboarding(uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION set_profile_strength(uuid, smallint) TO app_api;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;
