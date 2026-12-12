@@ -2,6 +2,7 @@ import { backupSettingsFromProcess } from '../backups/settings';
 import type { JobDefinition } from '../platform/job';
 import { adminBreakGlassExpire } from './admin-break-glass-expire';
 import { approvalsExpire } from './approvals-expire';
+import { introExpire } from './intro-expire';
 import { auditVerifyChain } from './audit-verify-chain';
 import { authDeviceChallengesExpire } from './auth-device-challenges-expire';
 import { authOnboardingPurge } from './auth-onboarding-purge';
@@ -33,6 +34,8 @@ export const jobs: JobDefinition[] = [
   }),
   auditVerifyChain,
   approvalsExpire,
+  // MOD-08-WRK-01 (P-0440, TRX-242): intro expiry.
+  introExpire,
   // Member auth (MOD-03-WRK-01).
   authDeviceChallengesExpire,
   authOnboardingPurge,

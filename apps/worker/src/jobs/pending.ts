@@ -23,7 +23,6 @@ export const pendingJobs: readonly PendingJob[] = [
   { name: 'spotlight.start', owner: 'MOD-07' },
   { name: 'dm.expire', owner: 'MOD-08' },
   { name: 'intro.audio.purge', owner: 'MOD-08' },
-  { name: 'intro.expire', owner: 'MOD-08' },
   { name: 'messages.purge', owner: 'MOD-08', task: 'GAP-MOD00-33' },
   { name: 'cases.release_stale', owner: 'MOD-09', task: 'GAP-MOD00-33' },
   { name: 'billing.grace', owner: 'MOD-10' },
