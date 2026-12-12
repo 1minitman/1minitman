@@ -78,6 +78,7 @@ import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
 import { mountConsoleRoutes, type ConsoleRepository } from '../modules/console';
+import { mountProfileRoutes, type ProfileService } from '../modules/member-profile';
 import { mountWebhookRoutes, type WebhookIntake } from '../platform/webhooks';
 
 /**
@@ -204,6 +205,8 @@ export interface SurfaceDeps {
    */
   memberIdentity?: TokenRoutesDeps & { signIn?: SignInModule } & ResetRoutesDeps &
     Omit<AccountRoutesDeps, 'guards'>;
+  /** MOD-04-API-01: the member's own profile (`GET /v1/me` blocks, `PATCH /v1/me/profile`). */
+  memberProfile?: ProfileService;
   /**
    * MOD-03-API-03a: email sign-up (`POST /v1/auth/email/start`, `/verify`). Absent, both answer
    * 503.
@@ -245,7 +248,15 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     });
     mountTokenRoutes(router, deps.memberIdentity ?? {});
     mountResetRoutes(router, deps.memberIdentity ?? {});
-    mountAccountRoutes(router, { ...deps.memberIdentity, guards: deps.auth.member });
+    mountAccountRoutes(router, {
+      ...deps.memberIdentity,
+      guards: deps.auth.member,
+      ...(deps.memberProfile ? { profile: deps.memberProfile } : {}),
+    });
+    mountProfileRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberProfile ? { profile: deps.memberProfile } : {}),
+    });
     mountSignInRoutes(router, {
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,

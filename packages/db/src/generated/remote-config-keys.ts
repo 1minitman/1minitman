@@ -895,6 +895,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: null,
   },
+  'profile.strength_weights': {
+    valueType: 'json',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: null,
+  },
   'safety.ack_target_minutes': {
     valueType: 'int',
     isPublic: false,
