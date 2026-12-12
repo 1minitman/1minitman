@@ -52,5 +52,5 @@ export const jobs: JobDefinition[] = [
   createVendorHealth({ fetcher: fetch }),
   createI18nPublishCheck({ source: snapshotSourceFromProcess }),
   // Rule 21 at the vendor after a biometric consent withdrawal (MOD-06-API-06, TRX-225).
-  createFaceTemplateDelete({ deps: () => faceTemplateDeleteFromProcess() }),
+  createFaceTemplateDelete({ deps: faceTemplateDeleteFromProcess }),
 ];
