@@ -47,13 +47,17 @@ describe.skipIf(!ready)('admin.grants.expire_audit', () => {
   };
 
   /** A grant of the `admin` role to a new admin, ending `endsInMinutes` from now. */
-  const grant = async (endsInMinutes: number, extra: { revoked?: boolean } = {}) => {
+  const grant = async (
+    endsInMinutes: number,
+    extra: { revoked?: boolean; breakGlass?: boolean } = {},
+  ) => {
     const grantee = await newAdmin();
     const [row] = await owner<{ id: string }[]>`
-      INSERT INTO admin_user_roles (admin_id, role_id, scope_kind, granted_at, expires_at, revoked_at)
+      INSERT INTO admin_user_roles
+        (admin_id, role_id, scope_kind, granted_at, expires_at, revoked_at, is_break_glass)
       VALUES (${grantee}, ${roleId}, 'global', now() - interval '2 hours',
               now() + make_interval(mins => ${endsInMinutes}),
-              ${extra.revoked ? owner`now()` : null})
+              ${extra.revoked ? owner`now()` : null}, ${extra.breakGlass ?? false})
       RETURNING id::text AS id`;
     grants.push(row!.id);
     return row!.id;
@@ -145,13 +149,55 @@ describe.skipIf(!ready)('admin.grants.expire_audit', () => {
   );
 
   test(
-    'a live grant and a revoked one get no row',
+    'a live grant, a revoked one and an ended break-glass grant get no row',
     locking(async () => {
       const live = await grant(30);
       const revoked = await grant(-5, { revoked: true });
+      // admin.break_glass.expire closes and audits that one itself.
+      const breakGlass = await grant(-1, { breakGlass: true });
+      const ended = await grant(-1);
       await recordExpiredGrants(worker);
       expect(await rowsOf(live)).toEqual([]);
       expect(await rowsOf(revoked)).toEqual([]);
+      expect(await rowsOf(breakGlass)).toEqual([]);
+      expect(await rowsOf(ended)).toHaveLength(1);
+    }),
+    LOCK_WAIT_MS,
+  );
+
+  test(
+    'a grant another transaction holds is skipped, not waited on, and recorded once it is free',
+    locking(async () => {
+      const held = await grant(-2);
+      const free = await grant(-1);
+      const holder = postgres(migrationUrl ?? '', { max: 1, onnotice: () => {} });
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let taken!: () => void;
+      const locked = new Promise<void>((resolve) => {
+        taken = resolve;
+      });
+      const holding = holder.begin(async (tx) => {
+        await tx`SELECT id FROM admin_user_roles WHERE id = ${held} FOR UPDATE`;
+        taken();
+        await released;
+      });
+      try {
+        await locked;
+        // SKIP LOCKED: the run neither waits for the held grant nor writes it.
+        await recordExpiredGrants(worker);
+        expect(await rowsOf(held)).toEqual([]);
+        expect(await rowsOf(free)).toHaveLength(1);
+      } finally {
+        release();
+        await holding;
+        await holder.end();
+      }
+      await recordExpiredGrants(worker);
+      expect(await rowsOf(held)).toHaveLength(1);
+      expect(await rowsOf(free)).toHaveLength(1);
     }),
     LOCK_WAIT_MS,
   );
