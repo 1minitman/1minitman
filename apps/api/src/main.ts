@@ -112,6 +112,11 @@ import {
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
 import {
+  createAppealService,
+  createStandingService,
+  postgresStandingStore,
+} from './modules/member-administration';
+import {
   createWebhookIntake,
   pendingRowWebhookQueue,
   postgresWebhookStore,
@@ -534,6 +539,10 @@ const app = createApp({
     memberSetup,
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
+    memberStanding: {
+      standing: createStandingService({ store: postgresStandingStore(database) }),
+      appeals: createAppealService({ store: postgresStandingStore(database) }),
+    },
     memberAnnouncements: createMemberAnnouncements(database),
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),
