@@ -1,11 +1,8 @@
 import {
-  badgeFixRoute,
   badgeLivenessResultRoute,
   badgeLivenessSessionRoute,
   badgePhoneConfirmRoute,
   badgePhoneStartRoute,
-  badgeStatusRoute,
-  badgeSubmitRoute,
   BUILD_STATUS_EXTENSION,
   myVerificationRoute,
   withdrawFaceRoute,
@@ -28,10 +25,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   // MOD-06-API-04
   badgeLivenessSessionRoute,
   badgeLivenessResultRoute,
-  // MOD-06-API-05
-  badgeSubmitRoute,
-  badgeStatusRoute,
-  badgeFixRoute,
   // MOD-06-API-06
   myVerificationRoute,
   withdrawFaceRoute,
