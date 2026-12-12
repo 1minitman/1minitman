@@ -25,6 +25,8 @@ export interface IntroExpireOptions {
   events?: MemberEvents | null;
   /** Tests only: touch these sessions alone (the database is shared in CI). */
   onlyIds?: readonly string[];
+  /** Sessions per transaction; `INTRO_EXPIRE_BATCH_SIZE` by default. */
+  batchSize?: number;
 }
 
 export interface IntroExpireOutcome {
@@ -48,6 +50,7 @@ const sweep = async (
   due: (tx: Tx) => Promise<{ id: string }[]>,
   step: (tx: Tx, id: string) => Promise<MemberFrame[] | null>,
   frames: MemberFrame[],
+  batchSize: number,
 ): Promise<number> => {
   let done = 0;
   for (;;) {
@@ -62,7 +65,7 @@ const sweep = async (
       }
       return rows.length;
     });
-    if (batch < INTRO_EXPIRE_BATCH_SIZE) return done;
+    if (batch < batchSize) return done;
   }
 };
 
@@ -90,12 +93,13 @@ export const expireIntros = async (
   const scope = options.onlyIds
     ? sql`AND id = ANY(${`{${options.onlyIds.join(',')}}`}::uuid[])`
     : sql``;
+  const batchSize = options.batchSize ?? INTRO_EXPIRE_BATCH_SIZE;
   const hours = await withWorkerTx(database, decisionWindowHours);
   const frames: MemberFrame[] = [];
   const pick = (where: ReturnType<typeof sql>) => (tx: Tx) =>
     tx.execute<{ id: string }>(sql`
       SELECT id::text AS id FROM intro_sessions WHERE ${where} ${scope}
-       ORDER BY id LIMIT ${INTRO_EXPIRE_BATCH_SIZE} FOR UPDATE SKIP LOCKED`);
+       ORDER BY id LIMIT ${batchSize} FOR UPDATE SKIP LOCKED`);
   const ended = await sweep(
     database,
     pick(sql`status = 'live' AND NOT untimed AND ends_at <= ${at}::timestamptz`),
@@ -115,6 +119,7 @@ export const expireIntros = async (
         : null;
     },
     frames,
+    batchSize,
   );
   const expire = async (tx: Tx, id: string) => {
     const e = await expireIntroSession(tx, id);
@@ -125,12 +130,14 @@ export const expireIntros = async (
     pick(sql`status = 'waiting' AND expires_at <= ${at}::timestamptz`),
     expire,
     frames,
+    batchSize,
   );
   const lapsed = await sweep(
     database,
     pick(sql`status = 'ended' AND decide_by <= ${at}::timestamptz`),
     expire,
     frames,
+    batchSize,
   );
   if (options.events && frames.length > 0) {
     const failed = await options.events.publish(frames);
