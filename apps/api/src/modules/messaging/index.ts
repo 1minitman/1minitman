@@ -75,3 +75,18 @@ export type {
 export { participantView } from './application/chat';
 export { mountActionsRoutes, type ActionsRoutesDeps } from './http/actions-routes';
 export { postgresActionsStore } from './infrastructure/actions-store';
+
+// MOD-08-API-10 (P-0454, TRX-265): the chat's WebSocket events.
+export {
+  messagingSocketEvents,
+  type MessagingSocketDeps,
+  type SocketContext,
+} from './application/socket-events';
+export {
+  TYPING_TTL_SECONDS,
+  type LocaleOf,
+  type TypingAllowance,
+  type TypingStore,
+} from './application/socket-ports';
+export { registerMessagingSocketEvents, type SocketRegistrar } from './http/socket-routes';
+export { postgresLocaleOf, typingKey, typingStore } from './infrastructure/typing-store';
