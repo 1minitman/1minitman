@@ -111,7 +111,7 @@ import {
 } from './platform/rate-limit';
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
-import { postgresBadgeStore } from './modules/black-badge';
+import { postgresBadgeStore } from './modules/verification';
 import {
   createWebhookIntake,
   pendingRowWebhookQueue,

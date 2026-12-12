@@ -1,4 +1,4 @@
-import { mountBadgeRoutes, type BadgeStore } from '../modules/black-badge';
+import { mountBadgeRoutes, type BadgeStore } from '../modules/verification';
 import { registerDocsOnlyMemberRoutes } from './docs-only';
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
 import { mountAdminAccessRoutes, type AdminAccessRoutesDeps } from '../modules/admin-access';
