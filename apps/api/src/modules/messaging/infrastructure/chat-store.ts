@@ -38,6 +38,67 @@ const fromMicros = (key: string) =>
 const olderThan = (key: SQL, id: SQL, after: Position | undefined): SQL =>
   after ? sql`AND (${key}, ${id}) < (${fromMicros(after.key)}, ${after.id}::uuid)` : sql``;
 
+/** Messages of one conversation with their attachments and reactions, newest first. */
+const messagesOf = async (tx: Tx, conversationId: string, where: SQL, limit: number) => {
+  const found = await rows<{
+    id: string;
+    sender_id: string | null;
+    kind: string;
+    body: string | null;
+    reply_to_id: string | null;
+    effect_key: string | null;
+    meetup_id: string | null;
+    safety_verdict: string;
+    safety_flags: string[];
+    created_at: string;
+    cursor_key: string;
+    deleted_at: string | null;
+    attachments: MessageRow['attachments'];
+    reactions: MessageRow['reactions'];
+  }>(
+    tx,
+    sql`
+    SELECT m.id::text AS id, m.sender_id::text AS sender_id, m.kind::text AS kind, m.body,
+           m.reply_to_id::text AS reply_to_id, m.effect_key, m.meetup_id::text AS meetup_id,
+           m.safety_verdict::text AS safety_verdict, m.safety_flags,
+           ${iso(sql`m.created_at`)} AS created_at, ${micros(sql`m.created_at`)} AS cursor_key,
+           ${iso(sql`m.deleted_at`)} AS deleted_at,
+           coalesce((SELECT json_agg(json_build_object(
+                      'id', a.id, 'mediaId', a.media_id, 'ownerId', ma.user_id,
+                      'position', a.position) ORDER BY a.position)
+                       FROM message_attachments a JOIN media_assets ma ON ma.id = a.media_id
+                      WHERE a.conversation_id = m.conversation_id AND a.message_id = m.id),
+                    '[]'::json) AS attachments,
+           coalesce((SELECT json_agg(json_build_object(
+                      'messageId', r.message_id, 'userId', r.user_id, 'emoji', r.emoji,
+                      'createdAt', ${iso(sql`r.created_at`)}) ORDER BY r.created_at)
+                       FROM message_reactions r
+                      WHERE r.conversation_id = m.conversation_id AND r.message_id = m.id),
+                    '[]'::json) AS reactions
+      FROM messages m
+     WHERE m.conversation_id = ${conversationId}::uuid ${where}
+     ORDER BY m.created_at DESC, m.id DESC
+     LIMIT ${limit}`,
+  );
+  return found.map((r): MessageRow => ({
+    id: r.id,
+    conversationId,
+    senderId: r.sender_id,
+    kind: r.kind,
+    body: r.body,
+    replyToId: r.reply_to_id,
+    effectKey: r.effect_key,
+    meetupId: r.meetup_id,
+    safetyVerdict: r.safety_verdict,
+    safetyFlags: r.safety_flags,
+    createdAt: r.created_at,
+    cursorKey: r.cursor_key,
+    deletedAt: r.deleted_at,
+    attachments: r.attachments,
+    reactions: r.reactions,
+  }));
+};
+
 export const postgresChatReader = (database: Database): ChatReader => {
   const as = <T>(memberId: string, run: (tx: Tx) => Promise<T>) =>
     withMemberTx(database, memberId, run);
@@ -198,64 +259,18 @@ export const postgresChatReader = (database: Database): ChatReader => {
 
     thread: (memberId, conversationId, before, limit) =>
       as(memberId, async (tx) => {
-        const found = await rows<{
-          id: string;
-          sender_id: string | null;
-          kind: string;
-          body: string | null;
-          reply_to_id: string | null;
-          effect_key: string | null;
-          meetup_id: string | null;
-          safety_verdict: string;
-          safety_flags: string[];
-          created_at: string;
-          cursor_key: string;
-          deleted_at: string | null;
-          attachments: MessageRow['attachments'];
-          reactions: MessageRow['reactions'];
-        }>(
+        return messagesOf(
           tx,
-          sql`
-          SELECT m.id::text AS id, m.sender_id::text AS sender_id, m.kind::text AS kind, m.body,
-                 m.reply_to_id::text AS reply_to_id, m.effect_key, m.meetup_id::text AS meetup_id,
-                 m.safety_verdict::text AS safety_verdict, m.safety_flags,
-                 ${iso(sql`m.created_at`)} AS created_at, ${micros(sql`m.created_at`)} AS cursor_key,
-                 ${iso(sql`m.deleted_at`)} AS deleted_at,
-                 coalesce((SELECT json_agg(json_build_object(
-                            'id', a.id, 'mediaId', a.media_id, 'ownerId', ma.user_id,
-                            'position', a.position) ORDER BY a.position)
-                             FROM message_attachments a JOIN media_assets ma ON ma.id = a.media_id
-                            WHERE a.conversation_id = m.conversation_id AND a.message_id = m.id),
-                          '[]'::json) AS attachments,
-                 coalesce((SELECT json_agg(json_build_object(
-                            'messageId', r.message_id, 'userId', r.user_id, 'emoji', r.emoji,
-                            'createdAt', ${iso(sql`r.created_at`)}) ORDER BY r.created_at)
-                             FROM message_reactions r
-                            WHERE r.conversation_id = m.conversation_id AND r.message_id = m.id),
-                          '[]'::json) AS reactions
-            FROM messages m
-           WHERE m.conversation_id = ${conversationId}::uuid
-             ${olderThan(sql`m.created_at`, sql`m.id`, before)}
-           ORDER BY m.created_at DESC, m.id DESC
-           LIMIT ${limit}`,
-        );
-        return found.map((r): MessageRow => ({
-          id: r.id,
           conversationId,
-          senderId: r.sender_id,
-          kind: r.kind,
-          body: r.body,
-          replyToId: r.reply_to_id,
-          effectKey: r.effect_key,
-          meetupId: r.meetup_id,
-          safetyVerdict: r.safety_verdict,
-          safetyFlags: r.safety_flags,
-          createdAt: r.created_at,
-          cursorKey: r.cursor_key,
-          deletedAt: r.deleted_at,
-          attachments: r.attachments,
-          reactions: r.reactions,
-        }));
+          olderThan(sql`m.created_at`, sql`m.id`, before),
+          limit,
+        );
+      }),
+
+    message: (memberId, conversationId, messageId) =>
+      as(memberId, async (tx) => {
+        const [row] = await messagesOf(tx, conversationId, sql`AND m.id = ${messageId}::uuid`, 1);
+        return row ?? null;
       }),
 
     media: (memberId, conversationId, after, limit) =>

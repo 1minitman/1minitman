@@ -112,6 +112,8 @@ export interface ChatReader {
     before: Position | undefined,
     limit: number,
   ): Promise<MessageRow[]>;
+  /** One message of a conversation the member reads (after a send), or null. */
+  message(memberId: string, conversationId: string, messageId: string): Promise<MessageRow | null>;
   media(
     memberId: string,
     conversationId: string,

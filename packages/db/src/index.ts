@@ -115,8 +115,18 @@ export {
   decideIntro,
   isBlockedPair,
   MessagingGuardError,
+  recordMessageFailure,
   sendIntroMessage,
+  sendMessage,
   unmatch,
+} from './messaging';
+export type {
+  ChatSendKind,
+  MessageFailureReason,
+  RecordMessageFailureInput,
+  SendMessageInput,
+  SendMessageRefusal,
+  SendMessageResult,
 } from './messaging';
 export type {
   DecideIntroInput,
