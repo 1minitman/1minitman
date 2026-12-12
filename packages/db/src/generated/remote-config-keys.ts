@@ -256,6 +256,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'auth',
   },
+  'badge.autodecide_rules': {
+    valueType: 'json',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'verification',
+  },
   'badge.liveness_attempts': {
     valueType: 'int',
     isPublic: true,

@@ -11,7 +11,6 @@ export const pendingJobs: readonly PendingJob[] = [
   { name: 'media.process', owner: 'MOD-04' },
   { name: 'media.transcribe', owner: 'MOD-04' },
   { name: 'restrictions.expire', owner: 'MOD-05' },
-  { name: 'badge.autodecide', owner: 'MOD-06' },
   { name: 'badge.refund', owner: 'MOD-06' },
   { name: 'badge.reminders', owner: 'MOD-06' },
   { name: 'carrier.recheck', owner: 'MOD-06', task: 'MOD-06-API-09 (deferred)' },
