@@ -175,7 +175,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     });
   });
 
-  test('worker_jobs: 75 jobs, none both destructive and runnable now', async () => {
+  test('worker_jobs: none both destructive and runnable now', async () => {
     // 66 in the baseline (54 + 12 in v3.4), 4 added by 0007, `i18n.publish` by 0015 (TRX-127),
     // `admin.break_glass.expire` by 0016 (TRX-123), 2 by 0018 (TRX-131) and `face_template.delete`
     // by 0060 (TRX-225).
