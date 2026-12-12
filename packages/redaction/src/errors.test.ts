@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { driverCode, errorSummary, framesOnly, isQueryError } from './errors';
+import { driverCode, errorSummary, framesOnly, frameStart, isQueryError } from './errors';
 import { redactFields, redactText } from './log';
 import { scrubSentryEvent } from './telemetry';
 
@@ -148,6 +148,36 @@ describe('a driver error quoting a value (postgres-js PostgresError)', () => {
     });
     expect(fields.error).toEqual({ name: 'PostgresError', driver: '22P02' });
     expect(JSON.stringify(fields)).not.toContain(MARKER);
+  });
+});
+
+describe('the scan is linear (CodeQL js/polynomial-redos)', () => {
+  test('two failed queries in one text: each scrubbed, the text between them kept', () => {
+    const text = `a Failed query: x\nparams: ${MARKER}\n    at f (a.ts:1:1)\nb Failed query: y\nparams: ${MARKER}`;
+    expect(redactText(text)).toBe(
+      'a Failed query: [redacted]\n    at f (a.ts:1:1)\nb Failed query: [redacted]',
+    );
+  });
+
+  test('frames: spaces or tabs then `at` and a space; nothing else ends a query', () => {
+    expect(frameStart('x\n\tat y')).toBe(2);
+    expect(frameStart('x\nat y')).toBe(-1);
+    expect(frameStart('x\n  atlas y')).toBe(-1);
+    expect(frameStart('x\n  at')).toBe(-1);
+    expect(frameStart('x\n  at\ny')).toBe(2);
+    expect(frameStart('x\n\n  at y')).toBe(3);
+  });
+
+  test('input shaped to make a backtracking pattern slow is handled at once', () => {
+    const hostile = `Failed query:${'\n \t'.repeat(100_000)}${MARKER}`;
+    const started = performance.now();
+    const out = redactText(hostile);
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(out).toBe('Failed query: [redacted]');
+    const stack = `${'\n  '.repeat(100_000)}x`;
+    const begun = performance.now();
+    expect(framesOnly(stack)).toBeUndefined();
+    expect(performance.now() - begun).toBeLessThan(500);
   });
 });
 

@@ -11,16 +11,32 @@
 
 import { scrubCredentials } from './credentials';
 import { scrubEmails } from './email';
-import { errorSummary, isQueryError } from './errors';
+import { errorSummary, FAILED_QUERY_PREFIX, frameStart, isQueryError } from './errors';
 import { isSensitiveKey, REDACTED } from './keys';
 
 // A bearer secret carried in a path segment: the admin invite link (MOD-01 rule 16).
 const INVITE_PATH = /(\/invites\/)[^/\s?#"']+/g;
 
-// A failed query's text and parameters (Drizzle's "Failed query: <sql>\nparams: <values>"), up to
-// the first stack frame or the end of the text (P-0468). The query may span lines and a parameter
-// may hold a newline, so nothing short of a frame or the end is taken as its end.
-const FAILED_QUERY = /Failed query:[\s\S]*?(?=\n\s+at\s|$)/g;
+/**
+ * Replaces each failed query's text and parameters (Drizzle's "Failed query: <sql>\nparams:
+ * <values>") with `Failed query: [redacted]`, up to the first stack frame or the end of the text
+ * (P-0468). The query may span lines and a parameter may hold a newline, so nothing short of a
+ * frame or the end is taken as its end. A linear scan, not a regular expression (CodeQL
+ * js/polynomial-redos on #452).
+ */
+const scrubFailedQueries = (text: string): string => {
+  let out = '';
+  let from = 0;
+  for (let at = text.indexOf(FAILED_QUERY_PREFIX); at >= 0;) {
+    const end = frameStart(text, at);
+    out += `${text.slice(from, at)}${FAILED_QUERY_PREFIX} ${REDACTED}`;
+    if (end < 0) return out;
+    // Keep the newline before the frame.
+    from = end - 1;
+    at = text.indexOf(FAILED_QUERY_PREFIX, end);
+  }
+  return out + text.slice(from);
+};
 
 /**
  * Scrubs a failed query's text and parameters, credentials and e-mail addresses out of free text.
@@ -29,10 +45,7 @@ const FAILED_QUERY = /Failed query:[\s\S]*?(?=\n\s+at\s|$)/g;
  * once.
  */
 export const redactText = (text: string): string =>
-  scrubEmails(scrubCredentials(text.replace(FAILED_QUERY, `Failed query: ${REDACTED}`))).replace(
-    INVITE_PATH,
-    `$1${REDACTED}`,
-  );
+  scrubEmails(scrubCredentials(scrubFailedQueries(text))).replace(INVITE_PATH, `$1${REDACTED}`);
 
 const MAX_DEPTH = 8;
 
