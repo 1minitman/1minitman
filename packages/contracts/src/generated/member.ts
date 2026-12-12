@@ -3335,6 +3335,153 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My chats (D8)
+         * @description `v_chat_list` rows, by `last_message_at` newest first, keyset paginated. Closed, hidden and archived conversations are not listed.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ConversationsPage"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/conversations/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search matches and messages (D8, D10)
+         * @description Nicknames and message bodies in the caller’s own conversations; `conversation_id` limits it to one thread (D10 search in chat). `q` is at least 2 characters (422 `validation`). Scope per GAP-MOD08-12 (Recommendation).
+         */
+        get: {
+            parameters: {
+                query: {
+                    q: string;
+                    conversation_id?: string;
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Matching conversations. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ConversationSearchPage"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/discovery/deck": {
         parameters: {
             query?: never;
@@ -4692,153 +4839,6 @@ export interface paths {
                 };
             };
         };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/conversations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * My chats (D8)
-         * @description `v_chat_list` rows, by `last_message_at` newest first, keyset paginated. Closed, hidden and archived conversations are not listed.
-         */
-        get: {
-            parameters: {
-                query?: {
-                    cursor?: string;
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description One page. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ConversationsPage"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/conversations/search": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Search matches and messages (D8, D10)
-         * @description Nicknames and message bodies in the caller’s own conversations; `conversation_id` limits it to one thread (D10 search in chat). `q` is at least 2 characters (422 `validation`). Scope per GAP-MOD08-12 (Recommendation).
-         */
-        get: {
-            parameters: {
-                query: {
-                    q: string;
-                    conversation_id?: string;
-                    cursor?: string;
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Matching conversations. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ConversationSearchPage"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `not_found`: Not found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -8311,6 +8311,56 @@ export interface components {
             /** Format: uuid */
             media_id: string;
         };
+        ConversationsPage: {
+            items: components["schemas"]["ConversationRow"][];
+            next_cursor: string | null;
+            has_more: boolean;
+        };
+        ConversationRow: {
+            /** Format: uuid */
+            conversation_id: string;
+            kind: components["schemas"]["ConversationKind"];
+            state: components["schemas"]["ConversationState"];
+            /** Format: uuid */
+            other_user_id: string;
+            other_nickname: string | null;
+            /** Format: uri */
+            other_photo_url: string | null;
+            /** Format: date-time */
+            last_message_at: string | null;
+            last_message_preview: string | null;
+            unread_count: number;
+            holds_slot: boolean;
+            muted: boolean;
+            read_only_reason: components["schemas"]["ReadOnlyReason"];
+        };
+        /** @enum {string} */
+        ConversationKind: "match" | "direct_spec" | "group_dm";
+        /** @enum {string} */
+        ConversationState: "request" | "open" | "read_only" | "closed";
+        /** @enum {string|null} */
+        ReadOnlyReason: "plan_lapsed" | "restricted" | null;
+        ConversationSearchPage: {
+            items: components["schemas"]["ConversationSearchHit"][];
+            next_cursor: string | null;
+            has_more: boolean;
+        };
+        ConversationSearchHit: {
+            /** Format: uuid */
+            conversation_id: string;
+            /** Format: uuid */
+            other_user_id: string;
+            other_nickname: string | null;
+            /** Format: uri */
+            other_photo_url: string | null;
+            /** @enum {string} */
+            matched: "nickname" | "message";
+            /** Format: uuid */
+            message_id: string | null;
+            message_preview: string | null;
+            /** Format: date-time */
+            message_created_at: string | null;
+        };
         Deck: {
             tab: components["schemas"]["DeckTab"];
             cards: components["schemas"]["SpecCard"][];
@@ -8540,56 +8590,6 @@ export interface components {
             /** Format: uuid */
             conversation_id: string;
             notice?: components["schemas"]["FairUseNotice"];
-        };
-        ConversationsPage: {
-            items: components["schemas"]["ConversationRow"][];
-            next_cursor: string | null;
-            has_more: boolean;
-        };
-        ConversationRow: {
-            /** Format: uuid */
-            conversation_id: string;
-            kind: components["schemas"]["ConversationKind"];
-            state: components["schemas"]["ConversationState"];
-            /** Format: uuid */
-            other_user_id: string;
-            other_nickname: string;
-            /** Format: uri */
-            other_photo_url: string | null;
-            /** Format: date-time */
-            last_message_at: string | null;
-            last_message_preview: string | null;
-            unread_count: number;
-            holds_slot: boolean;
-            muted: boolean;
-            read_only_reason: components["schemas"]["ReadOnlyReason"];
-        };
-        /** @enum {string} */
-        ConversationKind: "match" | "direct_spec" | "group_dm";
-        /** @enum {string} */
-        ConversationState: "request" | "open" | "read_only" | "closed";
-        /** @enum {string|null} */
-        ReadOnlyReason: "plan_lapsed" | "restricted" | null;
-        ConversationSearchPage: {
-            items: components["schemas"]["ConversationSearchHit"][];
-            next_cursor: string | null;
-            has_more: boolean;
-        };
-        ConversationSearchHit: {
-            /** Format: uuid */
-            conversation_id: string;
-            /** Format: uuid */
-            other_user_id: string;
-            other_nickname: string;
-            /** Format: uri */
-            other_photo_url: string | null;
-            /** @enum {string} */
-            matched: "nickname" | "message";
-            /** Format: uuid */
-            message_id: string | null;
-            message_preview: string | null;
-            /** Format: date-time */
-            message_created_at: string | null;
         };
         ThreadPage: {
             participant: components["schemas"]["ParticipantState"];
