@@ -935,6 +935,16 @@ export const AuditExportRequestSchema = z
   })
   .openapi('AuditExportRequest');
 
+/** The permission matrix export ([ADM A05], GAP-MOD01-42, TRX-184): CSV only. */
+export const ROLE_MATRIX_EXPORT_FORMATS = ['csv'] as const;
+
+export const RoleMatrixExportRequestSchema = z
+  .object({
+    format: z.enum(ROLE_MATRIX_EXPORT_FORMATS),
+    reason: AdminReasonSchema,
+  })
+  .openapi('RoleMatrixExportRequest');
+
 export const AdminExportSchema = z
   .object({
     id: z.uuid(),
