@@ -84,6 +84,8 @@ import {
   chatCodecs,
   createChatReads,
   createIntroService,
+  createMessageSender,
+  postgresSendStore,
   nullChatSigner,
   postgresChatReader,
   redisIntroPresence,
@@ -121,6 +123,7 @@ import {
   postgresPolicySource,
   publishPolicyChange,
   subscribeToPolicyChanges,
+  checkRateLimit,
 } from './platform/rate-limit';
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
@@ -570,6 +573,24 @@ const app = createApp({
         cache: redisEntitlementCache(redis),
       }),
       codecs: chatCodecs(),
+    }),
+    // MOD-08-API-06 (TRX-257): the chat send through send_message() (migration 0084).
+    memberSend: createMessageSender({
+      store: postgresSendStore(database),
+      reader: postgresChatReader(database),
+      signer: nullChatSigner,
+      entitlements: createEntitlementResolver({
+        source: postgresEntitlementSource(database),
+        cache: redisEntitlementCache(redis),
+      }),
+      abuse: createAbuseRuleEvaluator({
+        source: postgresAbuseRuleSource(database),
+        hits: postgresAbuseHitRecorder(database),
+        logger,
+      }),
+      limit: (policy, memberId) => checkRateLimit(rateLimits, policy, memberId, logger),
+      publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
+      logger,
     }),
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),

@@ -43,6 +43,39 @@ const pageOf = <T>(rows: T[], limit: number) => ({
   more: rows.length > limit,
 });
 
+/** A stored message as the contract shows it (the thread, the send, `message.new`). */
+export const messageView = async (row: MessageRow, signer: ChatSigner) => ({
+  id: row.id,
+  conversation_id: row.conversationId,
+  sender_id: row.senderId,
+  kind: row.kind,
+  // A deleted message keeps its row with no body.
+  body: row.deletedAt ? null : row.body,
+  reply_to_id: row.replyToId,
+  effect_key: row.effectKey,
+  meetup_id: row.meetupId,
+  safety_verdict: row.safetyVerdict,
+  safety_flags: row.safetyFlags,
+  attachments: await Promise.all(
+    row.attachments.map(async (a) => ({
+      id: a.id,
+      media_id: a.mediaId,
+      position: a.position,
+      url: await signer.sign({ userId: a.ownerId, mediaId: a.mediaId }),
+    })),
+  ),
+  reactions: row.reactions.map((r) => ({
+    message_id: r.messageId,
+    user_id: r.userId,
+    emoji: r.emoji,
+    created_at: r.createdAt,
+  })),
+  created_at: row.createdAt,
+  deleted_at: row.deletedAt,
+});
+
+export type MessageView = Awaited<ReturnType<typeof messageView>>;
+
 export const createChatReads = (deps: ChatReadsDeps) => {
   const photo = (userId: string, mediaId: string | null) =>
     mediaId ? deps.signer.sign({ userId, mediaId }) : Promise.resolve(null);
@@ -50,35 +83,7 @@ export const createChatReads = (deps: ChatReadsDeps) => {
   const attachmentUrl = (ownerId: string, mediaId: string) =>
     deps.signer.sign({ userId: ownerId, mediaId });
 
-  const message = async (row: MessageRow) => ({
-    id: row.id,
-    conversation_id: row.conversationId,
-    sender_id: row.senderId,
-    kind: row.kind,
-    // A deleted message keeps its row with no body.
-    body: row.deletedAt ? null : row.body,
-    reply_to_id: row.replyToId,
-    effect_key: row.effectKey,
-    meetup_id: row.meetupId,
-    safety_verdict: row.safetyVerdict,
-    safety_flags: row.safetyFlags,
-    attachments: await Promise.all(
-      row.attachments.map(async (a) => ({
-        id: a.id,
-        media_id: a.mediaId,
-        position: a.position,
-        url: await attachmentUrl(a.ownerId, a.mediaId),
-      })),
-    ),
-    reactions: row.reactions.map((r) => ({
-      message_id: r.messageId,
-      user_id: r.userId,
-      emoji: r.emoji,
-      created_at: r.createdAt,
-    })),
-    created_at: row.createdAt,
-    deleted_at: row.deletedAt,
-  });
+  const message = (row: MessageRow) => messageView(row, deps.signer);
 
   return {
     /** D8: closed, hidden and archived conversations are left out (the view). */

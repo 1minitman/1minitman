@@ -135,6 +135,7 @@ const fakeReader = (over: Partial<ChatReader> = {}): { reader: ChatReader; calls
       calls.push(['watermark', id, conv]);
       return Promise.resolve({ userId: ADA, lastReadMessageId: null, lastReadAt: T });
     },
+    message: () => Promise.resolve(null),
     ...over,
   };
   return { reader, calls };

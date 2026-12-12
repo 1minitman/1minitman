@@ -78,7 +78,9 @@ import type { IdempotencyStore } from '../platform/idempotency';
 import {
   mountChatListRoutes,
   mountIntroRoutes,
+  mountSendRoutes,
   type ChatReads,
+  type MessageSender,
   type IntroService,
 } from '../modules/messaging';
 import type { RateLimits } from '../platform/rate-limit';
@@ -225,6 +227,8 @@ export interface SurfaceDeps {
   memberIntros?: IntroService;
   /** MOD-08-API-05: the chat reads (list and search mounted). */
   memberChat?: ChatReads;
+  /** MOD-08-API-06: the chat send. */
+  memberSend?: MessageSender;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
@@ -291,6 +295,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountChatListRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberChat ? { chat: deps.memberChat } : {}),
+    });
+    // MOD-08-API-06: the chat send.
+    mountSendRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberSend ? { sender: deps.memberSend } : {}),
     });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);

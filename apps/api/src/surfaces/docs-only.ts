@@ -18,7 +18,6 @@ import {
   messageDeleteRoute,
   messageReactionDeleteRoute,
   messageReactionSetRoute,
-  messageSendRoute,
   requestAcceptRoute,
   requestDeclineRoute,
   requestsListRoute,
@@ -78,7 +77,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   conversationThreadRoute,
   conversationMediaRoute,
   // MOD-08-API-06
-  messageSendRoute,
   // MOD-08-API-07
   conversationReadRoute,
   messageReactionSetRoute,

@@ -134,6 +134,11 @@ GRANT EXECUTE ON FUNCTION open_intro(uuid, uuid, boolean) TO app_api;
 GRANT EXECUTE ON FUNCTION unmatch(uuid, uuid) TO app_api, app_worker;
 -- read_watermark() (migration 0082, TRX-255): only the member API's thread read calls it.
 GRANT EXECUTE ON FUNCTION read_watermark(uuid) TO app_api;
+-- send_message() and record_message_failure() (migration 0084, TRX-257): the member API's chat send.
+GRANT EXECUTE ON FUNCTION send_message(uuid, uuid, uuid, message_kind_t, text, uuid, text, uuid[], safety_verdict_t, text[], int) TO app_api;
+GRANT EXECUTE ON FUNCTION record_message_failure(uuid, uuid, uuid, send_failure_t, uuid[], bytea) TO app_api;
+-- acquire_conversation_slot() (migration 0084): send_message() calls it; the member API's intro skip, decide and request accept will too.
+GRANT EXECUTE ON FUNCTION acquire_conversation_slot(uuid, uuid, int) TO app_api;
 -- The intro message write path (migration 0074, TRX-250), same actor guard.
 GRANT EXECUTE ON FUNCTION send_intro_message(uuid, uuid, prompt_answer_kind_t, text, uuid, int, safety_verdict_t)
   TO app_api, app_worker;

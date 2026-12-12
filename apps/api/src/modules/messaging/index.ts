@@ -38,3 +38,23 @@ export {
   type ChatRoutesDeps,
 } from './http/chat-routes';
 export { chatCodecs, postgresChatReader } from './infrastructure/chat-store';
+
+// MOD-08-API-06 (P-0450, TRX-257): the chat send.
+export {
+  createMessageSender,
+  type MessageSender,
+  type MessageSenderDeps,
+  type SendMessageRequest,
+} from './application/send';
+export type { SendContext, SendLimiter, SendStore } from './application/send-ports';
+export {
+  abuseSurfaceFor,
+  bodyHash,
+  charCount,
+  EARLY_MESSAGE_COUNT_DEFAULT,
+  MESSAGE_MAX_CHARS_DEFAULT,
+  positiveInt,
+} from './domain/send';
+export { mountSendRoutes, type SendRoutesDeps } from './http/send-routes';
+export { postgresSendStore } from './infrastructure/send-store';
+export { messageView, type MessageView } from './application/chat';

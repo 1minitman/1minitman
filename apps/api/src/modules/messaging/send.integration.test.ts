@@ -1,0 +1,444 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import {
+  createDatabase,
+  MessagingGuardError,
+  recordMessageFailure,
+  sendMessage,
+  withMemberTx,
+  type Database,
+  type SendMessageInput,
+} from '@1minitman/db';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { sql } from 'drizzle-orm';
+import postgres from 'postgres';
+import { bodyHash, postgresChatReader, postgresSendStore } from './index';
+
+// The chat send on PostgreSQL (MOD-08-API-06, P-0450; TRX-257): migration 0084's send_message() and
+// record_message_failure() called as the member, through the store the API uses. Idempotency under
+// concurrency, the last slot raced, blocked and not live alike, restriction on a new thread only,
+// media and effect checks, what moves with a message, and the failure row's hash. Every row is this
+// run's own and removed after.
+
+const memberUrl = process.env.DATABASE_URL;
+const adminUrl = process.env.ADMIN_DATABASE_URL;
+const ownerUrl = process.env.DATABASE_MIGRATION_URL;
+const run = crypto.randomUUID().slice(0, 8);
+
+describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
+  'the chat send on PostgreSQL (MOD-08-API-06)',
+  () => {
+    let database: Database;
+    let admin: Database;
+    /** Reads what the admin login may not (conversations): the owner, read-only here. */
+    const owner = postgres(ownerUrl ?? '', { max: 1, onnotice: () => {} });
+    let n = 0;
+    const effect = `fx_${run}`;
+    const goldEffect = `fxg_${run}`;
+
+    beforeAll(async () => {
+      database = createDatabase({ url: memberUrl!, surface: 'member', appEnv: 'local' });
+      admin = createDatabase({ url: adminUrl!, surface: 'admin', appEnv: 'local' });
+      await admin.db.execute(sql`
+      INSERT INTO message_effects (key, label_key, animation_ref, min_role, is_active) VALUES
+        (${effect}, 'fx', 'fx', 'BASIC', true), (${goldEffect}, 'fx', 'fx', 'SUPER', true)`);
+    });
+    afterAll(async () => {
+      const mine = sql`(SELECT id FROM users WHERE email LIKE ${`send.${run}.%`})`;
+      await admin.db.execute(sql`DELETE FROM message_failures WHERE sender_id IN ${mine}`);
+      await admin.db.execute(sql`DELETE FROM message_client_ids WHERE sender_id IN ${mine}`);
+      await admin.db.execute(sql`DELETE FROM messages WHERE sender_id IN ${mine}`);
+      await admin.db.execute(
+        sql`DELETE FROM conversations WHERE user_a IN ${mine} OR user_b IN ${mine}`,
+      );
+      await admin.db.execute(
+        sql`DELETE FROM message_effects WHERE key IN (${effect}, ${goldEffect})`,
+      );
+      await withSharedTablesLock(
+        () => admin.db.execute(sql`DELETE FROM users WHERE email LIKE ${`send.${run}.%`}`),
+        adminUrl,
+      );
+      await owner.end();
+      await database.close();
+      await admin.close();
+    });
+
+    const member = async () => {
+      n += 1;
+      const [row] = await admin.db.execute<{ id: string }>(sql`
+      INSERT INTO users (email, first_name, last_name, status, onboarding_step)
+      VALUES (${`send.${run}.${n}@example.test`}, 'Synthetic', 'Member', 'active', 10)
+      RETURNING id::text AS id`);
+      return row!.id;
+    };
+    const conversation = async (x: string, y: string, state = 'open') => {
+      const [a, b] = x < y ? [x, y] : [y, x];
+      const [row] = await admin.db.execute<{ id: string }>(sql`
+      INSERT INTO conversations (kind, user_a, user_b, state, closed_at, closed_reason)
+      VALUES ('direct_spec', ${a}::uuid, ${b}::uuid, ${state}::conversation_state_t,
+              ${state === 'closed' ? sql`now()` : null}, ${state === 'closed' ? 'declined' : null})
+      RETURNING id::text AS id`);
+      await admin.db.execute(sql`
+      INSERT INTO conversation_participants (conversation_id, user_id)
+      VALUES (${row!.id}::uuid, ${a}::uuid), (${row!.id}::uuid, ${b}::uuid)`);
+      return row!.id;
+    };
+    const media = async (
+      owner: string,
+      kind: string,
+      opts: { approved?: boolean; ms?: number } = {},
+    ) => {
+      const [row] = await admin.db.execute<{ id: string }>(sql`
+      INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status,
+                                moderation_status, duration_ms)
+      VALUES (${owner}::uuid, ${kind}::media_kind_t, ${`s/${run}/${crypto.randomUUID()}`},
+              ${kind === 'chat_voice' ? 'audio/ogg' : 'image/jpeg'}, 100, 'active',
+              ${opts.approved === false ? 'pending' : 'approved'}::moderation_status_t,
+              ${opts.ms ?? null}::int)
+      RETURNING id::text AS id`);
+      return row!.id;
+    };
+    const input = (
+      conversationId: string,
+      senderId: string,
+      over: Partial<SendMessageInput> = {},
+    ): SendMessageInput => ({
+      conversationId,
+      senderId,
+      clientMsgId: crypto.randomUUID(),
+      kind: 'text',
+      body: 'hello there',
+      replyTo: null,
+      effectKey: null,
+      mediaIds: [],
+      safetyVerdict: 'clean',
+      safetyFlags: [],
+      slotLimit: 20,
+      ...over,
+    });
+    const store = () => postgresSendStore(database);
+    const refusal = async (memberId: string, value: SendMessageInput) => {
+      const result = await store().send(memberId, value);
+      return result.ok ? 'sent' : result.refusal;
+    };
+
+    test('a send: the message, the slot, the last-message columns and the other member’s unread count', async () => {
+      const me = await member();
+      const ada = await member();
+      const conv = await conversation(me, ada);
+      expect(await store().context(me, conv)).toMatchObject({ otherUserId: ada, messageCount: 0 });
+      const sent = await store().send(
+        me,
+        input(conv, me, {
+          body: 'x'.repeat(130),
+          safetyVerdict: 'warned',
+          safetyFlags: ['move_app', 'a"b'],
+        }),
+      );
+      expect(sent).toMatchObject({ ok: true, replayed: false });
+      const [state] = await owner<Record<string, unknown>[]>`
+      SELECT c.message_count, char_length(c.last_message_preview) AS preview, c.last_sender_id::text AS last,
+             (SELECT holds_slot FROM conversation_participants WHERE conversation_id = c.id AND user_id = ${me}::uuid) AS slot,
+             (SELECT unread_count FROM conversation_participants WHERE conversation_id = c.id AND user_id = ${ada}::uuid) AS unread,
+             (SELECT unread_count FROM conversation_participants WHERE conversation_id = c.id AND user_id = ${me}::uuid) AS mine
+        FROM conversations c WHERE c.id = ${conv}::uuid`;
+      expect(state).toEqual({
+        message_count: 1,
+        preview: 120,
+        last: me,
+        slot: true,
+        unread: 1,
+        mine: 0,
+      });
+      const row = await postgresChatReader(database).message(
+        ada,
+        conv,
+        (sent as { messageId: string }).messageId,
+      );
+      expect(row).toMatchObject({
+        senderId: me,
+        safetyVerdict: 'warned',
+        safetyFlags: ['move_app', 'a"b'],
+      });
+      expect((await store().context(me, conv))!.messageCount).toBe(1);
+      // A stranger reads nothing of it.
+      expect(await store().context(await member(), conv)).toBeNull();
+    });
+
+    test('rule 22: a repeat returns the original; two at once write one message; a key reused elsewhere is refused', async () => {
+      const me = await member();
+      const ada = await member();
+      const conv = await conversation(me, ada);
+      const other = await conversation(me, await member());
+      const once = input(conv, me);
+      const first = await store().send(me, once);
+      const again = await store().send(me, once);
+      expect(again).toEqual({ ...first, replayed: true } as never);
+      const racing = input(conv, me);
+      const both = await Promise.all([store().send(me, racing), store().send(me, racing)]);
+      expect(both.map((r) => (r.ok ? r.replayed : r.refusal)).sort()).toEqual([false, true]);
+      const [count] = await admin.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM messages WHERE conversation_id = ${conv}::uuid`);
+      expect(count!.n).toBe(2);
+      expect(await refusal(me, { ...once, conversationId: other })).toBe('client_id_reused');
+    });
+
+    test('rule 20: blocked and not live answer alike; a stranger is not a participant', async () => {
+      const me = await member();
+      const ada = await member();
+      const conv = await conversation(me, ada);
+      await admin.db.execute(sql`
+      INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES (${ada}::uuid, ${me}::uuid, 'chat_actions')`);
+      expect(await refusal(me, input(conv, me))).toBe('not_live');
+      const bo = await member();
+      expect(await refusal(bo, input(await conversation(bo, await member(), 'closed'), bo))).toBe(
+        'not_live',
+      );
+      const ro = await conversation(bo, await member());
+      await admin.db.execute(sql`
+      UPDATE conversation_participants SET read_only_reason = 'plan_lapsed'
+       WHERE conversation_id = ${ro}::uuid AND user_id = ${bo}::uuid`);
+      expect(await refusal(bo, input(ro, bo))).toBe('not_live');
+      const stranger = await member();
+      expect(await refusal(stranger, input(conv, stranger))).toBe('not_participant');
+      // Nothing of a refused send is left behind, not even its idempotency key.
+      const [keys] = await admin.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM message_client_ids WHERE sender_id IN (${me}::uuid, ${bo}::uuid, ${stranger}::uuid)`);
+      expect(keys!.n).toBe(0);
+    });
+
+    test('rules 8 and 13: the last slot is taken once under a race; a restriction stops new threads, not replies', async () => {
+      const me = await member();
+      const held = await conversation(me, await member());
+      expect(await refusal(me, input(held, me, { slotLimit: 1 }))).toBe('sent');
+      const full = await conversation(me, await member());
+      expect(await refusal(me, input(full, me, { slotLimit: 1 }))).toBe('conversation_limit');
+      // A reply where the slot is held passes at the limit; Gold (null) is unlimited.
+      expect(await refusal(me, input(held, me, { slotLimit: 1 }))).toBe('sent');
+      expect(await refusal(me, input(full, me, { slotLimit: null }))).toBe('sent');
+      // Two new threads racing for the one slot left: exactly one wins.
+      const racer = await member();
+      const [c1, c2] = [
+        await conversation(racer, await member()),
+        await conversation(racer, await member()),
+      ];
+      const raced = await Promise.all([
+        refusal(racer, input(c1, racer, { slotLimit: 1 })),
+        refusal(racer, input(c2, racer, { slotLimit: 1 })),
+      ]);
+      expect(raced.sort()).toEqual(['conversation_limit', 'sent']);
+      // A slot in a closed conversation no longer counts.
+      await admin.db.execute(sql`
+      UPDATE conversations SET state = 'closed', closed_at = now(), closed_reason = 'declined'
+       WHERE id IN (${c1}::uuid, ${c2}::uuid)`);
+      expect(
+        await refusal(
+          racer,
+          input(await conversation(racer, await member()), racer, { slotLimit: 1 }),
+        ),
+      ).toBe('sent');
+      // Restricted from new conversations: a new thread is refused, a reply is not.
+      await admin.db.execute(sql`
+      INSERT INTO account_restrictions (user_id, kind, scope, source, reason_code, starts_at)
+      VALUES (${me}::uuid, 'restricted', '{new_conversations}', 'moderator', 'test',
+              now() - interval '1 minute')`);
+      expect(
+        await refusal(me, input(await conversation(me, await member()), me, { slotLimit: null })),
+      ).toBe('restricted');
+      expect(await refusal(me, input(held, me))).toBe('sent');
+    });
+
+    test('acquire_conversation_slot(): true when taken, false when held, 53400 at the limit, the member’s own only', async () => {
+      const me = await member();
+      const first = await conversation(me, await member());
+      const second = await conversation(me, await member());
+      const acquire = (conv: string, user: string, limit: number | null) =>
+        withMemberTx(database, me, async (tx) => {
+          const [row] = await tx.execute<{ taken: boolean }>(
+            sql`SELECT acquire_conversation_slot(${conv}::uuid, ${user}::uuid, ${limit}::int) AS taken`,
+          );
+          return row!.taken;
+        });
+      expect(await acquire(first, me, 1)).toBe(true);
+      expect(await acquire(first, me, 1)).toBe(false);
+      await expect(acquire(second, me, 1)).rejects.toMatchObject({
+        cause: { code: '53400', message: 'conversation limit' },
+      });
+      expect(await acquire(second, me, null)).toBe(true);
+      // Not a participant, and another member's name: refused.
+      await expect(
+        acquire(await conversation(await member(), await member()), me, null),
+      ).rejects.toMatchObject({
+        cause: { code: '42501', message: 'not a participant' },
+      });
+      await expect(acquire(first, await member(), null)).rejects.toMatchObject({
+        cause: { code: '42501', message: 'actor mismatch' },
+      });
+      // A first send in a conversation whose slot is already held takes nothing more and passes the limit.
+      expect(await refusal(me, input(first, me, { slotLimit: 1 }))).toBe('sent');
+    });
+
+    test('media, replies and effects: only the sender’s own approved media of the kind, a reply in this thread, an effect the role meets', async () => {
+      const me = await member();
+      const ada = await member();
+      const conv = await conversation(me, ada);
+      const elsewhere = await conversation(ada, await member());
+      const image = await media(me, 'chat_image');
+      expect(
+        await refusal(me, input(conv, me, { kind: 'image', body: null, mediaIds: [image] })),
+      ).toBe('sent');
+      const [att] = await admin.db.execute<{ position: number }>(sql`
+      SELECT position FROM message_attachments WHERE media_id = ${image}::uuid`);
+      expect(att!.position).toBe(0);
+      expect(
+        await refusal(
+          me,
+          input(conv, me, {
+            kind: 'image',
+            body: null,
+            mediaIds: [await media(ada, 'chat_image')],
+          }),
+        ),
+      ).toBe('media_not_usable');
+      expect(
+        await refusal(
+          me,
+          input(conv, me, {
+            kind: 'image',
+            body: null,
+            mediaIds: [await media(me, 'chat_image', { approved: false })],
+          }),
+        ),
+      ).toBe('media_not_usable');
+      expect(
+        await refusal(
+          me,
+          input(conv, me, {
+            kind: 'image',
+            body: null,
+            mediaIds: [await media(me, 'chat_voice', { ms: 1000 })],
+          }),
+        ),
+      ).toBe('media_not_usable');
+      expect(
+        await refusal(me, input(conv, me, { kind: 'image', body: null, mediaIds: [image, image] })),
+      ).toBe('media_not_usable');
+      expect(
+        await refusal(
+          me,
+          input(conv, me, {
+            kind: 'image',
+            body: null,
+            mediaIds: Array.from({ length: 11 }, () => image),
+          }),
+        ),
+      ).toBe('too_many_images');
+      expect(
+        await refusal(
+          me,
+          input(conv, me, {
+            kind: 'voice',
+            body: null,
+            mediaIds: [await media(me, 'chat_voice', { ms: 60000 })],
+          }),
+        ),
+      ).toBe('sent');
+      expect(
+        await refusal(
+          me,
+          input(conv, me, {
+            kind: 'voice',
+            body: null,
+            mediaIds: [await media(me, 'chat_voice', { ms: 60001 })],
+          }),
+        ),
+      ).toBe('voice_too_long');
+      expect(await refusal(me, input(conv, me, { kind: 'voice', body: null, mediaIds: [] }))).toBe(
+        'media_not_usable',
+      );
+      const [theirs] = await admin.db.execute<{ id: string }>(sql`
+      INSERT INTO messages (conversation_id, sender_id, body) VALUES (${elsewhere}::uuid, ${ada}::uuid, 'x')
+      RETURNING id::text AS id`);
+      expect(await refusal(me, input(conv, me, { replyTo: theirs!.id }))).toBe('reply_not_found');
+      const own = await store().send(me, input(conv, me));
+      expect(
+        await refusal(me, input(conv, me, { replyTo: (own as { messageId: string }).messageId })),
+      ).toBe('sent');
+      expect(await refusal(me, input(conv, me, { effectKey: effect }))).toBe('sent');
+      expect(await refusal(me, input(conv, me, { effectKey: goldEffect }))).toBe(
+        'effect_not_allowed',
+      );
+      expect(await refusal(me, input(conv, me, { effectKey: `none_${run}` }))).toBe(
+        'effect_not_allowed',
+      );
+    });
+
+    test('the definer’s own guards: another member, a blocked verdict, a kind not sent here', async () => {
+      const me = await member();
+      const ada = await member();
+      const conv = await conversation(me, ada);
+      // Ada already holds her slot, so only send_message()'s own guard stands between me and a
+      // message in her name (the slot function's guard is not reached).
+      await admin.db.execute(sql`
+        UPDATE conversation_participants SET holds_slot = true, slot_acquired_at = now()
+         WHERE conversation_id = ${conv}::uuid AND user_id = ${ada}::uuid`);
+      await expect(
+        withMemberTx(database, me, (tx) => sendMessage(tx, input(conv, ada))),
+      ).rejects.toBeInstanceOf(MessagingGuardError);
+      await expect(
+        store().send(me, input(conv, me, { safetyVerdict: 'blocked' as never })),
+      ).rejects.toThrow();
+      await expect(
+        store().send(me, input(conv, me, { kind: 'system' as never })),
+      ).rejects.toThrow();
+    });
+
+    test('rule 15: the failure row holds a hash, never the body; a retry counts; a later success resolves it', async () => {
+      const me = await member();
+      const conv = await conversation(me, await member());
+      const client = crypto.randomUUID();
+      const failure = {
+        senderId: me,
+        conversationId: conv,
+        clientMsgId: client,
+        reason: 'rate_limited' as const,
+        ruleIds: [],
+        bodyHash: bodyHash('my secret words'),
+      };
+      await store().recordFailure(me, failure);
+      await store().recordFailure(me, { ...failure, reason: 'safety_filter' });
+      const [row] = await admin.db.execute<Record<string, unknown>>(sql`
+      SELECT reason::text AS reason, retry_count, encode(body_hash, 'hex') AS hash, resolution
+        FROM message_failures WHERE sender_id = ${me}::uuid AND client_msg_id = ${client}::uuid`);
+      expect(row).toEqual({
+        reason: 'safety_filter',
+        retry_count: 1,
+        hash: Buffer.from(bodyHash('my secret words')!).toString('hex'),
+        resolution: null,
+      });
+      const [columns] = await admin.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM information_schema.columns
+       WHERE table_name = 'message_failures' AND column_name IN ('body', 'text')`);
+      expect(columns!.n).toBe(0);
+      expect(await refusal(me, input(conv, me, { clientMsgId: client }))).toBe('sent');
+      const [resolved] = await admin.db.execute<{ resolution: string | null }>(sql`
+      SELECT resolution FROM message_failures WHERE sender_id = ${me}::uuid AND client_msg_id = ${client}::uuid`);
+      expect(resolved!.resolution).toBe('sent');
+      // Another member's conversation, or another member's name: refused.
+      const foreign = await conversation(await member(), await member());
+      expect(
+        await withMemberTx(database, me, (tx) =>
+          recordMessageFailure(tx, {
+            ...failure,
+            clientMsgId: crypto.randomUUID(),
+            conversationId: foreign,
+          }),
+        ),
+      ).toBe(false);
+      await expect(
+        withMemberTx(database, me, (tx) =>
+          recordMessageFailure(tx, { ...failure, senderId: conv }),
+        ),
+      ).rejects.toBeInstanceOf(MessagingGuardError);
+    });
+  },
+);
