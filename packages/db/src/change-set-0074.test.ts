@@ -328,7 +328,8 @@ describe.skipIf(!ready)('0074 · member updates no longer reach hidden_at or edi
         UPDATE conversation_participants SET archived_at = now() WHERE conversation_id = ${thread}`,
       ),
     }));
-    expect(seen).toEqual({ hide: '42501', edit: '42501', softDelete: 'ok', archive: 'ok' });
+    // softDelete: refused since migration 0087 (TRX-262), which moved deletes to delete_message().
+    expect(seen).toEqual({ hide: '42501', edit: '42501', softDelete: '42501', archive: 'ok' });
   });
 });
 

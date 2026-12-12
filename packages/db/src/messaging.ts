@@ -437,3 +437,82 @@ export const recordMessageFailure = async (
     return false;
   }
 };
+
+// ---- Delete and read marking (migration 0087, MOD-08-API-07, P-0451; TRX-262) ----
+
+export type DeleteMessageResult =
+  /** `deleted` false: it was already deleted (a repeat changes nothing). */
+  | { ok: true; deleted: boolean; conversationId: string; deletedAt: Date }
+  /** No such message, or not the member's own in a thread of theirs (42501). */
+  | { ok: false; refusal: 'not_the_sender' };
+
+/**
+ * `delete_message(message, member)` (migration 0087), DELETE /v1/messages/{id}: deleted_at set
+ * once, the preview cleared when it was the last message, the other member's unread count lowered.
+ */
+export const deleteMessage = async (
+  tx: Tx,
+  input: { messageId: string; userId: string },
+): Promise<DeleteMessageResult> => {
+  try {
+    const rows = await tx.transaction((savepoint) =>
+      savepoint.execute<{
+        o_deleted: boolean;
+        o_conversation_id: string;
+        o_deleted_at: string | Date;
+      }>(sql`SELECT * FROM delete_message(${input.messageId}::uuid, ${input.userId}::uuid)`),
+    );
+    const row = rows[0]!;
+    return {
+      ok: true,
+      deleted: row.o_deleted,
+      conversationId: row.o_conversation_id,
+      deletedAt: new Date(row.o_deleted_at),
+    };
+  } catch (error) {
+    const pg = pgError(error);
+    if (pg?.code === '42501' && pg.message === 'not the sender') {
+      return { ok: false, refusal: 'not_the_sender' };
+    }
+    refusalOf(error);
+    throw error;
+  }
+};
+
+export type MarkReadResult =
+  | { ok: true; moved: boolean; lastReadMessageId: string; lastReadAt: Date }
+  | { ok: false; refusal: 'not_participant' | 'message_not_in_conversation' };
+
+/**
+ * `mark_read(conversation, member, message)` (migration 0087), POST /v1/conversations/{id}/read:
+ * the read position moves only forward; the unread count is recounted.
+ */
+export const markRead = async (
+  tx: Tx,
+  input: { conversationId: string; userId: string; messageId: string },
+): Promise<MarkReadResult> => {
+  try {
+    const rows = await tx.transaction((savepoint) =>
+      savepoint.execute<{
+        o_moved: boolean;
+        o_last_read_message_id: string;
+        o_last_read_at: string | Date;
+      }>(sql`
+        SELECT * FROM mark_read(${input.conversationId}::uuid, ${input.userId}::uuid,
+                                ${input.messageId}::uuid)`),
+    );
+    const row = rows[0]!;
+    return {
+      ok: true,
+      moved: row.o_moved,
+      lastReadMessageId: row.o_last_read_message_id,
+      lastReadAt: new Date(row.o_last_read_at),
+    };
+  } catch (error) {
+    const pg = pgError(error);
+    if (pg?.code === '22023' && pg.message === 'message not in conversation') {
+      return { ok: false, refusal: 'message_not_in_conversation' };
+    }
+    return { ok: false, refusal: refusalOf(error) };
+  }
+};

@@ -83,10 +83,12 @@ import {
 import {
   chatCodecs,
   createChatReads,
+  createConversationActions,
   createIntroService,
   createMessageSender,
   postgresSendStore,
   nullChatSigner,
+  postgresActionsStore,
   postgresChatReader,
   redisIntroPresence,
 } from './modules/messaging';
@@ -573,6 +575,17 @@ const app = createApp({
         cache: redisEntitlementCache(redis),
       }),
       codecs: chatCodecs(),
+    }),
+    // MOD-08-API-07 (TRX-262): read marking, settings, reactions and delete (migration 0087).
+    memberConversationActions: createConversationActions({
+      store: postgresActionsStore(database),
+      reader: postgresChatReader(database),
+      entitlements: createEntitlementResolver({
+        source: postgresEntitlementSource(database),
+        cache: redisEntitlementCache(redis),
+      }),
+      publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
+      logger,
     }),
     // MOD-08-API-06 (TRX-257): the chat send through send_message() (migration 0084).
     memberSend: createMessageSender({
