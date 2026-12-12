@@ -126,10 +126,21 @@ export const unmatch = async (tx: Tx, input: UnmatchInput): Promise<UnmatchResul
 /**
  * `is_blocked_pair(p_a, p_b)`: true while either member has an active block on the other
  * (definer, so a block placed by the other member counts too). Order does not matter.
+ * The function checks its caller (migration 0071, TRX-243): in `withMemberTx` the member must be
+ * `a` or `b`, else `MessagingGuardError('actor_mismatch')`; the member API login with no member
+ * context gets `member_context_required`. The worker and admin logins call it with no context.
  */
 export const isBlockedPair = async (tx: Tx, a: string, b: string): Promise<boolean> => {
-  const rows = await tx.execute<{ blocked: boolean }>(
-    sql`SELECT is_blocked_pair(${a}::uuid, ${b}::uuid) AS blocked`,
-  );
-  return rows[0]!.blocked;
+  try {
+    const rows = await tx.transaction((savepoint) =>
+      savepoint.execute<{ blocked: boolean }>(
+        sql`SELECT is_blocked_pair(${a}::uuid, ${b}::uuid) AS blocked`,
+      ),
+    );
+    return rows[0]!.blocked;
+  } catch (error) {
+    // Only the guard's two refusals are 42501 here; refusalOf throws them, and anything else.
+    refusalOf(error);
+    throw error;
+  }
 };

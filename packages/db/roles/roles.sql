@@ -47,6 +47,51 @@ REVOKE ALL ON admin_recovery_codes, vendor_settings, offer_codes, offer_claims, 
 REVOKE ALL ON admin_test_destinations FROM app_api;
 -- The migration ledger belongs to the migration role alone.
 REVOKE ALL ON schema_migrations FROM app_api, app_admin_api, app_worker;
+-- Member words (TRX-243, P-0442, GAP-MOD08-17): the admin API reads every column of these tables
+-- but the member-written text (messages.body, intro_messages.body and transcript,
+-- dm_requests.note, conversations.last_message_preview); admin access to member words goes
+-- through MOD-09's evidence path. A column grant cannot narrow a table grant, so the table's
+-- SELECT is taken back and the other columns are granted by name, as for face_templates (TRX-199).
+-- This runs after the blanket grant above, so every run takes it back again. The worker (purge)
+-- and backup (dump) roles keep their table grants.
+REVOKE SELECT ON messages, intro_messages, dm_requests, conversations FROM app_admin_api;
+REVOKE SELECT (body) ON messages FROM app_admin_api;
+REVOKE SELECT (body, transcript) ON intro_messages FROM app_admin_api;
+REVOKE SELECT (note) ON dm_requests FROM app_admin_api;
+REVOKE SELECT (last_message_preview) ON conversations FROM app_admin_api;
+GRANT SELECT (conversation_id, id, created_at, sender_id, kind, reply_to_id, effect_key, meetup_id,
+              safety_flags, safety_verdict, edited_at, deleted_at) ON messages TO app_admin_api;
+GRANT SELECT (id, intro_session_id, sender_id, kind, media_id, duration_ms, safety_verdict, kept,
+              delete_after, created_at) ON intro_messages TO app_admin_api;
+GRANT SELECT (id, conversation_id, sender_id, recipient_id, kind, group_id, status, is_cross_border,
+              spam_score, created_at, responded_at, expires_at, replied_prompt_answer_id)
+  ON dm_requests TO app_admin_api;
+GRANT SELECT (id, kind, user_a, user_b, match_id, intro_session_id, state, opened_via,
+              last_message_at, last_sender_id, message_count, money_warning_shown_at, closed_at,
+              closed_reason, created_at, updated_at) ON conversations TO app_admin_api;
+-- A messages partition is reached through the parent only, where the row policies and the column
+-- grants above apply (migration 0071): the blanket grant above reaches every partition, so the
+-- direct grants of app_api and app_admin_api are taken off each one again here.
+-- ensure_monthly_partitions() does the same for each partition it creates.
+DO $$
+DECLARE
+  p record;
+BEGIN
+  FOR p IN SELECT c.relname FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
+            WHERE i.inhparent = 'public.messages'::regclass
+  LOOP
+    PERFORM restrict_partition_privileges('messages', p.relname);
+  END LOOP;
+END $$;
+-- What a member may change on their own rows (migration 0071, TRX-243; the row policies
+-- cp_member_update and messages_sender_update pick the row): on a participant row, their read
+-- position, unread count, mute, archive, hide and read-receipt choice; on a message they sent, its
+-- body, edited_at and deleted_at (the soft delete). Slot, read-only and safety columns are set by
+-- definer functions and the worker. Same pattern: table UPDATE taken back, columns granted by name.
+REVOKE UPDATE ON conversation_participants, messages FROM app_api;
+GRANT UPDATE (last_read_message_id, last_read_at, unread_count, muted_until, archived_at, hidden_at,
+              send_read_receipts) ON conversation_participants TO app_api;
+GRANT UPDATE (body, edited_at, deleted_at) ON messages TO app_api;
 -- The environment marker (migration 0042, TRX-187): every login reads it, only the migration role
 -- writes it, so no app login can change what app_env() reports.
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON app_environment FROM app_api, app_admin_api, app_worker;
