@@ -4,13 +4,17 @@ import type { MemberGuards } from '../../platform/auth/member';
 import { requestContext } from '../../platform/http/middleware';
 import { errorHandler } from '../../platform/http/problem';
 import { createRouter } from '../../platform/http/router';
+import { createMemoryIdempotencyStore } from '../../platform/idempotency';
 import { createLogger } from '../../platform/logger';
 import type { AppEnv } from '../../platform/http/context';
 import { mountBadgeRoutes } from './http/badge-routes';
+import type { BadgeApplicationView } from './infrastructure/application-store';
 import type { BadgeStore } from './infrastructure/badge-store';
+import type { SubmissionStore } from './infrastructure/submission-store';
 
 // The B0 and B7 routes wired to their store (MOD-06-API-02, P-0410): the signed-in member, the
-// validated body, and 503 without a store.
+// validated body, and 503 without a store. Submit, status and fix (MOD-06-API-05, P-0415): the
+// member, `Idempotency-Key` required and replayed, 503 without a store.
 
 const MEMBER = '0190a8a4-0000-7000-8000-000000000001';
 const guards: MemberGuards = {
@@ -22,11 +26,16 @@ const guards: MemberGuards = {
   requireRecentAuth: () => createMiddleware<AppEnv>(async (_c, next) => next()),
 };
 
-const appWith = (badge?: BadgeStore) => {
+const appWith = (badge?: BadgeStore, submission?: SubmissionStore) => {
   const app = createRouter().basePath('/v1');
   app.use('*', requestContext(createLogger('error')));
   app.onError(errorHandler);
-  mountBadgeRoutes(app, { guards, ...(badge ? { badge } : {}) });
+  mountBadgeRoutes(app, {
+    guards,
+    idempotency: createMemoryIdempotencyStore(),
+    ...(badge ? { badge } : {}),
+    ...(submission ? { submission } : {}),
+  });
   return app;
 };
 
@@ -82,5 +91,56 @@ describe('the badge routes', () => {
     const app = appWith();
     expect((await app.request('/v1/badge')).status).toBe(503);
     expect((await app.request('/v1/me/vibes/suggestions')).status).toBe(503);
+    expect((await app.request('/v1/badge/status')).status).toBe(503);
+    const key = { 'idempotency-key': crypto.randomUUID() };
+    expect((await app.request('/v1/badge/submit', { method: 'POST', headers: key })).status).toBe(
+      503,
+    );
+  });
+
+  test('submit and fix need an Idempotency-Key and replay the first answer; status reads', async () => {
+    const calls: string[] = [];
+    const application: BadgeApplicationView = {
+      id: 'a',
+      status: 'submitted',
+      steps_done: [],
+      current_step: 'pay',
+      trigger_surface: null,
+      fix_step: null,
+      submitted_at: null,
+      sla_due_at: null,
+    };
+    const submission: SubmissionStore = {
+      submit: (id) => {
+        calls.push(`submit ${id}`);
+        return Promise.resolve({ application });
+      },
+      fix: (id) => {
+        calls.push(`fix ${id}`);
+        return Promise.resolve({ application });
+      },
+      status: (id) => {
+        calls.push(`status ${id}`);
+        return Promise.resolve({
+          status: 'submitted',
+          fix_step: null,
+          member_message_key: null,
+          sla_hours: 24,
+          refund: null,
+        });
+      },
+    };
+    const app = appWith(undefined, submission);
+    for (const path of ['/v1/badge/submit', '/v1/badge/fix']) {
+      expect((await app.request(path, { method: 'POST' })).status).toBe(400);
+      const headers = { 'idempotency-key': crypto.randomUUID() };
+      const first = await app.request(path, { method: 'POST', headers });
+      const again = await app.request(path, { method: 'POST', headers });
+      expect(first.status).toBe(200);
+      expect(await again.json()).toEqual(await first.json());
+    }
+    const status = await app.request('/v1/badge/status');
+    expect(await status.json()).toMatchObject({ status: 'submitted', sla_hours: 24 });
+    expect(calls).toEqual([`submit ${MEMBER}`, `fix ${MEMBER}`, `status ${MEMBER}`]);
   });
 });

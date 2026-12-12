@@ -1,4 +1,4 @@
-import { mountBadgeRoutes, type BadgeStore } from '../modules/verification';
+import { mountBadgeRoutes, type BadgeStore, type SubmissionStore } from '../modules/verification';
 import { registerDocsOnlyMemberRoutes } from './docs-only';
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
 import { mountAdminAccessRoutes, type AdminAccessRoutesDeps } from '../modules/admin-access';
@@ -218,6 +218,8 @@ export interface SurfaceDeps {
   memberSetup?: MemberSetup;
   /** MOD-06-API-02: the badge overview and the member's vibes. Absent, the routes answer 503. */
   memberBadge?: BadgeStore;
+  /** MOD-06-API-05: submit, status and fix. Absent, the three routes answer 503. */
+  memberBadgeSubmission?: SubmissionStore;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
@@ -278,6 +280,8 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountBadgeRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberBadge ? { badge: deps.memberBadge } : {}),
+      ...(deps.memberBadgeSubmission ? { submission: deps.memberBadgeSubmission } : {}),
+      idempotency: deps.idempotency,
     });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);

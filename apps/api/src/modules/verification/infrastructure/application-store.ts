@@ -62,8 +62,8 @@ export const mainPhotoAccepted = async (tx: Tx, memberId: string): Promise<boole
   return row?.ok === true;
 };
 
-/** The derived steps' state (photo, about, media). */
-const derivedState = async (tx: Tx, memberId: string) => {
+/** The derived steps' state (photo, about, media); the submit and fix of MOD-06-API-05 read it too. */
+export const derivedState = async (tx: Tx, memberId: string) => {
   const [bio] = await tx.execute<{ has_bio: boolean }>(sql`
     SELECT coalesce(length(btrim(bio)), 0) > 0 AS has_bio FROM profiles
      WHERE user_id = ${memberId}::uuid`);
