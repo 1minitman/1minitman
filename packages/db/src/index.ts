@@ -151,3 +151,13 @@ export {
   expireIntroSession,
 } from './messaging-expiry';
 export type { EndedIntro, ExpiredDmRequest, ExpiredIntro } from './messaging-expiry';
+// MOD-08-API-08 (P-0452, TRX-264): Direct Specs and DM request answers (migration 0089).
+export { acceptDmRequest, declineDmRequest, sendDirectSpec } from './direct-specs';
+export type {
+  DirectSpecRow,
+  DmAnswerRefusal,
+  DmAnswerResult,
+  SendDirectSpecInput,
+  SendDirectSpecRefusal,
+  SendDirectSpecResult,
+} from './direct-specs';
