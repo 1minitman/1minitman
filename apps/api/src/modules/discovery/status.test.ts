@@ -159,6 +159,16 @@ describe('the status service', () => {
     expect(await codeOf(verdict({ key: 'slurs', action: 'block_inline' }))).toMatchObject({
       errors: [{ code: 'not_allowed' }],
     });
+    // Only block_inline matches name the code: a flag-only contact_details match beside another
+    // rule's block is not_allowed, never contact_details.
+    expect(
+      await codeOf(
+        verdict(
+          { key: 'slurs', action: 'block_inline' },
+          { key: 'contact_details', action: 'flag' },
+        ),
+      ),
+    ).toMatchObject({ errors: [{ code: 'not_allowed' }] });
     // A rule that only flags lets the note through.
     expect(await codeOf(verdict({ key: 'contact_details', action: 'flag' }))).toBeNull();
     expect(seen[0]).toEqual({
