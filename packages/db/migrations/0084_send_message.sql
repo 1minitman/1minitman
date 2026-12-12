@@ -188,7 +188,8 @@ BEGIN
     RAISE EXCEPTION 'effect not allowed' USING ERRCODE = '22023';
   END IF;
   v_media_kind := CASE WHEN p_kind = 'voice' THEN 'chat_voice' ELSE 'chat_image' END;
-  IF p_kind = 'voice' AND coalesce(cardinality(p_media), 0) <> 1 THEN
+  IF (p_kind = 'voice' AND coalesce(cardinality(p_media), 0) <> 1)
+     OR (p_kind = 'image' AND coalesce(cardinality(p_media), 0) = 0) THEN
     RAISE EXCEPTION 'media not usable' USING ERRCODE = '22023';
   END IF;
   IF v_media_kind = 'chat_image'

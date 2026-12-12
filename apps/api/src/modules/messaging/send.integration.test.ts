@@ -198,6 +198,12 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       UPDATE conversation_participants SET read_only_reason = 'plan_lapsed'
        WHERE conversation_id = ${ro}::uuid AND user_id = ${bo}::uuid`);
       expect(await refusal(bo, input(ro, bo))).toBe('not_live');
+      // Hidden by the sender (they deleted the chat on their side): not live for them either.
+      const hidden = await conversation(bo, await member());
+      await admin.db.execute(sql`
+      UPDATE conversation_participants SET hidden_at = now()
+       WHERE conversation_id = ${hidden}::uuid AND user_id = ${bo}::uuid`);
+      expect(await refusal(bo, input(hidden, bo))).toBe('not_live');
       const stranger = await member();
       expect(await refusal(stranger, input(conv, stranger))).toBe('not_participant');
       // Nothing of a refused send is left behind, not even its idempotency key.
@@ -352,6 +358,9 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
           }),
         ),
       ).toBe('voice_too_long');
+      expect(await refusal(me, input(conv, me, { kind: 'image', body: null, mediaIds: [] }))).toBe(
+        'media_not_usable',
+      );
       expect(await refusal(me, input(conv, me, { kind: 'voice', body: null, mediaIds: [] }))).toBe(
         'media_not_usable',
       );
@@ -423,6 +432,14 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       const [resolved] = await admin.db.execute<{ resolution: string | null }>(sql`
       SELECT resolution FROM message_failures WHERE sender_id = ${me}::uuid AND client_msg_id = ${client}::uuid`);
       expect(resolved!.resolution).toBe('sent');
+      // The retry count stops at 20: the first record and 21 repeats (without the cap the 21st
+      // repeat would write 21, which the table's CHECK refuses).
+      const capped = { ...failure, clientMsgId: crypto.randomUUID() };
+      for (let i = 0; i < 22; i += 1) await store().recordFailure(me, capped);
+      const [cap] = await admin.db.execute<{ retry_count: number }>(sql`
+      SELECT retry_count FROM message_failures
+       WHERE sender_id = ${me}::uuid AND client_msg_id = ${capped.clientMsgId}::uuid`);
+      expect(cap!.retry_count).toBe(20);
       // Another member's conversation, or another member's name: refused.
       const foreign = await conversation(await member(), await member());
       expect(
