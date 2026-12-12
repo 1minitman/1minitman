@@ -21,4 +21,4 @@ export {
   type Strength,
   type StrengthInputs,
   type StrengthWeights,
-} from './domain/strength';
+} from '@1minitman/db';

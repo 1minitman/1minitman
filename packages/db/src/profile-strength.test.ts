@@ -5,7 +5,7 @@ import {
   profileStrength,
   strengthShares,
   type StrengthInputs,
-} from './domain/strength';
+} from './profile-strength';
 
 const empty: StrengthInputs = {
   approvedPhotos: 0,
