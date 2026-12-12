@@ -342,7 +342,7 @@ describe.skipIf(!url)('the PII reveal on PostgreSQL (MOD-05-API-01)', () => {
     expect(await auditRows(stale.adminId, 'member.pii.reveal')).toHaveLength(0);
   });
 
-  test('404 out of scope (country and city grants), unknown or erased; nothing audited', async () => {
+  test('404 out of scope (country and city grants), unknown or erased; no reveal row', async () => {
     const asked = { fields: ['email'], reason: REASON };
     // Country-scoped: Ghana only.
     expect((await reveal(ghana, ghanaian.id, asked)).status).toBe(200);

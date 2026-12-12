@@ -45,3 +45,16 @@ export { createRowReveals } from './application/row-reveal';
 export { createMember360Store, SECTION_SPECS } from './infrastructure/member-360-store';
 export { createRowRevealStore } from './infrastructure/row-reveal-store';
 export { mountMember360Routes, type Member360RoutesDeps } from './http/member-360-routes';
+// MOD-05-API-03b (TRX-218): the remaining tabs' view rules, the reference catalogues and the
+// denied-reveal audit.
+export { MEMBER_PII_REVEAL_DENIED_ACTION, type RevealDeniedCause } from './application/reveal';
+export {
+  NARROW_VIEW,
+  REFERENCE_CATALOGUES,
+  TIMELINE_SKIPPED_ACTIONS,
+  VIEW_FLAGS,
+  VIEW_PERMISSIONS,
+  type TabView,
+} from './domain/member-360';
+export { memberScope } from './infrastructure/member-scope';
+export { recordRevealDenied } from './infrastructure/reveal-store';

@@ -27,14 +27,30 @@ export const memberInScope = async (
   permission: string,
   memberId: string,
   tx?: Tx,
-): Promise<boolean> => {
+): Promise<boolean> =>
+  (await memberScope(database, adminId, permission, memberId, tx)) === 'in_scope';
+
+/**
+ * `memberInScope` with the reason it is false (MOD-05-API-03b): `not_found` for an unknown or
+ * erased member, `out_of_scope` for one outside every scope of `permission`. Only an audit row
+ * may record the difference (the denied reveal); an answer never shows it.
+ */
+export const memberScope = async (
+  database: Database,
+  adminId: string,
+  permission: string,
+  memberId: string,
+  tx?: Tx,
+): Promise<'in_scope' | 'out_of_scope' | 'not_found'> => {
   const reader = tx ?? database.db;
   const [row] = await reader.execute<ScopeRow>(sql`
     SELECT u.country::text AS country, p.city_id, u.status::text AS status, u.deleted_at
       FROM users u
       LEFT JOIN profiles p ON p.user_id = u.id
      WHERE u.id = ${memberId}::uuid`);
-  if (!row || row.status === 'deleted' || row.deleted_at !== null) return false;
+  if (!row || row.status === 'deleted' || row.deleted_at !== null) return 'not_found';
   const target = { country: row.country, city: row.city_id === null ? null : String(row.city_id) };
-  return scopeAllows(await adminScopes(database, adminId, permission), target, adminId);
+  return scopeAllows(await adminScopes(database, adminId, permission), target, adminId)
+    ? 'in_scope'
+    : 'out_of_scope';
 };

@@ -607,12 +607,10 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
     expect(body.header.role_drift).toMatchObject({ cached_plan: 'premium', computed_plan: 'free' });
     expect(body.overview.summary.email).toBe(`m***@e***.test`);
     expect(body.overview.summary.first_name).toBe('S***');
-    expect(body.overview).toMatchObject({
-      open_reports: 1,
-      open_cases: 1,
-      timeline: [],
-      timeline_limit: 10,
-    });
+    expect(body.overview).toMatchObject({ open_reports: 1, open_cases: 1, timeline_limit: 10 });
+    // MOD-05-API-03b: the timeline's first items (signed up, restriction, report, media, consents).
+    expect(body.overview.timeline.length).toBeGreaterThan(0);
+    expect(body.overview.timeline.length).toBeLessThanOrEqual(10);
     expect(body.overview.restrictions).toHaveLength(1);
     expect(body.overview.restrictions[0]).toMatchObject({
       kind: 'restricted',
@@ -711,7 +709,8 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
     expect(terms).toMatchObject({ ip: '198.51.*.*', user_agent: 'Chrome on Android' });
     expect(consents.current!.items.map((item) => item.kind).sort()).toEqual(['faith', 'terms']);
     const verification = await tab('verification');
-    expect(verification.phones!.items[0]!.phone).toBe(`+*** *** *** ${nigerian.phone.slice(-4)}`);
+    // MOD-05-API-03b: the dial code from `countries` (a reference catalogue).
+    expect(verification.phones!.items[0]!.phone).toBe(`+234 *** *** ${nigerian.phone.slice(-4)}`);
     expect(verification.face_template!.items[0]).toMatchObject({
       vendor: 'aws_rekognition',
       retained_for_ban: false,

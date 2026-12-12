@@ -30,7 +30,7 @@ export const adminMemberRevealRoute = createRoute({
   path: '/members/{id}/pii/reveal',
   summary: "Reveal a member's personal fields",
   description:
-    'Rule 3: returns the named fields unmasked, to a holder of `users.pii.read`, with a reason and step-up (the permission’s flags). A member outside the admin’s country or city scope, unknown or erased is 404. One `member.pii.reveal` audit row names the fields, never their values. `reveal_until` is now + `admin.pii_reveal_seconds`. Answered with `Cache-Control: no-store`; no `Idempotency-Key`, so a value is never kept for a replay.',
+    'Rule 3: returns the named fields unmasked, to a holder of `users.pii.read`, with a reason and step-up (the permission’s flags). A member outside the admin’s country or city scope, unknown or erased is 404. One `member.pii.reveal` audit row names the fields, never their values. A refused reveal (out of scope, unknown or erased, or a row not the member’s) writes one `member.pii.reveal.denied` row instead, in its own transaction, with the fields asked for and the cause, never a value; the answer is the same 404 (TRX-218). `reveal_until` is now + `admin.pii_reveal_seconds`. Answered with `Cache-Control: no-store`; no `Idempotency-Key`, so a value is never kept for a replay.',
   request: {
     params: z.object({ id: z.uuid() }),
     body: {
