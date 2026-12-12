@@ -47,6 +47,14 @@ REVOKE ALL ON admin_recovery_codes, vendor_settings, offer_codes, offer_claims, 
 REVOKE ALL ON admin_test_destinations FROM app_api;
 -- The migration ledger belongs to the migration role alone.
 REVOKE ALL ON schema_migrations FROM app_api, app_admin_api, app_worker;
+-- The biometric template reference is read by the worker alone (TRX-199, P-0382): the two API
+-- roles may read every face_templates column but the sealed `vendor_template_ref_enc`. A column
+-- grant cannot narrow a table grant, so the table's SELECT is taken back and the other columns are
+-- granted by name. This runs after the blanket grant above, so every run takes it back again.
+REVOKE SELECT ON face_templates FROM app_api, app_admin_api;
+REVOKE SELECT (vendor_template_ref_enc) ON face_templates FROM app_api, app_admin_api;
+GRANT SELECT (user_id, vendor, dedupe_fingerprint, consent_record_id, created_at, rotated_at,
+              deleted_at, retained_for_ban) ON face_templates TO app_api, app_admin_api;
 
 -- The two DDL actions the worker may perform, through SECURITY DEFINER functions: creating
 -- partitions (migration 0006) and dropping expired ones (migration 0008, TRX-055).
