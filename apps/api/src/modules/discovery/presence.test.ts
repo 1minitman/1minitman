@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { WS_CONNECTION_TTL_SECONDS } from '@1minitman/contracts';
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import { createMiddleware } from 'hono/factory';
 import type { MemberGuards } from '../../platform/auth/member';
@@ -12,6 +13,8 @@ import {
   INVISIBLE_ENTITLEMENT,
   isActiveNow,
   mountStatusRoutes,
+  PRESENCE_PREF_TTL_SECONDS,
+  PRESENCE_TTL_SECONDS,
   PRESENCE_VALUES,
   type LivePresenceStore,
   type MemberStatusService,
@@ -136,6 +139,12 @@ describe('the presence writer', () => {
       ['cache', 'dnd'],
       ['put', 'dnd', true],
     ]);
+  });
+
+  test('the lifetimes are the contract: the live key 120 s (the socket TTL, [DD §14]), the copy a day', () => {
+    expect(PRESENCE_TTL_SECONDS).toBe(120);
+    expect(PRESENCE_TTL_SECONDS).toBe(WS_CONNECTION_TTL_SECONDS);
+    expect(PRESENCE_PREF_TTL_SECONDS).toBe(86_400);
   });
 
   test('"active now" is online only', () => {
