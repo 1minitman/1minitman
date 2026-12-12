@@ -255,6 +255,32 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media par
     expect(await left(live!.id)).toBe(true);
   });
 
+  test('a long-removed voice answer whose recording is report evidence keeps its row and its asset (TRX-207)', async () => {
+    const held = await asset({ kind: 'voice_prompt', status: 'active' });
+    const [prompt] = await owner<{ id: number }[]>`SELECT id FROM prompts ORDER BY id LIMIT 1`;
+    const [removed] = await owner<{ id: string }[]>`
+      INSERT INTO prompt_answers (user_id, prompt_id, position, kind, media_id, voice_duration_ms,
+                                  removed_at)
+      VALUES (${member}::uuid, ${prompt!.id}, 2, 'voice', ${held.id}::uuid, 4000,
+              ${new Date(NOW.getTime() - 45 * DAY)})
+      RETURNING id::text AS id`;
+    const [reason] = await owner<
+      { key: string }[]
+    >`SELECT key FROM report_reasons ORDER BY key LIMIT 1`;
+    const [report] = await owner<{ id: string }[]>`
+      INSERT INTO reports (reporter_id, subject_type, context, reason_key, severity, sla_due_at)
+      VALUES (${member}::uuid, 'media', 'spec_profile', ${reason!.key}, 3, now() + interval '1 day')
+      RETURNING id::text AS id`;
+    await owner`INSERT INTO report_evidence (report_id, kind, media_id)
+                VALUES (${report!.id}::uuid, 'media', ${held.id}::uuid)`;
+    await purge();
+    expect(await exists(held.id)).toBe(true);
+    expect(has('media-quarantine', held.key)).toBe(true);
+    expect((await owner`SELECT 1 FROM prompt_answers WHERE id = ${removed!.id}::uuid`).length).toBe(
+      1,
+    );
+  });
+
   test('without storage settings: skipped with a warning in local, an error elsewhere; the part reports counts', async () => {
     const missing = (): MediaStorage => ({ ok: false, missing: ['R2_ACCESS_KEY_ID'] });
     const logger = recordingLogger();
