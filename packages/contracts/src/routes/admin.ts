@@ -50,6 +50,8 @@ import {
   AdminPermissionListSchema,
   AdminRoleListSchema,
   AdminRoleDetailSchema,
+  AdminRoleHistoryPageSchema,
+  AdminRoleHistoryQuerySchema,
   AdminRoleMatrixSchema,
   AdminGrantPageSchema,
   AdminGrantListQuerySchema,
@@ -1221,6 +1223,19 @@ export const adminRoleRoute = createRoute({
   summary: 'One role and its permissions',
   request: { params: roleParams },
   responses: readResponses('The role.', AdminRoleDetailSchema),
+});
+
+export const adminRoleHistoryRoute = createRoute({
+  ...readBase,
+  path: '/roles/{role_id}/history',
+  summary: "The role's audit rows, newest first",
+  description:
+    "The role's own changes, its grants' revokes and extensions, and the grants that gave it " +
+    '(TRX-183). `sort=created_at:desc` (default) or `created_at:asc`; keyset pages of 25, 50 or ' +
+    '100. No session, IP or user agent: the full row is `GET /audit/{created_at}/{id}` under ' +
+    '`audit.read`.',
+  request: { params: roleParams, query: AdminRoleHistoryQuerySchema },
+  responses: readResponses('One page of audit rows.', AdminRoleHistoryPageSchema),
 });
 
 export const adminRoleMatrixRoute = createRoute({

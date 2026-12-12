@@ -1,5 +1,5 @@
 import type { Database } from '@1minitman/db';
-import { adminUserRoles } from '@1minitman/db/schema';
+import { adminAuditLog, adminUserRoles } from '@1minitman/db/schema';
 import { and, eq, gt, isNotNull, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
 import { defineKeysetList, type ListPage } from '../../../platform/pagination';
 import type { ScopeKind } from '../domain/scope';
@@ -66,6 +66,87 @@ export const grantList = defineKeysetList({
   formerly: { 'granted_at:desc': 'granted_at' },
   id: adminUserRoles.id,
 });
+
+/**
+ * `GET /roles/{role_id}/history` (TRX-183): by `created_at` then the bigint id, as `GET /audit`.
+ * Each of its three conditions is a `(target_type, target_id)` lookup on idx_audit_target.
+ */
+export const roleHistoryList = defineKeysetList({
+  list: 'admin.role_history',
+  sorts: {
+    'created_at:desc': { column: adminAuditLog.createdAt, kind: 'timestamp', direction: 'desc' },
+    'created_at:asc': { column: adminAuditLog.createdAt, kind: 'timestamp', direction: 'asc' },
+  },
+  id: adminAuditLog.id,
+  idKind: 'bigint',
+});
+
+/**
+ * The `before` and `after` fields the history shows: those the role and grant executors and the
+ * approval requests write in plain (rbac-executors.ts, approval-engine.ts). Any other field stays
+ * behind `audit.read` (TRX-183).
+ */
+export const ROLE_HISTORY_FIELDS = [
+  'id',
+  'key',
+  'name',
+  'description',
+  'max_holders',
+  'permissions',
+  'added',
+  'removed',
+  'source_role_id',
+  'archived_at',
+  'role_id',
+  'scope_kind',
+  'scope_value',
+  'expires_at',
+  'revoked_at',
+  'revoked_by',
+  'replaces',
+  'status',
+  'approver_id',
+] as const;
+
+const shownFields = (value: unknown): Record<string, unknown> | null => {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  return Object.fromEntries(
+    ROLE_HISTORY_FIELDS.filter((key) => Object.hasOwn(record, key)).map((key) => [
+      key,
+      record[key],
+    ]),
+  );
+};
+
+export type RoleHistoryItem = {
+  id: string;
+  created_at: string;
+  actor_kind: 'admin' | 'system' | 'member';
+  admin_id: string | null;
+  admin_display_name: string | null;
+  action: string;
+  target_type: 'admin_role' | 'admin_user_role' | 'admin_user';
+  target_id: string | null;
+  grantee_id: string | null;
+  grantee_display_name: string | null;
+  reason: string | null;
+  approval_id: string | null;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+};
+
+/**
+ * A list of uuids as one `text[]` parameter (an array literal), so a role with many grants never
+ * meets PostgreSQL's 65,535 parameters to a statement. Only uuids are passed: no commas, quotes or
+ * braces to escape.
+ */
+export const uuidTextArray = (values: readonly string[]) => {
+  if (values.some((value) => !/^[0-9a-f-]{36}$/i.test(value))) {
+    throw new Error('uuidTextArray takes uuids only');
+  }
+  return sql`${`{${values.join(',')}}`}::text[]`;
+};
 
 const roleColumns = sql`
   r.id, r.key, r.name, r.description, r.is_system, r.max_holders, r.created_by, r.created_at,
@@ -218,6 +299,96 @@ export const createRbacReader = (database: Database) => {
     }));
   };
 
+  /**
+   * The role's audit rows; null when the role does not exist. The grant ids and grantees are read
+   * first, so each condition reaches idx_audit_target with its values in hand.
+   */
+  const roleHistory = async (
+    roleId: string,
+    query: { limit: number; cursor?: string; sort: string },
+  ): Promise<(ListPage & { items: RoleHistoryItem[] }) | null> => {
+    const found = await db.execute(sql`SELECT 1 FROM admin_roles WHERE id = ${roleId}::uuid`);
+    if (found.length === 0) return null;
+    const grants = await db.execute<{ id: string; admin_id: string }>(sql`
+      SELECT id::text AS id, admin_id::text AS admin_id
+      FROM admin_user_roles WHERE role_id = ${roleId}::uuid`);
+    const grantIds = grants.map((grant) => grant.id);
+    const grantees = [...new Set(grants.map((grant) => grant.admin_id))];
+    const page = roleHistoryList.plan(query);
+    const own = and(
+      eq(adminAuditLog.targetType, 'admin_role'),
+      eq(adminAuditLog.targetId, roleId),
+    ) as SQL;
+    const belongs = [own];
+    if (grantIds.length > 0) {
+      belongs.push(
+        and(
+          eq(adminAuditLog.targetType, 'admin_user_role'),
+          sql`${adminAuditLog.targetId} = ANY(${uuidTextArray(grantIds)})`,
+        ) as SQL,
+      );
+    }
+    if (grantees.length > 0) {
+      // Only the grant of this role: other actions on the grantee are not the role's history.
+      belongs.push(
+        and(
+          eq(adminAuditLog.targetType, 'admin_user'),
+          sql`${adminAuditLog.targetId} = ANY(${uuidTextArray(grantees)})`,
+          eq(adminAuditLog.action, 'grant.create'),
+          sql`${adminAuditLog.after} ->> 'role_id' = ${roleId}`,
+        ) as SQL,
+      );
+    }
+    const granteeId = sql<string | null>`CASE ${adminAuditLog.targetType}
+      WHEN 'admin_user' THEN ${adminAuditLog.targetId}::uuid
+      WHEN 'admin_user_role' THEN (SELECT g.admin_id FROM admin_user_roles g
+                                   WHERE g.id = ${adminAuditLog.targetId}::uuid)
+    END`;
+    const rows = await db
+      .select({
+        id: sql<string>`(${adminAuditLog.id})::text`,
+        createdAt: sql<string>`to_char(${adminAuditLog.createdAt} AT TIME ZONE 'UTC',
+          'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+        actorKind: adminAuditLog.actorKind,
+        adminId: adminAuditLog.adminId,
+        adminName: sql<
+          string | null
+        >`(SELECT u.display_name FROM admin_users u WHERE u.id = ${adminAuditLog.adminId})`,
+        action: adminAuditLog.action,
+        targetType: adminAuditLog.targetType,
+        targetId: adminAuditLog.targetId,
+        granteeId,
+        granteeName: sql<
+          string | null
+        >`(SELECT u.display_name FROM admin_users u WHERE u.id = ${granteeId})`,
+        reason: adminAuditLog.reason,
+        approvalId: adminAuditLog.approvalId,
+        before: adminAuditLog.before,
+        after: adminAuditLog.after,
+        cursor_key: page.key,
+      })
+      .from(adminAuditLog)
+      .where(and(or(...belongs), page.where))
+      .orderBy(...page.orderBy)
+      .limit(page.fetch);
+    return page.toResponse(rows, (row) => ({
+      id: row.id,
+      created_at: row.createdAt,
+      actor_kind: row.actorKind,
+      admin_id: row.adminId,
+      admin_display_name: row.adminName,
+      action: row.action,
+      target_type: row.targetType as RoleHistoryItem['target_type'],
+      target_id: row.targetId,
+      grantee_id: row.granteeId,
+      grantee_display_name: row.granteeName,
+      reason: row.reason,
+      approval_id: row.approvalId,
+      before: shownFields(row.before),
+      after: shownFields(row.after),
+    }));
+  };
+
   /** Rows of `v_admin_effective_permissions`; null when the admin does not exist. */
   const effectivePermissions = async (adminId: string) => {
     const admin = await db.execute(sql`SELECT 1 FROM admin_users WHERE id = ${adminId}::uuid`);
@@ -234,7 +405,7 @@ export const createRbacReader = (database: Database) => {
     return [...rows];
   };
 
-  return { permissions, roles, role, matrix, grants, effectivePermissions };
+  return { permissions, roles, role, matrix, grants, roleHistory, effectivePermissions };
 };
 
 export type RbacReader = ReturnType<typeof createRbacReader>;
