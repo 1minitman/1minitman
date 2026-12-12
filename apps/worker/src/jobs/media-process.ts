@@ -45,6 +45,16 @@ const loadAsset = async (database: Database, mediaId: string): Promise<AssetRow 
   return row as unknown as AssetRow;
 };
 
+/** A live face template exists for the member (`face_templates`, not deleted). */
+export const hasLiveTemplate = async (database: Database, userId: string): Promise<boolean> => {
+  const [row] = await withWorkerTx(database, (tx) =>
+    tx.execute<{ held: boolean }>(sql`
+      SELECT EXISTS (SELECT 1 FROM face_templates WHERE user_id = ${userId}::uuid AND deleted_at IS NULL)
+             AS held`),
+  );
+  return row?.held === true;
+};
+
 const configSeconds = async (tx: Tx, key: string, fallback: number): Promise<number> => {
   const [row] = await tx.execute<{ value: unknown }>(
     sql`SELECT value FROM remote_config WHERE key = ${key}`,
@@ -128,8 +138,10 @@ export const createMediaProcess = (deps: MediaProcessDeps) =>
           bytes: rendition.bytes.length,
         };
       }
+      // No template yet (the face check comes after the photo step): nothing to match against, so
+      // no match is required; liveness.template matches the media once one exists (TRX-226).
       const face =
-        asset.kind === 'voice_prompt'
+        asset.kind === 'voice_prompt' || !(await hasLiveTemplate(database, asset.user_id))
           ? { result: 'not_required' as const, score: null, faceCount: null }
           : await providers.faceMatcher.compare({
               userId: asset.user_id,

@@ -40,7 +40,8 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
   });
 
   let n = 0;
-  const newMember = async () => {
+  /** With a face template by default: face matching runs only against one (TRX-226). */
+  const newMember = async (withTemplate = true) => {
     n += 1;
     const [row] = await worker.db.execute<{ id: string }>(sql`
       INSERT INTO users (email, first_name, last_name, status, onboarding_step, country)
@@ -49,6 +50,11 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
     await worker.db.execute(sql`
       INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
       VALUES (${row!.id}::uuid, ${`Med${n}`}, DATE '1995-01-01', 'woman', 'men', 'long_term')`);
+    if (withTemplate) {
+      await worker.db.execute(sql`
+        INSERT INTO face_templates (user_id, vendor, vendor_template_ref_enc)
+        VALUES (${row!.id}::uuid, 'test', '\\x01'::bytea)`);
+    }
     return row!.id;
   };
   /** An upload the API has completed: in quarantine, `processing`, with a slot for photos and clips. */
@@ -124,6 +130,18 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
       { media_id: mediaId },
       { database: worker, logger: recordingLogger() },
     );
+
+  test('with no face template yet, no match is required: the photo can be accepted before the face check', async () => {
+    const member = await newMember(false);
+    const id = await upload(member, 'photo');
+    // The matcher would refuse it; it is not asked.
+    await runJob(id, providers({ face: 'no_match' }));
+    expect(await asset(id)).toMatchObject({
+      status: 'active',
+      face_match: 'not_required',
+      slotted: true,
+    });
+  });
 
   test('a matched, approved photo becomes active: metadata stripped, rendition stored, strength recomputed', async () => {
     const member = await newMember();
