@@ -2694,23 +2694,126 @@
           "refund_policy"
         ]
       },
-      "BadgeOverview": {
+      "BadgePhoneChallenge": {
+        "type": "object",
+        "properties": {
+          "challenge_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "resend_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "challenge_id",
+          "resend_at"
+        ]
+      },
+      "BadgePhoneStart": {
+        "type": "object",
+        "properties": {
+          "e164": {
+            "type": "string",
+            "pattern": "^\\+[1-9][0-9]{6,14}$"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "sms",
+              "whatsapp"
+            ]
+          },
+          "badge_context": {
+            "$ref": "#/components/schemas/BadgeContext"
+          }
+        },
+        "required": [
+          "e164",
+          "channel"
+        ],
+        "additionalProperties": false
+      },
+      "BadgeContext": {
+        "type": "object",
+        "properties": {
+          "trigger_surface": {
+            "$ref": "#/components/schemas/BadgeTriggerSurface"
+          },
+          "pending_action": {
+            "$ref": "#/components/schemas/PendingActionInput"
+          }
+        },
+        "required": [
+          "trigger_surface"
+        ],
+        "additionalProperties": false,
+        "description": "TRX-220: read only when no application is open; that call then creates the draft and its pending action."
+      },
+      "BadgeTriggerSurface": {
+        "type": "string",
+        "enum": [
+          "like",
+          "somewhat",
+          "open_profile",
+          "chat",
+          "likes_tab",
+          "banner",
+          "daily_limit",
+          "help_article",
+          "maybe_match",
+          "spotlight",
+          "verification_status"
+        ]
+      },
+      "PendingActionInput": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "like",
+              "somewhat",
+              "open_profile",
+              "open_chat",
+              "keep_talking",
+              "direct_spec",
+              "go_international"
+            ]
+          },
+          "gate": {
+            "type": "string",
+            "enum": [
+              "black_badge",
+              "premium",
+              "gold"
+            ]
+          },
+          "target_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target_ref": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "kind",
+          "gate"
+        ],
+        "additionalProperties": false
+      },
+      "BadgeStepResult": {
         "type": "object",
         "properties": {
           "application": {
             "$ref": "#/components/schemas/BadgeApplication"
-          },
-          "price": {
-            "$ref": "#/components/schemas/BadgePrice"
-          },
-          "pending_action": {
-            "$ref": "#/components/schemas/PendingActionSummary"
           }
         },
         "required": [
-          "application",
-          "price",
-          "pending_action"
+          "application"
         ]
       },
       "BadgeApplication": {
@@ -2736,7 +2839,17 @@
             "$ref": "#/components/schemas/BadgeStep"
           },
           "trigger_surface": {
-            "$ref": "#/components/schemas/BadgeTriggerSurface"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BadgeTriggerSurface"
+              },
+              {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            ]
           },
           "fix_step": {
             "allOf": [
@@ -2775,8 +2888,7 @@
           "fix_step",
           "submitted_at",
           "sla_due_at"
-        ],
-        "description": "The open application, else the latest one, else null."
+        ]
       },
       "BadgeStatus": {
         "type": "string",
@@ -2803,24 +2915,51 @@
           "pay"
         ]
       },
-      "BadgeTriggerSurface": {
-        "type": [
-          "string",
-          "null"
+      "BadgePhoneConfirm": {
+        "type": "object",
+        "properties": {
+          "challenge_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[0-9]{4,8}$"
+          },
+          "badge_context": {
+            "$ref": "#/components/schemas/BadgeContext"
+          }
+        },
+        "required": [
+          "challenge_id",
+          "code"
         ],
-        "enum": [
-          "like",
-          "somewhat",
-          "open_profile",
-          "chat",
-          "likes_tab",
-          "banner",
-          "daily_limit",
-          "help_article",
-          "maybe_match",
-          "spotlight",
-          "verification_status",
-          null
+        "additionalProperties": false
+      },
+      "BadgeOverview": {
+        "type": "object",
+        "properties": {
+          "application": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BadgeApplication"
+              },
+              {
+                "description": "The open application, else the latest one, else null."
+              }
+            ]
+          },
+          "price": {
+            "$ref": "#/components/schemas/BadgePrice"
+          },
+          "pending_action": {
+            "$ref": "#/components/schemas/PendingActionSummary"
+          }
+        },
+        "required": [
+          "application",
+          "price",
+          "pending_action"
         ]
       },
       "BadgePrice": {
@@ -2943,60 +3082,6 @@
         ],
         "additionalProperties": false
       },
-      "BadgeContext": {
-        "type": "object",
-        "properties": {
-          "trigger_surface": {
-            "$ref": "#/components/schemas/BadgeTriggerSurface"
-          },
-          "pending_action": {
-            "$ref": "#/components/schemas/PendingActionInput"
-          }
-        },
-        "required": [
-          "trigger_surface"
-        ],
-        "additionalProperties": false,
-        "description": "TRX-220: read only when no application is open; that call then creates the draft and its pending action."
-      },
-      "PendingActionInput": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": [
-              "like",
-              "somewhat",
-              "open_profile",
-              "open_chat",
-              "keep_talking",
-              "direct_spec",
-              "go_international"
-            ]
-          },
-          "gate": {
-            "type": "string",
-            "enum": [
-              "black_badge",
-              "premium",
-              "gold"
-            ]
-          },
-          "target_user_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "target_ref": {
-            "type": "string",
-            "format": "uuid"
-          }
-        },
-        "required": [
-          "kind",
-          "gate"
-        ],
-        "additionalProperties": false
-      },
       "VibeSuggestions": {
         "type": "object",
         "properties": {
@@ -3011,79 +3096,6 @@
         "required": [
           "vibe_tag_ids"
         ]
-      },
-      "BadgePhoneChallenge": {
-        "type": "object",
-        "properties": {
-          "challenge_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "resend_at": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "challenge_id",
-          "resend_at"
-        ]
-      },
-      "BadgePhoneStart": {
-        "type": "object",
-        "properties": {
-          "e164": {
-            "type": "string",
-            "pattern": "^\\+[1-9][0-9]{6,14}$"
-          },
-          "channel": {
-            "type": "string",
-            "enum": [
-              "sms",
-              "whatsapp"
-            ]
-          },
-          "badge_context": {
-            "$ref": "#/components/schemas/BadgeContext"
-          }
-        },
-        "required": [
-          "e164",
-          "channel"
-        ],
-        "additionalProperties": false
-      },
-      "BadgeStepResult": {
-        "type": "object",
-        "properties": {
-          "application": {
-            "$ref": "#/components/schemas/BadgeApplication"
-          }
-        },
-        "required": [
-          "application"
-        ]
-      },
-      "BadgePhoneConfirm": {
-        "type": "object",
-        "properties": {
-          "challenge_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "code": {
-            "type": "string",
-            "pattern": "^[0-9]{4,8}$"
-          },
-          "badge_context": {
-            "$ref": "#/components/schemas/BadgeContext"
-          }
-        },
-        "required": [
-          "challenge_id",
-          "code"
-        ],
-        "additionalProperties": false
       },
       "BadgeLivenessSession": {
         "type": "object",
@@ -7883,194 +7895,6 @@
         }
       }
     },
-    "/v1/badge": {
-      "get": {
-        "tags": [
-          "Black Badge"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "The Black Badge application (B0)",
-        "description": "The open application (else the latest), the price and the pending action. Creates no row (TRX-220: the first step call does).",
-        "x-1mm-status": "not-built",
-        "responses": {
-          "200": {
-            "description": "The overview.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BadgeOverview"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/me/vibes": {
-      "put": {
-        "tags": [
-          "Black Badge"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "Save vibe tags (B7)",
-        "description": "Replaces the member’s 3–10 vibe tags. With `badge_context` and no open application, also creates the draft (TRX-220); the `vibe` step is done when an application is open.",
-        "x-1mm-status": "not-built",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/VibesPut"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The saved tags.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Vibes"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`validation`: Validation failed",
-            "x-problem-codes": [
-              "validation"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/me/vibes/suggestions": {
-      "get": {
-        "tags": [
-          "Black Badge"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "Vibe suggestions from the bio (B7)",
-        "description": "TRX-070: the bio matched against `vibe_tags.aliases` on the server; no vendor.",
-        "x-1mm-status": "not-built",
-        "responses": {
-          "200": {
-            "description": "Suggested tag ids.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VibeSuggestions"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/verification/phone/start": {
       "post": {
         "tags": [
@@ -8084,7 +7908,6 @@
         "x-rate-limit-policy": "otp.send",
         "summary": "Send the phone code (B1)",
         "description": "One account per number; VoIP numbers are refused (`validation`, field code `voip_blocked`).",
-        "x-1mm-status": "not-built",
         "requestBody": {
           "required": true,
           "content": {
@@ -8184,6 +8007,19 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       }
@@ -8201,7 +8037,6 @@
         "x-rate-limit-policy": "otp.verify.sms",
         "summary": "Confirm the phone code (B2)",
         "description": "The number is verified and the `phone` step is done.",
-        "x-1mm-status": "not-built",
         "requestBody": {
           "required": true,
           "content": {
@@ -8228,6 +8063,19 @@
             "x-problem-codes": [
               "unauthenticated",
               "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`number_in_use`: Number in use",
+            "x-problem-codes": [
+              "number_in_use"
             ],
             "content": {
               "application/problem+json": {
@@ -8268,6 +8116,204 @@
             "description": "`locked`: Locked",
             "x-problem-codes": [
               "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/badge": {
+      "get": {
+        "tags": [
+          "Black Badge"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "The Black Badge application (B0)",
+        "description": "The open application (else the latest), the price and the pending action. Creates no row (TRX-220: the first step call does).",
+        "responses": {
+          "200": {
+            "description": "The overview.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadgeOverview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/vibes": {
+      "put": {
+        "tags": [
+          "Black Badge"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Save vibe tags (B7)",
+        "description": "Replaces the member’s 3–10 vibe tags. With `badge_context` and no open application, also creates the draft (TRX-220); the `vibe` step is done when an application is open.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VibesPut"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The saved tags.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vibes"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/vibes/suggestions": {
+      "get": {
+        "tags": [
+          "Black Badge"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Vibe suggestions from the bio (B7)",
+        "description": "TRX-070: the bio matched against `vibe_tags.aliases` on the server; no vendor.",
+        "responses": {
+          "200": {
+            "description": "Suggested tag ids.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VibeSuggestions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
             ],
             "content": {
               "application/problem+json": {

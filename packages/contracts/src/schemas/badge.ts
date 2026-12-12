@@ -154,7 +154,8 @@ export const PhoneConfirmSchema = z
 
 /** The application after a step call. */
 export const BadgeStepResultSchema = z
-  .object({ application: BadgeApplicationSchema })
+  // Null when the step ran outside an application (no open one and no `badge_context`; P-0413).
+  .object({ application: BadgeApplicationSchema.nullable() })
   .openapi('BadgeStepResult');
 
 export const LivenessSessionRequestSchema = z

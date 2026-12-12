@@ -1,0 +1,392 @@
+import { describe, expect, test } from 'bun:test';
+import { createMemberGuards, type MemberAuthPorts } from '../../platform/auth';
+import { ProblemError } from '../../platform/errors';
+import { requestContext } from '../../platform/http/middleware';
+import { errorHandler, notFoundHandler } from '../../platform/http/problem';
+import { createRouter, type Router } from '../../platform/http/router';
+import { createLogger } from '../../platform/logger';
+import { mountPhoneStepRoutes } from './http/phone-step-routes';
+import { destinationHash } from '../member-identity';
+import { createPhoneStep } from './application/phone-step';
+import type { PendingPhone, PhoneStepStore, PhoneStepTx } from './application/phone-step-ports';
+import { countryOfNumber, refusedPhoneType } from './domain/phone-step';
+import { placeholderNumberLookup } from './infrastructure/number-lookup';
+import { pendingPhoneKey, redisPendingPhones } from './infrastructure/pending-phones';
+
+// MOD-06-API-03 (P-0413): the badge phone step without a database. Rules 5 and 6 on MOD-03's
+// one-time codes; the PostgreSQL side is phone-step.integration.test.ts.
+
+const MEMBER = '0190a000-0000-7000-8000-000000000413';
+const OTHER = '0190a000-0000-7000-8000-000000000414';
+const CHALLENGE = '0190a000-0000-7000-8000-0000000004d1';
+const NOW = new Date('2026-12-12T10:00:00.000Z');
+const E164 = '+2348031234567';
+const APPLICATION = {
+  id: '0190a000-0000-7000-8000-0000000004e1',
+  status: 'draft',
+  steps_done: ['phone'],
+  current_step: 'consent',
+  trigger_surface: 'like',
+  fix_step: null,
+  submitted_at: null,
+  sla_due_at: null,
+};
+
+const problemOf = async (work: Promise<unknown>) => {
+  try {
+    await work;
+  } catch (error) {
+    if (error instanceof ProblemError) return error;
+    throw error;
+  }
+  throw new Error('expected a problem');
+};
+
+const memoryRedis = () => {
+  const map = new Map<string, { value: string; seconds: number }>();
+  return {
+    map,
+    set: (key: string, value: string, _mode: 'EX', seconds: number) => (
+      map.set(key, { value, seconds }),
+      Promise.resolve('OK')
+    ),
+    get: (key: string) => Promise.resolve(map.get(key)?.value ?? null),
+    del: (key: string) => (map.delete(key), Promise.resolve(1)),
+  };
+};
+
+interface Options {
+  held?: boolean;
+  country?: string | null;
+  type?: 'mobile' | 'voip' | 'virtual' | 'unknown';
+  noSender?: boolean;
+  takenOnSave?: boolean;
+  wrongDestination?: boolean;
+  challengeUser?: string;
+}
+
+const harness = (options: Options = {}) => {
+  const calls: string[] = [];
+  const pendingMap = new Map<string, PendingPhone>();
+  const tx: PhoneStepTx = {
+    tx: {} as never,
+    locale: () => Promise.resolve('pcm'),
+    numberHeldByAnother: () => Promise.resolve(options.held ?? false),
+    countryOf: () => Promise.resolve(options.country === undefined ? 'NG' : options.country),
+    saveVerified: (input) => {
+      calls.push(`save ${input.e164} ${input.country} ${input.channel} ${input.type}`);
+      return Promise.resolve(
+        options.takenOnSave ? null : { verifiedAt: NOW.toISOString(), dialCode: '+234' },
+      );
+    },
+    recordVerification: (id) => (calls.push(`record ${id}`), Promise.resolve()),
+  };
+  const store: PhoneStepStore = { inTransaction: (_member, run) => run(tx) };
+  const step = createPhoneStep({
+    otp: {
+      issue: (input) => {
+        calls.push(`issue ${input.purpose} ${input.channel} ${input.destination} ${input.userId}`);
+        return Promise.resolve({
+          challengeId: CHALLENGE,
+          code: '123456',
+          hint: '+234***67',
+          expiresAt: new Date(NOW.getTime() + 600_000),
+          resendAt: new Date(NOW.getTime() + 60_000),
+        });
+      },
+      verifyChallenge: (input) => {
+        calls.push(`verify ${input.purpose} ${input.channel} ${input.challengeId} ${input.code}`);
+        if (input.code !== '123456')
+          return Promise.reject(new ProblemError('code_wrong', { tries_left: 2 }));
+        return Promise.resolve({
+          id: CHALLENGE,
+          userId: options.challengeUser ?? MEMBER,
+          destinationHash: destinationHash(
+            'sms',
+            options.wrongDestination ? '+2348030000000' : E164,
+          ),
+        } as never);
+      },
+    },
+    store,
+    lookup: { lookup: () => Promise.resolve({ type: options.type ?? 'mobile', carrier: 'MTN' }) },
+    pending: {
+      put: (id, pending, seconds) => (
+        calls.push(`pending ${id} ${seconds}`),
+        pendingMap.set(id, pending),
+        Promise.resolve()
+      ),
+      get: (id) => Promise.resolve(pendingMap.get(id) ?? null),
+      drop: (id) => (calls.push(`drop ${id}`), pendingMap.delete(id), Promise.resolve()),
+    },
+    tracking: {
+      ensureDraft: (_tx, member, context) => (
+        calls.push(`draft ${member} ${JSON.stringify(context ?? null)}`),
+        Promise.resolve({ id: 'app-1', created: false })
+      ),
+      markStepDone: (_tx, member, step) => (
+        calls.push(`step ${member} ${step}`),
+        Promise.resolve()
+      ),
+      readApplicationView: () => (calls.push('read'), Promise.resolve(APPLICATION)),
+    },
+    ...(options.noSender
+      ? {}
+      : {
+          sender: {
+            send: (input) => (
+              calls.push(`send ${input.to} ${input.channel} ${input.purpose} ${input.locale}`),
+              Promise.resolve()
+            ),
+          },
+        }),
+    now: () => NOW,
+  });
+  return { step, calls, pendingMap };
+};
+
+describe('domain', () => {
+  test('VoIP and virtual numbers are refused (rule 5)', () => {
+    expect(
+      ['mobile', 'fixed', 'unknown', 'voip', 'virtual'].map((t) => refusedPhoneType(t as never)),
+    ).toEqual([false, false, false, true, true]);
+  });
+
+  test('the country is the longest dial code the number starts with', () => {
+    const countries = [
+      { iso2: 'US', dialCode: '+1' },
+      { iso2: 'JM', dialCode: '+1876' },
+      { iso2: 'NG', dialCode: '+234' },
+    ];
+    expect(countryOfNumber('+18765551234', countries)).toBe('JM');
+    expect(countryOfNumber('+12025551234', countries)).toBe('US');
+    expect(countryOfNumber('+2348031234567', countries)).toBe('NG');
+    expect(countryOfNumber('+447700900123', countries)).toBeNull();
+  });
+});
+
+describe('start (B1)', () => {
+  test('issues a phone_verify code, keeps the number for confirm, sends it in the member’s language', async () => {
+    const { step, calls, pendingMap } = harness();
+    const context = { trigger_surface: 'like' };
+    expect(
+      await step.start(MEMBER, { e164: E164, channel: 'whatsapp', badgeContext: context }),
+    ).toEqual({ challenge_id: CHALLENGE, resend_at: '2026-12-12T10:01:00.000Z' });
+    expect(calls).toEqual([
+      `draft ${MEMBER} ${JSON.stringify(context)}`,
+      `issue phone_verify whatsapp ${E164} ${MEMBER}`,
+      `pending ${CHALLENGE} 600`,
+      `send ${E164} whatsapp phone_verify pcm`,
+    ]);
+    expect(pendingMap.get(CHALLENGE)).toEqual({
+      memberId: MEMBER,
+      e164: E164,
+      channel: 'whatsapp',
+      type: 'mobile',
+      carrier: 'MTN',
+    });
+  });
+
+  test('refusals come before any code: VoIP, a number another account holds, an unknown country', async () => {
+    for (const [options, code] of [
+      [{ type: 'voip' }, 'validation'],
+      [{ type: 'virtual' }, 'validation'],
+      [{ held: true }, 'number_in_use'],
+      [{ country: null }, 'validation'],
+    ] as const) {
+      const { step, calls } = harness(options);
+      const problem = await problemOf(step.start(MEMBER, { e164: E164, channel: 'sms' }));
+      expect(problem.code).toBe(code);
+      expect(calls.filter((call) => call.startsWith('issue') || call.startsWith('send'))).toEqual(
+        [],
+      );
+    }
+    const voip = await problemOf(
+      harness({ type: 'voip' }).step.start(MEMBER, { e164: E164, channel: 'sms' }),
+    );
+    expect(voip.details.errors).toEqual([
+      { path: 'e164', code: 'voip_blocked', message: 'VoIP and virtual numbers cannot be used.' },
+    ]);
+  });
+
+  test('with no sender both steps answer 503 before anything is looked up or sent (GAP-MOD03-36)', async () => {
+    const { step, calls } = harness({ noSender: true });
+    expect((await problemOf(step.start(MEMBER, { e164: E164, channel: 'sms' }))).code).toBe(
+      'dependency_unavailable',
+    );
+    expect(
+      (await problemOf(step.confirm(MEMBER, { challengeId: CHALLENGE, code: '123456' }))).code,
+    ).toBe('dependency_unavailable');
+    expect(calls).toEqual([]);
+  });
+});
+
+describe('confirm (B2)', () => {
+  const started = async (options: Options = {}) => {
+    const h = harness(options);
+    await h.step.start(MEMBER, { e164: E164, channel: 'sms' });
+    h.calls.length = 0;
+    return h;
+  };
+
+  test('verifies, saves the number, records the check and marks the phone step, in that order', async () => {
+    const { step, calls, pendingMap } = await started();
+    expect(await step.confirm(MEMBER, { challengeId: CHALLENGE, code: '123456' })).toEqual({
+      application: APPLICATION,
+    });
+    expect(calls).toEqual([
+      `verify phone_verify sms ${CHALLENGE} 123456`,
+      `draft ${MEMBER} null`,
+      `save ${E164} NG sms mobile`,
+      'record app-1',
+      `step ${MEMBER} phone`,
+      'read',
+      `drop ${CHALLENGE}`,
+    ]);
+    expect(pendingMap.size).toBe(0);
+  });
+
+  test('a wrong code passes MOD-03’s answer through and keeps the number for another try', async () => {
+    const { step, pendingMap } = await started();
+    const problem = await problemOf(
+      step.confirm(MEMBER, { challengeId: CHALLENGE, code: '000000' }),
+    );
+    expect(problem.code).toBe('code_wrong');
+    expect(problem.details.tries_left).toBe(2);
+    expect(pendingMap.size).toBe(1);
+  });
+
+  test('another member’s challenge, an unknown one, or a challenge for another number is code_expired', async () => {
+    const mine = await started();
+    expect(
+      (await problemOf(mine.step.confirm(OTHER, { challengeId: CHALLENGE, code: '123456' }))).code,
+    ).toBe('code_expired');
+    expect(
+      (await problemOf(mine.step.confirm(MEMBER, { challengeId: OTHER, code: '123456' }))).code,
+    ).toBe('code_expired');
+    // Another member's guess never reaches the code check, so it counts no wrong try against it.
+    expect(mine.calls.filter((call) => call.startsWith('verify'))).toEqual([]);
+    const swapped = await started({ wrongDestination: true });
+    expect(
+      (await problemOf(swapped.step.confirm(MEMBER, { challengeId: CHALLENGE, code: '123456' })))
+        .code,
+    ).toBe('code_expired');
+    const stranger = await started({ challengeUser: OTHER });
+    expect(
+      (await problemOf(stranger.step.confirm(MEMBER, { challengeId: CHALLENGE, code: '123456' })))
+        .code,
+    ).toBe('code_expired');
+    expect([...swapped.calls, ...stranger.calls].filter((c) => c.startsWith('save'))).toEqual([]);
+  });
+
+  test('a number verified elsewhere while the code was out is number_in_use, and nothing is marked', async () => {
+    const { step, calls } = await started({ takenOnSave: true });
+    expect(
+      (await problemOf(step.confirm(MEMBER, { challengeId: CHALLENGE, code: '123456' }))).code,
+    ).toBe('number_in_use');
+    expect(calls.some((call) => call.startsWith('step'))).toBe(false);
+  });
+});
+
+describe('adapters', () => {
+  test('the lookup placeholder accepts as unknown, and refuses in production (GAP-MOD06-14)', async () => {
+    expect(await placeholderNumberLookup('staging').lookup(E164)).toEqual({
+      type: 'unknown',
+      carrier: null,
+    });
+    const refused = await problemOf(placeholderNumberLookup('production').lookup(E164));
+    expect(refused.code).toBe('dependency_unavailable');
+  });
+
+  test('pending numbers live under badge:phone:{challenge} for the code’s lifetime; junk reads as none', async () => {
+    const redis = memoryRedis();
+    const pending = redisPendingPhones(redis);
+    const value: PendingPhone = {
+      memberId: MEMBER,
+      e164: E164,
+      channel: 'voice',
+      type: 'unknown',
+      carrier: null,
+    };
+    await pending.put(CHALLENGE, value, 600);
+    expect(redis.map.get(pendingPhoneKey(CHALLENGE))?.seconds).toBe(600);
+    expect(await pending.get(CHALLENGE)).toEqual(value);
+    redis.map.set(pendingPhoneKey('junk'), { value: '{"memberId":1}', seconds: 1 });
+    redis.map.set(pendingPhoneKey('bad'), { value: 'not json', seconds: 1 });
+    expect(await pending.get('junk')).toBeNull();
+    expect(await pending.get('bad')).toBeNull();
+    await pending.drop(CHALLENGE);
+    expect(await pending.get(CHALLENGE)).toBeNull();
+  });
+
+  test('a Redis that does not answer times out', async () => {
+    const pending = redisPendingPhones(
+      {
+        set: () => new Promise(() => undefined),
+        get: () => new Promise(() => undefined),
+        del: () => new Promise(() => undefined),
+      },
+      5,
+    );
+    await expect(pending.get(CHALLENGE)).rejects.toThrow('timed out');
+  });
+});
+
+describe('routes', () => {
+  const ports: MemberAuthPorts = {
+    tokens: {
+      verify: (token) =>
+        Promise.resolve(token === 'good' ? { memberId: MEMBER, sessionId: CHALLENGE } : null),
+    },
+    denyList: { isDenied: () => Promise.resolve(false) },
+    recentAuth: { isRecent: () => Promise.resolve(false) },
+    accountStatus: { statusOf: () => Promise.resolve('active') },
+  };
+  const appWith = (phone?: ReturnType<typeof harness>['step']) => {
+    const app = createRouter();
+    app.use('*', requestContext(createLogger('error')));
+    app.onError(errorHandler);
+    app.notFound(notFoundHandler);
+    const v1 = createRouter().basePath('/v1') as Router;
+    mountPhoneStepRoutes(v1, { guards: createMemberGuards(ports), ...(phone ? { phone } : {}) });
+    app.route('/', v1);
+    return app;
+  };
+  const post = (app: ReturnType<typeof appWith>, path: string, body: unknown, token = 'good') =>
+    app.request(`/v1/verification/phone/${path}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  test('start then confirm answer 200 with the challenge, then the application', async () => {
+    const app = appWith(harness().step);
+    const started = await post(app, 'start', {
+      e164: E164,
+      channel: 'sms',
+      badge_context: { trigger_surface: 'like' },
+    });
+    expect(started.status).toBe(200);
+    expect(await started.json()).toEqual({
+      challenge_id: CHALLENGE,
+      resend_at: '2026-12-12T10:01:00.000Z',
+    });
+    const confirmed = await post(app, 'confirm', { challenge_id: CHALLENGE, code: '123456' });
+    expect(confirmed.status).toBe(200);
+    expect(await confirmed.json()).toEqual({ application: APPLICATION });
+  });
+
+  test('unwired, both answer 503; without a token, 401; a bad body, 422', async () => {
+    const app = appWith();
+    expect((await post(app, 'start', { e164: E164, channel: 'sms' })).status).toBe(503);
+    expect((await post(app, 'confirm', { challenge_id: CHALLENGE, code: '123456' })).status).toBe(
+      503,
+    );
+    const wired = appWith(harness().step);
+    expect((await post(wired, 'start', { e164: E164, channel: 'sms' }, 'bad')).status).toBe(401);
+    expect((await post(wired, 'start', { e164: '0803', channel: 'sms' })).status).toBe(422);
+    expect((await post(wired, 'confirm', { challenge_id: CHALLENGE, code: 'abc' })).status).toBe(
+      422,
+    );
+  });
+});
