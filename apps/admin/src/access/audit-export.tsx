@@ -11,9 +11,9 @@ import {
   resolveDateRange,
   type DataTableColumn,
 } from '@1minitman/ui-web';
-import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
-import { isStepUpCancelled, useStepUp } from '../auth/step-up';
+import { isStepUpCancelled } from '../auth/step-up';
 import { api } from '../lib/api';
 import { auditTime, type AuditFilters } from '../lib/audit';
 import {
@@ -22,7 +22,6 @@ import {
   exportBadge,
   exportBody,
   exportErrors,
-  exportRefusal,
   isBuilding,
   rowsText,
   sizeText,
@@ -31,30 +30,26 @@ import {
   type ExportField,
 } from '../lib/audit-export';
 import { t, type MessageKey } from '../lib/i18n';
-import { createActionKey, type ActionKey } from '../lib/idempotency';
-import { call, problemMessage, problemOf } from '../lib/problem';
+import { call } from '../lib/problem';
 import { LIMITS } from '../lib/rbac';
 import { dataTableLabels } from '../lib/labels';
+import {
+  BUILDING_POLL_MS,
+  EXPORTS_PAGE_SIZE,
+  ExportOutcome,
+  exportsQuery,
+  refusalText,
+  useDownload,
+  useMadeExport,
+  useStartExport,
+} from './export-job';
 
 // A07 export (MOD-01-ADM-05b), board A07d. The form asks for the two days, the format and a
-// reason, carries the list's filters, and sends after "Confirm it's you" (rule 40). The file is
-// built by `exports.admin.build`; "Your exports" reads the admin's own audit exports and reads
-// them again every few seconds while one is being made (the ready bell has no stream event).
-// Download asks the API for a link (24 h at most) after "Confirm it's you", then opens it.
+// reason, carries the list's filters, and sends after "Confirm it's you" (rule 40). The job, the
+// outcome and Download are shared with the other console exports (`export-job.tsx`); "Your
+// exports" reads the admin's own audit exports.
 
-const EXPORTS_PAGE_SIZE = 25;
-const BUILDING_POLL_MS = 5_000;
-
-export const myExportsQuery = queryOptions({
-  queryKey: ['audit', 'exports'],
-  queryFn: () =>
-    call(
-      api.GET('/admin/v1/exports', {
-        params: { query: { module: AUDIT_MODULE, limit: EXPORTS_PAGE_SIZE } },
-      }),
-    ),
-  retry: false,
-});
+export const myExportsQuery = exportsQuery(AUDIT_MODULE);
 
 /** Today in a time zone, as `YYYY-MM-DD`. */
 const todayIn = (timeZone: string) =>
@@ -76,56 +71,6 @@ const FILTER_WORDS: Record<keyof AuditFilters, MessageKey> = {
   approval_id: 'admin.audit.filter_approval',
   has_reason: 'admin.audit.filter_has_reason',
   q: 'admin.audit.filter_request',
-};
-
-/** Sends the export after "Confirm it's you", with one key while it is the same request. */
-const useStartExport = () => {
-  const stepUp = useStepUp();
-  const queryClient = useQueryClient();
-  const [key] = useState<ActionKey>(() => createActionKey());
-  return useMutation({
-    mutationFn: (body: ReturnType<typeof exportBody>) =>
-      stepUp.run(
-        () =>
-          key.run(body, (header) =>
-            call(api.POST('/admin/v1/audit/exports', { params: { header }, body })),
-          ),
-        t('admin.step_up.action_export_audit'),
-      ),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['audit', 'exports'] }),
-  });
-};
-
-/** Asks for a download link after "Confirm it's you", then opens it. */
-const useDownload = () => {
-  const stepUp = useStepUp();
-  const queryClient = useQueryClient();
-  const [keys] = useState(() => new Map<string, ActionKey>());
-  return useMutation({
-    mutationFn: async (exportId: string) => {
-      const key = keys.get(exportId) ?? createActionKey();
-      keys.set(exportId, key);
-      const link = await stepUp.run(
-        () =>
-          key.run({ exportId }, (header) =>
-            call(
-              api.POST('/admin/v1/exports/{id}/download-link', {
-                params: { path: { id: exportId }, header },
-              }),
-            ),
-          ),
-        t('admin.step_up.action_download_export'),
-      );
-      window.location.assign(link.url);
-      return link;
-    },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['audit', 'exports'] }),
-  });
-};
-
-const refusalText = (failure: unknown) => {
-  const known = exportRefusal(failure);
-  return known ? t(known) : problemMessage(problemOf(failure));
 };
 
 /** "Export" and its dialog: the form, then what became of the export. */
@@ -165,16 +110,13 @@ function ExportDialog({
     reason: '',
   });
   const [errors, setErrors] = useState<Partial<Record<ExportField, MessageKey>>>({});
-  const start = useStartExport();
-  const exports = useQuery({
-    ...myExportsQuery,
-    enabled: start.isSuccess,
-    refetchInterval: (query) =>
-      query.state.data?.items.some(isBuilding) ? BUILDING_POLL_MS : false,
+  const start = useStartExport({
+    module: AUDIT_MODULE,
+    action: t('admin.step_up.action_export_audit'),
+    send: (body: ReturnType<typeof exportBody>, header) =>
+      call(api.POST('/admin/v1/audit/exports', { params: { header }, body })),
   });
-  const made = start.data
-    ? (exports.data?.items.find((item) => item.id === start.data.id) ?? start.data)
-    : undefined;
+  const made = useMadeExport(AUDIT_MODULE, start.data);
   const set = <K extends keyof ExportDraft>(key: K, value: ExportDraft[K]) =>
     setDraft((current) => ({ ...current, [key]: value }));
   const submit = (event: FormEvent) => {
@@ -226,7 +168,7 @@ function ExportDialog({
       }
     >
       {made ? (
-        <ExportOutcome item={made} />
+        <ExportOutcome item={made} module={AUDIT_MODULE} testId="audit.export" />
       ) : (
         <form id="audit-export-form" noValidate onSubmit={submit} className="grid gap-4">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -317,50 +259,6 @@ function ExportDialog({
   );
 }
 
-/** Building, ready (with Download), failed or expired. */
-function ExportOutcome({ item }: { item: AdminExport }) {
-  const download = useDownload();
-  const rows = rowsText(item.row_count);
-  const size = sizeText(item.bytes);
-  return (
-    <div data-testid="audit.export-outcome" className="flex flex-col gap-3">
-      {isBuilding(item) ? (
-        <Notice tone="info" title={t('admin.audit_export.building_title')}>
-          {t('admin.audit_export.building_body')}
-        </Notice>
-      ) : item.status === 'ready' ? (
-        <Notice
-          tone="success"
-          title={t('admin.audit_export.ready_title')}
-          action={
-            <Button
-              size="compact"
-              disabled={download.isPending}
-              onClick={() => download.mutate(item.id)}
-              data-testid="audit.export-download"
-            >
-              {t('admin.audit_export.download')}
-            </Button>
-          }
-        >
-          {[rows, size, t('admin.audit_export.link_life')].filter(Boolean).join(' · ')}
-        </Notice>
-      ) : item.status === 'failed' ? (
-        <Notice tone="error" title={t('admin.audit_export.failed_title')}>
-          {t('admin.audit_export.failed_body')}
-        </Notice>
-      ) : (
-        <Notice tone="warning" title={t('admin.audit_export.link_expired')} />
-      )}
-      {download.isError && !isStepUpCancelled(download.error) ? (
-        <div data-testid="audit.export-download-refusal">
-          <Notice tone="error" title={refusalText(download.error)} />
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 /** "Your exports": the admin's own audit exports, newest first, with Download when ready. */
 export function MyExports({ timeZone }: { timeZone: string }) {
   const query = useQuery({
@@ -368,7 +266,7 @@ export function MyExports({ timeZone }: { timeZone: string }) {
     refetchInterval: (state) =>
       state.state.data?.items.some(isBuilding) ? BUILDING_POLL_MS : false,
   });
-  const download = useDownload();
+  const download = useDownload(AUDIT_MODULE);
   const items = query.data?.items ?? [];
   if (items.length === 0) return null;
   const columns: DataTableColumn<AdminExport>[] = [

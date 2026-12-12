@@ -12,6 +12,13 @@ import {
   adminUsers,
 } from '@1minitman/db/schema';
 import { createRecordingSenders, SenderError, type EmailSender } from '@1minitman/messaging';
+import {
+  EMAIL_COPY_FIXTURE_CODES,
+  EMAIL_COPY_FIXTURE_EXPECTED,
+  EMAIL_COPY_FIXTURE_FALLBACK,
+  EMAIL_COPY_FIXTURE_PARAMS,
+  emailCopyFixture,
+} from '@1minitman/messaging/testing/email-copy';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
@@ -26,7 +33,9 @@ import { createTemplatePreview, createTemplateRepository, type LinkBases } from 
 // everything it adds is removed after, except the append-only audit rows.
 
 const url = process.env.ADMIN_DATABASE_URL;
-const CODES: TestTemplateCode[] = ['N83', 'N84'];
+const FIXTURE = EMAIL_COPY_FIXTURE_CODES.api;
+const fixture = emailCopyFixture(FIXTURE);
+const CODES: TestTemplateCode[] = ['N83', 'N84', FIXTURE];
 
 describe.skipIf(!url)('template preview and test send on PostgreSQL', () => {
   let database: Database;
@@ -117,6 +126,8 @@ describe.skipIf(!url)('template preview and test send on PostgreSQL', () => {
     withAdminTx(database, async (tx) => {
       await tx.execute(sql`DELETE FROM notification_templates WHERE code IN ${CODES}`);
       await tx.execute(sql`DELETE FROM i18n_strings WHERE key LIKE ${`test.api04b_${letters}.%`}`);
+      await tx.execute(sql`DELETE FROM i18n_strings
+        WHERE key IN ${Object.values(fixture.strings).map((string) => string.key)}`);
     });
 
   const icuCheck = (value: string) => {
@@ -135,7 +146,7 @@ describe.skipIf(!url)('template preview and test send on PostgreSQL', () => {
     await clear();
     await withAdminTx(database, async (tx) => {
       // en has everything; pcm has its own title and no body (the body falls back to en); fr has
-      // a plural body that delivery v1 cannot render, and no title. `badtitle` is not valid ICU.
+      // a plural body (GAP-MOD11-19) and no title. `badtitle` is not valid ICU.
       await tx.execute(sql`
         INSERT INTO i18n_strings (key, locale, value, is_icu, status)
         VALUES (${key('title')}, 'en', 'Hello {name}', true, 'published'),
@@ -151,6 +162,17 @@ describe.skipIf(!url)('template preview and test send on PostgreSQL', () => {
                 ${key('title')}, ${key('body')}, '/invite/:token', 'instant'),
                ('N84', 'security', '{push}', '{}', 'synthetic preview test',
                 ${key('badtitle')}, ${key('body')}, 'none', 'instant')`);
+      // The template whose e-mail must match delivery's (P-0285): the shared fixture's copy.
+      for (const string of Object.values(fixture.strings)) {
+        await tx.execute(sql`
+          INSERT INTO i18n_strings (key, locale, value, is_icu, status)
+          VALUES (${string.key}, 'en', ${string.value}, true, 'published')`);
+      }
+      await tx.execute(sql`
+        INSERT INTO notification_templates (code, category_key, channels, required_channels,
+               trigger_desc, title_key, body_key, deep_link, throttle_rule)
+        VALUES (${FIXTURE}, 'security', '{email,push}', '{}', 'synthetic e-mail copy test',
+                ${fixture.titleKey}, ${fixture.bodyKey}, 'none', 'instant')`);
     });
     const base = testAppDeps();
     const surfaces = {
@@ -217,7 +239,7 @@ describe.skipIf(!url)('template preview and test send on PostgreSQL', () => {
   const fieldOf = async (res: Response) =>
     ((await json(res)).errors as { path: string }[] | undefined)?.[0]?.path;
   const reason = 'a synthetic test send for the preview test';
-  const params = { name: 'Ada', code: '123456', token: 't 1' };
+  const params = { name: 'Ada', code: '123456', token: 't 1', count: '2' };
   const audits = async (code: string) =>
     database.db
       .select({ action: adminAuditLog.action, after: adminAuditLog.after })
@@ -264,13 +286,13 @@ describe.skipIf(!url)('template preview and test send on PostgreSQL', () => {
       title: { text: 'How far Ada', copy_locale: 'pcm' },
       body: { copy_locale: 'en' },
     });
-    // fr: the plural body is valid ICU that delivery v1 cannot render (GAP-MOD11-19).
+    // fr: the plural body renders with French plural rules (GAP-MOD11-19, P-0337).
     expect(find(items, 'fr', 'sms')).toEqual({
       locale: 'fr',
       channel: 'sms',
       title: null,
-      body: { text: null, copy_locale: 'fr', problem: { code: 'unrenderable' } },
-      sms_segments: null,
+      body: { text: '2 codes', copy_locale: 'fr', problem: null },
+      sms_segments: 1,
     });
     expect(await audits('N83')).toEqual([]);
   });
@@ -381,6 +403,58 @@ describe.skipIf(!url)('template preview and test send on PostgreSQL', () => {
     expect(recording.emails.at(-1)?.to).toBe(other.email);
   });
 
+  test("e-mail copy: preview and test send use the template's e-mail pair, as delivery does (P-0285)", async () => {
+    const preview = await itemsOf(
+      await call(editor, `/${FIXTURE}/preview`, {
+        params: EMAIL_COPY_FIXTURE_PARAMS,
+        locales: ['en'],
+      }),
+    );
+    const mail = find(preview, 'en', 'email');
+    expect({ subject: mail.title?.text, text: mail.body.text }).toEqual(
+      EMAIL_COPY_FIXTURE_EXPECTED,
+    );
+    // Push keeps the title and body.
+    expect(find(preview, 'en', 'push').title?.text).toBe(EMAIL_COPY_FIXTURE_FALLBACK.subject);
+
+    const before = recording.emails.length;
+    const sent = await call(editor, `/${FIXTURE}/test-send`, {
+      locale: 'en',
+      params: EMAIL_COPY_FIXTURE_PARAMS,
+      reason,
+    });
+    expect(sent.status).toBe(202);
+    expect(recording.emails.slice(before)).toEqual([
+      {
+        to: editor.email,
+        subject: `[TEST] ${EMAIL_COPY_FIXTURE_EXPECTED.subject}`,
+        text: EMAIL_COPY_FIXTURE_EXPECTED.text,
+      },
+    ]);
+
+    // With half the pair unpublished, both fall back to the title and body.
+    const setBody = (status: string) =>
+      withAdminTx(database, (tx) =>
+        tx.execute(sql`UPDATE i18n_strings SET status = ${status}
+                        WHERE key = ${fixture.strings.emailBody.key} AND locale = 'en'`),
+      );
+    await setBody('draft');
+    try {
+      const half = await itemsOf(
+        await call(editor, `/${FIXTURE}/preview`, {
+          params: EMAIL_COPY_FIXTURE_PARAMS,
+          locales: ['en'],
+        }),
+      );
+      const fallback = find(half, 'en', 'email');
+      expect({ subject: fallback.title?.text, text: fallback.body.text }).toEqual(
+        EMAIL_COPY_FIXTURE_FALLBACK,
+      );
+    } finally {
+      await setBody('published');
+    }
+  });
+
   test('test send: no body field or header changes the recipient', async () => {
     const before = recording.emails.length;
     for (const field of ['to', 'email', 'recipient', 'address']) {
@@ -417,8 +491,9 @@ describe.skipIf(!url)('template preview and test send on PostgreSQL', () => {
     expect([short.status, await fieldOf(short)]).toEqual([422, 'reason']);
     const missing = await call(editor, '/N83/test-send', { locale: 'en', params: {}, reason });
     expect([missing.status, await fieldOf(missing)]).toEqual([422, 'params.name']);
-    const plural = await call(editor, '/N83/test-send', { locale: 'fr', params, reason });
-    expect([plural.status, await fieldOf(plural)]).toEqual([422, 'body']);
+    const { count: _count, ...noCount } = params;
+    const plural = await call(editor, '/N83/test-send', { locale: 'fr', params: noCount, reason });
+    expect([plural.status, await fieldOf(plural)]).toEqual([422, 'params.count']);
     const noEmail = await call(editor, '/N84/test-send', { locale: 'en', params, reason });
     expect([noEmail.status, await fieldOf(noEmail)]).toEqual([422, 'code']);
     const noBase = await call(

@@ -4,6 +4,7 @@ import { adminPermissions, adminSessions, adminUsers, remoteConfig } from '@1min
 import { and, eq, gt, sql } from 'drizzle-orm';
 import type { AdminAuthPorts, AdminCheck, AdminCheckInput } from '../../../platform/auth/admin';
 import { SURFACES } from '@1minitman/contracts';
+import { deviceRequiredSql, reachesDeviceSetup } from './device-enforcement';
 
 // The checks of the admin pipeline after the session (MOD-01 rule 1; MOD-01-API-03). Each reads
 // the database now, so a change (a suspension, a revoked grant, a new allow-list entry) takes
@@ -45,8 +46,8 @@ export const INVITE_ENROLMENT_ROUTES: ReadonlyArray<readonly [string, string]> =
 ];
 
 /**
- * Step 2: `status = 'active'`, not locked; a due password change, or a session from a recovery
- * code, narrows what the session reaches.
+ * Step 2: `status = 'active'`, not locked; a due password change, a session from a recovery
+ * code, or one that needs a trusted device (`device-enforcement.ts`) narrows what it reaches.
  */
 const statusCheck =
   (database: Database, now: () => Date): AdminCheck =>
@@ -57,6 +58,7 @@ const statusCheck =
         lockedUntil: adminUsers.lockedUntil,
         passwordChangeRequired: adminUsers.passwordChangeRequired,
         sessionFactor: adminSessions.mfaFactorId,
+        deviceRequired: deviceRequiredSql(principal.adminId, principal.sessionId),
       })
       .from(adminUsers)
       .innerJoin(adminSessions, eq(adminSessions.adminId, adminUsers.id))
@@ -73,6 +75,15 @@ const statusCheck =
     }
     if (row.passwordChangeRequired && !reaches(PASSWORD_CHANGE_ROUTES, request)) {
       return { allow: false, code: 'password_change_required' };
+    }
+    // A trusted device comes after what the checks above already require: enrolment, a new
+    // factor after a recovery code, a due password change. Those routes stay reachable.
+    const narrowed =
+      enrolling ||
+      (row.sessionFactor === null && reaches(FACTOR_ENROLMENT_ROUTES, request)) ||
+      (row.passwordChangeRequired && reaches(PASSWORD_CHANGE_ROUTES, request));
+    if (row.deviceRequired && !narrowed && !reachesDeviceSetup(request)) {
+      return { allow: false, code: 'device_required' };
     }
     return allow;
   };
