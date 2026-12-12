@@ -714,6 +714,81 @@ describe.skipIf(!url)('the audit log on PostgreSQL (MOD-01-API-10, rules 39 and 
       await refused({ filters: { action: 'm' } });
       await refused({ reason: 'no' });
     });
+
+    test('matrix export (GAP-MOD01-42): step-up, one A05 row, role.matrix.export once, replays', async () => {
+      const matrix = { format: 'csv', reason: 'Quarterly access review' };
+      const plain = await sessionOf(await makeAdmin('aud_matrix_plain', ['roles.read']));
+      const denied = await send('/matrix/exports', plain, {
+        key: crypto.randomUUID(),
+        body: matrix,
+      });
+      expect(denied.status).toBe(403);
+      expect(await json(denied)).toMatchObject({
+        reason: 'permission',
+        permission: 'audit.export',
+      });
+
+      const exporter = await makeAdmin('aud_matrix', ['audit.export']);
+      const stale = await send('/matrix/exports', await sessionOf(exporter, false), {
+        key: crypto.randomUUID(),
+        body: matrix,
+      });
+      expect(await json(stale)).toMatchObject({
+        reason: 'reauth_required',
+        permission: 'audit.export',
+      });
+
+      const cookie = await sessionOf(exporter);
+      for (const over of [{ format: 'jsonl' }, { reason: 'no' }]) {
+        const res = await send('/matrix/exports', cookie, {
+          key: crypto.randomUUID(),
+          body: { ...matrix, ...over },
+        });
+        expect(res.status).toBe(422);
+      }
+      const key = crypto.randomUUID();
+      const created = await send('/matrix/exports', cookie, { key, body: matrix });
+      expect(created.status).toBe(202);
+      const queued = await json<{ id: string }>(created);
+      expect(queued).toMatchObject({
+        module: 'A05',
+        kind: 'role_matrix',
+        format: 'csv',
+        status: 'queued',
+        filters: {},
+        expires_at: null,
+      });
+      const replay = await send('/matrix/exports', cookie, { key, body: matrix });
+      expect((await json<{ id: string }>(replay)).id).toBe(queued.id);
+
+      const rows = await database.db
+        .select({
+          requestedBy: adminExports.requestedBy,
+          permissionKey: adminExports.permissionKey,
+        })
+        .from(adminExports)
+        .where(eq(adminExports.id, queued.id));
+      expect(rows).toEqual([{ requestedBy: exporter.adminId, permissionKey: 'audit.export' }]);
+      const audited = await database.db
+        .select({
+          action: adminAuditLog.action,
+          permissionKey: adminAuditLog.permissionKey,
+          reason: adminAuditLog.reason,
+          after: adminAuditLog.after,
+        })
+        .from(adminAuditLog)
+        .where(
+          and(eq(adminAuditLog.targetType, 'admin_export'), eq(adminAuditLog.targetId, queued.id)),
+        );
+      expect(audited).toEqual([
+        {
+          action: 'role.matrix.export',
+          permissionKey: 'audit.export',
+          reason: 'Quarterly access review',
+          after: { format: 'csv' },
+        },
+      ]);
+    });
   });
 
   describe('"Verify range now" (GAP-MOD01-39, TRX-181)', () => {

@@ -1111,6 +1111,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
               },
             ],
             ['POST /break-glass/activate', 'POST', '/break-glass/activate', session, {}],
+            ['POST /matrix/exports', 'POST', '/matrix/exports', session, { format: 'csv' }],
             [
               'POST /audit/exports',
               'POST',

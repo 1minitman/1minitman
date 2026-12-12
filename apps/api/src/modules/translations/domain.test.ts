@@ -40,6 +40,19 @@ describe('a saved value (rules 20 and 22)', () => {
     expect(icuProblem('{x, foo}')).toMatchObject({ code: 'icu_syntax' });
   });
 
+  test('the copy delivery cannot parse is refused here first (GAP-MOD11-19, P-0337)', () => {
+    // Delivery renders with the same parser and options, so what this accepts it can format.
+    for (const value of [
+      'Hello {name',
+      '{count, plural, one {# day}}',
+      '{count, plural, one {# day} other {# days}',
+      '{kind, select, a {x}}',
+    ]) {
+      expect(icuProblem(value)).toMatchObject({ code: 'icu_syntax' });
+    }
+    expect(icuProblem('{n, selectordinal, one {#st} two {#nd} few {#rd} other {#th}}')).toBeNull();
+  });
+
   test('tags are text, not markup', () => {
     expect(icuProblem('<b>bold</b> and <unclosed')).toBeNull();
   });

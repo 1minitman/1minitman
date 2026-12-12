@@ -103,8 +103,12 @@ jobs:
           restore-keys: gradle-${{ runner.os }}-
       # A dependency that cannot be resolved (a plugin repository that does not answer, or answers
       # "not found" for a while) is tried again, at most three times in all, a minute and then two
-      # apart; what the portal answers is written to the log each time. Any other failure, and a
-      # third failed resolve, fails the step at once: the build and the budget are never skipped.
+      # apart. Gradle remembers a "not found" for the rest of the run, so a retry passes
+      # --refresh-dependencies to ask the repositories again (P-0381: retries without it failed in
+      # three seconds, replaying the first answer). A retry also runs with --info: its full output
+      # goes to a file, and only the lines naming what each repository answered, and the end of the
+      # build, are written to the log. Any other failure, and a third failed resolve, fails the step
+      # at once: the build and the budget are never skipped.
       - name: Release bundle (Android, all processor types)
         working-directory: apps/mobile/android
         env:
@@ -114,13 +118,27 @@ jobs:
         run: |
           # The step's shell is `bash -e` without pipefail: without it, `tee` would hide a failure.
           set -o pipefail
+          gradle_log="$RUNNER_TEMP/gradle.log"
+          build() {
+            JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew :app:bundleRelease --console=plain \
+              -PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86,x86_64 "$@"
+          }
           for attempt in 1 2 3; do
             status=0
-            JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew :app:bundleRelease --console=plain \
-              -PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86,x86_64 \
-              2>&1 | tee "$RUNNER_TEMP/gradle.log" || status=$?
+            if [ "$attempt" -eq 1 ]; then
+              build 2>&1 | tee "$gradle_log" || status=$?
+            else
+              build --refresh-dependencies --info > "$gradle_log" 2>&1 || status=$?
+              echo "What the repositories answered (try $attempt):"
+              grep -E 'foojay|Resource missing|status code|Could not (GET|HEAD)|Received status' "$gradle_log" | head -n 60 || true
+              tail -n 40 "$gradle_log"
+            fi
             if [ "$status" -eq 0 ]; then exit 0; fi
-            if ! grep -qE 'was not found in any of the following sources|Could not resolve all|Could not (GET|HEAD) ' "$RUNNER_TEMP/gradle.log"; then
+            # A retry's log is --info, where a "Could not HEAD" can be harmless: only the
+            # resolve failures themselves count there.
+            resolve_failure='was not found in any of the following sources|Could not resolve all|Could not (GET|HEAD) '
+            if [ "$attempt" -gt 1 ]; then resolve_failure='was not found in any of the following sources|Could not resolve all'; fi
+            if ! grep -qE "$resolve_failure" "$gradle_log"; then
               exit "$status"
             fi
             answer=$(curl -sS -o /dev/null -L -w '%{http_code}' "$FOOJAY_MARKER" || true)
