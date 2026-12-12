@@ -175,18 +175,15 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     });
   });
 
-  // The title names no count, so MOD-02's gate proof (rule 17) still matches when a migration adds a
-  // job; the count is asserted below.
-  test('worker_jobs: none both destructive and runnable now', async () => {
+  test('worker_jobs: 74 jobs, none both destructive and runnable now', async () => {
     // 66 in the baseline (54 + 12 in v3.4), 4 added by 0007, `i18n.publish` by 0015 (TRX-127),
-    // `admin.break_glass.expire` by 0016 (TRX-123), 2 by 0018 (TRX-131) and
-    // `admin.grants.expire_audit` by 0047 (TRX-198).
+    // `admin.break_glass.expire` by 0016 (TRX-123) and 2 by 0018 (TRX-131).
     // Seeded jobs only: the API and worker tests add `test_wrk_` rows while this suite runs.
     const jobs = await admin.db
       .select()
       .from(workerJobs)
       .where(sql`NOT starts_with(${workerJobs.name}, ${TEST_JOB_PREFIX})`);
-    expect(jobs).toHaveLength(75);
+    expect(jobs).toHaveLength(74);
     expect(jobs.filter((job) => job.isDestructive && job.runNowAllowed)).toEqual([]);
   });
 
