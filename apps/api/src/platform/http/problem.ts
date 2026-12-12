@@ -89,7 +89,7 @@ export const errorHandler: ErrorHandler<AppEnv> = (error, c) => {
     error: summary.message ?? summary.name,
     ...(summary.driver ? { driver: summary.driver } : {}),
     ...(summary.cause ? { cause: summary.cause } : {}),
-    stack: summary.query ? framesOnly(error.stack) : error.stack,
+    stack: summary.query ? framesOnly(error) : error.stack,
   });
   return problemResponse(c, 'internal');
 };

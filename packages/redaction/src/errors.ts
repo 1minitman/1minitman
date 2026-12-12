@@ -100,28 +100,18 @@ export const errorSummary = (error: unknown): ErrorSummary => {
   };
 };
 
-const isBlank = (char: string | undefined) => char === ' ' || char === '\t';
-const isSpace = (char: string | undefined) =>
-  char === ' ' || char === '\t' || char === '\n' || char === '\r';
-
 /**
- * Where the first stack frame line starts at or after `from` (a newline, then spaces or tabs, then
- * `at` and a space): the index just past that newline, or -1. One pass over the text, each
- * character read once: no regular expression, so no input can make it slow (CodeQL
- * js/polynomial-redos on #452).
+ * An error's stack without its first line, which repeats the message. The cut is made at the end
+ * of the known header (`${name}: ${message}`), never by looking for something frame-shaped: a
+ * parameter of a failed query can itself hold "\n    at …" (a chat body), and a cut there would
+ * keep the rest of the message (reviewer, #452). A stack that does not start with the header is
+ * dropped whole. No regular expression (CodeQL js/polynomial-redos).
  */
-export const frameStart = (text: string, from = 0): number => {
-  for (let nl = text.indexOf('\n', from); nl >= 0; nl = text.indexOf('\n', nl + 1)) {
-    let i = nl + 1;
-    while (isBlank(text[i])) i += 1;
-    if (i > nl + 1 && text.startsWith('at', i) && isSpace(text[i + 2])) return nl + 1;
-  }
-  return -1;
-};
-
-/** A stack without the lines before its first frame (they repeat the message). */
-export const framesOnly = (stack: string | undefined): string | undefined => {
-  if (stack === undefined) return undefined;
-  const at = frameStart(stack);
-  return at < 0 ? undefined : stack.slice(at);
+export const framesOnly = (error: unknown): string | undefined => {
+  if (!(error instanceof Error) || typeof error.stack !== 'string') return undefined;
+  const header = error.message === '' ? error.name : `${error.name}: ${error.message}`;
+  if (!error.stack.startsWith(header)) return undefined;
+  const rest = error.stack.slice(header.length);
+  const frames = rest.startsWith('\n') ? rest.slice(1) : rest;
+  return frames === '' ? undefined : frames;
 };

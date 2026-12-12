@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { driverCode, errorSummary, framesOnly, frameStart, isQueryError } from './errors';
+import { driverCode, errorSummary, framesOnly, isQueryError } from './errors';
 import { redactFields, redactText } from './log';
 import { scrubSentryEvent } from './telemetry';
 
@@ -36,12 +36,15 @@ describe('redactText: a failed query', () => {
     expect(out).not.toContain(MARKER);
   });
 
-  test('in a stack the frames stay and the message line goes', () => {
+  test('in a raw stack everything from the failed query on goes, frames included', () => {
     const stack = `DrizzleQueryError: Failed query: select $1\nparams: ${MARKER}\n    at queryWithCache (session.js:41:15)\n    at run (store.ts:9:3)`;
-    const out = redactText(stack);
-    expect(out).not.toContain(MARKER);
-    expect(out).toContain('    at queryWithCache (session.js:41:15)\n    at run (store.ts:9:3)');
-    expect(out.startsWith('DrizzleQueryError: Failed query: [redacted]\n')).toBe(true);
+    expect(redactText(stack)).toBe('DrizzleQueryError: Failed query: [redacted]');
+  });
+
+  test('a parameter that looks like a stack frame does not end the scrub (reviewer probe, #452)', () => {
+    const text = `Failed query: insert into messages (body) values ($1)\nparams: hi\n    at x (fake.ts:1:1)\n${MARKER}`;
+    expect(redactText(text)).toBe('Failed query: [redacted]');
+    expect(redactText(`before ${text}`)).toBe('before Failed query: [redacted]');
   });
 
   test('text without a failed query is left as it was', () => {
@@ -151,32 +154,20 @@ describe('a driver error quoting a value (postgres-js PostgresError)', () => {
   });
 });
 
-describe('the scan is linear (CodeQL js/polynomial-redos)', () => {
-  test('two failed queries in one text: each scrubbed, the text between them kept', () => {
+describe('the scrub is linear (CodeQL js/polynomial-redos)', () => {
+  test('a second failed query is inside the first one’s redacted rest', () => {
     const text = `a Failed query: x\nparams: ${MARKER}\n    at f (a.ts:1:1)\nb Failed query: y\nparams: ${MARKER}`;
-    expect(redactText(text)).toBe(
-      'a Failed query: [redacted]\n    at f (a.ts:1:1)\nb Failed query: [redacted]',
-    );
-  });
-
-  test('frames: spaces or tabs then `at` and a space; nothing else ends a query', () => {
-    expect(frameStart('x\n\tat y')).toBe(2);
-    expect(frameStart('x\nat y')).toBe(-1);
-    expect(frameStart('x\n  atlas y')).toBe(-1);
-    expect(frameStart('x\n  at')).toBe(-1);
-    expect(frameStart('x\n  at\ny')).toBe(2);
-    expect(frameStart('x\n\n  at y')).toBe(3);
+    expect(redactText(text)).toBe('a Failed query: [redacted]');
   });
 
   test('input shaped to make a backtracking pattern slow is handled at once', () => {
     const hostile = `Failed query:${'\n \t'.repeat(100_000)}${MARKER}`;
     const started = performance.now();
-    const out = redactText(hostile);
+    expect(redactText(hostile)).toBe('Failed query: [redacted]');
     expect(performance.now() - started).toBeLessThan(500);
-    expect(out).toBe('Failed query: [redacted]');
-    const stack = `${'\n  '.repeat(100_000)}x`;
+    const long = Object.assign(new Error(`Failed query: ${'\n  at '.repeat(100_000)}`), {});
     const begun = performance.now();
-    expect(framesOnly(stack)).toBeUndefined();
+    expect(framesOnly(long)).not.toContain('Failed query');
     expect(performance.now() - begun).toBeLessThan(500);
   });
 });
@@ -188,11 +179,33 @@ describe('driverCode and framesOnly', () => {
     expect(driverCode(null)).toBeUndefined();
   });
 
-  test('a stack keeps only its frames', () => {
-    expect(framesOnly(`E: Failed query: x\nparams: ${MARKER}\n    at a (b.ts:1:1)`)).toBe(
-      '    at a (b.ts:1:1)',
+  test('framesOnly cuts at the known header: genuine frames kept, a frame-shaped parameter not mistaken (reviewer probe, #452)', () => {
+    const error = new Error(
+      `Failed query: select $1\nparams: hi\n    at x (fake.ts:1:1)\n${MARKER}`,
     );
-    expect(framesOnly('no frames here')).toBeUndefined();
-    expect(framesOnly(undefined)).toBeUndefined();
+    error.stack = `Error: ${error.message}\n    at real (store.ts:9:3)\n    at run (send.ts:4:2)`;
+    expect(framesOnly(error)).toBe('    at real (store.ts:9:3)\n    at run (send.ts:4:2)');
+    // A real stack of a real error: its frames, never its message.
+    const thrown = failedQuery();
+    const frames = framesOnly(thrown);
+    expect(frames).toBeDefined();
+    expect(frames).not.toContain(MARKER);
+    expect(frames!.trimStart().startsWith('at ')).toBe(true);
+  });
+
+  test('framesOnly drops a stack that does not start with the header, and a non-error', () => {
+    const odd = new Error('message');
+    odd.stack = `something else ${MARKER}\n    at a (b.ts:1:1)`;
+    expect(framesOnly(odd)).toBeUndefined();
+    const bare = new Error('');
+    bare.stack = 'Error\n    at a (b.ts:1:1)';
+    expect(framesOnly(bare)).toBe('    at a (b.ts:1:1)');
+    const headerOnly = new Error('m');
+    headerOnly.stack = 'Error: m';
+    expect(framesOnly(headerOnly)).toBeUndefined();
+    const noStack = new Error('m');
+    noStack.stack = undefined as unknown as string;
+    expect(framesOnly(noStack)).toBeUndefined();
+    expect(framesOnly('a string')).toBeUndefined();
   });
 });

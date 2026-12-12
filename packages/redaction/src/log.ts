@@ -11,31 +11,22 @@
 
 import { scrubCredentials } from './credentials';
 import { scrubEmails } from './email';
-import { errorSummary, FAILED_QUERY_PREFIX, frameStart, isQueryError } from './errors';
+import { errorSummary, FAILED_QUERY_PREFIX, isQueryError } from './errors';
 import { isSensitiveKey, REDACTED } from './keys';
 
 // A bearer secret carried in a path segment: the admin invite link (MOD-01 rule 16).
 const INVITE_PATH = /(\/invites\/)[^/\s?#"']+/g;
 
 /**
- * Replaces each failed query's text and parameters (Drizzle's "Failed query: <sql>\nparams:
- * <values>") with `Failed query: [redacted]`, up to the first stack frame or the end of the text
- * (P-0468). The query may span lines and a parameter may hold a newline, so nothing short of a
- * frame or the end is taken as its end. A linear scan, not a regular expression (CodeQL
- * js/polynomial-redos on #452).
+ * Replaces a failed query's text and parameters (Drizzle's "Failed query: <sql>\nparams: <values>")
+ * and everything after them with `Failed query: [redacted]` (P-0468). Nothing inside can be taken
+ * as their end: a parameter may hold any text, "\n    at …" included (reviewer, #452), so the
+ * rest of the text goes too (a raw stack loses its frames; the API's error handler keeps them
+ * through `framesOnly`). One `indexOf`, no regular expression (CodeQL js/polynomial-redos).
  */
 const scrubFailedQueries = (text: string): string => {
-  let out = '';
-  let from = 0;
-  for (let at = text.indexOf(FAILED_QUERY_PREFIX); at >= 0;) {
-    const end = frameStart(text, at);
-    out += `${text.slice(from, at)}${FAILED_QUERY_PREFIX} ${REDACTED}`;
-    if (end < 0) return out;
-    // Keep the newline before the frame.
-    from = end - 1;
-    at = text.indexOf(FAILED_QUERY_PREFIX, end);
-  }
-  return out + text.slice(from);
+  const at = text.indexOf(FAILED_QUERY_PREFIX);
+  return at < 0 ? text : `${text.slice(0, at)}${FAILED_QUERY_PREFIX} ${REDACTED}`;
 };
 
 /**
