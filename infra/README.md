@@ -185,6 +185,52 @@ stops two applies at once. R2 keeps no object versions, so save `terraform state
 the repo) before each apply. State holds secrets (the origin secret, database and Redis
 passwords): never copy it into the repository.
 
+### Terraform in Actions (`MOD-00-OPS-followup-terraform-actions`)
+
+The owner chose this on 11 Dec 2026. `.github/workflows/infra.yml` plans and applies the
+`staging` and `edge` roots from GitHub Actions; production stays a manual apply. On a push to
+`develop` that touches their Terraform, or by hand (Actions, Infra, Run workflow, on
+`develop`), each root runs:
+
+1. **plan**, in environment `infra-<root>-plan`. Terraform's output is not printed, because the
+   logs of this public repository are public. The run page lists only the resource addresses
+   and actions. The saved plan is encrypted with `TF_PLAN_KEY` before it leaves the job.
+2. **apply**, in environment `infra-<root>`, only when the plan has changes. The job waits for
+   the owner's approval. It applies exactly the plan made in that run, after checking its digest,
+   and Terraform refuses it if anything changed in between.
+
+Pull requests never run with these credentials: ci.yml's `terraform` job checks them without
+any. The plan job runs merged `develop` code with full credentials, so the code-owner review of
+`/infra/` and `/.github/` changes on pull requests is the gate.
+
+One-time setup (owner; repository settings and secrets):
+
+1. Settings, Environments: create `infra-staging-plan`, `infra-staging`, `infra-edge-plan`
+   and `infra-edge`. For each, Deployment branches and tags, **Selected branches**, `develop`
+   only. For `infra-staging` and `infra-edge` also: Required reviewers, yourself, and
+   "Prevent self-review" off (you approve your own runs).
+2. Generate one plan key and keep it in the password manager: `openssl rand -hex 32`.
+3. Set the secrets on each environment of a root, the `-plan` one and the other alike, with
+   `gh secret set <NAME> --env <environment>` (it prompts for the value; nothing goes in shell
+   history):
+   - both roots: `TF_BACKEND_HCL` (the root's filled-in `backend.hcl`, from a file:
+     `gh secret set TF_BACKEND_HCL --env <environment> < backend.hcl`), `TF_VARS` (the root's
+     `terraform.tfvars`, the same way), `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (the
+     state bucket token), `CLOUDFLARE_API_TOKEN`, `TF_PLAN_KEY`;
+   - `staging` only: `NEON_API_KEY`, `UPSTASH_EMAIL`, `UPSTASH_API_KEY`, `RAILWAY_TOKEN`,
+     `TF_VAR_admin_edge_secret`, `TF_VAR_origin_shared_secret`;
+   - `edge` only: `TF_VAR_origin_secrets` (the map, as Terraform's HCL or JSON).
+     A secret left unset is not passed to Terraform at all, so a variable with a default keeps it.
+4. Settings, Variables: set the repository variable `INFRA_ACTIONS` to `on`. Until then the
+   workflow's jobs are skipped.
+5. Run it once by hand for each root (Actions, Infra, Run workflow) and read the plan summary
+   before approving the apply.
+
+These environments are separate from `staging`, which deploys the apps and holds no Terraform
+credential (the checklist above keeps them out of it). R2 keeps no object versions: before
+approving a change to a resource that holds data, save `terraform state pull` outside the
+repository from your own shell, as for a manual apply.
+
 ## Staging on Railway (`MOD-00-OPS-02`)
 
 Staging is the only hosted environment before production. There is **no hosted dev environment**

@@ -285,7 +285,16 @@ export const createPhoneSignIn = (deps: PhoneSignInDeps) => {
     return outcome;
   };
 
-  return { start, verify };
+  return {
+    start,
+    verify,
+    /**
+     * Whether phone sign-in can work here: an SMS sender is wired (GAP-MOD03-36) and nothing
+     * blocks it (production without a SIM-swap vendor, GAP-MOD03-77). `GET /v1/config` publishes it
+     * as `sign_in.phone`, so a client links to P1 only when it is true (GAP-MOD03-99).
+     */
+    offered: !blocked && Boolean(deps.sender),
+  };
 };
 
 export type PhoneSignIn = ReturnType<typeof createPhoneSignIn>;
