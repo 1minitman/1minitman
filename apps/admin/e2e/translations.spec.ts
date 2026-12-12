@@ -60,7 +60,13 @@ test.describe('translations (A25d)', () => {
     await expect(rowOf(page, 'admin.nav.flags').getByTestId('translations.en')).toContainText(
       'Draft',
     );
-    await expect(table(page).getByRole('link')).toHaveCount(0);
+    // Each key and each cell opens A25e (GAP-MOD02-131).
+    await expect(
+      rowOf(page, 'n07.title').getByRole('link', { name: 'n07.title in French' }),
+    ).toHaveAttribute('href', '/comms/translations/n07.title?locale=fr');
+    await expect(
+      rowOf(page, 'n07.title').getByRole('link', { name: 'n07.title', exact: true }),
+    ).toHaveAttribute('href', '/comms/translations/n07.title');
   });
 
   test('filters by status, searches keys and text, narrows by Used by and sorts', async ({
