@@ -1,0 +1,165 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { createDatabase, type Database } from '@1minitman/db';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { sql } from 'drizzle-orm';
+import { ProblemError } from '../../platform/errors';
+import type { LivenessVendor } from './application/liveness-ports';
+import { createLivenessStep, type LivenessStep } from './application/liveness-step';
+import {
+  ensureDraft,
+  mainPhotoAccepted,
+  markStepDone,
+  readApplicationView,
+} from './infrastructure/application-store';
+import { postgresLivenessStore } from './infrastructure/liveness-store';
+
+// MOD-06-API-04 (P-0414) on PostgreSQL with MOD-06-API-02's tracking: the gates, three tries per
+// application then manual review, the result recorded once and `face_check` marked on a pass.
+
+const memberUrl = process.env.DATABASE_URL;
+const adminUrl = process.env.ADMIN_DATABASE_URL;
+const run = crypto.randomUUID().slice(0, 8);
+
+describe.skipIf(!memberUrl || !adminUrl)('the face check on PostgreSQL (MOD-06-API-04)', () => {
+  let database: Database;
+  let admin: Database;
+  const members: string[] = [];
+  let verdict: 'pass' | 'fail' | 'review' | 'pending' = 'pass';
+  const vendor: LivenessVendor = {
+    name: 'test',
+    createSession: () =>
+      Promise.resolve({ vendorSessionId: `${run}-${crypto.randomUUID()}`, client: { token: 't' } }),
+    fetchResult: () => Promise.resolve({ result: verdict, confidence: 0.9 }),
+  };
+  let step: LivenessStep;
+
+  beforeAll(() => {
+    database = createDatabase({ url: memberUrl!, surface: 'member', appEnv: 'local' });
+    admin = createDatabase({ url: adminUrl!, surface: 'admin', appEnv: 'local' });
+    step = createLivenessStep({
+      store: postgresLivenessStore(database),
+      vendor,
+      tracking: { ensureDraft, markStepDone, readApplicationView, mainPhotoAccepted },
+    });
+  });
+  afterAll(async () => {
+    // A member with a consent row stays (consent_records is append-only); synthetic, run-tagged.
+    if (members.length > 0) {
+      await withSharedTablesLock(
+        () =>
+          admin.db.execute(sql`
+            DELETE FROM users u WHERE u.id IN ${members}
+               AND NOT EXISTS (SELECT 1 FROM consent_records c WHERE c.user_id = u.id)`),
+        adminUrl!,
+      );
+    }
+    await database.close();
+    await admin.close();
+  });
+
+  let n = 0;
+  const newMember = async (options: { consent?: boolean; photo?: boolean } = {}) => {
+    n += 1;
+    const [row] = await admin.db.execute<{ id: string }>(sql`
+      INSERT INTO users (email, first_name, last_name, status, onboarding_step, country)
+      VALUES (${`liveness.${run}.${n}@example.test`}, 'Synthetic', 'Member', 'active', 10, 'NG')
+      RETURNING id::text AS id`);
+    const id = row!.id;
+    members.push(id);
+    await admin.db.execute(sql`
+      INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
+      VALUES (${id}::uuid, ${`Fc${n}x`}, DATE '1995-01-01', 'woman', 'men', 'long_term')`);
+    if (options.consent !== false) {
+      await admin.db.execute(sql`
+        INSERT INTO consent_records (user_id, kind, action, version, screen_code)
+        VALUES (${id}::uuid, 'biometric', 'granted', '1.0', 'B3')`);
+    }
+    if (options.photo !== false) {
+      const [asset] = await admin.db.execute<{ id: string }>(sql`
+        INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, face_match, moderation_status)
+        VALUES (${id}::uuid, 'photo', ${`u/${id}/${crypto.randomUUID()}`}, 'image/jpeg', 3, 'active', 'not_required', 'approved')
+        RETURNING id::text AS id`);
+      await admin.db.execute(sql`
+        INSERT INTO profile_media (user_id, media_id, kind, position, is_main)
+        VALUES (${id}::uuid, ${asset!.id}::uuid, 'photo', 1, true)`);
+    }
+    return id;
+  };
+  const problemOf = async (promise: Promise<unknown>) => {
+    try {
+      await promise;
+    } catch (error) {
+      if (error instanceof ProblemError) return error;
+      throw error;
+    }
+    throw new Error('expected a problem');
+  };
+  const context = { trigger_surface: 'like' as const };
+
+  test('a pass opens the draft, records the session and the check, and marks face_check', async () => {
+    verdict = 'pass';
+    const id = await newMember();
+    const opened = await step.startSession(id, { badgeContext: context });
+    expect(opened.tries_left).toBe(2);
+    const done = await step.result(id, { sessionId: opened.session_id });
+    expect(done).toMatchObject({ result: 'pass', tries_left: 2 });
+    expect((done.application as { steps_done: string[] }).steps_done).toContain('face_check');
+    const [session] = await admin.db.execute<Record<string, unknown>>(sql`
+      SELECT status::text AS status, attempt_no, completed_at IS NOT NULL AS completed,
+             badge_application_id IS NOT NULL AS linked
+        FROM liveness_sessions WHERE vendor_session_id = ${opened.session_id}`);
+    expect(session).toEqual({ status: 'pass', attempt_no: 1, completed: true, linked: true });
+    const records = await admin.db.execute<Record<string, unknown>>(sql`
+      SELECT kind::text AS kind, result::text AS result, score::float AS score, vendor_ref
+        FROM verification_records WHERE user_id = ${id}::uuid`);
+    expect([...records]).toEqual([
+      { kind: 'liveness', result: 'pass', score: 0.9, vendor_ref: opened.session_id },
+    ]);
+    // Safe to repeat: no second record.
+    await step.result(id, { sessionId: opened.session_id });
+    const [count] = await admin.db.execute<{ n: number }>(
+      sql`SELECT count(*)::int AS n FROM verification_records WHERE user_id = ${id}::uuid`,
+    );
+    expect(count!.n).toBe(1);
+  });
+
+  test('three tries per application, then locked; manual review once, after the last', async () => {
+    verdict = 'fail';
+    const id = await newMember();
+    for (let i = 0; i < 3; i += 1) {
+      const opened = await step.startSession(id, { badgeContext: context });
+      await step.result(id, { sessionId: opened.session_id });
+    }
+    expect((await problemOf(step.startSession(id, {}))).code).toBe('locked');
+    const review = await step.result(id, { manualReview: true });
+    expect(review).toMatchObject({ result: 'review', tries_left: 0 });
+    const [latest] = await admin.db.execute<{ manual: boolean; attempt: number }>(sql`
+      SELECT sent_to_manual_review AS manual, attempt_no AS attempt FROM liveness_sessions
+       WHERE user_id = ${id}::uuid ORDER BY attempt_no DESC LIMIT 1`);
+    expect(latest).toEqual({ manual: true, attempt: 3 });
+    const [records] = await admin.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM verification_records WHERE user_id = ${id}::uuid AND kind = 'manual_review'`);
+    expect(records!.n).toBe(1);
+  });
+
+  test('no consent, no accepted main photo, another member’s session', async () => {
+    verdict = 'pass';
+    expect((await problemOf(step.startSession(await newMember({ consent: false }), {}))).code).toBe(
+      'consent_missing',
+    );
+    expect((await problemOf(step.startSession(await newMember({ photo: false }), {}))).code).toBe(
+      'main_photo_required',
+    );
+    const owner = await newMember();
+    const opened = await step.startSession(owner, { badgeContext: context });
+    const other = await newMember();
+    expect((await problemOf(step.result(other, { sessionId: opened.session_id }))).code).toBe(
+      'not_found',
+    );
+    const withdrawn = await newMember();
+    await admin.db.execute(sql`
+      INSERT INTO consent_records (user_id, kind, action, version, screen_code, created_at)
+      VALUES (${withdrawn}::uuid, 'biometric', 'withdrawn', '1.0', 'PM4', now() + interval '1 second')`);
+    expect((await problemOf(step.startSession(withdrawn, {}))).code).toBe('consent_missing');
+  });
+});

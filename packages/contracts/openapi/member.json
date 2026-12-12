@@ -2694,45 +2694,38 @@
           "refund_policy"
         ]
       },
-      "BadgePhoneChallenge": {
+      "BadgeLivenessSession": {
         "type": "object",
         "properties": {
-          "challenge_id": {
+          "session_id": {
             "type": "string",
-            "format": "uuid"
+            "minLength": 1
           },
-          "resend_at": {
-            "type": "string",
-            "format": "date-time"
+          "client": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "tries_left": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3
           }
         },
         "required": [
-          "challenge_id",
-          "resend_at"
+          "session_id",
+          "client",
+          "tries_left"
         ]
       },
-      "BadgePhoneStart": {
+      "BadgeLivenessSessionRequest": {
         "type": "object",
         "properties": {
-          "e164": {
-            "type": "string",
-            "pattern": "^\\+[1-9][0-9]{6,14}$"
-          },
-          "channel": {
-            "type": "string",
-            "enum": [
-              "sms",
-              "whatsapp"
-            ]
-          },
           "badge_context": {
             "$ref": "#/components/schemas/BadgeContext"
           }
         },
-        "required": [
-          "e164",
-          "channel"
-        ],
         "additionalProperties": false
       },
       "BadgeContext": {
@@ -2805,14 +2798,29 @@
         ],
         "additionalProperties": false
       },
-      "BadgeStepResult": {
+      "BadgeLivenessResult": {
         "type": "object",
         "properties": {
+          "result": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "fail",
+              "review"
+            ]
+          },
+          "tries_left": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3
+          },
           "application": {
             "$ref": "#/components/schemas/BadgeApplication"
           }
         },
         "required": [
+          "result",
+          "tries_left",
           "application"
         ]
       },
@@ -2913,6 +2921,90 @@
           "vibe",
           "media",
           "pay"
+        ]
+      },
+      "BadgeLivenessResultRequest": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "session_id": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "session_id"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "manual_review": {
+                "type": "boolean",
+                "enum": [
+                  true
+                ]
+              }
+            },
+            "required": [
+              "manual_review"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "BadgePhoneChallenge": {
+        "type": "object",
+        "properties": {
+          "challenge_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "resend_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "challenge_id",
+          "resend_at"
+        ]
+      },
+      "BadgePhoneStart": {
+        "type": "object",
+        "properties": {
+          "e164": {
+            "type": "string",
+            "pattern": "^\\+[1-9][0-9]{6,14}$"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "sms",
+              "whatsapp"
+            ]
+          },
+          "badge_context": {
+            "$ref": "#/components/schemas/BadgeContext"
+          }
+        },
+        "required": [
+          "e164",
+          "channel"
+        ],
+        "additionalProperties": false
+      },
+      "BadgeStepResult": {
+        "type": "object",
+        "properties": {
+          "application": {
+            "$ref": "#/components/schemas/BadgeApplication"
+          }
+        },
+        "required": [
+          "application"
         ]
       },
       "BadgePhoneConfirm": {
@@ -3095,98 +3187,6 @@
         },
         "required": [
           "vibe_tag_ids"
-        ]
-      },
-      "BadgeLivenessSession": {
-        "type": "object",
-        "properties": {
-          "session_id": {
-            "type": "string",
-            "minLength": 1
-          },
-          "client": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            }
-          },
-          "tries_left": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 3
-          }
-        },
-        "required": [
-          "session_id",
-          "client",
-          "tries_left"
-        ]
-      },
-      "BadgeLivenessSessionRequest": {
-        "type": "object",
-        "properties": {
-          "badge_context": {
-            "$ref": "#/components/schemas/BadgeContext"
-          }
-        },
-        "additionalProperties": false
-      },
-      "BadgeLivenessResult": {
-        "type": "object",
-        "properties": {
-          "result": {
-            "type": "string",
-            "enum": [
-              "pass",
-              "fail",
-              "review"
-            ]
-          },
-          "tries_left": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 3
-          },
-          "application": {
-            "$ref": "#/components/schemas/BadgeApplication"
-          }
-        },
-        "required": [
-          "result",
-          "tries_left",
-          "application"
-        ]
-      },
-      "BadgeLivenessResultRequest": {
-        "anyOf": [
-          {
-            "type": "object",
-            "properties": {
-              "session_id": {
-                "type": "string",
-                "minLength": 1
-              }
-            },
-            "required": [
-              "session_id"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "manual_review": {
-                "type": "boolean",
-                "enum": [
-                  true
-                ]
-              }
-            },
-            "required": [
-              "manual_review"
-            ],
-            "additionalProperties": false
-          }
         ]
       },
       "BadgeSubmitted": {
@@ -7895,6 +7895,251 @@
         }
       }
     },
+    "/v1/verification/liveness/session": {
+      "post": {
+        "tags": [
+          "Black Badge"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Start a face check (B5)",
+        "description": "Needs a current biometric consent, an accepted main photo and a try left (3, then manual review).",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BadgeLivenessSessionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The vendor session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadgeLivenessSession"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`consent_missing`: Consent missing",
+            "x-problem-codes": [
+              "consent_missing"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`main_photo_required`: Main photo required",
+            "x-problem-codes": [
+              "main_photo_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`provider_error`: Provider error",
+            "x-problem-codes": [
+              "provider_error"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/verification/liveness/result": {
+      "post": {
+        "tags": [
+          "Black Badge"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Record a face check result (B5)",
+        "description": "Safe to repeat: keyed on the vendor session. `manual_review: true` sends the check to a person.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BadgeLivenessResultRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The result and tries left.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadgeLivenessResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`provider_error`: Provider error",
+            "x-problem-codes": [
+              "provider_error"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/verification/phone/start": {
       "post": {
         "tags": [
@@ -8327,227 +8572,6 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/verification/liveness/session": {
-      "post": {
-        "tags": [
-          "Black Badge"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "Start a face check (B5)",
-        "description": "Needs a current biometric consent, an accepted main photo and a try left (3, then manual review).",
-        "x-1mm-status": "not-built",
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BadgeLivenessSessionRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The vendor session.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BadgeLivenessSession"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`consent_missing`: Consent missing",
-            "x-problem-codes": [
-              "consent_missing"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`main_photo_required`: Main photo required",
-            "x-problem-codes": [
-              "main_photo_required"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "423": {
-            "description": "`locked`: Locked",
-            "x-problem-codes": [
-              "locked"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/verification/liveness/result": {
-      "post": {
-        "tags": [
-          "Black Badge"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "Record a face check result (B5)",
-        "description": "Safe to repeat: keyed on the vendor session. `manual_review: true` sends the check to a person.",
-        "x-1mm-status": "not-built",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BadgeLivenessResultRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The result and tries left.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BadgeLivenessResult"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`not_found`: Not found",
-            "x-problem-codes": [
-              "not_found"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`illegal_state`: Illegal state",
-            "x-problem-codes": [
-              "illegal_state"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`validation`: Validation failed",
-            "x-problem-codes": [
-              "validation"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "`provider_error`: Provider error",
-            "x-problem-codes": [
-              "provider_error"
             ],
             "content": {
               "application/problem+json": {

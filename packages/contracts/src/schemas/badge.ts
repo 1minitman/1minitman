@@ -183,7 +183,8 @@ export const LivenessResultSchema = z
   .object({
     result: z.enum(['pass', 'fail', 'review']),
     tries_left: z.number().int().min(0).max(3),
-    application: BadgeApplicationSchema,
+    // Null when the face check ran outside an application (P-0414).
+    application: BadgeApplicationSchema.nullable(),
   })
   .openapi('BadgeLivenessResult');
 

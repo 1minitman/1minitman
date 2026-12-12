@@ -7,9 +7,6 @@ import { DOCS_ONLY_MEMBER_ROUTES } from './docs-only';
 // The docs-only member routes (coordinator, 12 Dec 2026; MOD-06-API-01, P-0409). A handler task
 // that mounts one of these removes it here and in docs-only.ts in the same change.
 const EXPECTED = [
-  // MOD-06-API-04
-  'POST /v1/verification/liveness/session',
-  'POST /v1/verification/liveness/result',
   // MOD-06-API-05
   'POST /v1/badge/submit',
   'GET /v1/badge/status',

@@ -114,7 +114,14 @@ export const badgeLivenessSessionRoute = createRoute({
     'Needs a current biometric consent, an accepted main photo and a try left (3, then manual review).',
   request: { body: { content: json(LivenessSessionRequestSchema), required: false } },
   responses: {
-    ...problemResponses(...SESSION, 'consent_missing', 'main_photo_required', 'locked'),
+    ...problemResponses(
+      ...SESSION,
+      'consent_missing',
+      'main_photo_required',
+      'locked',
+      'provider_error',
+      'dependency_unavailable',
+    ),
     200: { description: 'The vendor session.', content: json(LivenessSessionSchema) },
   },
 });
