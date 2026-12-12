@@ -37,6 +37,7 @@ export { mountMediaRoutes, type MediaRoutesDeps } from './http/media-routes';
 // MOD-04-API-followup-variant-url-signer (P-0407, TRX-219): signed GETs of processed renditions.
 export {
   ADMIN_URL_MAX_SECONDS,
+  BLURRED_RENDITIONS,
   createVariantSigner,
   urlSeconds,
   variantKeyOf,

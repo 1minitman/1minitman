@@ -4,6 +4,8 @@ import { startLocalS3 } from '@1minitman/storage/testing';
 import { sql } from 'drizzle-orm';
 import type { MediaProviders, TranscodeResult } from '../media/ports';
 import { placeholderProviders } from '../media/placeholders';
+import { BLURRED_FILE, PLACEHOLDER_BLURRED_JPEG } from '../media/blur';
+import { JPEG_64X48 } from '../media/blur-fixtures.test-support';
 import { pollMediaPipeline } from '../media/poller';
 import type { MediaStorage } from '../media/settings';
 import { databaseTestsReady, workerUrl } from '../platform/test-database';
@@ -93,14 +95,23 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
     return Number(row!.s);
   };
   const providers = (
-    overrides: Partial<{ face: string; moderation: string; durationMs: number | null }> = {},
+    overrides: Partial<{
+      face: string;
+      moderation: string;
+      durationMs: number | null;
+      blurred: TranscodeResult['blurred'];
+    }> = {},
   ): MediaProviders => {
     const base = placeholderProviders('local');
     return {
       transcoder: {
         process: async (input) => {
           const out: TranscodeResult = await base.transcoder.process(input);
-          return { ...out, durationMs: overrides.durationMs ?? out.durationMs };
+          return {
+            ...out,
+            durationMs: overrides.durationMs ?? out.durationMs,
+            ...('blurred' in overrides ? { blurred: overrides.blurred } : {}),
+          };
         },
       },
       faceMatcher: {
@@ -139,10 +150,13 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
       cases: null,
     });
     const key = renditionKey(member, id, 'original.jpg');
+    const blurredKey = renditionKey(member, id, BLURRED_FILE);
     expect(row.variants).toEqual({
       review: { key, mime: 'image/jpeg', bytes: STRIPPED.length },
+      blurred: { key: blurredKey, mime: 'image/jpeg', bytes: PLACEHOLDER_BLURRED_JPEG.length },
     });
     expect(s3.objects.get(`media-variants/${key}`)?.body).toEqual(STRIPPED);
+    expect(s3.objects.get(`media-variants/${blurredKey}`)?.body).toEqual(PLACEHOLDER_BLURRED_JPEG);
     // photos: 1 of min(3, BASIC's 1) = 40
     expect(await strength(member)).toBe(40);
   });
@@ -295,6 +309,29 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
       face_match: 'not_required',
       duration_ms: 4000,
     });
+  });
+
+  test('a photo whose blurred rendition is missing or 64 px fails the attempt and stays waiting, nothing stored', async () => {
+    const member = await newMember();
+    const id = await upload(member, 'photo');
+    await expect(runJob(id, providers({ blurred: null }))).rejects.toThrow('no blurred rendition');
+    await expect(
+      runJob(
+        id,
+        providers({ blurred: { name: BLURRED_FILE, mime: 'image/jpeg', bytes: JPEG_64X48 } }),
+      ),
+    ).rejects.toThrow('64x48, over 32 px');
+    const row = await asset(id);
+    expect(row.status).toBe('processing');
+    expect(row.variants).toEqual({});
+    expect(s3.objects.has(`media-variants/${renditionKey(member, id, BLURRED_FILE)}`)).toBe(false);
+  });
+
+  test('a voice prompt stores no blurred rendition', async () => {
+    const member = await newMember();
+    const id = await upload(member, 'voice_prompt');
+    await runJob(id, providers());
+    expect(Object.keys((await asset(id)).variants as object)).toEqual(['review']);
   });
 
   test('without storage settings or the upload, the job fails and leaves the asset waiting', async () => {
