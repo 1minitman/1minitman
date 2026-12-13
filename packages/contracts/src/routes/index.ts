@@ -33,4 +33,6 @@ export * from './member-preferences';
 export * from './member-media';
 export * from './member-setup';
 export * from './admin-console';
+export * from './admin-members';
+export * from './admin-member-360';
 export * from './events';

@@ -121,3 +121,6 @@ export const withSharedTablesLock = async <T>(run: () => Promise<T>, url?: strin
 // `@1minitman/db/test-support`, for everything tests import from this package.
 export { explain, planNodes, planProblems, recordQueries } from './test-explain';
 export type { PlanExpectation, PlanNode, RecordedQuery } from './test-explain';
+
+// Fixtures that write columns API code must never name (TRX-199).
+export { insertFaceTemplateFixture } from './test-fixtures';
