@@ -39,6 +39,10 @@
 --    declined and the conversation closed 'declined'.
 --    Accept and decline give P0002 'not found' when the request is not the member's to answer.
 --
+-- 4. No member insert remains (reviewer, #456): 0074's dm_requests_send policy is dropped here and
+--    roles.sql no longer grants app_api INSERT on dm_requests, so a request cannot be written into
+--    a conversation the pair shares (closed, or across a block) past send_direct_spec()'s checks.
+--
 -- Run notes
 --   * Run `pnpm db:roles` straight after this file: EXECUTE is granted there.
 --   * Every statement is safe to run a second time.
@@ -196,6 +200,8 @@ BEGIN
 END $$;
 COMMENT ON FUNCTION decline_dm_request(uuid, uuid) IS
   'H7 decline: the recipient declines; the conversation closes declined. Pending or filtered only; a block answers as not pending. Definer with the 0007 actor guard. Migration 0089 (P-0452, TRX-264).';
+
+DROP POLICY IF EXISTS dm_requests_send ON dm_requests;
 
 REVOKE ALL ON FUNCTION send_direct_spec(uuid, uuid, text, uuid, real, boolean, int, int, int) FROM PUBLIC;
 REVOKE ALL ON FUNCTION accept_dm_request(uuid, uuid, int) FROM PUBLIC;

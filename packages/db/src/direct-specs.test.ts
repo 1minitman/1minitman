@@ -190,6 +190,58 @@ describe.skipIf(!ready)('Direct Specs and DM request answers (migration 0089)', 
     expect(await send(gold, abroad2, { abroadLimit: 1 })).toMatchObject({ ok: true });
   });
 
+  test('reviewer: a lifted restriction, last week’s requests and domestic ones do not count; a prompt answer must be approved', async () => {
+    // (1) A lifted restriction no longer refuses.
+    const [r, rt] = [await newMember(), await newMember()];
+    await worker.db.execute(sql`
+      INSERT INTO account_restrictions (user_id, kind, scope, source, reason_code, lifted_at)
+      VALUES (${r}::uuid, 'restricted', '{direct_specs}', 'moderator', 'test', now())`);
+    expect(await send(r, rt)).toMatchObject({ ok: true });
+    // (2) Requests made before this Monday 00:00 UTC are outside the week.
+    const w = await newMember();
+    const [w1, w2, w3] = [await newMember(), await newMember(), await newMember()];
+    const first = await send(w, w1, { weekLimit: 2 });
+    const second = await send(w, w2, { weekLimit: 2 });
+    if (!first.ok || !second.ok) throw new Error('send failed');
+    await worker.db.execute(sql`
+      UPDATE dm_requests
+         SET created_at = (date_trunc('week', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') - interval '1 second'
+       WHERE id IN (${first.id}::uuid, ${second.id}::uuid)`);
+    expect(await send(w, w3, { weekLimit: 2 })).toMatchObject({ ok: true });
+    // (3) Domestic requests do not count toward the first-week abroad limit.
+    const g = await newMember('NG');
+    await worker.db.execute(sql`
+      INSERT INTO role_history (user_id, from_role, to_role, from_plan, to_plan, reason, actor_kind)
+      VALUES (${g}::uuid, 'ACTIVE', 'SUPER', 'free', 'gold', 'subscription', 'system')`);
+    expect(await send(g, await newMember('NG'), { abroadLimit: 1 })).toMatchObject({ ok: true });
+    expect(await send(g, await newMember('NG'), { abroadLimit: 1 })).toMatchObject({ ok: true });
+    expect(await send(g, await newMember('GH'), { abroadLimit: 1 })).toMatchObject({
+      ok: true,
+      isCrossBorder: true,
+    });
+    // (4) A prompt answer still pending, rejected or removed is not one to reply to.
+    const [p, target] = [await newMember(), await newMember()];
+    // Three prompts: a member answers each prompt once (uq_prompt_once).
+    const prompts = await worker.db.execute<{ id: number }>(
+      sql`SELECT id FROM prompts ORDER BY id LIMIT 3`,
+    );
+    for (const [position, status, removed] of [
+      [1, 'pending', false],
+      [2, 'rejected', false],
+      [3, 'approved', true],
+    ] as const) {
+      const [answer] = await worker.db.execute<{ id: string }>(sql`
+        INSERT INTO prompt_answers (user_id, prompt_id, position, kind, text_answer, moderation_status, removed_at)
+        VALUES (${target}::uuid, ${prompts[position - 1]!.id}, ${position}, 'text', 'A sunny day',
+                ${status}::moderation_status_t, ${removed ? sql`now()` : null})
+        RETURNING id::text AS id`);
+      expect(await send(p, target, { promptAnswerId: answer!.id })).toEqual({
+        ok: false,
+        refusal: 'prompt_answer_not_found',
+      });
+    }
+  });
+
   test('accept: the recipient only, once; it opens the chat and takes the recipient’s slot', async () => {
     const [a, b] = [await newMember(), await newMember()];
     const sent = await send(a, b);
@@ -256,6 +308,37 @@ describe.skipIf(!ready)('Direct Specs and DM request answers (migration 0089)', 
     expect(await decline(b, sent.id)).toEqual({ ok: false, refusal: 'not_pending' });
     // A declined pair may write again: the thread is closed and nothing is pending.
     expect(await send(a, b)).toMatchObject({ ok: true });
+  });
+
+  test('no member insert: a request is written only through send_direct_spec', async () => {
+    const [a, b] = [await newMember(), await newMember()];
+    const sent = await send(a, b);
+    if (!sent.ok) throw new Error('send failed');
+    await decline(b, sent.id);
+    // A closed conversation the pair shares: a direct insert would skip every check.
+    let code = 'allowed';
+    try {
+      await withMemberTx(member, a, (tx) =>
+        tx.execute(sql`
+          INSERT INTO dm_requests (conversation_id, sender_id, recipient_id, kind, note)
+          VALUES (${sent.conversationId}::uuid, ${a}::uuid, ${b}::uuid, 'direct_spec', 'again')`),
+      );
+    } catch (error) {
+      for (let e: unknown = error; e; e = (e as { cause?: unknown }).cause) {
+        const c = (e as { code?: unknown }).code;
+        if (typeof c === 'string') code = c;
+      }
+    }
+    expect(code).toBe('42501');
+    expect(
+      await one(
+        worker.db.execute(sql`
+          SELECT has_table_privilege('app_api', 'dm_requests', 'INSERT') AS table_insert,
+                 has_column_privilege('app_api', 'dm_requests', 'note', 'INSERT') AS note_insert,
+                 EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'dm_requests'
+                          AND policyname = 'dm_requests_send') AS policy`),
+      ),
+    ).toEqual({ table_insert: false, note_insert: false, policy: false });
   });
 
   test('the actor guard: a member acts only as itself', async () => {

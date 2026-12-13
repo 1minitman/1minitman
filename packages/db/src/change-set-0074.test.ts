@@ -400,27 +400,10 @@ describe.skipIf(!ready)('0074 · dm_requests_send', () => {
       ),
     );
 
-  test('a pending request is written, with the server columns at their defaults', async () => {
-    const seen = await asMember(b, async (tx) => {
-      const result = await request(tx);
-      const [row] = await tx<
-        {
-          status: string;
-          spam: number | null;
-          cross: boolean;
-          days: number;
-          responded: Date | null;
-        }[]
-      >`
-        SELECT status::text AS status, spam_score AS spam, is_cross_border AS cross,
-               round(extract(epoch FROM expires_at - now()) / 86400)::int AS days, responded_at AS responded
-          FROM dm_requests WHERE conversation_id = ${spec}`;
-      return { result, row };
-    });
-    expect(seen).toEqual({
-      result: 'ok',
-      row: { status: 'pending', spam: null, cross: false, days: 14, responded: null },
-    });
+  // Since migration 0089 (P-0452) the member login inserts no request at all: send_direct_spec()
+  // writes it, with its checks, and the server columns are its own. The cases below stay refused.
+  test('a member insert of a request is refused since 0089 (42501)', async () => {
+    expect(await asMember(b, (tx) => request(tx))).toBe('42501');
   });
 
   test.each([
@@ -444,7 +427,8 @@ describe.skipIf(!ready)('0074 · dm_requests_send', () => {
         pending: await request(tx, ', status', ", 'pending'"),
       }),
     );
-    expect(seen).toEqual({ accepted: '42501', filtered: '42501', pending: 'ok' });
+    // Since 0089 (P-0452) no INSERT policy is left either, so even a pending row is refused.
+    expect(seen).toEqual({ accepted: '42501', filtered: '42501', pending: '42501' });
   });
 
   test('the policy refuses a request with responded_at set (42501)', async () => {
