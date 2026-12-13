@@ -169,19 +169,26 @@ describe('If-Match over an in-memory row', () => {
   });
 });
 
+// The test key is added and removed as the owner: keys come from migrations and the admin login
+// only updates them (migration 0095).
 const adminUrl = process.env.ADMIN_DATABASE_URL;
+const ownerUrl = process.env.DATABASE_MIGRATION_URL;
 const ci = !['', 'false', '0'].includes(process.env.CI?.trim().toLowerCase() ?? '');
-if (ci && !adminUrl) throw new Error('If-Match tests need ADMIN_DATABASE_URL in CI');
+if (ci && (!adminUrl || !ownerUrl))
+  throw new Error('If-Match tests need ADMIN_DATABASE_URL and DATABASE_MIGRATION_URL in CI');
 
-describe.skipIf(!adminUrl)('If-Match over remote_config on PostgreSQL', () => {
+describe.skipIf(!adminUrl || !ownerUrl)('If-Match over remote_config on PostgreSQL', () => {
   const admin = adminUrl
     ? createDatabase({ url: adminUrl, surface: 'admin', appEnv: 'staging', max: 2 })
+    : null;
+  const owner = ownerUrl
+    ? createDatabase({ url: ownerUrl, surface: 'admin', appEnv: 'staging', max: 1 })
     : null;
   const key = `test.api04_http_${crypto.randomUUID().replaceAll('-', '').slice(0, 10)}`;
   const version = { column: remoteConfig.version, kind: 'version' } as const;
 
   beforeAll(async () => {
-    await admin!.db.insert(remoteConfig).values({
+    await owner!.db.insert(remoteConfig).values({
       key,
       value: 'one',
       valueType: 'string',
@@ -189,8 +196,8 @@ describe.skipIf(!adminUrl)('If-Match over remote_config on PostgreSQL', () => {
     });
   });
   afterAll(async () => {
-    await admin!.db.delete(remoteConfig).where(like(remoteConfig.key, 'test.api04_http_%'));
-    await admin!.close();
+    await owner!.db.delete(remoteConfig).where(like(remoteConfig.key, 'test.api04_http_%'));
+    await Promise.all([admin!.close(), owner!.close()]);
   });
 
   const app = appWith({

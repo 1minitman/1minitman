@@ -27,12 +27,13 @@ import { createCredentialConfig, createCredentialStore } from './infrastructure/
 const databaseUrl = process.env.DATABASE_URL;
 const adminUrl = process.env.ADMIN_DATABASE_URL;
 const redisUrl = process.env.REDIS_URL;
-const ready = Boolean(databaseUrl && adminUrl && redisUrl);
+const ownerUrl = process.env.DATABASE_MIGRATION_URL;
+const ready = Boolean(databaseUrl && adminUrl && redisUrl && ownerUrl);
 // In CI a missing service must fail the run, never skip it (GAP-STD01-09).
 const ci = !['', 'false', '0'].includes(process.env.CI?.trim().toLowerCase() ?? '');
 if (ci && !ready) {
   throw new Error(
-    'Credential-core tests need DATABASE_URL, ADMIN_DATABASE_URL and REDIS_URL in CI',
+    'Credential-core tests need DATABASE_URL, ADMIN_DATABASE_URL, DATABASE_MIGRATION_URL and REDIS_URL in CI',
   );
 }
 
@@ -43,6 +44,11 @@ const database = ready
 // Clean-up only: the admin login bypasses row-level security.
 const admin = ready
   ? createDatabase({ url: adminUrl!, surface: 'admin', appEnv: 'local', max: 2 })
+  : null;
+// Only the owner removes a config key (migration 0095); the test does it in a rolled-back
+// transaction and then reads as the member API.
+const owner = ready
+  ? createDatabase({ url: ownerUrl!, surface: 'admin', appEnv: 'local', max: 1 })
   : null;
 const redis = ready ? new RedisClient(redisUrl!) : null;
 const run = crypto.randomUUID().replaceAll('-', '').slice(0, 12);
@@ -67,7 +73,7 @@ afterAll(async () => {
     for (const key of redisKeys) await redis!.del(key);
   }
   redis?.close();
-  await Promise.all([database?.close(), admin?.close()]);
+  await Promise.all([database?.close(), admin?.close(), owner?.close()]);
 });
 
 const newChallenge = (
@@ -221,10 +227,11 @@ describe.skipIf(!ready)('credential config from remote_config', () => {
   test('a missing value is 503, inside a rolled-back transaction', async () => {
     const rollback = new Error('rollback');
     let problem: unknown;
-    await admin!.db
+    await owner!.db
       .transaction(async (tx) => {
         await tx.execute(sql`DELETE FROM remote_config WHERE key = 'otp.resend_seconds'`);
-        const config = createCredentialConfig({ ...admin!, db: tx } as unknown as Database);
+        await tx.execute(sql`SET LOCAL ROLE app_api`);
+        const config = createCredentialConfig({ ...owner!, db: tx } as unknown as Database);
         problem = await config.otpResendSeconds().catch((error: unknown) => error);
         throw rollback;
       })

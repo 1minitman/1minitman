@@ -9,12 +9,16 @@ import { featureFlags, rateLimitPolicies, remoteConfig } from './index';
 // versioned update holds under parallel connections [1MM-STD-01 §3.1, If-Match update] [TR §17.3].
 // The admin login is used with app.env = staging, where config writes need no approval [SQL].
 // Every row is synthetic: written in a transaction that is rolled back, or deleted afterwards.
+// remote_config keys come from migrations (0095): its rows are added and removed as the owner, and
+// the admin login reads and updates them.
 const url = process.env.ADMIN_DATABASE_URL;
-const ready = databaseReady({ ADMIN_DATABASE_URL: url });
+const ownerUrl = process.env.DATABASE_MIGRATION_URL;
+const ready = databaseReady({ ADMIN_DATABASE_URL: url, DATABASE_MIGRATION_URL: ownerUrl });
 const PARALLEL = 5;
 
 describe.skipIf(!ready)('Drizzle models on PostgreSQL', () => {
   let admin: Database;
+  let owner: Database;
   const suffix = crypto.randomUUID().slice(0, 8);
 
   /** Runs `fn` in an admin transaction, rolls it back and returns what `fn` returned. */
@@ -23,8 +27,8 @@ describe.skipIf(!ready)('Drizzle models on PostgreSQL', () => {
       super('roll back the test rows');
     }
   }
-  const rolledBack = <T>(fn: (tx: Tx) => Promise<T>): Promise<T> =>
-    withAdminTx(admin, async (tx) => {
+  const rolledBack = <T>(fn: (tx: Tx) => Promise<T>, database: () => Database = () => admin): Promise<T> =>
+    withAdminTx(database(), async (tx) => {
       throw new Rollback(await fn(tx));
     }).catch((e: unknown) => {
       if (e instanceof Rollback) return e.value as T;
@@ -40,7 +44,10 @@ describe.skipIf(!ready)('Drizzle models on PostgreSQL', () => {
       applicationName: 'db-tests',
     });
   });
-  afterAll(() => admin.close());
+  beforeAll(() => {
+    owner = createDatabase({ url: ownerUrl ?? '', surface: 'admin', appEnv: 'staging', max: 1 });
+  });
+  afterAll(() => Promise.all([admin.close(), owner.close()]));
 
   test('remote_config: insert, read back with defaults, update', async () => {
     const key = `test.db02_model_${suffix}`;
@@ -58,7 +65,7 @@ describe.skipIf(!ready)('Drizzle models on PostgreSQL', () => {
         .where(eq(remoteConfig.key, key))
         .returning();
       return { inserted, updated };
-    });
+    }, () => owner);
 
     expect(seen.inserted).toMatchObject({
       key,
@@ -144,7 +151,7 @@ describe.skipIf(!ready)('Drizzle models on PostgreSQL', () => {
     const key = `test.db02_version_${suffix}`;
 
     beforeAll(() =>
-      withAdminTx(admin, (tx) =>
+      withAdminTx(owner, (tx) =>
         tx.insert(remoteConfig).values({
           key,
           value: 0,
@@ -154,7 +161,7 @@ describe.skipIf(!ready)('Drizzle models on PostgreSQL', () => {
       ),
     );
     afterAll(() =>
-      withAdminTx(admin, (tx) => tx.delete(remoteConfig).where(eq(remoteConfig.key, key))),
+      withAdminTx(owner, (tx) => tx.delete(remoteConfig).where(eq(remoteConfig.key, key))),
     );
 
     test(`${PARALLEL} writers with the same version: exactly one wins`, async () => {

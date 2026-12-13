@@ -25,12 +25,16 @@ describe('isVersionToken', () => {
   });
 });
 
+// The remote_config row is added and removed as the owner: keys come from migrations and the
+// admin login only updates them (0095).
 const url = process.env.ADMIN_DATABASE_URL;
-const ready = databaseReady({ ADMIN_DATABASE_URL: url });
+const ownerUrl = process.env.DATABASE_MIGRATION_URL;
+const ready = databaseReady({ ADMIN_DATABASE_URL: url, DATABASE_MIGRATION_URL: ownerUrl });
 const PARALLEL = 5;
 
 describe.skipIf(!ready)('updateIfMatch on PostgreSQL', () => {
   let admin: Database;
+  let owner: Database;
   const suffix = crypto.randomUUID().replaceAll('-', '').slice(0, 10);
   const policyKey = `test.api04_rlp_${suffix}`;
   const configKey = `test.api04_rc_${suffix}`;
@@ -53,7 +57,8 @@ describe.skipIf(!ready)('updateIfMatch on PostgreSQL', () => {
       appliesTo: 'test only',
       description: 'MOD-00-API-04 If-Match test, deleted afterwards',
     });
-    await admin.db.insert(remoteConfig).values({
+    owner = createDatabase({ url: ownerUrl ?? '', surface: 'admin', appEnv: 'staging', max: 1 });
+    await owner.db.insert(remoteConfig).values({
       key: configKey,
       value: 1,
       valueType: 'int',
@@ -62,8 +67,8 @@ describe.skipIf(!ready)('updateIfMatch on PostgreSQL', () => {
   });
   afterAll(async () => {
     await admin.db.delete(rateLimitPolicies).where(like(rateLimitPolicies.key, 'test.api04_%'));
-    await admin.db.delete(remoteConfig).where(like(remoteConfig.key, 'test.api04_%'));
-    await admin.close();
+    await owner.db.delete(remoteConfig).where(like(remoteConfig.key, 'test.api04_%'));
+    await Promise.all([admin.close(), owner.close()]);
   });
 
   const policyToken = async () =>
