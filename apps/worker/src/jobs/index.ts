@@ -9,6 +9,8 @@ import { createBackupsDump } from './backups-dump';
 import { createExportsAdminBuild } from './exports-admin-build';
 import { createExportsAdminPurge } from './exports-admin-purge';
 import { createI18nPublishCheck, snapshotSourceFromProcess } from './i18n-publish';
+import { createIntroAudioPurge } from './intro-audio-purge';
+import { mediaStorageFromProcess } from '../media/storage';
 import { exportStorageFromProcess } from '../exports/settings';
 import { deliverySettingsFromProcess } from '../notifications/settings';
 import { createNotificationsDeliver } from './notifications-deliver';
@@ -50,4 +52,10 @@ export const jobs: JobDefinition[] = [
   // whose bucket or directory is read when each run starts.
   createVendorHealth({ fetcher: fetch }),
   createI18nPublishCheck({ source: snapshotSourceFromProcess }),
+  // MOD-08-WRK-02 (TRX-269): the intro purge; the media buckets are read when each run starts, so
+  // without them only this job fails (GAP-MOD08-46).
+  createIntroAudioPurge({
+    storage: mediaStorageFromProcess,
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
 ];
