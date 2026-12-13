@@ -12,6 +12,7 @@ import { createExportsAdminBuild } from './exports-admin-build';
 import { createExportsAdminPurge } from './exports-admin-purge';
 import { createI18nPublishCheck, snapshotSourceFromProcess } from './i18n-publish';
 import { exportStorageFromProcess } from '../exports/settings';
+import { createFaceTemplateDelete, faceTemplateDeleteFromProcess } from './face-template-delete';
 import { placeholderProvidersFromProcess } from '../media/placeholders';
 import { mediaStorageFromProcess } from '../media/settings';
 import { createMediaProcess } from './media-process';
@@ -64,4 +65,6 @@ export const jobs: JobDefinition[] = [
   createI18nPublishCheck({ source: snapshotSourceFromProcess }),
   // The shared stale-claim release of every review queue (MOD-04-API-05, TRX-206; R16, R29).
   casesReleaseStale,
+  // Rule 21 at the vendor after a biometric consent withdrawal (MOD-06-API-06, TRX-225).
+  createFaceTemplateDelete({ deps: faceTemplateDeleteFromProcess }),
 ];
