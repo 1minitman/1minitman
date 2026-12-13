@@ -115,6 +115,11 @@ describe.skipIf(!ready)('migration 0097: evidence, age check and safety keys', (
   const addReportEvidence = (report: string) => (tx: postgres.TransactionSql) =>
     tx`INSERT INTO report_evidence (id, report_id, kind, snapshot)
        VALUES (uuid_v7(), ${report}::uuid, 'profile_snapshot', '{"nickname":"Ife"}'::jsonb)`;
+  const addReportMedia =
+    (report: string, kind: 'screenshot' | 'media', media: string) =>
+    (tx: postgres.TransactionSql) =>
+      tx`INSERT INTO report_evidence (id, report_id, kind, media_id)
+         VALUES (uuid_v7(), ${report}::uuid, ${kind}, ${media}::uuid)`;
   const addAppealEvidence = (appeal: string, upload: string) => (tx: postgres.TransactionSql) =>
     tx`INSERT INTO appeal_evidence (id, appeal_id, media_id, caption)
        VALUES (uuid_v7(), ${appeal}::uuid, ${upload}::uuid, 'A screenshot')`;
@@ -184,6 +189,17 @@ describe.skipIf(!ready)('migration 0097: evidence, age check and safety keys', (
     expect(await attempt(api, me().id, addReportEvidence(other().report))).toBe('42501');
     // With no member context, nothing passes the check.
     expect(await attempt(api, null, addReportEvidence(me().report))).toBe('42501');
+    // A screenshot is the reporter's own upload; another member's media is refused as one, but
+    // may be frozen as kind 'media' (the reported member's photo).
+    expect(
+      await attempt(api, me().id, addReportMedia(me().report, 'screenshot', me().upload)),
+    ).toBe('ok');
+    expect(
+      await attempt(api, me().id, addReportMedia(me().report, 'screenshot', other().upload)),
+    ).toBe('42501');
+    expect(await attempt(api, me().id, addReportMedia(me().report, 'media', other().upload))).toBe(
+      'ok',
+    );
   });
 
   test('member API: adds a screenshot of its own to its own appeal, nothing else', async () => {

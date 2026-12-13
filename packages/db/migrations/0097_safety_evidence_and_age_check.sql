@@ -16,8 +16,9 @@
 --
 -- 3. Evidence (1MM-DB-05; coordinator): `report_evidence` and `appeal_evidence` are frozen
 --    copies. The member API only adds rows (the grants are in roles.sql), and only to its own
---    report or appeal: row-level security with an INSERT policy checks the parent's member; an
---    appeal's screenshot must also be the member's own upload. A row is never changed: a
+--    report or appeal: row-level security with an INSERT policy checks the parent's member; a
+--    screenshot (on a report, or any appeal row) must also be the member's own upload, while a
+--    report may freeze another member's media as kind `media`. A row is never changed: a
 --    `forbid_mutation()` trigger refuses UPDATE for every role. DELETE stays possible for the
 --    cascade from `reports` and `appeals` and for the worker's 12-month purge. The admin API and
 --    the worker log in with BYPASSRLS.
@@ -58,7 +59,11 @@ DROP POLICY IF EXISTS report_evidence_member_add ON report_evidence;
 CREATE POLICY report_evidence_member_add ON report_evidence FOR INSERT
   WITH CHECK (EXISTS (SELECT 1 FROM reports r
                        WHERE r.id = report_evidence.report_id
-                         AND r.reporter_id = app_current_user_id()));
+                         AND r.reporter_id = app_current_user_id())
+              AND (report_evidence.kind <> 'screenshot'
+                   OR EXISTS (SELECT 1 FROM media_assets m
+                               WHERE m.id = report_evidence.media_id
+                                 AND m.user_id = app_current_user_id())));
 
 ALTER TABLE appeal_evidence ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS appeal_evidence_member_add ON appeal_evidence;
@@ -77,5 +82,5 @@ DROP TRIGGER IF EXISTS trg_appeal_evidence_frozen ON appeal_evidence;
 CREATE TRIGGER trg_appeal_evidence_frozen BEFORE UPDATE ON appeal_evidence
   FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
 
-COMMENT ON TABLE report_evidence IS 'Frozen copies of evidence (messages, profile, call time/duration, screenshots), kept 12 months. Append-only for the member API: INSERT only, on its own report (RLS); never updated (trigger); deleted by cascade or the worker purge (migration 0097, TRX-273).';
+COMMENT ON TABLE report_evidence IS 'Frozen copies of evidence (messages, profile, call time/duration, screenshots), kept 12 months. Append-only for the member API: INSERT only, on its own report, a screenshot only of its own upload (RLS); never updated (trigger); deleted by cascade or the worker purge (migration 0097, TRX-273).';
 COMMENT ON TABLE appeal_evidence IS 'Screenshots sent with an appeal, opened like reported evidence. Append-only for the member API: INSERT only, on its own appeal and its own upload (RLS); never updated (trigger); deleted by cascade or the worker purge (migration 0097, TRX-273).';
