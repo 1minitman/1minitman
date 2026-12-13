@@ -102,6 +102,20 @@ describe.skipIf(!databaseTestsReady)('intro.audio.purge', () => {
     expect(JSON.stringify(logger.lines)).not.toContain(due.session);
   });
 
+  test('an object another, unclaimed intro message still uses is not deleted', async () => {
+    const due = await intro();
+    const later = await intro(-1);
+    await worker.sql`UPDATE intro_messages SET media_id = ${due.media}
+                      WHERE intro_session_id = ${later.session} AND kind = 'voice'`;
+    const { store, deletes } = memoryStore();
+    await createIntroAudioPurge({ storage: () => ({ ok: true, store }), appEnv: 'staging' }).handle(
+      {},
+      { database: worker, logger: recordingLogger() },
+    );
+    expect(await left(due)).toEqual([0, 1]);
+    expect(deletes.some((d) => d.endsWith(due.key))).toBe(false);
+  });
+
   test('a storage delete that fails rolls the batch back: the rows and the asset stay', async () => {
     const due = await intro();
     const { store } = memoryStore({ failOn: due.key });

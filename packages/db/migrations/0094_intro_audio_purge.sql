@@ -18,8 +18,9 @@
 --        that points at that asset (report_evidence, appeal_evidence).
 -- 2. claim_intro_purge(batch): locks up to `batch` due rows (not kept, delete_after passed, not
 --    held) with FOR UPDATE SKIP LOCKED, so two runs never take the same rows, and returns one row:
---    their ids, their voice_intro assets' storage keys, and the held rows passed over (counted up
---    to one batch).
+--    their ids, the storage keys of their voice_intro assets that no unclaimed row points at (the
+--    assets stay locked until commit, so no new row can point at one), and the held rows passed
+--    over (counted up to one batch).
 --    The worker deletes the objects while the locks are held, then calls
 -- 3. finish_intro_purge(ids): in the same transaction, deletes those rows again checked (not kept,
 --    due, not held) and the voice_intro assets they pointed at, unless another row still points
@@ -75,6 +76,8 @@ RETURNS TABLE (o_ids uuid[], o_storage_keys text[], o_held int)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE
   v_held int;
+  v_ids uuid[];
+  v_keys text[];
 BEGIN
   IF p_batch IS NULL OR p_batch < 1 OR p_batch > 1000 THEN
     RAISE EXCEPTION 'batch out of range' USING ERRCODE = '22023';
@@ -84,25 +87,33 @@ BEGIN
      WHERE NOT im.kept AND im.delete_after <= now()
        AND intro_purge_held(im.intro_session_id, im.media_id)
      LIMIT p_batch) h;
-  RETURN QUERY
-    WITH due AS (
-      SELECT im.id, im.media_id
-        FROM intro_messages im
-       WHERE NOT im.kept
-         AND im.delete_after <= now()
-         AND NOT intro_purge_held(im.intro_session_id, im.media_id)
-       ORDER BY im.delete_after
-       LIMIT p_batch
-         FOR UPDATE OF im SKIP LOCKED
-    )
-    SELECT coalesce(array_agg(d.id), '{}'::uuid[]),
-           coalesce(array_agg(m.storage_key) FILTER (WHERE m.storage_key IS NOT NULL), '{}'::text[]),
-           v_held
-      FROM due d
-      LEFT JOIN media_assets m ON m.id = d.media_id AND m.kind = 'voice_intro';
+  SELECT coalesce(array_agg(d.id), '{}'::uuid[]) INTO v_ids FROM (
+    SELECT im.id
+      FROM intro_messages im
+     WHERE NOT im.kept
+       AND im.delete_after <= now()
+       AND NOT intro_purge_held(im.intro_session_id, im.media_id)
+     ORDER BY im.delete_after
+     LIMIT p_batch
+       FOR UPDATE OF im SKIP LOCKED) d;
+  -- The claimed rows' voice_intro assets are locked (in id order) until the transaction ends, so
+  -- no new intro message can point at one meanwhile (its foreign-key check waits). A key is
+  -- returned only when no unclaimed row points at the asset: the same rule finish_intro_purge
+  -- uses to delete the asset row, so an object is never deleted while a row still needs it.
+  SELECT coalesce(array_agg(a.storage_key ORDER BY a.storage_key), '{}'::text[]) INTO v_keys FROM (
+    SELECT m.id, m.storage_key
+      FROM media_assets m
+     WHERE m.kind = 'voice_intro'
+       AND m.id IN (SELECT im.media_id FROM intro_messages im WHERE im.id = ANY (v_ids))
+     ORDER BY m.id
+       FOR UPDATE OF m) a
+   WHERE a.storage_key IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM intro_messages o
+                      WHERE o.media_id = a.id AND NOT (o.id = ANY (v_ids)));
+  RETURN QUERY SELECT v_ids, v_keys, v_held;
 END $$;
 COMMENT ON FUNCTION claim_intro_purge(int) IS
-  'intro.audio.purge, step 1 (MOD-08-WRK-02, migration 0094, TRX-269): locks up to p_batch due intro messages (not kept, past delete_after, not held) with FOR UPDATE SKIP LOCKED and returns one row: their ids, the storage keys of their voice_intro assets, and the held rows passed over (up to one batch). The worker deletes the objects, then calls finish_intro_purge() in the same transaction. app_worker only.';
+  'intro.audio.purge, step 1 (MOD-08-WRK-02, migration 0094, TRX-269): locks up to p_batch due intro messages (not kept, past delete_after, not held) with FOR UPDATE SKIP LOCKED and returns one row: their ids, the storage keys of their voice_intro assets that no unclaimed intro message points at (the assets locked until commit), and the held rows passed over (up to one batch). The worker deletes the objects, then calls finish_intro_purge() in the same transaction. app_worker only.';
 REVOKE ALL ON FUNCTION claim_intro_purge(int) FROM PUBLIC;
 
 -- ---------------------------------------------------------------------------------------------

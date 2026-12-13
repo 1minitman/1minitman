@@ -356,18 +356,41 @@ describe.skipIf(!ready)('migration 0094: the intro purge', () => {
     expect(seen).toEqual({ claimed: true, voice: 0, stillPoints: true });
   });
 
-  test('an asset another row still points at stays when one of them goes', async () => {
+  test('an asset another row still points at stays when one of them goes, and its key is not returned', async () => {
     const seen = await inRollback(async (tx) => {
       const first = await intro(tx);
       const second = await intro(tx, -1);
       await tx`UPDATE intro_messages SET media_id = ${first.media} WHERE id = ${second.voice}`;
-      await purge(tx);
+      const [m] = await tx<
+        { key: string }[]
+      >`SELECT storage_key AS key FROM media_assets WHERE id = ${first.media}`;
+      const { claim } = await purge(tx);
       const [row] = await tx<
         { n: number }[]
       >`SELECT count(*)::int AS n FROM media_assets WHERE id = ${first.media}`;
-      return { first: (await left(tx, first))[0], media: row!.n };
+      return {
+        claimed: claim.o_ids.includes(first.voice),
+        // The object must stay: the unclaimed row still needs it.
+        key: claim.o_storage_keys.includes(m!.key),
+        first: (await left(tx, first))[0],
+        media: row!.n,
+      };
     });
-    expect(seen).toEqual({ first: 0, media: 1 });
+    expect(seen).toEqual({ claimed: true, key: false, first: 0, media: 1 });
+  });
+
+  test('two claimed rows on one asset return its key once', async () => {
+    const seen = await inRollback(async (tx) => {
+      const first = await intro(tx);
+      const second = await intro(tx);
+      await tx`UPDATE intro_messages SET media_id = ${first.media} WHERE id = ${second.voice}`;
+      const [m] = await tx<
+        { key: string }[]
+      >`SELECT storage_key AS key FROM media_assets WHERE id = ${first.media}`;
+      const { claim } = await purge(tx);
+      return claim.o_storage_keys.filter((k) => k === m!.key).length;
+    });
+    expect(seen).toBe(1);
   });
 
   test('a batch takes at most its size; the batch and the id list are bounded', async () => {
