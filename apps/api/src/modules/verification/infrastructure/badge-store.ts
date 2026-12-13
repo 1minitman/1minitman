@@ -1,0 +1,106 @@
+import { withMemberTx, type Database } from '@1minitman/db';
+import { sql } from 'drizzle-orm';
+import { ProblemError } from '../../../platform/errors';
+import { suggestVibes } from '../domain/vibes';
+import {
+  ensureDraft,
+  markStepDone,
+  readApplicationView,
+  type BadgeApplicationView,
+  type BadgeContext,
+} from './application-store';
+
+// `GET /v1/badge`, `PUT /v1/me/vibes` and `GET /v1/me/vibes/suggestions` (MOD-06-API-02, P-0410,
+// TRX-221; plan §4.1, B0 and B7; TRX-070, TRX-220), each in one member transaction.
+
+export interface BadgeOverview {
+  application: BadgeApplicationView | null;
+  /** GAP-MOD06-12 (PLACEHOLDER): MOD-10 serves the Black Badge price; null until then. */
+  price: null;
+  pending_action: {
+    kind: string;
+    gate: string;
+    target_user_id: string | null;
+    created_at: string;
+    expires_at: string;
+  } | null;
+}
+
+/** The largest `smallint`, the type of `vibe_tags.id`. */
+const SMALLINT_MAX = 32767;
+
+const iso = (column: string) =>
+  sql`to_char(${sql.identifier(column)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+
+export const postgresBadgeStore = (database: Database) => ({
+  /** B0: the open application (else the latest), the price block and the live pending action. */
+  overview: (memberId: string): Promise<BadgeOverview> =>
+    withMemberTx(database, memberId, async (tx) => {
+      const application = await readApplicationView(tx, memberId, { latest: true });
+      const [action] = await tx.execute<NonNullable<BadgeOverview['pending_action']>>(sql`
+        SELECT kind, gate, target_user_id::text AS target_user_id,
+               ${iso('created_at')} AS created_at, ${iso('expires_at')} AS expires_at
+          FROM pending_actions
+         WHERE user_id = ${memberId}::uuid AND gate = 'black_badge'
+           AND completed_at IS NULL AND expires_at > now()
+         ORDER BY created_at DESC LIMIT 1`);
+      return { application, price: null, pending_action: action ?? null };
+    }),
+
+  /**
+   * B7: 3–10 active tags replace the member's vibes, in the order given (`position`), as the
+   * member's own (`source = 'user'`); step `vibe` done on the open application. With no open
+   * application, `badge_context` starts the draft (TRX-220); without it the vibes are only saved.
+   */
+  putVibes: (
+    memberId: string,
+    input: { vibe_tag_ids: number[]; badge_context?: BadgeContext },
+  ): Promise<{ vibe_tag_ids: number[]; application: BadgeApplicationView | null }> =>
+    withMemberTx(database, memberId, async (tx) => {
+      const ids = input.vibe_tag_ids;
+      // `vibe_tags.id` is a smallint: a larger id cannot be a tag (and would not cast).
+      const castable = ids.filter((id) => id <= SMALLINT_MAX);
+      const active = await tx.execute<{ id: number }>(sql`
+        SELECT id FROM vibe_tags
+         WHERE id = ANY(${`{${castable.join(',')}}`}::smallint[]) AND is_active`);
+      const known = new Set(active.map((row) => Number(row.id)));
+      const missing = ids.filter((id) => !known.has(id));
+      if (missing.length > 0) {
+        throw new ProblemError('validation', {
+          errors: [
+            {
+              path: 'vibe_tag_ids',
+              code: 'not_allowed',
+              message: `Not an active tag: ${missing.join(', ')}`,
+            },
+          ],
+        });
+      }
+      await ensureDraft(tx, memberId, input.badge_context);
+      await tx.execute(sql`DELETE FROM profile_vibes WHERE user_id = ${memberId}::uuid`);
+      await tx.execute(sql`
+        INSERT INTO profile_vibes (user_id, vibe_tag_id, source, position)
+        SELECT ${memberId}::uuid, id, 'user', n - 1
+          FROM unnest(${`{${ids.join(',')}}`}::smallint[]) WITH ORDINALITY AS t(id, n)`);
+      await markStepDone(tx, memberId, 'vibe');
+      return { vibe_tag_ids: ids, application: await readApplicationView(tx, memberId) };
+    }),
+
+  /** TRX-070: the member's bio against the active tags' aliases; no vendor. */
+  vibeSuggestions: (memberId: string): Promise<{ vibe_tag_ids: number[] }> =>
+    withMemberTx(database, memberId, async (tx) => {
+      const [profile] = await tx.execute<{ bio: string | null }>(sql`
+        SELECT bio FROM profiles WHERE user_id = ${memberId}::uuid`);
+      const tags = await tx.execute<{ id: number; slug: string; aliases: string[] }>(sql`
+        SELECT id, slug, aliases FROM vibe_tags WHERE is_active
+         ORDER BY popularity DESC, id`);
+      return {
+        vibe_tag_ids: suggestVibes(
+          profile?.bio ?? '',
+          tags.map((t) => ({ ...t, id: Number(t.id) })),
+        ),
+      };
+    }),
+});
+
+export type BadgeStore = ReturnType<typeof postgresBadgeStore>;
