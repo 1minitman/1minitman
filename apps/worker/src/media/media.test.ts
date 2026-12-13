@@ -1,0 +1,251 @@
+import { describe, expect, test } from 'bun:test';
+import { startLocalS3 } from '@1minitman/storage/testing';
+import { getObjectBytes } from '@1minitman/storage';
+import { decide, lengthLimitMs, type DecideInput } from './decide';
+import {
+  placeholderProviders,
+  placeholderProvidersFromProcess,
+  PlaceholderProviderError,
+  stripJpegMetadata,
+} from './placeholders';
+import { mediaStorageFromEnv } from './settings';
+import { storableDuration } from '../jobs/media-process';
+
+const base: DecideInput = {
+  kind: 'photo',
+  durationMs: null,
+  clipMaxSeconds: 30,
+  voiceMaxSeconds: 20,
+  face: 'match',
+  moderation: 'approved',
+  colourFilterDetected: false,
+};
+
+describe('decide (rules 9, 10, 13)', () => {
+  test('a matched, approved photo without a filter is active', () => {
+    expect(decide(base)).toEqual({
+      status: 'active',
+      removeSlot: false,
+      hideSlot: false,
+      cases: [],
+      reason: 'active',
+    });
+    expect(decide({ ...base, kind: 'voice_prompt', face: 'not_required' }).status).toBe('active');
+  });
+
+  test('over the length limit is rejected; config cannot raise the schema ceilings', () => {
+    expect(decide({ ...base, kind: 'clip', durationMs: 31_000 }).reason).toBe('too_long');
+    expect(decide({ ...base, kind: 'clip', durationMs: 30_000 }).status).toBe('active');
+    expect(decide({ ...base, kind: 'clip', clipMaxSeconds: 15, durationMs: 16_000 }).reason).toBe(
+      'too_long',
+    );
+    expect(
+      decide({ ...base, kind: 'voice_prompt', face: 'not_required', durationMs: 20_001 }).reason,
+    ).toBe('too_long');
+    expect(lengthLimitMs({ kind: 'clip', clipMaxSeconds: 60, voiceMaxSeconds: 20 })).toBe(30_000);
+    expect(lengthLimitMs({ kind: 'voice_prompt', clipMaxSeconds: 30, voiceMaxSeconds: 99 })).toBe(
+      20_000,
+    );
+    expect(lengthLimitMs({ kind: 'photo', clipMaxSeconds: 30, voiceMaxSeconds: 20 })).toBeNull();
+    // An unmeasured duration is not refused here (a real transcoder measures it).
+    expect(decide({ ...base, kind: 'clip', durationMs: null }).status).toBe('active');
+  });
+
+  test('moderation rejected, or a photo with a colour filter, is rejected and loses its slot', () => {
+    expect(decide({ ...base, moderation: 'rejected' })).toMatchObject({
+      status: 'rejected',
+      removeSlot: true,
+      reason: 'moderation_rejected',
+    });
+    expect(decide({ ...base, colourFilterDetected: true })).toMatchObject({
+      status: 'rejected',
+      removeSlot: true,
+      reason: 'colour_filter',
+    });
+    expect(decide({ ...base, kind: 'clip', colourFilterDetected: true }).status).toBe('active');
+  });
+
+  test('a face that does not match loses its slot and waits for a review request (rule 10)', () => {
+    expect(decide({ ...base, face: 'no_match' })).toEqual({
+      status: 'processing',
+      removeSlot: true,
+      hideSlot: false,
+      cases: [],
+      reason: 'face_no_match',
+    });
+  });
+
+  test('flagged moderation and a face for manual review wait, hidden, with a case each', () => {
+    expect(decide({ ...base, moderation: 'flagged' })).toMatchObject({
+      status: 'processing',
+      hideSlot: true,
+      cases: ['media_review'],
+    });
+    expect(decide({ ...base, face: 'manual_review' }).cases).toEqual(['face_mismatch_review']);
+    expect(decide({ ...base, moderation: 'flagged', face: 'manual_review' }).cases).toEqual([
+      'media_review',
+      'face_mismatch_review',
+    ]);
+  });
+});
+
+describe('stripJpegMetadata', () => {
+  const segment = (marker: number, payload: number[]) => [
+    0xff,
+    marker,
+    0,
+    payload.length + 2,
+    ...payload,
+  ];
+  const exif = segment(0xe1, [0x45, 0x78, 0x69, 0x66, 0, 0, 1, 2, 3]);
+  const iptc = segment(0xed, [9, 9]);
+  const icc = segment(0xe2, [7, 7]);
+  const quant = segment(0xdb, [1, 2, 3, 4]);
+  const scan = [0xff, 0xda, 0, 4, 5, 6, 0xaa, 0xbb, 0xff, 0xd9];
+
+  test('removes EXIF (APP1) and IPTC (APP13) and keeps the rest byte for byte', () => {
+    const jpeg = Uint8Array.from([0xff, 0xd8, ...exif, ...icc, ...iptc, ...quant, ...scan]);
+    expect([...stripJpegMetadata(jpeg)]).toEqual([0xff, 0xd8, ...icc, ...quant, ...scan]);
+  });
+
+  test('leaves anything that is not a well-formed JPEG header unchanged', () => {
+    const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47]);
+    expect(stripJpegMetadata(png)).toBe(png);
+    const truncated = Uint8Array.from([0xff, 0xd8, 0xff, 0xe1, 0, 50, 1]);
+    expect(stripJpegMetadata(truncated)).toBe(truncated);
+    const noMarker = Uint8Array.from([0xff, 0xd8, 0x00, 0x00, 0, 0]);
+    expect(stripJpegMetadata(noMarker)).toBe(noMarker);
+  });
+});
+
+describe('placeholderProviders (GAP-MOD04-04)', () => {
+  test('outside production: JPEG metadata stripped, face match, approved', async () => {
+    const providers = placeholderProviders('local');
+    const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe1, 0, 4, 1, 2, 0xff, 0xda, 0, 2, 9]);
+    const out = await providers.transcoder.process({
+      kind: 'photo',
+      mime: 'image/jpeg',
+      bytes: jpeg,
+    });
+    expect(out.renditions).toEqual([
+      {
+        name: 'original.jpg',
+        mime: 'image/jpeg',
+        bytes: Uint8Array.from([0xff, 0xd8, 0xff, 0xda, 0, 2, 9]),
+      },
+    ]);
+    expect(out.durationMs).toBeNull();
+    const audio = await providers.transcoder.process({
+      kind: 'voice_prompt',
+      mime: 'audio/x-unknown',
+      bytes: Uint8Array.from([1]),
+    });
+    expect(audio.renditions[0]!.name).toBe('original.bin');
+    expect(
+      (
+        await providers.faceMatcher.compare({
+          userId: 'u',
+          kind: 'photo',
+          rendition: out.renditions[0]!,
+        })
+      ).result,
+    ).toBe('match');
+    expect(
+      (await providers.moderator.review({ kind: 'photo', rendition: out.renditions[0]! })).result,
+    ).toBe('approved');
+  });
+
+  test('in production every call refuses', () => {
+    const providers = placeholderProviders('production');
+    const rendition = { name: 'x', mime: 'image/jpeg', bytes: new Uint8Array() };
+    expect(() =>
+      providers.transcoder.process({ kind: 'photo', mime: 'image/jpeg', bytes: new Uint8Array() }),
+    ).toThrow(PlaceholderProviderError);
+    expect(() => providers.faceMatcher.compare({ userId: 'u', kind: 'photo', rendition })).toThrow(
+      PlaceholderProviderError,
+    );
+    expect(() => providers.moderator.review({ kind: 'photo', rendition })).toThrow(
+      PlaceholderProviderError,
+    );
+  });
+});
+
+describe('mediaStorageFromEnv', () => {
+  test('names what is missing, never values', () => {
+    expect(mediaStorageFromEnv({ R2_ACCESS_KEY_ID: 'id' })).toEqual({
+      ok: false,
+      missing: ['R2_ACCOUNT_ID', 'R2_SECRET_ACCESS_KEY'],
+    });
+  });
+
+  test('the three buckets, with the .env.example names by default', () => {
+    const storage = mediaStorageFromEnv({
+      R2_ACCOUNT_ID: 'acc',
+      R2_ACCESS_KEY_ID: 'id',
+      R2_SECRET_ACCESS_KEY: 's',
+    });
+    if (!storage.ok) throw new Error('expected storage');
+    expect(storage.targets.quarantine.endpoint).toBe('https://acc.r2.cloudflarestorage.com');
+    expect([
+      storage.targets.quarantine.bucket,
+      storage.targets.originals.bucket,
+      storage.targets.variants.bucket,
+    ]).toEqual(['media-quarantine', 'media-originals', 'media-variants']);
+    const named = mediaStorageFromEnv({
+      R2_ENDPOINT: 'http://x',
+      R2_ACCESS_KEY_ID: 'id',
+      R2_SECRET_ACCESS_KEY: 's',
+      R2_BUCKET_VARIANTS: 'v2',
+    });
+    if (!named.ok) throw new Error('expected storage');
+    expect([named.targets.variants.bucket, named.targets.variants.endpoint]).toEqual([
+      'v2',
+      'http://x',
+    ]);
+  });
+});
+
+describe('getObjectBytes', () => {
+  test('reads the bytes, null when absent', async () => {
+    const local = startLocalS3();
+    try {
+      const target = {
+        endpoint: local.endpoint,
+        credentials: { ...local.credentials, region: 'auto' },
+        bucket: 'b',
+      };
+      local.seed('b', 'u/x/1', Uint8Array.from([1, 2, 3]), 'image/jpeg');
+      expect(await getObjectBytes(target, 'u/x/1')).toEqual(Uint8Array.from([1, 2, 3]));
+      expect(await getObjectBytes(target, 'u/x/none')).toBeNull();
+    } finally {
+      await local.stop();
+    }
+  });
+});
+
+describe('storableDuration', () => {
+  test('keeps a duration within the schema, drops one above it', () => {
+    expect(storableDuration('clip', 30_000)).toBe(30_000);
+    expect(storableDuration('clip', 30_001)).toBeNull();
+    expect(storableDuration('voice_prompt', 20_000)).toBe(20_000);
+    expect(storableDuration('voice_prompt', 20_001)).toBeNull();
+    expect(storableDuration('photo', 99_999)).toBe(99_999);
+    expect(storableDuration('clip', null)).toBeNull();
+  });
+});
+
+describe('placeholderProvidersFromProcess', () => {
+  test("follows the process's APP_ENV, local by default", async () => {
+    const rendition = { name: 'x', mime: 'image/jpeg', bytes: new Uint8Array() };
+    expect(() =>
+      placeholderProvidersFromProcess({ APP_ENV: 'production' }).moderator.review({
+        kind: 'photo',
+        rendition,
+      }),
+    ).toThrow(PlaceholderProviderError);
+    expect(
+      (await placeholderProvidersFromProcess({}).moderator.review({ kind: 'photo', rendition }))
+        .result,
+    ).toBe('approved');
+  });
+});
