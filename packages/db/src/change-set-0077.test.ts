@@ -45,6 +45,26 @@ const asMember = async <T>(memberId: string, run: (tx: Tx) => Promise<T>): Promi
   return value as T;
 };
 
+/**
+ * As app_api in a rolled-back owner transaction that first runs `setup` (a wider grant, a changed
+ * catalogue row): shows a policy clause holds on its own, behind a grant or data that also covers it.
+ */
+const asMemberAfter = async <T>(setup: string, memberId: string, run: (tx: Tx) => Promise<T>) => {
+  let value: T | undefined;
+  await owner
+    .begin(async (tx) => {
+      await tx.unsafe(setup);
+      await tx`SET LOCAL ROLE app_api`;
+      await tx`SELECT set_config('app.user_id', ${memberId}, true)`;
+      value = await run(tx);
+      throw new Rollback();
+    })
+    .catch((error: unknown) => {
+      if (!(error instanceof Rollback)) throw error;
+    });
+  return value as T;
+};
+
 /** 'ok', or the SQLSTATE the statement was refused with; in a savepoint, so the tx goes on. */
 const attempt = async (tx: Tx, run: (inner: Tx) => PromiseLike<unknown>): Promise<string> => {
   try {
@@ -76,9 +96,12 @@ const newMember = async (name: string, hidden = false) => {
     INSERT INTO users (email, first_name, role, status)
     VALUES (${`p0461-${randomUUID()}@example.test`}, 'Synthetic', 'BASIC', 'active') RETURNING id`;
   made.push(row!.id);
+  // Letters only: a run of digits in a nickname is refused as contact details (ck_profiles_nickname_contact).
   await worker`
     INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention, is_hidden)
-    VALUES (${row!.id}, ${`Synth ${name} ${row!.id.slice(0, 8)}`}, DATE '1995-01-01', 'man', 'women',
+    VALUES (${row!.id}, ${`Synth ${name} ${randomUUID()
+      .replace(/[^a-f]/g, '')
+      .slice(0, 10)}`}, DATE '1995-01-01', 'man', 'women',
             'long_term', ${hidden})`;
   return row!.id;
 };
@@ -268,6 +291,64 @@ afterAll(async () => {
   }
   await Promise.all([api.end(), worker.end(), owner.end(), member?.close()]);
 }, 120_000);
+
+describe.skipIf(!ready)('0077 · each clause of the shown reads and member writes', () => {
+  test('a block either way hides every shown read', async () => {
+    const shown = (tx: Tx, owner: string) =>
+      tx<{ n: number }[]>`
+        SELECT (SELECT count(*)::int FROM profile_answers WHERE user_id = ${owner})
+             + (SELECT count(*)::int FROM profile_vibes WHERE user_id = ${owner})
+             + (SELECT count(*)::int FROM profile_media WHERE user_id = ${owner})
+             + (SELECT count(*)::int FROM prompt_answers WHERE user_id = ${owner})
+             + (SELECT count(*)::int FROM media_assets WHERE user_id = ${owner}) AS n`.then(
+        (r) => r[0]!.n,
+      );
+    const before = await asMember(a, (tx) => shown(tx, b));
+    expect(before).toBeGreaterThan(0);
+    for (const [blocker, blocked] of [
+      [a, b],
+      [b, a],
+    ] as const) {
+      await worker`INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES (${blocker}, ${blocked}, 'spec_profile')`;
+      try {
+        expect(await asMember(a, (tx) => shown(tx, b))).toBe(0);
+      } finally {
+        await worker`DELETE FROM blocks WHERE blocker_id = ${blocker} AND blocked_id = ${blocked}`;
+      }
+    }
+  });
+
+  test('a consent-gated set stays unread across members even when shown on the profile', async () => {
+    const faith = (tx: Tx) =>
+      rows(tx`SELECT 1 FROM profile_answers WHERE user_id = ${b} AND set_key = 'faith'`);
+    const gated = await asMemberAfter(
+      "UPDATE option_sets SET show_on_profile = true WHERE key = 'faith'",
+      a,
+      faith,
+    );
+    const ungated = await asMemberAfter(
+      "UPDATE option_sets SET show_on_profile = true, needs_consent = NULL WHERE key = 'faith'",
+      a,
+      faith,
+    );
+    expect({ gated, ungated }).toEqual({ gated: 0, ungated: 1 });
+  });
+
+  test('an application starts as a draft, behind a status grant too', async () => {
+    const seen = await asMemberAfter(
+      'GRANT INSERT (status) ON badge_applications TO app_api',
+      a,
+      (tx) =>
+        attempt(
+          tx,
+          (i) => i`
+          INSERT INTO badge_applications (user_id, trigger_surface, status)
+          VALUES (${a}, 'banner', 'submitted')`,
+        ),
+    );
+    expect(seen).toBe('42501');
+  });
+});
 
 describe.skipIf(!ready)('0077 · no member context reads nothing', () => {
   test('the member API without app.user_id sees no row of any of the twelve tables', async () => {
@@ -509,10 +590,7 @@ describe.skipIf(!ready)('0077 · profile_media', () => {
     expect(seen).toEqual({ own: 4, other: 3, hiddenProfile: 0, blockedPair: 0 });
   });
 
-  // Migration 0086 (TRX-259) took INSERT and DELETE on profile_media from app_api and dropped the
-  // member insert and delete policies: the member writes slots only through its definer functions
-  // (change-set-0086.test.ts), so every direct write is refused here.
-  test('no direct slot insert, update or delete by the member, own or another’s', async () => {
+  test('a slot holds only the member’s own media; no update; only own slots are removed', async () => {
     const seen = await asMember(a, async (tx) => ({
       ownMedia: await attempt(
         tx,
@@ -543,18 +621,18 @@ describe.skipIf(!ready)('0077 · profile_media', () => {
         tx,
         (i) => i`UPDATE profile_media SET hidden_reason = NULL WHERE user_id = ${a}`,
       ),
-      removeOther: await attempt(tx, (i) => i`DELETE FROM profile_media WHERE user_id = ${b}`),
-      removeOwn: await attempt(tx, (i) => i`DELETE FROM profile_media WHERE user_id = ${a}`),
+      removeOther: await rows(tx`DELETE FROM profile_media WHERE user_id = ${b} RETURNING 1`),
+      removeOwn: await rows(tx`DELETE FROM profile_media WHERE user_id = ${a} RETURNING 1`),
     }));
     expect(seen).toEqual({
-      ownMedia: '42501',
+      ownMedia: 'ok',
       otherMedia: '42501',
       otherSlot: '42501',
       otherShownMedia: '42501',
       ownMediaOnOtherSlot: '42501',
       update: '42501',
-      removeOther: '42501',
-      removeOwn: '42501',
+      removeOther: 0,
+      removeOwn: 5,
     });
   });
 });
@@ -1265,6 +1343,31 @@ describe.skipIf(!ready)('0077 · liveness_sessions results', () => {
   });
 });
 
+describe.skipIf(!ready)('0077 · badge review reminder', () => {
+  test('a member clears the reminder only with the resubmit, and never sets one', async () => {
+    const set = await asMember(a, (tx) =>
+      attempt(
+        tx,
+        (i) =>
+          i`UPDATE badge_applications SET reminder_sent_at = now() WHERE id = ${own.application}`,
+      ),
+    );
+    await worker`UPDATE badge_applications SET reminder_sent_at = now() WHERE id = ${own.application}`;
+    try {
+      const clearAlone = await asMember(a, (tx) =>
+        attempt(
+          tx,
+          (i) =>
+            i`UPDATE badge_applications SET reminder_sent_at = NULL WHERE id = ${own.application}`,
+        ),
+      );
+      expect({ set, clearAlone }).toEqual({ set: '42501', clearAlone: '42501' });
+    } finally {
+      await worker`UPDATE badge_applications SET reminder_sent_at = NULL WHERE id = ${own.application}`;
+    }
+  });
+});
+
 describe.skipIf(!ready)('0077 · badge review deadline', () => {
   test('sla_due_at changes only with the submit', async () => {
     const seen = await asMember(a, (tx) =>
@@ -1325,6 +1428,34 @@ describe.skipIf(!ready)('0077 · dealbreaker_match_count()', () => {
       api: true,
       admin: false,
       publicRole: false,
+    });
+  });
+
+  test('one candidate at a time: consent, block and status all hold for a single-candidate call', async () => {
+    const one = (candidate: string) =>
+      asMember(a, async (tx) =>
+        Number(
+          (
+            await tx<
+              { n: number }[]
+            >`SELECT dealbreaker_match_count(${a}, ${[candidate]}::uuid[]) AS n`
+          )[0]!.n,
+        ),
+      );
+    // b meets every deal-breaker under a granted consent; e withdrew its faith consent; k blocked a;
+    // sus is suspended; g answers drink otherwise.
+    expect({
+      b: await one(b),
+      e: await one(e),
+      k: await one(k),
+      sus: await one(sus),
+      g: await one(g),
+    }).toEqual({
+      b: 1,
+      e: 0,
+      k: 0,
+      sus: 0,
+      g: 0,
     });
   });
 
