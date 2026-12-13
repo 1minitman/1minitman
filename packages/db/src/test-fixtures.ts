@@ -42,25 +42,29 @@ export const withRemoteConfigForTest = async <T>(
   const { default: postgres } = await import('postgres');
   const owner = postgres(url ?? '', { max: 1, onnotice: () => {} });
   const keys = Object.keys(values).sort();
-  const held: { key: string; value: unknown }[] = [];
+  // Values travel as JSON text cast through text: a key that is not set holds JSON null, which a
+  // bound null would send as SQL NULL (refused by the NOT NULL column), and a parameter typed
+  // jsonb would be JSON-encoded a second time (7 stored as the string "7").
+  const held: { key: string; text: string }[] = [];
   try {
     for (const key of keys) {
       await owner`SELECT pg_advisory_lock(hashtextextended(${configLockKey(key)}, 0))`;
     }
     for (const key of keys) {
-      const [row] = await owner<{ value: unknown }[]>`
-        SELECT value FROM remote_config WHERE key = ${key}`;
+      const [row] = await owner<{ text: string }[]>`
+        SELECT value::text AS text FROM remote_config WHERE key = ${key}`;
       if (!row) throw new Error(`withRemoteConfigForTest: remote_config has no key ${key}`);
-      held.push({ key, value: row.value });
+      held.push({ key, text: row.text });
     }
     for (const key of keys) {
       await owner`
-        UPDATE remote_config SET value = ${owner.json(values[key] as never)} WHERE key = ${key}`;
+        UPDATE remote_config SET value = ${JSON.stringify(values[key] ?? null)}::text::jsonb
+         WHERE key = ${key}`;
     }
     return await run();
   } finally {
-    for (const { key, value } of held) {
-      await owner`UPDATE remote_config SET value = ${owner.json(value as never)} WHERE key = ${key}`;
+    for (const { key, text } of held) {
+      await owner`UPDATE remote_config SET value = ${text}::text::jsonb WHERE key = ${key}`;
     }
     await owner`SELECT pg_advisory_unlock_all()`;
     await owner.end();

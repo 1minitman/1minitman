@@ -20,6 +20,12 @@ afterAll(async () => {
 const valueOf = async (key: string) =>
   (await worker<{ value: unknown }[]>`SELECT value FROM remote_config WHERE key = ${key}`)[0]
     ?.value;
+/** The jsonb type of a key's value: 'null' for a key that is not set. */
+const typeOf = async (key: string) =>
+  (
+    await worker<{ type: string }[]>`
+      SELECT jsonb_typeof(value) AS type FROM remote_config WHERE key = ${key}`
+  )[0]?.type;
 
 describe.skipIf(!ready)('withRemoteConfigForTest', () => {
   test('every login reads the value while the test runs; the old one is back afterwards', async () => {
@@ -41,6 +47,28 @@ describe.skipIf(!ready)('withRemoteConfigForTest', () => {
       }),
     ).rejects.toBe(failure);
     expect(await valueOf('intro.seconds')).toEqual(before);
+  });
+
+  test('a key that is not set (JSON null) is not set again afterwards', async () => {
+    expect(await typeOf('badge.qa_sample_percent')).toBe('null');
+    const seen = await withRemoteConfigForTest({ 'badge.qa_sample_percent': 7 }, () =>
+      valueOf('badge.qa_sample_percent'),
+    );
+    expect({ seen, after: await typeOf('badge.qa_sample_percent') }).toEqual({
+      seen: 7,
+      after: 'null',
+    });
+  });
+
+  test('a key set to null holds JSON null while the test runs, and its value comes back', async () => {
+    const before = await valueOf('intro.seconds');
+    const seen = await withRemoteConfigForTest({ 'intro.seconds': null }, () =>
+      typeOf('intro.seconds'),
+    );
+    expect({ seen, after: await valueOf('intro.seconds') }).toEqual({
+      seen: 'null',
+      after: before,
+    });
   });
 
   test('a key that does not exist is refused and nothing changes', async () => {
