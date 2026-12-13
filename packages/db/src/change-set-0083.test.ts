@@ -20,6 +20,12 @@ describe.skipIf(!ready)('migration 0083: announcing expired intros', () => {
         FROM information_schema.columns
        WHERE table_name = 'intro_sessions' AND column_name = 'decided_announced_at'`;
     expect(column).toEqual({ type: 'timestamp with time zone', nullable: 'YES', fallback: null });
+    // Its comment says it records expiry announcements only (coordinator, 13 Dec 2026).
+    const [described] = await owner<{ text: string | null }[]>`
+      SELECT col_description('intro_sessions'::regclass, a.attnum) AS text
+        FROM pg_attribute a
+       WHERE a.attrelid = 'intro_sessions'::regclass AND a.attname = 'decided_announced_at'`;
+    expect(described?.text).toStartWith('Expiry announcements only');
   });
 
   test('the sweep’s index covers only expired sessions not yet announced', async () => {

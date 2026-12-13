@@ -20,7 +20,7 @@
 --   * Safe to run a second time.
 
 ALTER TABLE intro_sessions ADD COLUMN IF NOT EXISTS decided_announced_at timestamptz;
-COMMENT ON COLUMN intro_sessions.decided_announced_at IS 'When both members were sent intro.decided for an expired session (migration 0083, TRX-256); null until announced.';
+COMMENT ON COLUMN intro_sessions.decided_announced_at IS 'Expiry announcements only: when both members were sent intro.decided (outcome expired) for an expired session (migration 0083, TRX-256); null until announced. A decided or skipped session is announced by the decision path and keeps this null.';
 
 UPDATE intro_sessions SET decided_announced_at = updated_at
  WHERE status = 'expired' AND decided_announced_at IS NULL;
