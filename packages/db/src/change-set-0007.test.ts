@@ -295,8 +295,12 @@ describe.skipIf(!ready)('change set 0007 · profiles_read and is_blocked_pair (S
   });
 
   test('is_blocked_pair is callable by the application roles only', async () => {
-    const [asApi] = await api<{ blocked: boolean }[]>`
-      SELECT is_blocked_pair(${m.a}, ${m.d}) AS blocked`;
+    // Since migration 0071 (TRX-243) the member API calls it with a member context, as one of
+    // the pair (change-set-0071.test.ts pins the caller check).
+    const [asApi] = await asMember(
+      m.a,
+      (tx) => tx<{ blocked: boolean }[]>`SELECT is_blocked_pair(${m.a}, ${m.d}) AS blocked`,
+    );
     expect(asApi?.blocked).toBe(true);
     const [asAdmin] = await admin<{ blocked: boolean }[]>`
       SELECT is_blocked_pair(${m.a}, ${m.b}) AS blocked`;
