@@ -229,8 +229,8 @@ describe('abuse rules (ruling R9)', () => {
     expect(lines).toEqual([
       {
         level: 'error',
-        message: 'abuse rule pattern does not compile, skipped',
-        fields: { rule: 'c' },
+        message: 'abuse rule skipped',
+        fields: { rule: 'c', version: 1, reason: 'compile' },
       },
     ]);
 

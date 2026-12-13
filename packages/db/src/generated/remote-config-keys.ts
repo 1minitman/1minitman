@@ -1183,6 +1183,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: null,
   },
+  'trust.signal_weights': {
+    valueType: 'json',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'safety',
+  },
   'trusted_contacts.max': {
     valueType: 'int',
     isPublic: true,
