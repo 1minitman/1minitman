@@ -538,6 +538,34 @@ describe.skipIf(!ready)('0088 · a new face-check session’s application', () =
     }));
     expect(seen).toEqual({ none: 'ok', own: 'ok', others: '42501' });
   });
+
+  test('another member’s application stays refused even where the member could read it', async () => {
+    // badge_applications' own read policy already hides b's application from a; a wider read
+    // policy, added and rolled back in an owner transaction, shows the session policy's own check.
+    let seen: { own: string; others: string } | undefined;
+    await owner
+      .begin(async (tx) => {
+        await tx`CREATE POLICY p0470_test_read_all ON badge_applications FOR SELECT USING (true)`;
+        await tx`SET LOCAL ROLE app_api`;
+        await tx`SELECT set_config('app.user_id', ${a}, true)`;
+        const insert = (application: string) =>
+          codeOf(
+            tx,
+            (i) => i`
+            INSERT INTO liveness_sessions (user_id, vendor, vendor_session_id, attempt_no, badge_application_id)
+            VALUES (${a}, 'test', ${`p0470-${randomUUID()}`}, 1, ${application})`,
+          );
+        const visible = await tx<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM badge_applications WHERE id = ${appB}`;
+        expect(visible[0]!.n).toBe(1);
+        seen = { own: await insert(appA), others: await insert(appB) };
+        throw new Rollback();
+      })
+      .catch((error: unknown) => {
+        if (!(error instanceof Rollback)) throw error;
+      });
+    expect(seen).toEqual({ own: 'ok', others: '42501' });
+  });
 });
 
 describe.skipIf(!ready)('0088 · the review deadline', () => {
