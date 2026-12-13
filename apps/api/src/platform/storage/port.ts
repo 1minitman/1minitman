@@ -84,7 +84,14 @@ export interface ObjectStorage {
     options?: { expiresInSeconds?: number },
   ): PresignedUpload;
   /** A short-lived GET. */
-  presignDownload(ref: ObjectRef, options?: { expiresInSeconds?: number }): PresignedDownload;
+  /**
+   * A short-lived GET. `responseContentType` is signed into the URL (`response-content-type`), so
+   * the store answers with exactly that type and the URL cannot be changed to ask for another.
+   */
+  presignDownload(
+    ref: ObjectRef,
+    options?: { expiresInSeconds?: number; responseContentType?: string },
+  ): PresignedDownload;
   /** The object's real size and type, or `null` when there is none. */
   head(ref: ObjectRef): Promise<StoredObject | null>;
   /**

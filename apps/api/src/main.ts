@@ -90,6 +90,7 @@ import {
   postgresMediaStore,
   postgresPreferencesStore,
   postgresProfileStore,
+  createVariantSigner,
 } from './modules/member-profile';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
@@ -127,6 +128,12 @@ import {
 } from './platform/rate-limit';
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
+import { createMemberReveals, createRevealStore } from './modules/member-administration';
+import {
+  createMember360Store,
+  createRowReveals,
+  createRowRevealStore,
+} from './modules/member-administration';
 import {
   createWebhookIntake,
   pendingRowWebhookQueue,
@@ -450,9 +457,17 @@ const profilePreferences = createPreferencesService({
   store: postgresPreferencesStore(database),
   entitlements: memberEntitlements,
 });
+// P-0407: signed GETs of processed media renditions (variants bucket only), for the member's own
+// slots; without storage the slots carry no URL.
+const variantSigner = exportsStorage
+  ? createVariantSigner({
+      storage: exportsStorage,
+      ttlSeconds: () => platformConfig.remoteConfig.getOr('media.variant_url_ttl_seconds', 300),
+    })
+  : undefined;
 // MOD-04-API-01: the member's own profile; bio, job title and employer through the abuse rules.
 const memberProfile = createProfileService({
-  store: postgresProfileStore(database),
+  store: postgresProfileStore(database, variantSigner ? { signer: variantSigner } : {}),
   entitlements: memberEntitlements,
   abuse: createAbuseRuleEvaluator({
     source: postgresAbuseRuleSource(database),
@@ -465,7 +480,7 @@ const memberProfile = createProfileService({
 // `processing` rows (MOD-04-WRK-01): the API's login cannot reach the pg-boss schema.
 const memberMedia = exportsStorage
   ? createMediaService({
-      store: postgresMediaStore(database),
+      store: postgresMediaStore(database, variantSigner ? { signer: variantSigner } : {}),
       storage: exportsStorage,
       entitlements: memberEntitlements,
       queue: pendingRowMediaQueue,
@@ -660,6 +675,13 @@ const app = createApp({
     notificationAnnouncements: { repository: createAnnouncementRepository(adminDatabase) },
     notificationLogs: createDeliveryLogs({ database: adminDatabase }),
     console: { repository: createConsoleRepository(adminDatabase) },
+    // MOD-05-API-01: the PII reveal on the admin pool.
+    memberAdmin: { reveals: createMemberReveals({ store: createRevealStore(adminDatabase) }) },
+    // MOD-05-API-03a: Member 360 and the row-level reveal on the admin pool.
+    member360: {
+      reads: createMember360Store(adminDatabase),
+      rowReveals: createRowReveals({ store: createRowRevealStore(adminDatabase) }),
+    },
     configAdmin: {
       repository: createConfigAdminRepository(adminDatabase),
       dropFlagCache: async () => {
