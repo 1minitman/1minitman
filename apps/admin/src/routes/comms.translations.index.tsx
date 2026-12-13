@@ -6,29 +6,26 @@ import {
   Notice,
   SegmentedControl,
   Select,
-  StatusBadge,
   TextInput,
   useToast,
   type DataTableColumn,
   type DataTableSort,
-  type StatusForm,
-  type StatusTone,
 } from '@1minitman/ui-web';
 import type { AppLocale } from '@1minitman/contracts';
 import { useQuery } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
+import { Link, createFileRoute } from '@tanstack/react-router';
 import { Search } from 'lucide-react';
 import { useState } from 'react';
 import { LoadFailed, Loading } from '../access/rbac-ui';
 import { translationsQuery, usePublish, type PublishOutcome } from '../comms/translation-queries';
+import { LOCALE_HEADER, StateBadge } from '../comms/translation-ui';
 import { lastPage, pageRows, pagerText } from '../lib/catalogues';
-import { t, type MessageKey } from '../lib/i18n';
+import { t } from '../lib/i18n';
 import { dataTableLabels } from '../lib/labels';
 import { problemMessage, problemOf } from '../lib/problem';
 import { LIMITS } from '../lib/rbac';
 import {
   FILTER_LABEL,
-  STATE_LABEL,
   STATUS_FILTERS,
   TRANSLATED,
   cellState,
@@ -43,7 +40,6 @@ import {
   sortEntries,
   usedByOptions,
   usedByText,
-  type CellState,
   type StatusFilter,
   type TranslationEntry,
 } from '../lib/translations';
@@ -54,8 +50,8 @@ import { useMediaQuery } from '../shell/use-media-query';
 // Pidgin and French and each one's review status, filtered, searched and sorted in the console
 // (GAP-MOD02-124, -125); "Used by" from the key's prefix (rule 21, GAP-MOD02-127). "Publish N
 // reviewed" publishes each locale with something reviewed (GAP-MOD02-128), from 1024 px (Q17).
-// A key opens its own page in MOD-02-ADM-04b.
-export const Route = createFileRoute('/comms/translations')({ component: Translations });
+// Each translated cell opens that key and locale on its own page (A25e, GAP-MOD02-131).
+export const Route = createFileRoute('/comms/translations/')({ component: Translations });
 
 const ANY = '';
 
@@ -198,32 +194,27 @@ function TranslationList({ entries }: { entries: TranslationEntry[] }) {
   );
 }
 
-const BADGE: Record<CellState, { tone?: StatusTone; form?: StatusForm }> = {
-  draft: { form: 'dashed' },
-  machine: { tone: 'warning' },
-  reviewed: { tone: 'info' },
-  published: { tone: 'success' },
-  missing: { tone: 'error' },
-};
-
-const Badge = ({ state }: { state: CellState }) => (
-  <StatusBadge {...BADGE[state]}>{t(STATE_LABEL[state])}</StatusBadge>
-);
-
-const LOCALE_HEADER: Record<AppLocale, MessageKey> = {
-  en: 'admin.translations.column_en',
-  pcm: 'admin.translations.column_pcm',
-  fr: 'admin.translations.column_fr',
-};
-
-/** A translated locale's cell: its text, or English in secondary text where it is missing. */
+/**
+ * A locale's cell: its text, or English in secondary text where it is missing, as a link to the
+ * key's page in that locale (A25e, GAP-MOD02-131).
+ */
 const LocaleCell = ({ entry, locale }: { entry: TranslationEntry; locale: AppLocale }) => {
   const row = entry.rows[locale];
-  const state = cellState(entry, locale);
+  const state = locale === 'en' ? englishBadge(entry) : cellState(entry, locale);
   return (
     <span className="flex flex-col items-start gap-1" data-testid={`translations.${locale}`}>
-      <span className={row ? undefined : 'text-fg-2'}>{row?.value ?? entry.rows.en?.value}</span>
-      <Badge state={state} />
+      <Link
+        to="/comms/translations/$key"
+        params={{ key: entry.key }}
+        search={{ locale }}
+        className={row ? 'underline' : 'text-fg-2 underline'}
+      >
+        {row?.value ?? entry.rows.en?.value}
+        <span className="sr-only">
+          {`, ${t('admin.translations.open_cell', { key: entry.key, locale: t(LOCALE_HEADER[locale]) })}`}
+        </span>
+      </Link>
+      {state ? <StateBadge state={state} /> : null}
     </span>
   );
 };
@@ -253,21 +244,21 @@ function TranslationTable({
       header: t('admin.translations.column_key'),
       priority: true,
       sortable: true,
-      cell: (entry) => <span className="font-mono text-body-sm break-all">{entry.key}</span>,
+      cell: (entry) => (
+        <Link
+          to="/comms/translations/$key"
+          params={{ key: entry.key }}
+          className="font-mono text-body-sm break-all underline"
+        >
+          {entry.key}
+        </Link>
+      ),
     },
     {
       id: 'en',
       header: t(LOCALE_HEADER.en),
       priority: true,
-      cell: (entry) => {
-        const badge = englishBadge(entry);
-        return (
-          <span className="flex flex-col items-start gap-1" data-testid="translations.en">
-            <span>{entry.rows.en?.value}</span>
-            {badge ? <Badge state={badge} /> : null}
-          </span>
-        );
-      },
+      cell: (entry) => <LocaleCell entry={entry} locale="en" />,
     },
     ...TRANSLATED.map((locale) => ({
       id: locale,
