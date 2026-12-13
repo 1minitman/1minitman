@@ -8,5 +8,6 @@ export * from './identity';
 export * from './moderation';
 export * from './notifications';
 export * from './platform';
+export * from './profile';
 export * from './types';
 export * from './webhooks';

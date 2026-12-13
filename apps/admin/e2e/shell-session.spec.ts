@@ -51,7 +51,8 @@ test.describe('navigation by permission', () => {
     await openShell(page, '/access/audit', {
       console: { permissions: ['audit.read'], roleKeys: ['auditor'] },
     });
-    // Admin & Access: Audit log, and the two pages every admin has. No other group.
+    // Admin & Access: Audit log and Sign-in log, and the two pages every admin has. No other
+    // group.
     await expect(nav(page).locator('[data-testid^="shell.nav.group."]')).toHaveText([
       'Admin & Access',
     ]);
@@ -59,6 +60,7 @@ test.describe('navigation by permission', () => {
       'Approvals',
       'Audit log',
       'Sessions & security',
+      'Sign-in log',
     ]);
     await page.getByTestId('shell.palette.open').click();
     const palette = page.getByTestId('shell.palette');

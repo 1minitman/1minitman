@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { ProblemError } from '../errors';
 import { withOutboundTimeout } from '../outbound';
 import {
@@ -7,6 +8,7 @@ import {
   DEFAULT_DOWNLOAD_URL_SECONDS,
   DEFAULT_UPLOAD_URL_SECONDS,
   type Bucket,
+  type ObjectDigest,
   type ObjectRef,
   type ObjectStorage,
 } from './port';
@@ -24,6 +26,11 @@ import {
  * `vendors.r2.timeout_ms` config key exists (GAP-STD16-02 proposes 5000 ms as the default).
  */
 export const DEFAULT_STORAGE_TIMEOUT_MS = 5000;
+/**
+ * **Recommendation** (GAP-MOD04-11): the timeout of `digest`, which reads a whole object of up to
+ * 100 MB. One minute covers that at about 15 Mbit/s between the API and R2.
+ */
+export const DEFAULT_DIGEST_TIMEOUT_MS = 60_000;
 
 export interface R2StorageConfig {
   /** `https://<account-id>.r2.cloudflarestorage.com`, or the local stand-in's address. */
@@ -33,6 +40,8 @@ export interface R2StorageConfig {
   /** Real bucket name for each logical bucket. */
   buckets: Record<Bucket, string>;
   timeoutMs?: number;
+  /** The timeout of `digest`; `DEFAULT_DIGEST_TIMEOUT_MS` when absent. */
+  digestTimeoutMs?: number;
   /** Injected for tests. */
   now?: () => Date;
   fetch?: typeof fetch;
@@ -130,6 +139,47 @@ export const createR2Storage = (config: R2StorageConfig): ObjectStorage => {
         contentType: res.headers.get('content-type') ?? '',
         etag: res.headers.get('etag') ?? '',
       };
+    },
+
+    digest: async (ref, options) => {
+      assertObjectKey(ref.key);
+      const url = new URL(objectPath(bucketName(ref.bucket), ref.key), `${endpoint}/`);
+      const timeout = {
+        provider: PROVIDER,
+        timeoutMs: config.digestTimeoutMs ?? DEFAULT_DIGEST_TIMEOUT_MS,
+      };
+      return withOutboundTimeout(timeout, async (signal): Promise<ObjectDigest> => {
+        const signed = signRequest(credentials, { method: 'GET', url, now: now() });
+        const res = await doFetch(url, { method: 'GET', headers: signed, signal });
+        if (res.status === 404) {
+          await res.body?.cancel();
+          return { outcome: 'missing' };
+        }
+        if (!res.ok || !res.body) {
+          await res.body?.cancel();
+          throw failed('get', res.status);
+        }
+        const declared = Number(res.headers.get('content-length') ?? '');
+        if (Number.isFinite(declared) && declared > options.maxBytes) {
+          await res.body.cancel();
+          return { outcome: 'too_large' };
+        }
+        // Chunk by chunk: the object is never held whole, and reading stops past the ceiling.
+        const hash = createHash('sha256');
+        let bytes = 0;
+        const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          bytes += value.byteLength;
+          if (bytes > options.maxBytes) {
+            await reader.cancel();
+            return { outcome: 'too_large' };
+          }
+          hash.update(value);
+        }
+        return { outcome: 'hashed', sha256: hash.digest('hex'), bytes };
+      });
     },
 
     copy: async (from, to) => {
