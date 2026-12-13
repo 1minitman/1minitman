@@ -1,8 +1,10 @@
 import { backupSettingsFromProcess } from '../backups/settings';
 import type { JobDefinition } from '../platform/job';
 import { adminBreakGlassExpire } from './admin-break-glass-expire';
+import { adminGrantsExpireAudit } from './admin-grants-expire-audit';
 import { approvalsExpire } from './approvals-expire';
 import { auditVerifyChain } from './audit-verify-chain';
+import { casesReleaseStale } from './cases-release-stale';
 import { authDeviceChallengesExpire } from './auth-device-challenges-expire';
 import { authOnboardingPurge } from './auth-onboarding-purge';
 import { createBackupsDump } from './backups-dump';
@@ -10,7 +12,9 @@ import { createExportsAdminBuild } from './exports-admin-build';
 import { createExportsAdminPurge } from './exports-admin-purge';
 import { createI18nPublishCheck, snapshotSourceFromProcess } from './i18n-publish';
 import { exportStorageFromProcess } from '../exports/settings';
-import { createFaceTemplateDelete, faceTemplateDeleteFromProcess } from './face-template-delete';
+import { placeholderProvidersFromProcess } from '../media/placeholders';
+import { mediaStorageFromProcess } from '../media/settings';
+import { createMediaProcess } from './media-process';
 import { deliverySettingsFromProcess } from '../notifications/settings';
 import { createNotificationsDeliver } from './notifications-deliver';
 import { partitionsEnsure } from './partitions-ensure';
@@ -25,6 +29,11 @@ export { pendingJobs } from './pending';
  * `worker_jobs` (A31), not here. Nothing else changes (the runner is closed to modification).
  */
 export const jobs: JobDefinition[] = [
+  // MOD-04-WRK-01: PLACEHOLDER providers (GAP-MOD04-15) until the owner chooses them (GAP-MOD04-04).
+  createMediaProcess({
+    storage: mediaStorageFromProcess,
+    providers: placeholderProvidersFromProcess,
+  }) as JobDefinition,
   partitionsEnsure,
   partitionsRetain,
   // Settings are read when the job runs, so a worker without them still starts.
@@ -45,12 +54,14 @@ export const jobs: JobDefinition[] = [
   }),
   // Break-glass closes when its grant ends (MOD-01-API-09 (c), TRX-123).
   adminBreakGlassExpire,
+  // A time-limited role grant's end, in the audit log (TRX-198).
+  adminGrantsExpireAudit,
   // Outbox e-mail (MOD-11-WRK-01a, TRX-149): settings read when each run starts.
   createNotificationsDeliver({ settings: deliverySettingsFromProcess }),
   // MOD-02-WRK-01 (TRX-153): vendor probes and the OTP failover; the snapshot integrity check,
   // whose bucket or directory is read when each run starts.
   createVendorHealth({ fetcher: fetch }),
   createI18nPublishCheck({ source: snapshotSourceFromProcess }),
-  // Rule 21 at the vendor after a biometric consent withdrawal (MOD-06-API-06, TRX-225).
-  createFaceTemplateDelete({ deps: faceTemplateDeleteFromProcess }),
+  // The shared stale-claim release of every review queue (MOD-04-API-05, TRX-206; R16, R29).
+  casesReleaseStale,
 ];
