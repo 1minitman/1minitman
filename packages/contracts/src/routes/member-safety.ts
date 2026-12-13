@@ -41,7 +41,8 @@ export const reportCreateRoute = createRoute({
   description:
     'Rule 6: 20 a day (`reports.user`, 429); never oneself (422 `validation`, field code `self`). ' +
     'An unknown or inactive `reason_key` is 422 `validation` (`not_allowed`). A subject the caller ' +
-    'cannot see, including one hidden by a block either way, is 404 `not_found`. Each screenshot is ' +
+    'cannot see, including one hidden by a block by the reported member, is 404 `not_found`; a ' +
+    'member the caller has blocked can still be reported. Each screenshot is ' +
     "the caller's own completed `evidence` upload (404 otherwise; 409 `media_not_ready` while it is " +
     'processing). Rules 2–5: severity and due time come from the reason; a report from a chat with ' +
     '`include_messages` freezes the last `reports.evidence_message_count` (50) messages, a call ' +

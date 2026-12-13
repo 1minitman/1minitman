@@ -10619,7 +10619,6 @@
         "x-rate-limit-policy": null,
         "summary": "The Black Badge application (B0)",
         "description": "The open application (else the latest), the price and the pending action. Creates no row (TRX-220: the first step call does).",
-        "x-1mm-status": "not-built",
         "responses": {
           "200": {
             "description": "The overview.",
@@ -10674,7 +10673,6 @@
         "x-rate-limit-policy": null,
         "summary": "Save vibe tags (B7)",
         "description": "Replaces the member’s 3–10 vibe tags. With `badge_context` and no open application, also creates the draft (TRX-220); the `vibe` step is done when an application is open.",
-        "x-1mm-status": "not-built",
         "requestBody": {
           "required": true,
           "content": {
@@ -10752,7 +10750,6 @@
         "x-rate-limit-policy": null,
         "summary": "Vibe suggestions from the bio (B7)",
         "description": "TRX-070: the bio matched against `vibe_tags.aliases` on the server; no vendor.",
-        "x-1mm-status": "not-built",
         "responses": {
           "200": {
             "description": "Suggested tag ids.",
@@ -12065,7 +12062,7 @@
         ],
         "x-rate-limit-policy": "reports.user",
         "summary": "Report a person or content (H3)",
-        "description": "Rule 6: 20 a day (`reports.user`, 429); never oneself (422 `validation`, field code `self`). An unknown or inactive `reason_key` is 422 `validation` (`not_allowed`). A subject the caller cannot see, including one hidden by a block either way, is 404 `not_found`. Each screenshot is the caller's own completed `evidence` upload (404 otherwise; 409 `media_not_ready` while it is processing). Rules 2–5: severity and due time come from the reason; a report from a chat with `include_messages` freezes the last `reports.evidence_message_count` (50) messages, a call report its time and duration only; the report creates or joins one case. Rule 7: `also_block` files the report with `also_blocked` and blocks the reported member in the same transaction. An `Idempotency-Key` makes a retry answer the first report. The reported member is never told, by any channel (rule 1).",
+        "description": "Rule 6: 20 a day (`reports.user`, 429); never oneself (422 `validation`, field code `self`). An unknown or inactive `reason_key` is 422 `validation` (`not_allowed`). A subject the caller cannot see, including one hidden by a block by the reported member, is 404 `not_found`; a member the caller has blocked can still be reported. Each screenshot is the caller's own completed `evidence` upload (404 otherwise; 409 `media_not_ready` while it is processing). Rules 2–5: severity and due time come from the reason; a report from a chat with `include_messages` freezes the last `reports.evidence_message_count` (50) messages, a call report its time and duration only; the report creates or joins one case. Rule 7: `also_block` files the report with `also_blocked` and blocks the reported member in the same transaction. An `Idempotency-Key` makes a retry answer the first report. The reported member is never told, by any channel (rule 1).",
         "x-1mm-status": "not-built",
         "parameters": [
           {
