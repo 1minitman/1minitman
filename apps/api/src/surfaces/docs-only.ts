@@ -7,8 +7,6 @@ import {
   badgeStatusRoute,
   badgeSubmitRoute,
   BUILD_STATUS_EXTENSION,
-  myVerificationRoute,
-  withdrawFaceRoute,
 } from '@1minitman/contracts/routes';
 import type { Router } from '../platform/http/router';
 
@@ -32,9 +30,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   badgeSubmitRoute,
   badgeStatusRoute,
   badgeFixRoute,
-  // MOD-06-API-06
-  myVerificationRoute,
-  withdrawFaceRoute,
 ] as const;
 
 /** Registers the docs-only routes in `router`'s OpenAPI registry; mounts no handler. */
