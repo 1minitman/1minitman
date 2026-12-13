@@ -78,6 +78,13 @@ export {
 } from './otp-sms';
 export type { FailoverState, OtpSmsSettings, QuerySql } from './otp-sms';
 export { PUBLIC_REMOTE_CONFIG_KEYS, REMOTE_CONFIG_KEYS } from './generated/remote-config-keys';
+export {
+  CLAIM_TIMEOUT_DEFAULT_MINUTES,
+  CLAIM_TIMEOUT_KEY,
+  claimTimeoutMinutes,
+  releaseStaleClaims,
+} from './review-claims';
+export type { ReleasedClaim } from './review-claims';
 export type { RemoteConfigKey, RemoteConfigValue } from './generated/remote-config-keys';
 export type {
   RemoteConfigKeySpec,
@@ -132,3 +139,24 @@ export type {
 // MOD-08-API-03 (P-0446, TRX-247): opening the intro through `open_intro()` (migration 0079).
 export { openIntro } from './messaging';
 export type { OpenIntroInput, OpenIntroResult } from './messaging';
+export {
+  DEFAULT_STRENGTH_WEIGHTS,
+  parseStrengthWeights,
+  profileStrength,
+  readStrengthInputs,
+  readStrengthWeights,
+  recomputeProfileStrength,
+  STRENGTH_ELEMENTS,
+  STRENGTH_PHOTO_TARGET,
+  STRENGTH_PROMPT_TARGET,
+  strengthPlanOfRole,
+  strengthShares,
+  writeStrength,
+} from './profile-strength';
+export type {
+  Strength,
+  StrengthElement,
+  StrengthInputs,
+  StrengthPlan,
+  StrengthWeights,
+} from './profile-strength';
