@@ -7,7 +7,8 @@
 --      * a legal hold (live or pending approval: has_legal_hold) on the conversation, or on either
 --        member of it;
 --      * a report that concerns it, that is, about this message (subject message), or by one member
---        of the pair about the other (subject user, reporter and reported both in the pair), when
+--        of the pair about the other (any subject: user, message, dm_request, call; reporter and
+--        reported both in the pair), when
 --        that report is unresolved (open, triaged, in_review), is under a legal hold itself, or
 --        asked for messages (include_messages) while no message snapshot was frozen for it
 --        (report_evidence): the source stays until the evidence exists.
@@ -15,7 +16,8 @@
 -- 2. purge_messages(batch): one batch of each pass, every row claimed with FOR UPDATE SKIP LOCKED
 --    so two runs never take the same rows, held rows left alone:
 --      a. delete the messages of conversations closed `chat.closed_purge_days` ago (attachments and
---         reactions cascade; the conversation row stays);
+--         reactions cascade; the conversation row stays, and loses its last_message_preview, which
+--         may quote a purged message);
 --      b. erase the body of messages deleted `chat.deleted_erase_days` ago (body NULL on a deleted
 --         row: the one change 0087's trigger allows);
 --      c. delete message_client_ids older than `chat.client_ids_retention_days` (idempotency keys);
@@ -48,8 +50,7 @@ LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
             OR EXISTS (
               SELECT 1 FROM reports r
                WHERE ((r.subject_type = 'message' AND r.subject_id = p_message)
-                      OR (r.subject_type = 'user'
-                          AND r.reported_user_id IN (c.user_a, c.user_b)
+                      OR (r.reported_user_id IN (c.user_a, c.user_b)
                           AND r.reporter_id IN (c.user_a, c.user_b)))
                  AND (r.status IN ('open', 'triaged', 'in_review')
                       OR has_legal_hold('report', r.id)
@@ -80,6 +81,7 @@ DECLARE
   v_failures int := 0;
   v_off int := 0;
   v_held_part int;
+  v_touched uuid[];
 BEGIN
   IF p_batch IS NULL OR p_batch < 1 OR p_batch > 10000 THEN
     RAISE EXCEPTION 'batch out of range' USING ERRCODE = '22023';
@@ -100,9 +102,16 @@ BEGIN
     ), gone AS (
       DELETE FROM messages x USING due
        WHERE x.conversation_id = due.conversation_id AND x.id = due.id AND x.created_at = due.created_at
-      RETURNING 1
+      RETURNING x.conversation_id
     )
-    SELECT count(*) INTO v_deleted FROM gone;
+    SELECT count(*), coalesce(array_agg(DISTINCT conversation_id), '{}'::uuid[])
+      INTO v_deleted, v_touched FROM gone;
+    -- The preview (up to 120 characters of the last text) may quote a purged message, so any
+    -- conversation this pass deleted from loses it, held messages or not; a closed conversation
+    -- shows no preview.
+    UPDATE conversations c SET last_message_preview = NULL
+     WHERE c.id = ANY (v_touched)
+       AND c.last_message_preview IS NOT NULL;
     SELECT count(*) INTO v_held_part FROM (
       SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id
        WHERE c.state = 'closed'

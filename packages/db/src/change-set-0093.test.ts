@@ -200,7 +200,7 @@ describe.skipIf(!ready)('migration 0093: the message purge', () => {
     expect(seen.held).toBe(true);
   });
 
-  test('reports: unresolved about the message or between the pair keep it; resolved with its snapshot frees it, other evidence does not; a report by someone else does not hold', async () => {
+  test('reports: unresolved about the message or between the pair (any subject) keep it; resolved with its snapshot frees it, other evidence does not; a report by someone else does not hold', async () => {
     const seen = await inRollback(async (tx) => {
       await setDays(tx, 'chat.closed_purge_days', 30);
       const aboutMessage = await closedThread(tx, 40);
@@ -212,6 +212,12 @@ describe.skipIf(!ready)('migration 0093: the message purge', () => {
         status: 'triaged',
         include: false,
       });
+      // Filed by nobody in the pair (reporter gone: SET NULL): only the message itself is held.
+      const systemReport = await closedThread(tx, 40);
+      await tx`INSERT INTO reports (reporter_id, reported_user_id, subject_type, subject_id, context, reason_key,
+                                    include_messages, status, severity, sla_due_at)
+               VALUES (NULL, ${systemReport.b}, 'message', ${systemReport.messages[1]!}, 'chat_actions', 'other',
+                       false, 'open', 2, now() + interval '1 day')`;
       const betweenPair = await closedThread(tx, 40);
       await report(tx, {
         subjectType: 'user',
@@ -262,6 +268,7 @@ describe.skipIf(!ready)('migration 0093: the message purge', () => {
       return await Promise.all(
         [
           aboutMessage,
+          systemReport,
           betweenPair,
           noSnapshot,
           otherEvidence,
@@ -271,8 +278,10 @@ describe.skipIf(!ready)('migration 0093: the message purge', () => {
         ].map((t) => left(tx, t.conversation)),
       );
     });
-    // A report about one message keeps that message; its sibling goes.
-    expect(seen).toEqual([1, 2, 2, 2, 0, 0, 0]);
+    // A pair member's report about one message keeps the whole thread (any subject between the
+    // pair holds); a report about a message by nobody in the pair keeps that message, and its
+    // sibling goes.
+    expect(seen).toEqual([2, 1, 2, 2, 2, 0, 0, 0]);
   });
 
   test('erase: a deleted message’s body goes after chat.deleted_erase_days, unless held; a live one never', async () => {
@@ -331,6 +340,51 @@ describe.skipIf(!ready)('migration 0093: the message purge', () => {
       return { keys, fails };
     });
     expect(seen).toEqual({ keys: { old: 0, fresh: 1 }, fails: { old: 0, fresh: 1 } });
+  });
+
+  test('a conversation the pass deleted from loses its preview, even with a held message left; one untouched keeps it', async () => {
+    const seen = await inRollback(async (tx) => {
+      await setDays(tx, 'chat.closed_purge_days', 30);
+      const emptied = await closedThread(tx, 40);
+      // The older message is held (a report about it by nobody in the pair); the last one, which
+      // the preview quotes, is purged.
+      const partly = await closedThread(tx, 40);
+      await tx`INSERT INTO reports (reporter_id, reported_user_id, subject_type, subject_id, context, reason_key,
+                                    include_messages, status, severity, sla_due_at)
+               VALUES (NULL, ${partly.a}, 'message', ${partly.messages[0]!}, 'chat_actions', 'other',
+                       false, 'open', 2, now() + interval '1 day')`;
+      const held = await closedThread(tx, 40);
+      await hold(tx, 'user', held.a);
+      const ids = [emptied.conversation, partly.conversation, held.conversation];
+      await tx`UPDATE conversations SET last_message_preview = 'second' WHERE id = ANY (${tx.array(ids)}::uuid[])`;
+      await purge(tx);
+      const rows = await tx<{ id: string; preview: string | null }[]>`
+        SELECT id::text AS id, last_message_preview AS preview FROM conversations
+         WHERE id = ANY (${tx.array(ids)}::uuid[])`;
+      const by = Object.fromEntries(rows.map((r) => [r.id, r.preview]));
+      return {
+        previews: ids.map((id) => by[id]),
+        partlyLeft: await left(tx, partly.conversation),
+      };
+    });
+    expect(seen).toEqual({ previews: [null, null, 'second'], partlyLeft: 1 });
+  });
+
+  test('the operational passes take at most a batch too', async () => {
+    const seen = await inRollback(async (tx) => {
+      await setDays(tx, 'chat.closed_purge_days', null);
+      await setDays(tx, 'chat.deleted_erase_days', null);
+      const t = await closedThread(tx, 1);
+      for (let i = 0; i < 3; i += 1) {
+        await tx`INSERT INTO message_client_ids (sender_id, client_msg_id, conversation_id, message_id, created_at)
+                 VALUES (${t.a}, ${crypto.randomUUID()}, ${t.conversation}, ${t.messages[0]!}, now() - interval '8 days')`;
+        await tx`INSERT INTO message_failures (sender_id, client_msg_id, reason, created_at)
+                 VALUES (${t.a}, ${crypto.randomUUID()}, 'rate_limited', now() - interval '31 days')`;
+      }
+      const result = await purge(tx, 1);
+      return [result.o_client_ids, result.o_failures];
+    });
+    expect(seen).toEqual([1, 1]);
   });
 
   test('a batch takes at most its size; the batch is bounded', async () => {
