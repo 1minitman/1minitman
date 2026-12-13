@@ -1,3 +1,5 @@
+import { mountBadgeRoutes, type BadgeStore } from '../modules/verification';
+import { registerDocsOnlyMemberRoutes } from './docs-only';
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
 import { mountAdminAccessRoutes, type AdminAccessRoutesDeps } from '../modules/admin-access';
 import {
@@ -7,6 +9,12 @@ import {
   type MemberOptionsSource,
 } from '../modules/catalogues';
 import { mountEventRoutes, type EventIngest } from '../modules/analytics';
+import { mountMemberAdminRoutes, type MemberReveals } from '../modules/member-administration';
+import {
+  mountMember360Routes,
+  type Member360Reads,
+  type RowReveals,
+} from '../modules/member-administration';
 import {
   mountAccountRoutes,
   mountMemberSetupRoutes,
@@ -245,6 +253,8 @@ export interface SurfaceDeps {
   /** MOD-03-API-03b: `PATCH /v1/me/onboarding`, `POST /v1/me/onboarding/complete`. Absent, 503. */
   memberOnboarding?: Onboarding;
   memberSetup?: MemberSetup;
+  /** MOD-06-API-02: the badge overview and the member's vibes. Absent, the routes answer 503. */
+  memberBadge?: BadgeStore;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
@@ -263,6 +273,17 @@ export interface SurfaceDeps {
   inboxChanged?: (memberId: string) => Promise<void>;
   /** MOD-18-API-02: `POST /v1/events`. Absent, it answers 503 after its guards. */
   analyticsEvents?: EventIngest;
+  /**
+   * MOD-05 member administration on the admin login. API-01: the PII reveal
+   * (`POST /admin/v1/members/{id}/pii/reveal`). Absent, it answers 503 after its guard.
+   */
+  memberAdmin?: { reveals?: MemberReveals };
+  /**
+   * MOD-05-API-03a: Member 360 (`GET /admin/v1/members/{id}` and its 03a tabs) and the row-level
+   * reveal on the reveal route. Absent, the reads answer 503 after their guard, and so does a
+   * reveal naming a row.
+   */
+  member360?: { reads?: Member360Reads; rowReveals?: RowReveals };
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
@@ -320,6 +341,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       ...(deps.memberSetup ? { setup: deps.memberSetup } : {}),
     });
+    // MOD-06-API-02: B0 and B7.
+    mountBadgeRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberBadge ? { badge: deps.memberBadge } : {}),
+    });
+    // Not built yet: in the document only, 404 at runtime (docs-only.ts).
+    registerDocsOnlyMemberRoutes(router);
     mountPhoneSignInRoutes(router, {
       rateLimits: deps.rateLimits,
       ...(deps.memberPhone ? { phone: deps.memberPhone } : {}),
@@ -446,6 +474,15 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
         ? { repository: deps.notificationAnnouncements.repository }
         : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    mountMemberAdminRoutes(router, {
+      guards: deps.auth.admin,
+      ...(deps.memberAdmin?.reveals ? { reveals: deps.memberAdmin.reveals } : {}),
+      ...(deps.member360?.rowReveals ? { rowReveals: deps.member360.rowReveals } : {}),
+    });
+    mountMember360Routes(router, {
+      guards: deps.auth.admin,
+      ...(deps.member360?.reads ? { reads: deps.member360.reads } : {}),
     });
     mountPlatformAdminRoutes(router, {
       guards: deps.auth.admin,

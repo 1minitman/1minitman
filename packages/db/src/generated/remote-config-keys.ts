@@ -112,6 +112,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: 72,
     group: 'admin',
   },
+  'admin.member360_overview_items': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'items',
+    min: 1,
+    max: 25,
+    group: 'admin',
+  },
   'admin.password_min_length': {
     valueType: 'int',
     isPublic: false,
@@ -797,6 +806,15 @@ export const REMOTE_CONFIG_KEYS = {
     group: 'presence',
   },
   'media.upload.url_ttl_seconds': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'seconds',
+    min: 60,
+    max: 3600,
+    group: 'presence',
+  },
+  'media.variant_url_ttl_seconds': {
     valueType: 'int',
     isPublic: false,
     permissionKey: 'config.remote',

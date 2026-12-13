@@ -1,0 +1,202 @@
+import { MEDIA_PROCESS_JOB, MediaProcessJobSchema } from '@1minitman/contracts';
+import {
+  recomputeProfileStrength,
+  strengthPlanOfRole,
+  withWorkerTx,
+  type Database,
+  type Tx,
+} from '@1minitman/db';
+import { getObjectBytes, putObject, sha256Hex, type ObjectTarget } from '@1minitman/storage';
+import { sql } from 'drizzle-orm';
+import { decide, SCHEMA_CLIP_MAX_MS, SCHEMA_VOICE_MAX_MS, type Outcome } from '../media/decide';
+import type { MediaProviders, ProcessedKind, Rendition } from '../media/ports';
+import type { MediaStorage } from '../media/settings';
+import { defineJob } from '../platform/job';
+
+/*
+ * `media.process` (MOD-04-WRK-01; MOD-04 plan §4.2, §4.3 rules 9–13; TRX-205). The API writes the
+ * asset as `processing` when the upload is complete (MOD-04-API-04); the pipeline poller sends it
+ * here as `{ media_id }`. One attempt: read the upload from quarantine, re-encode it (metadata
+ * stripped), store the renditions, match the face, moderate, and record where it ends. An asset that
+ * is no longer waiting for processing is left alone, so a repeat is a no-op.
+ */
+
+/** An asset the pipeline still has to process: `processing` with a pending face match or moderation. */
+export const UNPROCESSED = sql`status = 'processing' AND deleted_at IS NULL
+  AND (face_match = 'pending' OR moderation_status = 'pending')`;
+
+interface AssetRow {
+  id: string;
+  user_id: string;
+  kind: ProcessedKind;
+  mime_type: string;
+  storage_key: string;
+}
+
+const PROCESSED_KINDS = new Set<string>(['photo', 'clip', 'voice_prompt']);
+
+const loadAsset = async (database: Database, mediaId: string): Promise<AssetRow | null> => {
+  const [row] = await withWorkerTx(database, (tx) =>
+    tx.execute<Record<string, unknown>>(sql`
+      SELECT id::text AS id, user_id::text AS user_id, kind::text AS kind, mime_type, storage_key
+        FROM media_assets WHERE id = ${mediaId}::uuid AND ${UNPROCESSED}`),
+  );
+  if (!row || !PROCESSED_KINDS.has(String(row.kind))) return null;
+  return row as unknown as AssetRow;
+};
+
+const configSeconds = async (tx: Tx, key: string, fallback: number): Promise<number> => {
+  const [row] = await tx.execute<{ value: unknown }>(
+    sql`SELECT value FROM remote_config WHERE key = ${key}`,
+  );
+  const value = Number(row?.value);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+};
+
+/**
+ * The duration to store: the schema refuses a clip above 30 s and a recording above 20 s, so a
+ * longer one (rejected for it, rule 13) is stored without a duration.
+ */
+export const storableDuration = (kind: ProcessedKind, durationMs: number | null): number | null => {
+  if (durationMs === null) return null;
+  if (kind === 'clip' && durationMs > SCHEMA_CLIP_MAX_MS) return null;
+  if (kind === 'voice_prompt' && durationMs > SCHEMA_VOICE_MAX_MS) return null;
+  return durationMs;
+};
+
+/** The `variants` entry of the rendition the face matcher and moderator look at. */
+export const REVIEW_RENDITION = 'review';
+
+/** The variants bucket key of a rendition: the owner's folder, then the asset's. */
+export const renditionKey = (userId: string, mediaId: string, name: string) =>
+  `u/${userId}/${mediaId}/${name}`;
+
+const storeRendition = async (
+  target: ObjectTarget,
+  key: string,
+  rendition: Rendition,
+  signal?: AbortSignal,
+) => {
+  const file = new Blob([rendition.bytes], { type: rendition.mime });
+  await putObject(
+    target,
+    key,
+    { file, sha256: sha256Hex(rendition.bytes), contentType: rendition.mime },
+    signal ? { signal } : {},
+  );
+};
+
+export interface MediaProcessDeps {
+  storage: () => MediaStorage;
+  providers: () => MediaProviders;
+}
+
+export const createMediaProcess = (deps: MediaProcessDeps) =>
+  defineJob({
+    name: MEDIA_PROCESS_JOB,
+    payload: MediaProcessJobSchema,
+    async handle({ media_id: mediaId }, { database, logger, signal }) {
+      const asset = await loadAsset(database, mediaId);
+      if (!asset) return;
+      const storage = deps.storage();
+      if (!storage.ok)
+        throw new Error(`media storage is not configured: ${storage.missing.join(', ')}`);
+      const providers = deps.providers();
+
+      const upload = await getObjectBytes(
+        storage.targets.quarantine,
+        asset.storage_key,
+        signal ? { signal } : {},
+      );
+      if (!upload) throw new Error('the upload is not in quarantine');
+      const transcoded = await providers.transcoder.process({
+        kind: asset.kind,
+        mime: asset.mime_type,
+        bytes: upload,
+      });
+      const first = transcoded.renditions[0];
+      if (!first) throw new Error('the transcoder made no rendition');
+      const variants: Record<string, { key: string; mime: string; bytes: number }> = {};
+      for (const [index, rendition] of transcoded.renditions.entries()) {
+        const key = renditionKey(asset.user_id, asset.id, rendition.name);
+        await storeRendition(storage.targets.variants, key, rendition, signal);
+        // jsonb keeps no key order: the rendition the matcher and moderator see is named `review`,
+        // the one A13's preview signs (agreed with MOD-04-API-05).
+        variants[index === 0 ? REVIEW_RENDITION : rendition.name] = {
+          key,
+          mime: rendition.mime,
+          bytes: rendition.bytes.length,
+        };
+      }
+      const face =
+        asset.kind === 'voice_prompt'
+          ? { result: 'not_required' as const, score: null, faceCount: null }
+          : await providers.faceMatcher.compare({
+              userId: asset.user_id,
+              kind: asset.kind,
+              rendition: first,
+            });
+      const moderation = await providers.moderator.review({ kind: asset.kind, rendition: first });
+
+      const settled = await withWorkerTx(database, async (tx) => {
+        // Taken again under a lock: another attempt may have finished first.
+        const [still] = await tx.execute(sql`
+          SELECT 1 FROM media_assets WHERE id = ${asset.id}::uuid AND ${UNPROCESSED} FOR UPDATE`);
+        if (!still) return null;
+        const outcome: Outcome = decide({
+          kind: asset.kind,
+          durationMs: transcoded.durationMs,
+          clipMaxSeconds: await configSeconds(tx, 'media.clip_max_seconds', 30),
+          voiceMaxSeconds: await configSeconds(tx, 'intro.voice_max_seconds', 20),
+          face: face.result,
+          moderation: moderation.result,
+          colourFilterDetected: transcoded.colourFilterDetected,
+        });
+        // moderation_labels is merged, never replaced: other jobs add their own (WRK-02's transcription).
+        await tx.execute(sql`
+          UPDATE media_assets
+             SET variants = ${JSON.stringify(variants)}::jsonb,
+                 duration_ms = ${storableDuration(asset.kind, transcoded.durationMs)},
+                 width = ${transcoded.width}, height = ${transcoded.height},
+                 face_match = ${face.result}::face_match_t, face_match_score = ${face.score},
+                 face_count = ${face.faceCount},
+                 moderation_status = ${moderation.result === 'rejected' ? 'rejected' : moderation.result}::moderation_status_t,
+                 moderation_labels = moderation_labels || ${JSON.stringify(moderation.labels)}::jsonb,
+                 ai_generated_score = ${moderation.aiGeneratedScore},
+                 colour_filter_detected = ${transcoded.colourFilterDetected},
+                 status = ${outcome.status}::media_status_t
+           WHERE id = ${asset.id}::uuid`);
+        if (outcome.removeSlot) {
+          await tx.execute(sql`DELETE FROM profile_media WHERE media_id = ${asset.id}::uuid`);
+        } else if (outcome.hideSlot) {
+          // A main photo cannot be hidden (CHECK); only active media is shown, so it waits as it is.
+          await tx.execute(sql`
+            UPDATE profile_media SET hidden_reason = 'moderation'
+             WHERE media_id = ${asset.id}::uuid AND NOT is_main`);
+        }
+        for (const kind of outcome.cases) {
+          await tx.execute(sql`
+            INSERT INTO moderation_cases (kind, subject_user_id, source_table, source_id, country, sla_due_at)
+            SELECT ${kind}::case_kind_t, u.id, 'media_assets', ${asset.id}::uuid, u.country,
+                   now() + make_interval(hours => COALESCE((
+                     SELECT (value #>> '{}')::int FROM remote_config WHERE key = 'media.review_sla_hours'), 24))
+              FROM users u WHERE u.id = ${asset.user_id}::uuid
+            ON CONFLICT (kind, source_table, source_id) DO NOTHING`);
+        }
+        if (outcome.status !== 'processing') {
+          await recomputeProfileStrength(
+            tx,
+            asset.user_id,
+            await strengthPlanOfRole(tx, asset.user_id),
+          );
+        }
+        return outcome;
+      });
+      if (settled)
+        logger.info('media processed', {
+          media_id: asset.id,
+          kind: asset.kind,
+          outcome: settled.reason,
+        });
+    },
+  });

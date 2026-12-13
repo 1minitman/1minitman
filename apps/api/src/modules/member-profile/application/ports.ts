@@ -30,6 +30,9 @@ export interface MediaSlotRow {
   face_match: string;
   moderation_status: string;
   hidden_reason: string | null;
+  /** A short-lived signed GET of the processed rendition; null while still processing (P-0407). */
+  url: string | null;
+  url_expires_at: string | null;
 }
 
 export type ProfileUpdate =
