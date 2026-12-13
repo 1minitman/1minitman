@@ -137,12 +137,35 @@ describe.skipIf(!ready)('migration 0085: skip_intro()', () => {
     const i = await intro();
     expect((await skip(i.b, i.a, i.id, null)).error).toBe('42501 actor mismatch');
     expect((await skip(null, i.a, i.id, null)).error).toBe('42501 member context required');
+    // Refused before anything is read: a decided intro answers the same, not already_decided.
+    const decided = await intro({ status: 'decided' });
+    expect((await skip(decided.b, decided.a, decided.id, null)).error).toBe('42501 actor mismatch');
+    // And nothing changed.
+    const [row] = await owner<{ status: string; convs: number }[]>`
+      SELECT status::text AS status,
+             (SELECT count(*)::int FROM conversations WHERE intro_session_id = ${i.id}::uuid) AS convs
+        FROM intro_sessions WHERE id = ${i.id}::uuid`;
+    expect(row).toEqual({ status: 'waiting', convs: 0 });
   });
 
   test('a non-participant is refused, as is an unknown session', async () => {
     const i = await intro();
     const outsider = await user();
     expect((await skip(outsider, outsider, i.id, null)).error).toBe('42501 not a participant');
+    // Refused before the intro's state is read: an outsider on a decided or a blocked intro gets
+    // 42501 too, not already_decided or blocked (the slot call refuses outsiders as well, so only an
+    // intro that stops earlier tells the two checks apart).
+    const decided = await intro({ status: 'decided' });
+    expect((await skip(outsider, outsider, decided.id, null)).error).toBe(
+      '42501 not a participant',
+    );
+    const blocked = await intro();
+    await owner`
+      INSERT INTO blocks (blocker_id, blocked_id, surface)
+      VALUES (${blocked.a}::uuid, ${blocked.b}::uuid, 'chat_actions')`;
+    expect((await skip(outsider, outsider, blocked.id, null)).error).toBe(
+      '42501 not a participant',
+    );
     expect((await skip(outsider, outsider, crypto.randomUUID(), null)).error).toBe(
       '42501 not a participant',
     );
@@ -165,6 +188,27 @@ describe.skipIf(!ready)('migration 0085: skip_intro()', () => {
     }
   });
 
+  test('only this intro is settled: another intro’s messages and state are left alone', async () => {
+    const i = await intro({ message: true });
+    const elsewhere = await intro({ message: true });
+    // Committed (the members go at the end): a rollback would hide a write to the wrong intro.
+    const [result] = await api.begin(async (tx) => {
+      await tx`SELECT set_config('app.user_id', ${i.a}, true)`;
+      return tx<
+        { outcome: string }[]
+      >`SELECT outcome FROM skip_intro(${i.id}::uuid, ${i.a}::uuid, NULL)`;
+    });
+    expect(result?.outcome).toBe('skipped_to_chat');
+    const rows = await owner<{ id: string; status: string; kept: boolean }[]>`
+      SELECT s.id::text AS id, s.status::text AS status,
+             (SELECT bool_and(m.kept) FROM intro_messages m WHERE m.intro_session_id = s.id) AS kept
+        FROM intro_sessions s WHERE s.id IN (${i.id}::uuid, ${elsewhere.id}::uuid)`;
+    expect(Object.fromEntries(rows.map((r) => [r.id, [r.status, r.kept]]))).toEqual({
+      [i.id]: ['decided', true],
+      [elsewhere.id]: ['waiting', false],
+    });
+  });
+
   test('the skipper’s open conversations count against the limit: 53400 at it, unlimited when null', async () => {
     const i = await intro();
     await heldSlot(i.a);
@@ -185,6 +229,21 @@ describe.skipIf(!ready)('migration 0085: skip_intro()', () => {
       INSERT INTO blocks (blocker_id, blocked_id, surface)
       VALUES (${blocked.b}::uuid, ${blocked.a}::uuid, 'chat_actions')`;
     expect((await skip(blocked.a, blocked.a, blocked.id, null)).after?.outcome).toBe('blocked');
+    // Either way round, and the blocker is refused too.
+    const blocking = await intro();
+    await owner`
+      INSERT INTO blocks (blocker_id, blocked_id, surface)
+      VALUES (${blocking.a}::uuid, ${blocking.b}::uuid, 'chat_actions')`;
+    expect((await skip(blocking.a, blocking.a, blocking.id, null)).after?.outcome).toBe('blocked');
+    expect((await skip(blocking.b, blocking.b, blocking.id, null)).after?.outcome).toBe('blocked');
+    // An ended block no longer stands in the way.
+    const unblocked = await intro();
+    await owner`
+      INSERT INTO blocks (blocker_id, blocked_id, surface, unblocked_at, unblock_via)
+      VALUES (${unblocked.b}::uuid, ${unblocked.a}::uuid, 'chat_actions', now(), 'blocked_list')`;
+    expect((await skip(unblocked.a, unblocked.a, unblocked.id, null)).after?.outcome).toBe(
+      'skipped_to_chat',
+    );
     const decided = await intro({ status: 'decided' });
     expect((await skip(decided.a, decided.a, decided.id, null)).after?.outcome).toBe(
       'already_decided',
