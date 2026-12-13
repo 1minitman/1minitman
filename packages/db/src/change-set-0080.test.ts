@@ -224,6 +224,8 @@ describe.skipIf(!ready)('migration 0080: member and admin access', () => {
     const rows = await admin<{ token_last4: string }[]>`
       SELECT token_last4 FROM push_tokens WHERE user_id = ${member}::uuid ORDER BY token_last4 DESC`;
     expect(rows.map((r) => r.token_last4)).toEqual([token.slice(-4), '']);
+    // Never the token itself: a token of four or fewer characters shows nothing.
+    expect(rows.some((r) => r.token_last4 === token)).toBe(false);
     // Generated: nobody writes it.
     expect(
       await attempt(
@@ -402,6 +404,32 @@ describe.skipIf(!ready)('migration 0080: member and admin access', () => {
         SELECT count(*)::int AS inbox FROM inbox_items WHERE user_id = ${me}::uuid`;
     });
     expect(myReads?.inbox).toBe(1);
+    // Only the blocker ends a block. (`block` is the member's own block of `other` from the start
+    // of this test, still standing.) With a WHERE or RETURNING the read policy alone would hide
+    // the row, so the update here has neither: only the update policy stands between `other` and
+    // the member's block. It reaches `other`'s own blocks and nothing else.
+    const standing = block;
+    let own = -1;
+    let updated = -1;
+    let stillBlocked = false;
+    expect(
+      await attempt(api, other, async (tx) => {
+        const [mine] = await tx<{ own: number }[]>`SELECT count(*)::int AS own FROM blocks`;
+        own = mine!.own;
+        updated = (await tx`UPDATE blocks SET unblocked_at = now(), unblock_via = 'blocked_list'`)
+          .count;
+        // The outcome, read in the same transaction (a second connection would not see the
+        // update): the pair is still blocked. `is_blocked_pair()` is a definer read of `blocks`.
+        const [pair] = await tx<{ blocked: boolean }[]>`
+          SELECT is_blocked_pair(${me}::uuid, ${other}::uuid) AS blocked`;
+        stillBlocked = pair!.blocked;
+      }),
+    ).toBe('ok');
+    expect(updated).toBe(own);
+    expect(stillBlocked).toBe(true);
+    const [still] = await owner<{ ended: boolean }[]>`
+      SELECT unblocked_at IS NOT NULL AS ended FROM blocks WHERE id = ${standing!.id}::uuid`;
+    expect(still!.ended).toBe(false);
   });
 
   test('L7: a consent cites a published document, or none; a draft only outside production', async () => {
