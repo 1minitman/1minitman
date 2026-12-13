@@ -92,7 +92,14 @@ import {
   postgresProfileStore,
   createVariantSigner,
 } from './modules/member-profile';
-import { createIntroService, redisIntroPresence } from './modules/messaging';
+import {
+  chatCodecs,
+  createChatReads,
+  createIntroService,
+  nullChatSigner,
+  postgresChatReader,
+  redisIntroPresence,
+} from './modules/messaging';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
 import {
@@ -638,6 +645,16 @@ const app = createApp({
       presence: redisIntroPresence(redis),
       publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
       logger,
+    }),
+    // MOD-08-API-05 (TRX-255): the chat list and search, mounted; photos wait for #400's signer.
+    memberChat: createChatReads({
+      reader: postgresChatReader(database),
+      signer: nullChatSigner,
+      entitlements: createEntitlementResolver({
+        source: postgresEntitlementSource(database),
+        cache: redisEntitlementCache(redis),
+      }),
+      codecs: chatCodecs(),
     }),
     // MOD-06-API-02: B0 and B7.
     memberBadge: postgresBadgeStore(database),
