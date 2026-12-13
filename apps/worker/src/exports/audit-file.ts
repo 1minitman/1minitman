@@ -48,7 +48,7 @@ export const guardCell = (value: string): string =>
   /^[=+\-@\t\r']/.test(value) ? `'${value}` : value;
 
 /** RFC 4180: quoted when it holds a comma, a quote, CR or LF; quotes doubled. */
-const csvField = (value: string): string =>
+export const csvField = (value: string): string =>
   /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
 
 export const csvHeader = (): string => `${AUDIT_EXPORT_COLUMNS.join(',')}\r\n`;

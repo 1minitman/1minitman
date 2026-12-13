@@ -8,7 +8,13 @@ import postgres from 'postgres';
 import type { ExportStorage } from '../exports/settings';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
-import { claimExport, createExportsAdminBuild, EXPORT_LEASE_MS } from './exports-admin-build';
+import { matrixCsv } from '../exports/matrix-file';
+import {
+  claimExport,
+  createExportsAdminBuild,
+  EXPORT_LEASE_MS,
+  readMatrix,
+} from './exports-admin-build';
 import { createExportsAdminPurge } from './exports-admin-purge';
 
 // exports.admin.build and exports.admin.purge as app_worker, against the local S3 stand-in, never
@@ -61,6 +67,15 @@ describe.skipIf(!ready)('console exports', () => {
       VALUES (${adminId}, 'audit.export', 'A07', 'audit_log', ${format},
               ${owner.json({ from, to, include_hashes: true, ...filters } as postgres.JSONValue)},
               ${extra.status ?? 'queued'}, ${extra.claimedAt ?? null}, ${LONG_AGO})
+      RETURNING id`;
+    return row!.id;
+  };
+  /** An export of another module and kind (TRX-184): no range, CSV unless said. */
+  const queueKind = async (module: string, kind: string, format = 'csv') => {
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO admin_exports
+        (requested_by, permission_key, module, kind, format, filters, created_at)
+      VALUES (${adminId}, 'audit.export', ${module}, ${kind}, ${format}, '{}'::jsonb, ${LONG_AGO})
       RETURNING id`;
     return row!.id;
   };
@@ -331,6 +346,44 @@ describe.skipIf(!ready)('console exports', () => {
       status: 'failed',
       error: 'storage_not_configured',
     });
+  });
+
+  test('a matrix export is built from the live roles and permissions (GAP-MOD01-42)', async () => {
+    const id = await queueKind('A05', 'role_matrix');
+    await build();
+    const row = await exportRow(id);
+    expect(row).toMatchObject({ status: 'ready', storage_key: `roles/${id}.csv`, error: null });
+    const object = stored(`roles/${id}.csv`)!;
+    expect(object.contentType).toBe('text/csv; charset=utf-8');
+    expect(Number(row.bytes)).toBe(object.body.byteLength);
+    // The file is the matrix as the tables hold it now, one row per permission.
+    const expected = matrixCsv(await readMatrix(worker));
+    expect(new TextDecoder().decode(object.body)).toBe(expected.text);
+    const [count] = await owner<{ n: string }[]>`SELECT count(*)::text AS n FROM admin_permissions`;
+    expect(row.row_count).toBe(count!.n);
+    expect(expected.text).toMatch(/^domain,permission,/);
+    // Retired roles are left out, as on the page.
+    const retired = await owner<{ name: string }[]>`
+      SELECT name FROM admin_roles WHERE archived_at IS NOT NULL`;
+    const header = expected.text.split('\r\n')[0]!;
+    for (const { name } of retired) expect(header.split(',')).not.toContain(name);
+    const [bell] = await owner<{ title: string }[]>`
+      SELECT title FROM admin_notifications WHERE dedupe_key = ${`export.ready:${id}`}`;
+    expect(bell?.title).toBe('role_matrix');
+  });
+
+  test('a kind the job does not know fails, and is never built as an audit export', async () => {
+    const unknown = await queueKind('A09', 'members');
+    const matrixJsonl = await queueKind('A05', 'role_matrix', 'jsonl');
+    await build();
+    await build();
+    for (const [id, error] of [
+      [unknown, 'invalid_request:kind'],
+      [matrixJsonl, 'invalid_request:format'],
+    ] as const) {
+      expect(await exportRow(id)).toMatchObject({ status: 'failed', error, storage_key: null });
+    }
+    expect(s3.objects.size).toBe(0);
   });
 
   test('a stored request that does not parse fails instead of building', async () => {

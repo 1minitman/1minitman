@@ -5,6 +5,7 @@ export * from './analytics';
 export * from './catalogues';
 export * from './i18n-publishes';
 export * from './identity';
+export * from './moderation';
 export * from './notifications';
 export * from './platform';
 export * from './profile';

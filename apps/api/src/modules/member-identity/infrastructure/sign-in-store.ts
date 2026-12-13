@@ -96,6 +96,8 @@ export const createSignInStore = (
         platform: string;
         device: string | null;
         city: string | null;
+        model: string | null;
+        last_city: string | null;
       }>(sql`
         UPDATE new_device_challenges c
            SET confirmed_at = now(), otp_challenge_id = ${input.otpChallengeId}::uuid,
@@ -107,7 +109,8 @@ export const createSignInStore = (
                   COALESCE(NULLIF(btrim(d.model), ''),
                            ${copyIn(sql`'n18.device.unknown.' || CASE d.platform WHEN 'ios' THEN 'ios'
                                          WHEN 'android' THEN 'android' ELSE 'other' END`)}) AS device,
-                  COALESCE(NULLIF(btrim(d.last_city), ''), ${copyIn(sql`'n18.city.unknown'`)}) AS city`);
+                  COALESCE(NULLIF(btrim(d.last_city), ''), ${copyIn(sql`'n18.city.unknown'`)}) AS city,
+                  NULLIF(btrim(d.model), '') AS model, NULLIF(btrim(d.last_city), '') AS last_city`);
       // N18 on a successful sign-in from an unseen device, with its e-mail (rule 11, plan §4.2),
       // queued in the same transaction; `alert_email_sent_at` records that it was queued. Its copy
       // takes `device` and `city` (TRX-176): the device's model, else the platform's
@@ -123,6 +126,8 @@ export const createSignInStore = (
         },
         dedupeKey: `n18:${input.challengeId}`,
       });
+      // L4's notice (TRX-197): the raw model and city, null when unknown (no N18 fallback words).
+      return { name: challenge?.model ?? null, city: challenge?.last_city ?? null };
     },
 
     async channels(tx, memberId) {

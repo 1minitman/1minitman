@@ -20,8 +20,9 @@ const requireSurface = (database: Database, expected: DatabaseSurface, helper: s
 };
 
 /**
- * `set_config('app.env', …, true)` that keeps the session's value (the login's role setting,
- * TRX-056) and falls back to `APP_ENV` only when there is none, as on local and test databases.
+ * `set_config('app.env', …, true)` that keeps the session's value and falls back to `APP_ENV` only
+ * when there is none, as on local and test databases. A hosted database's `app_environment` row
+ * (TRX-187) wins over both: `app_env()` reads it first.
  */
 const appEnvFallback = (database: Database) =>
   sql`set_config('app.env', COALESCE(NULLIF(current_setting('app.env', true), ''), ${database.appEnv}), true)`;

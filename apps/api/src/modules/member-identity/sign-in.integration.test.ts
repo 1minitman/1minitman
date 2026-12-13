@@ -367,6 +367,8 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
       account_status: 'active',
       onboarding_step: 10,
       new_device: true,
+      // TRX-197: the device just confirmed; this request named no model and no city.
+      device: { name: null, city: null },
     });
 
     const [deviceRow] = await admin.db.execute<{ trusted: boolean; verdict: string }>(sql`
@@ -554,6 +556,21 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     for (const row of n18) {
       expect(row.params).toMatchObject({ device: 'Tecno Spark 10', city: 'Abuja' });
     }
+    // TRX-197: L3's answer names the confirmed device for L4, as stored (no N18 fallbacks).
+    expect(((await verified.json()) as { device: unknown }).device).toEqual({
+      name: 'Tecno Spark 10',
+      city: 'Abuja',
+    });
+    // A known device's sign-in is not a confirmation: its answer carries no device.
+    const again = await post(
+      '/auth/password/login',
+      { email, password: PASSWORD, device_id: device },
+      from,
+    );
+    expect(again.status).toBe(200);
+    const known = (await again.json()) as Record<string, unknown>;
+    expect(known).toMatchObject({ status: 'signed_in', new_device: false });
+    expect(known).not.toHaveProperty('device');
   });
 
   test("TRX-182: the client's model and the edge's city reach the device and N18, cleaned", async () => {
