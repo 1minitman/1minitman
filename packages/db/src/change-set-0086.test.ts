@@ -101,9 +101,12 @@ const newMember = async (name: string) => {
     INSERT INTO users (email, first_name, role, status)
     VALUES (${`p0469-${randomUUID()}@example.test`}, 'Synthetic', 'BASIC', 'active') RETURNING id`;
   made.push(row!.id);
+  // Letters only: a run of digits in a nickname is refused as contact details (ck_profiles_nickname_contact).
   await worker`
     INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
-    VALUES (${row!.id}, ${`Synth ${name} ${row!.id.slice(0, 8)}`}, DATE '1995-01-01', 'man', 'women',
+    VALUES (${row!.id}, ${`Synth ${name} ${randomUUID()
+      .replace(/[^a-f]/g, '')
+      .slice(0, 10)}`}, DATE '1995-01-01', 'man', 'women',
             'long_term')`;
   return row!.id;
 };

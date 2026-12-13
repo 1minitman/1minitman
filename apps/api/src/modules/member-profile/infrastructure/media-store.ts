@@ -1,12 +1,15 @@
 import { withMemberTx, type Database, type Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
+import { ProblemError } from '../../../platform/errors';
 import type { MediaAssetRow, MediaStore, MediaTx, NewUpload } from '../application/ports';
 import { readConfigValue, readMediaSlots } from './profile-store';
 import { recomputeProfileStrength } from './strength';
 
-// PostgreSQL side of the member's media (MOD-04-API-04). `media_assets`, `profile_media` and
-// `moderation_cases` have no row-level policy: every query names the member's id itself. Each
-// transaction first takes the member's media lock, so caps and slot positions are never raced.
+// PostgreSQL side of the member's media (MOD-04-API-04). Every query names the member's id itself,
+// and the row policies of migration 0077 hold the profile tables to the member's own rows.
+// `profile_media` is written only through the definer functions of migration 0086, which keep each
+// slot's hide. Each transaction first takes the member's media lock, so caps and slot positions
+// are never raced.
 
 const ASSET_COLUMNS = sql`
   id::text AS id, kind::text AS kind, status::text AS status, face_match::text AS face_match,
@@ -22,6 +25,34 @@ const assetOf = (row: Record<string, unknown>): MediaAssetRow => ({
 
 const first = (rows: Record<string, unknown>[]): MediaAssetRow | null =>
   rows[0] ? assetOf(rows[0]) : null;
+
+/**
+ * A slot write refused by its definer function (migration 0086): the main-photo and readiness
+ * refusals answer as the application already does; any other refusal is a bug in the caller and
+ * stays a server error.
+ */
+const slotWrite = async (write: Promise<unknown>): Promise<void> => {
+  try {
+    await write;
+  } catch (error) {
+    const code =
+      (error as { code?: string }).code ?? (error as { cause?: { code?: string } }).cause?.code;
+    if (code === 'MP004' || code === 'MP006' || code === 'MP021') {
+      throw new ProblemError('main_photo_required', {
+        detail: 'the main photo stays first; make another photo main instead',
+      });
+    }
+    if (code === 'MP005') {
+      throw new ProblemError('media_not_ready', {
+        detail: 'only a shown, active photo can be the main photo',
+      });
+    }
+    if (code === 'MP012') {
+      throw new ProblemError('media_not_ready', { detail: 'this media cannot take a slot' });
+    }
+    throw error;
+  }
+};
 
 /** One member's media rows in an open member transaction. */
 export const mediaTx = (tx: Tx, memberId: string): MediaTx => {
@@ -101,40 +132,28 @@ export const mediaTx = (tx: Tx, memberId: string): MediaTx => {
 
     slots: () => readMediaSlots(tx, memberId),
 
-    async appendSlot(mediaId, kind) {
-      await tx.execute(sql`
-        INSERT INTO profile_media (user_id, media_id, kind, position, is_main)
-        SELECT ${member}, ${mediaId}::uuid, ${kind}::media_kind_t, coalesce(max(position), 0) + 1,
-               false
-          FROM profile_media WHERE user_id = ${member} AND kind = ${kind}::media_kind_t`);
+    async appendSlot(mediaId) {
+      // The slot's kind and hide come from the asset (migration 0086, TRX-259).
+      await slotWrite(tx.execute(sql`SELECT append_profile_media(${member}, ${mediaId}::uuid)`));
     },
 
     async removeSlot(mediaId) {
-      await tx.execute(sql`
-        DELETE FROM profile_media WHERE user_id = ${member} AND media_id = ${mediaId}::uuid`);
+      await slotWrite(tx.execute(sql`SELECT remove_profile_media(${member}, ${mediaId}::uuid)`));
     },
 
     async rewriteSlots(kind, ids, mainId) {
-      // `uq_profile_media_slot` is a unique index, which cannot be deferred, and the position
-      // CHECK (1–20) leaves no spare range to move through: the kind's rows are taken out and put
-      // back in their new positions, keeping what each row carried.
-      const taken = await tx.execute<Record<string, unknown>>(sql`
-        DELETE FROM profile_media WHERE user_id = ${member} AND kind = ${kind}::media_kind_t
-        RETURNING media_id::text AS media_id, hidden_reason, hidden_until, created_at`);
-      const byId = new Map(taken.map((row) => [row.media_id as string, row]));
-      if (byId.size !== ids.length || !ids.every((id) => byId.has(id))) {
-        throw new Error('rewriteSlots needs every slot of the kind exactly once');
-      }
-      for (const [index, id] of ids.entries()) {
-        const row = byId.get(id)!;
-        await tx.execute(sql`
-          INSERT INTO profile_media
-            (user_id, media_id, kind, position, is_main, hidden_reason, hidden_until, created_at)
-          VALUES (${member}, ${id}::uuid, ${kind}::media_kind_t, ${index + 1}, ${id === mainId},
-                  ${row.hidden_reason as string | null},
-                  ${row.hidden_until === null ? null : new Date(row.hidden_until as string).toISOString()}::timestamptz,
-                  ${new Date(row.created_at as string).toISOString()}::timestamptz)`);
-      }
+      // The kind's rows are taken out and put back in their new positions inside the database,
+      // each keeping its stored hide (migration 0086, TRX-259): the member role cannot insert or
+      // delete a slot itself.
+      const order = sql.join(
+        ids.map((id) => sql`${id}::uuid`),
+        sql`, `,
+      );
+      await slotWrite(
+        tx.execute(sql`
+          SELECT reorder_profile_media(${member}, ${kind}::media_kind_t, ARRAY[${order}]::uuid[],
+                                       ${mainId}::uuid)`),
+      );
     },
 
     async softDelete(mediaId, at, purgeAfter) {
