@@ -84,7 +84,7 @@ REVOKE UPDATE, DELETE ON nickname_history FROM app_api;
 REVOKE INSERT, UPDATE, DELETE ON badge_applications FROM app_api;
 GRANT INSERT (user_id, trigger_surface) ON badge_applications TO app_api;
 GRANT UPDATE (status, steps_done, current_step, submitted_at, payment_transaction_id, sla_due_at,
-              updated_at) ON badge_applications TO app_api;
+              reminder_sent_at, updated_at) ON badge_applications TO app_api;
 REVOKE UPDATE, DELETE ON liveness_sessions FROM app_api;
 GRANT UPDATE (status, completed_at, sent_to_manual_review) ON liveness_sessions TO app_api;
 REVOKE UPDATE, DELETE ON verification_records FROM app_api;

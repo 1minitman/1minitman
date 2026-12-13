@@ -297,6 +297,13 @@ const applyMediaPlan = async (
         await tx.execute(sql`
           UPDATE profile_media SET hidden_reason = NULL, hidden_until = NULL
            WHERE media_id = ${row.id}::uuid AND hidden_reason = 'moderation'`);
+        // Rule 18: a new main photo that passes lifts a main-photo hide (TRX-212), and only that
+        // reason: a sanction's `restricted`, or any other, stays.
+        if (row.is_main) {
+          await tx.execute(sql`
+            UPDATE profiles SET is_hidden = false, hidden_reason = NULL
+             WHERE user_id = ${row.user_id}::uuid AND hidden_reason = 'main_photo'`);
+        }
         break;
       case 'remove':
         await tx.execute(sql`DELETE FROM profile_media WHERE media_id = ${row.id}::uuid`);
@@ -310,9 +317,11 @@ const applyMediaPlan = async (
         break;
     }
     if (plan.hideProfile) {
-      // Rule 18: the main photo is never hidden alone; the profile is, until a new main passes.
+      // Rule 18: the main photo is never hidden alone; the profile is, until a new main passes,
+      // with its own reason (TRX-212). A profile hidden already keeps its reason: a sanction's
+      // `restricted` is never replaced by one a main photo can lift.
       await tx.execute(sql`
-        UPDATE profiles SET is_hidden = true, hidden_reason = 'restricted'
+        UPDATE profiles SET is_hidden = true, hidden_reason = 'main_photo'
          WHERE user_id = ${row.user_id}::uuid AND NOT is_hidden`);
     }
   }

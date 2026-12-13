@@ -334,9 +334,14 @@ BEGIN
      AND NOT (OLD.status IN ('draft', 'needs_fix') AND NEW.status = 'submitted') THEN
     RAISE EXCEPTION 'the review deadline is set with the submit' USING ERRCODE = '42501';
   END IF;
+  -- A resubmit clears the review reminder; a member never sets one.
+  IF app_current_user_id() IS NOT NULL AND NEW.reminder_sent_at IS DISTINCT FROM OLD.reminder_sent_at
+     AND NOT (NEW.reminder_sent_at IS NULL AND OLD.status IN ('draft', 'needs_fix') AND NEW.status = 'submitted') THEN
+    RAISE EXCEPTION 'the review reminder is cleared only with the submit' USING ERRCODE = '42501';
+  END IF;
   RETURN NEW;
 END $$;
-COMMENT ON FUNCTION badge_applications_member_bounds() IS 'BEFORE UPDATE on badge_applications: with a member context, the status changes only from draft or needs_fix to submitted, and sla_due_at only with that submit; review and the worker set the rest. Migration 0077 (TRX-252).';
+COMMENT ON FUNCTION badge_applications_member_bounds() IS 'BEFORE UPDATE on badge_applications: with a member context, the status changes only from draft or needs_fix to submitted, and sla_due_at only with that submit, and reminder_sent_at only cleared with that submit; review and the worker set the rest. Migration 0077 (TRX-252).';
 REVOKE EXECUTE ON FUNCTION badge_applications_member_bounds() FROM PUBLIC;
 DROP TRIGGER IF EXISTS trg_badge_member_bounds ON badge_applications;
 CREATE TRIGGER trg_badge_member_bounds BEFORE UPDATE ON badge_applications
