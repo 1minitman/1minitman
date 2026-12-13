@@ -5,13 +5,7 @@ import {
   type Member360Tab,
   type Member360TabResponse,
 } from '@1minitman/contracts';
-import {
-  withAdminTx,
-  type Database,
-  type KeysetIdKind,
-  type KeysetKind,
-  type Tx,
-} from '@1minitman/db';
+import { type Database, type KeysetIdKind, type KeysetKind, type Tx } from '@1minitman/db';
 import { remoteConfig } from '@1minitman/db/schema';
 import { eq, sql, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
@@ -396,7 +390,7 @@ export const SECTION_SPECS: {
       from: (id) => sql`FROM liveness_sessions ls WHERE ls.user_id = ${id}::uuid`,
       keyset: { key: sql`ls.created_at`, kind: 'timestamp', id: sql`ls.id` },
     },
-    // Metadata only: never `vendor_template_ref_enc` or `dedupe_fingerprint` (rule 5).
+    // Metadata only: never the sealed template reference or the de-duplication fingerprint (rule 5).
     face_template: {
       sources: ['face_templates'],
       columns: cols([
@@ -957,7 +951,8 @@ export const createMember360Store = (database: Database): Member360Reads => ({
             await inScope(database, input.context, input.memberId, tx);
             return readTab(tx, input, audit);
           })
-        : await withAdminTx(database, async (tx) => {
+        : // A tab with nothing to audit is a plain read (rule 37 covers admin writes).
+          await database.db.transaction(async (tx) => {
             await inScope(database, input.context, input.memberId, tx);
             return readTab(tx, input);
           });

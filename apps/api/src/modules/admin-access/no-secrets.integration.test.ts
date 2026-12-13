@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
-import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { insertFaceTemplateFixture, withSharedTablesLock } from '@1minitman/db/test-support';
 import {
   adminApprovals,
   adminAuditLog,
@@ -1385,10 +1385,12 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             await tx.execute(sql`
               INSERT INTO push_tokens (user_id, device_id, token, platform)
               VALUES (${id}, ${device!.id}::uuid, ${scan.pushToken}, 'android')`);
-            await tx.execute(sql`
-              INSERT INTO face_templates (user_id, vendor, vendor_template_ref_enc, dedupe_fingerprint)
-              VALUES (${id}, 'aws_rekognition', ${Buffer.from(scan.templateRef)},
-                      ${Buffer.from(scan.fingerprint)})`);
+            await insertFaceTemplateFixture(tx, {
+              userId: memberId,
+              vendor: 'aws_rekognition',
+              sealedRef: scan.templateRef,
+              fingerprint: scan.fingerprint,
+            });
             await tx.execute(sql`
               INSERT INTO liveness_sessions (user_id, vendor, vendor_session_id, attempt_no)
               VALUES (${id}, 'aws_rekognition', ${scan.livenessRef}, 1)`);

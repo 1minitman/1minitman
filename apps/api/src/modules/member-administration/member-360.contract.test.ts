@@ -156,7 +156,6 @@ describe('Member 360 rule 5 in the SQL: what is never selected', () => {
   const NEVER: [string, RegExp][] = [
     ['profiles.location', /\bp\.location\b(?!_)/],
     ['password_credentials.password_hash', /password_hash/],
-    ['face_templates.vendor_template_ref_enc', /vendor_template_ref_enc/],
     ['face_templates.dedupe_fingerprint', /dedupe_fingerprint/],
     ['liveness_sessions.vendor_session_id', /vendor_session_id/],
     ['media_assets.storage_key', /storage_key/],

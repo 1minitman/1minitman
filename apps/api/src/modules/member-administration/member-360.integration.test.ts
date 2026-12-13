@@ -7,7 +7,7 @@ import {
   type Member360Tab,
 } from '@1minitman/contracts';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
-import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { insertFaceTemplateFixture, withSharedTablesLock } from '@1minitman/db/test-support';
 import {
   adminAuditLog,
   adminMfaFactors,
@@ -316,10 +316,12 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
       await tx.execute(sql`
         INSERT INTO liveness_sessions (user_id, vendor, vendor_session_id, attempt_no, status)
         VALUES (${id}, 'aws_rekognition', ${seeded.livenessRef}, 1, 'pass')`);
-      await tx.execute(sql`
-        INSERT INTO face_templates (user_id, vendor, vendor_template_ref_enc, dedupe_fingerprint)
-        VALUES (${id}, 'aws_rekognition', ${Buffer.from(seeded.templateRef)},
-                ${Buffer.from(seeded.fingerprint)})`);
+      await insertFaceTemplateFixture(tx, {
+        userId: m.id,
+        vendor: 'aws_rekognition',
+        sealedRef: seeded.templateRef,
+        fingerprint: seeded.fingerprint,
+      });
       await tx.execute(sql`
         INSERT INTO carrier_checks (user_id, phone_number_id, vendor, trigger, result, next_check_due_at)
         SELECT ${id}, n.id, 'carrier_vendor', 'manual', 'clear', now() + interval '90 days'
@@ -436,7 +438,7 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
     return [
       ['a sensitive option value (faith)', ['christian', 'muslim', 'opt.faith.']],
       ['profiles.location', seeded.locationForms],
-      ['face_templates.vendor_template_ref_enc', bytes(seeded.templateRef)],
+      ['the sealed face template reference', bytes(seeded.templateRef)],
       ['face_templates.dedupe_fingerprint', bytes(seeded.fingerprint)],
       ['liveness_sessions.vendor_session_id', [seeded.livenessRef]],
       ['password_credentials.password_hash', [seeded.passwordHash, '$argon2id$']],
