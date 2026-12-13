@@ -87,6 +87,33 @@ export const getObjectText = async (
   return text;
 };
 
+/**
+ * The object's bytes, or `null` when there is none: for objects a caller processes whole, such
+ * as an uploaded photo (MOD-04-WRK-01). Any other answer is an `ObjectStoreError`.
+ */
+export const getObjectBytes = async (
+  target: ObjectTarget,
+  key: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<Uint8Array | null> => {
+  const url = urlOf(target, key);
+  const headers = signRequest(target.credentials, {
+    method: 'GET',
+    url,
+    now: (target.now ?? (() => new Date()))(),
+  });
+  const res = await (target.fetch ?? fetch)(url, {
+    method: 'GET',
+    headers,
+    signal: options.signal,
+  });
+  // Read the answer either way, so the connection is released.
+  const body = new Uint8Array(await res.arrayBuffer());
+  if (res.status === 404) return null;
+  if (!res.ok) throw new ObjectStoreError('get', res.status);
+  return body;
+};
+
 export interface PutBody {
   /** Streamed from disk by `fetch`; never read into memory here. */
   file: Blob;
