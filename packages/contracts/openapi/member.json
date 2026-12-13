@@ -1274,6 +1274,19 @@
               "pending_upgrade",
               null
             ]
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         },
         "required": [
@@ -1284,7 +1297,9 @@
           "status",
           "face_match",
           "moderation_status",
-          "hidden_reason"
+          "hidden_reason",
+          "url",
+          "url_expires_at"
         ]
       },
       "PromptsSummary": {
