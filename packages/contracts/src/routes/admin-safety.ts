@@ -218,14 +218,14 @@ export const adminCaseDecideRoute = createRoute({
   path: '/cases/{id}/decide',
   summary: 'Decide a case',
   description:
-    'The caller’s claimed case only (409 `already_claimed` or `illegal_state` otherwise). Sanctions run through MOD-05’s commands and need their permissions too (403 `permission` naming it). Rule 26: a decision other than the ladder’s suggestion needs `off_ladder_reason`. Rule 18: a report’s status and resolution change with the case and the reporter gets N22. Rule 20: a ban answers 202 and the case stays claimed until the approval runs. Audited `case.decide`.',
+    'The caller’s claimed case only (409 `already_claimed` or `illegal_state` otherwise). Sanctions run through MOD-05’s commands and need their permissions too (403 `permission` naming it). Rule 26: a decision other than the ladder’s suggestion needs `off_ladder_reason`. Rule 18: a report’s status and resolution change with the case and the reporter gets N22. Rule 20: a ban answers 202 and the case stays claimed until the approval runs. While MOD-05’s sanction commands are not wired, a warn, restrict, suspend or ban decision answers 503 `dependency_unavailable` (GAP-MOD09-40). Audited `case.decide`.',
   request: {
     params: AdminSafetyIdParamsSchema,
     headers: writeHeaders,
     body: json(AdminCaseDecideSchema),
   },
   responses: {
-    ...problemResponses(...WRITE, 'already_claimed', 'illegal_state'),
+    ...problemResponses(...WRITE, 'already_claimed', 'illegal_state', 'dependency_unavailable'),
     200: { description: 'The decided case.', content: body(AdminCaseSchema) },
     ...accepted,
   },
