@@ -31,8 +31,8 @@ describe.skipIf(!memberUrl || !adminUrl)('the intro decision on PostgreSQL', () 
   let admin: Database;
   let n = 0;
   const frames: { userId: string; type: string; data: Record<string, unknown> }[] = [];
-  /** Each member's `chat.full` and `chat.open_conversations` (null: unlimited). */
-  const plans = new Map<string, { full: boolean; open: number | null }>();
+  /** Each member's `chat.full`, `chat.open_conversations` (null: unlimited) and `chat.skip_intro`. */
+  const plans = new Map<string, { full: boolean; open: number | null; skip?: boolean }>();
   const entitlements: EntitlementResolver = {
     resolve: (id) => {
       const plan = plans.get(id) ?? { full: true, open: 20 };
@@ -45,6 +45,7 @@ describe.skipIf(!memberUrl || !adminUrl)('the intro decision on PostgreSQL', () 
           'intro.one_minute': true,
           'chat.full': plan.full,
           'chat.open_conversations': plan.open,
+          'chat.skip_intro': plan.skip ?? true,
         } as never,
       });
     },
@@ -233,10 +234,129 @@ describe.skipIf(!memberUrl || !adminUrl)('the intro decision on PostgreSQL', () 
         const premium = await intro();
         await service().decide(premium.a, premium.id, 'keep');
         expect((await service().decide(premium.b, premium.id, 'keep')).notice).toBeUndefined();
+        // The skip carries the same notice (TRX-001).
+        const goldSkip = await intro('waiting');
+        plans.set(goldSkip.a, { full: true, open: null });
+        expect((await service().skip(goldSkip.a, goldSkip.id)).notice).toEqual({
+          key: 'chat.fair_use',
+        });
+        const premiumSkip = await intro('waiting');
+        expect((await service().skip(premiumSkip.a, premiumSkip.id)).notice).toBeUndefined();
       } finally {
         await admin.db.execute(sql`
           UPDATE remote_config SET value = '100'::jsonb WHERE key = 'chat.gold_new_conversations_daily_soft_cap'`);
       }
     }, adminUrl);
+  });
+
+  const slots = async (conversationId: string) =>
+    admin.db.execute<{ user_id: string; holds_slot: boolean }>(sql`
+      SELECT user_id::text AS user_id, holds_slot FROM conversation_participants
+       WHERE conversation_id = ${conversationId}::uuid ORDER BY user_id`);
+  const settled = async (sessionId: string) => {
+    const [row] = await admin.db.execute<{
+      status: string;
+      outcome: string | null;
+      skipped_by: string | null;
+      convs: number;
+    }>(sql`
+      SELECT s.status::text AS status, s.outcome, s.skipped_by::text AS skipped_by,
+             (SELECT count(*)::int FROM conversations c WHERE c.intro_session_id = s.id) AS convs
+        FROM intro_sessions s WHERE s.id = ${sessionId}::uuid`);
+    return row!;
+  };
+
+  test('skip (rule 10): straight to chat; the skipper takes a slot, the other on first reply; both told', async () => {
+    frames.length = 0;
+    const i = await intro('running');
+    await message(i.id, i.a);
+    const skipped = await service().skip(i.b, i.id);
+    expect(skipped.outcome).toBe('skipped_to_chat');
+    expect(skipped.notice).toBeUndefined();
+    const [conv] = await admin.db.execute<{ opened_via: string; state: string }>(sql`
+      SELECT opened_via, state::text AS state FROM conversations WHERE id = ${skipped.conversation_id}::uuid`);
+    expect(conv).toEqual({ opened_via: 'skip_intro', state: 'open' });
+    expect([...(await slots(skipped.conversation_id))]).toEqual(
+      [i.a, i.b].sort().map((user_id) => ({ user_id, holds_slot: user_id === i.b })),
+    );
+    expect(await settled(i.id)).toEqual({
+      status: 'decided',
+      outcome: 'skipped_to_chat',
+      skipped_by: i.b,
+      convs: 1,
+    });
+    expect(frames.map((f) => [f.userId, f.type, f.data])).toEqual(
+      [i.a, i.b].map((userId) => [
+        userId,
+        'intro.decided',
+        {
+          intro_session_id: i.id,
+          match_id: i.matchId,
+          outcome: 'skipped_to_chat',
+          conversation_id: skipped.conversation_id,
+        },
+      ]),
+    );
+    // The intro messages are kept, as on both keep.
+    const [kept] = await admin.db.execute<{ kept: boolean }>(sql`
+      SELECT bool_and(kept) AS kept FROM intro_messages WHERE intro_session_id = ${i.id}::uuid`);
+    expect(kept!.kept).toBe(true);
+    // Once skipped it is decided: a second skip is 409, and a decision finds no intro to decide.
+    expect(await refusal(service().skip(i.a, i.id))).toBe('already_decided');
+    expect(await refusal(service().decide(i.a, i.id, 'keep'))).toBe('not_found');
+  });
+
+  test('skip needs chat.skip_intro (403 entitlement) and a free slot (403 conversation_limit); nothing is written', async () => {
+    const free = await intro('ended');
+    plans.set(free.a, { full: false, open: 0, skip: false });
+    const full = await intro('running');
+    plans.set(full.a, { full: true, open: 0 });
+    try {
+      expect(await refusal(service().skip(free.a, free.id))).toBe('entitlement');
+      expect(await refusal(service().skip(full.a, full.id))).toBe('conversation_limit');
+      for (const id of [free.id, full.id]) {
+        const row = await settled(id);
+        expect(row.convs).toBe(0);
+        expect(row.skipped_by).toBeNull();
+        expect(row.status).not.toBe('decided');
+      }
+    } finally {
+      plans.delete(free.a);
+      plans.delete(full.a);
+    }
+  });
+
+  test('skip is refused as an intro no longer there: expired, past decide_by, blocked, unmatched or not mine', async () => {
+    const expired = await intro();
+    await admin.db.execute(sql`
+      UPDATE intro_sessions SET status = 'expired', outcome = 'expired' WHERE id = ${expired.id}::uuid`);
+    const lapsed = await intro('ended', -1);
+    const late = await intro('waiting');
+    await admin.db.execute(sql`
+      UPDATE intro_sessions SET expires_at = now() - interval '1 minute' WHERE id = ${late.id}::uuid`);
+    const blocked = await intro('waiting');
+    await admin.db.execute(sql`
+      INSERT INTO blocks (blocker_id, blocked_id, surface)
+      VALUES (${blocked.b}::uuid, ${blocked.a}::uuid, 'chat_actions')`);
+    const unmatched = await intro('waiting');
+    await admin.db.execute(sql`
+      UPDATE matches SET status = 'unmatched', ended_at = now(), ended_reason = 'unmatch',
+             ended_by = ${unmatched.a}::uuid
+       WHERE id = ${unmatched.matchId}::uuid`);
+    for (const i of [expired, lapsed, late, blocked, unmatched]) {
+      expect(await refusal(service().skip(i.a, i.id))).toBe('not_found');
+      expect((await settled(i.id)).convs).toBe(0);
+    }
+    const mine = await intro('waiting');
+    expect(await refusal(service().skip(await user(), mine.id))).toBe('not_found');
+  });
+
+  test('skip is 409 when the pair already has a live thread (one per pair)', async () => {
+    const i = await intro('waiting');
+    await admin.db.execute(sql`
+      INSERT INTO conversations (kind, user_a, user_b, match_id, state)
+      VALUES ('match', ${i.a}::uuid, ${i.b}::uuid, ${i.matchId}::uuid, 'open')`);
+    expect(await refusal(service().skip(i.a, i.id))).toBe('already_decided');
+    expect((await settled(i.id)).skipped_by).toBeNull();
   });
 });

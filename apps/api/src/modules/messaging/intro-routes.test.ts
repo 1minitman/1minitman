@@ -97,6 +97,10 @@ describe('the intro routes', () => {
         calls.push(['decide', member, id, decision]);
         return Promise.resolve({ outcome: 'waiting' });
       },
+      skip: (member, id) => {
+        calls.push(['skip', member, id]);
+        return Promise.resolve({ outcome: 'skipped_to_chat', conversation_id: SESSION });
+      },
     };
     const app = appWith(intros);
     const opened = await app.request(`/v1/intros/${SESSION}/open`, { method: 'POST' });
@@ -114,10 +118,13 @@ describe('the intro routes', () => {
       body: JSON.stringify({ decision: 'keep' }),
     });
     expect(await decided.json()).toEqual({ outcome: 'waiting' });
+    const skipped = await app.request(`/v1/intros/${SESSION}/skip`, { method: 'POST' });
+    expect(await skipped.json()).toEqual({ outcome: 'skipped_to_chat', conversation_id: SESSION });
     expect(calls).toEqual([
       ['open', MEMBER, SESSION],
       ['message', MEMBER, SESSION, { kind: 'text', body: 'Hi' }, 'fr'],
       ['decide', MEMBER, SESSION, 'keep'],
+      ['skip', MEMBER, SESSION],
     ]);
     // An empty body or an unknown kind never reaches the service.
     for (const body of [{ kind: 'text', body: '' }, { kind: 'gif' }]) {
@@ -128,7 +135,7 @@ describe('the intro routes', () => {
       });
       expect(res.status).toBe(422);
     }
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(4);
   });
 
   test('the message route is rate limited per member (messages.user)', async () => {
@@ -136,6 +143,7 @@ describe('the intro routes', () => {
       open: () => Promise.resolve(session),
       message: () => Promise.resolve(message),
       decide: () => Promise.resolve({ outcome: 'waiting' }),
+      skip: () => Promise.reject(new Error('not called')),
     };
     const app = appWith(intros, 1);
     await policies.reload();

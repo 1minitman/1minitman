@@ -1,5 +1,6 @@
 import {
   decideIntro,
+  skipIntro,
   openIntro,
   sendIntroMessage,
   withMemberTx,
@@ -105,7 +106,14 @@ export interface IntroService {
     sessionId: string,
     decision: 'keep' | 'move_on',
   ): Promise<IntroDecisionView>;
+  skip(memberId: string, sessionId: string): Promise<IntroSkipView>;
 }
+
+export type IntroSkipView = {
+  outcome: 'skipped_to_chat';
+  conversation_id: string;
+  notice?: { key: 'chat.fair_use' };
+};
 
 export type IntroDecisionView = {
   outcome: 'waiting' | 'both_keep' | 'moved_on';
@@ -491,6 +499,63 @@ export const createIntroService = (deps: IntroServiceDeps): IntroService => {
         outcome,
         ...(conversationId ? { conversation_id: conversationId } : {}),
         ...(unlimited && result.joinedToday > result.cap
+          ? { notice: { key: 'chat.fair_use' as const } }
+          : {}),
+      };
+    },
+
+    skip: async (memberId, sessionId) => {
+      const resolved = await deps.entitlements.resolve(memberId);
+      // Rule 10: skipping needs `chat.skip_intro` (Premium and Gold).
+      if (resolved?.entitlements['chat.skip_intro'] !== true) {
+        throw new ProblemError('entitlement', { entitlement: 'chat.skip_intro', upsell: 'D15' });
+      }
+      const limit = resolved.entitlements['chat.open_conversations'];
+      const slotLimit = typeof limit === 'number' ? limit : null;
+      const result = await withMemberTx(deps.database, memberId, async (tx) => {
+        const row = await readSession(tx, memberId, sessionId);
+        const skipped = await skipIntro(tx, { sessionId: row.id, userId: memberId, slotLimit });
+        if (!skipped.ok) {
+          switch (skipped.refusal) {
+            case 'already_decided':
+              throw new ProblemError('already_decided');
+            case 'conversation_limit':
+              throw new ProblemError('conversation_limit', { upsell: 'D15' });
+            default:
+              // A block or an ended match reads as an intro that is no longer there (coordinator).
+              throw new ProblemError('not_found');
+          }
+        }
+        const [joined] = await tx.execute<{ n: number }>(sql`
+          SELECT count(*)::int AS n FROM conversation_participants
+           WHERE user_id = ${memberId}::uuid
+             AND joined_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`);
+        const cap = configCount(
+          (await config(tx, ['chat.gold_new_conversations_daily_soft_cap'])).get(
+            'chat.gold_new_conversations_daily_soft_cap',
+          ),
+          100,
+        );
+        return { row, conversationId: skipped.conversationId, joinedToday: joined?.n ?? 0, cap };
+      });
+      const { row, conversationId } = result;
+      await send(
+        [row.user_a, row.user_b].map((userId) => ({
+          userId,
+          type: 'intro.decided',
+          data: {
+            intro_session_id: row.id,
+            match_id: row.match_id,
+            outcome: 'skipped_to_chat',
+            conversation_id: conversationId,
+          },
+        })),
+      );
+      // TRX-001: Gold's fair-use notice past the day's soft cap of new conversations (UTC day).
+      return {
+        outcome: 'skipped_to_chat' as const,
+        conversation_id: conversationId,
+        ...(limit === null && result.joinedToday > result.cap
           ? { notice: { key: 'chat.fair_use' as const } }
           : {}),
       };
