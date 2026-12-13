@@ -28,6 +28,7 @@ export const createTranslator = (locale: Locale) => (key: MessageKey) => transla
 
 export {
   ARGUMENT_COPY,
+  DISCREET_COPY,
   NOTIFICATION_ARGUMENTS,
   TEMPLATE_COPY,
   sampleArguments,

@@ -108,6 +108,11 @@ export interface AuditLogRepository {
   ): Promise<QueuedExportRow>;
   /** Files a run of `audit.verify_chain` over `range`; the request's id (TRX-181). */
   queueChainRun(authority: ChainRunAuthority, range: AuditRange): Promise<{ requestId: string }>;
+  /** The permission matrix export ([ADM A05], GAP-MOD01-42, TRX-184). */
+  queueMatrixExport(
+    authority: ExportAuthority,
+    request: { format: 'csv' },
+  ): Promise<QueuedExportRow>;
 }
 
 export interface AuditLog {
@@ -135,6 +140,11 @@ export interface AuditLog {
     request: { from: string; to: string },
     now?: Date,
   ): Promise<{ requestId: string }>;
+  /** `POST /matrix/exports`: every permission against every live role, as A05 shows it. */
+  requestMatrixExport(
+    authority: ExportAuthority,
+    request: { format: 'csv' },
+  ): Promise<QueuedExportRow>;
 }
 
 const outOfRange = (message: string, limit?: number): never => {
@@ -238,4 +248,6 @@ export const createAuditLog = ({ repository }: { repository: AuditLogRepository 
     }
     return repository.queueChainRun(authority, range);
   },
+
+  requestMatrixExport: (authority, request) => repository.queueMatrixExport(authority, request),
 });

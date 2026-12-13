@@ -21,7 +21,7 @@ catalog:
   '@types/bun': ^1.4.5
   '@tanstack/react-query': ^5.108.4
   # React Native is pinned to the exact version the Expo SDK ships with, everywhere.
-  react-native: 0.88.1
+  react-native: 0.88.2
   # Web test tooling, shared by the admin console, the billing web app, the website and ui-web.
   # Playwright and axe are pinned exactly so every lane runs the same browser build.
   '@playwright/test': 1.65.2

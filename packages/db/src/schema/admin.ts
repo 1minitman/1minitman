@@ -55,7 +55,10 @@ export type ActorKind = (typeof ACTOR_KINDS)[number];
 export const ADMIN_LOGIN_STEPS = ['password', 'mfa', 'invite'] as const;
 export type AdminLoginStep = (typeof ADMIN_LOGIN_STEPS)[number];
 
-/** `admin_security_alerts.rule` CHECK: the seven anomaly rules of [ADM A03]. */
+/**
+ * `admin_security_alerts.rule` CHECK: the seven anomaly rules of [ADM A03], and a newly approved
+ * trusted device (migration 0041, GAP-MOD01-59).
+ */
 export const ADMIN_ALERT_RULES = [
   'new_network',
   'new_country',
@@ -64,6 +67,7 @@ export const ADMIN_ALERT_RULES = [
   'spray',
   'offhours_super_admin',
   'passkey_anomaly',
+  'new_trusted_device',
 ] as const;
 export type AdminAlertRule = (typeof ADMIN_ALERT_RULES)[number];
 

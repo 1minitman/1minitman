@@ -15,6 +15,7 @@ import {
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
+import { SecurityTabs } from '../access/security-tabs';
 import { formatDayTime } from '../auth/format';
 import {
   deviceText,
@@ -360,6 +361,7 @@ function Sessions() {
         )}
         actions={<SignOutOthers />}
       />
+      <SecurityTabs />
 
       {gated ? (
         <Notice

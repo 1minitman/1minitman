@@ -4,6 +4,7 @@ import { SenderError, type EmailSender } from '@1minitman/messaging';
 import { sql } from 'drizzle-orm';
 import { withAuditedAdminTx, type AuditContext } from '../../admin-access';
 import {
+  copyKeysOf,
   FALLBACK_LOCALE,
   previewItems,
   testEmail,
@@ -62,7 +63,7 @@ export const PREVIEW_LOCALES = ['en', 'pcm', 'fr'] as const;
 
 const template = async (tx: Reader, code: string) => {
   const [row] = (await tx.execute(sql`
-    SELECT channels::text[] AS channels, title_key, body_key, deep_link
+    SELECT code, channels::text[] AS channels, title_key, body_key, deep_link
       FROM notification_templates WHERE code = ${code}`)) as unknown as PreviewTemplate[];
   return row;
 };
@@ -120,7 +121,7 @@ export const createTemplatePreview = (deps: {
           return fieldRefusal('channels', `The template is not sent on: ${absent.join(', ')}`);
         }
         const locales = request.locales ?? PREVIEW_LOCALES;
-        const strings = await copyOf(tx, [found.title_key, found.body_key], locales);
+        const strings = await copyOf(tx, copyKeysOf(found), locales);
         const items = previewItems(
           found,
           strings,
@@ -139,7 +140,7 @@ export const createTemplatePreview = (deps: {
           if (!found.channels.includes('email')) {
             throw new Stop(fieldRefusal('code', 'The template is not sent by e-mail'));
           }
-          const strings = await copyOf(tx, [found.title_key, found.body_key], [request.locale]);
+          const strings = await copyOf(tx, copyKeysOf(found), [request.locale]);
           const message = testEmail(
             found,
             strings,

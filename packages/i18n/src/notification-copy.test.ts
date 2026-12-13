@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import en from './locales/en.json';
 import {
   ARGUMENT_COPY,
+  DISCREET_COPY,
   NOTIFICATION_ARGUMENTS,
   TEMPLATE_COPY,
   sampleArguments,
@@ -111,5 +112,16 @@ describe('notification copy (TRX-176)', () => {
     );
     expect(copyOf('N22').source).toBe('nt4');
     expect(copyOf('N23').source).toBe('provisional');
+  });
+});
+
+describe('discreet push copy (MOD-11 rule 9; TRX-191; GAP-MOD11-73)', () => {
+  test('both keys are in the en bundle as plain text, with the provisional wording', () => {
+    expect(DISCREET_COPY).toEqual({ title: 'notif.discreet.title', body: 'notif.discreet.body' });
+    expect(catalogue[DISCREET_COPY.title]).toBe('1minitman');
+    expect(catalogue[DISCREET_COPY.body]).toBe('You have a new notification');
+    for (const key of Object.values(DISCREET_COPY)) {
+      expect(catalogue[key]).toMatch(/^[^{}]+$/);
+    }
   });
 });
