@@ -73,7 +73,7 @@ describe('docs-only member routes', () => {
     for (const name of EXPECTED) {
       const [method, template] = name.split(' ') as [string, string];
       // A path parameter gets a well-formed id, so a 404 means no handler, not a bad path.
-      const path = template.replace(/\{[a-z_]+\}/g, '0190a5a0-0000-7000-8000-000000000000');
+      const path = template.replace(/\{[^}]+\}/g, '0190a5a0-0000-7000-8000-000000000000');
       const res = await app.request(path, {
         method,
         headers: { authorization: 'Bearer not-a-token', 'content-type': 'application/json' },
