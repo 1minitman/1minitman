@@ -296,3 +296,144 @@ export const openIntro = async (tx: Tx, input: OpenIntroInput): Promise<OpenIntr
     return { ok: false, refusal: refusalOf(error) };
   }
 };
+
+// ---- The chat send (migration 0084, MOD-08-API-06, P-0450; TRX-257) ----
+
+/** The kinds a member sends through the chat send (date invites are MOD-13's, later). */
+export type ChatSendKind = 'text' | 'voice' | 'image';
+
+export interface SendMessageInput {
+  conversationId: string;
+  /** The member sending: the access token's subject, never a request value. */
+  senderId: string;
+  clientMsgId: string;
+  kind: ChatSendKind;
+  body: string | null;
+  replyTo: string | null;
+  effectKey: string | null;
+  /** The sender's own chat media, in attachment order. */
+  mediaIds: string[];
+  /** The API's safety filter verdict. A blocked message is never stored (rule 14). */
+  safetyVerdict: Exclude<SafetyVerdict, 'blocked'>;
+  safetyFlags: string[];
+  /** The sender's `chat.open_conversations`; null when unlimited. */
+  slotLimit: number | null;
+}
+
+/**
+ * Why `send_message()` refused. Nothing was written.
+ * - `not_participant` (42501): no such conversation, or the sender has no row in it;
+ * - `not_live` (55000): not open, read-only or hidden for the sender, or the pair is blocked;
+ * - `conversation_limit` (53400): a new thread with no slot left;
+ * - `restricted` (42501): a new thread while restricted from new conversations;
+ * - `client_id_reused`, `reply_not_found`, `effect_not_allowed`, `media_not_usable`,
+ *   `too_many_images`, `voice_too_long` (22023): the request's own fault.
+ */
+export type SendMessageRefusal =
+  | 'not_participant'
+  | 'not_live'
+  | 'conversation_limit'
+  | 'restricted'
+  | 'client_id_reused'
+  | 'reply_not_found'
+  | 'effect_not_allowed'
+  | 'media_not_usable'
+  | 'too_many_images'
+  | 'voice_too_long';
+
+export type SendMessageResult =
+  | { ok: true; replayed: boolean; messageId: string; createdAt: Date }
+  | { ok: false; refusal: SendMessageRefusal };
+
+const INPUT_REFUSALS: Record<string, SendMessageRefusal> = {
+  'client id reused': 'client_id_reused',
+  'reply not found': 'reply_not_found',
+  'effect not allowed': 'effect_not_allowed',
+  'media not usable': 'media_not_usable',
+  'too many images': 'too_many_images',
+  'voice too long': 'voice_too_long',
+};
+
+const sendMessageRefusalOf = (error: unknown): SendMessageRefusal => {
+  const pg = pgError(error);
+  if (pg?.code === '55000' && pg.message === 'not live') return 'not_live';
+  if (pg?.code === '53400' && pg.message === 'conversation limit') return 'conversation_limit';
+  if (pg?.code === '42501' && pg.message === 'restricted') return 'restricted';
+  const input = pg?.code === '22023' ? INPUT_REFUSALS[pg.message] : undefined;
+  if (input) return input;
+  return refusalOf(error);
+};
+
+/** A uuid[] literal for the query (drizzle would spread a JS array into a list). */
+const uuidArray = (ids: string[]) => `{${ids.join(',')}}`;
+const textArray = (values: string[]) =>
+  `{${values.map((v) => `"${v.replace(/[\\"]/g, (c) => `\\${c}`)}"`).join(',')}}`;
+
+/**
+ * `send_message(...)` (migration 0084), POST /v1/conversations/{id}/messages [MOD-08 plan §4.1]:
+ * the idempotency key, the re-checks, the slot, the message, its attachments and what moves with
+ * it, in one call. A repeat of the client id returns the original (`replayed`). The actor guard
+ * throws `MessagingGuardError`; anything unexpected is thrown as it came.
+ */
+export const sendMessage = async (tx: Tx, input: SendMessageInput): Promise<SendMessageResult> => {
+  try {
+    const rows = await tx.transaction((savepoint) =>
+      savepoint.execute<{
+        o_replayed: boolean;
+        o_message_id: string;
+        o_created_at: string | Date;
+      }>(sql`
+        SELECT * FROM send_message(${input.conversationId}::uuid, ${input.senderId}::uuid,
+                                   ${input.clientMsgId}::uuid, ${input.kind}::message_kind_t,
+                                   ${input.body}::text, ${input.replyTo}::uuid,
+                                   ${input.effectKey}::text, ${uuidArray(input.mediaIds)}::uuid[],
+                                   ${input.safetyVerdict}::safety_verdict_t,
+                                   ${textArray(input.safetyFlags)}::text[], ${input.slotLimit}::int)`),
+    );
+    const row = rows[0]!;
+    return {
+      ok: true,
+      replayed: row.o_replayed,
+      messageId: row.o_message_id,
+      createdAt: new Date(row.o_created_at),
+    };
+  } catch (error) {
+    return { ok: false, refusal: sendMessageRefusalOf(error) };
+  }
+};
+
+export type MessageFailureReason =
+  'safety_filter' | 'conversation_limit' | 'restricted' | 'rate_limited';
+
+export interface RecordMessageFailureInput {
+  senderId: string;
+  conversationId: string | null;
+  clientMsgId: string;
+  reason: MessageFailureReason;
+  ruleIds: string[];
+  /** The body's 32-byte SHA-256, never the body (rule 15); null with no body. */
+  bodyHash: Uint8Array | null;
+}
+
+/**
+ * `record_message_failure(...)` (migration 0084): the ES6 failure row (rule 15); a repeat of the
+ * client id raises its retry count. Returns false when the sender is not in the conversation.
+ */
+export const recordMessageFailure = async (
+  tx: Tx,
+  input: RecordMessageFailureInput,
+): Promise<boolean> => {
+  try {
+    const hash = input.bodyHash ? Buffer.from(input.bodyHash).toString('hex') : null;
+    await tx.transaction((savepoint) =>
+      savepoint.execute(sql`
+        SELECT record_message_failure(${input.senderId}::uuid, ${input.conversationId}::uuid,
+                                      ${input.clientMsgId}::uuid, ${input.reason}::send_failure_t,
+                                      ${uuidArray(input.ruleIds)}::uuid[], decode(${hash}::text, 'hex'))`),
+    );
+    return true;
+  } catch (error) {
+    refusalOf(error);
+    return false;
+  }
+};

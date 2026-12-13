@@ -80,7 +80,16 @@ import {
   postgresAbuseHitRecorder,
   postgresAbuseRuleSource,
 } from './modules/member-identity';
-import { createIntroService, redisIntroPresence } from './modules/messaging';
+import {
+  chatCodecs,
+  createChatReads,
+  createIntroService,
+  createMessageSender,
+  postgresSendStore,
+  nullChatSigner,
+  postgresChatReader,
+  redisIntroPresence,
+} from './modules/messaging';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
 import {
@@ -114,6 +123,7 @@ import {
   postgresPolicySource,
   publishPolicyChange,
   subscribeToPolicyChanges,
+  checkRateLimit,
 } from './platform/rate-limit';
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
@@ -551,6 +561,34 @@ const app = createApp({
         logger,
       }),
       presence: redisIntroPresence(redis),
+      publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
+      logger,
+    }),
+    // MOD-08-API-05 (TRX-255): the chat list and search, mounted; photos wait for #400's signer.
+    memberChat: createChatReads({
+      reader: postgresChatReader(database),
+      signer: nullChatSigner,
+      entitlements: createEntitlementResolver({
+        source: postgresEntitlementSource(database),
+        cache: redisEntitlementCache(redis),
+      }),
+      codecs: chatCodecs(),
+    }),
+    // MOD-08-API-06 (TRX-257): the chat send through send_message() (migration 0084).
+    memberSend: createMessageSender({
+      store: postgresSendStore(database),
+      reader: postgresChatReader(database),
+      signer: nullChatSigner,
+      entitlements: createEntitlementResolver({
+        source: postgresEntitlementSource(database),
+        cache: redisEntitlementCache(redis),
+      }),
+      abuse: createAbuseRuleEvaluator({
+        source: postgresAbuseRuleSource(database),
+        hits: postgresAbuseHitRecorder(database),
+        logger,
+      }),
+      limit: (policy, memberId) => checkRateLimit(rateLimits, policy, memberId, logger),
       publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
       logger,
     }),

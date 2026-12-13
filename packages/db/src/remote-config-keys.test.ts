@@ -83,8 +83,10 @@ describe('the generated registry', () => {
 
   test('the public keys are the ones marked public', () => {
     // 47 until 0018 removed the public login.lockout_minutes (TRX-131); 0030 adds the public
-    // site.help_cache_limit (TRX-170).
-    expect(PUBLIC_REMOTE_CONFIG_KEYS).toHaveLength(47);
+    // site.help_cache_limit (TRX-170); 0084 adds chat.voice_max_seconds and
+    // chat.images_per_message_max (P-0450).
+    expect(PUBLIC_REMOTE_CONFIG_KEYS).toHaveLength(49);
+    expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('chat.voice_max_seconds');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('site.help_cache_limit');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('app.recommended_update_snooze_days');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).not.toContain('admin.invite_valid_hours');

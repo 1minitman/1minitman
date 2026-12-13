@@ -8,8 +8,6 @@ import {
   conversationMediaRoute,
   conversationPatchRoute,
   conversationReadRoute,
-  conversationsListRoute,
-  conversationsSearchRoute,
   conversationThreadRoute,
   directSpecCreateRoute,
   discoveryDeckRoute,
@@ -19,7 +17,6 @@ import {
   messageDeleteRoute,
   messageReactionDeleteRoute,
   messageReactionSetRoute,
-  messageSendRoute,
   requestAcceptRoute,
   requestDeclineRoute,
   requestsListRoute,
@@ -75,12 +72,9 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   // MOD-08-API-04
   introSkipRoute,
   // MOD-08-API-05
-  conversationsListRoute,
-  conversationsSearchRoute,
   conversationThreadRoute,
   conversationMediaRoute,
   // MOD-08-API-06
-  messageSendRoute,
   // MOD-08-API-07
   conversationReadRoute,
   messageReactionSetRoute,

@@ -364,6 +364,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: null,
   },
+  'chat.early_message_count': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'messages',
+    min: 1,
+    max: 1000,
+    group: 'chat',
+  },
   'chat.gold_new_conversations_daily_soft_cap': {
     valueType: 'int',
     isPublic: false,
@@ -373,6 +382,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: null,
   },
+  'chat.images_per_message_max': {
+    valueType: 'int',
+    isPublic: true,
+    permissionKey: 'config.remote',
+    unit: 'images',
+    min: 1,
+    max: 10,
+    group: 'chat',
+  },
   'chat.message_max_chars': {
     valueType: 'int',
     isPublic: true,
@@ -381,6 +399,15 @@ export const REMOTE_CONFIG_KEYS = {
     min: 1,
     max: 2000,
     group: null,
+  },
+  'chat.voice_max_seconds': {
+    valueType: 'int',
+    isPublic: true,
+    permissionKey: 'config.remote',
+    unit: 'seconds',
+    min: 5,
+    max: 300,
+    group: 'chat',
   },
   'checkin.max_snoozes': {
     valueType: 'int',
