@@ -9,6 +9,7 @@ import { createBackupsDump } from './backups-dump';
 import { createExportsAdminBuild } from './exports-admin-build';
 import { createExportsAdminPurge } from './exports-admin-purge';
 import { createI18nPublishCheck, snapshotSourceFromProcess } from './i18n-publish';
+import { messagesPurge } from './messages-purge';
 import { exportStorageFromProcess } from '../exports/settings';
 import { deliverySettingsFromProcess } from '../notifications/settings';
 import { createNotificationsDeliver } from './notifications-deliver';
@@ -50,4 +51,6 @@ export const jobs: JobDefinition[] = [
   // whose bucket or directory is read when each run starts.
   createVendorHealth({ fetcher: fetch }),
   createI18nPublishCheck({ source: snapshotSourceFromProcess }),
+  // MOD-08-WRK-04 (TRX-268): the message purge; held messages kept (migration 0093).
+  messagesPurge,
 ];

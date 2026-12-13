@@ -142,6 +142,8 @@ GRANT EXECUTE ON FUNCTION acquire_conversation_slot(uuid, uuid, int) TO app_api;
 -- delete_message() and mark_read() (migration 0087, TRX-262): the member API's delete and read marking.
 GRANT EXECUTE ON FUNCTION delete_message(uuid, uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION mark_read(uuid, uuid, uuid) TO app_api;
+-- purge_messages() (migration 0093, TRX-268): only the worker's messages.purge job calls it.
+GRANT EXECUTE ON FUNCTION purge_messages(int) TO app_worker;
 -- The intro message write path (migration 0074, TRX-250), same actor guard.
 GRANT EXECUTE ON FUNCTION send_intro_message(uuid, uuid, prompt_answer_kind_t, text, uuid, int, safety_verdict_t)
   TO app_api, app_worker;
