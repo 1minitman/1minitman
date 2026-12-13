@@ -35,7 +35,10 @@ export const ABUSE_RULE_SURFACES = [
 export const AbuseSurfaceSchema = z.enum(ABUSE_RULE_SURFACES);
 export type AbuseSurface = z.infer<typeof AbuseSurfaceSchema>;
 
-/** A `velocity` rule's `threshold` [ADM A17]: at most `count` events in `window_seconds`. */
+/**
+ * A `velocity` rule's `threshold` [ADM A17]: the rule matches from the `count`-th event of a
+ * member on its surfaces within `window_seconds` (GAP-MOD09-29).
+ */
 export const VelocityThresholdSchema = z.object({
   window_seconds: z.number().int().positive(),
   count: z.number().int().positive(),
