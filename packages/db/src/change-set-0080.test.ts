@@ -106,6 +106,15 @@ describe.skipIf(!ready)('migration 0080: member and admin access', () => {
       seen = (await tx`SELECT id FROM data_export_requests WHERE user_id = ${me}::uuid`).length;
     });
     expect(seen).toBe(0);
+    // No insert reaches these clauses today: roles.sql grants app_api INSERT on
+    // data_export_requests only (user_id, requested_on, privacy_request_id), so `status` and
+    // `storage_key` are refused (42501) before the policy runs. The policy keeps the first state on
+    // its own all the same, so a grant widened later could still not file a ready export.
+    const [policy] = await owner<{ check: string }[]>`
+      SELECT with_check AS check FROM pg_policies
+       WHERE tablename = 'data_export_requests' AND policyname = 'exports_member_request'`;
+    expect(policy!.check).toContain(`status = 'requested'`);
+    expect(policy!.check).toContain('storage_key IS NULL');
   });
 
   test('M2: v_current_consents shows a member only its own consents', async () => {
@@ -165,6 +174,21 @@ describe.skipIf(!ready)('migration 0080: member and admin access', () => {
     expect(
       await attempt(api, me, (tx) => tx`DELETE FROM trusted_contacts WHERE id = ${row!.id}::uuid`),
     ).toBe('42501');
+    // No insert reaches these clauses today: roles.sql grants app_api INSERT on trusted_contacts
+    // only (user_id, name, phone, channel, relationship), so `status`, `opted_in_at`,
+    // `opted_out_at` and `removed_at` are refused (42501) before the policy runs. The policy keeps
+    // the waiting state on its own all the same, for a grant widened later.
+    const [policy] = await owner<{ check: string }[]>`
+      SELECT with_check AS check FROM pg_policies
+       WHERE tablename = 'trusted_contacts' AND policyname = 'trusted_member_add'`;
+    for (const clause of [
+      `status = 'waiting_opt_in'`,
+      'opted_in_at IS NULL',
+      'opted_out_at IS NULL',
+      'removed_at IS NULL',
+    ]) {
+      expect(policy!.check).toContain(clause);
+    }
   });
 
   test('M6: the admin API reads these tables but none of their secret columns', async () => {
@@ -354,6 +378,30 @@ describe.skipIf(!ready)('migration 0080: member and admin access', () => {
            VALUES (${me}::uuid, 'N01', '{}'::jsonb, '/likes')`,
       ),
     ).toBe('42501');
+    // Reads: a member sees only its own inbox items, and only the blocks it made; the blocked side
+    // never learns of a block.
+    await owner`
+      INSERT INTO blocks (blocker_id, blocked_id, surface)
+      VALUES (${other}::uuid, ${me}::uuid, 'chat_actions')`;
+    let reads:
+      { ownInbox: number; othersInbox: number; mine: number; againstMe: number } | undefined;
+    await attempt(api, other, async (tx) => {
+      const [row] = await tx<
+        { ownInbox: number; othersInbox: number; mine: number; againstMe: number }[]
+      >`
+        SELECT (SELECT count(*)::int FROM inbox_items WHERE user_id = ${other}::uuid) AS "ownInbox",
+               (SELECT count(*)::int FROM inbox_items WHERE user_id = ${me}::uuid) AS "othersInbox",
+               (SELECT count(*)::int FROM blocks WHERE blocker_id = ${other}::uuid) AS mine,
+               (SELECT count(*)::int FROM blocks WHERE blocked_id = ${other}::uuid) AS "againstMe"`;
+      reads = row;
+    });
+    expect(reads).toEqual({ ownInbox: 0, othersInbox: 0, mine: 1, againstMe: 0 });
+    let myReads: { inbox: number } | undefined;
+    await attempt(api, me, async (tx) => {
+      [myReads] = await tx<{ inbox: number }[]>`
+        SELECT count(*)::int AS inbox FROM inbox_items WHERE user_id = ${me}::uuid`;
+    });
+    expect(myReads?.inbox).toBe(1);
   });
 
   test('L7: a consent cites a published document, or none; a draft only outside production', async () => {
