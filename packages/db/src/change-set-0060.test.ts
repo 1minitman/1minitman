@@ -34,7 +34,8 @@ describe.skipIf(!ready)('migration 0060: face template deletion at the vendor', 
              has_column_privilege(r, 'face_templates', 'vendor_deleted_at', 'SELECT') AS deleted,
              has_column_privilege(r, 'face_templates', 'vendor_template_ref_enc', 'SELECT') AS sealed
         FROM unnest(ARRAY['app_api', 'app_admin_api']) AS r ORDER BY r`;
-    expect(rows).toEqual([
+    // Spread: the RowList carries extra fields toEqual's types do not accept.
+    expect([...rows]).toEqual([
       { role: 'app_admin_api', deleted: true, sealed: false },
       { role: 'app_api', deleted: true, sealed: false },
     ]);
