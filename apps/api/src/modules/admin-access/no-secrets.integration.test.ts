@@ -53,6 +53,7 @@ import {
   createTranslationsModule,
   icuProblem,
 } from '../translations';
+import { createModerationModule } from '../media-moderation';
 import { newRecoveryCodes } from './domain/recovery-codes';
 import { base32Decode, base32Encode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
 import {
@@ -62,6 +63,7 @@ import {
   newInviteToken,
   TOTP_SECRET_COLUMN,
 } from './index';
+import { adminScopes } from './infrastructure/admin-reader';
 import { softwareAuthenticator } from './software-authenticator.test-support';
 
 // MOD-01 exit gate, item 8 (plan §10; MOD-01-QA-followup-no-secrets-in-responses, P-0219): no
@@ -136,6 +138,9 @@ export const leaksIn = (answer: Answer, needles: ReadonlyMap<string, string[]>):
 const CONFIG_WRITE =
   'a MOD-02 configuration write: its answer carries no admin, session, factor, approval or recovery data (P-0219 review ruling); it answers here with its validation or precondition problem';
 
+const A13_WRITE =
+  'a MOD-04 A13 decision: it needs a member’s media or prompt answer waiting in a review queue, which the scan does not create; its answer carries media, case and answer fields only, never admin, session or factor data (MOD-04’s own tests drive each to success); it answers here with 404';
+
 /**
  * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
  * that exactly these, and no other write, never answered 2xx: a new operation, or a write that
@@ -182,6 +187,11 @@ export const NO_SUCCESS: Record<string, string> = {
   'PUT /i18n/{key}/{locale}': CONFIG_WRITE,
   'POST /i18n/{key}/{locale}/review': CONFIG_WRITE,
   'POST /i18n/publish': CONFIG_WRITE,
+  'POST /media/{id}/claim': A13_WRITE,
+  'POST /media/{id}/release': A13_WRITE,
+  'POST /media/{id}/decide': A13_WRITE,
+  'POST /media/bulk-decide': A13_WRITE,
+  'POST /prompts/{id}/decide': A13_WRITE,
 };
 
 /** One argon2 hash of the test password for every fixture in this file: each hash costs
@@ -488,6 +498,10 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     if (path === '/audit') {
       return `?from=${day.toISOString()}&to=${now.toISOString()}&admin_id=${adminId}`;
     }
+    // The sign-in log with its filters (TRX-201): the admin's own steps, with display names.
+    if (path === '/admin-login-attempts') {
+      return `?from=${day.toISOString()}&to=${now.toISOString()}&admin_id=${adminId}`;
+    }
     // Search needs a term of 2 to 100 characters; with no provider registered it answers
     // `{ groups: [] }`, which is still scanned.
     if (path === '/search') return '?q=scan';
@@ -642,6 +656,19 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       platformAdmin: { repository: createPlatformAdminRepository(database) },
       catalogues: { repository: createCatalogueRepository(database) },
       console: { repository: createConsoleRepository(database) },
+      // MOD-04-API-05: A13 on the real store; config at its fallbacks, no stream, no storage.
+      mediaModeration: {
+        moderation: createModerationModule({
+          database,
+          config: {
+            getOr: (_key: string, fallback: unknown) => Promise.resolve(fallback),
+          } as never,
+          appEnv: 'local',
+          logger: base.logger,
+        }),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+      },
       ...(memberDatabase
         ? {
             translations: createTranslationsModule({
