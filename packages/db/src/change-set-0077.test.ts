@@ -1366,6 +1366,32 @@ describe.skipIf(!ready)('0077 · badge review reminder', () => {
       await worker`UPDATE badge_applications SET reminder_sent_at = NULL WHERE id = ${own.application}`;
     }
   });
+
+  test('the submit may clear the reminder but never set it', async () => {
+    const paid = await purchase(a);
+    await worker`UPDATE badge_applications SET reminder_sent_at = now() - interval '1 day' WHERE id = ${own.application}`;
+    try {
+      const seen = await asMember(a, async (tx) => ({
+        submitSetting: await attempt(
+          tx,
+          (i) => i`
+          UPDATE badge_applications SET status = 'submitted', submitted_at = now(),
+                 payment_transaction_id = ${paid}, reminder_sent_at = now()
+           WHERE id = ${own.application}`,
+        ),
+        submitClearing: await attempt(
+          tx,
+          (i) => i`
+          UPDATE badge_applications SET status = 'submitted', submitted_at = now(),
+                 payment_transaction_id = ${paid}, reminder_sent_at = NULL
+           WHERE id = ${own.application}`,
+        ),
+      }));
+      expect(seen).toEqual({ submitSetting: '42501', submitClearing: 'ok' });
+    } finally {
+      await worker`UPDATE badge_applications SET reminder_sent_at = NULL WHERE id = ${own.application}`;
+    }
+  });
 });
 
 describe.skipIf(!ready)('0077 · badge review deadline', () => {
@@ -1457,6 +1483,46 @@ describe.skipIf(!ready)('0077 · dealbreaker_match_count()', () => {
       sus: 0,
       g: 0,
     });
+  });
+
+  test('a lifted block counts the candidate again', async () => {
+    const count = () =>
+      asMember(a, async (tx) =>
+        Number(
+          (await tx<{ n: number }[]>`SELECT dealbreaker_match_count(${a}, ${[b]}::uuid[]) AS n`)[0]!
+            .n,
+        ),
+      );
+    await worker`INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES (${a}, ${b}, 'spec_profile')`;
+    try {
+      const blocked = await count();
+      await worker`UPDATE blocks SET unblocked_at = now(), unblock_via = 'blocked_list' WHERE blocker_id = ${a} AND blocked_id = ${b}`;
+      expect({ blocked, lifted: await count() }).toEqual({ blocked: 0, lifted: 1 });
+    } finally {
+      await worker`DELETE FROM blocks WHERE blocker_id = ${a} AND blocked_id = ${b}`;
+    }
+  });
+
+  test('only the viewer’s own deal-breakers apply, not another member’s', async () => {
+    // h makes kids a deal-breaker. a saved a kids option but not as a deal-breaker, and b has no
+    // kids answer: were h's section read, a's kids option would rule b out.
+    await worker`
+      INSERT INTO partner_preference_sections (user_id, set_key, is_dealbreaker) VALUES (${h}, 'kids', true)`;
+    await worker`
+      INSERT INTO partner_preference_options (user_id, option_id, set_key)
+      SELECT ${h}, id, set_key FROM options WHERE set_key = 'kids' AND key = 'has_children'`;
+    try {
+      const seen = await asMember(a, async (tx) =>
+        Number(
+          (await tx<{ n: number }[]>`SELECT dealbreaker_match_count(${a}, ${[b]}::uuid[]) AS n`)[0]!
+            .n,
+        ),
+      );
+      expect(seen).toBe(1);
+    } finally {
+      await worker`DELETE FROM partner_preference_options WHERE user_id = ${h}`;
+      await worker`DELETE FROM partner_preference_sections WHERE user_id = ${h}`;
+    }
   });
 
   test('dealBreakerCount() and dealbreakerMatchCountSql() call it in a member transaction', async () => {
