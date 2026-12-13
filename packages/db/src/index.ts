@@ -103,6 +103,18 @@ export {
 export type { PartitionCoverage, PartitionMonth } from './analytics';
 export { dealBreakerCount, dealbreakerMatchCountSql } from './dealbreakers';
 export {
+  recordLivenessResult,
+  recordVerification,
+  requestLivenessManualReview,
+  VerificationWriteRefused,
+  verificationWriteRefusal,
+} from './verification-writes';
+export type {
+  LivenessResult,
+  VerificationRecordInput,
+  VerificationWriteRefusal,
+} from './verification-writes';
+export {
   DEFAULT_STRENGTH_WEIGHTS,
   parseStrengthWeights,
   profileStrength,
