@@ -12,8 +12,6 @@ import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
 import { rateLimit, type RateLimits } from '../../../platform/rate-limit';
 import type { MediaService } from '../application/media';
-import { createMiddleware } from 'hono/factory';
-import type { AppEnv } from '../../../platform/http/context';
 
 export interface MediaRoutesDeps {
   guards: MemberGuards;
@@ -33,13 +31,6 @@ export const mountMediaRoutes = (router: Router, deps: MediaRoutesDeps): Router 
   };
   const member = deps.guards.requireMember();
   const memberId = (c: Parameters<typeof currentMember>[0]) => currentMember(c).memberId;
-  // Slots in these answers carry short-lived signed URLs (P-0407): never cached past expiry.
-  const noStore = createMiddleware<AppEnv>(async (c, next) => {
-    await next();
-    c.header('Cache-Control', 'no-store');
-  });
-  router.use('/media/*', noStore);
-  router.use('/me/media/*', noStore);
 
   // The rate limit is the first check after sign-in (rule order of the upload-url row).
   router.on('POST', '/media/upload-url', member, rateLimit(deps.rateLimits, 'media.upload'));

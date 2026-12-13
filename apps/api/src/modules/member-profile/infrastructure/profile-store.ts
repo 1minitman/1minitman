@@ -14,7 +14,6 @@ import type {
   ProfileTx,
   ProfileUpdate,
 } from '../application/ports';
-import type { VariantSigner } from './variant-signer';
 
 // PostgreSQL side of the member's own profile (MOD-04-API-01). Every function runs inside the
 // caller's member transaction (`withMemberTx`): `profiles` is under row-level security; the media,
@@ -43,41 +42,20 @@ export const readProfile = async (tx: Tx, memberId: string): Promise<ProfileRow 
   };
 };
 
-/**
- * Photo and clip slots by position; a deleted asset is left out. With a signer, each slot carries
- * a short-lived GET of its processed rendition for the member's own reads (P-0407, TRX-219).
- */
-export const readMediaSlots = async (
-  tx: Tx,
-  memberId: string,
-  signer?: VariantSigner,
-): Promise<MediaSlotRow[]> => {
+/** Photo and clip slots by position; a deleted asset is left out. */
+export const readMediaSlots = async (tx: Tx, memberId: string): Promise<MediaSlotRow[]> => {
   const rows = await tx.execute<Record<string, unknown>>(sql`
     SELECT pm.media_id::text AS media_id, pm.kind::text AS kind, pm.position, pm.is_main,
            a.status::text AS status, a.face_match::text AS face_match,
-           a.moderation_status::text AS moderation_status, pm.hidden_reason, a.variants
+           a.moderation_status::text AS moderation_status, pm.hidden_reason
       FROM profile_media pm JOIN media_assets a ON a.id = pm.media_id
      WHERE pm.user_id = ${memberId}::uuid AND a.user_id = ${memberId}::uuid
        AND a.deleted_at IS NULL AND a.status <> 'deleted'
      ORDER BY pm.position`);
-  return Promise.all(
-    rows.map(async ({ variants, ...row }) => {
-      const signed = signer
-        ? await signer.sign({
-            variants,
-            userId: memberId,
-            mediaId: row.media_id as string,
-            audience: 'member',
-          })
-        : null;
-      return {
-        ...(row as unknown as MediaSlotRow),
-        position: Number(row.position),
-        url: signed?.url ?? null,
-        url_expires_at: signed?.expires_at ?? null,
-      };
-    }),
-  );
+  return rows.map((row) => ({
+    ...(row as unknown as MediaSlotRow),
+    position: Number(row.position),
+  }));
 };
 
 export const readPromptPositions = async (tx: Tx, memberId: string): Promise<number[]> => {
@@ -176,10 +154,10 @@ const readLocale = async (tx: Tx, memberId: string): Promise<string> => {
 };
 
 /** The member's rows inside an open member transaction, as the application's port. */
-export const profileTx = (tx: Tx, memberId: string, signer?: VariantSigner): ProfileTx => ({
+export const profileTx = (tx: Tx, memberId: string): ProfileTx => ({
   locale: () => readLocale(tx, memberId),
   profile: () => readProfile(tx, memberId),
-  mediaSlots: () => readMediaSlots(tx, memberId, signer),
+  mediaSlots: () => readMediaSlots(tx, memberId),
   promptPositions: () => readPromptPositions(tx, memberId),
   upgradeProgress: () => readUpgradeProgress(tx, memberId),
   strengthInputs: (plan) => readStrengthInputs(tx, memberId, plan),
@@ -190,10 +168,7 @@ export const profileTx = (tx: Tx, memberId: string, signer?: VariantSigner): Pro
   writeStrength: (score) => writeStrength(tx, memberId, score),
 });
 
-export const postgresProfileStore = (
-  database: Database,
-  deps: { signer?: VariantSigner } = {},
-): ProfileStore => ({
+export const postgresProfileStore = (database: Database): ProfileStore => ({
   inTransaction: (memberId, run) =>
-    withMemberTx(database, memberId, (tx) => run(profileTx(tx, memberId, deps.signer))),
+    withMemberTx(database, memberId, (tx) => run(profileTx(tx, memberId))),
 });
