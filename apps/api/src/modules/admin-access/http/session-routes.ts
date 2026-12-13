@@ -187,7 +187,15 @@ export const mountSessionRoutes = (
   // The sign-in log (MOD-01-API-05d, [ADM A03]).
   router.use(adminLoginAttemptsListRoute.path, deps.guards.requireAdmin('audit.read'));
   router.openapi(adminLoginAttemptsListRoute, async (c) => {
-    const page = await sessions.listLoginAttempts(c.req.valid('query'));
+    const { success, step, from, to, admin_id: adminId, network, ...query } = c.req.valid('query');
+    const page = await sessions.listLoginAttempts(query, {
+      ...(adminId ? { adminId } : {}),
+      ...(success === undefined ? {} : { success: success === 'true' }),
+      ...(step ? { step } : {}),
+      ...(from ? { from: new Date(from) } : {}),
+      ...(to ? { to: new Date(to) } : {}),
+      ...(network ? { network } : {}),
+    });
     return c.json(
       {
         ...page,
@@ -195,6 +203,7 @@ export const mountSessionRoutes = (
           id: row.id,
           created_at: iso(row.createdAt),
           admin_id: row.adminId,
+          admin_display_name: row.adminDisplayName,
           step: row.step,
           success: row.success,
           failure_reason: row.failureReason,
