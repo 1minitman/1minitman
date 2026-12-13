@@ -17,3 +17,52 @@ export const insertFaceTemplateFixture = async (
     VALUES (${input.userId}, ${input.vendor}, ${Buffer.from(input.sealedRef)},
             ${Buffer.from(input.fingerprint)})`);
 };
+
+// Remote config in tests (P-0480). Keys come from migrations, and only the owner login changes a
+// value outside the console's approval path; the app logins read config but never write it. A test
+// that needs another value sets it here, as the owner (`DATABASE_MIGRATION_URL`), and gets the old
+// value back afterwards, even when the test fails. A test that only needs the value inside one
+// transaction can instead run that transaction as the owner, change the value, and then
+// `SET LOCAL ROLE` to the app login under test; the rollback puts it back.
+
+/** The advisory lock a config change holds for `key`, so two files changing one key take turns. */
+const configLockKey = (key: string) => `test-config:${key}`;
+
+/**
+ * Runs `run` with each key of `values` set to its value, as the owner, and puts every old value
+ * back afterwards. The values are committed, so other connections read them too; a lock per key
+ * (held on the owner connection until the values are back) makes a second test changing the same
+ * key wait for this one. Every key must exist already: a missing one is refused, never added.
+ */
+export const withRemoteConfigForTest = async <T>(
+  values: Readonly<Record<string, unknown>>,
+  run: () => Promise<T>,
+  url: string | undefined = process.env.DATABASE_MIGRATION_URL,
+): Promise<T> => {
+  const { default: postgres } = await import('postgres');
+  const owner = postgres(url ?? '', { max: 1, onnotice: () => {} });
+  const keys = Object.keys(values).sort();
+  const held: { key: string; value: unknown }[] = [];
+  try {
+    for (const key of keys) {
+      await owner`SELECT pg_advisory_lock(hashtextextended(${configLockKey(key)}, 0))`;
+    }
+    for (const key of keys) {
+      const [row] = await owner<{ value: unknown }[]>`
+        SELECT value FROM remote_config WHERE key = ${key}`;
+      if (!row) throw new Error(`withRemoteConfigForTest: remote_config has no key ${key}`);
+      held.push({ key, value: row.value });
+    }
+    for (const key of keys) {
+      await owner`
+        UPDATE remote_config SET value = ${owner.json(values[key] as never)} WHERE key = ${key}`;
+    }
+    return await run();
+  } finally {
+    for (const { key, value } of held) {
+      await owner`UPDATE remote_config SET value = ${owner.json(value as never)} WHERE key = ${key}`;
+    }
+    await owner`SELECT pg_advisory_unlock_all()`;
+    await owner.end();
+  }
+};
