@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
+import { CASE_PRIORITY } from '@1minitman/db/schema';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import {
   adminMfaFactors,
@@ -651,7 +652,7 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
     expect((await mediaOf(bulk.mediaId)).status).toBe('active');
   });
 
-  test('escalate: back to the queue at priority 1, the media unchanged', async () => {
+  test('escalate: back to the queue at the highest priority, the media unchanged', async () => {
     const { mediaId } = await waiting();
     await call(global, 'POST', `/media/${mediaId}/claim`);
     const res = await call(global, 'POST', `/media/${mediaId}/decide`, {
@@ -661,7 +662,7 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
     expect(res.status).toBe(200);
     expect((await casesOf(mediaId))[0]).toMatchObject({
       status: 'queued',
-      priority: 1,
+      priority: CASE_PRIORITY.highest,
       escalated: true,
     });
     expect((await mediaOf(mediaId)).status).toBe('processing');
