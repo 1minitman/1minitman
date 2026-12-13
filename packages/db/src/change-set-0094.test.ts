@@ -379,6 +379,66 @@ describe.skipIf(!ready)('migration 0094: the intro purge', () => {
     expect(seen).toEqual({ claimed: true, key: false, first: 0, media: 1 });
   });
 
+  test('a send that points a row at the asset and commits while the claim waits for its lock keeps the key out', async () => {
+    // Two more connections: `send` stands for the API, `claim` for the worker. Rows are committed
+    // here, so they are removed at the end.
+    const send = postgres(urls.migration ?? '', { max: 1, onnotice: () => {} });
+    const claim = postgres(urls.migration ?? '', { max: 1, onnotice: () => {} });
+    const users: string[] = [];
+    try {
+      const [due, later] = await owner.begin(async (tx) => {
+        const pair = [await intro(tx), await intro(tx, -1)] as const;
+        // One message per sender per session: the send below replaces later's voice note.
+        await tx`DELETE FROM intro_messages WHERE id = ${pair[1].voice}`;
+        return pair;
+      });
+      users.push(due.a, due.b, later.a, later.b);
+      const [m] = await owner<
+        { key: string }[]
+      >`SELECT storage_key AS key FROM media_assets WHERE id = ${due.media}`;
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      let inserted = () => {};
+      const rowIn = new Promise<void>((resolve) => (inserted = resolve));
+      const sending = send.begin(async (tx) => {
+        await tx`INSERT INTO intro_messages (intro_session_id, sender_id, kind, media_id, duration_ms, delete_after)
+                 VALUES (${later.session}, ${later.b}, 'voice', ${due.media}, 1000, now() + interval '1 day')`;
+        inserted();
+        await held;
+      });
+      await rowIn;
+      let keys: string[] | undefined;
+      const claiming = claim
+        .begin(async (tx) => {
+          const [row] = await tx<Claim[]>`SELECT * FROM claim_intro_purge(1000)`;
+          keys = row!.o_storage_keys;
+          throw new Rollback();
+        })
+        .catch((error) => {
+          if (!(error instanceof Rollback)) throw error;
+        });
+      // Commit the send only once the claim is waiting for the asset's lock.
+      for (let i = 0; i < 100; i += 1) {
+        const [w] = await owner<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+           WHERE wait_event_type = 'Lock' AND query LIKE '%claim_intro_purge(1000)%'`;
+        if (w!.n > 0) break;
+        await Bun.sleep(50);
+      }
+      expect(keys).toBeUndefined();
+      release();
+      await sending;
+      await claiming;
+      expect(keys).toBeDefined();
+      expect(keys!.includes(m!.key)).toBe(false);
+    } finally {
+      if (users.length > 0)
+        await owner`DELETE FROM users WHERE id = ANY (${owner.array(users)}::uuid[])`;
+      await send.end();
+      await claim.end();
+    }
+  });
+
   test('two claimed rows on one asset return its key once', async () => {
     const seen = await inRollback(async (tx) => {
       const first = await intro(tx);

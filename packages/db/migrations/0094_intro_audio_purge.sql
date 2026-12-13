@@ -97,19 +97,25 @@ BEGIN
      LIMIT p_batch
        FOR UPDATE OF im SKIP LOCKED) d;
   -- The claimed rows' voice_intro assets are locked (in id order) until the transaction ends, so
-  -- no new intro message can point at one meanwhile (its foreign-key check waits). A key is
-  -- returned only when no unclaimed row points at the asset: the same rule finish_intro_purge
-  -- uses to delete the asset row, so an object is never deleted while a row still needs it.
-  SELECT coalesce(array_agg(a.storage_key ORDER BY a.storage_key), '{}'::text[]) INTO v_keys FROM (
-    SELECT m.id, m.storage_key
-      FROM media_assets m
-     WHERE m.kind = 'voice_intro'
-       AND m.id IN (SELECT im.media_id FROM intro_messages im WHERE im.id = ANY (v_ids))
-     ORDER BY m.id
-       FOR UPDATE OF m) a
-   WHERE a.storage_key IS NOT NULL
+  -- no new intro message can point at one meanwhile (its foreign-key check waits). The keys are
+  -- read by a second statement, with a snapshot taken after the locks are held: a send that
+  -- pointed a row at an asset and committed while this waited for the lock is seen there.
+  PERFORM 1
+     FROM media_assets m
+    WHERE m.kind = 'voice_intro'
+      AND m.id IN (SELECT im.media_id FROM intro_messages im WHERE im.id = ANY (v_ids))
+    ORDER BY m.id
+      FOR UPDATE OF m;
+  -- A key is returned only when no unclaimed row points at the asset: the same rule
+  -- finish_intro_purge uses to delete the asset row, so an object is never deleted while a row
+  -- still needs it.
+  SELECT coalesce(array_agg(m.storage_key ORDER BY m.storage_key), '{}'::text[]) INTO v_keys
+    FROM media_assets m
+   WHERE m.kind = 'voice_intro'
+     AND m.storage_key IS NOT NULL
+     AND m.id IN (SELECT im.media_id FROM intro_messages im WHERE im.id = ANY (v_ids))
      AND NOT EXISTS (SELECT 1 FROM intro_messages o
-                      WHERE o.media_id = a.id AND NOT (o.id = ANY (v_ids)));
+                      WHERE o.media_id = m.id AND NOT (o.id = ANY (v_ids)));
   RETURN QUERY SELECT v_ids, v_keys, v_held;
 END $$;
 COMMENT ON FUNCTION claim_intro_purge(int) IS
