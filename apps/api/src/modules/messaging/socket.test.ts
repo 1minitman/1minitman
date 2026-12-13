@@ -94,6 +94,29 @@ const fakes = (
 };
 
 describe('the chat socket events', () => {
+  test('TRX-267: read.mark and intro.open carry chat.actions to the gateway; the others none', () => {
+    const { events } = fakes();
+    const policies = Object.fromEntries(
+      Object.values(events).map((e) => [e.type, 'rateLimitPolicy' in e ? e.rateLimitPolicy : null]),
+    );
+    expect(policies).toEqual({
+      'message.send': null,
+      'read.mark': 'chat.actions',
+      'intro.open': 'chat.actions',
+      'typing.start': null,
+      'typing.stop': null,
+    });
+    const registered: { type: string; rateLimitPolicy?: string }[] = [];
+    registerMessagingSocketEvents(
+      { register: (definition) => void registered.push(definition) },
+      fakes() as unknown as MessagingSocketDeps,
+    );
+    expect(registered.filter((d) => d.rateLimitPolicy).map((d) => d.type)).toEqual([
+      'read.mark',
+      'intro.open',
+    ]);
+  });
+
   test('message.send: the REST service with the member’s stored locale; message.new is the acknowledgement', async () => {
     const { events, context, calls } = fakes();
     await events['message.send'].handle(context, {

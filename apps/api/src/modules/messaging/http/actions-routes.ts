@@ -12,7 +12,8 @@ import { rateLimit, type RateLimits } from '../../../platform/rate-limit';
 import type { ConversationActions } from '../application/actions';
 
 // Read marking, settings, reactions and delete (MOD-08-API-07, P-0451). Reactions carry the
-// `messages.user` rate limit (the contract's route tag).
+// `messages.user` rate limit (the contract's route tag); read, the patch and delete carry
+// `chat.actions` (P-0472, TRX-267).
 
 export interface ActionsRoutesDeps {
   guards: MemberGuards;
@@ -28,10 +29,12 @@ export const mountActionsRoutes = (router: Router, deps: ActionsRoutesDeps): Rou
   };
   const member = deps.guards.requireMember();
   const limited = rateLimit(deps.rateLimits, 'messages.user');
-  router.on('POST', '/conversations/:id/read', member);
-  router.on('PATCH', '/conversations/:id', member);
+  // TRX-267 (P-0472): read marking, the settings patch and delete were unlimited.
+  const actions = rateLimit(deps.rateLimits, 'chat.actions');
+  router.on('POST', '/conversations/:id/read', member, actions);
+  router.on('PATCH', '/conversations/:id', member, actions);
   router.on(['PUT', 'DELETE'], '/messages/:id/reaction', member, limited);
-  router.on('DELETE', '/messages/:id', member);
+  router.on('DELETE', '/messages/:id', member, actions);
 
   router.openapi(conversationReadRoute, async (c) => {
     await need().read(

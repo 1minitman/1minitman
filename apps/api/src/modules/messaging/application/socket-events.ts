@@ -40,6 +40,9 @@ export interface MessagingSocketDeps {
   localeOf: LocaleOf;
 }
 
+/** TRX-267 (P-0472): read marking and intro open, on REST and the socket alike. */
+export const CHAT_ACTIONS_POLICY = 'chat.actions';
+
 export const messagingSocketEvents = (deps: MessagingSocketDeps) => ({
   /**
    * Same checks, idempotency and failure rows as `POST /v1/conversations/{id}/messages`. The sending
@@ -66,6 +69,7 @@ export const messagingSocketEvents = (deps: MessagingSocketDeps) => ({
   [READ_MARK_EVENT]: {
     type: READ_MARK_EVENT,
     schema: ReadMarkDataSchema,
+    rateLimitPolicy: CHAT_ACTIONS_POLICY,
     handle: (context: SocketContext, data: typeof ReadMarkDataSchema._output) =>
       deps.actions.read(
         context.principal.memberId,
@@ -78,6 +82,7 @@ export const messagingSocketEvents = (deps: MessagingSocketDeps) => ({
   [INTRO_OPEN_EVENT]: {
     type: INTRO_OPEN_EVENT,
     schema: IntroOpenDataSchema,
+    rateLimitPolicy: CHAT_ACTIONS_POLICY,
     handle: async (context: SocketContext, data: typeof IntroOpenDataSchema._output) => {
       await deps.openIntro(context.principal.memberId, data.intro_session_id);
     },
