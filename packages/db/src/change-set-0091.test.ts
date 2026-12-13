@@ -362,6 +362,18 @@ describe.skipIf(!ready)('0091 · the one close path', () => {
     expect(await unhide(chat.a, randomUUID())).toEqual({ ok: false, refusal: 'not_found' });
   });
 
+  test('reviewer: an Undo does not show the chat while the other member has since blocked', async () => {
+    // A blocks B and undoes from the toast; B then blocks A. A's own latest block was undone from
+    // the toast, so only the pair's live block keeps the conversation hidden.
+    const chat = await newMatchChat();
+    await block(chat.a, chat.b);
+    await close(chat.a, chat.conversation, 'blocked');
+    await unblock(chat.a, 'undo_toast');
+    await block(chat.b, chat.a);
+    expect(await unhide(chat.a, chat.conversation)).toEqual({ ok: true, changed: false });
+    expect(await stateOf(chat.conversation)).toEqual({ ...OPEN, hidden: 2 });
+  });
+
   test('grants: close and unhide for the member API and the worker; the core for no login', async () => {
     const rows = await worker.db.execute<{ fn: string; role: string; can: boolean }>(sql`
       SELECT f.fn, r.role, has_function_privilege(r.role, f.fn, 'EXECUTE') AS can

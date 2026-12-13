@@ -71,7 +71,7 @@ const messagesOf = async (tx: Tx, conversationId: string, where: SQL, limit: num
                     '[]'::json) AS attachments,
            coalesce((SELECT json_agg(json_build_object(
                       'messageId', r.message_id, 'userId', r.user_id, 'emoji', r.emoji,
-                      'createdAt', ${iso(sql`r.created_at`)}) ORDER BY r.created_at)
+                      'createdAt', ${iso(sql`r.created_at`)}) ORDER BY r.created_at, r.user_id)
                        FROM message_reactions r
                       WHERE r.conversation_id = m.conversation_id AND r.message_id = m.id),
                     '[]'::json) AS reactions
