@@ -199,7 +199,7 @@ export const introMessages = pgTable('intro_messages', {
   kept: boolean().notNull().default(false),
   deleteAfter: timestamp('delete_after', TIMESTAMPTZ)
     .notNull()
-    .default(sql`now() + interval '30 days'`),
+    .default(sql`(now() + '30 days'::interval)`),
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
 });
 
@@ -367,7 +367,7 @@ export const dmRequests = pgTable('dm_requests', {
   respondedAt: timestamp('responded_at', TIMESTAMPTZ),
   expiresAt: timestamp('expires_at', TIMESTAMPTZ)
     .notNull()
-    .default(sql`now() + interval '14 days'`),
+    .default(sql`(now() + '14 days'::interval)`),
   repliedPromptAnswerId: uuid('replied_prompt_answer_id'),
 });
 
