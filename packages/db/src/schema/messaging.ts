@@ -181,6 +181,8 @@ export const introSessions = pgTable('intro_sessions', {
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', TIMESTAMPTZ).notNull().defaultNow(),
   decideBy: timestamp('decide_by', TIMESTAMPTZ),
+  /** When both members were told the expired intro ended (migration 0083, TRX-256). */
+  decidedAnnouncedAt: timestamp('decided_announced_at', TIMESTAMPTZ),
 });
 
 /**

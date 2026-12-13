@@ -34,7 +34,8 @@ export const expireIntroSession = async (
     user_a: string;
     user_b: string;
   }>(sql`
-    UPDATE intro_sessions SET status = 'expired', outcome = 'expired', updated_at = now()
+    UPDATE intro_sessions SET status = 'expired', outcome = 'expired', updated_at = now(),
+                              decided_announced_at = now()
      WHERE id = ${sessionId}::uuid AND status IN ('waiting', 'ended')
     RETURNING id::text AS id, match_id::text AS match_id, user_a::text AS user_a,
               user_b::text AS user_b`);
@@ -57,6 +58,35 @@ export const expireIntroSession = async (
     userB: session.user_b,
     conversationId: conversation?.id ?? null,
   };
+};
+
+/**
+ * Claims the announcement of an intro session expired elsewhere (`unmatch()`, the block trigger;
+ * 0081), once (migration 0083, TRX-256): sets `decided_announced_at` on an expired session not
+ * yet announced and answers the pair, or null when it was announced already or is not expired.
+ */
+export const claimExpiredIntroAnnouncement = async (
+  tx: Tx,
+  sessionId: string,
+): Promise<Omit<ExpiredIntro, 'conversationId'> | null> => {
+  const [session] = await tx.execute<{
+    id: string;
+    match_id: string;
+    user_a: string;
+    user_b: string;
+  }>(sql`
+    UPDATE intro_sessions SET decided_announced_at = now()
+     WHERE id = ${sessionId}::uuid AND status = 'expired' AND decided_announced_at IS NULL
+    RETURNING id::text AS id, match_id::text AS match_id, user_a::text AS user_a,
+              user_b::text AS user_b`);
+  return session
+    ? {
+        sessionId: session.id,
+        matchId: session.match_id,
+        userA: session.user_a,
+        userB: session.user_b,
+      }
+    : null;
 };
 
 export interface EndedIntro {
