@@ -554,6 +554,8 @@ const app = createApp({
       }
     },
     analyticsEvents: analytics.ingest,
+    // MOD-08-API-11: calls stay off behind `calls.enabled`; no call service until MOD-08-API-D1.
+    memberCalls: { flags: platformConfig.flags },
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),

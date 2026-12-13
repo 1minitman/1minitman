@@ -8,6 +8,7 @@ import {
   type MemberOptionsSource,
 } from '../modules/catalogues';
 import { mountEventRoutes, type EventIngest } from '../modules/analytics';
+import { mountCallRoutes, type CallRoutesDeps } from '../modules/calls';
 import {
   mountAccountRoutes,
   mountMemberSetupRoutes,
@@ -231,7 +232,16 @@ export interface SurfaceDeps {
   inboxChanged?: (memberId: string) => Promise<void>;
   /** MOD-18-API-02: `POST /v1/events`. Absent, it answers 503 after its guards. */
   analyticsEvents?: EventIngest;
+  /**
+   * MOD-08-API-11: the calls stub. The flag reader for `calls.enabled` and, from MOD-08-API-D1, the
+   * call service. Absent, the flag reads as off and every calls route answers 404
+   * `feature_disabled` after the member guard.
+   */
+  memberCalls?: Omit<CallRoutesDeps, 'guards'>;
 }
+
+/** Without a flag reader, calls read as off (MOD-08-API-11). */
+const CALLS_OFF: CallRoutesDeps['flags'] = { isOn: () => Promise.resolve(false) };
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
   member: (router, deps) => {
@@ -301,6 +311,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
       ...(deps.analyticsEvents ? { ingest: deps.analyticsEvents } : {}),
+    });
+    mountCallRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberCalls ?? { flags: CALLS_OFF }),
     });
     return mountCatalogueRoute(router, 'member', deps.translations ?? unwiredTranslations);
   },

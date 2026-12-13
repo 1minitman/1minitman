@@ -1,10 +1,5 @@
 import {
   BUILD_STATUS_EXTENSION,
-  callAnswerRoute,
-  callDeclineRoute,
-  callEndRoute,
-  callFeedbackRoute,
-  callStartRoute,
   conversationMediaRoute,
   conversationPatchRoute,
   conversationReadRoute,
@@ -101,12 +96,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   requestDeclineRoute,
   // MOD-08-API-09
   matchUnmatchRoute,
-  // MOD-08-API-11
-  callStartRoute,
-  callAnswerRoute,
-  callDeclineRoute,
-  callEndRoute,
-  callFeedbackRoute,
 ] as const;
 
 /** Registers the docs-only routes in `router`'s OpenAPI registry; mounts no handler. */

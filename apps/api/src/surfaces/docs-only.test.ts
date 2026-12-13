@@ -56,12 +56,6 @@ const EXPECTED = [
   'POST /v1/requests/:id/decline',
   // MOD-08-API-09
   'POST /v1/matches/:id/unmatch',
-  // MOD-08-API-11
-  'POST /v1/conversations/:id/calls',
-  'POST /v1/calls/:id/answer',
-  'POST /v1/calls/:id/decline',
-  'POST /v1/calls/:id/end',
-  'POST /v1/calls/:id/feedback',
 ];
 
 type Operation = Record<string, unknown>;
