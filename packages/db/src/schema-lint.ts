@@ -1,11 +1,12 @@
-import { is } from 'drizzle-orm';
-import { getTableConfig, PgTable } from 'drizzle-orm/pg-core';
+import { is, SQL } from 'drizzle-orm';
+import { getTableConfig, PgDialect, PgTable } from 'drizzle-orm/pg-core';
 import type postgres from 'postgres';
 
 // Schema lint [ADM §4]: the Drizzle models in src/schema/ are hand-curated, so they can drift from
 // the SQL migrations, which own the schema. The lint compares every model with the catalogue of a
 // migrated database and reports each table or column the migrations do not have, and each type,
-// nullability or default the model states differently. It never changes the database.
+// nullability or default the model states differently (a default both sides state is compared
+// after normalising casts, quoting and case, P-0397). It never changes the database.
 
 /** One column as the migrated database has it. */
 export interface CatalogueColumn {
@@ -15,13 +16,20 @@ export interface CatalogueColumn {
   baseType: string | null;
   notNull: boolean;
   hasDefault: boolean;
+  /** pg_get_expr() of the column default, e.g. `now()`, `'{}'::jsonb`; null without one. */
+  defaultExpr?: string | null;
 }
 
 /** Tables of the migrated database: `schema.table` → column name → column. */
 export type Catalogue = Map<string, Map<string, CatalogueColumn>>;
 
 export type LintProblem =
-  'missing-table' | 'missing-column' | 'type-mismatch' | 'nullability-mismatch' | 'default-missing';
+  | 'missing-table'
+  | 'missing-column'
+  | 'type-mismatch'
+  | 'nullability-mismatch'
+  | 'default-missing'
+  | 'default-mismatch';
 
 export interface LintFinding {
   problem: LintProblem;
@@ -75,6 +83,117 @@ export const normaliseType = (type: string): string => {
 };
 
 const withoutModifier = (type: string) => type.replace(/\(.*\)/, '');
+
+/** A cast as PostgreSQL prints one: `::text`, `::character varying(8)`, `::timestamp with time zone`, `::text[]`. */
+const CAST =
+  /::(?:"[^"]+"|[a-z_][a-z0-9_]*(?: (?:varying|precision|with time zone|without time zone))*)(?:\(\d+(?:,\s*\d+)?\))?(?:\[\])*/gi;
+
+/** Splits SQL text into quoted string literals and the code between them. */
+const segments = (text: string): { quoted: boolean; text: string }[] =>
+  text.split(/('(?:[^']|'')*')/).map((part, i) => ({ quoted: i % 2 === 1, text: part }));
+
+/** A quoted literal in one form: a number unquoted, JSON compacted with sorted keys. */
+const canonicalLiteral = (literal: string): string => {
+  const body = literal.slice(1, -1).replace(/''/g, "'");
+  if (/^-?\d+(\.\d+)?$/.test(body)) return body;
+  if (/^[[{]/.test(body)) {
+    try {
+      const sortKeys = (value: unknown): unknown =>
+        Array.isArray(value)
+          ? value.map(sortKeys)
+          : value && typeof value === 'object'
+            ? Object.fromEntries(
+                Object.keys(value)
+                  .sort()
+                  .map((key) => [key, sortKeys((value as Record<string, unknown>)[key])]),
+              )
+            : value;
+      return `'${JSON.stringify(sortKeys(JSON.parse(body))).replace(/'/g, "''")}'`;
+    } catch {
+      // Not JSON (an array literal like '{a,b}'): kept as written.
+    }
+  }
+  return literal;
+};
+
+/**
+ * A default expression in one form, so a cosmetic difference is not a drift: casts dropped,
+ * keywords lower case and spacing collapsed outside literals, outer parentheses removed,
+ * `CURRENT_TIMESTAMP` as `now()`, an empty `ARRAY[]` as `'{}'`, numbers unquoted, JSON compact.
+ */
+export const normaliseDefault = (expr: string): string => {
+  let out = segments(expr)
+    .map((part) =>
+      part.quoted
+        ? part.text
+        : part.text
+            .replace(CAST, '')
+            .toLowerCase()
+            .replace(/\s+/g, ' ')
+            .replace(/\s*([(),])\s*/g, '$1'),
+    )
+    .join('')
+    .trim();
+  for (;;) {
+    const inner = /^\((.*)\)$/.exec(out)?.[1];
+    // Only one pair around the whole expression: `(a)||(b)` keeps its parentheses.
+    if (inner === undefined || !balanced(inner)) break;
+    out = inner.trim();
+  }
+  out = out.replace(/^current_timestamp$/, 'now()').replace(/^array\[\]$/, "'{}'");
+  return segments(out)
+    .map((part) => (part.quoted ? canonicalLiteral(part.text) : part.text))
+    .join('');
+};
+
+const balanced = (text: string): boolean => {
+  let depth = 0;
+  for (const part of segments(text)) {
+    if (part.quoted) continue;
+    for (const ch of part.text) {
+      depth += ch === '(' ? 1 : ch === ')' ? -1 : 0;
+      if (depth < 0) return false;
+    }
+  }
+  return depth === 0;
+};
+
+const dialect = new PgDialect();
+
+/** A PostgreSQL array literal of scalar elements: `{}`, `{a,"b c"}`; undefined for nested ones. */
+const arrayLiteral = (values: readonly unknown[]): string | undefined => {
+  const items: string[] = [];
+  for (const value of values) {
+    if (typeof value === 'number' || typeof value === 'boolean') items.push(String(value));
+    else if (typeof value === 'string')
+      items.push(
+        /^[A-Za-z0-9_.-]+$/.test(value) ? value : `"${value.replace(/(["\\])/g, '\\$1')}"`,
+      );
+    else return undefined;
+  }
+  return `{${items.join(',')}}`;
+};
+
+/**
+ * The model's SQL default as text, or undefined when it cannot be compared: a SQL default with
+ * parameters, or a value of a kind PostgreSQL would print differently. A JS array on an array
+ * column is a PostgreSQL array literal (`'{}'`); on a JSON column it is JSON.
+ */
+export const modelDefaultSql = (value: unknown, sqlType = ''): string | undefined => {
+  if (is(value, SQL)) {
+    const query = dialect.sqlToQuery(value);
+    return query.params.length === 0 ? query.sql : undefined;
+  }
+  if (typeof value === 'string') return `'${value.replace(/'/g, "''")}'`;
+  if (typeof value === 'number' || typeof value === 'bigint') return String(value);
+  if (typeof value === 'boolean') return String(value);
+  if (Array.isArray(value) && sqlType.endsWith('[]')) {
+    const literal = arrayLiteral(value);
+    return literal === undefined ? undefined : `'${literal.replace(/'/g, "''")}'`;
+  }
+  if (value && typeof value === 'object') return `'${JSON.stringify(value).replace(/'/g, "''")}'`;
+  return undefined;
+};
 
 /**
  * True when the model type names the database type. A model type without a modifier matches the
@@ -141,6 +260,17 @@ export const lintModels = (tables: readonly PgTable[], catalogue: Catalogue): Li
           column: column.name,
           message: `model gives ${where} a default, which the database does not have`,
         });
+      } else if (column.default !== undefined && db.defaultExpr) {
+        // Both state one: they must say the same thing (P-0397), after normalising.
+        const model = modelDefaultSql(column.default, modelType);
+        if (model !== undefined && normaliseDefault(model) !== normaliseDefault(db.defaultExpr)) {
+          findings.push({
+            problem: 'default-mismatch',
+            table: name,
+            column: column.name,
+            message: `${where} defaults to ${db.defaultExpr} in the database but ${model} in the model`,
+          });
+        }
       }
     }
   }
@@ -161,6 +291,7 @@ export const readCatalogue = async (sql: postgres.Sql): Promise<Catalogue> => {
       base_type: string | null;
       not_null: boolean;
       has_default: boolean;
+      default_expr: string | null;
     }[]
   >`
     SELECT n.nspname AS schema,
@@ -169,11 +300,13 @@ export const readCatalogue = async (sql: postgres.Sql): Promise<Catalogue> => {
            format_type(a.atttypid, a.atttypmod) AS type,
            CASE WHEN t.typtype = 'd' THEN format_type(t.typbasetype, t.typtypmod) END AS base_type,
            a.attnotnull AS not_null,
-           a.atthasdef AS has_default
+           a.atthasdef AS has_default,
+           pg_get_expr(d.adbin, d.adrelid) AS default_expr
       FROM pg_attribute a
       JOIN pg_class c ON c.oid = a.attrelid
       JOIN pg_namespace n ON n.oid = c.relnamespace
       JOIN pg_type t ON t.oid = a.atttypid
+      LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
      WHERE c.relkind IN ('r', 'p', 'v', 'm')
        AND a.attnum > 0
        AND NOT a.attisdropped
@@ -189,6 +322,7 @@ export const readCatalogue = async (sql: postgres.Sql): Promise<Catalogue> => {
       baseType: row.base_type,
       notNull: row.not_null,
       hasDefault: row.has_default,
+      defaultExpr: row.default_expr,
     });
   }
   return catalogue;

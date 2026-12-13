@@ -157,6 +157,11 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
         onboarding_completed_at: null,
         locale: 'en',
         country: null,
+        // MOD-04-API-01's blocks: empty while no profile service is wired here.
+        profile: null,
+        media: [],
+        prompts: { count: 0, positions: [] },
+        upgrade_progress: { premium: [], gold: [] },
       });
       const pendingId = await newMember(true);
       const pending = await json(await call(await signIn(pendingId), 'GET', '/me'));
