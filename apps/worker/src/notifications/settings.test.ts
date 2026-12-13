@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   CONSOLE_PROVIDER,
+  EXPO_PROVIDER,
   RESEND_PROVIDER,
   SenderError,
   TERMII_PROVIDER,
@@ -39,6 +40,16 @@ describe('deliverySettingsFromEnv', () => {
     expect(deps.cipher).not.toBeNull();
     expect(deps.consoleOrigin).toBe('https://admin.example.test');
     expect(deps.siteUrl).toBe('https://www.example.test');
+  });
+
+  test('push goes through Expo everywhere, with or without the access token (TRX-191)', () => {
+    for (const env of [
+      { APP_ENV: 'local' },
+      { APP_ENV: 'staging' },
+      { APP_ENV: 'production', EXPO_PUSH_ACCESS_TOKEN: 'synthetic-access' },
+    ]) {
+      expect(deliverySettingsFromEnv(env, () => {}).push?.provider).toBe(EXPO_PROVIDER);
+    }
   });
 
   test('local without vendor keys prints to the console sink', async () => {

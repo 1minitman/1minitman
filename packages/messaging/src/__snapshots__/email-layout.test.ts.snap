@@ -1,0 +1,22 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`renderEmailLayout the full layout with fake values 1`] = `
+"<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Your receipt</title></head>
+<body style="margin:0;padding:0;background:#F7F7F5">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F7F7F5"><tr><td align="center" style="padding:16px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#FFFFFF;border-radius:4px;font-family:Manrope, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;color:#0A0A0A">
+<tr><td style="height:64px;padding:0 20px;background:#0A0A0A"><img src="https://cdn.example.test/logo.png" alt="1minitman" width="155" height="26" style="display:block;width:155px;height:26px;border:0"></td></tr>
+<tr><td style="padding:24px 20px">
+<h1 style="margin:0;font-size:24px;line-height:30px;font-weight:800;letter-spacing:-0.02em;color:#0A0A0A">Thanks for your payment</h1>
+<p style="margin:10px 0 0;font-size:16px;line-height:23px;font-weight:500;color:#575755">Here is your receipt.</p><p style="margin:12px 0 0;font-size:16px;line-height:23px;font-weight:500;color:#575755">Line one<br>line two</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:16px;background:#F7F7F5;border-radius:4px"><tr><td style="padding:8px 14px;font-size:14px;font-weight:600;color:#575755">Receipt</td><td align="right" style="padding:8px 14px;font-size:14px;font-weight:800;color:#0A0A0A">TEST-0001</td></tr><tr><td style="padding:8px 14px;border-top:1px solid #E3E3E1;font-size:14px;font-weight:600;color:#575755">Total</td><td align="right" style="padding:8px 14px;border-top:1px solid #E3E3E1;font-size:14px;font-weight:800;color:#0A0A0A">$1.00</td></tr></table>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:20px"><tr><td style="background:#0A0A0A;border-radius:4px"><a href="https://app.example.test/billing" style="display:inline-block;padding:14px 22px;font-size:16px;line-height:20px;font-weight:800;color:#FFFFFF;text-decoration:none">Open it</a></td></tr></table>
+<p style="margin:16px 0 0;font-size:14px;line-height:19px;font-weight:500;color:#737371">A test note.</p>
+<hr style="margin:24px 0 16px;border:0;border-top:1px solid #E3E3E1">
+<p style="margin:0;font-size:12px;line-height:16px;font-weight:500;color:#737371">A test reason. A test safety line.</p>
+<p style="margin:8px 0 0;font-size:12px;line-height:16px;font-weight:700;color:#575755"><span style="text-transform:uppercase">Example Test Ltd</span> · No. 0000000<br><span style="font-weight:500;color:#737371">1 Test Street, Testville</span></p>
+</td></tr></table>
+</td></tr></table>
+</body></html>"
+`;

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { createExpoPushSender, EXPO_BATCH_MAX } from './expo';
+import { createExpoPushSender, EXPO_BATCH_MAX, EXPO_RECEIPTS_MAX } from './expo';
 import { SenderError, type PushMessage } from './ports';
 
 // The Expo push sender against a stand-in `fetch`: what leaves the adapter, how each answer maps
@@ -45,6 +45,7 @@ describe('createExpoPushSender', () => {
         body: 'There',
         data: { deep_link: 'D9-Chat', notification_id: 'n1' },
         priority: 'high',
+        sound: 'default',
       },
       { to: token(2), contentAvailable: true },
     ]);
@@ -62,6 +63,7 @@ describe('createExpoPushSender', () => {
         body: 'There',
         data: { deep_link: 'D9-Chat', notification_id: 'n1' },
         priority: 'high',
+        sound: 'default',
       },
       { to: token(2), _contentAvailable: true },
     ]);
@@ -164,5 +166,60 @@ describe('createExpoPushSender', () => {
       const error = await failure(createExpoPushSender({ fetch: vendor.fetch }).send([message(1)]));
       expect(error.failure).toBe('unavailable');
     }
+  });
+});
+
+describe('createExpoPushSender: receipts (MOD-11-WRK-02c)', () => {
+  const asked = (call: Call) => (call.body as unknown as { ids: string[] }).ids;
+
+  test('asks for the given ids at the documented path, with the access token when set', async () => {
+    const vendor = stand(() =>
+      Response.json({
+        data: {
+          r1: { status: 'ok' },
+          r2: { status: 'error', message: token(2), details: { error: 'DeviceNotRegistered' } },
+          r3: { status: 'error', details: { error: 'MessageRateExceeded' } },
+          r4: { status: 'error', details: { error: 'Unheard' } },
+          r5: { status: 'pending' },
+          other: { status: 'ok' },
+        },
+      }),
+    );
+    const sender = createExpoPushSender({ fetch: vendor.fetch, accessToken: 'synthetic-access' });
+    const found = await sender.receipts!(['r1', 'r2', 'r3', 'r4', 'r5', 'r6']);
+    expect(vendor.calls[0]!.url).toBe('https://exp.host/--/api/v2/push/getReceipts');
+    expect(vendor.calls[0]!.headers.authorization).toBe('Bearer synthetic-access');
+    expect(asked(vendor.calls[0]!)).toEqual(['r1', 'r2', 'r3', 'r4', 'r5', 'r6']);
+    // Not ready (r6), unreadable (r5) and not asked for (other): absent.
+    expect([...found]).toEqual([
+      ['r1', { status: 'ok' }],
+      ['r2', { status: 'error', error: 'device_not_registered' }],
+      ['r3', { status: 'error', error: 'message_rate_exceeded' }],
+      ['r4', { status: 'error', error: 'other' }],
+    ]);
+    expect(JSON.stringify([...found])).not.toContain('synthetic');
+  });
+
+  test('no ids: no call; more than the batch: refused before any call', async () => {
+    const vendor = stand(() => Response.json({ data: {} }));
+    const sender = createExpoPushSender({ fetch: vendor.fetch });
+    expect((await sender.receipts!([])).size).toBe(0);
+    const many = Array.from({ length: EXPO_RECEIPTS_MAX + 1 }, (_, i) => `r${i}`);
+    await expect(sender.receipts!(many)).rejects.toThrow(`at most ${EXPO_RECEIPTS_MAX}`);
+    expect(vendor.calls).toHaveLength(0);
+    expect((await sender.receipts!(many.slice(1))).size).toBe(0);
+    expect(asked(vendor.calls[0]!)).toHaveLength(EXPO_RECEIPTS_MAX);
+  });
+
+  test('an unreadable answer or a refused call is a SenderError', async () => {
+    for (const answer of [() => Response.json({ data: [] }), () => Response.json({})]) {
+      const vendor = stand(answer);
+      const error = await failure(createExpoPushSender({ fetch: vendor.fetch }).receipts!(['r1']));
+      expect(error.failure).toBe('unavailable');
+    }
+    const down = stand(() => new Response('{}', { status: 503 }));
+    expect(
+      (await failure(createExpoPushSender({ fetch: down.fetch }).receipts!(['r1']))).failure,
+    ).toBe('unavailable');
   });
 });
