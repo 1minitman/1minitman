@@ -13,7 +13,8 @@
 --    budget, unreadable threshold). Like `abuse_rule_hits` it holds no text, and unlike hits no
 --    member: a failure belongs to the rule. Retention 12 months, as for hits.
 -- 4. Rule 32 [TR §13.4], GAP-MOD09-27: the contact-detail filter covers names, so the seeded
---    `contact_details` rule gains `first_name` (its version goes up by the trigger of 1).
+--    `contact_details` rule gains `first_name`; rule 29: its two unbounded repeats are bounded
+--    (`{4,20}`, `{3}`), which matches the same texts (its version goes up by the trigger).
 -- 5. Rule 33 [SQL], GAP-MOD09-28: `trust.signal_weights`, server-only, the weight the writer stores
 --    per signal. Every value is 1 until the T&S lead sets them (PLACEHOLDER: nothing reads the score
 --    yet). `app_api` loses SELECT, UPDATE and DELETE on `trust_signals` in roles.sql.
@@ -67,6 +68,15 @@ COMMENT ON TABLE abuse_rule_failures IS 'Rule versions the evaluator could not r
 UPDATE abuse_rules
    SET applies_to = applies_to || ARRAY['first_name']
  WHERE key = 'contact_details' AND NOT ('first_name' = ANY (applies_to));
+
+-- Rule 29: the complexity check allows one unbounded repeat per pattern and none beside it, and
+-- the seeded pattern has two (`[\d\s-]{4,}`, `[a-z0-9_.]{3,}`). The pattern is not anchored, so
+-- `{4,20}` and `{3}` match the same texts: any longer run holds a match of the bounded form. Only
+-- the seeded text is replaced; a pattern an admin has edited is left as it is.
+UPDATE abuse_rules
+   SET pattern = '(\+?\d[\d\s-]{4,20}\d|@[a-z0-9_.]{3}|https?://|www\.|\.(com|ng|net|org)(\W|$)|whatsapp|telegram|instagram|snapchat|wa\.me|t\.me)'
+ WHERE key = 'contact_details'
+   AND pattern = '(\+?\d[\d\s-]{4,}\d|@[a-z0-9_.]{3,}|https?://|www\.|\.(com|ng|net|org)(\W|$)|whatsapp|telegram|instagram|snapchat|wa\.me|t\.me)';
 
 INSERT INTO remote_config (key, value, value_type, description, is_public, source_ref, group_key) VALUES
   ('trust.signal_weights',

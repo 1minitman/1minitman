@@ -3,21 +3,104 @@ import { checkRulePattern, RULE_PATTERN_MAX_LENGTH } from './pattern';
 
 // MOD-09 rule 29 (P-0482): the static complexity check of `regex` abuse rules.
 
+/** The seeded `regex` rules as 0098 leaves them (contact_details bounded, money.early_chat). */
 const SEEDED = [
-  '(\\+?\\d[\\d\\s-]{4,}\\d|@[a-z0-9_.]{3,}|https?://|www\\.|\\.(com|ng|net|org)(\\W|$)|whatsapp|telegram|instagram|snapchat|wa\\.me|t\\.me)',
+  '(\\+?\\d[\\d\\s-]{4,20}\\d|@[a-z0-9_.]{3}|https?://|www\\.|\\.(com|ng|net|org)(\\W|$)|whatsapp|telegram|instagram|snapchat|wa\\.me|t\\.me)',
   '(send (me )?money|bank|account number|gift ?card|crypto|usdt|airtime)',
 ];
+/** The baseline's contact_details pattern: two unbounded repeats, refused (0098 bounds them). */
+const BASELINE_CONTACT =
+  '(\\+?\\d[\\d\\s-]{4,}\\d|@[a-z0-9_.]{3,}|https?://|www\\.|\\.(com|ng|net|org)(\\W|$)|whatsapp|telegram|instagram|snapchat|wa\\.me|t\\.me)';
 
 describe('MOD-09 rule 29: regex rules pass a complexity check before they run', () => {
   test('rule 29: the seeded regex rules pass', () => {
     for (const pattern of SEEDED) expect(checkRulePattern(pattern)).toEqual({ ok: true });
+    expect(checkRulePattern(BASELINE_CONTACT)).toMatchObject({
+      ok: false,
+      reason: 'repeat_beside_unbounded',
+    });
+  });
+
+  test('rule 29: a second unbounded repeat is refused where it starts', () => {
+    // The reviewer's patterns (#472): polynomial, seconds to days at 4,000 characters.
+    expect(checkRulePattern('a*a*a*a*b')).toEqual({
+      ok: false,
+      reason: 'unbounded_repeat',
+      position: 2,
+    });
+    expect(checkRulePattern('\\d*\\d*\\d*\\d*x')).toMatchObject({
+      reason: 'unbounded_repeat',
+      position: 3,
+    });
+    expect(checkRulePattern('.*.*.*.*=')).toMatchObject({ reason: 'unbounded_repeat' });
+    expect(checkRulePattern('\\w+\\s*\\w+\\s*\\w+\\s*\\w+!')).toMatchObject({
+      reason: 'unbounded_repeat',
+      position: 3,
+    });
+    expect(checkRulePattern('a{2,}b+')).toMatchObject({ reason: 'unbounded_repeat', position: 5 });
+    expect(checkRulePattern('(?:a*)(?:b*)')).toMatchObject({
+      reason: 'unbounded_repeat',
+      position: 6,
+    });
+  });
+
+  test('rule 29: nothing with more than one path sits beside the unbounded repeat', () => {
+    expect(checkRulePattern('\\d?\\d*x')).toEqual({
+      ok: false,
+      reason: 'repeat_beside_unbounded',
+      position: 3,
+    });
+    expect(checkRulePattern('\\d*\\d{0,20}x')).toMatchObject({ reason: 'repeat_beside_unbounded' });
+    expect(checkRulePattern('\\d*(?:\\d|\\d)x')).toMatchObject({
+      reason: 'repeat_beside_unbounded',
+    });
+    expect(checkRulePattern('(\\d*|y)z')).toMatchObject({ reason: 'repeat_beside_unbounded' });
+    // Exact counts and separate top-level branches are fine.
+    for (const pattern of ['\\d*x', 'ab{3}c*d', '\\d*x|foo|ba?r', '(?:\\d*)x', '\\w+@']) {
+      expect(checkRulePattern(pattern)).toEqual({ ok: true });
+    }
+  });
+
+  test('rule 29: bounded repeats stay small', () => {
+    expect(checkRulePattern('a{0,20}')).toEqual({ ok: true });
+    expect(checkRulePattern('ab{0,21}')).toEqual({
+      ok: false,
+      reason: 'repeat_too_large',
+      position: 1,
+    });
+    expect(checkRulePattern('a{25}')).toMatchObject({ reason: 'repeat_too_large' });
+    // 8 x 8 x 8 = 512 paths pass; one more alternative is too many.
+    expect(checkRulePattern('a{0,7}b{0,7}c{0,7}')).toEqual({ ok: true });
+    // Refused where the sequence goes over, at the `d`.
+    expect(checkRulePattern('a{0,7}b{0,7}c{0,7}d?')).toEqual({
+      ok: false,
+      reason: 'too_many_paths',
+      position: 18,
+    });
+    // Top-level alternatives of 441 paths each: refused for the whole pattern, at its start.
+    expect(checkRulePattern('xa{0,20}b{0,20}|c{0,20}d{0,20}')).toEqual({
+      ok: false,
+      reason: 'too_many_paths',
+      position: 0,
+    });
+    expect(checkRulePattern('(?:a|b|c|d){0,1}x{0,20}y{0,20}')).toMatchObject({
+      reason: 'quantified_alternation',
+    });
+    expect(checkRulePattern('(?:a|b|c)x{0,20}y{0,20}')).toMatchObject({ reason: 'too_many_paths' });
+    // Alternatives add: two branches of 441 paths are 882.
+    expect(checkRulePattern('(?:a{0,20}b{0,20}|c{0,20}d{0,20})')).toEqual({
+      ok: false,
+      reason: 'too_many_paths',
+      position: 0,
+    });
   });
 
   test('rule 29: plain patterns pass', () => {
     for (const pattern of [
       'abc',
-      'a+b*c?',
-      'a{2,5}b{3}c{1,}',
+      'a+bc',
+      'a{2,5}b{3}c{0,20}',
+      'a{2}b{3}c{1,}',
       '(?:ab)+',
       '(ab)?',
       '[a-z(|)+*]+',

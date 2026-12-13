@@ -1,3 +1,4 @@
+import { checkRulePattern } from '@1minitman/contracts';
 import { createDatabase } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
@@ -96,6 +97,19 @@ describe.skipIf(!ready)('MOD-09-API-02: the abuse-rule evaluator on PostgreSQL a
         { record: false },
       );
       expect(clean.matches.filter((m) => m.key === 'contact_details')).toEqual([]);
+    }
+  });
+
+  test('rule 29: every seeded regex rule passes the complexity check as 0098 leaves it', async () => {
+    const rows = await admin!.db.execute<{ key: string; pattern: string }>(sql`
+      SELECT key, pattern FROM abuse_rules
+       WHERE kind = 'regex' AND key IN ('contact_details', 'money.early_chat') ORDER BY key`);
+    expect(rows.map((row) => row.key)).toEqual(['contact_details', 'money.early_chat']);
+    for (const row of rows) {
+      expect({ key: row.key, check: checkRulePattern(row.pattern) }).toEqual({
+        key: row.key,
+        check: { ok: true },
+      });
     }
   });
 

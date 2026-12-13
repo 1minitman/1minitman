@@ -20,7 +20,7 @@ import {
  * - Rule 28: compiled rules are kept per rule and `version`; an edit bumps the version (0098), so
  *   the next read compiles the new pattern and a failed version is retried once it is edited.
  * - Rule 29: a `regex` rule runs only after the complexity check (`checkRulePattern`), on at most
- *   `MAX_CHECKED_TEXT` characters, and a rule over `budgetMs` is recorded as a `timeout` failure
+ *   `MAX_CHECKED_TEXT` characters, and a rule over `budgetMs` (50 ms) is recorded as a `timeout` failure
  *   and skipped until it is edited. The check is the guard; the budget is the backstop.
  * - Rule 30: an `auto_restrict` rule that is not `velocity` or `classifier` is ignored.
  * - Rule 31: hits and failures carry ids, the surface and enums only, never the text; a dry run
@@ -96,8 +96,13 @@ export interface AbuseRuleEvaluator {
   evaluate(check: AbuseCheck, options?: EvaluateOptions): Promise<AbuseVerdict>;
 }
 
-/** Rule 29's backstop: a rule taking longer than this on one text is skipped until edited. */
-export const RULE_TIME_BUDGET_MS = 5;
+/**
+ * Rule 29's backstop: a rule taking longer than this on one text is skipped until edited. The
+ * complexity check keeps every accepted pattern well under it: about ten milliseconds at worst for
+ * the one unbounded repeat over 4,000 adversarial characters, a few with bounded repeats only
+ * (abuse-rules.test.ts measures each shape against this budget).
+ */
+export const RULE_TIME_BUDGET_MS = 50;
 
 type CacheEntry =
   | { version: number; state: 'ready'; regex: RegExp }

@@ -1,3 +1,4 @@
+import { checkRulePattern } from '@1minitman/contracts';
 import { describe, expect, test } from 'bun:test';
 import type { Logger } from '../../platform/logger';
 import { createMemoryRateLimiter } from '../../platform/rate-limit';
@@ -126,6 +127,56 @@ describe('MOD-09-API-02: the abuse-rule evaluator', () => {
     expect(h.failures).toHaveLength(1);
     h.state.rules = [rule({ id: 'r1', pattern: 'slow', version: 2 })];
     expect((await h.evaluator.evaluate(check('slow'))).blocked).toBe(true);
+  });
+
+  test('rule 29: every accepted pattern shape finishes under the budget on 4,000 adversarial characters', () => {
+    const digits = '1'.repeat(MAX_CHECKED_TEXT);
+    const letters = 'a'.repeat(MAX_CHECKED_TEXT);
+    const words = 'ab '.repeat(MAX_CHECKED_TEXT / 3);
+    const at = '@a'.repeat(MAX_CHECKED_TEXT / 2);
+    const shapes: [string, string][] = [
+      // One unbounded repeat, the worst accepted case: quadratic in the text.
+      ['\\d*x', digits],
+      ['\\d+x', digits],
+      ['a*b', letters],
+      ['.*=', letters],
+      ['\\w+!', letters],
+      ['[a-z ]*!', words],
+      ['\\d*x|\\w*y', digits],
+      // Bounded repeats only, at the path limit.
+      ['\\d{0,7}\\d{0,7}\\d{0,7}x', digits],
+      ['\\d{0,20}\\d{0,20}x', digits],
+      ['a{0,20}a{0,20}b', letters],
+      // The seeded rules (0098 bounds contact_details).
+      [
+        '(\\+?\\d[\\d\\s-]{4,20}\\d|@[a-z0-9_.]{3}|https?://|www\\.|\\.(com|ng|net|org)(\\W|$)|whatsapp|telegram|instagram|snapchat|wa\\.me|t\\.me)!',
+        digits,
+      ],
+      ['(send (me )?money|bank|account number|gift ?card|crypto|usdt|airtime)!', words],
+      ['@[a-z0-9_.]{3}!', at],
+    ];
+    for (const [pattern, text] of shapes) {
+      expect({ pattern, check: checkRulePattern(pattern) }).toEqual({
+        pattern,
+        check: { ok: true },
+      });
+      const regex = new RegExp(pattern, 'iu');
+      const started = performance.now();
+      regex.test(text);
+      const took = performance.now() - started;
+      expect({ pattern, fast: took < RULE_TIME_BUDGET_MS }).toEqual({ pattern, fast: true });
+    }
+  });
+
+  test('rule 29: the reviewer polynomial patterns (#472) are refused before they run', () => {
+    for (const pattern of [
+      'a*a*a*a*b',
+      '\\d*\\d*\\d*\\d*x',
+      '.*.*.*.*=',
+      '\\w+\\s*\\w+\\s*\\w+\\s*\\w+!',
+    ]) {
+      expect(checkRulePattern(pattern).ok).toBe(false);
+    }
   });
 
   test('rule 29: only the first MAX_CHECKED_TEXT characters are checked', async () => {
