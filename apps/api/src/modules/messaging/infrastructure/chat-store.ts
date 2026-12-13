@@ -237,7 +237,10 @@ export const postgresChatReader = (database: Database): ChatReader => {
         }>(
           tx,
           sql`
-          SELECT c.state::text AS state, coalesce(cp.muted_until > now(), false) AS muted,
+          -- A conversation hidden for the caller (a block inside its undo window, TRX-004) reads
+          -- as closed, as after an unmatch: the member acted on cannot tell the two apart (P-0453).
+          SELECT CASE WHEN cp.hidden_at IS NOT NULL THEN 'closed' ELSE c.state::text END AS state,
+                 coalesce(cp.muted_until > now(), false) AS muted,
                  cp.archived_at IS NOT NULL AS archived, cp.send_read_receipts,
                  cp.read_only_reason, cp.unread_count,
                  cp.last_read_message_id::text AS last_read_message_id

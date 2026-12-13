@@ -13,7 +13,6 @@ import {
   introDecisionRoute,
   introSkipRoute,
   matchesListRoute,
-  matchUnmatchRoute,
   messageDeleteRoute,
   messageReactionDeleteRoute,
   messageReactionSetRoute,
@@ -80,7 +79,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   messageDeleteRoute,
   conversationPatchRoute,
   // MOD-08-API-09
-  matchUnmatchRoute,
   // MOD-08-API-11
   callStartRoute,
   callAnswerRoute,

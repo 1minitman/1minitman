@@ -17,7 +17,9 @@ export const previewOf = (body: string | null, max = SEARCH_PREVIEW_MAX): string
 /**
  * Rule 12: the other member's read position is shown only to a viewer with `chat.read_receipts`
  * (Gold), never in a message request, and only when the other member sends receipts (decided in
- * the database: `read_watermark()` returns no row otherwise).
+ * the database: `read_watermark()` returns no row otherwise). Never in a closed conversation
+ * either: a closed chat shows nobody's read position, so a close by block (where the database
+ * withholds it) reads the same as a close by unmatch (P-0453).
  */
 export const watermarkAsked = (viewerHasReceipts: boolean, state: string): boolean =>
-  viewerHasReceipts && state !== 'request';
+  viewerHasReceipts && state !== 'request' && state !== 'closed';
