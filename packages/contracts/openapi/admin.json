@@ -9563,7 +9563,9 @@
                 "minItems": 1
               },
               "reason": {
-                "type": "string"
+                "type": "string",
+                "minLength": 5,
+                "maxLength": 2000
               }
             },
             "required": [
@@ -9599,7 +9601,9 @@
                 "minItems": 1
               },
               "reason": {
-                "type": "string"
+                "type": "string",
+                "minLength": 5,
+                "maxLength": 2000
               }
             },
             "required": [
@@ -9637,7 +9641,9 @@
                 "minItems": 1
               },
               "reason": {
-                "type": "string"
+                "type": "string",
+                "minLength": 5,
+                "maxLength": 2000
               }
             },
             "required": [
