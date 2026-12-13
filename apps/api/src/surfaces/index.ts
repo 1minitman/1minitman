@@ -87,6 +87,7 @@ import {
   type ModerationRoutesDeps,
 } from '../modules/media-moderation';
 import type { IdempotencyStore } from '../platform/idempotency';
+import { mountIntroRoutes, type IntroService } from '../modules/messaging';
 import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
@@ -253,6 +254,8 @@ export interface SurfaceDeps {
   /** MOD-03-API-03b: `PATCH /v1/me/onboarding`, `POST /v1/me/onboarding/complete`. Absent, 503. */
   memberOnboarding?: Onboarding;
   memberSetup?: MemberSetup;
+  /** MOD-08-API-03: intro open and message. Absent, both routes answer 503. */
+  memberIntros?: IntroService;
   /** MOD-06-API-02: the badge overview and the member's vibes. Absent, the routes answer 503. */
   memberBadge?: BadgeStore;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
@@ -340,6 +343,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountMemberSetupRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberSetup ? { setup: deps.memberSetup } : {}),
+    });
+    // MOD-08-API-03: intro open and message.
+    mountIntroRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.memberIntros ? { intros: deps.memberIntros } : {}),
     });
     // MOD-06-API-02: B0 and B7.
     mountBadgeRoutes(router, {
