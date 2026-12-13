@@ -2,12 +2,14 @@ import { OTHER_ADMIN_ID, permitted, problem, type FakeConsole } from './console-
 
 // Made-up sign-in attempts for the A03e sign-in log (P-0373), `GET /admin-login-attempts`.
 // Times are fixed instants; the spec runs in Africa/Lagos (UTC+1). Two pages, as the API's
-// keyset gives them: the cursor is the page's number here.
+// keyset gives them: the cursor is the page's number here. The filters (TRX-201) are honoured
+// on each page as the API applies them, so a spec sees what the console asked for.
 
 export interface LoginAttemptFixture {
   id: string;
   created_at: string;
   admin_id: string | null;
+  admin_display_name: string | null;
   step: 'password' | 'mfa' | 'invite';
   success: boolean;
   failure_reason: string | null;
@@ -28,6 +30,7 @@ const attempt = (
   over: Partial<LoginAttemptFixture> & Pick<LoginAttemptFixture, 'id' | 'created_at'>,
 ): LoginAttemptFixture => ({
   admin_id: OTHER_ADMIN_ID,
+  admin_display_name: null,
   step: 'password',
   success: true,
   failure_reason: null,
@@ -40,7 +43,13 @@ const attempt = (
 
 /** The first page, newest first. */
 export const firstPage = () => [
-  attempt({ id: '9105', created_at: '2026-12-12T09:14:05.000Z', step: 'mfa' }),
+  attempt({
+    id: '9105',
+    created_at: '2026-12-12T09:14:05.000Z',
+    step: 'mfa',
+    admin_display_name: 'Bola Admin',
+  }),
+  // No name from the API: the console's own lookup, or "An admin".
   attempt({ id: '9104', created_at: '2026-12-12T09:13:41.000Z' }),
   attempt({
     id: '9103',
@@ -79,6 +88,55 @@ export const secondPage = () => [
   }),
 ];
 
+/** An address as a number and its width in bits (32 or 128); null when it is not one. */
+const addressBits = (text: string): { value: bigint; width: number } | null => {
+  const v4 = text.split('.');
+  if (v4.length === 4 && v4.every((part) => /^\d{1,3}$/.test(part) && Number(part) < 256)) {
+    return { value: v4.reduce((sum, part) => sum * 256n + BigInt(part), 0n), width: 32 };
+  }
+  const halves = text.split('::');
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(':') : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const groups =
+    halves.length === 2
+      ? [...head, ...Array<string>(8 - head.length - tail.length).fill('0'), ...tail]
+      : head;
+  if (groups.length !== 8 || !groups.every((group) => /^[0-9a-f]{1,4}$/i.test(group))) return null;
+  return {
+    value: groups.reduce((sum, group) => sum * 65536n + BigInt(`0x${group}`), 0n),
+    width: 128,
+  };
+};
+
+/** Whether an address lies in a network: one address, or a CIDR block of either family. */
+const inNetwork = (ip: string | null, network: string) => {
+  const [address = '', bits] = network.split('/');
+  const a = ip ? addressBits(ip) : null;
+  const n = addressBits(address);
+  if (!a || !n || a.width !== n.width) return false;
+  const shift = BigInt(n.width - (bits === undefined ? n.width : Number(bits)));
+  return a.value >> shift === n.value >> shift;
+};
+
+/** The API's filters, joined with "and": `from` inclusive, `to` exclusive. */
+const matches = (item: LoginAttemptFixture, query: URLSearchParams) => {
+  const success = query.get('success');
+  const step = query.get('step');
+  const admin = query.get('admin_id');
+  const from = query.get('from');
+  const to = query.get('to');
+  const network = query.get('network');
+  return (
+    (success === null || String(item.success) === success) &&
+    (step === null || item.step === step) &&
+    (admin === null || item.admin_id === admin) &&
+    (from === null || Date.parse(item.created_at) >= Date.parse(from)) &&
+    (to === null || Date.parse(item.created_at) < Date.parse(to)) &&
+    (network === null || inNetwork(item.ip, network))
+  );
+};
+
 export const answerSignInLog = (
   console: FakeConsole,
   {
@@ -98,7 +156,7 @@ export const answerSignInLog = (
     if (refused) return refused;
     if (fail) return problem(500, 'internal');
     const index = Number(query.get('cursor') ?? '0');
-    const items = pages[index] ?? [];
+    const items = (pages[index] ?? []).filter((item) => matches(item, query));
     return {
       status: 200,
       json: {
