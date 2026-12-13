@@ -160,9 +160,22 @@ describe.skipIf(!ready)(
       [a, b, outsider] = [await newMember(), await newMember(), await newMember()];
       thread = await newConversation(a, b);
       otherThread = await newConversation(b, outsider);
+      // One statement gives every row the same created_at; the thread is read in created_at order,
+      // so the two rows take distinct times or their order would be a coin toss.
+      const at = Date.now();
       await worker.db.insert(messages).values([
-        { conversationId: thread, senderId: a, body: 'Synthetic one' },
-        { conversationId: thread, senderId: b, body: 'Synthetic two' },
+        {
+          conversationId: thread,
+          senderId: a,
+          body: 'Synthetic one',
+          createdAt: new Date(at - 2000).toISOString(),
+        },
+        {
+          conversationId: thread,
+          senderId: b,
+          body: 'Synthetic two',
+          createdAt: new Date(at - 1000).toISOString(),
+        },
         { conversationId: otherThread, senderId: outsider, body: 'Synthetic other' },
       ]);
     });
