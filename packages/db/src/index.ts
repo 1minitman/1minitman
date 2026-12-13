@@ -101,7 +101,6 @@ export {
   partitionName,
 } from './analytics';
 export type { PartitionCoverage, PartitionMonth } from './analytics';
-export { dealBreakerCount, dealbreakerMatchCountSql } from './dealbreakers';
 export {
   DEFAULT_STRENGTH_WEIGHTS,
   parseStrengthWeights,
