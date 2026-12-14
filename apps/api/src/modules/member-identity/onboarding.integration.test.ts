@@ -172,7 +172,7 @@ describe.skipIf(!ready)('onboarding on PostgreSQL and Redis (MOD-03-API-03b)', (
       last_name: 'Lovelace',
       draft: { birth_date: ADULT, gender: 'woman', interested_in: 'men' },
     });
-    const [password] = await admin!.db.execute<{ hash: string }>(sql`
+    const [password] = await database!.db.execute<{ hash: string }>(sql`
       SELECT password_hash AS hash FROM password_credentials WHERE user_id = ${caller.memberId}::uuid`);
     expect(password!.hash.startsWith('$argon2id$')).toBe(true);
 
