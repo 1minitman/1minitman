@@ -4,7 +4,7 @@ import type { Logger } from '../../platform/logger';
 import type { BreachCheck } from '../../platform/passwords/breach';
 import type { NotificationOutbox } from '../notifications';
 import type { RateLimits } from '../../platform/rate-limit/middleware';
-import { createAbuseRuleEvaluator } from './application/abuse-rules';
+import { postgresAbuseRuleEvaluator } from '../safety/infrastructure/abuse-store';
 import type { CodeEmailSender, IntegrityVerifier } from './application/credential-ports';
 import { createEmailSignup, type RegistrationGate } from './application/email-signup';
 import { createMemberSetup } from './application/member-setup';
@@ -17,12 +17,7 @@ import {
   createRedisResendCooldown,
 } from './infrastructure/credential-adapters';
 import { createCredentialConfig, createCredentialStore } from './infrastructure/credential-store';
-import {
-  postgresAbuseHitRecorder,
-  postgresAbuseRuleSource,
-  postgresAgeGate,
-  postgresSignupAccounts,
-} from './infrastructure/signup-store';
+import { postgresAgeGate, postgresSignupAccounts } from './infrastructure/signup-store';
 import {
   postgresLegalDocuments,
   postgresSetupConfig,
@@ -65,10 +60,10 @@ export const createEmailSignupModule = (deps: EmailSignupModuleDeps) => {
     ageGate: postgresAgeGate(deps.database),
     counter,
     integrity: deps.integrity,
-    abuse: createAbuseRuleEvaluator({
-      source: postgresAbuseRuleSource(deps.database),
-      hits: postgresAbuseHitRecorder(deps.database),
+    abuse: postgresAbuseRuleEvaluator({
+      database: deps.database,
       logger: deps.logger,
+      limiter: deps.rateLimits.limiter,
     }),
     otp: createOtpService({
       store,
@@ -96,11 +91,7 @@ export const createOnboardingModule = (deps: OnboardingModuleDeps) => {
   const config = createCredentialConfig(deps.database);
   return createOnboarding({
     store: postgresOnboardingStore(deps.database, deps.outbox),
-    abuse: createAbuseRuleEvaluator({
-      source: postgresAbuseRuleSource(deps.database),
-      hits: postgresAbuseHitRecorder(deps.database),
-      logger: deps.logger,
-    }),
+    abuse: postgresAbuseRuleEvaluator({ database: deps.database, logger: deps.logger }),
     newPassword: (raw) => checkNewPassword({ config, breach: deps.breach }, raw),
     cleanup: redisSessionCleanup(deps.redis),
     logger: deps.logger,
@@ -120,10 +111,6 @@ export const createMemberSetupModule = (deps: MemberSetupModuleDeps) =>
     store: postgresSetupStore(deps.database),
     legal: postgresLegalDocuments(deps.database, deps.appEnv),
     config: postgresSetupConfig(deps.database),
-    abuse: createAbuseRuleEvaluator({
-      source: postgresAbuseRuleSource(deps.database),
-      hits: postgresAbuseHitRecorder(deps.database),
-      logger: deps.logger,
-    }),
+    abuse: postgresAbuseRuleEvaluator({ database: deps.database, logger: deps.logger }),
     inviteCodeHash: betaInviteCodeHash,
   });
