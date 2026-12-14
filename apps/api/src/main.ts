@@ -129,7 +129,12 @@ import {
 } from './platform/rate-limit';
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
-import { postgresBadgeStore } from './modules/verification';
+import {
+  ENTITLEMENTS_CHANGED_EVENT,
+  postgresBadgeStore,
+  postgresVerificationStore,
+} from './modules/verification';
+import { entitlementCacheKey } from './modules/member-identity';
 import { createMemberReveals, createRevealStore } from './modules/member-administration';
 import {
   createMember360Store,
@@ -639,6 +644,20 @@ const app = createApp({
     memberSetup,
     // MOD-06-API-02: B0 and B7.
     memberBadge: postgresBadgeStore(database),
+    // MOD-06-API-06: PM4; after a withdrawal, the entitlement cache goes and the sockets hear it.
+    memberVerification: postgresVerificationStore(database),
+    verificationWithdrawn: async (memberId) => {
+      await withTimeout(
+        redis.del(entitlementCacheKey(memberId)),
+        REALTIME_REDIS_TIMEOUT_MS,
+        'ent clear',
+      );
+      await withTimeout(
+        gateway.publishToUser(memberId, { type: ENTITLEMENTS_CHANGED_EVENT, data: {} }),
+        REALTIME_REDIS_TIMEOUT_MS,
+        'publish',
+      );
+    },
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
     memberPrompts,
