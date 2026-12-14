@@ -241,9 +241,8 @@ export const conversations = pgTable('conversations', {
 
 /**
  * Per-member thread state. `holds_slot` exactly while `slot_acquired_at` is set (CHECK).
- * `send_read_receipts` null inherits `user_settings`. Row-level security (`cp_member_read`,
- * `cp_member_update`, migration 0071): a member reads and updates only their own row, and only
- * the columns roles.sql grants; rows are inserted and deleted by definer functions and the worker.
+ * `send_read_receipts` null inherits `user_settings`. Row-level security (`cp_own`): a member
+ * reads and writes only their own row.
  */
 export const conversationParticipants = pgTable(
   'conversation_participants',
