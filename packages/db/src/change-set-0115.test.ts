@@ -307,6 +307,25 @@ describe.skipIf(!ready)('migration 0115: the entitlement service in the database
     ).toBe('P0002');
   });
 
+  test('a revoked grant does not block a new grant with the same key (#499 grace fix)', async () => {
+    const id = await member();
+    const start = new Date('2026-12-02T00:00:00Z');
+    const result = await as('worker', async (tx) => {
+      const [first] = await grant(tx, id, 'subscription', 'gold', 'system', null, start);
+      await tx`SELECT revoke_entitlement(${first!.id}::uuid, 'grace_ended')`;
+      const [again] = await grant(tx, id, 'subscription', 'gold', 'system', null, start);
+      const rows = await tx<{ live: boolean }[]>`
+        SELECT revoked_at IS NULL AS live FROM entitlement_grants WHERE user_id = ${id}
+         ORDER BY created_at, id`;
+      return { distinct: again!.id !== first!.id, rows: [...rows], role: await roleOf(tx, id) };
+    });
+    expect(result).toEqual({
+      distinct: true,
+      rows: [{ live: false }, { live: true }],
+      role: { role: 'SUPER', plan: 'gold' },
+    });
+  });
+
   test('PM4: withdraw_verification revokes the badge grant inside the definer', async () => {
     const id = await member();
     const badge = await badgeGrant(id);
