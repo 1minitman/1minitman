@@ -18,6 +18,7 @@ import {
   type MemberOptionsSource,
 } from '../modules/catalogues';
 import { mountEventRoutes, type EventIngest } from '../modules/analytics';
+import { mountReactionRoutes, type Reactions } from '../modules/discovery';
 import { mountMemberAdminRoutes, type MemberReveals } from '../modules/member-administration';
 import {
   mountMember360Routes,
@@ -97,6 +98,11 @@ import {
 } from '../modules/media-moderation';
 import { mountSafetyCaseRoutes, type CaseExtras, type SafetyCases } from '../modules/safety-cases';
 import type { IdempotencyStore } from '../platform/idempotency';
+import {
+  mountBadgeAdminRoutes,
+  type BadgeAdminRoutesDeps,
+  type BadgeReview,
+} from '../modules/verification';
 import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
@@ -211,6 +217,15 @@ export interface SurfaceDeps {
     scopesOf: ModerationRoutesDeps['scopesOf'];
   };
   /**
+   * MOD-06-API-07: A12, the Black Badge review. Left out, the routes exist and answer 503;
+   * `adminChecks` (the admin pipeline's ports) decides whether "Also ban" may be asked.
+   */
+  badgeReview?: {
+    review: BadgeReview;
+    scopesOf: NonNullable<BadgeAdminRoutesDeps['scopesOf']>;
+    adminChecks?: BadgeAdminRoutesDeps['adminChecks'];
+  };
+  /**
    * MOD-09-API-06: A14 cases. Left out, the routes exist and answer 503; `scopesOf` reads an
    * admin's scopes for a permission (`adminScopes`).
    */
@@ -299,6 +314,8 @@ export interface SurfaceDeps {
   inboxChanged?: (memberId: string) => Promise<void>;
   /** MOD-18-API-02: `POST /v1/events`. Absent, it answers 503 after its guards. */
   analyticsEvents?: EventIngest;
+  /** MOD-07-API-04: `POST /v1/reactions`, `/undo`, `/rewind`. Absent, each answers 503. */
+  discoveryReactions?: Reactions;
   /**
    * MOD-05 member administration on the admin login. API-01: the PII reveal
    * (`POST /admin/v1/members/{id}/pii/reveal`). Absent, it answers 503 after its guard.
@@ -366,6 +383,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountMemberSetupRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberSetup ? { setup: deps.memberSetup } : {}),
+    });
+    mountReactionRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.discoveryReactions ? { reactions: deps.discoveryReactions } : {}),
     });
     // MOD-06-API-02: B0 and B7.
     mountBadgeRoutes(router, {
@@ -489,6 +511,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       scopesOf: deps.safetyCases?.scopesOf ?? noScopes,
       ...(deps.safetyCases ? { cases: deps.safetyCases.cases } : {}),
       ...(deps.safetyCases?.caseExtras ? { caseExtras: deps.safetyCases.caseExtras } : {}),
+    });
+    mountBadgeAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.badgeReview ? { scopesOf: deps.badgeReview.scopesOf } : {}),
+      ...(deps.badgeReview?.adminChecks ? { adminChecks: deps.badgeReview.adminChecks } : {}),
+      ...(deps.badgeReview ? { review: deps.badgeReview.review } : {}),
     });
     mountBroadcastAdminRoutes(router, {
       guards: deps.auth.admin,
