@@ -331,7 +331,7 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
                     first_6digits: '539983',
                     last_4digits: '4242',
                     type: 'MASTERCARD',
-                    token: 'flw-t1nf-synthetic',
+                    token: 'x'.repeat(8),
                     expiry: '09/32',
                   },
                   ip: '203.0.113.7',
