@@ -155,6 +155,38 @@ GRANT EXECUTE ON FUNCTION withdraw_verification(uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION refresh_member_role(uuid, text, actor_kind_t, uuid) TO app_api, app_admin_api, app_worker;
 GRANT EXECUTE ON FUNCTION grant_entitlement(uuid, grant_source_t, uuid, plan_t, timestamptz, timestamptz, text, actor_kind_t, uuid) TO app_api, app_admin_api, app_worker;
 GRANT EXECUTE ON FUNCTION revoke_entitlement(uuid, text, actor_kind_t, uuid) TO app_api, app_admin_api, app_worker;
+-- MOD-10-API-05a (P-0510, migration 0118; GAP-MOD10-33): the member API reads its own billing rows
+-- (row-level security), writes none of them (no write grant, and no write policy behind it), and
+-- reads none of the vendor references, identity hashes, fees, devices, IP countries or webhook
+-- payloads on them; `billing_customers` not at all. The PDF key of the
+-- member's own invoice comes through invoice_pdf_key().
+REVOKE SELECT ON subscriptions, subscription_events, transactions, invoices, payment_methods, trials FROM app_api;
+REVOKE INSERT, UPDATE, DELETE ON subscriptions, subscription_events, transactions, invoices, payment_methods, trials FROM app_api;
+REVOKE ALL ON billing_customers FROM app_api;
+GRANT SELECT (id, user_id, plan_code, price_id, provider, environment, status, current_period_start,
+              current_period_end, trial_start, trial_end, cancel_at_period_end, cancelled_at,
+              cancel_reason, cancel_reasons, grace_ends_at, scheduled_plan_code, scheduled_change_at,
+              paused_at, paused_reason, lapsed_at, latest_event_at, created_at, updated_at)
+  ON subscriptions TO app_api;
+GRANT SELECT (id, subscription_id, event, from_plan, to_plan, occurred_at, created_at)
+  ON subscription_events TO app_api;
+GRANT SELECT (id, user_id, subscription_id, product_id, price_id, provider, idempotency_key, kind, status,
+              amount_usd_cents, proration_credit_usd_cents, tax_usd_cents, charged_amount_minor,
+              charged_currency, settlement_asset, crypto_network, payment_method, card_brand, card_last4,
+              three_ds_required, three_ds_result, failure_code, occurred_at, created_at, environment,
+              terms_document_id, refund_policy_document_id)
+  ON transactions TO app_api;
+GRANT SELECT (id, user_id, transaction_id, number, seller_name, seller_reg_no, seller_address,
+              line_description, subtotal_usd_cents, credit_usd_cents, total_usd_cents, billed_via, issued_at)
+  ON invoices TO app_api;
+GRANT SELECT (id, user_id, provider, method, card_brand, card_last4, exp_month, exp_year, is_default,
+              created_at, updated_at, removed_at)
+  ON payment_methods TO app_api;
+GRANT SELECT (id, user_id, plan_code, provider, subscription_id, started_at, ends_at, reminder_sent_at,
+              converted_at, cancelled_at)
+  ON trials TO app_api;
+GRANT EXECUTE ON FUNCTION invoice_pdf_key(uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION record_sandbox_badge_purchase(uuid, uuid) TO app_api;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;
