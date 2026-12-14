@@ -18,6 +18,7 @@ import {
 } from './modules/admin-access';
 import { createModerationModule } from './modules/media-moderation';
 import { createSafetyCasesModule } from './modules/safety-cases';
+import { postgresSafetyReports } from './modules/safety-reports';
 import { createQueueRegistry, moderationCaseReassigner } from './modules/review-queue';
 import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
@@ -523,6 +524,13 @@ const safetyCases = createSafetyCasesModule({
   adminStream,
   logger,
 });
+// MOD-09-API-07 (P-0491): A14 reports and the frozen evidence viewer; evidence media is signed
+// with P-0407's signer for the console (at most 5 minutes), none without storage.
+const safetyReports = postgresSafetyReports({
+  database: adminDatabase,
+  config: platformConfig.remoteConfig,
+  ...(variantSigner ? { signer: variantSigner } : {}),
+});
 // Product events (MOD-18-API-02). Answers 503 until the owner sets `analytics.batch_max_events`
 // (GAP-MOD18-18).
 const analytics = createAnalyticsModule({
@@ -609,6 +617,10 @@ const app = createApp({
     },
     safetyCases: {
       cases: safetyCases,
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+    },
+    safetyReports: {
+      reports: safetyReports,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
     memberIdentity: {

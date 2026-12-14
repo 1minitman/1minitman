@@ -388,10 +388,10 @@ export const adminReportEvidenceRoute = createRoute({
   path: '/reports/{id}/evidence',
   summary: 'Open a report’s frozen evidence',
   description:
-    'Rule 16: the report’s `report_evidence` rows only, never live messages; needs a reason and a step-up within 5 minutes (403 `reauth_required`). Each open writes `report.evidence.view`. Rule 17: answered with `Cache-Control: no-store`; no `Idempotency-Key`, so nothing is kept for a replay.',
+    'Rule 16: the report’s `report_evidence` rows only, never live messages; needs a reason and a step-up within 5 minutes (403 `reauth_required`). Each open writes `report.evidence.view`; if that row cannot be written, 503 `dependency_unavailable` and no evidence. Rule 17: answered with `Cache-Control: no-store`; no `Idempotency-Key`, so nothing is kept for a replay.',
   request: { params: AdminSafetyIdParamsSchema, body: json(AdminEvidenceOpenSchema) },
   responses: {
-    ...problemResponses(...READ, 'not_found'),
+    ...problemResponses(...READ, 'not_found', 'dependency_unavailable'),
     200: {
       description: 'The frozen evidence.',
       headers: noStore,

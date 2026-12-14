@@ -329,8 +329,19 @@ export const AdminEvidenceItemSchema = z
     messages: z.array(SnapshotMessageSchema).nullable(),
     /** Screenshot and media evidence. */
     media: SignedMediaSchema.nullable(),
-    /** Call metadata: time and duration only. */
-    call: z.object({ started_at: z.iso.datetime(), duration_seconds: z.number().int() }).nullable(),
+    /**
+     * Call metadata: time and duration only. `answered` false is a call that rang and was not
+     * picked up, `ended` false one with no end recorded; `duration_seconds` is 0 for both, so read
+     * it only when both are true.
+     */
+    call: z
+      .object({
+        started_at: z.iso.datetime(),
+        duration_seconds: z.number().int(),
+        answered: z.boolean(),
+        ended: z.boolean(),
+      })
+      .nullable(),
     /** Profile snapshot as frozen. */
     profile: z.record(z.string(), z.unknown()).nullable(),
     created_at: z.iso.datetime(),
