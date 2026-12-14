@@ -104,6 +104,11 @@ export interface DeliveryDeps {
   clock?: () => Date;
   /** The bound on waiting for a recipient's throttle lock; RECIPIENT_LOCK_TIMEOUT_MS when absent. */
   lockTimeoutMs?: number;
+  /**
+   * Tests only: claim only these rows, so a test takes its own rows and never another suite's
+   * (P-0495). Absent (always, in the job): every due row, oldest first.
+   */
+  onlyNotificationIds?: readonly string[];
 }
 
 /** What the process settings give; the job adds `smsVendor`, read from the database. */
@@ -191,7 +196,12 @@ const one = async <T>(tx: Tx, query: ReturnType<typeof sql>) =>
   ((await tx.execute(query)) as unknown as T[])[0];
 
 /** The oldest due e-mail, SMS, in-app or push row not in `skip`, locked; undefined when none is. */
-const claim = (tx: Tx, skip: readonly string[], now: ReturnType<typeof sql>) =>
+const claim = (
+  tx: Tx,
+  skip: readonly string[],
+  now: ReturnType<typeof sql>,
+  onlyNotificationIds?: readonly string[],
+) =>
   one<Row>(
     tx,
     sql`SELECT n.id, n.channel::text AS channel, n.user_id, n.template_code, n.broadcast_id,
@@ -211,6 +221,7 @@ const claim = (tx: Tx, skip: readonly string[], now: ReturnType<typeof sql>) =>
            AND n.status IN ('queued', 'batched', 'throttled')
            AND n.scheduled_for <= ${now}
            AND NOT (n.id = ANY(${`{${skip.join(',')}}`}::uuid[]))
+           ${onlyNotificationIds ? sql`AND n.id = ANY(${`{${onlyNotificationIds.join(',')}}`}::uuid[])` : sql``}
          ORDER BY n.scheduled_for, n.id
          LIMIT 1
            FOR UPDATE OF n SKIP LOCKED`,
@@ -906,7 +917,7 @@ export const deliverNext = async (
   deps: DeliveryDeps,
   skip: readonly string[] = [],
 ): Promise<Delivered | PendingSms | null> => {
-  const row = await claim(tx, skip, nowOf(deps.clock));
+  const row = await claim(tx, skip, nowOf(deps.clock), deps.onlyNotificationIds);
   if (!row) return null;
   const done: Done = (outcome, inboxOf) => ({
     id: row.id,

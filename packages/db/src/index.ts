@@ -132,6 +132,14 @@ export type {
   UndoReactionInput,
   UndoReactionResult,
 } from './discovery';
+export { decideIntro, isBlockedPair, MessagingGuardError, unmatch } from './messaging';
+export type {
+  DecideIntroInput,
+  DecideIntroOutcome,
+  DecideIntroResult,
+  UnmatchInput,
+  UnmatchResult,
+} from './messaging';
 export {
   DEFAULT_STRENGTH_WEIGHTS,
   parseStrengthWeights,
