@@ -259,6 +259,66 @@ describe.skipIf(!url)('A17 abuse rules on PostgreSQL', () => {
     });
   });
 
+  test('rule 29 total: a rule is not counted against itself; switching off always passes; approval checks again', async () => {
+    const surface = 'group_rule';
+    const [row] = await database.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM abuse_rules
+       WHERE is_active AND kind = 'regex' AND ${surface} = ANY (applies_to)`);
+    const n = row!.n;
+    const regex = (pattern: string, is_active: boolean) =>
+      keyword({ kind: 'regex', pattern, applies_to: [surface], is_active });
+    const capped = <T>(cap: number, fn: () => Promise<T>) =>
+      withRemoteConfigForTest({ 'abuse_rules.max_active_regex_per_surface': cap }, fn);
+    const keyA = `${prefix}_capa`;
+    const keyB = `${prefix}_capb`;
+    // Room for one more: A goes active (the surface now holds n + 1); B, inactive, asks to go
+    // active while there is still room.
+    const asked = await capped(n + 2, async () => {
+      await created(keyA, regex(`${token}\\d{2}`, true));
+      const b = await created(keyB, regex(`${token}\\d{3}`, false));
+      const res = await call(
+        lead,
+        'PATCH',
+        `/abuse-rules/${b.id as string}`,
+        { reason, ...regex(`${token}\\d{3}`, true) },
+        '"1"',
+      );
+      expect(res.status).toBe(202);
+      return (await json(res)).approval_id as string;
+    });
+    const a = (await ruleOf(keyA))!;
+    await capped(n + 1, async () => {
+      // A at the cap may still be edited: it is not counted against itself.
+      const renamed = await call(
+        lead,
+        'PATCH',
+        `/abuse-rules/${a.id as string}`,
+        { reason, ...regex(`${token}\\d{2}`, true), name: 'Renamed at the cap' },
+        '"1"',
+      );
+      expect(renamed.status).toBe(202);
+      const id = (await json(renamed)).approval_id as string;
+      expect((await access.approvals.approve(actor(second), id, null)).ok).toBe(true);
+      // The cap is now full: B's request, asked with room, is refused when approved.
+      expect((await access.approvals.approve(actor(second), asked, null)).ok).toBe(false);
+      expect(await ruleOf(keyB)).toMatchObject({ is_active: false, version: 1 });
+    });
+    // Over the cap (lowered under it): switching A off still passes.
+    await capped(n, async () => {
+      const off = await call(
+        lead,
+        'PATCH',
+        `/abuse-rules/${a.id as string}`,
+        { reason, ...regex(`${token}\\d{2}`, false) },
+        '"2"',
+      );
+      expect(off.status).toBe(202);
+      const id = (await json(off)).approval_id as string;
+      expect((await access.approvals.approve(actor(second), id, null)).ok).toBe(true);
+      expect(await ruleOf(keyA)).toMatchObject({ is_active: false, version: 3 });
+    });
+  });
+
   test('rule 28: a change names its version; update and disable are their own approvals', async () => {
     const key = `${prefix}_edit`;
     const rule = await created(key, keyword({ is_active: true }));
@@ -326,7 +386,8 @@ describe.skipIf(!url)('A17 abuse rules on PostgreSQL', () => {
         INSERT INTO abuse_rule_hits (rule_id, surface, action_taken, created_at)
         VALUES (${id}, 'status_note', 'flag', now() - interval '1 day'),
                (${id}, 'status_note', 'flag', now() - interval '2 days'),
-               (${id}, 'bio', 'flag', now() - interval '20 days')`;
+               (${id}, 'bio', 'flag', now() - interval '20 days'),
+               (${id}, 'bio', 'flag', now() - interval '40 days')`;
     } finally {
       await owner.end();
     }
@@ -367,6 +428,14 @@ describe.skipIf(!url)('A17 abuse rules on PostgreSQL', () => {
       'bio',
     ]);
     expect(page.has_more).toBe(false);
+    // The window: 7 days holds the two recent hits; 90 the one 40 days back as well.
+    const week = await json(await call(reader, 'GET', `/abuse-rules/${id}/hits?days=7&limit=25`));
+    expect((week.items as Json[]).map((h) => h.surface)).toEqual(['status_note', 'status_note']);
+    expect((week.summary as Json).by_surface).toEqual([{ surface: 'status_note', count: 2 }]);
+    const quarter = await json(
+      await call(reader, 'GET', `/abuse-rules/${id}/hits?days=90&limit=25`),
+    );
+    expect((quarter.items as unknown[]).length).toBe(4);
     expect(page.summary).toMatchObject({
       by_surface: [
         { surface: 'status_note', count: 2 },

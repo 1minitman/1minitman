@@ -59,6 +59,13 @@ describe('rule 29: patterns', () => {
     expect(outcomeOf([{ action: 'flag' }, { action: 'block_inline' }])).toBe('block_inline');
     expect(outcomeOf([{ action: 'flag' }, { action: 'warn_receiver' }])).toBe('warn_receiver');
     expect(outcomeOf([{ action: 'flag' }])).toBe('flag');
+    // Block beats a warning, whichever comes first.
+    expect(outcomeOf([{ action: 'warn_receiver' }, { action: 'block_inline' }])).toBe(
+      'block_inline',
+    );
+    expect(outcomeOf([{ action: 'block_inline' }, { action: 'warn_receiver' }])).toBe(
+      'block_inline',
+    );
     expect(outcomeOf([])).toBe('no_match');
   });
 });
@@ -157,5 +164,53 @@ describe('the service', () => {
       },
     } as never);
     expect(elsewhere).toMatchObject({ rule: 'block_inline', rule_set: 'no_match' });
+    // A draft for other locales is not in the live set of this one; for this one it is.
+    const draftFor = (locales: string[]) =>
+      rules.test(RULE.id, {
+        sample: 'scam',
+        surface: 'bio',
+        locale: 'en',
+        draft: { kind: 'keyword', pattern: 'scam', action: 'flag', applies_to: ['bio'], locales },
+      } as never);
+    expect(await draftFor(['fr'])).toMatchObject({ rule: 'flag', rule_set: 'no_match' });
+    expect(await draftFor(['en'])).toMatchObject({ rule: 'flag', rule_set: 'flag' });
+  });
+
+  test('the test: the stored rule never runs beside its draft', async () => {
+    // The stored rule is live and matches the sample; its draft does not.
+    const live = [
+      {
+        id: RULE.id,
+        key: RULE.key,
+        kind: 'keyword' as const,
+        pattern: 'scam',
+        action: 'block_inline' as const,
+      },
+    ];
+    const rules = createSafetyRules({
+      store: store({ ...RULE, is_active: true, action: 'block_inline' }),
+      source: { activeRules: () => Promise.resolve(live) },
+      logger,
+    });
+    expect(await rules.test(RULE.id, { sample: 'scam', surface: 'bio' } as never)).toMatchObject({
+      rule_set: 'block_inline',
+      matched_rule_keys: [RULE.key],
+    });
+    const drafted = await rules.test(RULE.id, {
+      sample: 'scam',
+      surface: 'bio',
+      draft: {
+        kind: 'keyword',
+        pattern: 'fraud',
+        action: 'block_inline',
+        applies_to: ['bio'],
+        locales: [],
+      },
+    } as never);
+    expect(drafted).toMatchObject({
+      rule: 'no_match',
+      rule_set: 'no_match',
+      matched_rule_keys: [],
+    });
   });
 });
