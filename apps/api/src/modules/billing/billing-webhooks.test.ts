@@ -11,7 +11,9 @@ import {
 } from '../../platform/webhooks';
 import { createNotifications } from '../notifications';
 import {
+  createFlutterwaveWebhookVendor,
   createRevenueCatWebhookVendor,
+  FLUTTERWAVE_EVENT_TYPES,
   registerBillingWebhooks,
   REVENUECAT_EVENT_TYPES,
 } from './index';
@@ -46,7 +48,7 @@ const setup = (secret: string, appEnv = 'staging') => {
   const store = createMemoryWebhookStore();
   const intake = createWebhookIntake({ store, queue, logger });
   registerBillingWebhooks({
-    env: { APP_ENV: appEnv, REVENUECAT_WEBHOOK_AUTH: secret },
+    env: { APP_ENV: appEnv, REVENUECAT_WEBHOOK_AUTH: secret, FLUTTERWAVE_WEBHOOK_HASH: 'set' },
     webhooks: intake,
     logger,
   });
@@ -188,5 +190,106 @@ describe('RevenueCat webhooks (rule 3)', () => {
     app.notFound(notFoundHandler);
     app.route('/', mountWebhookRoutes(createRouter().basePath('/webhooks') as Router, intake));
     expect((await post(app, body('evt_r'), SECRET, 'resend')).status).toBe(404);
+  });
+});
+
+describe('Flutterwave webhooks (P-0512)', () => {
+  const HASH = 'test-only-not-a-real-hash';
+  const appWith = (secret: string) => {
+    const enqueued: unknown[] = [];
+    const { logger } = quietLogger();
+    const intake = createWebhookIntake({
+      store: createMemoryWebhookStore(),
+      queue: {
+        enqueue: (event) => {
+          enqueued.push(event);
+          return Promise.resolve();
+        },
+      },
+      logger,
+    });
+    intake.register(createFlutterwaveWebhookVendor({ secret }));
+    const app = createRouter();
+    app.use('*', requestContext(createLogger('error')));
+    app.onError(errorHandler);
+    app.notFound(notFoundHandler);
+    app.route('/', mountWebhookRoutes(createRouter().basePath('/webhooks') as Router, intake));
+    return { app, enqueued };
+  };
+  const charge = (id: number, event = 'charge.completed') =>
+    JSON.stringify({ event, data: { id, tx_ref: 'fw.abc', status: 'successful' } });
+  const send = (app: Router, body: string, hash: string | null) =>
+    app.request('/webhooks/flutterwave', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(hash ? { 'verif-hash': hash } : {}) },
+      body,
+    });
+
+  test('unset: 503 and nothing stored; the secret hash is checked before anything else', async () => {
+    const off = appWith('');
+    expect((await send(off.app, charge(1), HASH)).status).toBe(503);
+    expect(off.enqueued).toEqual([]);
+    const { app, enqueued } = appWith(HASH);
+    expect((await send(app, charge(1), null)).status).toBe(401);
+    expect((await send(app, charge(1), `${HASH}x`)).status).toBe(401);
+    expect(enqueued).toEqual([]);
+    expect((await send(app, charge(1), HASH)).status).toBe(200);
+    expect((await send(app, charge(1), HASH)).status).toBe(200);
+    expect(enqueued).toHaveLength(1);
+  });
+
+  test('GAP-MOD10-25: an unset hash is logged by name outside local, never its value', () => {
+    const warnedFor = (hash: string, appEnv: string) => {
+      const { logger, warned } = quietLogger();
+      const intake = createWebhookIntake({
+        store: createMemoryWebhookStore(),
+        queue: { enqueue: () => Promise.resolve() },
+        logger,
+      });
+      registerBillingWebhooks({
+        env: { APP_ENV: appEnv, REVENUECAT_WEBHOOK_AUTH: SECRET, FLUTTERWAVE_WEBHOOK_HASH: hash },
+        webhooks: intake,
+        logger,
+      });
+      return warned;
+    };
+    expect(warnedFor('', 'staging')).toEqual([
+      {
+        message: 'the Flutterwave webhook is off: its secret is not set',
+        fields: { missing: ['FLUTTERWAVE_WEBHOOK_HASH'] },
+      },
+    ]);
+    expect(warnedFor('', 'local')).toEqual([]);
+    expect(warnedFor(HASH, 'staging')).toEqual([]);
+  });
+
+  test('a body taking a hand-off id form is refused, so it holds no reference or subscription', async () => {
+    const { app, enqueued } = appWith(HASH);
+    // P-0512's verify hand-off, and P-0516's cancel, downgrade and stop.
+    for (const event of ['verify', 'cancel', 'downgrade', 'stop']) {
+      const squat = JSON.stringify({ event, data: { id: 'fw.abc', tx_ref: 'fw.abc' } });
+      expect((await send(app, squat, HASH)).status).toBe(400);
+    }
+    expect(enqueued).toEqual([]);
+  });
+
+  test('charge.completed is processed; other events are stored as ignored; unreadable is 400', async () => {
+    expect(FLUTTERWAVE_EVENT_TYPES).toEqual(['charge.completed']);
+    const { app, enqueued } = appWith(HASH);
+    expect((await send(app, charge(2, 'subscription.cancelled'), HASH)).status).toBe(200);
+    expect(enqueued).toEqual([]);
+    expect(
+      (await send(app, JSON.stringify({ event: 'charge.completed', data: {} }), HASH)).status,
+    ).toBe(400);
+    expect(
+      (await send(app, JSON.stringify({ event: 'charge.completed', data: { id: 3 } }), HASH))
+        .status,
+    ).toBe(400);
+    const port = createFlutterwaveWebhookVendor({ secret: HASH });
+    expect({ provider: port.provider, path: port.path, on: port.available?.() }).toEqual({
+      provider: 'flutterwave',
+      path: 'flutterwave',
+      on: true,
+    });
   });
 });
