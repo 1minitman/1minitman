@@ -92,7 +92,9 @@ import {
   mountIntroRoutes,
   mountSendRoutes,
   mountDirectSpecRoutes,
+  mountUnmatchRoutes,
   type DirectSpecs,
+  type ConversationCloser,
   type ChatReads,
   type MessageSender,
   type IntroService,
@@ -271,6 +273,8 @@ export interface SurfaceDeps {
   memberSend?: MessageSender;
   /** MOD-08-API-08: Direct Specs and DM requests. Absent, the four routes answer 503. */
   memberDirectSpecs?: DirectSpecs;
+  /** MOD-08-API-09: unmatch and the close path. Absent, the unmatch route answers 503. */
+  memberCloser?: ConversationCloser;
   /** MOD-06-API-02: the badge overview and the member's vibes. Absent, the routes answer 503. */
   memberBadge?: BadgeStore;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
@@ -380,6 +384,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       idempotency: deps.idempotency,
       ...(deps.memberDirectSpecs ? { directSpecs: deps.memberDirectSpecs } : {}),
+    });
+    // MOD-08-API-09: unmatch.
+    mountUnmatchRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberCloser ? { closer: deps.memberCloser } : {}),
     });
     // MOD-06-API-02: B0 and B7.
     mountBadgeRoutes(router, {
