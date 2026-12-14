@@ -18,12 +18,15 @@
 --    366 + 34), each part once.
 -- 6. The store links of GAP-MOD10-08 (TRX-052): public vendor pages (Apple Support, Google Play
 --    Help), seeded as public keys the owner may edit (GAP-MOD10-18).
+-- 7. The billing rate-limit policies (GAP-MOD10-09, TRX-101): owner decision 14 Dec 2026 (relayed by
+--    api-coordinator). Per member, admin-editable like every policy.
 --
 -- Run notes
 --   * Additive and data only, except the new column (with a default) and table; safe on a live
 --     database. Re-running changes nothing.
 --   * Down: drop `invoice_counter`, the index and `billing_credits.part`; delete the compare rows,
---     the three keys and the `invoices.render` row; set the crons below back to NULL.
+--     the three keys, the four policies and the `invoices.render` row; set the crons below back to
+--     NULL.
 
 -- 1. Compare rows ---------------------------------------------------------------------------------
 INSERT INTO plan_compare_rows (key, label_key, entitlement_key, sort, is_active)
@@ -101,4 +104,20 @@ VALUES
   ('billing.apple_refund_url', '"https://reportaproblem.apple.com"', 'string',
    'Where an App Store subscriber asks Apple for a refund (Apple Support: request a refund)',
    true, 'GAP-MOD10-08, GAP-MOD10-18', 'billing')
+ON CONFLICT (key) DO NOTHING;
+
+-- 7. Billing rate limits (owner, 14 Dec 2026) ----------------------------------------------------
+INSERT INTO rate_limit_policies (key, scope, max_requests, window_seconds, lockout_seconds, applies_to, description) VALUES
+  ('billing.checkout', 'account', 10, 3600, NULL,
+   'POST /v1/billing/flutterwave/* (checkout, subscription, change, cancel, payment method)',
+   '10 Flutterwave checkout and subscription changes an hour per member'),
+  ('billing.restore', 'account', 5, 3600, NULL,
+   'POST /v1/billing/restore',
+   '5 store restores an hour per member'),
+  ('billing.trial', 'account', 5, 86400, NULL,
+   'POST /v1/billing/trial/start, POST /v1/billing/trial/cancel',
+   '5 trial starts or cancels a day per member'),
+  ('billing.reads', 'account', 60, 60, NULL,
+   'GET /v1/me/billing, /v1/me/billing/history, /v1/me/invoices/{id}/pdf, /v1/billing/proration-preview',
+   '60 billing reads a minute per member')
 ON CONFLICT (key) DO NOTHING;
