@@ -19,7 +19,7 @@ export const memberPlansRoute = createRoute({
   path: '/plans',
   tags: ['Plans'],
   summary: 'The plans and their prices (D15)',
-  description: DESCRIPTION,
+  description: `${DESCRIPTION} No member-specific field; a member's own billing is GET /v1/me/billing.`,
   security: NO_AUTH,
   [RATE_LIMIT_POLICY_EXTENSION]: null,
   request: { headers: PlansHeadersSchema },

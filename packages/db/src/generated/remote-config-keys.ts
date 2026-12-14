@@ -976,6 +976,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'otp',
   },
+  'plans.cache_max_age_seconds': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'seconds',
+    min: 0,
+    max: 86400,
+    group: 'billing',
+  },
   'presence.auto_away_minutes': {
     valueType: 'int',
     isPublic: true,

@@ -265,6 +265,18 @@ describe('plans routes', () => {
     }
   });
 
+  test('GET /v1/plans: the same bytes and tag with or without a member Authorization header', async () => {
+    const a = app();
+    const anonymous = await a.request('/v1/plans');
+    const signedIn = await a.request('/v1/plans', {
+      headers: { authorization: 'Bearer member-access-token' },
+    });
+    expect(anonymous.status).toBe(200);
+    expect(signedIn.status).toBe(200);
+    expect(await signedIn.text()).toBe(await anonymous.text());
+    expect(signedIn.headers.get('etag')).toBe(anonymous.headers.get('etag'));
+  });
+
   test('unwired, both answer 503', async () => {
     const base = testAppDeps();
     const a = createApp(base);

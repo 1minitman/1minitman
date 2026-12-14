@@ -16,6 +16,7 @@ const ownerUrl = process.env.DATABASE_MIGRATION_URL;
 const run = crypto.randomUUID().slice(0, 8);
 const REAL_ID = `test.p0506.${run}.premium`;
 const OFF_ID = `test.p0506.${run}.gold.off`;
+const CLOSED_ID = `test.p0506.${run}.premium.closed`;
 const FLAG_ON = 'zz.p0506.on';
 const FLAG_OFF = 'zz.p0506.off';
 const ROW_ON = 'zz_p_plans_on';
@@ -54,7 +55,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('the plans read on PostgreSQL', () => {
   afterAll(async () => {
     await owner`DELETE FROM plan_compare_rows WHERE key IN (${ROW_ON}, ${ROW_OFF})`;
     await owner`DELETE FROM feature_flags WHERE key IN (${FLAG_ON}, ${FLAG_OFF})`;
-    await owner`DELETE FROM prices WHERE provider_product_id IN (${REAL_ID}, ${OFF_ID})`;
+    await owner`DELETE FROM prices WHERE provider_product_id IN (${REAL_ID}, ${OFF_ID}, ${CLOSED_ID})`;
     await owner.end();
     await database.close();
   });
@@ -145,6 +146,43 @@ describe.skipIf(!memberUrl || !ownerUrl)('the plans read on PostgreSQL', () => {
     expect(keys).not.toContain('calls_audio_video');
     const member = await get('/v1/plans');
     expect('compare_rows' in member.body).toBe(false);
+  });
+
+  test('a closed price (valid_to set) never shows', async () => {
+    await owner`
+      INSERT INTO prices (product_id, version, provider, provider_product_id, amount_usd_cents,
+                          interval, trial_days, valid_from, valid_to)
+      SELECT id, 2, 'stripe', ${CLOSED_ID}, 111, 'month', 0,
+             now() - interval '2 days', now() - interval '1 day'
+        FROM products WHERE code = 'premium_monthly'`;
+    for (const path of ['/v1/plans', '/public/v1/plans']) {
+      const { body } = await get(path);
+      const amounts = (pricesOf(body, 'premium') ?? []).map((p) => p.amount_usd_cents);
+      expect(amounts).not.toContain(111);
+    }
+  });
+
+  test('an inactive plan is never read', async () => {
+    await owner`UPDATE plans SET is_active = false WHERE code = 'gold'`;
+    try {
+      for (const path of ['/v1/plans', '/public/v1/plans']) {
+        const { body } = await get(path);
+        expect(body.plans.map((p) => p.code)).toEqual(['free', 'premium']);
+      }
+    } finally {
+      await owner`UPDATE plans SET is_active = true WHERE code = 'gold'`;
+    }
+  });
+
+  test('a plan whose only product is inactive is not sold: prices []', async () => {
+    await owner`UPDATE products SET is_active = false WHERE code = 'gold_monthly'`;
+    try {
+      const { body } = await get('/v1/plans');
+      expect(pricesOf(body, 'gold')).toEqual([]);
+    } finally {
+      await owner`UPDATE products SET is_active = true WHERE code = 'gold_monthly'`;
+    }
+    expect(pricesOf((await get('/v1/plans')).body, 'gold')).toBeNull();
   });
 
   test('the cache life follows plans.cache_max_age_seconds, read at each request', async () => {
