@@ -407,15 +407,28 @@ describe.skipIf(!ready)('MOD-04 profile models on PostgreSQL', () => {
       return row!.allowed;
     };
 
-    test('app_api and app_admin_api read every column but vendor_template_ref_enc; the worker reads it', async () => {
-      expect(await can('app_api', 'vendor_template_ref_enc')).toBe(false);
-      expect(await can('app_admin_api', 'vendor_template_ref_enc')).toBe(false);
-      expect(await can('app_api', 'user_id')).toBe(true);
-      expect(await can('app_admin_api', 'dedupe_fingerprint')).toBe(true);
-      // Migration 0060 (TRX-225): not secret, so both API roles read it.
-      expect(await can('app_api', 'vendor_deleted_at')).toBe(true);
-      expect(await can('app_admin_api', 'vendor_deleted_at')).toBe(true);
-      expect(await can('app_worker', 'vendor_template_ref_enc')).toBe(true);
+    // Every column the catalogue holds, so a column a later migration adds without its grant in
+    // roles.sql fails here rather than at run time (P-0485; the vendor_deleted_at grant #416 had missed).
+    test('app_api and app_admin_api read every column but vendor_template_ref_enc; the worker reads them all', async () => {
+      const columns = (
+        await owner<{ name: string }[]>`
+          SELECT column_name AS name FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = 'face_templates'
+           ORDER BY column_name`
+      ).map((row) => row.name);
+      expect(columns).toContain('vendor_template_ref_enc');
+      expect(columns.length).toBeGreaterThan(2);
+      const seen: Record<string, Record<string, boolean>> = {};
+      const expected: Record<string, Record<string, boolean>> = {};
+      for (const role of ['app_api', 'app_admin_api', 'app_worker']) {
+        seen[role] = {};
+        expected[role] = {};
+        for (const column of columns) {
+          seen[role][column] = await can(role, column);
+          expected[role][column] = role === 'app_worker' || column !== 'vendor_template_ref_enc';
+        }
+      }
+      expect(seen).toEqual(expected);
     });
 
     test('the admin role cannot select the whole model; named columns work; the owner reads all', async () => {
