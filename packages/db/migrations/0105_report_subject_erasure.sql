@@ -30,8 +30,10 @@
 -- 1 ------------------------------------------------------------------------------------------
 ALTER TABLE reports DROP CONSTRAINT IF EXISTS reports_check1;
 
+-- A definer, so its look-up of the member's users row is never narrowed by the caller's row-level
+-- security: a member hidden from the caller must not read as erased.
 CREATE OR REPLACE FUNCTION reports_person_names_member() RETURNS trigger
-LANGUAGE plpgsql
+LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $$
 BEGIN
