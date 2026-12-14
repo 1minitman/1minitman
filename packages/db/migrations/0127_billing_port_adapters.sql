@@ -6,8 +6,13 @@
 -- 1. claim_badge_payment(member, application, environments): MOD-06's BadgePayment at submit. The
 --    member's oldest succeeded Black Badge purchase of a served environment that no other
 --    application holds; claiming it clears `transactions.fulfilment_pending_at` (GAP-MOD10-29: a
---    store or web payment waits there until a submit claims it). A payment no application claims
---    stays pending, on A19's list, for an admin refund (no automatic refund; GAP-MOD10-73).
+--    store or web payment waits there until a submit claims it). A payment with a refund in
+--    flight or done is never claimed. A payment no application claims stays pending, on A19's
+--    list, for an admin refund (no automatic refund; GAP-MOD10-73). A member has one open
+--    application (MOD-06's uq_badge_open), and claims for one member run one at a time (an
+--    advisory lock), so two submits cannot both take one payment. No unique index on
+--    `badge_applications.payment_transaction_id`: MOD-06 lets a later application keep a payment
+--    an earlier one held (its reuse rules).
 -- 2. request_web_billing_handoff(member, kind, requested_by): MOD-05's suspension pause and resume,
 --    its ban's cancel at period end, and MOD-16's erasure cancel. Stores a `webhook_events`
 --    hand-off for the member's live Flutterwave subscription, as P-0516's `cancel:` does, which
@@ -42,6 +47,9 @@ BEGIN
              OR EXISTS (SELECT 1 FROM pg_catalog.pg_roles g WHERE g.rolname = session_user AND g.rolbypassrls)) THEN
     RAISE EXCEPTION 'member context required' USING ERRCODE = '42501';
   END IF;
+  -- One claim per member at a time: the next statement's snapshot is taken after an earlier
+  -- claim committed, so it sees that claim's application holding the payment.
+  PERFORM pg_advisory_xact_lock(hashtextextended('badge.claim:' || p_member::text, 0));
   SELECT t.id, t.provider::text AS provider INTO r
     FROM transactions t JOIN products p ON p.id = t.product_id
    WHERE t.user_id = p_member AND p.code = 'black_badge'
@@ -49,6 +57,10 @@ BEGIN
      AND t.environment = ANY(p_environments)
      AND NOT EXISTS (SELECT 1 FROM badge_applications b
                       WHERE b.payment_transaction_id = t.id AND b.id <> p_application)
+     -- A payment being refunded, or refunded (rule 15 counts these), pays for nothing.
+     AND NOT EXISTS (SELECT 1 FROM refunds rf
+                      WHERE rf.transaction_id = t.id
+                        AND rf.status IN ('pending_approval', 'pending', 'processing', 'succeeded'))
    ORDER BY t.occurred_at, t.id
    LIMIT 1
    FOR UPDATE OF t;

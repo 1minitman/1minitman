@@ -210,6 +210,27 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: web-plan ha
     });
   });
 
+  test('review: a plan in grace counts as charging (Flutterwave may retry it): stopped on pause, re-activated at the lift, back in grace', async () => {
+    const user = await member();
+    const sub = await subscribed(user);
+    await owner`UPDATE subscriptions SET status = 'grace', grace_ends_at = now() + interval '5 days'
+                 WHERE user_id = ${user}::uuid`;
+    expect(await run([(await handOff(user, 'pause'))!])).toMatchObject({ processed: 1 });
+    const paused = (await subOf(user))[0];
+    expect(await run([(await handOff(user, 'resume'))!])).toMatchObject({ processed: 1 });
+    expect({
+      stops: cancelled.filter((c) => c === sub.provider).length,
+      activations: activated.filter((a) => a === sub.provider).length,
+      paused,
+      after: (await subOf(user))[0],
+    }).toEqual({
+      stops: 1,
+      activations: 1,
+      paused: { status: 'paused', paused: true, reason: 'suspension', ending: false },
+      after: { status: 'grace', paused: false, reason: null, ending: false },
+    });
+  });
+
   test('without the re-activation client a resume fails for a retry and the plan stays paused', async () => {
     const user = await member();
     await subscribed(user);

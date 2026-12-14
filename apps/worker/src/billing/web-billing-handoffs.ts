@@ -58,9 +58,10 @@ export const applyPause = async (
   if (!['active', 'grace', 'cancelled'].includes(sub.status)) {
     throw new BillingSyncRefusal('subscription_not_live');
   }
-  // Already stopped (a member's cancel, a downgrade, or Flutterwave's own after failed renewals):
-  // nothing is charging, so Flutterwave is left alone.
-  const charging = sub.status === 'active' && !sub.cancel_at_period_end;
+  // Already stopped (a member's cancel or a downgrade): nothing is charging, so Flutterwave is left
+  // alone. A plan in grace may still be retried by Flutterwave (not documented; GAP-MOD10-75), so
+  // it counts as charging: stopped now, re-activated at the lift.
+  const charging = (sub.status === 'active' || sub.status === 'grace') && !sub.cancel_at_period_end;
   if (charging) {
     const id = flutterwaveId(sub.provider_subscription_id);
     if (!id) throw new BillingSyncRefusal('no_provider_subscription');

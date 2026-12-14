@@ -185,6 +185,27 @@ describe.skipIf(!ready)('0127 · the definers behind MOD-10’s adapters', () =>
     });
   });
 
+  test('review: a purchase being or already refunded is never claimed; a cancelled refund no longer counts', async () => {
+    const seen = await rolledBack(async (tx) => {
+      const buyer = await member(tx);
+      const refunded = await badgePurchase(tx, buyer, 'production', 20);
+      const [refund] = await tx<{ id: string }[]>`
+        INSERT INTO refunds (transaction_id, amount_usd_cents, reason, status, initiated_by)
+        VALUES (${refunded}::uuid, 100, 'duplicate', 'pending', 'system')
+        RETURNING id::text AS id`;
+      const mine = await application(tx, buyer);
+      const claimed = await as(tx, 'app_api', () => claim(tx, buyer, mine, ['production']), buyer);
+      // Cancelled, the refund no longer counts: the purchase pays again.
+      await tx`UPDATE refunds SET status = 'cancelled' WHERE id = ${refund!.id}::uuid`;
+      const again = await as(tx, 'app_api', () => claim(tx, buyer, mine, ['production']), buyer);
+      return {
+        claimed: claimed.ok ? claimed.value.length : claimed.code,
+        again: again.ok ? again.value.map((r) => r.id === refunded) : again.code,
+      };
+    });
+    expect(seen).toEqual({ claimed: 0, again: [true] });
+  });
+
   test('hand-offs for a web plan: pause and resume once per request, a ban cancel and an erasure once; none for a store plan', async () => {
     const seen = await rolledBack(async (tx) => {
       const web = await member(tx);
