@@ -37,7 +37,7 @@ export interface BillingSyncDeps {
   /** Which Flutterwave environment this deployment accepts payments from. */
   deployment?: FlutterwaveEnvironment;
   /** The refund calls (P-0519); absent or null while their secret key is unset. */
-  refunds?: Omit<RefundDeps, 'flutterwave'>;
+  refunds?: Omit<RefundDeps, 'flutterwave' | 'database'>;
   logger: Logger;
   /** After the commit: clears `ent:{member}` and publishes `entitlements.changed`. */
   notify(memberId: string): Promise<void>;
@@ -387,6 +387,7 @@ const processOne = async (
         member = await applyRefund(
           tx,
           {
+            database: deps.database,
             flutterwave: deps.flutterwave ?? null,
             flutterwaveRefunds: deps.refunds?.flutterwaveRefunds ?? null,
             revenueCatRefunds: deps.refunds?.revenueCatRefunds ?? null,

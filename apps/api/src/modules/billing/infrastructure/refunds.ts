@@ -204,6 +204,7 @@ export interface AdminRefund {
   failure_message: string | null;
   attempts: number;
   store_guided: boolean;
+  attention: string | null;
   created_at: string;
   completed_at: string | null;
 }
@@ -217,7 +218,7 @@ const COLUMNS = sql`
   id::text AS id, public_ref, transaction_id::text AS transaction_id,
   amount_usd_cents::int AS amount_usd_cents, reason::text AS reason, status,
   initiated_by::text AS initiated_by, admin_id::text AS admin_id, approval_id::text AS approval_id,
-  provider_refund_id, access_action, failure_message, attempts::int AS attempts, store_guided,
+  provider_refund_id, access_action, failure_message, attempts::int AS attempts, store_guided, attention,
   to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at,
   to_char(completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at`;
 

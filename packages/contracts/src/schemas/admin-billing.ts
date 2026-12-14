@@ -61,6 +61,12 @@ export const AdminRefundSchema = z
      * Apple refunds, never by us; `false` for a refund we are processing.
      */
     store_guided: z.boolean(),
+    /**
+     * Why the refund waits for an admin: the provider's answer was lost or unclear
+     * (`provider_answer_lost`, `provider_answer_unreadable`, `provider_lookup_refused`,
+     * `provider_has_no_refund`, `provider_no_answer`); nothing more is sent while it is set.
+     */
+    attention: z.string().nullable(),
     created_at: z.iso.datetime({ offset: true }),
     completed_at: z.iso.datetime({ offset: true }).nullable(),
   })

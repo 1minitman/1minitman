@@ -307,6 +307,16 @@ export interface FlutterwaveRefunds {
   }): Promise<{ refundId: string; state: RefundState }>;
   /** A refund's state now; null when Flutterwave has no such refund. */
   refundState(refundId: string): Promise<RefundState | null>;
+  /**
+   * The refund we asked for, found by our reference (sent as its `comments`) on the transaction,
+   * among the refunds listed since `from` (YYYY-MM-DD; `GET /v3/refunds`); null when none is
+   * listed. A lookup, for a request whose answer was lost: never a second request.
+   */
+  findRefund(input: {
+    flutterwaveTransactionId: string;
+    reference: string;
+    from: string;
+  }): Promise<{ refundId: string; state: RefundState } | null>;
 }
 
 /** Flutterwave's refund status in ours: `completed…` and `successful` are done; `failed` failed. */
@@ -342,6 +352,28 @@ export const createFlutterwaveRefunds = (options: ClientOptions): FlutterwaveRef
       const body = (await res.json().catch(() => null)) as { data?: Raw } | null;
       if (!body?.data) throw new FlutterwaveQueryError(res.status);
       return refundStateOf(body.data.status);
+    },
+    async findRefund({ flutterwaveTransactionId, reference, from }) {
+      for (let page = 1; page <= 10; page += 1) {
+        const res = await call(`/refunds?from=${encodeURIComponent(from)}&page=${page}`);
+        if (!res.ok) throw new FlutterwaveQueryError(res.status);
+        const body = (await res.json().catch(() => null)) as {
+          data?: unknown;
+          meta?: { page_info?: { total_pages?: unknown } };
+        } | null;
+        if (!body || !Array.isArray(body.data)) throw new FlutterwaveQueryError(res.status);
+        const found = (body.data as Raw[]).find(
+          (item) =>
+            (item.comment === reference || item.comments === reference) &&
+            String(item.transaction_id ?? item.tx_id) === flutterwaveTransactionId,
+        );
+        if (found && (typeof found.id === 'number' || typeof found.id === 'string')) {
+          return { refundId: String(found.id), state: refundStateOf(found.status) };
+        }
+        const pages = Number(body.meta?.page_info?.total_pages ?? 1);
+        if (!(page < pages)) return null;
+      }
+      return null;
     },
   };
 };
