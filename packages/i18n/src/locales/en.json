@@ -220,6 +220,7 @@
   "error.already_paid": "You have already paid for this. Refresh to see it on your account.",
   "error.subscription_exists": "You already have a plan. Manage it from your account instead.",
   "error.verification_required": "Get your Black Badge first, then you can choose this plan.",
+  "error.trial_already_used": "Your free trial has already been used. Choose Premium to keep going.",
   "error.not_in_grace": "Your plan is paid up. There is no payment to retry.",
   "error.subscription_ending": "Your plan is set to end. You can choose a new plan once it has ended.",
   "error.payment_declined": "Your last payment didn't go through. Retry it with a card first.",

@@ -105,6 +105,7 @@ import {
   type RefundReads,
   type WebCheckout,
 } from '../modules/billing';
+import { mountTrialRoutes, type Trials } from '../modules/billing-trials';
 import type { IdempotencyStore } from '../platform/idempotency';
 import {
   mountBadgeAdminRoutes,
@@ -281,6 +282,8 @@ export interface SurfaceDeps {
   memberMedia?: MediaService;
   /** MOD-10-API-04a: web checkout through Flutterwave (`/v1/billing/flutterwave/*`); absent, 503. */
   webCheckout?: WebCheckout;
+  /** MOD-10-API-06: the Premium trial (BL7, B11). Absent, its routes answer 503. */
+  trials?: Trials;
   /**
    * MOD-03-API-03a: email sign-up (`POST /v1/auth/email/start`, `/verify`). Absent, both answer
    * 503.
@@ -365,6 +368,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
       ...(deps.memberMedia ? { media: deps.memberMedia } : {}),
+    });
+    mountTrialRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.trials ? { trials: deps.trials } : {}),
     });
     mountWebBillingRoutes(router, {
       guards: deps.auth.member,

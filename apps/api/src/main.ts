@@ -42,6 +42,7 @@ import {
   registerBillingExecutors,
   registerBillingWebhooks,
 } from './modules/billing';
+import { createTrials } from './modules/billing-trials';
 import {
   createAnnouncementRepository,
   createMemberAnnouncements,
@@ -646,6 +647,7 @@ const app = createApp({
     ...(memberMedia ? { memberMedia } : {}),
     // MOD-10-API-04a: web checkout; 503 until Flutterwave is configured, 403 until GAP-MOD10-50.
     webCheckout: createWebCheckoutModule({ database, env }),
+    trials: createTrials(database),
     mediaModeration: {
       moderation: mediaModeration,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),

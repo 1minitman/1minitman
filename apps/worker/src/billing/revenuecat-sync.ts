@@ -3,6 +3,7 @@ import type postgres from 'postgres';
 import type { Logger } from '../platform/logger';
 import { applyFlutterwave, type StoredFlutterwaveEvent } from './flutterwave-sync';
 import { applyRefund, isRefundEvent, type RefundDeps } from './refund-sync';
+import { applyTrialStart, isTrialStart } from './trial-sync';
 import { BillingSyncRefusal, memberOf } from './sync-common';
 import {
   FlutterwaveUnavailableError,
@@ -239,6 +240,19 @@ const recordSubscription = async (
       latest_event_at = now(), updated_at = now()
     RETURNING id::text AS id`;
   const subscriptionId = row!.id;
+  // P-0513 (TRX-300): a store Premium trial is recorded against the person's identity (a used or
+  // unknown identity is flagged for A19, never revoked); a renewal after it marks it converted.
+  let trialFlag: string | null = null;
+  if (trial && planNow === 'premium') {
+    const [recorded] = await tx<{ r: string }[]>`
+      SELECT record_store_trial(${member}::uuid, ${provider}::payment_provider_t,
+                                ${subscriptionId}::uuid, ${state.expiresAt}::timestamptz) AS r`;
+    trialFlag = recorded!.r === 'recorded' ? null : recorded!.r;
+  } else if (!trial) {
+    await tx`
+      UPDATE trials SET converted_at = now()
+       WHERE subscription_id = ${subscriptionId}::uuid AND converted_at IS NULL`;
+  }
 
   const eventName = eventOf(
     event.type,
@@ -251,7 +265,7 @@ const recordSubscription = async (
                                      webhook_event_id, details)
     VALUES (${subscriptionId}::uuid, ${eventName}, ${previous?.plan_code ?? null},
             ${price.plan_code}, now(), ${webhookId}::uuid,
-            ${JSON.stringify({ store: provider, environment: environmentOf(state.sandbox), type: event.type })}::jsonb)`;
+            ${JSON.stringify({ store: provider, environment: environmentOf(state.sandbox), type: event.type, ...(trialFlag ? { trial_flag: trialFlag } : {}) })}::jsonb)`;
 
   const kind = transactionKindOf(eventName);
   if (kind && event.transaction_id) {
@@ -397,6 +411,15 @@ const processOne = async (
           },
           claimed.payload,
         );
+        await tx`
+          UPDATE webhook_events SET status = 'processed', processed_at = now(),
+                 attempts = attempts + 1
+           WHERE id = ${claimed.id}::uuid`;
+        return 'done' as const;
+      }
+      // P-0513: a web trial's grant needs no provider, so it never waits for one.
+      if (isTrialStart(claimed.payload)) {
+        member = await applyTrialStart(tx, claimed.payload);
         await tx`
           UPDATE webhook_events SET status = 'processed', processed_at = now(),
                  attempts = attempts + 1
