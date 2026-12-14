@@ -111,26 +111,35 @@ const LINK_FROM = sql`
   LEFT JOIN profiles pb ON pb.user_id = identity_links.linked_user_id
   LEFT JOIN admin_users ad ON ad.id = identity_links.reviewed_by`;
 
-/** A link as the member it was asked for sees it: `member` is that member, `linked` the other. */
-export const linkView = (row: LinkRow, memberId: string): IdentityLinkView => {
-  const a = {
-    user_id: row.user_id,
-    nickname: row.a_nickname,
-    country: row.a_country,
-    erased: row.a_erased,
-  };
-  const b = {
-    user_id: row.linked_user_id,
-    nickname: row.b_nickname,
-    country: row.b_country,
-    erased: row.b_erased,
-  };
+/**
+ * A link as the member it was asked for sees it: `member` is that member, `linked` the other.
+ * A side outside the admin's countries shows its id only (coordinator and reviewer, 14 Dec 2026):
+ * no nickname, country, erasure or ban flag; the link type and confidence stay. Opening that id
+ * in a member-scoped view is 404, so it leads nowhere. A global admin sees both sides in full.
+ */
+export const linkView = (
+  row: LinkRow,
+  memberId: string,
+  filter: CountryFilter = { all: true },
+): IdentityLinkView => {
+  const side = (
+    userId: string,
+    nickname: string | null,
+    country: string | null,
+    erased: boolean | null,
+  ) =>
+    memberVisible(filter, country)
+      ? memberRef({ user_id: userId, nickname, country, erased })
+      : { user_id: userId, nickname: null, country: null, erased: false };
+  const a = side(row.user_id, row.a_nickname, row.a_country, row.a_erased);
+  const b = side(row.linked_user_id, row.b_nickname, row.b_country, row.b_erased);
   const aIsMember = row.user_id === memberId;
+  const linkedVisible = memberVisible(filter, aIsMember ? row.b_country : row.a_country);
   return {
     id: row.id,
-    member: memberRef(aIsMember ? a : b),
-    linked: memberRef(aIsMember ? b : a),
-    linked_banned: (aIsMember ? row.b_banned : row.a_banned) === true,
+    member: aIsMember ? a : b,
+    linked: aIsMember ? b : a,
+    linked_banned: linkedVisible && (aIsMember ? row.b_banned : row.a_banned) === true,
     link_type: row.link_type as IdentityLinkView['link_type'],
     confidence: Number(row.confidence),
     review_status: row.review_status as IdentityLinkView['review_status'],
@@ -310,7 +319,8 @@ export const postgresSafetyRisk = (deps: RiskStoreDeps): SafetyRisk => {
            ${page.where ? sql`AND ${page.where}` : sql``}
          ORDER BY ${sql.join(page.orderBy, sql`, `)}
          LIMIT ${page.fetch}`);
-      return page.toResponse([...rows], (row) => linkView(row, query.user_id));
+      const filter = countryFilter(actor.scopes);
+      return page.toResponse([...rows], (row) => linkView(row, query.user_id, filter));
     },
 
     async reviewIdentityLink(actor, linkId, input, expected) {
@@ -335,7 +345,10 @@ export const postgresSafetyRisk = (deps: RiskStoreDeps): SafetyRisk => {
           after: { review_status: after.review_status, reviewed_at: after.reviewed_at },
           plain: ['review_status', 'reviewed_at'],
         });
-        return { link: linkView(after, after.user_id), version: linkVersion(after.reviewed_at) };
+        return {
+          link: linkView(after, after.user_id, countryFilter(actor.scopes)),
+          version: linkVersion(after.reviewed_at),
+        };
       });
     },
 

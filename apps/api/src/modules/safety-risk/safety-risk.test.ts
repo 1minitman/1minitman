@@ -197,6 +197,66 @@ describe('a link as the member asked for reads it', () => {
   });
 });
 
+describe('a link for a country-scoped admin', () => {
+  const row = {
+    id: '01900000-0000-7000-8000-0000000000a2',
+    user_id: '01900000-0000-7000-8000-000000000003',
+    linked_user_id: '01900000-0000-7000-8000-000000000004',
+    link_type: 'phone',
+    confidence: '0.8',
+    review_status: 'unreviewed',
+    reviewed_by: null,
+    reviewer_name: null,
+    reviewed_at: null,
+    created_at: '2026-12-13T03:00:00.000000Z',
+    a_nickname: 'Ada',
+    a_country: 'GS',
+    a_erased: false,
+    a_banned: false,
+    b_nickname: 'Bola',
+    b_country: 'UM',
+    b_erased: true,
+    b_banned: true,
+  };
+
+  test('the side outside their countries shows its id only; type and confidence stay', () => {
+    const view = linkView(row, row.user_id, { all: false, countries: ['GS'] });
+    expect(view.member).toEqual({
+      user_id: row.user_id,
+      nickname: 'Ada',
+      country: 'GS',
+      erased: false,
+    });
+    expect(view.linked).toEqual({
+      user_id: row.linked_user_id,
+      nickname: null,
+      country: null,
+      erased: false,
+    });
+    expect(view.linked_banned).toBe(false);
+    expect(view).toMatchObject({ link_type: 'phone', confidence: 0.8 });
+  });
+
+  test('from the other side the asked member is masked too; a global admin sees both in full', () => {
+    const fromB = linkView(row, row.linked_user_id, { all: false, countries: ['GS'] });
+    expect(fromB.member).toEqual({
+      user_id: row.linked_user_id,
+      nickname: null,
+      country: null,
+      erased: false,
+    });
+    expect(fromB.linked.nickname).toBe('Ada');
+    const full = linkView(row, row.user_id, { all: true });
+    expect(full.linked).toEqual({
+      user_id: row.linked_user_id,
+      nickname: null,
+      country: 'UM',
+      erased: true,
+    });
+    expect(full.linked_banned).toBe(true);
+  });
+});
+
 describe('device ban executors', () => {
   test('ban takes a ban reason of 5 to 500 characters and nothing else; unban takes nothing', () => {
     expect(deviceBanExecutor.parse({ ban_reason: 'farm of fake accounts' })).toEqual({

@@ -43,6 +43,7 @@ describe.skipIf(!url)('A17 risk on PostgreSQL', () => {
   let decider: Who;
   let southGeorgia: Who;
   let elsewhere: Who;
+  let minorOutlying: Who;
   let n = 0;
   const VIEWS = ['cases.read', 'cases.claim', 'network.read', 'users.read', 'users.ban'];
 
@@ -161,6 +162,7 @@ describe.skipIf(!url)('A17 risk on PostgreSQL', () => {
       value: 'GS',
     });
     elsewhere = await makeAdmin('io', VIEWS, { kind: 'country', value: 'IO' });
+    minorOutlying = await makeAdmin('um', VIEWS, { kind: 'country', value: 'UM' });
     const base = testAppDeps();
     const config = {
       getOr: (key: string, fallback: unknown) =>
@@ -291,6 +293,15 @@ describe.skipIf(!url)('A17 risk on PostgreSQL', () => {
     // A GS admin counts the same rows without asking; an admin of another country counts none.
     const mine = await json(await call(southGeorgia, 'GET', '/risk/cross-border?days=7'));
     expect(mine.filtered_dm_requests_by_day).toEqual([{ day: today, count: 1 }]);
+    // Either side counts: a UM admin counts the GS-to-UM request and the warned messages, where
+    // only the receiver (the second side) is theirs; none of the GS-only rows.
+    const receiver = await json(await call(minorOutlying, 'GET', '/risk/cross-border?days=7'));
+    expect(receiver.filtered_dm_requests_by_day).toEqual([{ day: today, count: 1 }]);
+    expect(receiver.warned_messages).toEqual([
+      { day: today, sender_country: 'GS', receiver_country: 'UM', count: 2 },
+    ]);
+    expect(receiver.money_scam_escalations_by_day).toEqual([]);
+    expect(receiver.money_report_members).toEqual([]);
     const none = await json(await call(elsewhere, 'GET', '/risk/cross-border?days=7&country=GS'));
     expect(none).toMatchObject({
       filtered_dm_requests_by_day: [],
@@ -330,6 +341,24 @@ describe.skipIf(!url)('A17 risk on PostgreSQL', () => {
     });
     expect(items[1]!.linked_banned).toBe(false);
     expect(page.has_more).toBe(false);
+    // A side outside the admin's countries shows its id only, with type and confidence.
+    expect(items[1]).toMatchObject({
+      linked: { user_id: b, nickname: null, country: null, erased: false },
+      link_type: 'device',
+      confidence: 0.6,
+    });
+    // ... and that id leads nowhere: it is out of scope for this admin.
+    expect((await call(southGeorgia, 'GET', `/risk/identity-links?user_id=${b}`)).status).toBe(404);
+    // A global admin sees both sides in full.
+    const full = (await json(await call(global, 'GET', `/risk/identity-links?user_id=${a}`)))
+      .items as Json[];
+    expect(full.find((item) => (item.linked as Json).user_id === b)).toMatchObject({
+      linked: { user_id: b, nickname: expect.any(String), country: 'UM', erased: false },
+    });
+    expect(full.find((item) => (item.linked as Json).user_id === c)).toMatchObject({
+      linked: { user_id: c, nickname: expect.any(String), country: 'GS' },
+      linked_banned: true,
+    });
 
     expect((await call(elsewhere, 'GET', `/risk/identity-links?user_id=${a}`)).status).toBe(404);
     expect(
@@ -402,7 +431,8 @@ describe.skipIf(!url)('A17 risk on PostgreSQL', () => {
       UPDATE blocks SET unblocked_at = now(), unblock_via = 'blocked_list'
        WHERE blocker_id = ${c}::uuid AND blocked_id = ${b}::uuid`);
     await database.db.execute(sql`
-      INSERT INTO trust_signals (user_id, signal, weight) VALUES (${a}::uuid, 'blocked_by_many', 1)`);
+      INSERT INTO trust_signals (user_id, signal, weight) VALUES
+        (${a}::uuid, 'blocked_by_many', 1), (${b}::uuid, 'blocked_by_many', 1)`);
     const today = new Date().toISOString().slice(0, 10);
 
     const res = await call(southGeorgia, 'GET', '/risk/blocks?days=1');
@@ -422,8 +452,17 @@ describe.skipIf(!url)('A17 risk on PostgreSQL', () => {
       ],
       unblock_rate: 0.5,
     });
-    // Who blocked whom is never listed: the blocked member appears nowhere.
+    // Who blocked whom is never listed, and a member outside the admin's countries (b, UM) is
+    // not named at all to a GS admin, though b too is blocked by many.
     expect(JSON.stringify(body)).not.toContain(b);
+    // A global admin sees that member in full.
+    const umView = await json(await call(global, 'GET', '/risk/blocks?days=1&country=UM'));
+    expect(umView.blocked_by_many).toEqual([
+      {
+        member: { user_id: b, nickname: expect.any(String), country: 'UM', erased: false },
+        count: 1,
+      },
+    ]);
     const none = await json(await call(elsewhere, 'GET', '/risk/blocks?days=1'));
     expect(none).toEqual({ by_day: [], by_surface: [], blocked_by_many: [], unblock_rate: 0 });
   });
@@ -554,6 +593,24 @@ describe.skipIf(!url)('A17 risk on PostgreSQL', () => {
       ['risk.device.ban.request', true],
       ['risk.device.ban', true],
     ]);
+    // Rule 37: the ban reason and the device hash are never written in clear in the audit rows'
+    // fields: only banned_at, banned_by and ban_approval_id are plain; the reason is masked.
+    const fields = async () =>
+      database.db.execute<{ action: string; before: string | null; after: string | null }>(sql`
+        SELECT action, before::text AS before, after::text AS after FROM admin_audit_log
+         WHERE target_id = ${hash} OR approval_id = ANY(${`{${[approvalId].join(',')}}`}::uuid[])
+         ORDER BY id`);
+    const banRows = await fields();
+    expect(banRows.length).toBeGreaterThan(1);
+    const banned = banRows.find((row) => row.action === 'risk.device.ban')!;
+    expect(banned.after).toContain('[masked]');
+    expect(banned.after).toContain('banned_by');
+    for (const row of banRows) {
+      for (const text of [row.before ?? '', row.after ?? '']) {
+        expect(text).not.toContain('farm of fake accounts');
+        expect(text).not.toContain(hash);
+      }
+    }
 
     // Banned already: refused. Lifting it goes the same way.
     const twice = await call(global, 'POST', `/risk/devices/${hash}/ban`, ban);
@@ -569,6 +626,12 @@ describe.skipIf(!url)('A17 risk on PostgreSQL', () => {
       banned_by: null,
       pending_approval_id: null,
     });
+    for (const row of await fields()) {
+      for (const text of [row.before ?? '', row.after ?? '']) {
+        expect(text).not.toContain('farm of fake accounts');
+        expect(text).not.toContain(hash);
+      }
+    }
     const notBanned = await call(global, 'POST', `/risk/devices/${hash}/unban`, { reason });
     expect(notBanned.status).toBe(409);
     expect((await json(notBanned)).reason).toBe('illegal_state');
