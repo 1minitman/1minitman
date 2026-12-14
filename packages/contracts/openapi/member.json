@@ -1951,7 +1951,8 @@
             "enum": [
               "photo",
               "clip",
-              "voice_prompt"
+              "voice_prompt",
+              "evidence"
             ]
           },
           "mime_type": {
@@ -1989,7 +1990,8 @@
             "enum": [
               "photo",
               "clip",
-              "voice_prompt"
+              "voice_prompt",
+              "evidence"
             ]
           },
           "status": {
