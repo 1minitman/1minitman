@@ -9,6 +9,7 @@ import {
   useToast,
   type DataTableColumn,
 } from '@1minitman/ui-web';
+import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useAdminNames, useHolds } from '../access/rbac-queries';
 import { ErrorSummary, ReasonField, SentNotices, useSent } from '../access/rbac-ui';
@@ -45,6 +46,7 @@ import {
 } from '../lib/catalogues';
 import type { SentRequest } from '../access/rbac-ui';
 import { t, type MessageKey } from '../lib/i18n';
+import { isLocale } from '../lib/translation-editor';
 import { dataTableLabels } from '../lib/labels';
 import { problemMessage, problemOf } from '../lib/problem';
 import { FlagPendingNotices } from '../platform/flag-ui';
@@ -817,8 +819,17 @@ function LabelTable({ labelKey }: { labelKey: string }) {
             id: 'locale',
             header: t('admin.catalogues.labels_language'),
             priority: true,
-            cell: (row) =>
-              LOCALE_NAME[row.locale] ? t(LOCALE_NAME[row.locale] as MessageKey) : row.locale,
+            // Each language opens the text on its translation page (A25e, GAP-MOD02-131).
+            cell: (row) => (
+              <Link
+                to="/comms/translations/$key"
+                params={{ key: labelKey }}
+                search={isLocale(row.locale) ? { locale: row.locale } : {}}
+                className="underline"
+              >
+                {LOCALE_NAME[row.locale] ? t(LOCALE_NAME[row.locale] as MessageKey) : row.locale}
+              </Link>
+            ),
           },
           {
             id: 'value',

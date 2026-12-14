@@ -3,6 +3,7 @@ import { SURFACE_NAMES } from '@1minitman/contracts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildOpenApiDocument, type AppDeps } from '../app';
+import { buildAdminPlannedDocument } from '../surfaces/admin-planned';
 import { denyAllAuth } from '../platform/auth';
 import { createMemoryIdempotencyStore } from '../platform/idempotency';
 import { createLogger } from '../platform/logger';
@@ -56,3 +57,11 @@ for (const surface of SURFACE_NAMES) {
   writeFileSync(file, `${JSON.stringify(buildOpenApiDocument(deps, surface), null, 2)}\n`);
   console.log(`wrote ${file}`);
 }
+// Planned admin routes: contracts only, never served (admin-planned.ts). No client types are
+// generated from this document.
+const planned = join(outDir, 'admin-planned.json');
+writeFileSync(
+  planned,
+  `${JSON.stringify(buildAdminPlannedDocument(deps.env.APP_VERSION), null, 2)}\n`,
+);
+console.log(`wrote ${planned}`);
