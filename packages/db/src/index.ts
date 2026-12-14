@@ -186,6 +186,7 @@ export type { PeakWindow, SpotlightConfig } from './spotlight';
 // MOD-08-WRK-01 and -03 (P-0440, P-0441, TRX-242, TRX-245): the intro and DM request expiry
 // writes, shared with MOD-08-API-04.
 export {
+  claimExpiredIntroAnnouncement,
   endLiveIntro,
   EXPIRED_CLOSE_REASON,
   expireDmRequest,
