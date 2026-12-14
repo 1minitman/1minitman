@@ -466,7 +466,7 @@ describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
       });
     });
 
-    test('refusals: no ID, not sent, not processed, out of scope, no storage; nothing is signed or audited', async () => {
+    test("refusals: no ID, not sent, not processed, another member's media, out of scope, no storage; nothing is signed or audited", async () => {
       await setDays('14');
       await setReason(true);
       const me = await admin();
@@ -476,6 +476,12 @@ describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
       const quarantined = await withDocument(me, 'quarantine');
       const processing = await withDocument(me, 'processing');
       const ready = await withDocument(me, 'active');
+      const foreign = await withDocument(me, 'active');
+      const other = await member();
+      await database.db.execute(sql`
+        UPDATE media_assets SET user_id = ${other}::uuid
+         WHERE id = (SELECT media_id FROM age_verification_requests
+                      WHERE id = ${foreign.ageCheckId}::uuid)`);
       const before = signed.length;
       const ghanaOnly = viewer(me, [{ kind: 'country', value: 'GH' }]);
       expect([
@@ -483,6 +489,7 @@ describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
         await refusal(extrasWith.openAgeCheckDocument(viewer(me), unsent.ageCheckId)),
         await refusal(extrasWith.openAgeCheckDocument(viewer(me), quarantined.ageCheckId)),
         await refusal(extrasWith.openAgeCheckDocument(viewer(me), processing.ageCheckId)),
+        await refusal(extrasWith.openAgeCheckDocument(viewer(me), foreign.ageCheckId)),
         await refusal(extrasWith.openAgeCheckDocument(ghanaOnly, ready.ageCheckId)),
         await refusal(extrasWith.openAgeCheckDocument(viewer(me), crypto.randomUUID())),
         await refusal(
@@ -493,6 +500,7 @@ describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
         'illegal_state',
         'media_not_ready',
         'media_not_ready',
+        'illegal_state',
         'not_found',
         'not_found',
         'dependency_unavailable',
@@ -501,7 +509,7 @@ describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
         SELECT count(*)::int AS count FROM admin_audit_log
          WHERE action = 'age_check.document.view'
            AND target_id IN (${none.ageCheckId}, ${unsent.ageCheckId}, ${quarantined.ageCheckId},
-                             ${processing.ageCheckId}, ${ready.ageCheckId})`);
+                             ${processing.ageCheckId}, ${ready.ageCheckId}, ${foreign.ageCheckId})`);
       expect({ signed: signed.length - before, audits: row!.count }).toEqual({
         signed: 0,
         audits: 0,

@@ -225,11 +225,13 @@ export const openAgeCheckDocument = async (
   storage: Pick<ObjectStorage, 'presignDownload'> | undefined,
 ): Promise<AgeCheckDocumentView> => {
   const [request] = await tx.execute<{
+    member: string;
     case_id: string | null;
     media_id: string | null;
     sent: boolean;
   }>(sql`
-    SELECT case_id::text AS case_id, media_id::text AS media_id, submitted_at IS NOT NULL AS sent
+    SELECT user_id::text AS member, case_id::text AS case_id, media_id::text AS media_id,
+           submitted_at IS NOT NULL AS sent
       FROM age_verification_requests WHERE id = ${ageCheckId}::uuid`);
   if (!request?.case_id) throw new ProblemError('not_found');
   await caseInScope(tx, actor, request.case_id);
@@ -238,9 +240,18 @@ export const openAgeCheckDocument = async (
       detail: 'This age check holds no ID: none was sent, or it went with the decision.',
     });
   }
-  const [media] = await tx.execute<{ status: string; key: string; mime: string }>(sql`
-    SELECT status::text AS status, storage_key AS key, mime_type AS mime
-      FROM media_assets WHERE id = ${request.media_id}::uuid`);
+  const [media] = await tx.execute<{ status: string; key: string; mime: string; own: boolean }>(
+    sql`
+      SELECT status::text AS status, storage_key AS key, mime_type AS mime,
+             user_id = ${request.member}::uuid AS own
+        FROM media_assets WHERE id = ${request.media_id}::uuid`,
+  );
+  // Defence in depth: the document is the member's own upload, never another member's media.
+  if (media && !media.own) {
+    throw new ProblemError('illegal_state', {
+      detail: "This age check's document is not the member's own upload.",
+    });
+  }
   if (!media || media.status !== 'active') {
     throw new ProblemError('media_not_ready', {
       detail: 'The ID has not been processed yet; only a processed file is opened.',
