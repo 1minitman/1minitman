@@ -17226,6 +17226,124 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/age-checks/{id}/document": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open the ID a member sent for an age check
+         * @description GAP-MOD09-23, GAP-MOD09-61: a signed link to the member’s ID in `originals`, valid for 5 minutes. These may be minors’ documents, so the permission is its own: a reason and a step-up within 5 minutes (403 `reauth_required`). Only while the request holds a sent ID (409 `illegal_state`) that has been processed (409 `media_not_ready`; a raw upload is never signed); 503 without storage. Each open writes `age_check.document.view`. Answered with `Cache-Control: no-store`; no `Idempotency-Key`, so nothing is kept for a replay.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AdminEvidenceOpen"];
+                };
+            };
+            responses: {
+                /** @description The signed link. */
+                200: {
+                    headers: {
+                        "Cache-Control": "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminAgeCheckDocument"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `illegal_state`: Illegal state; `media_not_ready`: Media not ready */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/broadcasts": {
         parameters: {
             query?: never;
@@ -24106,6 +24224,16 @@ export interface components {
         AdminAgeCheckDecide: {
             /** @enum {string} */
             result: "passed" | "failed";
+            reason: string;
+        };
+        AdminAgeCheckDocument: {
+            /** Format: uri */
+            url: string;
+            mime_type: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        AdminEvidenceOpen: {
             reason: string;
         };
         AdminBroadcastPage: {
