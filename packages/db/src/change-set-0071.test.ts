@@ -307,6 +307,12 @@ describe.skipIf(!ready)('0071 · participant-scoped reads and writes (GAP-MOD08-
     const [spec] = await worker<{ id: string }[]>`
       INSERT INTO conversations (kind, user_a, user_b, state)
       VALUES ('direct_spec', ${low}, ${high}, 'open') RETURNING id`;
+    // An intro message is sent once the intro is live (migration 0074); back to waiting after.
+    await worker`
+      UPDATE intro_sessions
+         SET a_opened_at = now(), b_opened_at = now(), started_at = now(),
+             ends_at = now() + make_interval(secs => duration_s), status = 'live'
+       WHERE id = ${intro.sessionId}`;
     const seen = await asMember(b, async (tx) => ({
       react: await attempt(
         tx,
@@ -359,8 +365,8 @@ describe.skipIf(!ready)('0071 · participant-scoped reads and writes (GAP-MOD08-
       dmElsewhere: await attempt(
         tx,
         (i) => i`
-        INSERT INTO dm_requests (conversation_id, sender_id, recipient_id, kind, note, status)
-        VALUES (${otherThread.id}, ${b}, ${outsider}, 'direct_spec', 'Synthetic', 'expired')`,
+        INSERT INTO dm_requests (conversation_id, sender_id, recipient_id, kind, note)
+        VALUES (${otherThread.id}, ${b}, ${outsider}, 'direct_spec', 'Synthetic')`,
       ),
       clientId: await attempt(
         tx,
@@ -416,6 +422,10 @@ describe.skipIf(!ready)('0071 · participant-scoped reads and writes (GAP-MOD08-
       feedbackElsewhere: '42501',
       conversation: 'ok', // no member update policy on conversations: no row changed
     });
+    await worker`
+      UPDATE intro_sessions
+         SET status = 'waiting', started_at = NULL, ends_at = NULL, a_opened_at = NULL, b_opened_at = NULL
+       WHERE id = ${intro.sessionId}`;
   });
 
   test('a sender soft-deletes their own message, not the other participant’s; safety columns stay closed', async () => {

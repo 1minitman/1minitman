@@ -1,22 +1,39 @@
 import { sql } from 'drizzle-orm';
-import type { IntroDecision, IntroOutcome } from './schema/messaging';
+import type {
+  IntroDecision,
+  IntroMessageKind,
+  introMessages,
+  IntroOutcome,
+  SafetyVerdict,
+} from './schema/messaging';
 import type { Tx } from './transactions';
 
 // MOD-08-DB-01: typed wrappers of the intro and chat functions of migrations 0001 and 0007
-// (MOD-08 plan §3.1, §4.3 rules 6 and 19). An intro decision is written only through
-// `decide_intro()`, an unmatch only through `unmatch()`. Both run as definer with the 0007 actor
-// guard: the member API calls them in `withMemberTx` with the acting member as `userId`; the
+// (MOD-08 plan §3.1, §4.3 rules 6 and 19), and of `send_intro_message()` (migration 0074, rule 3).
+// An intro decision is written only through `decide_intro()`, an unmatch only through `unmatch()`,
+// an intro message through `send_intro_message()`. They run as definer with the 0007 actor
+// guard: the member API calls them in `withMemberTx` with the acting member as `userId` (`senderId`); the
 // worker calls them with no member context; the admin API holds no grant. Each wrapper runs in
 // the caller's transaction, inside a savepoint, so a refusal comes back as a typed result and the
 // caller's transaction stays usable. A guard refusal (a programming fault) is thrown as
 // `MessagingGuardError`; anything unexpected is thrown as it came.
 
 /** The SQLSTATE and message of a PostgreSQL error, through Drizzle's wrapper (`cause`). */
-const pgError = (error: unknown): { code: string; message: string } | null => {
+const pgError = (
+  error: unknown,
+): { code: string; message: string; constraint: string | undefined } | null => {
   for (let e: unknown = error; e; e = (e as { cause?: unknown }).cause) {
-    const { code, message } = e as { code?: unknown; message?: unknown };
+    const { code, message, constraint_name } = e as {
+      code?: unknown;
+      message?: unknown;
+      constraint_name?: unknown;
+    };
     if (typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code)) {
-      return { code, message: typeof message === 'string' ? message : '' };
+      return {
+        code,
+        message: typeof message === 'string' ? message : '',
+        constraint: typeof constraint_name === 'string' ? constraint_name : undefined,
+      };
     }
   }
   return null;
@@ -93,6 +110,100 @@ export const decideIntro = async (tx: Tx, input: DecideIntroInput): Promise<Deci
     return { ok: true, outcome: rows[0]!.outcome };
   } catch (error) {
     return { ok: false, refusal: refusalOf(error) };
+  }
+};
+
+export interface SendIntroMessageInput {
+  sessionId: string;
+  /** The member sending: the access token's subject, never a request value. */
+  senderId: string;
+  kind: IntroMessageKind;
+  /** The text, for `kind` text; null for a voice note. */
+  body: string | null;
+  /** The sender's own `voice_intro` media asset, for `kind` voice; else null. */
+  mediaId: string | null;
+  durationMs: number | null;
+  /** The API's safety filter verdict. A blocked message is never stored (rule 14). */
+  safetyVerdict: Exclude<SafetyVerdict, 'blocked'>;
+}
+
+/**
+ * Why `send_intro_message()` refused. Nothing was written.
+ * - `not_participant`: no such session, or the sender is not one of its pair (42501);
+ * - `not_live`: the session is not live (55000), the API's 409 `conversation_not_live`;
+ * - `media_not_owned`: the media is not a `voice_intro` asset of the sender (42501);
+ * - `already_sent`: the sender already sent their one intro message (23505, rule 3).
+ */
+export type SendIntroMessageRefusal =
+  'not_participant' | 'not_live' | 'media_not_owned' | 'already_sent';
+
+export type SendIntroMessageResult =
+  { ok: true; message: IntroMessageRow } | { ok: false; refusal: SendIntroMessageRefusal };
+
+/** The stored intro message, as `send_intro_message()` returned it. */
+export type IntroMessageRow = typeof introMessages.$inferSelect;
+
+const sendRefusalOf = (error: unknown): SendIntroMessageRefusal => {
+  const pg = pgError(error);
+  if (pg?.code === '55000' && pg.message === 'intro not live') return 'not_live';
+  if (pg?.code === '42501' && pg.message === 'media not owned') return 'media_not_owned';
+  if (pg?.code === '23505' && pg.constraint === 'intro_messages_intro_session_id_sender_id_key')
+    return 'already_sent';
+  return refusalOf(error);
+};
+
+/**
+ * `send_intro_message(...)` (migration 0074), POST /v1/intros/{id}/message [MOD-08 plan §4.1],
+ * rule 3: writes the sender's one intro message in a live session, with the safety filter's
+ * verdict; `delete_after` follows `intro.audio_retention_days`, `kept` is false and `transcript`
+ * null until the moderation worker sets it. The actor guard throws `MessagingGuardError`; a
+ * verdict outside clean and warned (22023) and anything else unexpected is thrown as it came.
+ */
+export const sendIntroMessage = async (
+  tx: Tx,
+  input: SendIntroMessageInput,
+): Promise<SendIntroMessageResult> => {
+  try {
+    const rows = await tx.transaction((savepoint) =>
+      savepoint.execute<{
+        id: string;
+        intro_session_id: string;
+        sender_id: string;
+        kind: IntroMessageKind;
+        body: string | null;
+        media_id: string | null;
+        duration_ms: number | null;
+        transcript: string | null;
+        safety_verdict: SafetyVerdict;
+        kept: boolean;
+        delete_after: string | Date;
+        created_at: string | Date;
+      }>(sql`
+        SELECT * FROM send_intro_message(${input.sessionId}::uuid, ${input.senderId}::uuid,
+                                         ${input.kind}::prompt_answer_kind_t, ${input.body}::text,
+                                         ${input.mediaId}::uuid, ${input.durationMs}::int,
+                                         ${input.safetyVerdict}::safety_verdict_t)`),
+    );
+    const row = rows[0]!;
+    return {
+      ok: true,
+      message: {
+        id: row.id,
+        introSessionId: row.intro_session_id,
+        senderId: row.sender_id,
+        kind: row.kind,
+        body: row.body,
+        mediaId: row.media_id,
+        durationMs: row.duration_ms,
+        transcript: row.transcript,
+        safetyVerdict: row.safety_verdict,
+        kept: row.kept,
+        deleteAfter: new Date(row.delete_after),
+        createdAt: new Date(row.created_at),
+      },
+    };
+  } catch (error) {
+    return { ok: false, refusal: sendRefusalOf(error) };
   }
 };
 
