@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
+import { withRemoteConfigForTest } from '@1minitman/db/test-support';
 import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../platform/errors';
 import {
@@ -26,7 +27,6 @@ describe.skipIf(!memberUrl || !adminUrl)('the member side of MOD-09 (MOD-09-API-
   let standing: StandingService;
   let appeals: AppealService;
   let submitter: AgeCheckSubmitter;
-  let savedMax: string;
 
   beforeAll(async () => {
     database = createDatabase({ url: memberUrl!, surface: 'member', appEnv: 'local' });
@@ -35,12 +35,8 @@ describe.skipIf(!memberUrl || !adminUrl)('the member side of MOD-09 (MOD-09-API-
     standing = createStandingService({ store });
     appeals = createAppealService({ store });
     submitter = postgresAgeCheckSubmitter(database);
-    const [row] = await admin.db.execute<{ text: string }>(sql`
-      SELECT value::text AS text FROM remote_config WHERE key = 'appeals.evidence_max'`);
-    savedMax = row!.text;
   });
   afterAll(async () => {
-    await setMax(savedMax);
     const mine = sql`(SELECT id FROM users WHERE email LIKE ${`agecm.${run}.%`})`;
     await admin.db.execute(sql`DELETE FROM age_verification_requests WHERE user_id IN ${mine}`);
     // appeal_evidence is read-only for the admin login (0097): its rows stay, synthetic, like the ledger's.
@@ -48,9 +44,7 @@ describe.skipIf(!memberUrl || !adminUrl)('the member side of MOD-09 (MOD-09-API-
     await admin.close();
   });
 
-  const setMax = (value: string) =>
-    admin.db.execute(sql`
-      UPDATE remote_config SET value = ${value}::text::jsonb WHERE key = 'appeals.evidence_max'`);
+  const MAX = 'appeals.evidence_max';
 
   let n = 0;
   const newMember = async (status = 'active') => {
@@ -79,11 +73,15 @@ describe.skipIf(!memberUrl || !adminUrl)('the member side of MOD-09 (MOD-09-API-
     }
     return row!.id;
   };
-  const evidence = async (member: string, status = 'active') => {
+  const evidence = async (member: string, status = 'active', kind = 'evidence') => {
     const [row] = await admin.db.execute<{ id: string }>(sql`
-      INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status)
-      VALUES (${member}::uuid, 'evidence', ${`u/${member}/${crypto.randomUUID()}`}, 'image/jpeg', 10,
-              ${status}::media_status_t)
+      INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, face_match,
+                                moderation_status)
+      VALUES (${member}::uuid, ${kind}::media_kind_t, ${`u/${member}/${crypto.randomUUID()}`},
+              'image/jpeg', 10, ${status}::media_status_t,
+              -- An active photo has passed its checks (media_assets CHECK); evidence keeps the defaults.
+              ${kind === 'photo' ? 'match' : 'pending'}::face_match_t,
+              ${kind === 'photo' ? 'approved' : 'pending'}::moderation_status_t)
       RETURNING id::text AS id`);
     return row!.id;
   };
@@ -153,32 +151,44 @@ describe.skipIf(!memberUrl || !adminUrl)('the member side of MOD-09 (MOD-09-API-
     });
   });
 
-  test('appeal evidence: 503 until appeals.evidence_max is set; then own processed evidence only, at most the max', async () => {
+  test('appeal evidence: 503 when appeals.evidence_max is cleared; own processed, undeleted evidence uploads only, at most the max', async () => {
     const member = await newMember();
     const other = await newMember();
     const text = 'Here is what really happened.';
     const [a, b, c] = [await evidence(member), await evidence(member), await evidence(member)];
     const processing = await evidence(member, 'processing');
     const foreign = await evidence(other);
-    const target = async () => ({ moderation_action_id: await warn(member, 1), text });
-    await setMax('null');
-    const unset = await refusal(
-      appeals.submit(member, { ...(await target()), evidence_media_ids: [a] }),
+    // Own and processed, but a profile photo, or an evidence upload since deleted: neither is evidence.
+    const photo = await evidence(member, 'active', 'photo');
+    const deleted = await evidence(member);
+    await admin.db.execute(
+      sql`UPDATE media_assets SET deleted_at = now() WHERE id = ${deleted}::uuid`,
     );
-    await setMax('2');
-    const results = {
-      unset,
-      tooMany: await refusal(
-        appeals.submit(member, { ...(await target()), evidence_media_ids: [a, b, c] }),
-      ),
-      foreign: await refusal(
-        appeals.submit(member, { ...(await target()), evidence_media_ids: [a, foreign] }),
-      ),
-      processing: await refusal(
-        appeals.submit(member, { ...(await target()), evidence_media_ids: [processing] }),
-      ),
-    };
-    const ok = await appeals.submit(member, { ...(await target()), evidence_media_ids: [a, b, a] });
+    const target = async () => ({ moderation_action_id: await warn(member, 1), text });
+    const unset = await withRemoteConfigForTest({ [MAX]: null }, async () =>
+      refusal(appeals.submit(member, { ...(await target()), evidence_media_ids: [a] })),
+    );
+    const { results, ok } = await withRemoteConfigForTest({ [MAX]: 2 }, async () => ({
+      results: {
+        unset,
+        tooMany: await refusal(
+          appeals.submit(member, { ...(await target()), evidence_media_ids: [a, b, c] }),
+        ),
+        foreign: await refusal(
+          appeals.submit(member, { ...(await target()), evidence_media_ids: [a, foreign] }),
+        ),
+        processing: await refusal(
+          appeals.submit(member, { ...(await target()), evidence_media_ids: [processing] }),
+        ),
+        photo: await refusal(
+          appeals.submit(member, { ...(await target()), evidence_media_ids: [a, photo] }),
+        ),
+        deleted: await refusal(
+          appeals.submit(member, { ...(await target()), evidence_media_ids: [a, deleted] }),
+        ),
+      },
+      ok: await appeals.submit(member, { ...(await target()), evidence_media_ids: [a, b, a] }),
+    }));
     const attached = await admin.db.execute<{ media: string }>(sql`
       SELECT e.media_id::text AS media FROM appeal_evidence e JOIN appeals p ON p.id = e.appeal_id
        WHERE p.public_ref = ${ok.public_ref} ORDER BY e.media_id`);
@@ -193,8 +203,37 @@ describe.skipIf(!memberUrl || !adminUrl)('the member side of MOD-09 (MOD-09-API-
       tooMany: 'validation',
       foreign: 'not_found',
       processing: 'media_not_ready',
+      photo: 'not_found',
+      deleted: 'not_found',
       attached: [a, b].sort(),
       appeals: 1,
+    });
+  });
+
+  test('as seeded: an appeal carries up to 5 evidence files (owner, 14 Dec 2026); a sixth is refused', async () => {
+    const member = await newMember();
+    const files: string[] = [];
+    for (let i = 0; i < 6; i += 1) files.push(await evidence(member));
+    const text = 'Five screenshots of the conversation.';
+    const six = await refusal(
+      appeals.submit(member, {
+        moderation_action_id: await warn(member, 1),
+        text,
+        evidence_media_ids: files,
+      }),
+    );
+    const five = await appeals.submit(member, {
+      moderation_action_id: await warn(member, 1),
+      text,
+      evidence_media_ids: files.slice(0, 5),
+    });
+    const [attached] = await admin.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM appeal_evidence e JOIN appeals p ON p.id = e.appeal_id
+       WHERE p.public_ref = ${five.public_ref}`);
+    expect({ six, five: five.status, attached: attached!.n }).toEqual({
+      six: 'validation',
+      five: 'submitted',
+      attached: 5,
     });
   });
 

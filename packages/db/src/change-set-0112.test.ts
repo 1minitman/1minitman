@@ -46,8 +46,11 @@ const member = async (tx: Tx) => {
   return row!.id;
 };
 
-/** An admin, active or not, holding `cases.claim` through a role when `claims`. */
-const admin = async (tx: Tx, options: { claims?: boolean; status?: string } = {}) => {
+/** An admin, active or not, holding `permission` (`cases.claim` by default) through a role when `claims`. */
+const admin = async (
+  tx: Tx,
+  options: { claims?: boolean; status?: string; permission?: string } = {},
+) => {
   n += 1;
   const [user] = await tx<{ id: string }[]>`
     INSERT INTO admin_users (email, full_name, display_name, status, password_hash, password_set_at)
@@ -59,7 +62,7 @@ const admin = async (tx: Tx, options: { claims?: boolean; status?: string } = {}
       INSERT INTO admin_roles (key, name, description)
       VALUES (${letters(`t_agec_${run}_${n}`)}, 'Test claim', 'P-0502 test role, cases.claim')
       RETURNING id::text AS id`;
-    await tx`INSERT INTO admin_role_permissions (role_id, permission_key) VALUES (${role!.id}::uuid, 'cases.claim')`;
+    await tx`INSERT INTO admin_role_permissions (role_id, permission_key) VALUES (${role!.id}::uuid, ${options.permission ?? 'cases.claim'})`;
     await tx`INSERT INTO admin_user_roles (admin_id, role_id, scope_kind) VALUES (${user!.id}::uuid, ${role!.id}::uuid, 'global')`;
   }
   return user!.id;
@@ -78,12 +81,17 @@ const evidence = async (tx: Tx, memberId: string, status = 'active', kind = 'evi
   return row!.id;
 };
 
-/** An open request about `memberId` on a report case waiting for the member, asked by `asker`. */
-const openCheck = async (tx: Tx, memberId: string, asker: string | null) => {
+/** An open request about `memberId` on a report case (waiting for the member unless `caseStatus`), asked by `asker`. */
+const openCheck = async (
+  tx: Tx,
+  memberId: string,
+  asker: string | null,
+  caseStatus = 'awaiting_member',
+) => {
   const [kase] = await tx<{ id: string }[]>`
     INSERT INTO moderation_cases (kind, subject_user_id, source_table, source_id, country, status,
                                   sla_due_at)
-    VALUES ('report', ${memberId}::uuid, 'reports', uuid_v7(), 'NG', 'awaiting_member',
+    VALUES ('report', ${memberId}::uuid, 'reports', uuid_v7(), 'NG', ${caseStatus}::case_status_t,
             now() + interval '1 day')
     RETURNING id::text AS id`;
   const [request] = await tx<{ id: string }[]>`
@@ -172,6 +180,8 @@ describe.skipIf(!ready)('0112 · submit_age_check()', () => {
       for (const asker of [
         await admin(tx, { status: 'suspended' }),
         await admin(tx, { claims: false }),
+        // A role, but another permission: holding a role is not holding cases.claim.
+        await admin(tx, { permission: 'cases.read' }),
       ]) {
         const subject = await member(tx);
         const media = await evidence(tx, subject);
@@ -188,7 +198,52 @@ describe.skipIf(!ready)('0112 · submit_age_check()', () => {
     expect(seen).toEqual([
       { status: 'queued', claimed_by: null, bells: 1 },
       { status: 'queued', claimed_by: null, bells: 1 },
+      { status: 'queued', claimed_by: null, bells: 1 },
     ]);
+  });
+
+  test('a case no longer waiting for the member is left as it is; the ID is still recorded', async () => {
+    const seen = await rolledBack(async (tx) => {
+      const asker = await admin(tx);
+      const subject = await member(tx);
+      const media = await evidence(tx, subject);
+      const { caseId, requestId } = await openCheck(tx, subject, asker, 'queued');
+      const outcome = await submitAs(tx, subject, subject, media);
+      const [kase] = await tx`
+        SELECT status::text AS status, claimed_by FROM moderation_cases WHERE id = ${caseId}::uuid`;
+      const [request] = await tx`
+        SELECT submitted_at IS NOT NULL AS sent FROM age_verification_requests WHERE id = ${requestId}::uuid`;
+      return { outcome, kase: { ...kase }, sent: request!.sent };
+    });
+    expect(seen).toEqual({
+      outcome: 'ok',
+      kase: { status: 'queued', claimed_by: null },
+      sent: true,
+    });
+  });
+
+  test('refused: deleted evidence (MP101); a newest request that is not open, also behind an older open one (MP103)', async () => {
+    const seen = await rolledBack(async (tx) => {
+      const asker = await admin(tx);
+      const deletedOwner = await member(tx);
+      const deleted = await evidence(tx, deletedOwner);
+      await tx`UPDATE media_assets SET deleted_at = now() WHERE id = ${deleted}::uuid`;
+      await openCheck(tx, deletedOwner, asker);
+      const results = [await submitAs(tx, deletedOwner, deletedOwner, deleted)];
+      for (const status of ['passed', 'failed', 'expired']) {
+        const subject = await member(tx);
+        const media = await evidence(tx, subject);
+        const { requestId } = await openCheck(tx, subject, asker);
+        await tx`UPDATE age_verification_requests SET created_at = now() - interval '2 days'
+                  WHERE id = ${requestId}::uuid`;
+        await tx`
+          INSERT INTO age_verification_requests (user_id, status, decided_at, due_at)
+          VALUES (${subject}::uuid, ${status}, now(), now() + interval '14 days')`;
+        results.push(await submitAs(tx, subject, subject, media));
+      }
+      return results;
+    });
+    expect(seen).toEqual(['MP101', 'MP103', 'MP103', 'MP103']);
   });
 
   test('refusals: another member acting (42501), not their evidence (MP101), not processed (MP102), no open check (MP103), sent already (MP104)', async () => {
