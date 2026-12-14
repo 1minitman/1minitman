@@ -161,3 +161,14 @@ export type {
   StrengthPlan,
   StrengthWeights,
 } from './profile-strength';
+// MOD-07-WRK-02 (P-0436, TRX-240): Spotlight's eligibility, on/off switch and live key, shared with
+// MOD-07-API-08.
+export {
+  parsePeakWindow,
+  spotlightConfig,
+  spotlightConfigured,
+  spotlightEligible,
+  spotlightEligibleSql,
+  spotlightLiveKey,
+} from './spotlight';
+export type { PeakWindow, SpotlightConfig } from './spotlight';
