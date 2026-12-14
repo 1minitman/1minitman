@@ -4,6 +4,10 @@ import { adminBreakGlassExpire } from './admin-break-glass-expire';
 import { adminGrantsExpireAudit } from './admin-grants-expire-audit';
 import { approvalsExpire } from './approvals-expire';
 import { badgeAutodecide } from './badge-autodecide';
+import { spotlightSchedule } from './spotlight-schedule';
+import { spotlightStart } from './spotlight-start';
+import { dmExpire } from './dm-expire';
+import { introExpire } from './intro-expire';
 import { auditVerifyChain } from './audit-verify-chain';
 import { badgeReminders } from './badge-reminders';
 import { badgeRefundsFromProcess, createBadgeRefund } from './badge-refund';
@@ -30,6 +34,8 @@ import { createNotificationsDeliver } from './notifications-deliver';
 import { partitionsEnsure } from './partitions-ensure';
 import { partitionsRetain } from './partitions-retain';
 import { createVendorHealth } from './vendor-health';
+import { cooldownsPurge } from './cooldowns-purge';
+import { quotaReset } from './quota-reset';
 
 export { pendingJobs } from './pending';
 
@@ -50,6 +56,9 @@ export const jobs: JobDefinition[] = [
     storage: mediaStorageFromProcess,
     faceMatcher: placeholderFaceMatcherFromProcess,
   }) as JobDefinition,
+  // MOD-07-WRK-01 (P-0435): feed.refill waits for the deck's wiring follow-up (pending).
+  cooldownsPurge,
+  quotaReset,
   partitionsEnsure,
   partitionsRetain,
   // Settings are read when the job runs, so a worker without them still starts.
@@ -61,6 +70,12 @@ export const jobs: JobDefinition[] = [
   approvalsExpire,
   // MOD-06-WRK-01 (P-0418, TRX-230): the Black Badge auto-decision sweep.
   badgeAutodecide,
+  // MOD-07-WRK-02 (P-0436, TRX-240): Spotlight planning and turns.
+  spotlightSchedule,
+  spotlightStart,
+  // MOD-08-WRK-01 and -03 (P-0440, P-0441, TRX-242, TRX-245): intro and DM request expiry.
+  introExpire,
+  dmExpire,
   // Member auth (MOD-03-WRK-01).
   authDeviceChallengesExpire,
   authOnboardingPurge,

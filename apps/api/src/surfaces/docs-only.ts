@@ -11,25 +11,44 @@ import {
   blockCreateRoute,
   blockDeleteRoute,
   BUILD_STATUS_EXTENSION,
+  callAnswerRoute,
+  callDeclineRoute,
+  callEndRoute,
+  callFeedbackRoute,
+  callStartRoute,
+  conversationMediaRoute,
+  conversationPatchRoute,
+  conversationReadRoute,
+  conversationsListRoute,
+  conversationsSearchRoute,
+  conversationThreadRoute,
+  directSpecCreateRoute,
   discoveryDeckRoute,
-  likesFilterRoute,
+  introDecisionRoute,
+  introSkipRoute,
+  matchesListRoute,
+  matchUnmatchRoute,
+  messageDeleteRoute,
+  messageReactionDeleteRoute,
+  messageReactionSetRoute,
+  messageSendRoute,
+  requestAcceptRoute,
+  requestDeclineRoute,
+  requestsListRoute,
   likesListRoute,
-  likesSummaryRoute,
   matchViewRoute,
   memberStatusRoute,
   myBlockedRoute,
   myReportsRoute,
   reportCreateRoute,
-  specHideRoute,
   specProfileRoute,
-  specUnhideRoute,
   spotlightOptOutRoute,
   spotlightViewRoute,
 } from '@1minitman/contracts/routes';
 import type { Router } from '../platform/http/router';
 
 // Member routes in the OpenAPI document whose handlers are not built yet (coordinator,
-// 12 Dec 2026; MOD-06-API-01, P-0409; MOD-07-API-01, P-0425). Each is registered for the
+// 12 Dec 2026; MOD-06-API-01, P-0409; MOD-07-API-01, P-0425; MOD-08-API-01, P-0439). Each is registered for the
 // document only, marked `x-1mm-status: not-built`, and has no handler, so it answers 404: no
 // stub endpoint is live.
 //
@@ -64,18 +83,45 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   discoveryDeckRoute,
   // MOD-07-API-05
   specProfileRoute,
-  specHideRoute,
-  specUnhideRoute,
   // MOD-07-API-06
   likesListRoute,
-  likesSummaryRoute,
-  likesFilterRoute,
   matchViewRoute,
   // MOD-07-API-07
   memberStatusRoute,
   // MOD-07-API-08
   spotlightViewRoute,
   spotlightOptOutRoute,
+  // MOD-08-API-02
+  matchesListRoute,
+  // MOD-08-API-04
+  introDecisionRoute,
+  introSkipRoute,
+  // MOD-08-API-05
+  conversationsListRoute,
+  conversationsSearchRoute,
+  conversationThreadRoute,
+  conversationMediaRoute,
+  // MOD-08-API-06
+  messageSendRoute,
+  // MOD-08-API-07
+  conversationReadRoute,
+  messageReactionSetRoute,
+  messageReactionDeleteRoute,
+  messageDeleteRoute,
+  conversationPatchRoute,
+  // MOD-08-API-08
+  directSpecCreateRoute,
+  requestsListRoute,
+  requestAcceptRoute,
+  requestDeclineRoute,
+  // MOD-08-API-09
+  matchUnmatchRoute,
+  // MOD-08-API-11
+  callStartRoute,
+  callAnswerRoute,
+  callDeclineRoute,
+  callEndRoute,
+  callFeedbackRoute,
 ] as const;
 
 /** Registers the docs-only routes in `router`'s OpenAPI registry; mounts no handler. */
