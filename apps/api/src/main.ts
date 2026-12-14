@@ -1,6 +1,10 @@
 import { createAnalyticsModule } from './modules/analytics';
 import {
   createDiscoveryModule,
+  createHideList,
+  createLikesSettings,
+  postgresLikesReader,
+  postgresHiddenProfiles,
   noPendingActionCapture,
   postgresRestrictionCheck,
 } from './modules/discovery';
@@ -26,7 +30,7 @@ import { banRequesterFrom, createBadgeReviewModule } from './modules/verificatio
 import { createQueueRegistry, moderationCaseReassigner } from './modules/review-queue';
 import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
-import { createEntitlementResolver, createEntitlementSignal } from '@1minitman/entitlements';
+import { createEntitlementResolver } from '@1minitman/entitlements';
 import {
   createCatalogueRepository,
   createMemberOptionsSource,
@@ -98,6 +102,7 @@ import {
   postgresProfileStore,
   createVariantSigner,
 } from './modules/member-profile';
+import { createIntroService, redisIntroPresence } from './modules/messaging';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
 import {
@@ -134,7 +139,12 @@ import {
 } from './platform/rate-limit';
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
-import { postgresBadgeStore, postgresVerificationStore } from './modules/verification';
+import {
+  ENTITLEMENTS_CHANGED_EVENT,
+  postgresBadgeStore,
+  postgresVerificationStore,
+} from './modules/verification';
+import { entitlementCacheKey } from './modules/member-identity';
 import { createMemberReveals, createRevealStore } from './modules/member-administration';
 import {
   createMember360Store,
@@ -180,16 +190,6 @@ await Promise.all([assertAppEnv(database), assertAppEnv(adminDatabase)]);
 const redis = new RedisClient(env.REDIS_URL);
 // A subscribed connection can run no other command, so the reload listener has its own.
 const redisSubscriber = new RedisClient(env.REDIS_URL);
-// MOD-10-API-02 (P-0507): after an entitlement change commits, `ent:{user_id}` goes and the
-// member's own sockets hear `entitlements.changed` (no data). A failure is logged; the change stands.
-const entitlementSignal = createEntitlementSignal({
-  redis,
-  timeoutMs: REALTIME_REDIS_TIMEOUT_MS,
-  onError: (_memberId, error) =>
-    logger.warn('entitlement signal failed', {
-      error: error instanceof Error ? error.message : String(error),
-    }),
-});
 
 // Limits come only from rate_limit_policies: loaded before the first request (a failure stops the
 // start), then reloaded on every change message and after a reconnect (MOD-00-API-03).
@@ -672,7 +672,34 @@ const app = createApp({
     memberBadge: postgresBadgeStore(database),
     // MOD-06-API-06: PM4; after a withdrawal, the entitlement cache goes and the sockets hear it.
     memberVerification: postgresVerificationStore(database),
-    verificationWithdrawn: (memberId) => entitlementSignal.changed(memberId),
+    verificationWithdrawn: async (memberId) => {
+      await withTimeout(
+        redis.del(entitlementCacheKey(memberId)),
+        REALTIME_REDIS_TIMEOUT_MS,
+        'ent clear',
+      );
+      await withTimeout(
+        gateway.publishToUser(memberId, { type: ENTITLEMENTS_CHANGED_EVENT, data: {} }),
+        REALTIME_REDIS_TIMEOUT_MS,
+        'publish',
+      );
+    },
+    // MOD-08-API-03 (TRX-247): intro open and message; presence in Redis, frames on the gateway.
+    memberIntros: createIntroService({
+      database,
+      entitlements: createEntitlementResolver({
+        source: postgresEntitlementSource(database),
+        cache: redisEntitlementCache(redis),
+      }),
+      abuse: createAbuseRuleEvaluator({
+        source: postgresAbuseRuleSource(database),
+        hits: postgresAbuseHitRecorder(database),
+        logger,
+      }),
+      presence: redisIntroPresence(redis),
+      publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
+      logger,
+    }),
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
     memberPrompts,
@@ -697,6 +724,14 @@ const app = createApp({
     },
     analyticsEvents: analytics.ingest,
     discoveryReactions: discovery.reactions,
+    // MOD-07-API-05: the hide list (H5).
+    discoveryHideList: createHideList(postgresHiddenProfiles(database)),
+    // MOD-07-API-06: the likes summary and filter (the list and the match read come with the
+    // deck's follow-up, which wires the photo signer and the consent adapter).
+    discoveryLikesSettings: createLikesSettings({
+      reader: postgresLikesReader(database),
+      entitlements: memberEntitlements,
+    }),
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),

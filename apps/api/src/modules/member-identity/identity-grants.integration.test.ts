@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withMemberTx, writeStrength, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { sql, type SQL } from 'drizzle-orm';
-import postgres from 'postgres';
 
 // P-0459 (TRX-251; access review P-0443 H5, H7, H2) on PostgreSQL, as the member API login
 // (app_api), with and without a member context: what the database refuses on `users`, `profiles`
@@ -22,21 +21,6 @@ const codeOf = async (query: Promise<unknown>): Promise<string> => {
   } catch (error) {
     const e = error as { code?: string; cause?: { code?: string } };
     return e.cause?.code ?? e.code ?? 'unknown';
-  }
-};
-
-/**
- * A role set as the owner: since 0115 (P-0507, MOD-10 rule 4) no app login changes users.role or
- * plan outside the definer functions. P-0509's setMemberRoleForTest replaces this at merge-up.
- */
-const setRoleAsOwner = async (id: string, role: string, plan: string) => {
-  const owner = postgres(process.env.DATABASE_MIGRATION_URL ?? '', { max: 1, onnotice: () => {} });
-  try {
-    await owner`UPDATE users SET is_verified = true, verified_at = now(),
-                                 role = ${role}::member_role_t, plan = ${plan}::plan_t
-                 WHERE id = ${id}::uuid`;
-  } finally {
-    await owner.end();
   }
 };
 
@@ -258,7 +242,9 @@ describe.skipIf(!memberUrl || !adminUrl)('member identity and profile grants (P-
 
   test('MOD-06: withdraw_verification takes the member’s own badge and paid role back, once recorded', async () => {
     const verified = await newMember();
-    await setRoleAsOwner(verified, 'CLASSIC', 'free');
+    await admin.db.execute(
+      sql`UPDATE users SET role = 'CLASSIC', is_verified = true, verified_at = now() WHERE id = ${verified}::uuid`,
+    );
     expect(await codeOf(asMember(a, sql`SELECT withdraw_verification(${verified}::uuid)`))).toBe(
       '42501',
     );
@@ -281,7 +267,9 @@ describe.skipIf(!memberUrl || !adminUrl)('member identity and profile grants (P-
   test('refresh_member_role: the member recomputes only its own role, recorded as its own', async () => {
     const paid = await newMember();
     // Gold without a subscription: a role the facts do not support, so the recompute takes it back.
-    await setRoleAsOwner(paid, 'SUPER', 'gold');
+    await admin.db.execute(
+      sql`UPDATE users SET role = 'SUPER', plan = 'gold', is_verified = true, verified_at = now() WHERE id = ${paid}::uuid`,
+    );
     expect(
       await codeOf(asMember(a, sql`SELECT refresh_member_role(${paid}::uuid, 'test', 'admin')`)),
     ).toBe('42501');
