@@ -14,7 +14,6 @@ export const pendingJobs: readonly PendingJob[] = [
   { name: 'feed.refill', owner: 'MOD-07' },
   { name: 'dm.expire', owner: 'MOD-08' },
   { name: 'intro.audio.purge', owner: 'MOD-08' },
-  { name: 'intro.expire', owner: 'MOD-08' },
   { name: 'messages.purge', owner: 'MOD-08', task: 'GAP-MOD00-33' },
   { name: 'billing.grace', owner: 'MOD-10' },
   { name: 'billing.reconcile', owner: 'MOD-10' },
