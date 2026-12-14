@@ -1274,6 +1274,19 @@
               "pending_upgrade",
               null
             ]
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         },
         "required": [
@@ -1284,7 +1297,9 @@
           "status",
           "face_match",
           "moderation_status",
-          "hidden_reason"
+          "hidden_reason",
+          "url",
+          "url_expires_at"
         ]
       },
       "PromptsSummary": {
@@ -3472,6 +3487,1887 @@
           "offer_terms",
           "refund_policy"
         ]
+      },
+      "ReactionResult": {
+        "type": "object",
+        "properties": {
+          "reaction_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "match": {
+            "$ref": "#/components/schemas/ReactionMatch"
+          },
+          "undo_until": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "reaction_id",
+          "replayed"
+        ]
+      },
+      "ReactionMatch": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MatchKind"
+          },
+          "intro_session_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "intro_session_id"
+        ]
+      },
+      "MatchKind": {
+        "type": "string",
+        "enum": [
+          "match",
+          "maybe"
+        ]
+      },
+      "ReactionRequest": {
+        "type": "object",
+        "properties": {
+          "target_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ReactionKind"
+          },
+          "client_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "surface": {
+            "$ref": "#/components/schemas/FeedSurface"
+          }
+        },
+        "required": [
+          "target_id",
+          "kind",
+          "client_id",
+          "surface"
+        ],
+        "additionalProperties": false
+      },
+      "ReactionKind": {
+        "type": "string",
+        "enum": [
+          "like",
+          "somewhat",
+          "pass"
+        ]
+      },
+      "FeedSurface": {
+        "type": "string",
+        "enum": [
+          "for_you",
+          "nearby",
+          "new",
+          "international",
+          "spotlight",
+          "likes",
+          "profile",
+          "group"
+        ]
+      },
+      "ReactionUndone": {
+        "type": "object",
+        "properties": {
+          "reaction_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "reaction_id"
+        ]
+      },
+      "ReactionTarget": {
+        "type": "object",
+        "properties": {
+          "target_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "target_id"
+        ],
+        "additionalProperties": false
+      },
+      "BadgeOverview": {
+        "type": "object",
+        "properties": {
+          "application": {
+            "$ref": "#/components/schemas/BadgeApplication"
+          },
+          "price": {
+            "$ref": "#/components/schemas/BadgePrice"
+          },
+          "pending_action": {
+            "$ref": "#/components/schemas/PendingActionSummary"
+          }
+        },
+        "required": [
+          "application",
+          "price",
+          "pending_action"
+        ]
+      },
+      "BadgeApplication": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/BadgeStatus"
+          },
+          "steps_done": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BadgeStep"
+            }
+          },
+          "current_step": {
+            "$ref": "#/components/schemas/BadgeStep"
+          },
+          "trigger_surface": {
+            "$ref": "#/components/schemas/BadgeTriggerSurface"
+          },
+          "fix_step": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BadgeStep"
+              },
+              {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            ]
+          },
+          "submitted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "sla_due_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "steps_done",
+          "current_step",
+          "trigger_surface",
+          "fix_step",
+          "submitted_at",
+          "sla_due_at"
+        ],
+        "description": "The open application, else the latest one, else null."
+      },
+      "BadgeStatus": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "submitted",
+          "in_review",
+          "needs_fix",
+          "approved",
+          "not_approved",
+          "withdrawn"
+        ]
+      },
+      "BadgeStep": {
+        "type": "string",
+        "enum": [
+          "phone",
+          "consent",
+          "photo",
+          "face_check",
+          "about",
+          "vibe",
+          "media",
+          "pay"
+        ]
+      },
+      "BadgeTriggerSurface": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "like",
+          "somewhat",
+          "open_profile",
+          "chat",
+          "likes_tab",
+          "banner",
+          "daily_limit",
+          "help_article",
+          "maybe_match",
+          "spotlight",
+          "verification_status",
+          null
+        ]
+      },
+      "BadgePrice": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "amount_usd_cents": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "USD"
+            ]
+          }
+        },
+        "required": [
+          "amount_usd_cents",
+          "currency"
+        ],
+        "description": "Null until MOD-10 serves the price (GAP-MOD06-12, PLACEHOLDER)."
+      },
+      "PendingActionSummary": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "like",
+              "somewhat",
+              "open_profile",
+              "open_chat",
+              "keep_talking",
+              "direct_spec",
+              "go_international"
+            ]
+          },
+          "gate": {
+            "type": "string",
+            "enum": [
+              "black_badge",
+              "premium",
+              "gold"
+            ]
+          },
+          "target_user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "kind",
+          "gate",
+          "target_user_id",
+          "created_at",
+          "expires_at"
+        ]
+      },
+      "Vibes": {
+        "type": "object",
+        "properties": {
+          "vibe_tag_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            }
+          },
+          "application": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BadgeApplication"
+              },
+              {
+                "description": "The application, when one is open or `badge_context` created it."
+              }
+            ]
+          }
+        },
+        "required": [
+          "vibe_tag_ids",
+          "application"
+        ]
+      },
+      "VibesPut": {
+        "type": "object",
+        "properties": {
+          "vibe_tag_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "minItems": 3,
+            "maxItems": 10
+          },
+          "badge_context": {
+            "$ref": "#/components/schemas/BadgeContext"
+          }
+        },
+        "required": [
+          "vibe_tag_ids"
+        ],
+        "additionalProperties": false
+      },
+      "BadgeContext": {
+        "type": "object",
+        "properties": {
+          "trigger_surface": {
+            "$ref": "#/components/schemas/BadgeTriggerSurface"
+          },
+          "pending_action": {
+            "$ref": "#/components/schemas/PendingActionInput"
+          }
+        },
+        "required": [
+          "trigger_surface"
+        ],
+        "additionalProperties": false,
+        "description": "TRX-220: read only when no application is open; that call then creates the draft and its pending action."
+      },
+      "PendingActionInput": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "like",
+              "somewhat",
+              "open_profile",
+              "open_chat",
+              "keep_talking",
+              "direct_spec",
+              "go_international"
+            ]
+          },
+          "gate": {
+            "type": "string",
+            "enum": [
+              "black_badge",
+              "premium",
+              "gold"
+            ]
+          },
+          "target_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target_ref": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "kind",
+          "gate"
+        ],
+        "additionalProperties": false
+      },
+      "VibeSuggestions": {
+        "type": "object",
+        "properties": {
+          "vibe_tag_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            }
+          }
+        },
+        "required": [
+          "vibe_tag_ids"
+        ]
+      },
+      "MyVerification": {
+        "type": "object",
+        "properties": {
+          "phone": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "masked": {
+                "type": "string"
+              },
+              "verified_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "masked",
+              "verified_at"
+            ]
+          },
+          "face_check": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "result": {
+                "type": "string",
+                "enum": [
+                  "pass",
+                  "fail",
+                  "review"
+                ]
+              },
+              "checked_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "result",
+              "checked_at"
+            ]
+          },
+          "template_held": {
+            "type": "object",
+            "properties": {
+              "held": {
+                "type": "boolean"
+              },
+              "since": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "held",
+              "since"
+            ]
+          },
+          "verified_since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "carrier": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "result": {
+                "type": "string"
+              },
+              "checked_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "result",
+              "checked_at"
+            ],
+            "description": "Present only while `verification.carrier_check` is on."
+          }
+        },
+        "required": [
+          "phone",
+          "face_check",
+          "template_held",
+          "verified_since"
+        ]
+      },
+      "LikesSummary": {
+        "type": "object",
+        "properties": {
+          "new_likes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "counts": {
+            "type": "object",
+            "properties": {
+              "like": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "somewhat": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "direct": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "like",
+              "somewhat",
+              "direct"
+            ]
+          }
+        },
+        "required": [
+          "new_likes",
+          "counts"
+        ]
+      },
+      "LikesFilter": {
+        "type": "object",
+        "properties": {
+          "sort": {
+            "$ref": "#/components/schemas/LikesSort"
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LikesKind"
+            },
+            "minItems": 1,
+            "maxItems": 3
+          }
+        },
+        "required": [
+          "sort",
+          "kinds"
+        ],
+        "additionalProperties": false
+      },
+      "LikesSort": {
+        "type": "string",
+        "enum": [
+          "new",
+          "near",
+          "specs"
+        ]
+      },
+      "LikesKind": {
+        "type": "string",
+        "enum": [
+          "like",
+          "somewhat",
+          "direct"
+        ]
+      },
+      "BadgePhoneChallenge": {
+        "type": "object",
+        "properties": {
+          "challenge_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "resend_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "challenge_id",
+          "resend_at"
+        ]
+      },
+      "BadgePhoneStart": {
+        "type": "object",
+        "properties": {
+          "e164": {
+            "type": "string",
+            "pattern": "^\\+[1-9][0-9]{6,14}$"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "sms",
+              "whatsapp"
+            ]
+          },
+          "badge_context": {
+            "$ref": "#/components/schemas/BadgeContext"
+          }
+        },
+        "required": [
+          "e164",
+          "channel"
+        ],
+        "additionalProperties": false
+      },
+      "BadgeStepResult": {
+        "type": "object",
+        "properties": {
+          "application": {
+            "$ref": "#/components/schemas/BadgeApplication"
+          }
+        },
+        "required": [
+          "application"
+        ]
+      },
+      "BadgePhoneConfirm": {
+        "type": "object",
+        "properties": {
+          "challenge_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[0-9]{4,8}$"
+          },
+          "badge_context": {
+            "$ref": "#/components/schemas/BadgeContext"
+          }
+        },
+        "required": [
+          "challenge_id",
+          "code"
+        ],
+        "additionalProperties": false
+      },
+      "BadgeLivenessSession": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "client": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "tries_left": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3
+          }
+        },
+        "required": [
+          "session_id",
+          "client",
+          "tries_left"
+        ]
+      },
+      "BadgeLivenessSessionRequest": {
+        "type": "object",
+        "properties": {
+          "badge_context": {
+            "$ref": "#/components/schemas/BadgeContext"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BadgeLivenessResult": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "fail",
+              "review"
+            ]
+          },
+          "tries_left": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3
+          },
+          "application": {
+            "$ref": "#/components/schemas/BadgeApplication"
+          }
+        },
+        "required": [
+          "result",
+          "tries_left",
+          "application"
+        ]
+      },
+      "BadgeLivenessResultRequest": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "session_id": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "session_id"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "manual_review": {
+                "type": "boolean",
+                "enum": [
+                  true
+                ]
+              }
+            },
+            "required": [
+              "manual_review"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "BadgeSubmitted": {
+        "type": "object",
+        "properties": {
+          "application": {
+            "$ref": "#/components/schemas/BadgeApplication"
+          }
+        },
+        "required": [
+          "application"
+        ]
+      },
+      "BadgeStatusView": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/BadgeStatus"
+          },
+          "fix_step": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BadgeStep"
+              },
+              {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            ]
+          },
+          "member_message_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sla_hours": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "refund": {
+            "$ref": "#/components/schemas/BadgeRefund"
+          }
+        },
+        "required": [
+          "status",
+          "fix_step",
+          "member_message_key",
+          "sla_hours",
+          "refund"
+        ]
+      },
+      "BadgeRefund": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "none",
+              "pending",
+              "succeeded",
+              "failed"
+            ]
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "apple_guidance": {
+            "type": "boolean",
+            "description": "True when the refund must be asked of Apple (store purchase)."
+          }
+        },
+        "required": [
+          "state",
+          "provider",
+          "apple_guidance"
+        ]
+      },
+      "AbuseRulePack": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AbuseRulePackRule"
+            }
+          }
+        },
+        "required": [
+          "version",
+          "rules"
+        ]
+      },
+      "AbuseRulePackRule": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "keyword",
+              "regex"
+            ]
+          },
+          "pattern": {
+            "type": "string"
+          },
+          "applies_to": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "nickname",
+                "first_name",
+                "bio",
+                "job_title",
+                "message_early",
+                "message",
+                "group_name",
+                "group_rule",
+                "dm_note",
+                "prompt_text",
+                "status_note",
+                "report",
+                "email"
+              ]
+            }
+          },
+          "locales": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "en",
+                "pcm",
+                "fr"
+              ]
+            }
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "pattern",
+          "applies_to",
+          "locales"
+        ]
+      },
+      "Block": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "undo_until": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "undo_until"
+        ]
+      },
+      "BlockCreate": {
+        "type": "object",
+        "properties": {
+          "blocked_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "surface": {
+            "type": "string",
+            "enum": [
+              "chat_actions",
+              "spec_profile",
+              "dm_thread",
+              "call_ended",
+              "group",
+              "report"
+            ]
+          }
+        },
+        "required": [
+          "blocked_user_id",
+          "surface"
+        ],
+        "additionalProperties": false
+      },
+      "BlockedMemberPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockedMember"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "prev_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "count_estimate": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "has_more"
+        ]
+      },
+      "BlockedMember": {
+        "type": "object",
+        "properties": {
+          "block_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nickname": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "photo_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "photo_url_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "blocked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "undo_until": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "block_id",
+          "user_id",
+          "nickname",
+          "photo_url",
+          "photo_url_expires_at",
+          "blocked_at",
+          "undo_until"
+        ]
+      },
+      "ReportCreated": {
+        "type": "object",
+        "properties": {
+          "public_ref": {
+            "type": "string",
+            "pattern": "^R-[1-9][0-9]{0,18}$"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "triaged",
+              "in_review",
+              "actioned",
+              "dismissed",
+              "duplicate"
+            ]
+          }
+        },
+        "required": [
+          "public_ref",
+          "status"
+        ]
+      },
+      "ReportCreate": {
+        "type": "object",
+        "properties": {
+          "subject_type": {
+            "type": "string",
+            "enum": [
+              "user",
+              "message",
+              "group",
+              "group_message",
+              "media",
+              "call",
+              "meetup",
+              "dm_request"
+            ]
+          },
+          "subject_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reported_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "context": {
+            "type": "string",
+            "enum": [
+              "chat_actions",
+              "spec_profile",
+              "call",
+              "call_feedback",
+              "cancel_plan",
+              "group_info",
+              "dm_thread",
+              "meetup_after",
+              "safety_centre",
+              "block_sheet",
+              "delete_account",
+              "new_sign_in"
+            ]
+          },
+          "reason_key": {
+            "type": "string",
+            "pattern": "^[a-z_]{2,40}$"
+          },
+          "details": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "include_messages": {
+            "type": "boolean",
+            "default": true
+          },
+          "also_block": {
+            "type": "boolean",
+            "default": false
+          },
+          "screenshot_media_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 5,
+            "default": []
+          }
+        },
+        "required": [
+          "subject_type",
+          "context",
+          "reason_key"
+        ],
+        "additionalProperties": false
+      },
+      "MyReportPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyReport"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "prev_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "count_estimate": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "has_more"
+        ]
+      },
+      "MyReport": {
+        "type": "object",
+        "properties": {
+          "public_ref": {
+            "type": "string",
+            "pattern": "^R-[1-9][0-9]{0,18}$"
+          },
+          "reason_key": {
+            "type": "string",
+            "pattern": "^[a-z_]{2,40}$"
+          },
+          "reason_label_key": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "triaged",
+              "in_review",
+              "actioned",
+              "dismissed",
+              "duplicate"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "public_ref",
+          "reason_key",
+          "reason_label_key",
+          "status",
+          "created_at",
+          "resolved_at"
+        ]
+      },
+      "AgeCheck": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "passed",
+              "failed",
+              "expired"
+            ]
+          },
+          "due_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "submitted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "status",
+          "due_at",
+          "submitted_at"
+        ]
+      },
+      "AgeCheckSubmit": {
+        "type": "object",
+        "properties": {
+          "media_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "media_id"
+        ],
+        "additionalProperties": false
+      },
+      "Deck": {
+        "type": "object",
+        "properties": {
+          "tab": {
+            "$ref": "#/components/schemas/DeckTab"
+          },
+          "cards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpecCard"
+            },
+            "maxItems": 10
+          },
+          "quota": {
+            "$ref": "#/components/schemas/DeckQuota"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "scarcity": {
+            "$ref": "#/components/schemas/DeckScarcity"
+          },
+          "empty": {
+            "$ref": "#/components/schemas/DeckEmpty"
+          },
+          "opening_soon": {
+            "$ref": "#/components/schemas/DeckOpeningSoon"
+          }
+        },
+        "required": [
+          "tab",
+          "cards",
+          "quota",
+          "next_cursor"
+        ]
+      },
+      "DeckTab": {
+        "type": "string",
+        "enum": [
+          "for_you",
+          "nearby",
+          "new",
+          "international"
+        ]
+      },
+      "SpecCard": {
+        "type": "object",
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nickname": {
+            "type": "string"
+          },
+          "age": {
+            "type": "integer",
+            "minimum": 18,
+            "maximum": 99
+          },
+          "is_verified": {
+            "type": "boolean"
+          },
+          "photo_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "distance_band": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "shared_specs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "active_now": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "user_id",
+          "nickname",
+          "age",
+          "is_verified",
+          "photo_url",
+          "distance_band",
+          "shared_specs",
+          "active_now"
+        ]
+      },
+      "DeckQuota": {
+        "type": "object",
+        "properties": {
+          "used": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        },
+        "required": [
+          "used",
+          "limit"
+        ]
+      },
+      "DeckScarcity": {
+        "type": "object",
+        "properties": {
+          "specs_left": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "joined_this_week": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "city_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "suggested_distance_km": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        "required": [
+          "specs_left",
+          "joined_this_week",
+          "city_id",
+          "suggested_distance_km"
+        ]
+      },
+      "DeckEmpty": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "no_candidates",
+              "seen_all_today"
+            ]
+          },
+          "filters": {
+            "type": "object",
+            "properties": {
+              "max_distance_km": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 500
+              },
+              "age_min": {
+                "type": "integer",
+                "minimum": 18,
+                "maximum": 99
+              },
+              "age_max": {
+                "type": "integer",
+                "minimum": 18,
+                "maximum": 99
+              }
+            },
+            "required": [
+              "max_distance_km",
+              "age_min",
+              "age_max"
+            ]
+          }
+        },
+        "required": [
+          "reason",
+          "filters"
+        ]
+      },
+      "DeckOpeningSoon": {
+        "type": "object",
+        "properties": {
+          "waitlist_count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "waitlist_count"
+        ]
+      },
+      "SpecProfile": {
+        "type": "object",
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nickname": {
+            "type": "string"
+          },
+          "age": {
+            "type": "integer",
+            "minimum": 18,
+            "maximum": 99
+          },
+          "is_verified": {
+            "type": "boolean"
+          },
+          "intention": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Intention"
+              },
+              {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            ]
+          },
+          "photo_urls": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          "interests": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bio": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "distance_band": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "shared_specs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "user_id",
+          "nickname",
+          "age",
+          "is_verified",
+          "intention",
+          "photo_urls",
+          "interests",
+          "bio",
+          "distance_band",
+          "shared_specs"
+        ]
+      },
+      "LikesPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LikeItem"
+            }
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "has_more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "count",
+          "next_cursor",
+          "has_more"
+        ]
+      },
+      "LikeItem": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "blurred": {
+                "type": "boolean",
+                "enum": [
+                  false
+                ]
+              },
+              "user_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "nickname": {
+                "type": "string"
+              },
+              "age": {
+                "type": "integer",
+                "minimum": 18,
+                "maximum": 99
+              },
+              "photo_url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uri"
+              },
+              "kind": {
+                "$ref": "#/components/schemas/LikesKind"
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "blurred",
+              "user_id",
+              "nickname",
+              "age",
+              "photo_url",
+              "kind",
+              "created_at"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "blurred": {
+                "type": "boolean",
+                "enum": [
+                  true
+                ]
+              },
+              "blurred_photo_url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uri"
+              },
+              "kind": {
+                "$ref": "#/components/schemas/LikesKind"
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "blurred",
+              "blurred_photo_url",
+              "kind",
+              "created_at"
+            ]
+          }
+        ]
+      },
+      "LikesDirection": {
+        "type": "string",
+        "enum": [
+          "received",
+          "sent"
+        ]
+      },
+      "MatchView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MatchKind"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MatchStatus"
+          },
+          "intro_session_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "intro_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "other": {
+            "$ref": "#/components/schemas/SpecCard"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "intro_session_id",
+          "intro_expires_at",
+          "created_at",
+          "other"
+        ]
+      },
+      "MatchStatus": {
+        "type": "string",
+        "enum": [
+          "active",
+          "intro_expired",
+          "moved_on",
+          "unmatched",
+          "blocked",
+          "closed"
+        ]
+      },
+      "MemberStatusSaved": {
+        "type": "object",
+        "properties": {
+          "presence": {
+            "$ref": "#/components/schemas/Presence"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "presence",
+          "note"
+        ]
+      },
+      "Presence": {
+        "type": "string",
+        "enum": [
+          "online",
+          "away",
+          "dnd",
+          "invisible"
+        ]
+      },
+      "MemberStatus": {
+        "type": "object",
+        "properties": {
+          "presence": {
+            "$ref": "#/components/schemas/Presence"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 40
+          }
+        },
+        "required": [
+          "presence"
+        ],
+        "additionalProperties": false
+      },
+      "SpotlightView": {
+        "type": "object",
+        "properties": {
+          "turn": {
+            "$ref": "#/components/schemas/SpotlightTurn"
+          },
+          "opt_out": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "turn",
+          "opt_out"
+        ]
+      },
+      "SpotlightTurn": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SpotlightStatus"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "impressions": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "likes_received": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "somewhats_received": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "starts_at",
+          "ends_at",
+          "impressions",
+          "likes_received",
+          "somewhats_received"
+        ]
+      },
+      "SpotlightStatus": {
+        "type": "string",
+        "enum": [
+          "scheduled",
+          "live",
+          "done",
+          "skipped",
+          "cancelled"
+        ]
+      },
+      "SpotlightOptOut": {
+        "type": "object",
+        "properties": {
+          "opt_out": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "opt_out"
+        ],
+        "additionalProperties": false
       },
       "PhoneCodeSent": {
         "allOf": [
@@ -9477,6 +11373,3137 @@
             "description": "`dependency_unavailable`: Dependency unavailable",
             "x-problem-codes": [
               "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/reactions": {
+      "post": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": "reactions.user",
+        "summary": "React to a card: Like, Somewhat or Pass (D1, D4)",
+        "description": "Written only through `record_reaction()` (rules 1–8). `client_id` is the outbox key: a replay returns the first outcome with `replayed: true` and writes nothing. Pass is open to everyone and returns `undo_until`; Like and Somewhat need the Black Badge (403 `entitlement`, upsell `B0`; the pending action is stored). `match` is set when this reaction completed or upgraded the pair’s match. The target must be a card served to the member that local day or the day before (`feed:served:*`), else 404 `not_found`; 503 `dependency_unavailable` when that cannot be checked. 404 `not_found` too for a target that is not active or is hidden. 403 `restricted` for a member restricted from `discovery` or `new_conversations` (MOD-07-API-04).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReactionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The reaction.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReactionResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`entitlement`: Entitlement required; `blocked`: Blocked; `restricted`: Account restricted",
+            "x-problem-codes": [
+              "entitlement",
+              "blocked",
+              "restricted"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/reactions/undo": {
+      "post": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": "reactions.user",
+        "summary": "Undo a Pass inside the Undo window (D1)",
+        "description": "Inside `undo_until` only; the card returns and the pass cooldown is removed (rule 9). 409 `nothing_to_undo` when the window has passed or there is no Pass. Naturally idempotent.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReactionTarget"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Undone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReactionUndone"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`nothing_to_undo`: Nothing to undo",
+            "x-problem-codes": [
+              "nothing_to_undo"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/reactions/rewind": {
+      "post": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": "reactions.user",
+        "summary": "Rewind a Pass at any time (Gold)",
+        "description": "Needs `discovery.rewind` (403 `entitlement`, upsell `D15` Gold); removes the pass cooldown (rule 9). 409 `nothing_to_undo` when there is no Pass. Naturally idempotent.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReactionTarget"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rewound.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReactionUndone"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`entitlement`: Entitlement required",
+            "x-problem-codes": [
+              "entitlement"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`nothing_to_undo`: Nothing to undo",
+            "x-problem-codes": [
+              "nothing_to_undo"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/badge": {
+      "get": {
+        "tags": [
+          "Black Badge"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "The Black Badge application (B0)",
+        "description": "The open application (else the latest), the price and the pending action. Creates no row (TRX-220: the first step call does).",
+        "responses": {
+          "200": {
+            "description": "The overview.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadgeOverview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/vibes": {
+      "put": {
+        "tags": [
+          "Black Badge"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Save vibe tags (B7)",
+        "description": "Replaces the member’s 3–10 vibe tags. With `badge_context` and no open application, also creates the draft (TRX-220); the `vibe` step is done when an application is open.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VibesPut"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The saved tags.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vibes"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/vibes/suggestions": {
+      "get": {
+        "tags": [
+          "Black Badge"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Vibe suggestions from the bio (B7)",
+        "description": "TRX-070: the bio matched against `vibe_tags.aliases` on the server; no vendor.",
+        "responses": {
+          "200": {
+            "description": "Suggested tag ids.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VibeSuggestions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/verification": {
+      "get": {
+        "tags": [
+          "Black Badge"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "My verification (PM4)",
+        "responses": {
+          "200": {
+            "description": "The member’s checks.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyVerification"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/verification/face": {
+      "delete": {
+        "tags": [
+          "Black Badge"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Withdraw biometric consent (PM4)",
+        "description": "Needs a sign-in within the last 5 minutes. Deletes the face template, withdraws the consent and removes the badge. Naturally idempotent.",
+        "responses": {
+          "204": {
+            "description": "Withdrawn."
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/specs/{userId}/hide": {
+      "post": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Hide a member from My Specs (D4)",
+        "description": "The member is not told; reversible in H5 (rule 22). Naturally idempotent.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "userId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Hidden."
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/hidden/{userId}": {
+      "delete": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Show a hidden member again (H5)",
+        "description": "Naturally idempotent.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "userId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Shown again."
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/likes/summary": {
+      "get": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "New likes and counts per kind (D1 tab badge, D7F)",
+        "responses": {
+          "200": {
+            "description": "The summary.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LikesSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/likes-filter": {
+      "put": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Save the likes sort and filter (D7F)",
+        "description": "Needs `likes.sort_filter` (rule 20). Naturally idempotent.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LikesFilter"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LikesFilter"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`entitlement`: Entitlement required",
+            "x-problem-codes": [
+              "entitlement"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/verification/phone/start": {
+      "post": {
+        "tags": [
+          "Black Badge"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": "otp.send",
+        "summary": "Send the phone code (B1)",
+        "description": "One account per number; VoIP numbers are refused (`validation`, field code `voip_blocked`).",
+        "x-1mm-status": "not-built",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BadgePhoneStart"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The code was sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadgePhoneChallenge"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`number_in_use`: Number in use",
+            "x-problem-codes": [
+              "number_in_use"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/verification/phone/confirm": {
+      "post": {
+        "tags": [
+          "Black Badge"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": "otp.verify.sms",
+        "summary": "Confirm the phone code (B2)",
+        "description": "The number is verified and the `phone` step is done.",
+        "x-1mm-status": "not-built",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BadgePhoneConfirm"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The application after the step.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadgeStepResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`code_expired`: Code expired",
+            "x-problem-codes": [
+              "code_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed; `code_wrong`: Code wrong",
+            "x-problem-codes": [
+              "validation",
+              "code_wrong"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/verification/liveness/session": {
+      "post": {
+        "tags": [
+          "Black Badge"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Start a face check (B5)",
+        "description": "Needs a current biometric consent, an accepted main photo and a try left (3, then manual review).",
+        "x-1mm-status": "not-built",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BadgeLivenessSessionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The vendor session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadgeLivenessSession"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`consent_missing`: Consent missing",
+            "x-problem-codes": [
+              "consent_missing"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`main_photo_required`: Main photo required",
+            "x-problem-codes": [
+              "main_photo_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/verification/liveness/result": {
+      "post": {
+        "tags": [
+          "Black Badge"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Record a face check result (B5)",
+        "description": "Safe to repeat: keyed on the vendor session. `manual_review: true` sends the check to a person.",
+        "x-1mm-status": "not-built",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BadgeLivenessResultRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The result and tries left.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadgeLivenessResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`provider_error`: Provider error",
+            "x-problem-codes": [
+              "provider_error"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/badge/submit": {
+      "post": {
+        "tags": [
+          "Black Badge"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Submit the application (B9)",
+        "description": "Needs a paid Black Badge transaction and every step done. A replay with the same `Idempotency-Key` returns the first answer.",
+        "x-1mm-status": "not-built",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Submitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadgeSubmitted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "x-problem-codes": [
+              "idempotency_key_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "`payment_required`: Payment required",
+            "x-problem-codes": [
+              "payment_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`restricted`: Account restricted; `suspended`: Account suspended",
+            "x-problem-codes": [
+              "restricted",
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`badge_steps_incomplete`: Badge steps incomplete; `badge_already_submitted`: Badge already submitted; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "x-problem-codes": [
+              "badge_steps_incomplete",
+              "badge_already_submitted",
+              "idempotency_key_reused",
+              "idempotency_in_progress"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/badge/status": {
+      "get": {
+        "tags": [
+          "Black Badge"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "The application status (B10)",
+        "x-1mm-status": "not-built",
+        "responses": {
+          "200": {
+            "description": "The status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadgeStatusView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/badge/fix": {
+      "post": {
+        "tags": [
+          "Black Badge"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Resubmit after a needed fix (B10)",
+        "description": "After the one step named by `fix_step` is redone; no new charge.",
+        "x-1mm-status": "not-built",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Submitted again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadgeSubmitted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "x-problem-codes": [
+              "idempotency_key_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`illegal_state`: Illegal state; `badge_steps_incomplete`: Badge steps incomplete; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "x-problem-codes": [
+              "illegal_state",
+              "badge_steps_incomplete",
+              "idempotency_key_reused",
+              "idempotency_in_progress"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/abuse-rules/pack": {
+      "get": {
+        "tags": [
+          "Member safety"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "The client abuse-rule pack",
+        "description": "Active `block_inline` keyword and regex rules, for instant feedback on nickname, bio and notes (GAP-MOD09-12). The server applies the same rules again; `flag`, `warn_receiver` and `auto_restrict` rules never appear. Answered with an `ETag` (the pack `version`); a matching `If-None-Match` is 304.",
+        "x-1mm-status": "not-built",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^(W\\/)?\"[\\x21\\x23-\\x7E]*\"$"
+            },
+            "required": false,
+            "name": "if-none-match",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The pack.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^(W\\/)?\"[\\x21\\x23-\\x7E]*\"$"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AbuseRulePack"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not changed since the `If-None-Match` version."
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/blocks": {
+      "post": {
+        "tags": [
+          "Member safety"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Block a member (H4)",
+        "description": "Instant and silent (rule 9): the pair stop seeing each other at once; the irreversible close (match blocked, conversation closed) runs once `undo_until` passes (TRX-004). Oneself is 422 `validation` (`self`); a member who does not exist to the caller is 404, the same answer whether or not the person exists. A pair already blocked by the caller answers the live block (200).",
+        "x-1mm-status": "not-built",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlockCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Already blocked: the live block.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Block"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Blocked; Undo until `undo_until`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Block"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/blocks/{id}": {
+      "delete": {
+        "tags": [
+          "Member safety"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Undo a block, or unblock (H4, H5)",
+        "description": "The caller's own block only (404 otherwise). Before `undo_until` it is an Undo (`undo_toast`): everything comes back and no wait is written. After it, an unblock (`blocked_list`): the pair can meet again in discovery after `block.rematch_hours` (rule 11). A repeat is a no-op.",
+        "x-1mm-status": "not-built",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Unblocked."
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/blocked": {
+      "get": {
+        "tags": [
+          "Member safety"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "The people the caller blocked (H5)",
+        "description": "Live blocks the caller made, newest first. The hidden list is MOD-07's `GET /v1/me/hidden`.",
+        "x-1mm-status": "not-built",
+        "parameters": [
+          {
+            "schema": {
+              "type": "number",
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of blocked members.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockedMemberPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/reports": {
+      "post": {
+        "tags": [
+          "Member safety"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": "reports.user",
+        "summary": "Report a person or content (H3)",
+        "description": "Rule 6: 20 a day (`reports.user`, 429); never oneself (422 `validation`, field code `self`). An unknown or inactive `reason_key` is 422 `validation` (`not_allowed`). A subject the caller cannot see, including one hidden by a block by the reported member, is 404 `not_found`; a member the caller has blocked can still be reported. Each screenshot is the caller's own completed `evidence` upload (404 otherwise; 409 `media_not_ready` while it is processing). Rules 2–5: severity and due time come from the reason; a report from a chat with `include_messages` freezes the last `reports.evidence_message_count` (50) messages, a call report its time and duration only; the report creates or joins one case. Rule 7: `also_block` files the report with `also_blocked` and blocks the reported member in the same transaction. An `Idempotency-Key` makes a retry answer the first report. The reported member is never told, by any channel (rule 1).",
+        "x-1mm-status": "not-built",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Filed. Quote `public_ref` to support.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportCreated"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`media_not_ready`: Media not ready; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "x-problem-codes": [
+              "media_not_ready",
+              "idempotency_key_reused",
+              "idempotency_in_progress"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/reports": {
+      "get": {
+        "tags": [
+          "Member safety"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "The caller's reports (H2, Safety centre)",
+        "description": "The caller's own reports, newest first: reference, reason, status and dates. A report never names the member it was about here.",
+        "x-1mm-status": "not-built",
+        "parameters": [
+          {
+            "schema": {
+              "type": "number",
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of reports.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyReportPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/age-check": {
+      "post": {
+        "tags": [
+          "Member safety"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Send ID for an age check",
+        "description": "Rule 19: answers an open age-check request on the caller's account with an ID image, the caller's own completed `evidence` upload (404 otherwise; 409 `media_not_ready` while it is processing). No open request is 409 `illegal_state`; an ID already sent and waiting for review is 409 `already_requested`. The case goes back to the queue for a reviewer.",
+        "x-1mm-status": "not-built",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgeCheckSubmit"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Sent; the request is under review.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgeCheck"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended",
+            "x-problem-codes": [
+              "suspended"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`media_not_ready`: Media not ready; `illegal_state`: Illegal state; `already_requested`: Already requested",
+            "x-problem-codes": [
+              "media_not_ready",
+              "illegal_state",
+              "already_requested"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/discovery/deck": {
+      "get": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "The discovery deck (D1)",
+        "description": "Up to 10 cards for the tab, the daily counter, and the scarcity, empty or opening-soon block when it applies (rules 12–17). At the daily cap: 402 `quota_exhausted` with `limit`, `used` and `upsell` (`B0` for unverified, `D15` Premium for verified Free; rule 11). `international` needs `discovery.international` (Gold).",
+        "x-1mm-status": "not-built",
+        "parameters": [
+          {
+            "schema": {
+              "$ref": "#/components/schemas/DeckTab"
+            },
+            "required": false,
+            "name": "tab",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of the deck.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Deck"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "`quota_exhausted`: Quota exhausted",
+            "x-problem-codes": [
+              "quota_exhausted"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`entitlement`: Entitlement required; `restricted`: Account restricted",
+            "x-problem-codes": [
+              "entitlement",
+              "restricted"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/specs/{userId}": {
+      "get": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "A spec profile (D4)",
+        "description": "The profile shaped by the viewer’s role (rule 18). Without the Black Badge: 403 `entitlement` (upsell `B0`; the pending action `open_profile` is stored). 404 for a blocked, hidden, restricted or unknown member.",
+        "x-1mm-status": "not-built",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "userId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The profile.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecProfile"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`entitlement`: Entitlement required",
+            "x-problem-codes": [
+              "entitlement"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/likes": {
+      "get": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Likes received or sent (D7)",
+        "description": "Received likes without `likes.see_who` come as a count and blurred items only, never an identity or a sharp image (rule 19). `sort` and `kinds` need `likes.sort_filter` (403 `entitlement`, upsell `D15` Premium). Reading a received page sets `seen_by_target_at` (rule 21).",
+        "x-1mm-status": "not-built",
+        "parameters": [
+          {
+            "schema": {
+              "$ref": "#/components/schemas/LikesDirection"
+            },
+            "required": true,
+            "name": "direction",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "$ref": "#/components/schemas/LikesSort"
+            },
+            "required": false,
+            "name": "sort",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^(like|somewhat|direct)(,(like|somewhat|direct))*$"
+            },
+            "required": false,
+            "name": "kinds",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LikesPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`entitlement`: Entitlement required",
+            "x-problem-codes": [
+              "entitlement"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/matches/{id}": {
+      "get": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "A match or maybe match (D5, MF1)",
+        "description": "The match, the other member’s card, `intro_expires_at` and the intro session id. Reading it sets the reader’s `seen_by_*_at` (rule 21). 404 when the reader is not a participant.",
+        "x-1mm-status": "not-built",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The match.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`entitlement`: Entitlement required",
+            "x-problem-codes": [
+              "entitlement"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/status": {
+      "put": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Set presence and the status note (D2)",
+        "description": "`invisible` needs `presence.invisible` (403 `entitlement`, upsell `D15` Gold). The note is at most 40 characters and passes the contact-detail filter (422 `validation`, field codes `too_long`, `contact_details`; rule 24). Naturally idempotent.",
+        "x-1mm-status": "not-built",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberStatus"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberStatusSaved"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`entitlement`: Entitlement required",
+            "x-problem-codes": [
+              "entitlement"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/spotlight": {
+      "get": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "My Spotlight turn (MF6)",
+        "description": "The live or next turn and its stats, for paid tiers (403 `entitlement` for Free, with the upsell). 404 `feature_disabled` while `spotlight.enabled` is off.",
+        "x-1mm-status": "not-built",
+        "responses": {
+          "200": {
+            "description": "The turn and the opt-out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpotlightView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`entitlement`: Entitlement required",
+            "x-problem-codes": [
+              "entitlement"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`feature_disabled`: Feature disabled",
+            "x-problem-codes": [
+              "feature_disabled"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/spotlight": {
+      "put": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Opt out of Spotlight (MF6)",
+        "description": "`profiles.spotlight_opt_out`. 404 `feature_disabled` while `spotlight.enabled` is off. Naturally idempotent.",
+        "x-1mm-status": "not-built",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpotlightOptOut"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpotlightOptOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`entitlement`: Entitlement required",
+            "x-problem-codes": [
+              "entitlement"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`feature_disabled`: Feature disabled",
+            "x-problem-codes": [
+              "feature_disabled"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
             ],
             "content": {
               "application/problem+json": {

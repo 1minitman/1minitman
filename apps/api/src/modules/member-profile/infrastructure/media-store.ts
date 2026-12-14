@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import type { MediaAssetRow, MediaStore, MediaTx, NewUpload } from '../application/ports';
 import { readConfigValue, readMediaSlots } from './profile-store';
 import { recomputeProfileStrength } from './strength';
+import type { VariantSigner } from './variant-signer';
 
 // PostgreSQL side of the member's media (MOD-04-API-04). `media_assets`, `profile_media` and
 // `moderation_cases` have no row-level policy: every query names the member's id itself. Each
@@ -24,7 +25,7 @@ const first = (rows: Record<string, unknown>[]): MediaAssetRow | null =>
   rows[0] ? assetOf(rows[0]) : null;
 
 /** One member's media rows in an open member transaction. */
-export const mediaTx = (tx: Tx, memberId: string): MediaTx => {
+export const mediaTx = (tx: Tx, memberId: string, signer?: VariantSigner): MediaTx => {
   const member = sql`${memberId}::uuid`;
   return {
     config: (key) => readConfigValue(tx, key),
@@ -99,7 +100,7 @@ export const mediaTx = (tx: Tx, memberId: string): MediaTx => {
          WHERE id = ${mediaId}::uuid AND user_id = ${member} AND status = 'quarantine'`);
     },
 
-    slots: () => readMediaSlots(tx, memberId),
+    slots: () => readMediaSlots(tx, memberId, signer),
 
     async appendSlot(mediaId, kind) {
       await tx.execute(sql`
@@ -182,13 +183,16 @@ export const mediaTx = (tx: Tx, memberId: string): MediaTx => {
   };
 };
 
-export const postgresMediaStore = (database: Database): MediaStore => ({
+export const postgresMediaStore = (
+  database: Database,
+  deps: { signer?: VariantSigner } = {},
+): MediaStore => ({
   inTransaction: (memberId, run) =>
     withMemberTx(database, memberId, async (tx) => {
       // The member's media lock, held to the end of the transaction.
       await tx.execute(
         sql`SELECT pg_advisory_xact_lock(hashtextextended(${`media:${memberId}`}, 0))`,
       );
-      return run(mediaTx(tx, memberId));
+      return run(mediaTx(tx, memberId, deps.signer));
     }),
 });
