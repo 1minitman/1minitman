@@ -468,10 +468,11 @@ export interface components {
                 gold: components["schemas"]["PlanCompareCell"];
             };
         };
+        /** @description The client shows the copy key’s text when copy_key is set, otherwise the value (unlimited when unlimited is true). */
         PlanCompareCell: {
             /** @description The cell’s copy key as `plan_compare_rows` holds it; `null` where none is set. */
             copy_key: string | null;
-            /** @description The value from the row’s source: the entitlement matrix for the plan’s role (Free is role ACTIVE, verified free; Premium and Gold `plans.grants_role`), or the row’s remote config key, the same for every plan. `null` when the row has no source, the value is not set, or it is unlimited (see `unlimited`). */
+            /** @description From the entitlement matrix when the row has an entitlement key, else from its public config key. The matrix is read for the plan’s role (Free is role ACTIVE, verified free; Premium and Gold `plans.grants_role`); a config value is the same for every plan. `null` when the row has no source, the value is not set or not public, or it is unlimited (see `unlimited`). */
             value: boolean | number | string | null;
             /** @description True when the matrix holds `null` for the role: no limit. */
             unlimited: boolean;

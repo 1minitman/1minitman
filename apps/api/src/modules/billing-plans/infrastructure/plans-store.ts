@@ -37,7 +37,8 @@ export const postgresPlansStore = (database: Database): PlansStore => ({
 
   async compareRows(freeRole) {
     // Each source as JSON text: SQL NULL when there is no value, 'null' for the matrix's
-    // unlimited. Premium and Gold read the role their plan grants.
+    // unlimited. Premium and Gold read the role their plan grants. Only a public remote config
+    // key is read: these routes are shared-cached, so an internal key reads as unset.
     return (await database.db.execute(sql`
       SELECT r.key, r.label_key, r.note_key, r.free_value_key, r.premium_value_key,
              r.gold_value_key, r.feature_flag, r.entitlement_key, r.remote_config_key,
@@ -48,7 +49,8 @@ export const postgresPlansStore = (database: Database): PlansStore => ({
                WHERE e.entitlement_key = r.entitlement_key AND p.code = 'premium') AS premium_source,
              (SELECT e.value::text FROM role_entitlements e JOIN plans p ON p.grants_role = e.role
                WHERE e.entitlement_key = r.entitlement_key AND p.code = 'gold') AS gold_source,
-             (SELECT c.value::text FROM remote_config c WHERE c.key = r.remote_config_key)
+             (SELECT c.value::text FROM remote_config c
+               WHERE c.key = r.remote_config_key AND c.is_public)
                AS config_source
         FROM plan_compare_rows r WHERE r.is_active
        ORDER BY r.sort, r.key`)) as unknown as CompareRowData[];

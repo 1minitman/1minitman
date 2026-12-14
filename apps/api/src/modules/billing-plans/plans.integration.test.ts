@@ -21,6 +21,9 @@ const FLAG_ON = 'zz.p0506.on';
 const FLAG_OFF = 'zz.p0506.off';
 const ROW_ON = 'zz_p_plans_on';
 const ROW_OFF = 'zz_p_plans_off';
+const ROW_PUBLIC_CFG = 'zz_p_plans_cfg_public';
+const ROW_PRIVATE_CFG = 'zz_p_plans_cfg_private';
+const ROW_BOTH = 'zz_p_plans_both';
 
 /** Reads straight from the database: no cache in front, so a changed value shows at once. */
 const noCache = {
@@ -53,7 +56,8 @@ describe.skipIf(!memberUrl || !ownerUrl)('the plans read on PostgreSQL', () => {
   });
 
   afterAll(async () => {
-    await owner`DELETE FROM plan_compare_rows WHERE key IN (${ROW_ON}, ${ROW_OFF})`;
+    await owner`DELETE FROM plan_compare_rows
+                 WHERE key IN (${ROW_ON}, ${ROW_OFF}, ${ROW_PUBLIC_CFG}, ${ROW_PRIVATE_CFG}, ${ROW_BOTH})`;
     await owner`DELETE FROM feature_flags WHERE key IN (${FLAG_ON}, ${FLAG_OFF})`;
     await owner`DELETE FROM prices WHERE provider_product_id IN (${REAL_ID}, ${OFF_ID}, ${CLOSED_ID})`;
     await owner.end();
@@ -170,6 +174,52 @@ describe.skipIf(!memberUrl || !ownerUrl)('the plans read on PostgreSQL', () => {
     expect(keys).not.toContain('calls_audio_video');
     const member = await get('/v1/plans');
     expect('compare_rows' in member.body).toBe(false);
+  });
+
+  test('a compare row reads only a public remote config key; an internal one reads as unset', async () => {
+    // billing.store_manage_url.app_store is public (0113); plans.cache_max_age_seconds is not (0117).
+    await owner`
+      INSERT INTO plan_compare_rows (key, label_key, remote_config_key, sort) VALUES
+        (${ROW_PUBLIC_CFG}, 'compare.zz_cfg_public', 'billing.store_manage_url.app_store', 910),
+        (${ROW_PRIVATE_CFG}, 'compare.zz_cfg_private', 'plans.cache_max_age_seconds', 911)`;
+    const { body } = await get('/public/v1/plans');
+    const row = (key: string) => body.compare_rows!.find((r) => r.key === key)!.values;
+    const url = 'https://apps.apple.com/account/subscriptions';
+    for (const plan of ['free', 'premium', 'gold'] as const) {
+      expect(row(ROW_PUBLIC_CFG)[plan]).toEqual({ copy_key: null, value: url, unlimited: false });
+      expect(row(ROW_PRIVATE_CFG)[plan]).toEqual({ copy_key: null, value: null, unlimited: false });
+    }
+    expect(JSON.stringify(body)).not.toContain('"value":300');
+  });
+
+  test('Premium and Gold each read their own role; free reads ACTIVE', async () => {
+    const { body } = await get('/public/v1/plans');
+    const row = (key: string) => body.compare_rows!.find((r) => r.key === key)!.values;
+    // discovery.international: CLASSIC false, SUPER true.
+    expect(row('discovery_international')).toEqual({
+      free: { copy_key: null, value: false, unlimited: false },
+      premium: { copy_key: null, value: false, unlimited: false },
+      gold: { copy_key: null, value: true, unlimited: false },
+    });
+    // chat.open_conversations: ACTIVE 0, CLASSIC 20, SUPER unlimited.
+    expect(row('chat_open_conversations')).toEqual({
+      free: { copy_key: null, value: 0, unlimited: false },
+      premium: { copy_key: null, value: 20, unlimited: false },
+      gold: { copy_key: null, value: null, unlimited: true },
+    });
+  });
+
+  test('a row with both an entitlement key and a config key takes the matrix value', async () => {
+    await owner`
+      INSERT INTO plan_compare_rows (key, label_key, entitlement_key, remote_config_key, sort)
+      VALUES (${ROW_BOTH}, 'compare.zz_both', 'discovery.international',
+              'billing.store_manage_url.app_store', 912)`;
+    const { body } = await get('/public/v1/plans');
+    expect(body.compare_rows!.find((r) => r.key === ROW_BOTH)!.values).toEqual({
+      free: { copy_key: null, value: false, unlimited: false },
+      premium: { copy_key: null, value: false, unlimited: false },
+      gold: { copy_key: null, value: true, unlimited: false },
+    });
   });
 
   test('a closed price (valid_to set) never shows', async () => {
