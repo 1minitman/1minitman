@@ -116,7 +116,7 @@ export const createAccountRepository = (database: Database): AccountRepository =
     async me(memberId) {
       return withMemberTx(database, memberId, async (tx) => {
         const [row] = await tx.execute<Record<string, unknown>>(sql`
-          SELECT id::text AS id, email::text AS email,
+          SELECT id::text AS id, member_email(id)::text AS email,
                  email_verified_at::text AS email_verified_at, first_name, last_name,
                  status::text AS status, role::text AS role, plan::text AS plan, is_verified,
                  onboarding_step, onboarding_completed_at::text AS onboarding_completed_at,

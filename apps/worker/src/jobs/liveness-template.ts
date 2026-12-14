@@ -1,0 +1,235 @@
+import {
+  recomputeProfileStrength,
+  strengthPlanOfRole,
+  withWorkerTx,
+  type Database,
+  type Tx,
+} from '@1minitman/db';
+import { getObjectBytes } from '@1minitman/storage';
+import { sql } from 'drizzle-orm';
+import { z } from 'zod';
+import type { FaceMatcher } from '../media/ports';
+import type { MediaStorage } from '../media/settings';
+import { defineJob } from '../platform/job';
+import {
+  FACE_TEMPLATE_REF_COLUMN,
+  type LivenessTemplateSettings,
+} from '../verification/liveness-template';
+
+// MOD-06-WRK-followup-liveness-template (P-0423, TRX-226; MOD-06 rule 10, TRX-199): after a face
+// check passes, the worker
+//   1. stores the vendor's template reference, sealed, in `face_templates` (latest biometric
+//      consent; a new pass rotates it);
+//   2. links the member to any other account whose live or ban-retained template has the same
+//      fingerprint (`identity_links`, `face`, for A11d's duplicates review), and a match with a
+//      ban-retained template sends the session to manual review, so the application cannot be
+//      decided automatically while that link is unreviewed;
+//   3. matches the member's active photos and clips against the new template: a photo accepted
+//      before the face check (no template then, so no match was required) that does not match
+//      follows rule 10 (slot removed, kept for review); one for manual review is hidden with a
+//      `face_mismatch_review` case. The member is not told yet: no template exists (GAP-MOD06-21).
+// The API marks the session passed; the poller below feeds this job, so nothing enqueues in the
+// API (the same pattern as media.process).
+
+export const LIVENESS_TEMPLATE_JOB = 'liveness.template';
+export const LivenessTemplateJobSchema = z.strictObject({ session_id: z.uuid() });
+
+/**
+ * Passed sessions whose template is not stored yet (no template at least as new as the pass), for a
+ * member whose latest biometric consent is a grant given no later than the pass: a withdrawal
+ * (which deletes the template, P-0416) is never undone by an older pass, and a pass from before a
+ * new grant does not count (review on #413).
+ */
+export const TEMPLATE_DUE = sql`
+  ls.status = 'pass' AND ls.completed_at IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM face_templates f
+                   WHERE f.user_id = ls.user_id AND f.deleted_at IS NULL
+                     AND COALESCE(f.rotated_at, f.created_at) >= ls.completed_at)
+  AND EXISTS (SELECT 1 FROM (SELECT c.action, c.created_at FROM consent_records c
+                              WHERE c.user_id = ls.user_id AND c.kind = 'biometric'
+                              ORDER BY c.created_at DESC, c.id DESC LIMIT 1) latest
+               WHERE latest.action = 'granted' AND latest.created_at <= ls.completed_at)`;
+
+interface SessionRow {
+  id: string;
+  user_id: string;
+  vendor: string;
+  vendor_session_id: string;
+}
+
+interface AssetRow {
+  id: string;
+  kind: 'photo' | 'clip';
+  review_key: string | null;
+  review_mime: string | null;
+}
+
+export interface LivenessTemplateDeps {
+  settings: () => LivenessTemplateSettings;
+  storage: () => MediaStorage;
+  faceMatcher: () => FaceMatcher;
+}
+
+const loadSession = async (database: Database, id: string): Promise<SessionRow | null> => {
+  const [row] = await withWorkerTx(database, (tx) =>
+    tx.execute<Record<string, unknown>>(sql`
+      SELECT ls.id::text AS id, ls.user_id::text AS user_id, ls.vendor, ls.vendor_session_id
+        FROM liveness_sessions ls WHERE ls.id = ${id}::uuid AND ${TEMPLATE_DUE}`),
+  );
+  return (row as unknown as SessionRow) ?? null;
+};
+
+/** The member's active photos and clips, with the rendition the matcher looks at. */
+const activeMedia = async (database: Database, userId: string): Promise<AssetRow[]> =>
+  withWorkerTx(
+    database,
+    async (tx) =>
+      (await tx.execute<Record<string, unknown>>(sql`
+      SELECT id::text AS id, kind::text AS kind, variants -> 'review' ->> 'key' AS review_key,
+             variants -> 'review' ->> 'mime' AS review_mime
+        FROM media_assets
+       WHERE user_id = ${userId}::uuid AND status = 'active' AND deleted_at IS NULL
+         AND kind IN ('photo', 'clip')
+       ORDER BY created_at`)) as unknown as AssetRow[],
+  );
+
+const openCase = (tx: Tx, userId: string, assetId: string) =>
+  tx.execute(sql`
+    INSERT INTO moderation_cases (kind, subject_user_id, source_table, source_id, country, sla_due_at)
+    SELECT 'face_mismatch_review', u.id, 'media_assets', ${assetId}::uuid, u.country,
+           now() + make_interval(hours => COALESCE((
+             SELECT (value #>> '{}')::int FROM remote_config WHERE key = 'media.review_sla_hours'), 24))
+      FROM users u WHERE u.id = ${userId}::uuid
+    ON CONFLICT (kind, source_table, source_id) DO NOTHING`);
+
+export const createLivenessTemplate = (deps: LivenessTemplateDeps) =>
+  defineJob({
+    name: LIVENESS_TEMPLATE_JOB,
+    payload: LivenessTemplateJobSchema,
+    async handle({ session_id: sessionId }, { database, logger, signal }) {
+      const session = await loadSession(database, sessionId);
+      if (!session) return;
+      const { cipher, source } = deps.settings();
+      if (!cipher)
+        throw new Error('field encryption is not configured: the template cannot be sealed');
+      const fetched = await source.fetchTemplate({
+        vendor: session.vendor,
+        vendorSessionId: session.vendor_session_id,
+        ...(signal ? { signal } : {}),
+      });
+      const sealed = await cipher.encrypt(
+        FACE_TEMPLATE_REF_COLUMN,
+        session.user_id,
+        fetched.templateRef,
+      );
+
+      const linked = await withWorkerTx(database, async (tx) => {
+        // Taken again under a lock: another attempt may have stored it first.
+        const [still] = await tx.execute(sql`
+          SELECT 1 FROM liveness_sessions ls WHERE ls.id = ${session.id}::uuid AND ${TEMPLATE_DUE}
+             FOR UPDATE OF ls`);
+        if (!still) return null;
+        const fingerprint = fetched.dedupeFingerprint
+          ? Buffer.from(fetched.dedupeFingerprint)
+          : null;
+        await tx.execute(sql`
+          INSERT INTO face_templates (user_id, vendor, vendor_template_ref_enc, dedupe_fingerprint,
+                                      consent_record_id)
+          VALUES (${session.user_id}::uuid, ${session.vendor}, ${Buffer.from(sealed)}, ${fingerprint},
+                  (SELECT id FROM consent_records
+                    WHERE user_id = ${session.user_id}::uuid AND kind = 'biometric' AND action = 'granted'
+                    ORDER BY created_at DESC, id DESC LIMIT 1))
+          ON CONFLICT (user_id) DO UPDATE
+             SET vendor = EXCLUDED.vendor, vendor_template_ref_enc = EXCLUDED.vendor_template_ref_enc,
+                 dedupe_fingerprint = EXCLUDED.dedupe_fingerprint,
+                 consent_record_id = EXCLUDED.consent_record_id, rotated_at = now(), deleted_at = NULL`);
+        if (!fingerprint) return { links: 0, banned: false };
+        const matches = await tx.execute<{ user_id: string; banned: boolean }>(sql`
+          SELECT user_id::text AS user_id, (deleted_at IS NOT NULL AND retained_for_ban) AS banned
+            FROM face_templates
+           WHERE dedupe_fingerprint = ${fingerprint} AND user_id <> ${session.user_id}::uuid
+             AND (deleted_at IS NULL OR retained_for_ban)`);
+        for (const match of matches) {
+          await tx.execute(sql`
+            INSERT INTO identity_links (user_id, linked_user_id, link_type, confidence)
+            VALUES (LEAST(${session.user_id}::uuid, ${match.user_id}::uuid),
+                    GREATEST(${session.user_id}::uuid, ${match.user_id}::uuid), 'face', 1)
+            ON CONFLICT (user_id, linked_user_id, link_type) DO NOTHING`);
+        }
+        // Linked to a banned account's kept template, or to any account under a ban: no automatic
+        // decision while A11d's review is open (coordinator, 12 Dec 2026).
+        const banned = matches.some((match) => match.banned)
+          ? true
+          : matches.length > 0 &&
+            (
+              await tx.execute<{ banned: boolean }>(sql`
+                SELECT EXISTS (SELECT 1 FROM users WHERE status = 'banned'
+                                 AND id IN (${sql.join(
+                                   matches.map((m) => sql`${m.user_id}::uuid`),
+                                   sql`, `,
+                                 )})) AS banned`)
+            )[0]?.banned === true;
+        if (banned) {
+          await tx.execute(
+            sql`UPDATE liveness_sessions SET sent_to_manual_review = true WHERE id = ${session.id}::uuid`,
+          );
+        }
+        return { links: matches.length, banned };
+      });
+      if (!linked) return;
+
+      // The re-match: media accepted before there was a template to match against.
+      const storage = deps.storage();
+      const matcher = deps.faceMatcher();
+      let mismatched = 0;
+      for (const asset of await activeMedia(database, session.user_id)) {
+        if (!asset.review_key || !storage.ok) continue;
+        const bytes = await getObjectBytes(
+          storage.targets.variants,
+          asset.review_key,
+          signal ? { signal } : {},
+        );
+        if (!bytes) continue;
+        const face = await matcher.compare({
+          userId: session.user_id,
+          kind: asset.kind,
+          rendition: {
+            name: 'review',
+            mime: asset.review_mime ?? 'application/octet-stream',
+            bytes,
+          },
+        });
+        if (face.result !== 'no_match' && face.result !== 'manual_review') continue;
+        mismatched += 1;
+        await withWorkerTx(database, async (tx) => {
+          const [still] = await tx.execute(sql`
+            SELECT 1 FROM media_assets WHERE id = ${asset.id}::uuid AND status = 'active' FOR UPDATE`);
+          if (!still) return;
+          // Rule 10: no longer shown; it waits for the member's review request or a moderator.
+          await tx.execute(sql`
+            UPDATE media_assets SET face_match = ${face.result}::face_match_t,
+                   face_match_score = ${face.score}, face_count = ${face.faceCount}, status = 'processing'
+             WHERE id = ${asset.id}::uuid`);
+          if (face.result === 'no_match') {
+            await tx.execute(sql`DELETE FROM profile_media WHERE media_id = ${asset.id}::uuid`);
+          } else {
+            await tx.execute(sql`
+              UPDATE profile_media SET hidden_reason = 'moderation'
+               WHERE media_id = ${asset.id}::uuid AND NOT is_main`);
+            await openCase(tx, session.user_id, asset.id);
+          }
+          await recomputeProfileStrength(
+            tx,
+            session.user_id,
+            await strengthPlanOfRole(tx, session.user_id),
+          );
+        });
+      }
+      logger.info('face template stored', {
+        session_id: session.id,
+        links: linked.links,
+        manual_review: linked.banned,
+        mismatched,
+      });
+    },
+  });
