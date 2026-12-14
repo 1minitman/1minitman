@@ -1,0 +1,398 @@
+import { createDatabase, type Database } from '@1minitman/db';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { sql } from 'drizzle-orm';
+import { ProblemError } from '../../platform/errors';
+import { createLogger } from '../../platform/logger';
+import type { AbuseCheck } from './application/abuse-rules';
+import { createReports, type Reports } from './application/reports';
+import { postgresReportStore } from './infrastructure/report-store';
+
+// MOD-09-API-04 (P-0486) on PostgreSQL: the report service with the real store, as the member
+// API's login. MOD-09 rules 1, 2, 3, 5, 7 and 8, screenshots and the caller's own list. The block
+// of rule 7 is P-0484's `blockMember`; here a recording function stands in for it, called with the
+// report's own transaction. Members are made and deleted by the worker's login.
+
+const urls = {
+  member: process.env.DATABASE_URL,
+  worker: process.env.WORKER_DATABASE_URL,
+};
+const ready = Boolean(urls.member && urls.worker);
+const ci = !['', 'false', '0'].includes(process.env.CI?.trim().toLowerCase() ?? '');
+if (ci && !ready) throw new Error('Report tests need DATABASE_URL and WORKER_DATABASE_URL in CI');
+
+describe.skipIf(!ready)('MOD-09-API-04: reports on PostgreSQL', () => {
+  let member: Database;
+  let worker: Database;
+  let reports: Reports;
+  const evaluated: AbuseCheck[] = [];
+  const announced: { id: string; reason: string; actorId: string }[] = [];
+  const users: string[] = [];
+
+  const person = async () => {
+    const id = crypto.randomUUID();
+    users.push(id);
+    await worker.db.execute(sql`INSERT INTO users (id, email, first_name, country)
+                                VALUES (${id}::uuid, ${`rep-${id}@example.invalid`}, 'Synthetic', 'NG')`);
+    return id;
+  };
+
+  const chat = async (a: string, b: string, bodies: string[] = ['hello']) => {
+    // One live thread per pair with user_a < user_b; a `match` thread needs a match row, so these
+    // are Direct Spec threads.
+    const id = crypto.randomUUID();
+    const [low, high] = a < b ? [a, b] : [b, a];
+    const messageIds: string[] = [];
+    await worker.db.transaction(async (tx) => {
+      await tx.execute(sql`INSERT INTO conversations (id, kind, user_a, user_b)
+                           VALUES (${id}::uuid, 'direct_spec', ${low}::uuid, ${high}::uuid)`);
+      await tx.execute(sql`INSERT INTO conversation_participants (conversation_id, user_id)
+                           VALUES (${id}::uuid, ${a}::uuid), (${id}::uuid, ${b}::uuid)`);
+      for (const [i, body] of bodies.entries()) {
+        const messageId = crypto.randomUUID();
+        messageIds.push(messageId);
+        await tx.execute(sql`INSERT INTO messages (conversation_id, id, created_at, sender_id, body)
+                             VALUES (${id}::uuid, ${messageId}::uuid,
+                                     now() - make_interval(mins => ${bodies.length - i}), ${b}::uuid, ${body})`);
+      }
+    });
+    return { id, messageIds };
+  };
+
+  const one = async <T extends Record<string, unknown>>(query: ReturnType<typeof sql>) =>
+    (await worker.db.execute<T>(query))[0];
+
+  const refusal = async (run: () => Promise<unknown>) => {
+    try {
+      await run();
+    } catch (error) {
+      if (error instanceof ProblemError) return error.code;
+      throw error;
+    }
+    return null;
+  };
+
+  const base = {
+    context: 'chat_actions' as const,
+    include_messages: true,
+    also_block: false,
+    screenshot_media_ids: [],
+  };
+
+  beforeAll(() => {
+    member = createDatabase({ url: urls.member!, surface: 'member', appEnv: 'local', max: 2 });
+    worker = createDatabase({ url: urls.worker!, surface: 'worker', appEnv: 'local', max: 2 });
+    reports = createReports({
+      store: postgresReportStore(member, { undoSeconds: () => 6 }),
+      announce: async (conversation, reason, actorId) => {
+        announced.push({ id: conversation.id, reason, actorId });
+      },
+      abuse: {
+        evaluate: async (check) => {
+          evaluated.push(check);
+          return { matches: [], blocked: false };
+        },
+      },
+      logger: createLogger('error'),
+    });
+  });
+
+  afterAll(async () => {
+    await withSharedTablesLock(async () => {
+      // The cases these reports opened (no foreign key to the report), then the reports: a report
+      // about a person keeps the person (`reports` CHECK, GAP-MOD09-39), then the members.
+      await worker.sql`DELETE FROM moderation_cases
+                          WHERE kind = 'report' AND subject_user_id = ANY(${users}::uuid[])`;
+      await worker.sql`DELETE FROM reports
+                          WHERE reporter_id = ANY(${users}::uuid[]) OR reported_user_id = ANY(${users}::uuid[])`;
+      await worker.sql`DELETE FROM users WHERE id = ANY(${users}::uuid[])`;
+    }, urls.worker);
+    await member.close();
+    await worker.close();
+  }, 120_000);
+
+  test('rule 2 and rule 5: severity and due time from the reason; one open case per reported member', async () => {
+    const [a, b, target] = [await person(), await person(), await person()];
+    const first = await reports.file(a, {
+      ...base,
+      subject_type: 'user',
+      reported_user_id: target,
+      reason_key: 'fake',
+    });
+    expect(first.status).toBe('open');
+    expect(first.public_ref).toMatch(/^R-[1-9][0-9]*$/);
+    await reports.file(b, {
+      ...base,
+      subject_type: 'user',
+      reported_user_id: target,
+      reason_key: 'harass',
+    });
+    const rows = await worker.db.execute<{
+      severity: number;
+      minutes: number;
+      case_id: string;
+    }>(sql`
+      SELECT severity, round(extract(epoch FROM sla_due_at - created_at) / 60)::int AS minutes,
+             case_id::text FROM reports WHERE reported_user_id = ${target}::uuid ORDER BY created_at`);
+    expect(rows.map((r) => [r.severity, r.minutes])).toEqual([
+      [3, 1440],
+      [5, 60],
+    ]);
+    expect(new Set(rows.map((r) => r.case_id)).size).toBe(1);
+    const kase = await one<{
+      kind: string;
+      priority: number;
+      minutes: number;
+      country: string;
+      status: string;
+    }>(sql`
+      SELECT kind::text, priority, status::text, country::text,
+             round(extract(epoch FROM sla_due_at - created_at) / 60)::int AS minutes
+        FROM moderation_cases WHERE id = ${rows[0]!.case_id}::uuid`);
+    // Joined: the higher priority and the earlier due time.
+    expect(kase).toMatchObject({ kind: 'report', priority: 5, status: 'queued', country: 'NG' });
+    expect(kase!.minutes).toBeLessThanOrEqual(61);
+  });
+
+  test('rule 1: a member who blocked the caller is unknown to them; one the caller blocked can be reported', async () => {
+    const [me, blocker, blockedByMe] = [await person(), await person(), await person()];
+    await worker.db.execute(sql`
+      INSERT INTO blocks (blocker_id, blocked_id, surface)
+      VALUES (${blocker}::uuid, ${me}::uuid, 'chat_actions'), (${me}::uuid, ${blockedByMe}::uuid, 'chat_actions')`);
+    const unknown = crypto.randomUUID();
+    for (const target of [blocker, unknown]) {
+      expect(
+        await refusal(() =>
+          reports.file(me, {
+            ...base,
+            subject_type: 'user',
+            reported_user_id: target,
+            reason_key: 'harass',
+          }),
+        ),
+      ).toBe('not_found');
+    }
+    expect(
+      (
+        await reports.file(me, {
+          ...base,
+          subject_type: 'user',
+          reported_user_id: blockedByMe,
+          reason_key: 'harass',
+        })
+      ).status,
+    ).toBe('open');
+    const count = await one<{ n: number }>(
+      sql`SELECT count(*)::int AS n FROM reports WHERE reporter_id = ${me}::uuid`,
+    );
+    expect(count!.n).toBe(1);
+  });
+
+  test('rule 6: nobody reports themselves', async () => {
+    const me = await person();
+    expect(
+      await refusal(() =>
+        reports.file(me, {
+          ...base,
+          subject_type: 'user',
+          reported_user_id: me,
+          reason_key: 'harass',
+        }),
+      ),
+    ).toBe('validation');
+  });
+
+  test('rule 3: a chat report freezes the pair’s messages; without a conversation it asks for none', async () => {
+    const [me, them, stranger] = [await person(), await person(), await person()];
+    await chat(me, them, ['one', 'two']);
+    await reports.file(me, {
+      ...base,
+      subject_type: 'user',
+      reported_user_id: them,
+      reason_key: 'harass',
+    });
+    const evidence = await one<{ kind: string; n: number }>(sql`
+      SELECT e.kind, jsonb_array_length(e.snapshot) AS n FROM report_evidence e
+        JOIN reports r ON r.id = e.report_id WHERE r.reporter_id = ${me}::uuid`);
+    expect(evidence).toEqual({ kind: 'message_snapshot', n: 2 });
+    await reports.file(me, {
+      ...base,
+      subject_type: 'user',
+      reported_user_id: stranger,
+      reason_key: 'harass',
+    });
+    const asked = await one<{ include_messages: boolean; evidence: number }>(sql`
+      SELECT r.include_messages, (SELECT count(*)::int FROM report_evidence e WHERE e.report_id = r.id) AS evidence
+        FROM reports r WHERE r.reporter_id = ${me}::uuid AND r.reported_user_id = ${stranger}::uuid`);
+    expect(asked).toEqual({ include_messages: false, evidence: 0 });
+  });
+
+  test('rule 3: a message in a conversation the caller hid can still be reported, and is frozen', async () => {
+    const [me, them] = [await person(), await person()];
+    const c = await chat(me, them, ['send money']);
+    await worker.db.execute(sql`UPDATE conversation_participants SET hidden_at = now()
+                                 WHERE conversation_id = ${c.id}::uuid AND user_id = ${me}::uuid`);
+    await reports.file(me, {
+      ...base,
+      subject_type: 'message',
+      subject_id: c.messageIds[0],
+      reason_key: 'money',
+    });
+    const frozen = await one<{ reported: string; bodies: string[] }>(sql`
+      SELECT r.reported_user_id::text AS reported,
+             ARRAY(SELECT x ->> 'body' FROM jsonb_array_elements(e.snapshot) x) AS bodies
+        FROM reports r JOIN report_evidence e ON e.report_id = r.id WHERE r.reporter_id = ${me}::uuid`);
+    expect(frozen).toEqual({ reported: them, bodies: ['send money'] });
+  });
+
+  test('rule 3: a call report freezes its time and duration only', async () => {
+    const [me, them] = [await person(), await person()];
+    const c = await chat(me, them, []);
+    const callId = crypto.randomUUID();
+    await worker.db.execute(sql`
+      INSERT INTO calls (id, conversation_id, caller_id, callee_id, kind, daily_room_name, status, duration_s)
+      VALUES (${callId}::uuid, ${c.id}::uuid, ${them}::uuid, ${me}::uuid, 'audio', ${`room-${callId}`}, 'ended', 42)`);
+    await reports.file(me, {
+      ...base,
+      context: 'call',
+      subject_type: 'call',
+      subject_id: callId,
+      reason_key: 'harass',
+      include_messages: false,
+    });
+    const snap = await one<{ snapshot: Record<string, unknown> }>(sql`
+      SELECT e.snapshot FROM report_evidence e JOIN reports r ON r.id = e.report_id
+       WHERE r.reporter_id = ${me}::uuid AND e.kind = 'call_metadata'`);
+    expect(Object.keys(snap!.snapshot).sort()).toEqual([
+      'answered_at',
+      'duration_s',
+      'ended_at',
+      'started_at',
+    ]);
+    expect(snap!.snapshot.duration_s).toBe(42);
+  });
+
+  test('rule 7: also_block files the report and blocks the member in one transaction', async () => {
+    const [me, them] = [await person(), await person()];
+    const c = await chat(me, them, ['hi']);
+    await reports.file(me, {
+      ...base,
+      subject_type: 'user',
+      reported_user_id: them,
+      reason_key: 'harass',
+      also_block: true,
+    });
+    const row = await one<{
+      also_blocked: boolean;
+      surface: string;
+      hidden: number;
+      state: string;
+    }>(sql`
+      SELECT r.also_blocked, b.surface,
+             (SELECT count(*)::int FROM conversation_participants p
+               WHERE p.conversation_id = ${c.id}::uuid AND p.hidden_at IS NOT NULL) AS hidden,
+             (SELECT state::text FROM conversations WHERE id = ${c.id}::uuid) AS state
+        FROM reports r JOIN blocks b ON b.blocker_id = r.reporter_id AND b.blocked_id = r.reported_user_id
+       WHERE r.reporter_id = ${me}::uuid`);
+    // Inside the undo window the pair is hidden and the chat stays open (TRX-004): nothing to announce.
+    expect(row).toEqual({ also_blocked: true, surface: 'report', hidden: 2, state: 'open' });
+    expect(announced.filter((a) => a.actorId === me)).toEqual([]);
+  });
+
+  test('rule 1: a deleted member is unknown; with also_block nothing is filed or blocked', async () => {
+    const me = await person();
+    const gone = await person();
+    await worker.db.execute(sql`UPDATE users SET deleted_at = now() WHERE id = ${gone}::uuid`);
+    // A deleted member is unknown before anything is written: no report, no block.
+    expect(
+      await refusal(() =>
+        reports.file(me, {
+          ...base,
+          subject_type: 'user',
+          reported_user_id: gone,
+          reason_key: 'harass',
+          also_block: true,
+        }),
+      ),
+    ).toBe('not_found');
+    const count = await one<{ n: number }>(
+      sql`SELECT count(*)::int AS n FROM reports WHERE reporter_id = ${me}::uuid`,
+    );
+    expect(count!.n).toBe(0);
+  });
+
+  test('rule 8: a money report writes the trust signal and is counted once per reporter', async () => {
+    const [me, them] = [await person(), await person()];
+    for (let i = 0; i < 2; i += 1) {
+      await reports.file(me, {
+        ...base,
+        subject_type: 'user',
+        reported_user_id: them,
+        reason_key: 'money',
+        include_messages: false,
+      });
+    }
+    const signals = await one<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM trust_signals WHERE user_id = ${them}::uuid AND signal = 'money_report'`);
+    expect(signals!.n).toBe(2);
+    expect(evaluated.filter((c) => c.userId === them).map((c) => c.surface)).toEqual(['report']);
+  });
+
+  test('screenshots: the caller’s own ready evidence upload is attached', async () => {
+    const [me, them] = [await person(), await person()];
+    const media = crypto.randomUUID();
+    await worker.db.execute(sql`
+      INSERT INTO media_assets (id, user_id, kind, storage_key, mime_type, bytes, status)
+      VALUES (${media}::uuid, ${me}::uuid, 'evidence', ${`test/${media}`}, 'image/png', 10, 'active')`);
+    await reports.file(me, {
+      ...base,
+      subject_type: 'user',
+      reported_user_id: them,
+      reason_key: 'harass',
+      screenshot_media_ids: [media],
+    });
+    const row = await one<{ kind: string; media_id: string }>(sql`
+      SELECT e.kind, e.media_id::text FROM report_evidence e JOIN reports r ON r.id = e.report_id
+       WHERE r.reporter_id = ${me}::uuid AND e.kind = 'screenshot'`);
+    expect(row).toEqual({ kind: 'screenshot', media_id: media });
+  });
+
+  test('the own-reports list: newest first, the caller’s only, never the reported member', async () => {
+    const [me, other, them] = [await person(), await person(), await person()];
+    await reports.file(me, {
+      ...base,
+      subject_type: 'user',
+      reported_user_id: them,
+      reason_key: 'fake',
+      include_messages: false,
+    });
+    await reports.file(me, {
+      ...base,
+      subject_type: 'user',
+      reported_user_id: them,
+      reason_key: 'harass',
+      include_messages: false,
+    });
+    await reports.file(other, {
+      ...base,
+      subject_type: 'user',
+      reported_user_id: them,
+      reason_key: 'photos',
+      include_messages: false,
+    });
+    const page = await reports.listMine(me, { limit: 1 });
+    expect(page.items.map((i) => i.reason_key)).toEqual(['harass']);
+    expect(page.has_more).toBe(true);
+    const next = await reports.listMine(me, { limit: 5, cursor: page.next_cursor! });
+    expect(next.items.map((i) => i.reason_key)).toEqual(['fake']);
+    expect(JSON.stringify([page, next])).not.toContain(them);
+    expect(Object.keys(page.items[0]!).sort()).toEqual([
+      'created_at',
+      'public_ref',
+      'reason_key',
+      'reason_label_key',
+      'resolved_at',
+      'status',
+    ]);
+  });
+});

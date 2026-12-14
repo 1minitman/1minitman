@@ -178,6 +178,10 @@ GRANT EXECUTE ON FUNCTION block_member(uuid, uuid, text, int) TO app_api;
 GRANT EXECUTE ON FUNCTION unblock_member(uuid, uuid, int) TO app_api;
 GRANT EXECUTE ON FUNCTION list_my_blocks(uuid, timestamptz, uuid, int) TO app_api;
 GRANT EXECUTE ON FUNCTION finalize_block(uuid) TO app_worker;
+-- MOD-09-API-04 (P-0486, TRX-278, migration 0100): a report's chat evidence and a reported
+-- message's sender, for the member API only, for the caller's own report.
+GRANT EXECUTE ON FUNCTION freeze_report_messages(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION report_message_sender(uuid, uuid) TO app_api;
 -- The intro message write path (migration 0074, TRX-250), same actor guard.
 GRANT EXECUTE ON FUNCTION send_intro_message(uuid, uuid, prompt_answer_kind_t, text, uuid, int, safety_verdict_t)
   TO app_api, app_worker;

@@ -66,9 +66,6 @@ const EXPECTED = [
   'DELETE /v1/me/verification/face',
   // MOD-09-API-02
   'GET /v1/abuse-rules/pack',
-  // MOD-09-API-04
-  'POST /v1/reports',
-  'GET /v1/me/reports',
   // MOD-09-API-05
   'POST /v1/me/age-check',
 ];

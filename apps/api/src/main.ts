@@ -79,7 +79,7 @@ import {
   postgresEntitlementSource,
   redisEntitlementCache,
 } from './modules/member-identity';
-import { postgresAbuseRuleEvaluator } from './modules/safety';
+import { createReports, postgresAbuseRuleEvaluator, postgresReportStore } from './modules/safety';
 import {
   createMediaService,
   createPreferencesService,
@@ -693,6 +693,15 @@ const app = createApp({
     // MOD-06-API-02: B0 and B7.
     memberBadge: postgresBadgeStore(database),
     // MOD-09-API-03 (TRX-277): blocks through migration 0099 and the close path above.
+    // MOD-09-API-04 (TRX-278): reports, their evidence (0100), case, money signal and also_block.
+    memberReports: createReports({
+      store: postgresReportStore(database, {
+        undoSeconds: () => platformConfig.remoteConfig.getOr('block.undo_seconds', 6),
+      }),
+      abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
+      announce: conversationCloser.announceClosed,
+      logger,
+    }),
     memberBlocks: createBlockService({
       store: postgresBlockStore(database),
       announce: conversationCloser.announceClosed,

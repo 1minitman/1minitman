@@ -88,6 +88,7 @@ import {
 } from '../modules/media-moderation';
 import type { IdempotencyStore } from '../platform/idempotency';
 import { mountBlockRoutes, type BlockService } from '../modules/safety-blocks';
+import { mountReportRoutes, type Reports } from '../modules/safety';
 import {
   mountChatListRoutes,
   mountIntroRoutes,
@@ -280,6 +281,8 @@ export interface SurfaceDeps {
   memberBadge?: BadgeStore;
   /** MOD-09-API-03: blocks (H4, H5). Absent, the three routes answer 503. */
   memberBlocks?: BlockService;
+  /** MOD-09-API-04: H3 reports and the caller's own list. Absent, both routes answer 503. */
+  memberReports?: Reports;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
@@ -402,6 +405,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountBlockRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberBlocks ? { blocks: deps.memberBlocks } : {}),
+    });
+    // MOD-09-API-04: H3 reports, under `reports.user` and Idempotency-Key.
+    mountReportRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      idempotency: deps.idempotency,
+      ...(deps.memberReports ? { reports: deps.memberReports } : {}),
     });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);

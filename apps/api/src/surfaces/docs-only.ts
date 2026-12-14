@@ -38,9 +38,7 @@ import {
   badgePhoneStartRoute,
   badgeStatusRoute,
   badgeSubmitRoute,
-  myReportsRoute,
   myVerificationRoute,
-  reportCreateRoute,
   withdrawFaceRoute,
 } from '@1minitman/contracts/routes';
 import type { Router } from '../platform/http/router';
@@ -113,9 +111,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   withdrawFaceRoute,
   // MOD-09-API-02 (the client rule pack, GAP-MOD09-12)
   abuseRulePackRoute,
-  // MOD-09-API-04
-  reportCreateRoute,
-  myReportsRoute,
   // MOD-09-API-05 (the age-check upload, GAP-MOD09-02)
   ageCheckSubmitRoute,
 ] as const;
