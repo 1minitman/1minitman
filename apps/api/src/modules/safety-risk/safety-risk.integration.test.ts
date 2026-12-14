@@ -420,6 +420,45 @@ describe.skipIf(!url)('A17 risk on PostgreSQL', () => {
     ).toBe(404);
   });
 
+  test('a review by a country-scoped admin masks the side outside their countries in its answer', async () => {
+    const inside = await member('GS');
+    const outside = await member('UM');
+    const [x, y] = inside < outside ? [inside, outside] : [outside, inside];
+    const [link] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO identity_links (user_id, linked_user_id, link_type, confidence)
+      VALUES (${x}::uuid, ${y}::uuid, 'payment', 0.7) RETURNING id::text AS id`);
+    await database.db.execute(sql`UPDATE users SET status = 'banned' WHERE id = ${outside}::uuid`);
+
+    const res = await call(
+      southGeorgia,
+      'PATCH',
+      `/risk/identity-links/${link!.id}`,
+      { review_status: 'confirmed', reason },
+      { 'if-match': '"unreviewed"' },
+    );
+    expect(res.status).toBe(200);
+    const body = await json(res);
+    const sides = [body.member as Json, body.linked as Json];
+    expect(sides.find((side) => side.user_id === outside)).toEqual({
+      user_id: outside,
+      nickname: null,
+      country: null,
+      erased: false,
+    });
+    expect(sides.find((side) => side.user_id === inside)).toMatchObject({
+      user_id: inside,
+      nickname: expect.any(String),
+      country: 'GS',
+    });
+    // The out-of-scope side is never flagged banned to this admin, whichever side it is.
+    expect(body.linked_banned).toBe(false);
+    expect(body).toMatchObject({
+      link_type: 'payment',
+      confidence: 0.7,
+      review_status: 'confirmed',
+    });
+  });
+
   test('blocks: counts by day and surface, the unblock rate and blocked_by_many; never a pair', async () => {
     const a = await member('GS');
     const b = await member('UM');
