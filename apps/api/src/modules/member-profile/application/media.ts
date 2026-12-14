@@ -16,6 +16,8 @@ import {
   isSlotted,
   MAX_SLOTS,
   limitsOfKind,
+  matchesSignature,
+  pdfEvidenceRefused,
   parseUploadLimits,
   planMain,
   planOrder,
@@ -53,6 +55,8 @@ export interface MediaServiceDeps {
   queue: MediaJobQueue;
   logger: Logger;
   now?: () => Date;
+  /** `APP_ENV`: in production PDF evidence is refused until GAP-MOD04-43 closes. */
+  appEnv?: string;
 }
 
 export interface UploadRequest {
@@ -144,6 +148,18 @@ export const createMediaService = (deps: MediaServiceDeps) => {
       if (!own.mimeTypes.includes(mimeType)) {
         throw new ProblemError('unsupported_media_type', {
           detail: `this type is not accepted for a ${request.kind}`,
+        });
+      }
+      // GAP-MOD04-43: a PDF reaches a person only once a sanitiser cleans it; not in production yet.
+      if (pdfEvidenceRefused(deps.appEnv, request.kind, mimeType)) {
+        throw new ProblemError('validation', {
+          errors: [
+            {
+              path: 'mime_type',
+              code: 'not_allowed',
+              message: 'PDF evidence is not accepted yet; send a photo of the document',
+            },
+          ],
         });
       }
       const maxBytes = own.maxBytes;
@@ -258,6 +274,12 @@ export const createMediaService = (deps: MediaServiceDeps) => {
     if (digest.sha256 !== asset.sha256) {
       await discard(asset.storage_key);
       throw mismatch('hash_mismatch');
+    }
+    // Evidence (an ID, an appeal's screenshot or PDF) is opened by a person: its first bytes must
+    // be those of its declared type, so a renamed file is refused here (GAP-MOD04-43).
+    if (asset.kind === 'evidence' && !matchesSignature(asset.mime_type, digest.head)) {
+      await discard(asset.storage_key);
+      throw mismatch('type_mismatch');
     }
 
     const plan = isSlotted(asset.kind) ? await planOf(memberId) : null;
