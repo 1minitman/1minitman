@@ -180,13 +180,16 @@ describe.skipIf(!ready)('the web checkout store on PostgreSQL', () => {
       provider: 'flutterwave',
       plan: 'premium',
       priceUsdCents: prices.premium_monthly!.cents,
-      providerSubscriptionId: '77',
+      flutterwaveActionable: true,
       status: 'active',
       periodStart: new Date('2026-12-01T00:00:00Z'),
       periodEnd: new Date('2026-12-31T00:00:00Z'),
       cancelAtPeriodEnd: false,
       scheduledPlan: null,
     });
+    // Our fallback id (Flutterwave named no subscription, GAP-MOD10-56): nothing to act on.
+    await owner`UPDATE subscriptions SET provider_subscription_id = ${`fw-tx:${user}`} WHERE id = ${sub!.id}::uuid`;
+    expect((await store.livePlan(user))?.flutterwaveActionable).toBe(false);
   });
 
   test('P-0516 handOffChange: one stored event per subscription and kind', async () => {

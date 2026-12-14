@@ -77,7 +77,7 @@ export const postgresWebCheckoutStore = (database: Database): WebCheckoutStore =
         provider: string;
         plan: 'premium' | 'gold';
         price: number;
-        provider_subscription_id: string | null;
+        actionable: boolean;
         status: string;
         period_start: string;
         period_end: string;
@@ -85,7 +85,9 @@ export const postgresWebCheckoutStore = (database: Database): WebCheckoutStore =
         scheduled_plan: 'premium' | 'gold' | null;
       }>(sql`
         SELECT s.id::text AS id, s.provider::text AS provider, s.plan_code::text AS plan,
-               p.amount_usd_cents::int AS price, s.provider_subscription_id,
+               p.amount_usd_cents::int AS price,
+               -- The member API reads no vendor reference (TRX-298): a yes or no, from 0129.
+               flutterwave_subscription_actionable(s.id) AS actionable,
                s.status::text AS status, s.current_period_start::text AS period_start,
                s.current_period_end::text AS period_end, s.cancel_at_period_end,
                s.scheduled_plan_code::text AS scheduled_plan
@@ -98,7 +100,7 @@ export const postgresWebCheckoutStore = (database: Database): WebCheckoutStore =
         provider: row.provider,
         plan: row.plan,
         priceUsdCents: row.price,
-        providerSubscriptionId: row.provider_subscription_id,
+        flutterwaveActionable: row.actionable,
         status: row.status,
         periodStart: new Date(row.period_start),
         periodEnd: new Date(row.period_end),
