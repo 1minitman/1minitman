@@ -102,7 +102,7 @@ import {
   postgresProfileStore,
   createVariantSigner,
 } from './modules/member-profile';
-import { createMemberBilling, postgresMemberBillingStore } from './modules/member-billing';
+import { createIntroService, redisIntroPresence } from './modules/messaging';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
 import {
@@ -678,18 +678,28 @@ const app = createApp({
     // MOD-06-API-06: PM4; after a withdrawal, the entitlement cache goes and the sockets hear it.
     memberVerification: postgresVerificationStore(database),
     verificationWithdrawn: (memberId) => entitlementSignal.changed(memberId),
+    // MOD-08-API-03 (TRX-247): intro open and message; presence in Redis, frames on the gateway.
+    memberIntros: createIntroService({
+      database,
+      entitlements: createEntitlementResolver({
+        source: postgresEntitlementSource(database),
+        cache: redisEntitlementCache(redis),
+      }),
+      abuse: createAbuseRuleEvaluator({
+        source: postgresAbuseRuleSource(database),
+        hits: postgresAbuseHitRecorder(database),
+        logger,
+      }),
+      presence: redisIntroPresence(redis),
+      publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
+      logger,
+    }),
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
     memberPrompts,
     memberAnnouncements: createMemberAnnouncements(database),
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),
-    memberBilling: createMemberBilling({
-      store: postgresMemberBillingStore(database, {
-        // GAP-MOD10-35 (TRX-298): a production lapse only in production; testers see sandbox too.
-        environments: env.APP_ENV === 'production' ? ['production'] : ['production', 'sandbox'],
-      }),
-    }),
     memberActivity: createMemberActivity(database),
     // D16 read-all: as the worker after an inbox row (TRX-151 (3)), the cached count first.
     inboxChanged: async (memberId) => {
