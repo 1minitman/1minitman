@@ -102,6 +102,7 @@ import {
   postgresProfileStore,
   createVariantSigner,
 } from './modules/member-profile';
+import { createMemberBilling, postgresMemberBillingStore } from './modules/member-billing';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
 import {
@@ -683,6 +684,7 @@ const app = createApp({
     memberAnnouncements: createMemberAnnouncements(database),
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),
+    memberBilling: createMemberBilling({ store: postgresMemberBillingStore(database) }),
     memberActivity: createMemberActivity(database),
     // D16 read-all: as the worker after an inbox row (TRX-151 (3)), the cached count first.
     inboxChanged: async (memberId) => {

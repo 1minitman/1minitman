@@ -118,6 +118,7 @@ import {
   type PreferencesService,
   type ProfileService,
 } from '../modules/member-profile';
+import { mountMemberBillingRoutes, type MemberBilling } from '../modules/member-billing';
 import { mountWebhookRoutes, type WebhookIntake } from '../platform/webhooks';
 
 /**
@@ -299,6 +300,8 @@ export interface SurfaceDeps {
    * devices after read-all and never throws. Absent, the routes answer 503.
    */
   memberPreferences?: MemberPreferences;
+  /** MOD-10-API-07: BL6 lapse choices, GD2 countries, GD3 briefing. Absent, they answer 503. */
+  memberBilling?: MemberBilling;
   memberActivity?: MemberActivity;
   inboxChanged?: (memberId: string) => Promise<void>;
   /** MOD-18-API-02: `POST /v1/events`. Absent, it answers 503 after its guards. */
@@ -347,6 +350,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountPreferencesRoutes(router, {
       guards: deps.auth.member,
       ...(deps.profilePreferences ? { preferences: deps.profilePreferences } : {}),
+    });
+    mountMemberBillingRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberBilling ? { billing: deps.memberBilling } : {}),
     });
     mountMediaRoutes(router, {
       guards: deps.auth.member,

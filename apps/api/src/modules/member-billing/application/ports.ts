@@ -1,0 +1,88 @@
+// MOD-10-API-07 (P-0514, TRX-301): what the member's lapse choices, GD2 and GD3 need from the
+// database. Every function runs inside one member transaction (`withMemberTx`).
+
+export type MemberRole = 'BASIC' | 'PENDING_REVIEW' | 'ACTIVE' | 'CLASSIC' | 'SUPER';
+export type GoldStep = 'international' | 'safety_briefing';
+
+/** A subscription that will lapse: set to end at the period end, or in its grace period. */
+export interface LapsingSubscription {
+  id: string;
+  plan: 'premium' | 'gold';
+  /** When the lapse happens: the period end, or the grace end. */
+  lapseAt: Date;
+}
+
+/** A role's limits after the lapse; `null` is no limit. */
+export interface LapseLimits {
+  photos: number | null;
+  clips: number | null;
+  conversations: number | null;
+}
+
+export interface LapseChoiceRow {
+  subscription_id: string;
+  to_role: MemberRole;
+  kept_media_ids: string[];
+  kept_conversation_ids: string[];
+  hide_until: string;
+  saved_at: string;
+}
+
+export interface BriefingAckRow {
+  briefing_version: number;
+  cards_viewed: number[];
+  acknowledged_at: string;
+  expires_at: string;
+}
+
+export interface MemberBillingTx {
+  /** Takes the member's media lock (`media:{member}`), as the slot writers do. */
+  lockMedia(): Promise<void>;
+  lapsingSubscription(): Promise<LapsingSubscription | null>;
+  /** `role_after_lapse()` (0120): the role at `at` without that subscription's grants. */
+  roleAfterLapse(subscriptionId: string, at: Date): Promise<MemberRole>;
+  /** The role's `media.photos_max`, `media.clips_max` and `chat.open_conversations`. */
+  limitsOf(role: MemberRole): Promise<LapseLimits>;
+  /** `lapse.hide_extras_days`; `null` while not set. */
+  hideExtrasDays(): Promise<number | null>;
+  /** The member's own profile media among `ids`, with their kind and whether main. */
+  ownMedia(
+    ids: readonly string[],
+  ): Promise<{ id: string; kind: 'photo' | 'clip'; main: boolean }[]>;
+  /** The member's main photo, if any. */
+  mainPhoto(): Promise<string | null>;
+  /** The member's own open conversations (holding a chat slot) among `ids`. */
+  ownOpenConversations(ids: readonly string[]): Promise<string[]>;
+  replaceLapseChoice(row: {
+    subscriptionId: string;
+    fromPlan: 'premium' | 'gold';
+    toRole: MemberRole;
+    keptMediaIds: readonly string[];
+    keptConversationIds: readonly string[];
+    hideUntil: Date;
+  }): Promise<LapseChoiceRow>;
+
+  /** The member's role and whether they hold a Black Badge (`users.is_verified`). */
+  standing(): Promise<{ role: MemberRole; verified: boolean }>;
+  /** Gold's `discovery.international_countries`; `null` while not set. */
+  goldCountryCap(): Promise<number | null>;
+  /** Of `codes`, those that take international members (`countries.allows_international`). */
+  internationalCountries(codes: readonly string[]): Promise<string[]>;
+  replaceCountries(codes: readonly string[]): Promise<string[]>;
+  /** Records a Gold flow step in `upgrade_progress` (once). */
+  completeGoldStep(step: GoldStep): Promise<void>;
+
+  /** `gold.briefing_refresh_months`; `null` while not set. */
+  briefingRefreshMonths(): Promise<number | null>;
+  /** An unexpired tick of this version, if one exists. */
+  liveBriefingAck(version: number): Promise<BriefingAckRow | null>;
+  insertBriefingAck(input: {
+    version: number;
+    cards: readonly number[];
+    months: number;
+  }): Promise<BriefingAckRow>;
+}
+
+export interface MemberBillingStore {
+  inTransaction<T>(memberId: string, run: (tx: MemberBillingTx) => Promise<T>): Promise<T>;
+}
