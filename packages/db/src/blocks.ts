@@ -233,18 +233,41 @@ export const listMyBlocks = async (
   }));
 };
 
+/** What `finalizeBlock` did: the conversations it closed and the pair (blocker, blocked). */
+export interface FinalizedBlock {
+  matchBlocked: boolean;
+  closed: number;
+  conversationIds: string[];
+  /** Null when there is no such block. */
+  blockerId: string | null;
+  blockedId: string | null;
+}
+
 /**
- * `finalize_block()`: the irreversible effects of a block (match blocked, conversations closed),
- * and the only place they happen. A no-op inside the undo window, after an unblock, and on any
- * second call. The worker's deferred close (MOD-09-WRK-02) calls this; app_worker only.
+ * `finalize_block()` (migrations 0099, 0106): the irreversible effects of a block (match blocked,
+ * conversations closed), and the only place they happen; it sets `blocks.finalized_at`. A no-op
+ * inside the undo window, after an unblock, and once finalized. The worker's deferred close
+ * (`blocks.finalize`, MOD-09-WRK-02) calls this and announces `conversationIds` after its commit;
+ * app_worker only.
  */
-export const finalizeBlock = async (
-  tx: Tx,
-  blockId: string,
-): Promise<{ matchBlocked: boolean; closed: number }> => {
-  const rows = await tx.execute<{ o_match_blocked: boolean; o_closed: number }>(
-    sql`SELECT o_match_blocked, o_closed FROM finalize_block(${blockId}::uuid)`,
+export const finalizeBlock = async (tx: Tx, blockId: string): Promise<FinalizedBlock> => {
+  const rows = await tx.execute<{
+    o_match_blocked: boolean;
+    o_closed: number;
+    o_conversation_ids: string[] | null;
+    o_blocker: string | null;
+    o_blocked: string | null;
+  }>(
+    sql`SELECT o_match_blocked, o_closed, o_conversation_ids::text[] AS o_conversation_ids,
+               o_blocker::text AS o_blocker, o_blocked::text AS o_blocked
+          FROM finalize_block(${blockId}::uuid)`,
   );
   const row = rows[0]!;
-  return { matchBlocked: row.o_match_blocked, closed: Number(row.o_closed) };
+  return {
+    matchBlocked: row.o_match_blocked,
+    closed: Number(row.o_closed),
+    conversationIds: row.o_conversation_ids ?? [],
+    blockerId: row.o_blocker,
+    blockedId: row.o_blocked,
+  };
 };

@@ -6,6 +6,7 @@ import { approvalsExpire } from './approvals-expire';
 import { dmExpire } from './dm-expire';
 import { introExpire } from './intro-expire';
 import { auditVerifyChain } from './audit-verify-chain';
+import { blocksFinalize } from './blocks-finalize';
 import { casesReleaseStale } from './cases-release-stale';
 import { authDeviceChallengesExpire } from './auth-device-challenges-expire';
 import { authOnboardingPurge } from './auth-onboarding-purge';
@@ -69,4 +70,6 @@ export const jobs: JobDefinition[] = [
   createI18nPublishCheck({ source: snapshotSourceFromProcess }),
   // The shared stale-claim release of every review queue (MOD-04-API-05, TRX-206; R16, R29).
   casesReleaseStale,
+  // Deferred block effects after the undo window (MOD-09-WRK-02, TRX-286).
+  blocksFinalize,
 ];
