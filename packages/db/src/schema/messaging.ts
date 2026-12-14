@@ -137,15 +137,13 @@ export type IntroOutcome = (typeof INTRO_OUTCOMES)[number];
 export const CONVERSATION_OPENED_VIAS = ['both_keep', 'skip_intro', 'dm_accepted'] as const;
 export type ConversationOpenedVia = (typeof CONVERSATION_OPENED_VIAS)[number];
 
-/** `conversations.closed_reason` CHECK (migration 0072 adds `expired`). */
+/** `conversations.closed_reason` CHECK. */
 export const CONVERSATION_CLOSED_REASONS = [
   'unmatched',
   'blocked',
   'account_deleted',
   'moderation',
   'declined',
-  // GAP-MOD08-20 (migration 0072): an intro or request that expired.
-  'expired',
 ] as const;
 export type ConversationClosedReason = (typeof CONVERSATION_CLOSED_REASONS)[number];
 
@@ -201,7 +199,7 @@ export const introMessages = pgTable('intro_messages', {
   kept: boolean().notNull().default(false),
   deleteAfter: timestamp('delete_after', TIMESTAMPTZ)
     .notNull()
-    .default(sql`now() + interval '30 days'`),
+    .default(sql`(now() + '30 days'::interval)`),
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
 });
 
@@ -369,7 +367,7 @@ export const dmRequests = pgTable('dm_requests', {
   respondedAt: timestamp('responded_at', TIMESTAMPTZ),
   expiresAt: timestamp('expires_at', TIMESTAMPTZ)
     .notNull()
-    .default(sql`now() + interval '14 days'`),
+    .default(sql`(now() + '14 days'::interval)`),
   repliedPromptAnswerId: uuid('replied_prompt_answer_id'),
 });
 
