@@ -231,6 +231,27 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: web-plan ha
     });
   });
 
+  test('review: an active plan set to end (cancel at period end) is not charging: no stop on pause, no re-activation at the lift; it stays set to end', async () => {
+    const user = await member();
+    const sub = await subscribed(user);
+    await owner`UPDATE subscriptions SET cancel_at_period_end = true WHERE user_id = ${user}::uuid`;
+    const stopsBefore = cancelled.filter((c) => c === sub.provider).length;
+    expect(await run([(await handOff(user, 'pause'))!])).toMatchObject({ processed: 1 });
+    const paused = (await subOf(user))[0];
+    expect(await run([(await handOff(user, 'resume'))!])).toMatchObject({ processed: 1 });
+    expect({
+      stops: cancelled.filter((c) => c === sub.provider).length - stopsBefore,
+      activations: activated.filter((a) => a === sub.provider).length,
+      paused,
+      after: (await subOf(user))[0],
+    }).toEqual({
+      stops: 0,
+      activations: 0,
+      paused: { status: 'paused', paused: true, reason: 'suspension', ending: true },
+      after: { status: 'active', paused: false, reason: null, ending: true },
+    });
+  });
+
   test('without the re-activation client a resume fails for a retry and the plan stays paused', async () => {
     const user = await member();
     await subscribed(user);
