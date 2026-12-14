@@ -122,3 +122,5 @@ export type {
   StrengthPlan,
   StrengthWeights,
 } from './profile-strength';
+export { recordTrustSignal, TRUST_SIGNAL_KINDS, TrustSignalWeightMissing } from './trust-signals';
+export type { TrustSignalInput, TrustSignalKind } from './trust-signals';

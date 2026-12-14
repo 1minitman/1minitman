@@ -1,10 +1,6 @@
 import type { Database } from '@1minitman/db';
 import type { Logger } from '../../platform/logger';
-import {
-  createAbuseRuleEvaluator,
-  postgresAbuseHitRecorder,
-  postgresAbuseRuleSource,
-} from '../member-identity';
+import { postgresAbuseRuleEvaluator } from '../safety';
 import type { PlatformConfig } from '../platform-config/application/platform-config';
 import { createPrompts, type Prompts } from './application/prompts';
 import { createPromptStore } from './infrastructure/prompt-store';
@@ -26,11 +22,7 @@ export const createPromptsModule = (deps: {
 }): Prompts =>
   createPrompts({
     store: createPromptStore(deps.database),
-    abuse: createAbuseRuleEvaluator({
-      source: postgresAbuseRuleSource(deps.database),
-      hits: postgresAbuseHitRecorder(deps.database),
-      logger: deps.logger,
-    }),
+    abuse: postgresAbuseRuleEvaluator({ database: deps.database, logger: deps.logger }),
     undoSeconds: () => deps.config.remoteConfig.getOr('prompts.remove_undo_seconds', 10),
     voiceMaxSeconds: () => deps.config.remoteConfig.getOr('intro.voice_max_seconds', 20),
     ...(deps.onProfileChanged ? { onProfileChanged: deps.onProfileChanged } : {}),
