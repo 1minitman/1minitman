@@ -85,6 +85,20 @@ export {
   releaseStaleClaims,
 } from './review-claims';
 export type { ReleasedClaim } from './review-claims';
+export {
+  approvalRefusal,
+  approveBadgeApplication,
+  BADGE_REVIEW_CASE_KIND,
+  BADGE_REVIEWABLE_STATUSES,
+  badgeApprovedDedupeKey,
+} from './badge-approval';
+export type {
+  BadgeApprovalInput,
+  BadgeApprovalRefusal,
+  BadgeApprovalResult,
+  BadgeApproved,
+  BadgeDecider,
+} from './badge-approval';
 export type { RemoteConfigKey, RemoteConfigValue } from './generated/remote-config-keys';
 export type {
   RemoteConfigKeySpec,
@@ -101,6 +115,42 @@ export {
   partitionName,
 } from './analytics';
 export type { PartitionCoverage, PartitionMonth } from './analytics';
+export { dealBreakerCount, dealbreakerMatchCountSql } from './dealbreakers';
+export {
+  dailySpecCap,
+  DiscoveryGuardError,
+  recordReaction,
+  spendSpecView,
+  undoReaction,
+} from './discovery';
+export type {
+  ReactionOutcome,
+  ReactionRefusal,
+  RecordReactionInput,
+  RecordReactionResult,
+  SpendSpecViewInput,
+  SpendSpecViewResult,
+  UndoReactionInput,
+  UndoReactionResult,
+} from './discovery';
+export {
+  decideIntro,
+  isBlockedPair,
+  MessagingGuardError,
+  sendIntroMessage,
+  unmatch,
+} from './messaging';
+export type {
+  DecideIntroInput,
+  DecideIntroOutcome,
+  DecideIntroResult,
+  IntroMessageRow,
+  SendIntroMessageInput,
+  SendIntroMessageRefusal,
+  SendIntroMessageResult,
+  UnmatchInput,
+  UnmatchResult,
+} from './messaging';
 export {
   dailySpecCap,
   DiscoveryGuardError,
@@ -160,3 +210,26 @@ export type {
   StrengthPlan,
   StrengthWeights,
 } from './profile-strength';
+// MOD-07-WRK-02 (P-0436, TRX-240): Spotlight's eligibility, on/off switch and live key, shared with
+// MOD-07-API-08.
+export {
+  parsePeakWindow,
+  spotlightConfig,
+  spotlightConfigured,
+  spotlightEligible,
+  spotlightEligibleSql,
+  spotlightLiveKey,
+} from './spotlight';
+export type { PeakWindow, SpotlightConfig } from './spotlight';
+// MOD-08-WRK-01 and -03 (P-0440, P-0441, TRX-242, TRX-245): the intro and DM request expiry
+// writes, shared with MOD-08-API-04.
+export {
+  endLiveIntro,
+  EXPIRED_CLOSE_REASON,
+  expireDmRequest,
+  expireIntroSession,
+} from './messaging-expiry';
+export type { EndedIntro, ExpiredDmRequest, ExpiredIntro } from './messaging-expiry';
+// MOD-08-API-03 (P-0446, TRX-247): opening the intro through `open_intro()` (migration 0079).
+export { openIntro } from './messaging';
+export type { OpenIntroInput, OpenIntroResult } from './messaging';

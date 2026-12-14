@@ -19,7 +19,7 @@ export const createResetStore = (database: Database): ResetStore => ({
   async findAccount(email) {
     const [row] = await database.db.execute<{ id: string; status: string; locale: string }>(sql`
       SELECT id::text AS id, status::text AS status, locale::text AS locale
-        FROM users WHERE email = ${email} AND status <> 'deleted'`);
+        FROM users WHERE id = member_id_by_email(${email}) AND status <> 'deleted'`);
     return row
       ? { userId: row.id, status: row.status, locale: row.locale as ResetAccount['locale'] }
       : null;

@@ -19,9 +19,9 @@ describe.skipIf(!databaseTestsReady)('job catalogue against worker_jobs', () => 
       (row) => !row.name.startsWith(TEST_JOB_PREFIX),
     );
 
-  test('registry and manifest equal the catalogue (75 rows: 66 baseline + 4 TRX-049 + 1 TRX-127 + 1 TRX-123 + 2 TRX-131 + 1 TRX-198)', async () => {
+  test('registry and manifest equal the catalogue (77 rows: 66 baseline + 4 TRX-049 + 1 TRX-127 + 1 TRX-123 + 2 TRX-131 + 1 TRX-198 + 1 TRX-225 + 1 TRX-226)', async () => {
     const rows = await catalogued();
-    expect(rows).toHaveLength(75);
+    expect(rows).toHaveLength(77);
     const report = compareCatalogue(
       jobs.map((job) => job.name),
       pendingJobs,
