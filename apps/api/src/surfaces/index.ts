@@ -105,6 +105,7 @@ import {
   type BadgeAdminRoutesDeps,
   type BadgeReview,
 } from '../modules/verification';
+import { mountIntroRoutes, type IntroService } from '../modules/messaging';
 import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
@@ -118,7 +119,6 @@ import {
   type PreferencesService,
   type ProfileService,
 } from '../modules/member-profile';
-import { mountMemberBillingRoutes, type MemberBilling } from '../modules/member-billing';
 import { mountWebhookRoutes, type WebhookIntake } from '../platform/webhooks';
 
 /**
@@ -286,6 +286,8 @@ export interface SurfaceDeps {
   /** MOD-06-API-06: PM4; `verificationWithdrawn` runs after a withdrawal commits. */
   memberVerification?: VerificationStore;
   verificationWithdrawn?: (memberId: string) => Promise<void>;
+  /** MOD-08-API-03: intro open and message. Absent, both routes answer 503. */
+  memberIntros?: IntroService;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
@@ -300,8 +302,6 @@ export interface SurfaceDeps {
    * devices after read-all and never throws. Absent, the routes answer 503.
    */
   memberPreferences?: MemberPreferences;
-  /** MOD-10-API-07: BL6 lapse choices, GD2 countries, GD3 briefing. Absent, they answer 503. */
-  memberBilling?: MemberBilling;
   memberActivity?: MemberActivity;
   inboxChanged?: (memberId: string) => Promise<void>;
   /** MOD-18-API-02: `POST /v1/events`. Absent, it answers 503 after its guards. */
@@ -350,10 +350,6 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountPreferencesRoutes(router, {
       guards: deps.auth.member,
       ...(deps.profilePreferences ? { preferences: deps.profilePreferences } : {}),
-    });
-    mountMemberBillingRoutes(router, {
-      guards: deps.auth.member,
-      ...(deps.memberBilling ? { billing: deps.memberBilling } : {}),
     });
     mountMediaRoutes(router, {
       guards: deps.auth.member,
@@ -409,6 +405,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountLikesRoutes(router, {
       guards: deps.auth.member,
       ...(deps.discoveryLikesSettings ? { settings: deps.discoveryLikesSettings } : {}),
+    });
+    // MOD-08-API-03: intro open and message.
+    mountIntroRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.memberIntros ? { intros: deps.memberIntros } : {}),
     });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);
