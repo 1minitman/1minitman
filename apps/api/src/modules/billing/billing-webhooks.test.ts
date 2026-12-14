@@ -1,0 +1,170 @@
+import { describe, expect, test } from 'bun:test';
+import { requestContext } from '../../platform/http/middleware';
+import { errorHandler, notFoundHandler } from '../../platform/http/problem';
+import { createRouter, type Router } from '../../platform/http/router';
+import { createLogger, type Logger } from '../../platform/logger';
+import {
+  createMemoryWebhookStore,
+  createWebhookIntake,
+  mountWebhookRoutes,
+  type WebhookQueue,
+} from '../../platform/webhooks';
+import { createNotifications } from '../notifications';
+import {
+  createRevenueCatWebhookVendor,
+  registerBillingWebhooks,
+  REVENUECAT_EVENT_TYPES,
+} from './index';
+
+// MOD-10-API-03 (P-0508): `/webhooks/revenuecat` on the shared intake (rule 3; GAP-MOD10-25). The
+// secret here is a test value, never a real one; nothing reads vendor settings from the
+// environment.
+
+const SECRET = 'Bearer test-only-not-a-real-secret';
+
+const quietLogger = () => {
+  const warned: { message: string; fields?: Record<string, unknown> }[] = [];
+  const make = (): Logger => ({
+    debug: () => undefined,
+    info: () => undefined,
+    warn: (message, fields) => warned.push({ message, fields }),
+    error: () => undefined,
+    child: () => make(),
+  });
+  return { logger: make(), warned };
+};
+
+const setup = (secret: string, appEnv = 'staging') => {
+  const enqueued: unknown[] = [];
+  const queue: WebhookQueue = {
+    enqueue: (event) => {
+      enqueued.push(event);
+      return Promise.resolve();
+    },
+  };
+  const { logger, warned } = quietLogger();
+  const intake = createWebhookIntake({ store: createMemoryWebhookStore(), queue, logger });
+  registerBillingWebhooks({
+    env: { APP_ENV: appEnv, REVENUECAT_WEBHOOK_AUTH: secret },
+    webhooks: intake,
+    logger,
+  });
+  const app = createRouter();
+  app.use('*', requestContext(createLogger('error')));
+  app.onError(errorHandler);
+  app.notFound(notFoundHandler);
+  app.route('/', mountWebhookRoutes(createRouter().basePath('/webhooks') as Router, intake));
+  return { app, intake, enqueued, warned };
+};
+
+const body = (id: string, type = 'INITIAL_PURCHASE') =>
+  JSON.stringify({ api_version: '1.0', event: { id, type, app_user_id: 'u-1' } });
+
+const post = (app: Router, payload: string, auth: string | null, path = 'revenuecat') =>
+  app.request(`/webhooks/${path}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(auth === null ? {} : { Authorization: auth }),
+    },
+    body: payload,
+  });
+
+const reasonOf = async (res: Response) => ((await res.json()) as { reason: string }).reason;
+
+describe('RevenueCat webhooks (rule 3)', () => {
+  test('GAP-MOD10-25: unset, the route answers 503 and stores nothing; the missing name is logged', async () => {
+    const { app, enqueued, warned } = setup('');
+    const res = await post(app, body('evt_1'), SECRET);
+    expect(res.status).toBe(503);
+    expect(await reasonOf(res)).toBe('dependency_unavailable');
+    expect(enqueued).toEqual([]);
+    expect(warned).toEqual([
+      {
+        message: 'the RevenueCat webhook is off: its secret is not set',
+        fields: { missing: ['REVENUECAT_WEBHOOK_AUTH'] },
+      },
+    ]);
+    // Locally the same, without the warning.
+    expect(setup('', 'local').warned).toEqual([]);
+  });
+
+  test('the Authorization value is checked before anything is processed', async () => {
+    const { app, enqueued } = setup(SECRET);
+    expect((await post(app, body('evt_2'), null)).status).toBe(401);
+    expect((await post(app, body('evt_2'), `${SECRET}x`)).status).toBe(401);
+    expect((await post(app, body('evt_2'), SECRET.toLowerCase())).status).toBe(401);
+    expect(enqueued).toEqual([]);
+    const ok = await post(app, body('evt_2'), SECRET);
+    expect(ok.status).toBe(200);
+    expect(enqueued).toHaveLength(1);
+  });
+
+  test('stored once: a replay is acknowledged and not processed again', async () => {
+    const { app, enqueued } = setup(SECRET);
+    expect((await post(app, body('evt_3'), SECRET)).status).toBe(200);
+    expect((await post(app, body('evt_3'), SECRET)).status).toBe(200);
+    expect(enqueued).toHaveLength(1);
+  });
+
+  test('the TR §12 types are processed; any other is stored as ignored; a body with no event is 400', async () => {
+    const { app, enqueued } = setup(SECRET);
+    for (const [i, type] of REVENUECAT_EVENT_TYPES.entries()) {
+      expect((await post(app, body(`evt_t${i}`, type), SECRET)).status).toBe(200);
+    }
+    expect(enqueued).toHaveLength(REVENUECAT_EVENT_TYPES.length);
+    expect((await post(app, body('evt_test', 'TEST'), SECRET)).status).toBe(200);
+    expect(enqueued).toHaveLength(REVENUECAT_EVENT_TYPES.length);
+    expect((await post(app, JSON.stringify({ api_version: '1.0' }), SECRET)).status).toBe(400);
+    expect(
+      (await post(app, JSON.stringify({ event: { id: 7, type: 'RENEWAL' } }), SECRET)).status,
+    ).toBe(400);
+  });
+
+  test('the port: provider, path and availability follow the secret', () => {
+    const on = createRevenueCatWebhookVendor({ secret: SECRET });
+    const off = createRevenueCatWebhookVendor({ secret: '' });
+    expect({ provider: on.provider, path: on.path }).toEqual({
+      provider: 'revenuecat',
+      path: 'revenuecat',
+    });
+    expect([on.available?.(), off.available?.()]).toEqual([true, false]);
+    const headers = new Headers({ authorization: '' });
+    expect(off.verify({ rawBody: new Uint8Array(), headers })).toBe(false);
+  });
+
+  test('Resend and Termii are unchanged: unset, they have no route (404)', async () => {
+    const { logger } = quietLogger();
+    const intake = createWebhookIntake({
+      store: createMemoryWebhookStore(),
+      queue: { enqueue: () => Promise.resolve() },
+      logger,
+    });
+    createNotifications({
+      env: {
+        APP_ENV: 'local',
+        RESEND_WEBHOOK_SECRET: '',
+        TERMII_SECRET_KEY: '',
+        RESEND_API_KEY: '',
+        EMAIL_FROM: '',
+        TERMII_API_KEY: '',
+        TERMII_SENDER_ID: '',
+        TERMII_BASE_URL: '',
+        TWILIO_ACCOUNT_SID: '',
+        TWILIO_AUTH_TOKEN: '',
+        TWILIO_MESSAGING_SERVICE_SID: '',
+        TWILIO_FROM_NUMBER: '',
+      },
+      webhooks: intake,
+      logger,
+    });
+    expect(intake.vendorFor('resend')).toBeUndefined();
+    expect(intake.vendorFor('termii')).toBeUndefined();
+    const app = createRouter();
+    app.use('*', requestContext(createLogger('error')));
+    app.onError(errorHandler);
+    app.notFound(notFoundHandler);
+    app.route('/', mountWebhookRoutes(createRouter().basePath('/webhooks') as Router, intake));
+    expect((await post(app, body('evt_r'), SECRET, 'resend')).status).toBe(404);
+  });
+});

@@ -82,7 +82,7 @@ describe.skipIf(!ready)('migration 0113: what MOD-10 rulings accept', () => {
     expect(second).toBe('23514');
   });
 
-  test('TRX-058 and R20: invoices.render polls; MOD-10 jobs scheduled; webhook and offers jobs not', async () => {
+  test('TRX-058 and R20: invoices.render polls; MOD-10 jobs scheduled; offers jobs not', async () => {
     const rows = await owner<{ name: string; cron: string | null }[]>`
       SELECT name, cron FROM worker_jobs
        WHERE name IN ('billing.grace', 'billing.trial_reminder', 'entitlements.reconcile',
@@ -93,7 +93,8 @@ describe.skipIf(!ready)('migration 0113: what MOD-10 rulings accept', () => {
     expect(Object.fromEntries(rows.map((r) => [r.name, r.cron]))).toEqual({
       'billing.grace': '5 * * * *',
       'billing.reconcile': '15 2 * * *',
-      'billing.sync': null,
+      // Set by 0116 (MOD-10-API-03): it polls (GAP-MOD10-26).
+      'billing.sync': '* * * * *',
       'billing.trial_reminder': '10 * * * *',
       'briefing.refresh': '0 9 * * *',
       'entitlements.reconcile': '20 * * * *',
@@ -150,6 +151,28 @@ describe.skipIf(!ready)('migration 0113: what MOD-10 rulings accept', () => {
         { part: 2, days: 34 },
       ],
     });
+  });
+
+  test('GAP-MOD10-14: a part is 1 to 100 (review note on #494)', async () => {
+    const outcomes = await rolledBack(async (tx) => {
+      const [user] = await tx<{ id: string }[]>`
+        INSERT INTO users (email, first_name, status, onboarding_step)
+        VALUES (${`parts.${crypto.randomUUID().slice(0, 8)}@example.test`}, 'Synthetic', 'active', 10)
+        RETURNING id::text AS id`;
+      const tryPart = (part: number) =>
+        tx
+          .savepoint(
+            (sp) => sp`
+            INSERT INTO billing_credits (user_id, days, reason, part)
+            VALUES (${user!.id}, 1, 'goodwill', ${part})`,
+          )
+          .then(
+            () => 'ok',
+            (e: { code?: string }) => e.code,
+          );
+      return [await tryPart(0), await tryPart(1), await tryPart(100), await tryPart(101)];
+    });
+    expect(outcomes).toEqual(['23514', 'ok', 'ok', '23514']);
   });
 
   test('GAP-MOD10-08: the store links are public billing keys', async () => {
