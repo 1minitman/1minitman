@@ -342,9 +342,9 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
       seeded.deviceId = device!.id;
       for (const [i, ip] of seeded.sessionIps.entries()) {
         await tx.execute(sql`
-          INSERT INTO sessions (user_id, device_id, auth_method, created_at, absolute_expires_at, ip)
+          INSERT INTO sessions (user_id, device_id, auth_method, created_at, absolute_expires_at, ip, client_kind)
           VALUES (${id}, ${device!.id}::uuid, 'password', now() - make_interval(mins => ${i}::int),
-                  now() + interval '30 days', ${ip}::inet)`);
+                  now() + interval '30 days', ${ip}::inet, 'app')`);
       }
       await tx.execute(sql`
         INSERT INTO login_attempts (user_id, identifier_hash, method, success, failure_reason, ip)

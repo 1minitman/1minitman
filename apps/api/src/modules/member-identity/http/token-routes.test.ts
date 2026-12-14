@@ -109,7 +109,7 @@ describe('requireMember() with the real verifier', () => {
   test('a fresh token passes; a denied session or another token does not', async () => {
     const memberId = '01936f8e-0000-7000-8000-000000000001';
     const sessionId = '01936f8e-0000-7000-8000-000000000003';
-    const { token } = access.issue({ memberId, sessionId });
+    const { token } = access.issue({ memberId, sessionId, clientKind: 'app' });
     const ok = await get(token);
     expect(ok.status).toBe(200);
     expect(await ok.json()).toMatchObject({ memberId, sessionId });
