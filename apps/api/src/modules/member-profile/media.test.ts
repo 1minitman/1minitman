@@ -307,7 +307,11 @@ describe('matchesSignature (evidence on complete, GAP-MOD04-43)', () => {
       matchesSignature('audio/aac', bytes([0xff, 0xf3])),
       matchesSignature('audio/aac', bytes([0xff])),
       matchesSignature('video/quicktime', bytes([0, 0, 0, 0x14], 'moov')),
-    ]).toEqual(Array(6).fill(false));
+      // Each declared type refuses another type's bytes.
+      matchesSignature('audio/mp4', ogg),
+      matchesSignature('audio/opus', mp4),
+      matchesSignature('video/quicktime', ogg),
+    ]).toEqual(Array(9).fill(false));
   });
 
   test('a renamed, truncated or unknown file does not match', () => {
