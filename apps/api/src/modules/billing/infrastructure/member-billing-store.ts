@@ -24,7 +24,7 @@ export interface MemberBillingStore {
   invoiceKey(memberId: string, invoiceId: string): Promise<{ key: string | null } | 'not_found'>;
 }
 
-/** The statuses that make a subscription live (`uq_subs_one_live`). */
+/** The statuses that make a subscription live; `uq_subs_one_live` allows one such row per member. */
 const LIVE = ['trialing', 'active', 'grace', 'on_hold', 'cancelled', 'paused'] as const;
 
 /** Newest first; the uuid v7 id breaks ties. */
@@ -45,29 +45,36 @@ const rows = async <T>(tx: Tx, query: ReturnType<typeof sql>) =>
 export const createMemberBillingStore = (
   database: Database,
   options: { environments: readonly ('production' | 'sandbox')[] },
-): MemberBillingStore => ({
-  billing: (memberId) =>
-    withMemberTx(database, memberId, async (tx) => {
-      const [me] = await rows<{ plan: 'free' | 'premium' | 'gold'; is_restricted: boolean }>(
-        tx,
-        sql`SELECT plan::text AS plan, is_restricted FROM v_member_entitlements
+): MemberBillingStore => {
+  // Sandbox rows (store sandbox, provider test mode) reach a member's reads only outside
+  // production (GAP-MOD10-35): the summary's subscription and trial, the history and the receipt.
+  const environments = sql.join(
+    options.environments.map((e) => sql`${e}`),
+    sql`, `,
+  );
+  return {
+    billing: (memberId) =>
+      withMemberTx(database, memberId, async (tx) => {
+        const [me] = await rows<{ plan: 'free' | 'premium' | 'gold'; is_restricted: boolean }>(
+          tx,
+          sql`SELECT plan::text AS plan, is_restricted FROM v_member_entitlements
              WHERE user_id = ${memberId}::uuid`,
-      );
-      if (!me) throw new Error('member without an entitlement row');
-      if (me.is_restricted) return 'restricted';
-      const [sub] = await rows<{
-        plan: 'premium' | 'gold';
-        status: LiveSubscription['status'];
-        provider: string;
-        current_period_end: Date;
-        cancel_at_period_end: boolean;
-        grace_ends_at: Date | null;
-        trial_end: Date | null;
-        scheduled_plan: 'free' | 'premium' | 'gold' | null;
-        scheduled_change_at: Date | null;
-      }>(
-        tx,
-        sql`SELECT plan_code::text AS plan, status::text AS status, provider::text AS provider,
+        );
+        if (!me) throw new Error('member without an entitlement row');
+        if (me.is_restricted) return 'restricted';
+        const [sub] = await rows<{
+          plan: 'premium' | 'gold';
+          status: LiveSubscription['status'];
+          provider: string;
+          current_period_end: Date;
+          cancel_at_period_end: boolean;
+          grace_ends_at: Date | null;
+          trial_end: Date | null;
+          scheduled_plan: 'free' | 'premium' | 'gold' | null;
+          scheduled_change_at: Date | null;
+        }>(
+          tx,
+          sql`SELECT plan_code::text AS plan, status::text AS status, provider::text AS provider,
                    current_period_end, cancel_at_period_end, grace_ends_at, trial_end,
                    scheduled_plan_code::text AS scheduled_plan, scheduled_change_at
               FROM subscriptions
@@ -76,152 +83,160 @@ export const createMemberBillingStore = (
                  LIVE.map((s) => sql`${s}`),
                  sql`, `,
                )})
+               AND environment IN (${environments})
              LIMIT 1`,
-      );
-      const billedVia = sub ? billedViaOf(sub.provider) : null;
-      const [card] =
-        billedVia === 'flutterwave'
-          ? await rows<{
-              card_brand: string | null;
-              card_last4: string | null;
-              exp_month: number | null;
-              exp_year: number | null;
-            }>(
-              tx,
-              sql`SELECT card_brand, card_last4, exp_month, exp_year FROM payment_methods
+        );
+        const billedVia = sub ? billedViaOf(sub.provider) : null;
+        const [card] =
+          billedVia === 'flutterwave'
+            ? await rows<{
+                card_brand: string | null;
+                card_last4: string | null;
+                exp_month: number | null;
+                exp_year: number | null;
+              }>(
+                tx,
+                sql`SELECT card_brand, card_last4, exp_month, exp_year FROM payment_methods
                    WHERE user_id = ${memberId}::uuid AND removed_at IS NULL
                    ORDER BY is_default DESC, created_at DESC LIMIT 1`,
-            )
-          : [];
-      const [trial] = await rows<{
-        started_at: Date;
-        ends_at: Date;
-        converted_at: Date | null;
-        cancelled_at: Date | null;
-      }>(
-        tx,
-        sql`SELECT started_at, ends_at, converted_at, cancelled_at FROM trials
-             WHERE user_id = ${memberId}::uuid ORDER BY started_at DESC LIMIT 1`,
-      );
-      const [link] =
-        billedVia === 'app_store' || billedVia === 'google_play'
-          ? await rows<{ url: string | null }>(
-              tx,
-              sql`SELECT value #>> '{}' AS url FROM remote_config
+              )
+            : [];
+        const [trial] = await rows<{
+          started_at: Date;
+          ends_at: Date;
+          converted_at: Date | null;
+          cancelled_at: Date | null;
+        }>(
+          tx,
+          sql`SELECT t.started_at, t.ends_at, t.converted_at, t.cancelled_at FROM trials t
+             WHERE t.user_id = ${memberId}::uuid
+               AND (t.subscription_id IS NULL OR EXISTS (
+                     SELECT 1 FROM subscriptions s
+                      WHERE s.id = t.subscription_id AND s.environment IN (${environments})))
+             ORDER BY t.started_at DESC LIMIT 1`,
+        );
+        const [link] =
+          billedVia === 'app_store' || billedVia === 'google_play'
+            ? await rows<{ url: string | null }>(
+                tx,
+                sql`SELECT value #>> '{}' AS url FROM remote_config
                    WHERE key = ${`billing.store_manage_url.${billedVia}`}`,
-            )
-          : [];
-      return {
-        plan: me.plan,
-        banner: bannerOf(
-          sub
-            ? {
-                status: sub.status,
-                cancelAtPeriodEnd: sub.cancel_at_period_end,
-                scheduledPlan: sub.scheduled_plan,
-                plan: sub.plan,
-              }
-            : null,
-        ),
-        subscription:
-          sub && billedVia
-            ? {
-                plan: sub.plan,
-                status: sub.status,
-                billed_via: billedVia,
-                current_period_end: iso(sub.current_period_end),
-                cancel_at_period_end: sub.cancel_at_period_end,
-                grace_ends_at: isoOrNull(sub.grace_ends_at),
-                trial_end: isoOrNull(sub.trial_end),
-                scheduled_plan: sub.scheduled_plan,
-                scheduled_change_at: isoOrNull(sub.scheduled_change_at),
-              }
-            : null,
-        payment_method: card
-          ? {
-              brand: card.card_brand,
-              last4: card.card_last4,
-              exp_month: card.exp_month,
-              exp_year: card.exp_year,
-            }
-          : null,
-        trial: trial
-          ? {
-              started_at: iso(trial.started_at),
-              ends_at: iso(trial.ends_at),
-              converted_at: isoOrNull(trial.converted_at),
-              cancelled_at: isoOrNull(trial.cancelled_at),
-            }
-          : null,
-        store_manage_url: link?.url ?? null,
-      };
-    }),
-
-  history: (memberId, query) =>
-    withMemberTx(database, memberId, async (tx) => {
-      const page = historyList.plan({ ...query, sort: 'occurred_at' });
-      const found = await tx
-        .select({
-          id: transactions.id,
-          occurredAt: transactions.occurredAt,
-          kind: transactions.kind,
-          status: transactions.status,
-          product: products.code,
-          provider: transactions.provider,
-          amount: transactions.amountUsdCents,
-          credit: transactions.prorationCreditUsdCents,
-          tax: transactions.taxUsdCents,
-          chargedMinor: transactions.chargedAmountMinor,
-          chargedCurrency: transactions.chargedCurrency,
-          cardBrand: transactions.cardBrand,
-          cardLast4: transactions.cardLast4,
-          invoiceId: invoices.id,
-          invoiceNumber: invoices.number,
-          cursor_key: page.key,
-        })
-        .from(transactions)
-        .innerJoin(products, eq(products.id, transactions.productId))
-        .leftJoin(invoices, eq(invoices.transactionId, transactions.id))
-        .where(
-          and(
-            eq(transactions.userId, memberId),
-            inArray(transactions.environment, [...options.environments]),
-            page.where,
+              )
+            : [];
+        return {
+          plan: me.plan,
+          banner: bannerOf(
+            sub
+              ? {
+                  status: sub.status,
+                  cancelAtPeriodEnd: sub.cancel_at_period_end,
+                  scheduledPlan: sub.scheduled_plan,
+                  plan: sub.plan,
+                }
+              : null,
           ),
-        )
-        .orderBy(...page.orderBy)
-        .limit(page.fetch);
-      return page.toResponse(found, (row): BillingHistoryItem => ({
-        id: row.id,
-        occurred_at: iso(row.occurredAt),
-        kind: row.kind as BillingHistoryItem['kind'],
-        status: row.status as BillingHistoryItem['status'],
-        product: row.product,
-        billed_via: billedViaOf(row.provider),
-        amount_usd_cents: Number(row.amount),
-        proration_credit_usd_cents: Number(row.credit),
-        tax_usd_cents: Number(row.tax),
-        charged_amount_minor: row.chargedMinor === null ? null : Number(row.chargedMinor),
-        charged_currency: row.chargedCurrency,
-        card_brand: row.cardBrand,
-        card_last4: row.cardLast4,
-        invoice_id: row.invoiceId,
-        invoice_number: row.invoiceNumber,
-      }));
-    }),
+          subscription:
+            sub && billedVia
+              ? {
+                  plan: sub.plan,
+                  status: sub.status,
+                  billed_via: billedVia,
+                  current_period_end: iso(sub.current_period_end),
+                  cancel_at_period_end: sub.cancel_at_period_end,
+                  grace_ends_at: isoOrNull(sub.grace_ends_at),
+                  trial_end: isoOrNull(sub.trial_end),
+                  scheduled_plan: sub.scheduled_plan,
+                  scheduled_change_at: isoOrNull(sub.scheduled_change_at),
+                }
+              : null,
+          payment_method: card
+            ? {
+                brand: card.card_brand,
+                last4: card.card_last4,
+                exp_month: card.exp_month,
+                exp_year: card.exp_year,
+              }
+            : null,
+          trial: trial
+            ? {
+                started_at: iso(trial.started_at),
+                ends_at: iso(trial.ends_at),
+                converted_at: isoOrNull(trial.converted_at),
+                cancelled_at: isoOrNull(trial.cancelled_at),
+              }
+            : null,
+          store_manage_url: link?.url ?? null,
+        };
+      }),
 
-  invoiceKey: (memberId, invoiceId) =>
-    withMemberTx(database, memberId, async (tx) => {
-      const [own] = await rows<{ id: string }>(
-        tx,
-        sql`SELECT id::text AS id FROM invoices
-             WHERE id = ${invoiceId}::uuid AND user_id = ${memberId}::uuid`,
-      );
-      if (!own) return 'not_found';
-      const [row] = await rows<{ key: string | null }>(
-        tx,
-        sql`SELECT invoice_pdf_key(${invoiceId}::uuid) AS key`,
-      );
-      return { key: row?.key ?? null };
-    }),
-});
+    history: (memberId, query) =>
+      withMemberTx(database, memberId, async (tx) => {
+        const page = historyList.plan({ ...query, sort: 'occurred_at' });
+        const found = await tx
+          .select({
+            id: transactions.id,
+            occurredAt: transactions.occurredAt,
+            kind: transactions.kind,
+            status: transactions.status,
+            product: products.code,
+            provider: transactions.provider,
+            amount: transactions.amountUsdCents,
+            credit: transactions.prorationCreditUsdCents,
+            tax: transactions.taxUsdCents,
+            chargedMinor: transactions.chargedAmountMinor,
+            chargedCurrency: transactions.chargedCurrency,
+            cardBrand: transactions.cardBrand,
+            cardLast4: transactions.cardLast4,
+            invoiceId: invoices.id,
+            invoiceNumber: invoices.number,
+            cursor_key: page.key,
+          })
+          .from(transactions)
+          .innerJoin(products, eq(products.id, transactions.productId))
+          .leftJoin(invoices, eq(invoices.transactionId, transactions.id))
+          .where(
+            and(
+              eq(transactions.userId, memberId),
+              inArray(transactions.environment, [...options.environments]),
+              page.where,
+            ),
+          )
+          .orderBy(...page.orderBy)
+          .limit(page.fetch);
+        return page.toResponse(found, (row): BillingHistoryItem => ({
+          id: row.id,
+          occurred_at: iso(row.occurredAt),
+          kind: row.kind as BillingHistoryItem['kind'],
+          status: row.status as BillingHistoryItem['status'],
+          product: row.product,
+          billed_via: billedViaOf(row.provider),
+          amount_usd_cents: Number(row.amount),
+          proration_credit_usd_cents: Number(row.credit),
+          tax_usd_cents: Number(row.tax),
+          charged_amount_minor: row.chargedMinor === null ? null : Number(row.chargedMinor),
+          charged_currency: row.chargedCurrency,
+          card_brand: row.cardBrand,
+          card_last4: row.cardLast4,
+          invoice_id: row.invoiceId,
+          invoice_number: row.invoiceNumber,
+        }));
+      }),
+
+    invoiceKey: (memberId, invoiceId) =>
+      withMemberTx(database, memberId, async (tx) => {
+        const [own] = await rows<{ id: string }>(
+          tx,
+          sql`SELECT i.id::text AS id FROM invoices i
+              JOIN transactions t ON t.id = i.transaction_id
+             WHERE i.id = ${invoiceId}::uuid AND i.user_id = ${memberId}::uuid
+               AND t.environment IN (${environments})`,
+        );
+        if (!own) return 'not_found';
+        const [row] = await rows<{ key: string | null }>(
+          tx,
+          sql`SELECT invoice_pdf_key(${invoiceId}::uuid) AS key`,
+        );
+        return { key: row?.key ?? null };
+      }),
+  };
+};

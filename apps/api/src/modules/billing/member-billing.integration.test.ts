@@ -78,23 +78,25 @@ describe.skipIf(!memberUrl || !ownerUrl)(
         scheduled?: string | null;
         grace?: boolean;
         trial?: boolean;
+        environment?: 'production' | 'sandbox';
       } = {},
     ) => {
       const plan = over.plan ?? 'gold';
       const provider = over.provider ?? 'flutterwave';
       const p = await price(`${plan}_monthly`, provider);
       const now = Date.now();
-      await owner`
+      return owner`
       INSERT INTO subscriptions (user_id, plan_code, price_id, provider, provider_subscription_id,
                                  status, current_period_start, current_period_end,
                                  cancel_at_period_end, grace_ends_at, trial_end,
-                                 scheduled_plan_code, scheduled_change_at)
+                                 scheduled_plan_code, scheduled_change_at, environment)
       VALUES (${id}, ${plan}::plan_t, ${p.id}, ${provider}::payment_provider_t,
               ${`sub_vendor_${run}_${(seq += 1)}`}, ${over.status ?? 'active'}::subscription_status_t,
               ${new Date(now - 5 * DAY)}, ${new Date(now + 25 * DAY)}, ${over.cancel ?? false},
               ${over.grace ? new Date(now + 3 * DAY) : null}, ${over.trial ? new Date(now + 2 * DAY) : null},
               ${over.scheduled ?? null}::plan_t,
-              ${over.scheduled ? new Date(now + 25 * DAY) : null})`;
+              ${over.scheduled ? new Date(now + 25 * DAY) : null}, ${over.environment ?? 'production'})
+      RETURNING id::text AS id`.then(([row]) => row!.id as string);
     };
     const payment = async (
       id: string,
@@ -260,6 +262,32 @@ describe.skipIf(!memberUrl || !ownerUrl)(
       expect((await production.history(id, { limit: 25 })).items.map((r) => r.id)).toEqual([
         live.transaction,
       ]);
+    });
+
+    test('GAP-MOD10-35: in production a sandbox subscription, trial or receipt is not shown', async () => {
+      const id = await member();
+      const sub = await subscription(id, { provider: 'app_store', environment: 'sandbox' });
+      const start = new Date(Date.now() - DAY);
+      await owner`INSERT INTO trials (user_id, identity_key_hash, provider, subscription_id, started_at, ends_at)
+                VALUES (${id}, decode(md5(${id}) || md5(${run}), 'hex'), 'app_store', ${sub}::uuid,
+                        ${start}, ${new Date(start.getTime() + 3 * DAY)})`;
+      const receipt = await payment(id, new Date(Date.now() - DAY), {
+        environment: 'sandbox',
+        invoice: 'rendered',
+      });
+      expect(await production.billing(id)).toMatchObject({
+
+        banner: 'none',
+        subscription: null,
+        trial: null,
+        store_manage_url: null,
+      });
+      expect(await production.invoiceKey(id, receipt.invoice!)).toBe('not_found');
+      expect(await store.billing(id)).toMatchObject({
+        subscription: { billed_via: 'app_store', status: 'active' },
+        trial: { started_at: start.toISOString() },
+      });
+      expect(await store.invoiceKey(id, receipt.invoice!)).toEqual({ key: expect.any(String) });
     });
 
     test('GAP-MOD10-33: a member reads only their own billing rows, and none without a context', async () => {

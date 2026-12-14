@@ -152,10 +152,12 @@ GRANT EXECUTE ON FUNCTION refresh_member_role(uuid, text, actor_kind_t, uuid) TO
 GRANT EXECUTE ON FUNCTION grant_entitlement(uuid, grant_source_t, uuid, plan_t, timestamptz, timestamptz, text, actor_kind_t, uuid) TO app_api, app_admin_api, app_worker;
 GRANT EXECUTE ON FUNCTION revoke_entitlement(uuid, text, actor_kind_t, uuid) TO app_api, app_admin_api, app_worker;
 -- MOD-10-API-05a (P-0510, migration 0118; GAP-MOD10-33): the member API reads its own billing rows
--- (row-level security) and none of the vendor references, identity hashes, fees, devices, IP
--- countries or webhook payloads on them; `billing_customers` not at all. The PDF key of the
+-- (row-level security), writes none of them (no write grant, and no write policy behind it), and
+-- reads none of the vendor references, identity hashes, fees, devices, IP countries or webhook
+-- payloads on them; `billing_customers` not at all. The PDF key of the
 -- member's own invoice comes through invoice_pdf_key().
 REVOKE SELECT ON subscriptions, subscription_events, transactions, invoices, payment_methods, trials FROM app_api;
+REVOKE INSERT, UPDATE, DELETE ON subscriptions, subscription_events, transactions, invoices, payment_methods, trials FROM app_api;
 REVOKE ALL ON billing_customers FROM app_api;
 GRANT SELECT (id, user_id, plan_code, price_id, provider, environment, status, current_period_start,
               current_period_end, trial_start, trial_end, cancel_at_period_end, cancelled_at,

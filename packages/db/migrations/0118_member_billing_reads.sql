@@ -4,7 +4,8 @@
 -- 1. Row-level security on the six billing tables a member reads: `subscriptions`,
 --    `subscription_events` (through its subscription), `transactions`, `invoices`,
 --    `payment_methods` and `trials`. Each has one SELECT policy, the member's own rows; there is
---    no member write policy, so the member API (app_api, no BYPASSRLS) writes none of them. The
+--    no member write policy, and roles.sql takes app_api's INSERT, UPDATE and DELETE on them, so
+--    the member API (app_api, no BYPASSRLS) writes none of them on either count. The
 --    worker and the admin API bypass RLS and are unchanged; their writes stay where MOD-10 puts
 --    them (billing.sync, the Flutterwave routes through definers, the admin routes).
 -- 2. Column bounds (roles/roles.sql): app_api reads no vendor reference (subscription, original

@@ -37,6 +37,25 @@ describe.skipIf(!ready)('migration 0118: members read their own billing rows', (
     );
   });
 
+  test('the member API has no write grant on the six tables; the worker and the admin API keep theirs', async () => {
+    for (const table of TABLES) {
+      for (const privilege of ['INSERT', 'UPDATE', 'DELETE']) {
+        const rows = await owner<{ role: string; ok: boolean }[]>`
+          SELECT r AS role, has_table_privilege(r, ${`public.${table}`}, ${privilege}) AS ok
+            FROM unnest(ARRAY['app_api', 'app_worker', 'app_admin_api']) AS r ORDER BY r`;
+        expect({ table, privilege, rows: [...rows] }).toEqual({
+          table,
+          privilege,
+          rows: [
+            { role: 'app_admin_api', ok: true },
+            { role: 'app_api', ok: false },
+            { role: 'app_worker', ok: true },
+          ],
+        });
+      }
+    }
+  });
+
   test("each policy is the member's own rows", async () => {
     const rows = await owner<{ table: string; qual: string }[]>`
       SELECT tablename AS table, qual FROM pg_policies
