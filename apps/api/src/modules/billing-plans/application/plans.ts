@@ -1,5 +1,6 @@
 import type { PlanCode, PlanList, PublicPlanList } from '@1minitman/contracts';
 import {
+  FREE_PLAN_ROLE,
   plansCacheControl,
   plansETag,
   shapeCompareRows,
@@ -19,8 +20,8 @@ export interface PlansStore {
   prices(): Promise<PriceRow[]>;
   /** The plans an active product sells (whatever its prices). */
   soldPlans(): Promise<PlanCode[]>;
-  /** Active compare rows, by `sort`. */
-  compareRows(): Promise<CompareRowData[]>;
+  /** Active compare rows, by `sort`, with their sources (Free read from `freeRole`). */
+  compareRows(freeRole: string): Promise<CompareRowData[]>;
 }
 
 export interface PlansDeps {
@@ -58,7 +59,7 @@ export const createPlans = (deps: PlansDeps) => {
     async public(): Promise<PlansResponse<PublicPlanList>> {
       const [list, rows, maxAge] = await Promise.all([
         plans(),
-        deps.store.compareRows(),
+        deps.store.compareRows(FREE_PLAN_ROLE),
         deps.maxAgeSeconds(),
       ]);
       const flags = new Map<string, boolean>();

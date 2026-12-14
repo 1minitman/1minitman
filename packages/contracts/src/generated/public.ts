@@ -166,7 +166,7 @@ export interface paths {
         };
         /**
          * The plans, their prices and the compare table (W12, W22)
-         * @description No sign-in. Prices come from `v_public_plan_prices`; a price whose store product is still a `TBD:` placeholder is never shown, so a plan with no chargeable price has `prices: null` (GAP-MOD10-30). No product id or store product id is returned. `Cache-Control: public, max-age=` `plans.cache_max_age_seconds`; send the `ETag` back as `If-None-Match` for a 304. Adds the active compare rows; each cell is the copy key the row holds, never a value resolved here (GAP-MOD10-31).
+         * @description No sign-in. Prices come from `v_public_plan_prices`; a price whose store product is still a `TBD:` placeholder is never shown, so a plan with no chargeable price has `prices: null` (GAP-MOD10-30). No product id or store product id is returned. `Cache-Control: public, max-age=` `plans.cache_max_age_seconds`; send the `ETag` back as `If-None-Match` for a 304. Adds the active compare rows; each cell carries the copy key the row holds and the value resolved from the entitlement matrix (Free from role ACTIVE, owner decision 14 Dec 2026) or the row’s remote config key.
          */
         get: {
             parameters: {
@@ -462,12 +462,19 @@ export interface components {
             key: string;
             label_key: string;
             note_key: string | null;
-            /** @description The copy key of each plan’s cell, as `plan_compare_rows` holds it; `null` where none is set. Values are never resolved from entitlements here (GAP-MOD10-31). */
             values: {
-                free: string | null;
-                premium: string | null;
-                gold: string | null;
+                free: components["schemas"]["PlanCompareCell"];
+                premium: components["schemas"]["PlanCompareCell"];
+                gold: components["schemas"]["PlanCompareCell"];
             };
+        };
+        PlanCompareCell: {
+            /** @description The cell’s copy key as `plan_compare_rows` holds it; `null` where none is set. */
+            copy_key: string | null;
+            /** @description The value from the row’s source: the entitlement matrix for the plan’s role (Free is role ACTIVE, verified free; Premium and Gold `plans.grants_role`), or the row’s remote config key, the same for every plan. `null` when the row has no source, the value is not set, or it is unlimited (see `unlimited`). */
+            value: boolean | number | string | null;
+            /** @description True when the matrix holds `null` for the role: no limit. */
+            unlimited: boolean;
         };
         I18nCatalogue: {
             /** @enum {string} */

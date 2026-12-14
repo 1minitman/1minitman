@@ -67,7 +67,10 @@ describe.skipIf(!memberUrl || !ownerUrl)('the plans read on PostgreSQL', () => {
       res,
       body: (await res.json()) as {
         plans: { code: string; prices: Record<string, unknown>[] | null }[];
-        compare_rows?: { key: string; values: Record<string, string | null> }[];
+        compare_rows?: {
+          key: string;
+          values: Record<string, { copy_key: string | null; value: unknown; unlimited: boolean }>;
+        }[];
       },
     };
   };
@@ -117,7 +120,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('the plans read on PostgreSQL', () => {
     expect(after.status).toBe(304);
   });
 
-  test('compare rows: copy keys as stored, a row behind an off flag left out (public only)', async () => {
+  test('compare rows: values from the matrix (Free from ACTIVE), copy keys kept, flag-off rows out (public only)', async () => {
     await owner`
       INSERT INTO feature_flags (key, description, enabled, rollout_percent) VALUES
         (${FLAG_ON}, 'P-0506 test flag, on', true, 100),
@@ -131,17 +134,38 @@ describe.skipIf(!memberUrl || !ownerUrl)('the plans read on PostgreSQL', () => {
     const keys = body.compare_rows!.map((r) => r.key);
     expect(keys).toContain(ROW_ON);
     expect(keys).not.toContain(ROW_OFF);
-    // The seeded rows hold no value keys: null, never a value resolved from entitlements.
-    expect(body.compare_rows!.find((r) => r.key === 'chat_full')!.values).toEqual({
-      free: null,
-      premium: null,
-      gold: null,
+    // Seeded rows: no copy keys; values from the matrix, Free from role ACTIVE (owner decision).
+    const row = (key: string) => body.compare_rows!.find((r) => r.key === key)!.values;
+    expect(row('react_like_somewhat')).toEqual({
+      free: { copy_key: null, value: true, unlimited: false },
+      premium: { copy_key: null, value: true, unlimited: false },
+      gold: { copy_key: null, value: true, unlimited: false },
     });
-    expect(body.compare_rows!.find((r) => r.key === ROW_ON)!.values).toEqual({
-      free: 'compare.zz_on.free',
-      premium: 'compare.zz_on.premium',
-      gold: 'compare.zz_on.gold',
+    expect(row('discovery_specs_per_day')).toEqual({
+      free: { copy_key: null, value: 50, unlimited: false },
+      premium: { copy_key: null, value: null, unlimited: true },
+      gold: { copy_key: null, value: null, unlimited: true },
     });
+    expect(row('chat_full')).toEqual({
+      free: { copy_key: null, value: false, unlimited: false },
+      premium: { copy_key: null, value: true, unlimited: false },
+      gold: { copy_key: null, value: true, unlimited: false },
+    });
+    // A row with copy keys and no source keeps them, with no value.
+    expect(row(ROW_ON)).toEqual({
+      free: { copy_key: 'compare.zz_on.free', value: null, unlimited: false },
+      premium: { copy_key: 'compare.zz_on.premium', value: null, unlimited: false },
+      gold: { copy_key: 'compare.zz_on.gold', value: null, unlimited: false },
+    });
+    // Every seeded row resolves: each cell of the 24 active seeded rows has a value or is unlimited.
+    const seeded = body.compare_rows!.filter((r) => !r.key.startsWith('zz_'));
+    expect(seeded).toHaveLength(24);
+    for (const r of seeded) {
+      for (const plan of ['free', 'premium', 'gold']) {
+        const cell = r.values[plan]!;
+        expect(cell.value !== null || cell.unlimited).toBe(true);
+      }
+    }
     // Seeded inactive (TRX-103): calls are not listed.
     expect(keys).not.toContain('calls_audio_video');
     const member = await get('/v1/plans');

@@ -37,6 +37,16 @@ export interface PriceRow {
   trial_days: number;
 }
 
+/**
+ * The member role whose matrix values stand for Free in the compare table: ACTIVE, the verified
+ * free member (owner decision, 14 Dec 2026, relayed by api-coordinator; closes GAP-MOD10-31).
+ */
+export const FREE_PLAN_ROLE = 'ACTIVE';
+
+/**
+ * A compare row and its sources, as the store reads it. The `*_source` columns are the JSON text
+ * of the value (`'null'` for the matrix's "unlimited"), or SQL NULL when there is no such value.
+ */
 export interface CompareRowData {
   key: string;
   label_key: string;
@@ -45,7 +55,39 @@ export interface CompareRowData {
   premium_value_key: string | null;
   gold_value_key: string | null;
   feature_flag: string | null;
+  entitlement_key: string | null;
+  remote_config_key: string | null;
+  free_source: string | null;
+  premium_source: string | null;
+  gold_source: string | null;
+  config_source: string | null;
 }
+
+type CellValue = boolean | number | string | null;
+
+/** A scalar JSON value, else null (an object or array has no place in a cell). */
+const scalar = (json: unknown): CellValue =>
+  typeof json === 'boolean' || typeof json === 'number' || typeof json === 'string' ? json : null;
+
+/**
+ * A cell from a source's JSON text. From the matrix, JSON `null` means unlimited; from remote
+ * config it means "not set". SQL NULL (no source row) is no value.
+ */
+export const cellFrom = (
+  copyKey: string | null,
+  source: string | null,
+  from: 'matrix' | 'config' | null,
+): { copy_key: string | null; value: CellValue; unlimited: boolean } => {
+  if (source === null || from === null) return { copy_key: copyKey, value: null, unlimited: false };
+  const json: unknown = JSON.parse(source);
+  if (json === null) return { copy_key: copyKey, value: null, unlimited: from === 'matrix' };
+  const value = scalar(json);
+  return {
+    copy_key: copyKey,
+    value: typeof value === 'string' ? value.slice(0, 200) : value,
+    unlimited: false,
+  };
+};
 
 /** A price a store can charge now: its product id is set and is not a placeholder. */
 export const isChargeable = (row: Pick<PriceRow, 'provider_product_id'>): boolean =>
@@ -91,19 +133,32 @@ export const shapePlans = (
     }),
 });
 
-/** The compare rows to show: copy keys only (GAP-MOD10-31); a row whose flag is off is left out. */
+/**
+ * The compare rows to show, a row whose flag is off left out. Each cell carries the stored copy
+ * key and the value from the row's source: the matrix for the plan's role (an entitlement key),
+ * else the row's remote config value, the same for every plan.
+ */
 export const shapeCompareRows = (
   rows: readonly CompareRowData[],
   flagOn: (key: string) => boolean,
 ): PlanCompareRow[] =>
   rows
     .filter((r) => r.feature_flag === null || flagOn(r.feature_flag))
-    .map((r) => ({
-      key: r.key,
-      label_key: r.label_key,
-      note_key: r.note_key,
-      values: { free: r.free_value_key, premium: r.premium_value_key, gold: r.gold_value_key },
-    }));
+    .map((r) => {
+      const from =
+        r.entitlement_key !== null ? 'matrix' : r.remote_config_key !== null ? 'config' : null;
+      const pick = (role: string | null) => (from === 'matrix' ? role : r.config_source);
+      return {
+        key: r.key,
+        label_key: r.label_key,
+        note_key: r.note_key,
+        values: {
+          free: cellFrom(r.free_value_key, pick(r.free_source), from),
+          premium: cellFrom(r.premium_value_key, pick(r.premium_source), from),
+          gold: cellFrom(r.gold_value_key, pick(r.gold_source), from),
+        },
+      };
+    });
 
 /** A strong entity tag of the exact body; equal bodies always share one. */
 export const plansETag = (body: PlanList | PublicPlanList): string =>

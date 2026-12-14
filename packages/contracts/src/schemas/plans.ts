@@ -59,22 +59,39 @@ export const PlanListSchema = z
   .meta({ id: 'PlanList', description: 'Active plans, by rank.' });
 export type PlanList = z.infer<typeof PlanListSchema>;
 
+/** One plan's compare cell: the stored copy key and the value resolved from data. */
+export const PlanCompareCellSchema = z
+  .object({
+    copy_key: z.string().nullable().meta({
+      description: 'The cell’s copy key as `plan_compare_rows` holds it; `null` where none is set.',
+    }),
+    value: z
+      .union([z.boolean(), z.number(), z.string().max(200)])
+      .nullable()
+      .meta({
+        description:
+          'The value from the row’s source: the entitlement matrix for the plan’s role (Free is ' +
+          'role ACTIVE, verified free; Premium and Gold `plans.grants_role`), or the row’s remote ' +
+          'config key, the same for every plan. `null` when the row has no source, the value is ' +
+          'not set, or it is unlimited (see `unlimited`).',
+      }),
+    unlimited: z.boolean().meta({
+      description: 'True when the matrix holds `null` for the role: no limit.',
+    }),
+  })
+  .meta({ id: 'PlanCompareCell' });
+export type PlanCompareCell = z.infer<typeof PlanCompareCellSchema>;
+
 export const PlanCompareRowSchema = z
   .object({
     key: z.string(),
     label_key: z.string(),
     note_key: z.string().nullable(),
-    values: z
-      .object({
-        free: z.string().nullable(),
-        premium: z.string().nullable(),
-        gold: z.string().nullable(),
-      })
-      .meta({
-        description:
-          'The copy key of each plan’s cell, as `plan_compare_rows` holds it; `null` where none is ' +
-          'set. Values are never resolved from entitlements here (GAP-MOD10-31).',
-      }),
+    values: z.object({
+      free: PlanCompareCellSchema,
+      premium: PlanCompareCellSchema,
+      gold: PlanCompareCellSchema,
+    }),
   })
   .meta({ id: 'PlanCompareRow' });
 export type PlanCompareRow = z.infer<typeof PlanCompareRowSchema>;

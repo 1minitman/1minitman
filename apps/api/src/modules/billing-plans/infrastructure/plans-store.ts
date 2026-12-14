@@ -35,11 +35,22 @@ export const postgresPlansStore = (database: Database): PlansStore => ({
     return rows.map((r) => r.plan_code);
   },
 
-  async compareRows() {
+  async compareRows(freeRole) {
+    // Each source as JSON text: SQL NULL when there is no value, 'null' for the matrix's
+    // unlimited. Premium and Gold read the role their plan grants.
     return (await database.db.execute(sql`
-      SELECT key, label_key, note_key, free_value_key, premium_value_key, gold_value_key,
-             feature_flag
-        FROM plan_compare_rows WHERE is_active
-       ORDER BY sort, key`)) as unknown as CompareRowData[];
+      SELECT r.key, r.label_key, r.note_key, r.free_value_key, r.premium_value_key,
+             r.gold_value_key, r.feature_flag, r.entitlement_key, r.remote_config_key,
+             (SELECT e.value::text FROM role_entitlements e
+               WHERE e.entitlement_key = r.entitlement_key
+                 AND e.role = ${freeRole}::member_role_t) AS free_source,
+             (SELECT e.value::text FROM role_entitlements e JOIN plans p ON p.grants_role = e.role
+               WHERE e.entitlement_key = r.entitlement_key AND p.code = 'premium') AS premium_source,
+             (SELECT e.value::text FROM role_entitlements e JOIN plans p ON p.grants_role = e.role
+               WHERE e.entitlement_key = r.entitlement_key AND p.code = 'gold') AS gold_source,
+             (SELECT c.value::text FROM remote_config c WHERE c.key = r.remote_config_key)
+               AS config_source
+        FROM plan_compare_rows r WHERE r.is_active
+       ORDER BY r.sort, r.key`)) as unknown as CompareRowData[];
   },
 });

@@ -40,8 +40,9 @@ export const publicPlansRoute = createRoute({
   tags: ['Plans'],
   summary: 'The plans, their prices and the compare table (W12, W22)',
   description:
-    `${DESCRIPTION} Adds the active compare rows; each cell is the copy key the row holds, ` +
-    'never a value resolved here (GAP-MOD10-31).',
+    `${DESCRIPTION} Adds the active compare rows; each cell carries the copy key the row holds ` +
+    'and the value resolved from the entitlement matrix (Free from role ACTIVE, owner decision ' +
+    '14 Dec 2026) or the row’s remote config key.',
   security: NO_AUTH,
   [RATE_LIMIT_POLICY_EXTENSION]: null,
   request: { headers: PlansHeadersSchema },

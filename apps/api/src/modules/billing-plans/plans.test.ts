@@ -2,7 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import { createApp } from '../../app';
 import { testAppDeps } from '../../platform/observability/test-support';
 import {
+  cellFrom,
   createPlans,
+  FREE_PLAN_ROLE,
   isChargeable,
   plansCacheControl,
   plansETag,
@@ -133,50 +135,83 @@ describe('plans shaping', () => {
     ]);
   });
 
-  test('compare rows: copy keys only, null stays null, a row behind an off flag is left out', () => {
+  test('compare rows: copy key as stored, the value from the matrix or config, flag-off rows out', () => {
+    const base = {
+      note_key: null,
+      free_value_key: null,
+      premium_value_key: null,
+      gold_value_key: null,
+      feature_flag: null,
+      entitlement_key: null,
+      remote_config_key: null,
+      free_source: null,
+      premium_source: null,
+      gold_source: null,
+      config_source: null,
+    };
     const rows: CompareRowData[] = [
       {
-        key: 'a',
-        label_key: 'compare.a',
-        note_key: null,
-        free_value_key: null,
-        premium_value_key: 'compare.a.premium',
-        gold_value_key: null,
-        feature_flag: null,
+        ...base,
+        key: 'specs',
+        label_key: 'compare.specs',
+        entitlement_key: 'discovery.specs_per_day',
+        free_source: '25',
+        premium_source: '50',
+        gold_source: 'null',
+        premium_value_key: 'compare.specs.premium',
       },
       {
-        key: 'b',
-        label_key: 'compare.b',
-        note_key: 'compare.b.note',
-        free_value_key: 'x',
-        premium_value_key: 'y',
-        gold_value_key: 'z',
-        feature_flag: 'calls.enabled',
-      },
-      {
-        key: 'c',
-        label_key: 'compare.c',
-        note_key: null,
-        free_value_key: null,
-        premium_value_key: null,
-        gold_value_key: null,
+        ...base,
+        key: 'cfg',
+        label_key: 'compare.cfg',
+        remote_config_key: 'x.y',
+        config_source: '"two"',
         feature_flag: 'groups.enabled',
       },
+      { ...base, key: 'off', label_key: 'compare.off', feature_flag: 'calls.enabled' },
+      { ...base, key: 'copy', label_key: 'compare.copy', free_value_key: 'compare.copy.free' },
+      {
+        ...base,
+        key: 'unset',
+        label_key: 'compare.unset',
+        remote_config_key: 'x.z',
+        config_source: 'null',
+      },
+      {
+        ...base,
+        key: 'obj',
+        label_key: 'compare.obj',
+        entitlement_key: 'e',
+        free_source: '{"a":1}',
+        premium_source: '"' + 'x'.repeat(300) + '"',
+      },
     ];
-    expect(shapeCompareRows(rows, (k) => k === 'groups.enabled')).toEqual([
-      {
-        key: 'a',
-        label_key: 'compare.a',
-        note_key: null,
-        values: { free: null, premium: 'compare.a.premium', gold: null },
-      },
-      {
-        key: 'c',
-        label_key: 'compare.c',
-        note_key: null,
-        values: { free: null, premium: null, gold: null },
-      },
-    ]);
+    const out = shapeCompareRows(rows, (k) => k === 'groups.enabled');
+    expect(out.map((r) => r.key)).toEqual(['specs', 'cfg', 'copy', 'unset', 'obj']);
+    expect(out[0]!.values).toEqual({
+      free: { copy_key: null, value: 25, unlimited: false },
+      premium: { copy_key: 'compare.specs.premium', value: 50, unlimited: false },
+      gold: { copy_key: null, value: null, unlimited: true },
+    });
+    // A remote config row: the same value for every plan; config null is "not set", not unlimited.
+    expect(out[1]!.values.gold).toEqual({ copy_key: null, value: 'two', unlimited: false });
+    expect(out[1]!.values.free).toEqual(out[1]!.values.premium);
+    expect(out[2]!.values.free).toEqual({
+      copy_key: 'compare.copy.free',
+      value: null,
+      unlimited: false,
+    });
+    expect(out[3]!.values.free).toEqual({ copy_key: null, value: null, unlimited: false });
+    // Objects never reach a cell; strings are bounded.
+    expect(out[4]!.values.free.value).toBeNull();
+    expect((out[4]!.values.premium.value as string).length).toBe(200);
+    expect(cellFrom(null, null, 'matrix')).toEqual({
+      copy_key: null,
+      value: null,
+      unlimited: false,
+    });
+    expect(cellFrom('k', '1', null)).toEqual({ copy_key: 'k', value: null, unlimited: false });
+    expect(FREE_PLAN_ROLE).toBe('ACTIVE');
   });
 
   test('the tag follows the body; the cache life is the config value, or no-cache when unset', () => {
@@ -203,6 +238,12 @@ const store = (over: Partial<PlansStore> = {}): PlansStore => ({
       premium_value_key: null,
       gold_value_key: null,
       feature_flag: 'flag.off',
+      entitlement_key: null,
+      remote_config_key: null,
+      free_source: null,
+      premium_source: null,
+      gold_source: null,
+      config_source: null,
     },
     {
       key: 'b',
@@ -212,6 +253,12 @@ const store = (over: Partial<PlansStore> = {}): PlansStore => ({
       premium_value_key: null,
       gold_value_key: null,
       feature_flag: null,
+      entitlement_key: null,
+      remote_config_key: null,
+      free_source: null,
+      premium_source: null,
+      gold_source: null,
+      config_source: null,
     },
   ],
   ...over,
