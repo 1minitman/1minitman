@@ -4800,6 +4800,81 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/billing/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore store purchases
+         * @description BL1 "Restore purchases": the member's RevenueCat record is re-read by the worker within a minute and applied as its webhooks would be; the app re-reads BL1 on `entitlements.changed`. A store subscription is refreshed only if it is already known (GAP-MOD10-54). Idempotent: a repeat within the hour records nothing new. 202 with BL1 as it stands now.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The restore is requested. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BillingRestore"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `restricted`: Account restricted */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/billing": {
         parameters: {
             query?: never;
@@ -9760,6 +9835,11 @@ export interface components {
                 /** Format: date-time */
                 checked_at: string;
             } | null;
+        };
+        BillingRestore: {
+            /** @enum {string} */
+            restore: "requested";
+            billing: components["schemas"]["MemberBilling"];
         };
         MemberBilling: {
             /** @enum {string} */
