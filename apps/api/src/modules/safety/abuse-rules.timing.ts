@@ -29,7 +29,7 @@ const shapes: [string, string][] = [
   ['.*=', letters],
   ['\\w+!', letters],
   ['[a-z ]*!', words],
-  ['\\d*x|\\w*y', digits],
+  ['\\d*x|foo|ba?r', digits],
   // At the cap of four atoms after the unbounded repeat.
   ['\\d*\\d\\d\\dx', digits],
   ['.*...=', letters],

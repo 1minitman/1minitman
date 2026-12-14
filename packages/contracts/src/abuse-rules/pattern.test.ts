@@ -40,8 +40,28 @@ describe('MOD-09 rule 29: regex rules pass a complexity check before they run', 
     expect(checkRulePattern('a{2,}b+')).toMatchObject({ reason: 'unbounded_repeat', position: 5 });
     expect(checkRulePattern('(?:a*)(?:b*)')).toMatchObject({
       reason: 'unbounded_repeat',
-      position: 6,
+      position: 9,
     });
+  });
+
+  test('rule 29: one unbounded repeat in the whole pattern, top-level alternatives included', () => {
+    // The reviewer's third finding (#472 d7df337b): 26 alternatives of `\\d*\\d\\d\\dX` took 536 ms.
+    const branches = Array.from(
+      { length: 26 },
+      (_, i) => `\\d*\\d\\d\\d${String.fromCharCode(65 + i)}`,
+    );
+    expect(checkRulePattern(branches.join('|'))).toEqual({
+      ok: false,
+      reason: 'unbounded_repeat',
+      position: 11,
+    });
+    // Two side by side, each fine alone: refused at the second repeat's atom.
+    expect(checkRulePattern('\\d*x|\\w*y')).toEqual({
+      ok: false,
+      reason: 'unbounded_repeat',
+      position: 5,
+    });
+    expect(checkRulePattern('a|b*|c+')).toMatchObject({ reason: 'unbounded_repeat', position: 5 });
   });
 
   test('rule 29: nothing with more than one path sits beside the unbounded repeat', () => {
@@ -56,7 +76,14 @@ describe('MOD-09 rule 29: regex rules pass a complexity check before they run', 
     });
     expect(checkRulePattern('(\\d*|y)z')).toMatchObject({ reason: 'repeat_beside_unbounded' });
     // Exact counts and separate top-level branches are fine.
-    for (const pattern of ['\\d*x', 'ab{3}c*d', '\\d*x|foo|ba?r', '(?:\\d*)x', '\\w+@']) {
+    for (const pattern of [
+      '\\d*x',
+      'ab{3}c*d',
+      '\\d*x|foo|ba?r',
+      'foo|\\d*x|bar',
+      '(?:\\d*)x',
+      '\\w+@',
+    ]) {
       expect(checkRulePattern(pattern)).toEqual({ ok: true });
     }
   });

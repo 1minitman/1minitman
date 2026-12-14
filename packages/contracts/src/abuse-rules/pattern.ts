@@ -9,8 +9,9 @@
 // unbounded repeat (`*`, `+`, `{n,}`) is counted apart. Refused:
 //   * back-references and lookarounds;
 //   * a quantified group that holds a quantifier (`(a+)+`) or an alternation (`(a|aa)*`);
-//   * a second unbounded repeat (`a*a*b`, `\w+\s*\w+!`): each one multiplies the work by the length
-//     of the text, so two are already cubic over the 4,000 characters checked;
+//   * a second unbounded repeat anywhere in the pattern, top-level alternatives included (`a*a*b`,
+//     `\w+\s*\w+!`, `\d*x|\d*y`): in sequence each one multiplies the work by the length of the
+//     text, and side by side each adds its own quadratic run;
 //   * anything with more than one path in sequence with the unbounded repeat (`\d?\d*x`,
 //     `\d*(?:\d|\d)x`), which multiplies its quadratic work again;
 //   * more than `RULE_ATOMS_AFTER_UNBOUNDED` (4) atoms after the unbounded repeat in its sequence
@@ -150,7 +151,6 @@ const append = (group: OpenGroup, item: Cost, position: number) => {
   sequence.atoms += item.atoms;
   sequence.unbounded += item.unbounded;
   sequence.paths *= item.paths;
-  if (sequence.unbounded > 1) throw new Refused('unbounded_repeat', position);
   if (sequence.unbounded > 0 && sequence.paths > 1) {
     throw new Refused('repeat_beside_unbounded', position);
   }
@@ -189,6 +189,13 @@ const repeated = (atom: Cost, quantifier: Quantifier | null, position: number): 
 
 const check = (pattern: string) => {
   const stack: OpenGroup[] = [openGroup(0)];
+  /** Unbounded repeats in the whole pattern, whatever alternative they sit in. */
+  let unbounded = 0;
+  const countUnbounded = (quantifier: Quantifier | null, position: number) => {
+    if (quantifier?.max !== null || !quantifier) return;
+    unbounded += 1;
+    if (unbounded > 1) throw new Refused('unbounded_repeat', position);
+  };
   let i = 0;
   while (i < pattern.length) {
     const c = pattern[i]!;
@@ -231,6 +238,7 @@ const check = (pattern: string) => {
       } else if (group.quantified) {
         parent.quantified = true;
       }
+      countUnbounded(quantifier, group.start);
       append(parent, repeated(group.closed, quantifier, group.start), group.start);
       i += 1 + (quantifier?.length ?? 0);
       continue;
@@ -242,6 +250,7 @@ const check = (pattern: string) => {
     }
     const quantifier = quantifierAt(pattern, atomEnd);
     if (quantifier) top.quantified = true;
+    countUnbounded(quantifier, i);
     append(top, repeated(atom, quantifier, i), i);
     i = atomEnd + (quantifier?.length ?? 0);
   }
