@@ -33,7 +33,8 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for refunds'
   let answer: RefundState | 'refuse' | 'lost' | 'noid' = 'succeeded';
   let later: RefundState | null = 'succeeded';
   /** Whether a lookup finds the refund it made, finds none, or fails. */
-  let lookup: 'found' | 'none' | 'fail' = 'found';
+  let lookup: 'found' | 'none' | 'fail' | 'refuse' = 'found';
+  let lookups = 0;
   /** The refunds the fake Flutterwave made, by our reference. */
   const made = new Map<string, { refundId: string; state: RefundState }>();
   const googleRefunds: [string, string][] = [];
@@ -61,7 +62,9 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for refunds'
     },
     refundState: () => Promise.resolve(later),
     findRefund: ({ reference }) => {
+      lookups += 1;
       if (lookup === 'fail') return Promise.reject(new FlutterwaveQueryError(503));
+      if (lookup === 'refuse') return Promise.reject(new FlutterwaveQueryError(400));
       return Promise.resolve(lookup === 'found' ? (made.get(reference) ?? null) : null);
     },
   };
@@ -444,9 +447,11 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for refunds'
       submitted: true,
       attention: 'provider_answer_lost',
     });
-    // Asked again: nothing more is sent while it waits for an admin.
+    // Asked again: nothing more is sent, nor looked up, while it waits for an admin.
+    const looked = lookups;
     expect(await again(eventId)).toMatchObject({ processed: 1 });
     expect(asked.length - before).toBe(1);
+    expect(lookups).toBe(looked);
     answer = 'succeeded';
     lookup = 'found';
   });
@@ -523,6 +528,47 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for refunds'
       submitted: true,
       attention: 'provider_has_no_refund',
     });
+    later = 'succeeded';
+    answer = 'succeeded';
+  });
+
+  test('a lookup Flutterwave refuses (4xx) is left to an admin: processed, nothing sent', async () => {
+    answer = 'lost';
+    const paid = await subscribed();
+    const { refundId, eventId } = await requested(paid.transactionId, 100);
+    const before = asked.length;
+    expect(await run([eventId])).toMatchObject({ failed: 1 });
+    lookup = 'refuse';
+    expect(await again(eventId)).toMatchObject({ processed: 1, failed: 0 });
+    expect(await marked(refundId)).toEqual({
+      status: 'pending',
+      submitted: true,
+      attention: 'provider_lookup_refused',
+    });
+    expect(asked.length - before).toBe(1);
+    lookup = 'found';
+    answer = 'succeeded';
+  });
+
+  test('still pending after 45 days: left to an admin, still processing, its amount still held', async () => {
+    answer = 'pending';
+    const paid = await subscribed();
+    const { refundId, eventId } = await requested(paid.transactionId, 250);
+    expect(await run([eventId])).toMatchObject({ processed: 1 });
+    await owner`UPDATE refunds SET created_at = now() - interval '46 days' WHERE id = ${refundId}::uuid`;
+    const [check] = await worker.sql<{ id: string }[]>`
+      SELECT id::text AS id FROM webhook_events WHERE event_id = ${`refund-check:${refundId}:1`}`;
+    events.push(check!.id);
+    await owner`UPDATE webhook_events SET received_at = now() - interval '1 second' WHERE id = ${check!.id}::uuid`;
+    later = 'pending';
+    expect(await run([check!.id])).toMatchObject({ processed: 1 });
+    expect(await marked(refundId)).toEqual({
+      status: 'processing',
+      submitted: true,
+      attention: 'provider_no_answer',
+    });
+    // Rule 15: the amount stays held, so a second full refund is refused.
+    await expect(requested(paid.transactionId, 250)).rejects.toMatchObject({ code: '23514' });
     later = 'succeeded';
     answer = 'succeeded';
   });
