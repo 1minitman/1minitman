@@ -3,8 +3,12 @@ import { describe, expect, test } from 'bun:test';
 import { ProblemError } from '../../platform/errors';
 import { createQueueRegistry, QueueRegistryError } from '../review-queue';
 import {
+  type CaseStore,
   caseVisible,
+  createSafetyCases,
   isSafetyCaseKind,
+  safetyCaseEvents,
+  type SafetyCaseEvents,
   registerSafetyQueues,
   routeDecision,
   SAFETY_CASE_KINDS,
@@ -103,5 +107,144 @@ describe('decisions', () => {
       .catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(ProblemError);
     expect((refused as ProblemError).code).toBe('dependency_unavailable');
+  });
+});
+
+describe('the service: events after commit', () => {
+  const effects = {
+    queue: 'report',
+    country: 'NG',
+    caseId: ME,
+    status: 'claimed',
+    claimedBy: ME,
+    countsChanged: true,
+  };
+  const view = { id: ME } as never;
+  const actor = { context: {} as never, adminId: ME, scopes: [] };
+  const fakeStore = (decide: CaseStore['decide']): CaseStore => ({
+    list: () => Promise.resolve({ items: [] } as never),
+    detail: () => Promise.resolve(view),
+    claimNext: () => Promise.resolve({ case: view, effects }),
+    claim: () => Promise.resolve({ case: view, effects }),
+    release: () => Promise.resolve({ case: view, effects: { ...effects, claimedBy: null } }),
+    assign: () => Promise.resolve({ case: view, effects }),
+    decide,
+  });
+  const recorder = () => {
+    const seen: string[] = [];
+    const events: SafetyCaseEvents = {
+      caseClaimed: (e) => {
+        seen.push(`claimed:${e.claimedBy ?? 'none'}`);
+        return Promise.resolve();
+      },
+      caseUpdated: (e) => {
+        seen.push(`updated:${e.status}`);
+        return Promise.resolve();
+      },
+      queueCounts: () => {
+        seen.push('counts');
+        return Promise.resolve();
+      },
+    };
+    return { seen, events };
+  };
+
+  test('rule 20: a ban sent for approval answers the approval, announces the update, no counts', async () => {
+    const { seen, events } = recorder();
+    const cases = createSafetyCases({
+      store: fakeStore(() =>
+        Promise.resolve({
+          kind: 'pending_approval',
+          approvalId: OTHER,
+          expiresAt: '2026-12-15T00:00:00.000Z',
+          effects: { ...effects, countsChanged: false },
+        }),
+      ),
+      claimTimeoutMinutes: () => Promise.resolve(30),
+      events,
+    });
+    expect(await cases.decide(actor, ME, { decision: 'ban' } as never)).toEqual({
+      kind: 'pending_approval',
+      approvalId: OTHER,
+      expiresAt: '2026-12-15T00:00:00.000Z',
+    });
+    expect(seen).toEqual(['updated:claimed']);
+  });
+
+  test('claim, claim-next, release and assign announce; a failed event is logged, never thrown', async () => {
+    const { seen, events } = recorder();
+    const warned: string[] = [];
+    const cases = createSafetyCases({
+      store: fakeStore(() => Promise.reject(new Error('unused'))),
+      claimTimeoutMinutes: () => Promise.resolve(30),
+      events: { ...events, queueCounts: () => Promise.reject(new Error('hub down')) },
+      warn: (message) => warned.push(message),
+    });
+    expect(await cases.claim(actor, ME)).toBe(view);
+    expect(await cases.claimNext(actor, { kind: 'report', reason: 'r' })).toBe(view);
+    expect(await cases.release(actor, ME)).toBe(view);
+    expect(await cases.assign(actor, ME, { admin_id: OTHER })).toBe(view);
+    expect(seen).toEqual([
+      `claimed:${ME}`,
+      `claimed:${ME}`,
+      'claimed:none',
+      `claimed:${ME}`,
+      'updated:claimed',
+    ]);
+    expect(warned.length).toBe(4);
+    expect(await cases.detail(actor, ME)).toBe(view);
+    expect(await cases.list(actor, {} as never)).toEqual({ items: [] } as never);
+  });
+
+  test('without a hub nothing is announced', async () => {
+    const cases = createSafetyCases({
+      store: fakeStore(() =>
+        Promise.resolve({
+          kind: 'decided',
+          case: view,
+          effects: { ...effects, status: 'decided' },
+        }),
+      ),
+      claimTimeoutMinutes: () => Promise.resolve(30),
+    });
+    expect(await cases.decide(actor, ME, { decision: 'dismiss' } as never)).toEqual({
+      kind: 'decided',
+      case: view,
+    });
+  });
+});
+
+describe('the hub adapter', () => {
+  test('case.claimed, case.updated and queue.counts go to cases.read, scoped by queue and country', async () => {
+    const sent: unknown[] = [];
+    const events = safetyCaseEvents({
+      publishToAll: (event) => {
+        sent.push(event);
+        return Promise.resolve();
+      },
+    });
+    await events.caseClaimed({ queue: 'report', caseIds: [ME], claimedBy: ME, country: 'NG' });
+    await events.caseUpdated({ queue: 'report', caseIds: [ME], status: 'decided', country: null });
+    await events.queueCounts({ queue: 'report', country: 'GH' });
+    expect(sent).toEqual([
+      {
+        type: 'case.claimed',
+        data: { queue: 'report', case_ids: [ME], media_id: null, claimed_by: ME },
+        permission: 'cases.read',
+        scope: { queue: 'report', country: 'NG' },
+      },
+      {
+        type: 'case.updated',
+        data: { queue: 'report', case_ids: [ME], status: 'decided' },
+        permission: 'cases.read',
+        scope: { queue: 'report' },
+      },
+      {
+        type: 'queue.counts',
+        data: { queue: 'report' },
+        permission: 'cases.read',
+        scope: { queue: 'report', country: 'GH' },
+      },
+    ]);
   });
 });
