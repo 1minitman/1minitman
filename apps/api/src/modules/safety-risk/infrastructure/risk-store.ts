@@ -266,7 +266,8 @@ export const postgresSafetyRisk = (deps: RiskStoreDeps): SafetyRisk => {
       // New Gold members sending Direct Specs abroad (owner decision, 14 Dec 2026, relayed by
       // api-coordinator; GAP-MOD09-67): an account created within the last 7 days whose current
       // plan is Gold (`users.plan`, the plan the entitlement service keeps for the member's
-      // grants), with its cross-border Direct Specs sent in its first 7 days, top 100. A member
+      // grants), with its cross-border Direct Specs, top 100: the account is under 7 days old, so
+      // every request counted was sent in its first 7 days. A member
       // outside the admin's countries (the receiver was theirs) shows its id only.
       const newGold = await db.execute<MemberRow & { count: number }>(sql`
         SELECT u.id AS user_id, p.nickname, u.country::text AS country, ${ERASED('u')} AS erased,
@@ -277,7 +278,6 @@ export const postgresSafetyRisk = (deps: RiskStoreDeps): SafetyRisk => {
           JOIN users r ON r.id = d.recipient_id
          WHERE u.plan = 'gold' AND u.created_at > now() - interval '7 days'
            AND d.kind = 'direct_spec' AND d.is_cross_border
-           AND d.created_at < u.created_at + interval '7 days'
            AND ${inCountries(filter, sql`u.country`, sql`r.country`)}
          GROUP BY u.id, p.nickname, u.country, u.status, u.deleted_at
          ORDER BY count(*) DESC, u.id

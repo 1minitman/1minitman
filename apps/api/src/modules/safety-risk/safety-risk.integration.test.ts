@@ -192,6 +192,10 @@ describe.skipIf(!url || !ownerUrl)('A17 risk on PostgreSQL', () => {
       () =>
         withAdminTx(database, async (tx) => {
           const ids = sql`${`{${members.join(',')}}`}::uuid[]`;
+          // A group-member request needs its group (CHECK), and a group's owner cannot be deleted
+          // before the group (ON DELETE RESTRICT): requests, then groups, then members.
+          await tx.execute(sql`DELETE FROM dm_requests WHERE sender_id = ANY(${ids})`);
+          await tx.execute(sql`DELETE FROM groups WHERE owner_id = ANY(${ids})`);
           await tx.execute(sql`DELETE FROM users WHERE id = ANY(${ids})`);
           if (hashes.length > 0) {
             await tx.execute(sql`
@@ -346,6 +350,17 @@ describe.skipIf(!url || !ownerUrl)('A17 risk on PostgreSQL', () => {
     await ds(fresh, await member('UM'), true);
     await ds(fresh, await member('UM'), true, 1);
     await ds(fresh, await member('GS'), false); // domestic: not counted
+    // A cross-border group-member request (not a Direct Spec): not counted.
+    const [group] = await owner<{ id: string }[]>`
+      INSERT INTO groups (owner_id, name, guidelines_accepted_at)
+      VALUES (${fresh}::uuid, ${`Risk group ${letters}`}, now()) RETURNING id::text AS id`;
+    const groupPeer = await member('UM');
+    const groupConversation = await conversation(fresh, groupPeer, 'group_dm');
+    await database.db.execute(sql`
+      INSERT INTO dm_requests (conversation_id, sender_id, recipient_id, kind, note, status,
+                               is_cross_border, group_id)
+      VALUES (${groupConversation}::uuid, ${fresh}::uuid, ${groupPeer}::uuid, 'group_member',
+              'private note words', 'pending', true, ${group!.id}::uuid)`);
     // Eight days old on Gold, its Direct Spec sent in its first week: too old to count.
     const old = await aged('GS', 8, 'gold');
     await ds(old, await member('UM'), true, 7);
