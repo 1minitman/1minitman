@@ -11,8 +11,8 @@ import type { CaseActor } from '../application/ports';
 import { CASES_READ, type CaseRoutesDeps } from './case-routes';
 
 // `/admin/v1/cases/{id}/watch` (MOD-09-API-06b, P-0490; GAP-MOD09-06, TRX-026; [ADM A14] A47):
-// watch or stop watching a case in scope (404 outside it, rule 15). Not audited, as the contract
-// says: no member data changes.
+// watch or stop watching a case in scope (404 outside it, rule 15). Audited `case.watch` or
+// `case.unwatch`, as every admin write is (MOD-01 rule 37), though no member data changes.
 
 export interface CaseExtrasRoutesDeps extends CaseRoutesDeps {
   /** Absent (documents, tests of other modules): every route answers 503. */

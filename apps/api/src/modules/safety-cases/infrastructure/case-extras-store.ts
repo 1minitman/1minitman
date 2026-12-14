@@ -1,4 +1,4 @@
-import { withAdminTx, type Database, type Tx } from '@1minitman/db';
+import type { Database, Tx } from '@1minitman/db';
 import { CASE_PRIORITY } from '@1minitman/db/schema';
 import { translate } from '@1minitman/i18n';
 import { sql } from 'drizzle-orm';
@@ -154,15 +154,26 @@ export const recordQa = async (
 };
 
 /**
- * The PostgreSQL `CaseExtras`: watch in an admin transaction; QA and the age check in audited
- * ones. A failed age check bans through `restrictions` (MOD-05's commands; 503 until they merge).
+ * The PostgreSQL `CaseExtras`: watch, QA and the age check, each in an audited admin transaction.
+ * A failed age check bans through `restrictions` (MOD-05's commands; 503 until they merge).
  */
 export const createCaseExtras = (
   database: Database,
   restrictions: RestrictionPort = unavailableRestrictions,
 ): CaseExtras => ({
+  // Every admin write is audited in its own transaction (MOD-01 rule 37), watching too.
   watch: (actor, caseId, watching) =>
-    withAdminTx(database, (tx) => setWatch(tx, actor, caseId, watching)),
+    withAuditedAdminTx(database, actor.context, async (tx, audit) => {
+      const answer = await setWatch(tx, actor, caseId, watching);
+      await audit({
+        action: watching ? 'case.watch' : 'case.unwatch',
+        targetType: 'moderation_case',
+        targetId: caseId,
+        after: { watching },
+        plain: ['watching'],
+      });
+      return answer;
+    }),
 
   qa: (actor, caseId, input) =>
     withAuditedAdminTx(database, actor.context, async (tx, audit) => {

@@ -123,7 +123,7 @@ describe.skipIf(!url)('A14 watch and QA on PostgreSQL', () => {
   });
 
   describe('watch', () => {
-    test('watch, again (no-op), then stop; the list follows; not audited', async () => {
+    test('watch, again (no-op), then stop; the list follows; each request audited (rule 37)', async () => {
       const me = await admin();
       const caseId = await newCase({ decided: false });
       const who = actor(me, 'cases.read', GLOBAL);
@@ -135,8 +135,12 @@ describe.skipIf(!url)('A14 watch and QA on PostgreSQL', () => {
       expect({
         watched,
         after: await withAdminTx(database, (tx) => listWatchers(tx, caseId)),
-        audits: (await audits(caseId)).length,
-      }).toEqual({ watched: [me], after: [], audits: 0 });
+        audits: (await audits(caseId)).map((row) => row.action),
+      }).toEqual({
+        watched: [me],
+        after: [],
+        audits: ['case.watch', 'case.watch', 'case.unwatch', 'case.unwatch'],
+      });
     });
 
     test('outside scope or not an A14 case is 404, and nothing is written', async () => {

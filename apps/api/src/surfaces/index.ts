@@ -95,7 +95,7 @@ import {
   type Moderation,
   type ModerationRoutesDeps,
 } from '../modules/media-moderation';
-import { mountSafetyCaseRoutes, type SafetyCases } from '../modules/safety-cases';
+import { mountSafetyCaseRoutes, type CaseExtras, type SafetyCases } from '../modules/safety-cases';
 import type { IdempotencyStore } from '../platform/idempotency';
 import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
@@ -217,6 +217,8 @@ export interface SurfaceDeps {
   safetyCases?: {
     cases: SafetyCases;
     scopesOf: ModerationRoutesDeps['scopesOf'];
+    /** MOD-09-API-06b (P-0490): watch, QA and the age check. Left out, those routes answer 503. */
+    caseExtras?: CaseExtras;
   };
   /**
    * MOD-00 stage B: the shell's notifications and saved views (GAP-MOD00-07). Left out, those
@@ -486,6 +488,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       scopesOf: deps.safetyCases?.scopesOf ?? noScopes,
       ...(deps.safetyCases ? { cases: deps.safetyCases.cases } : {}),
+      ...(deps.safetyCases?.caseExtras ? { caseExtras: deps.safetyCases.caseExtras } : {}),
     });
     mountBroadcastAdminRoutes(router, {
       guards: deps.auth.admin,

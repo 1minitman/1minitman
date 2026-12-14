@@ -17,7 +17,11 @@ import {
   onAuditCommitted,
 } from './modules/admin-access';
 import { createModerationModule } from './modules/media-moderation';
-import { createSafetyCasesModule } from './modules/safety-cases';
+import {
+  createCaseExtras,
+  createSafetyCasesModule,
+  watchersOnDecide,
+} from './modules/safety-cases';
 import { createQueueRegistry, moderationCaseReassigner } from './modules/review-queue';
 import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
@@ -521,8 +525,13 @@ const safetyCases = createSafetyCasesModule({
   scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
   registry: reviewQueues,
   adminStream,
+  // MOD-09-API-06b (P-0490): watchers hear of a decision in its own transaction.
+  onDecided: watchersOnDecide,
   logger,
 });
+// MOD-09-API-06b (P-0490): watch, QA and the age check. A failed age check bans through the same
+// RestrictionPort as a case decision (unavailable until MOD-05's commands merge, GAP-MOD09-40).
+const caseExtras = createCaseExtras(adminDatabase);
 // Product events (MOD-18-API-02). Answers 503 until the owner sets `analytics.batch_max_events`
 // (GAP-MOD18-18).
 const analytics = createAnalyticsModule({
@@ -609,6 +618,7 @@ const app = createApp({
     },
     safetyCases: {
       cases: safetyCases,
+      caseExtras,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
     memberIdentity: {

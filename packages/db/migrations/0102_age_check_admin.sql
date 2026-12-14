@@ -5,8 +5,8 @@
 --
 -- 1. Permission (GAP-MOD09-45): `age_checks.view_document` opens the ID document a member sent.
 --    These may be minors' ID documents, so the key is its own (not `conversations.read_reported`):
---    sensitive, a reason and a fresh MFA (step-up) every time. Granted to no role: an owner
---    assigns it (owner item).
+--    sensitive, a reason and a fresh MFA (step-up) every time. Held by `super_admin` alone, which
+--    holds every permission (rule 25); an owner assigns it to the reviewing roles (owner item).
 --
 -- 2. Period (GAP-MOD09-46, PLACEHOLDER): `cases.age_check_due_days` sets `due_at`. No value is
 --    sourced, so it is seeded not set (JSON null); while it is not set the console's request
@@ -31,7 +31,7 @@
 --     remote_config would refuse the new row (as for 0007).
 --   * Catalogue rows, a nullable column, a widened CHECK and a trigger: no table rewrite.
 --   * Safe to run a second time.
---   * Down: drop the trigger and its function, the column, the key and the permission; put the
+--   * Down: drop the trigger and its function, the column, the key, the permission and its grant; put the
 --     CHECK back without `age_check` (no row uses it until an owner adds a code).
 
 -- 1 ------------------------------------------------------------------------------------------
@@ -41,6 +41,10 @@ VALUES
   ('age_checks.view_document', 'safety', 'Open the ID document a member sent for an age check',
    true, true, false, true)
 ON CONFLICT (key) DO NOTHING;
+
+INSERT INTO admin_role_permissions (role_id, permission_key)
+SELECT id, 'age_checks.view_document' FROM admin_roles WHERE key = 'super_admin'
+ON CONFLICT DO NOTHING;
 
 -- 2 ------------------------------------------------------------------------------------------
 INSERT INTO remote_config (key, value, value_type, description, is_public, source_ref, unit, group_key) VALUES

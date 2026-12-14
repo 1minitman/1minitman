@@ -238,7 +238,7 @@ const watch = (method: 'put' | 'delete', summary: string) =>
     path: '/cases/{id}/watch',
     summary,
     description:
-      'Watchers are told when the case is decided (`moderation_case_watchers`, GAP-MOD09-06). A repeat is a no-op. Not audited (no member data changes).',
+      'Watchers are told when the case is decided (`moderation_case_watchers`, GAP-MOD09-06). A repeat changes nothing but is audited, as every admin write is (`case.watch`, `case.unwatch`; MOD-01 rule 37).',
     request: { params: AdminSafetyIdParamsSchema, headers: writeHeaders },
     responses: {
       ...problemResponses(...WRITE),

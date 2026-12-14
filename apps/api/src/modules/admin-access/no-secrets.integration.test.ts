@@ -63,7 +63,7 @@ import {
 } from '../translations';
 import { createModerationModule } from '../media-moderation';
 import { createQueueRegistry } from '../review-queue';
-import { createSafetyCasesModule } from '../safety-cases';
+import { createCaseExtras, createSafetyCasesModule } from '../safety-cases';
 import { newRecoveryCodes } from './domain/recovery-codes';
 import { base32Decode, base32Encode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
 import {
@@ -213,6 +213,12 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /cases/{id}/release': A14_WRITE,
   'POST /cases/{id}/assign': A14_WRITE,
   'POST /cases/{id}/decide': A14_WRITE,
+  // MOD-09-API-06b (P-0490): watch, QA and the age check.
+  'PUT /cases/{id}/watch': A14_WRITE,
+  'DELETE /cases/{id}/watch': A14_WRITE,
+  'POST /cases/{id}/qa': A14_WRITE,
+  'POST /cases/{id}/age-check': A14_WRITE,
+  'POST /age-checks/{id}/decide': A14_WRITE,
 };
 
 /** One argon2 hash of the test password for every fixture in this file: each hash costs
@@ -715,6 +721,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         }),
         scopesOf: (adminId: string, permission: string) =>
           adminScopes(database, adminId, permission),
+        // MOD-09-API-06b (P-0490): watch, QA and the age check on the real store.
+        caseExtras: createCaseExtras(database),
       },
       ...(memberDatabase
         ? {

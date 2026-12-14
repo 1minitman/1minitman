@@ -34,7 +34,7 @@ export type AgeCheckDecideAnswer =
 
 /** Watch, QA and the age check on an A14 case, as the routes call them. */
 export interface CaseExtras {
-  /** Watch (`true`) or stop watching (`false`). Not audited: no member data changes. */
+  /** Watch (`true`) or stop watching (`false`); audited `case.watch` or `case.unwatch` (rule 37). */
   watch(
     actor: CaseActor,
     caseId: string,

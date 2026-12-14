@@ -82,11 +82,12 @@ afterAll(async () => {
 });
 
 describe.skipIf(!ready)('0102 · the age check catalogue', () => {
-  test('age_checks.view_document: sensitive, reason and step-up every time, in no role', async () => {
+  test('age_checks.view_document: sensitive, reason and step-up every time, held by super_admin alone (rule 25)', async () => {
     const [permission] = await owner`
       SELECT domain, is_sensitive, requires_reason, requires_approval, requires_reauth,
-             (SELECT count(*)::int FROM admin_role_permissions
-               WHERE permission_key = 'age_checks.view_document') AS roles
+             (SELECT array_agg(r.key ORDER BY r.key) FROM admin_role_permissions rp
+                JOIN admin_roles r ON r.id = rp.role_id
+               WHERE rp.permission_key = 'age_checks.view_document') AS roles
         FROM admin_permissions WHERE key = 'age_checks.view_document'`;
     expect({ ...permission }).toEqual({
       domain: 'safety',
@@ -94,7 +95,7 @@ describe.skipIf(!ready)('0102 · the age check catalogue', () => {
       requires_reason: true,
       requires_approval: false,
       requires_reauth: true,
-      roles: 0,
+      roles: ['super_admin'],
     });
   });
 
