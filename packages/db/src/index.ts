@@ -115,6 +115,7 @@ export {
   partitionName,
 } from './analytics';
 export type { PartitionCoverage, PartitionMonth } from './analytics';
+export { dealBreakerCount, dealbreakerMatchCountSql } from './dealbreakers';
 export {
   dailySpecCap,
   DiscoveryGuardError,
