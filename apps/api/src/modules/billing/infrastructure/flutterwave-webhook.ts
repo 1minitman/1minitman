@@ -14,6 +14,9 @@ import {
 export const FLUTTERWAVE_EVENT_TYPES = ['charge.completed'] as const;
 const handled = new Set<string>(FLUTTERWAVE_EVENT_TYPES);
 
+/** The prefix of the verify route's hand-off rows (`verify:<tx_ref>`). */
+export const VERIFY_EVENT_PREFIX = 'verify:';
+
 /** `secret` is `FLUTTERWAVE_WEBHOOK_HASH`; empty, the route answers 503 and stores nothing. */
 export const createFlutterwaveWebhookVendor = ({ secret }: { secret: string }): WebhookVendor => ({
   provider: 'flutterwave',
@@ -33,7 +36,11 @@ export const createFlutterwaveWebhookVendor = ({ secret }: { secret: string }): 
       return null;
     }
     if (typeof body.data?.tx_ref !== 'string') return null;
-    return { eventId: `${body.event}:${String(id)}`, eventType: body.event, payload: body };
+    const eventId = `${body.event}:${String(id)}`;
+    // `verify:` ids are the verify route's own hand-off rows: an outside body never takes one, so
+    // it cannot hold a member's reference ahead of the hand-off.
+    if (eventId.startsWith(VERIFY_EVENT_PREFIX)) return null;
+    return { eventId, eventType: body.event, payload: body };
   },
   handles: (type) => handled.has(type),
 });

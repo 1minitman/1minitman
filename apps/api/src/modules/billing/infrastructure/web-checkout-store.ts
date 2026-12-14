@@ -1,6 +1,7 @@
 import { withMemberTx, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import type { WebCheckoutStore } from '../application/web-checkout';
+import { VERIFY_EVENT_PREFIX } from './flutterwave-webhook';
 
 // Reads for web checkout, as the member (row security), and the one write the API makes: handing a
 // payment Flutterwave confirmed to `billing.sync` as a stored event (MOD-10-API-04a, P-0512).
@@ -64,7 +65,7 @@ export const postgresWebCheckoutStore = (database: Database): WebCheckoutStore =
   async handOff(txRef, flutterwaveId) {
     await database.db.execute(sql`
       INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
-      VALUES ('flutterwave', ${`verify:${txRef}`}, 'charge.completed', true,
+      VALUES ('flutterwave', ${`${VERIFY_EVENT_PREFIX}${txRef}`}, 'charge.completed', true,
               ${JSON.stringify({ source: 'verify', data: { id: flutterwaveId, tx_ref: txRef } })}::jsonb)
       ON CONFLICT (provider, event_id) DO NOTHING`);
   },

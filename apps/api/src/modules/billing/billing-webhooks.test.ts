@@ -263,6 +263,13 @@ describe('Flutterwave webhooks (P-0512)', () => {
     expect(warnedFor(HASH, 'staging')).toEqual([]);
   });
 
+  test('a body taking the verify hand-off id form is refused, so it holds no reference', async () => {
+    const { app, enqueued } = appWith(HASH);
+    const squat = JSON.stringify({ event: 'verify', data: { id: 'fw.abc', tx_ref: 'fw.abc' } });
+    expect((await send(app, squat, HASH)).status).toBe(400);
+    expect(enqueued).toEqual([]);
+  });
+
   test('charge.completed is processed; other events are stored as ignored; unreadable is 400', async () => {
     expect(FLUTTERWAVE_EVENT_TYPES).toEqual(['charge.completed']);
     const { app, enqueued } = appWith(HASH);

@@ -43,6 +43,8 @@ export interface VerifiedPayment {
   /** Our `meta`, as Flutterwave stored it at checkout. */
   memberId: string | null;
   priceId: string | null;
+  /** The e-mail address the checkout was made out to (absent on links made before P-0512's fix). */
+  metaEmail?: string | null;
   createdAt: string | null;
 }
 
@@ -112,6 +114,7 @@ export const parseVerified = (body: unknown): VerifiedPayment | null => {
         : null,
     memberId: str(meta?.member_id),
     priceId: str(meta?.price_id),
+    metaEmail: str(meta?.customer_email),
     createdAt: str(data.created_at),
   };
 };
@@ -157,7 +160,11 @@ export const createFlutterwaveClient = ({
           currency: 'USD',
           redirect_url: input.redirectUrl,
           customer: { email: input.customerEmail },
-          meta: { member_id: input.memberId, price_id: input.priceId },
+          meta: {
+            member_id: input.memberId,
+            price_id: input.priceId,
+            customer_email: input.customerEmail,
+          },
           payment_options: 'card, banktransfer, ussd',
           ...(input.paymentPlan ? { payment_plan: input.paymentPlan } : {}),
         }),

@@ -126,7 +126,9 @@ export const createWebCheckout = (deps: WebCheckoutDeps): WebCheckout => {
       const client = deps.flutterwave();
       if (!client) throw new ProblemError('dependency_unavailable');
       const applied = await deps.store.applied(memberId, txRef);
-      if (applied) return { tx_ref: txRef, status: applied };
+      // A failed attempt can be followed by a paid retry on the same reference, so only a
+      // succeeded row ends the question; otherwise Flutterwave is asked.
+      if (applied === 'succeeded') return { tx_ref: txRef, status: applied };
       const verified = await client.verifyByReference(txRef);
       // Another member's reference, or none: the same 404.
       if (!verified || verified.memberId !== memberId) throw new ProblemError('not_found');

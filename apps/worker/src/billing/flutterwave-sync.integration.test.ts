@@ -225,6 +225,106 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
     expect((await eventRow(id)).status).toBe('received');
   });
 
+  test('a failed attempt, then a paid retry on the same reference: the payment replaces it, granted once', async () => {
+    const user = await member();
+    const ref = paid(user, 'premium_monthly', 250, { status: 'failed' });
+    expect(await run([await stored(ref, 'webhook')])).toMatchObject({ processed: 1 });
+    expect((await state(user)).money).toEqual([
+      { status: 'failed', cents: 250, pending: false, last4: null },
+    ]);
+    // The hosted page keeps the reference: the retry is a new Flutterwave payment for it.
+    payments.set(ref, { ...payments.get(ref)!, id: '777000111', status: 'successful' });
+    expect(await run([await stored(ref, 'verify')])).toMatchObject({ processed: 1 });
+    // The retry's own webhook arrives later and changes nothing.
+    expect(await run([await stored(ref, 'webhook')])).toMatchObject({ processed: 1 });
+    const now = await state(user);
+    expect(now.money).toEqual([{ status: 'succeeded', cents: 250, pending: false, last4: '4081' }]);
+    expect(now.subs).toEqual([{ status: 'active', plan: 'premium' }]);
+    expect(now.grants).toEqual(['premium']);
+  });
+
+  const flagged = async (user: string) =>
+    (
+      await worker.sql<{ code: string | null; pending: boolean }[]>`
+        SELECT failure_code AS code, fulfilment_pending_at IS NOT NULL AS pending
+          FROM transactions WHERE user_id = ${user}::uuid AND status = 'succeeded'
+         ORDER BY created_at, id`
+    ).map((r) => ({ ...r }));
+
+  test('GAP-MOD10-60: a plan paid while one is live is recorded and left for a refund; no second subscription', async () => {
+    const user = await member();
+    expect(await run([await stored(paid(user, 'premium_monthly', 250), 'verify')])).toMatchObject({
+      processed: 1,
+    });
+    expect(await run([await stored(paid(user, 'premium_monthly', 250), 'verify')])).toMatchObject({
+      processed: 1,
+    });
+    const now = await state(user);
+    expect(now.subs).toEqual([{ status: 'active', plan: 'premium' }]);
+    expect(now.grants).toEqual(['premium']);
+    expect(await flagged(user)).toEqual([
+      { code: null, pending: false },
+      { code: 'subscription_exists', pending: true },
+    ]);
+  });
+
+  test('GAP-MOD10-60: two plan checkouts completing at once give one subscription; the other payment is kept', async () => {
+    const user = await member();
+    const a = await stored(paid(user, 'premium_monthly', 250), 'verify');
+    const b = await stored(paid(user, 'premium_monthly', 250), 'verify');
+    const outcomes = await Promise.all([run([a]), run([b])]);
+    expect(outcomes.map((o) => [o.processed, o.failed])).toEqual([
+      [1, 0],
+      [1, 0],
+    ]);
+    const now = await state(user);
+    expect(now.subs).toHaveLength(1);
+    expect(now.grants).toEqual(['premium']);
+    const rows = await flagged(user);
+    expect(rows).toHaveLength(2);
+    expect(rows.filter((r) => r.code === 'subscription_exists' && r.pending)).toHaveLength(1);
+  });
+
+  test('the customer is checked against the address the checkout was made out to', async () => {
+    const user = await member();
+    // The member changed their e-mail after the link was made: the payment still counts.
+    const earlier = `earlier-${user}@example.invalid`;
+    const ref = paid(user, 'premium_monthly', 250, { customerEmail: earlier, metaEmail: earlier });
+    expect(await run([await stored(ref, 'verify')])).toMatchObject({ processed: 1 });
+    expect((await state(user)).grants).toEqual(['premium']);
+    // A payer other than the one the checkout named does not.
+    const other = await member();
+    const id = await stored(
+      paid(other, 'premium_monthly', 250, {
+        customerEmail: 'someone@example.invalid',
+        metaEmail: earlier,
+      }),
+      'verify',
+    );
+    expect(await run([id])).toMatchObject({ failed: 1 });
+    expect((await eventRow(id)).log.at(-1)?.error).toBe('payment_mismatch_customer');
+  });
+
+  test('a returning member pays with another card: it becomes the one saved card', async () => {
+    const user = await member();
+    expect(await run([await stored(paid(user, 'premium_monthly', 250), 'verify')])).toMatchObject({
+      processed: 1,
+    });
+    await owner`UPDATE subscriptions SET status = 'lapsed', lapsed_at = now()
+                 WHERE user_id = ${user}::uuid`;
+    const again = paid(user, 'premium_monthly', 250, {
+      card: { token: `flw-t1-again-${user}`, last4: '1111', brand: 'MASTERCARD', expiry: '01/30' },
+    });
+    expect(await run([await stored(again, 'verify')])).toMatchObject({ processed: 1 });
+    const cards = await worker.sql<{ last4: string; is_default: boolean }[]>`
+      SELECT card_last4 AS last4, is_default FROM payment_methods
+       WHERE user_id = ${user}::uuid ORDER BY created_at, id`;
+    expect(cards.map((c) => ({ ...c }))).toEqual([
+      { last4: '4081', is_default: false },
+      { last4: '1111', is_default: true },
+    ]);
+  });
+
   test('card expiry: MM/YY only', () => {
     expect(expiryOf('09/31')).toEqual({ month: 9, year: 2031 });
     expect(expiryOf('13/31')).toEqual({ month: null, year: null });

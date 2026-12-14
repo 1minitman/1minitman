@@ -28,7 +28,7 @@ const verifiedBody = (extra: Record<string, unknown> = {}) => ({
     customer: { email: 'member@example.test' },
     payment_type: 'card',
     card: { token: 'flw-t1-tok', last_4digits: '4081', type: 'VISA', expiry: '09/31' },
-    meta: { member_id: 'm-1', price_id: 'p-1' },
+    meta: { member_id: 'm-1', price_id: 'p-1', customer_email: 'member@example.test' },
     created_at: '2026-12-14T10:00:00.000Z',
     ...extra,
   },
@@ -75,7 +75,7 @@ describe('the Flutterwave client', () => {
           currency: 'USD',
           redirect_url: 'https://web.example/billing/return',
           customer: { email: 'member@example.test' },
-          meta: { member_id: 'm-1', price_id: 'p-1' },
+          meta: { member_id: 'm-1', price_id: 'p-1', customer_email: 'member@example.test' },
           payment_options: 'card, banktransfer, ussd',
           payment_plan: '12345',
         },
@@ -97,6 +97,7 @@ describe('the Flutterwave client', () => {
       card: { token: 'flw-t1-tok', last4: '4081', brand: 'VISA', expiry: '09/31' },
       memberId: 'm-1',
       priceId: 'p-1',
+      metaEmail: 'member@example.test',
       createdAt: '2026-12-14T10:00:00.000Z',
     });
     expect(calls[0]?.url).toBe(

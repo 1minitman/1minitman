@@ -199,6 +199,19 @@ describe('web checkout', () => {
     expect(await reasonOf(harness({ verified: null }).checkout.status(MEMBER, 'fw.e'))).toBe(
       'not_found',
     );
+    // A failed attempt does not end it: a paid retry on the same reference is handed off.
+    const retried = harness({ applied: 'failed' });
+    expect(await retried.checkout.status(MEMBER, 'fw.g')).toEqual({
+      tx_ref: 'fw.g',
+      status: 'pending',
+    });
+    expect(retried.handedOff).toEqual([['fw.g', '4242']]);
+    expect(
+      await harness({ applied: 'failed', verified: { status: 'failed' } }).checkout.status(
+        MEMBER,
+        'fw.h',
+      ),
+    ).toEqual({ tx_ref: 'fw.h', status: 'failed' });
     const theirs = harness({ verified: { memberId: OTHER } });
     expect(await reasonOf(theirs.checkout.status(MEMBER, 'fw.f'))).toBe('not_found');
     expect(theirs.handedOff).toEqual([]);
