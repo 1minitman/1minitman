@@ -86,7 +86,7 @@ export const postgresWebCheckoutStore = (database: Database): WebCheckoutStore =
       }>(sql`
         SELECT s.id::text AS id, s.provider::text AS provider, s.plan_code::text AS plan,
                p.amount_usd_cents::int AS price,
-               -- The member API reads no vendor reference (TRX-298): a yes or no, from 0129.
+               -- The member API reads no vendor reference (TRX-298): a yes or no, from 0124.
                flutterwave_subscription_actionable(s.id) AS actionable,
                s.status::text AS status, s.current_period_start::text AS period_start,
                s.current_period_end::text AS period_end, s.cancel_at_period_end,

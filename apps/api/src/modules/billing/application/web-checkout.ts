@@ -41,7 +41,7 @@ export interface LivePlan {
   plan: 'premium' | 'gold';
   /** The price the current period was paid at. */
   priceUsdCents: number;
-  /** A Flutterwave subscription id we can act on exists (0129); never the id itself (TRX-298). */
+  /** A Flutterwave subscription id we can act on exists (0124); never the id itself (TRX-298). */
   flutterwaveActionable: boolean;
   status: string;
   periodStart: Date;
