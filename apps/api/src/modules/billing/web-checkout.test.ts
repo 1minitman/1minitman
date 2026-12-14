@@ -79,7 +79,7 @@ const harness = (
               provider: 'flutterwave',
               plan: 'premium' as const,
               priceUsdCents: 250,
-              providerSubscriptionId: '77',
+              flutterwaveActionable: true,
               status: 'active',
               periodStart: new Date('2026-12-01T00:00:00Z'),
               periodEnd: new Date('2026-12-31T00:00:00Z'),
@@ -317,7 +317,7 @@ describe('changing a web plan (P-0516)', () => {
     // Flutterwave named no subscription for the plan: nothing to stop (GAP-MOD10-56).
     expect(
       await reasonOf(
-        harness({ live: { ...gold, providerSubscriptionId: 'fw-tx:9' } }).checkout.change(
+        harness({ live: { ...gold, flutterwaveActionable: false } }).checkout.change(
           caller,
           'premium',
         ),
@@ -352,10 +352,10 @@ describe('changing a web plan (P-0516)', () => {
       { kind: 'cancel', subscriptionId: 'sub-1', memberId: MEMBER, reasons: ['cost', 'few'] },
     ]);
     // In grace Flutterwave has stopped it already: our fallback id does not matter then.
-    const grace = harness({ live: { status: 'grace', providerSubscriptionId: 'fw-tx:1' } });
+    const grace = harness({ live: { status: 'grace', flutterwaveActionable: false } });
     expect(await reasonOf(grace.checkout.cancel(caller, []))).toBe('ok');
     const cases: [Parameters<typeof harness>[0], string][] = [
-      [{ live: { providerSubscriptionId: null } }, 'dependency_unavailable'],
+      [{ live: { flutterwaveActionable: false } }, 'dependency_unavailable'],
       [{ live: null }, 'not_found'],
       [{ live: { provider: 'google_play' } }, 'store_billed'],
       [{ client: false }, 'dependency_unavailable'],
