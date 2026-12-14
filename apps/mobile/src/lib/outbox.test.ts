@@ -538,7 +538,9 @@ describe('outbox', () => {
 
   it('reports, and does not throw, when the storage fails as a sender registers', () => {
     const outbox = make();
+    // The test's clock, as every outbox here: wall time must never decide what has expired.
     const broken = createOutbox({
+      now: () => clock,
       storage: {
         ...storage,
         get: () => {
@@ -558,7 +560,10 @@ describe('outbox', () => {
     const outbox = make();
     outbox.enqueue('test.late', { target: 'a' });
     let reads = Number.NEGATIVE_INFINITY;
+    // The test's clock: on the wall clock the item queued at the test's date expires after seven
+    // days, and the expiry is reported instead of the storage failure (P-0492).
     const failing = createOutbox({
+      now: () => clock,
       storage: {
         ...storage,
         // The read at registration works; the read the send starts with does not.
