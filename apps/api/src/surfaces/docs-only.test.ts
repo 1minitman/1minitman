@@ -4,8 +4,9 @@ import { buildOpenApiDocument, createApp } from '../app';
 import { testAppDeps } from '../platform/observability/test-support';
 import { DOCS_ONLY_MEMBER_ROUTES } from './docs-only';
 
-// The docs-only member routes (coordinator, 12 Dec 2026; MOD-06-API-01, P-0409). A handler task
-// that mounts one of these removes it here and in docs-only.ts in the same change.
+// The docs-only member routes (coordinator, 12 Dec 2026; MOD-06-API-01, P-0409; MOD-07-API-01,
+// P-0425). A handler task that mounts one of these removes it here and in docs-only.ts in the same
+// change.
 const EXPECTED = [
   // MOD-06-API-03
   'POST /v1/verification/phone/start',
@@ -28,6 +29,26 @@ const EXPECTED = [
   'GET /v1/me/reports',
   // MOD-09-API-05
   'POST /v1/me/age-check',
+  // MOD-07-API-02
+  'GET /v1/discovery/deck',
+  // MOD-07-API-04
+  'POST /v1/reactions',
+  'POST /v1/reactions/undo',
+  'POST /v1/reactions/rewind',
+  // MOD-07-API-05
+  'GET /v1/specs/{userId}',
+  'POST /v1/specs/{userId}/hide',
+  'DELETE /v1/me/hidden/{userId}',
+  // MOD-07-API-06
+  'GET /v1/likes',
+  'GET /v1/likes/summary',
+  'PUT /v1/me/likes-filter',
+  'GET /v1/matches/{id}',
+  // MOD-07-API-07
+  'PUT /v1/me/status',
+  // MOD-07-API-08
+  'GET /v1/spotlight',
+  'PUT /v1/me/spotlight',
 ];
 
 type Operation = Record<string, unknown>;

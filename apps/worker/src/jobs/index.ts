@@ -3,6 +3,7 @@ import type { JobDefinition } from '../platform/job';
 import { adminBreakGlassExpire } from './admin-break-glass-expire';
 import { adminGrantsExpireAudit } from './admin-grants-expire-audit';
 import { approvalsExpire } from './approvals-expire';
+import { badgeAutodecide } from './badge-autodecide';
 import { auditVerifyChain } from './audit-verify-chain';
 import { casesReleaseStale } from './cases-release-stale';
 import { authDeviceChallengesExpire } from './auth-device-challenges-expire';
@@ -13,9 +14,14 @@ import { createExportsAdminPurge } from './exports-admin-purge';
 import { createI18nPublishCheck, snapshotSourceFromProcess } from './i18n-publish';
 import { exportStorageFromProcess } from '../exports/settings';
 import { createFaceTemplateDelete, faceTemplateDeleteFromProcess } from './face-template-delete';
-import { placeholderProvidersFromProcess } from '../media/placeholders';
+import {
+  placeholderFaceMatcherFromProcess,
+  placeholderProvidersFromProcess,
+} from '../media/placeholders';
 import { mediaStorageFromProcess } from '../media/settings';
+import { createLivenessTemplate } from './liveness-template';
 import { createMediaProcess } from './media-process';
+import { livenessTemplateSettingsFromProcess } from '../verification/liveness-template';
 import { deliverySettingsFromProcess } from '../notifications/settings';
 import { createNotificationsDeliver } from './notifications-deliver';
 import { partitionsEnsure } from './partitions-ensure';
@@ -35,6 +41,12 @@ export const jobs: JobDefinition[] = [
     storage: mediaStorageFromProcess,
     providers: placeholderProvidersFromProcess,
   }) as JobDefinition,
+  // P-0423: the face template after a passed check (PLACEHOLDER source, GAP-MOD06-19).
+  createLivenessTemplate({
+    settings: livenessTemplateSettingsFromProcess,
+    storage: mediaStorageFromProcess,
+    faceMatcher: placeholderFaceMatcherFromProcess,
+  }) as JobDefinition,
   partitionsEnsure,
   partitionsRetain,
   // Settings are read when the job runs, so a worker without them still starts.
@@ -44,6 +56,8 @@ export const jobs: JobDefinition[] = [
   }),
   auditVerifyChain,
   approvalsExpire,
+  // MOD-06-WRK-01 (P-0418, TRX-230): the Black Badge auto-decision sweep.
+  badgeAutodecide,
   // Member auth (MOD-03-WRK-01).
   authDeviceChallengesExpire,
   authOnboardingPurge,
