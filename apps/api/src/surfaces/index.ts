@@ -96,6 +96,7 @@ import {
   type ModerationRoutesDeps,
 } from '../modules/media-moderation';
 import { mountSafetyCaseRoutes, type SafetyCases } from '../modules/safety-cases';
+import { mountRuleRoutes, type SafetyRules } from '../modules/safety-rules';
 import type { IdempotencyStore } from '../platform/idempotency';
 import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
@@ -218,6 +219,8 @@ export interface SurfaceDeps {
     cases: SafetyCases;
     scopesOf: ModerationRoutesDeps['scopesOf'];
   };
+  /** MOD-09-API-09: A17 abuse rules. Left out, the routes answer 503. */
+  safetyRules?: SafetyRules;
   /**
    * MOD-00 stage B: the shell's notifications and saved views (GAP-MOD00-07). Left out, those
    * routes answer 503.
@@ -486,6 +489,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       scopesOf: deps.safetyCases?.scopesOf ?? noScopes,
       ...(deps.safetyCases ? { cases: deps.safetyCases.cases } : {}),
+    });
+    mountRuleRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      rateLimits: deps.rateLimits,
+      ...(deps.safetyRules ? { rules: deps.safetyRules } : {}),
+      ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
     mountBroadcastAdminRoutes(router, {
       guards: deps.auth.admin,

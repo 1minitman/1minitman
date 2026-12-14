@@ -8,6 +8,11 @@ import {
   adminCaseGetRoute,
   adminCaseListRoute,
   adminCaseReleaseRoute,
+  adminAbuseRuleListRoute,
+  adminAbuseRuleCreateRoute,
+  adminAbuseRulePatchRoute,
+  adminAbuseRuleTestRoute,
+  adminAbuseRuleHitsRoute,
 } from '@1minitman/contracts/routes';
 import { createRouter } from '../platform/http/router';
 
@@ -28,6 +33,12 @@ const BUILT: ReadonlySet<(typeof ADMIN_SAFETY_ROUTES)[number]> = new Set([
   adminCaseReleaseRoute,
   adminCaseAssignRoute,
   adminCaseDecideRoute,
+  // MOD-09-API-09 (P-0498): A17 abuse rules.
+  adminAbuseRuleListRoute,
+  adminAbuseRuleCreateRoute,
+  adminAbuseRulePatchRoute,
+  adminAbuseRuleTestRoute,
+  adminAbuseRuleHitsRoute,
 ]);
 
 /** The planned admin routes, by the task that builds each handler (MOD-09-API-06 to -09). */

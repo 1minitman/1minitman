@@ -81,6 +81,7 @@ import {
   redisEntitlementCache,
 } from './modules/member-identity';
 import { postgresAbuseRuleEvaluator } from './modules/safety';
+import { createSafetyRulesModule, registerRuleExecutors } from './modules/safety-rules';
 import {
   createMediaService,
   createPreferencesService,
@@ -343,6 +344,8 @@ registerCatalogueExecutors(adminAccess.approvalRegistry);
 registerTemplateExecutors(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
 registerAnnouncementExecutors(adminAccess.approvalRegistry);
+// MOD-09-API-09: abuse rules change only by approval (rule 28).
+registerRuleExecutors(adminAccess.approvalRegistry);
 // Admin global search (MOD-00 stage B): modules register their result types here; each is read
 // only by the holders of its permission, checked by MOD-01's pipeline. None is registered yet
 // (members come with MOD-04).
@@ -601,6 +604,7 @@ const app = createApp({
       moderation: mediaModeration,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
+    safetyRules: createSafetyRulesModule({ database: adminDatabase, logger }),
     safetyCases: {
       cases: safetyCases,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
