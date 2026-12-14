@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
+import { withRemoteConfigForTest } from '@1minitman/db/test-support';
 import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../platform/errors';
 import type { CaseActor, RestrictionPort, SanctionRequest } from './application/ports';
@@ -16,7 +17,9 @@ const url = process.env.ADMIN_DATABASE_URL;
 
 type Scope = CaseActor['scopes'][number];
 const GLOBAL: Scope[] = [{ kind: 'global', value: null }];
-const CODE = `possible_minor_t`;
+// The two seeded reasons (owner decision 14 Dec 2026, migration 0102) and their own member messages.
+const CODE = 'possible_minor';
+const OTHER_CODE = 'age_unclear';
 
 describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
   let database: Database;
@@ -25,7 +28,6 @@ describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
   const members: string[] = [];
   const cases: string[] = [];
   let n = 0;
-  let savedDays: string;
   const sanctions: SanctionRequest[] = [];
   let next: 'applied' | 'pending' = 'applied';
   const fakeRestrictions: RestrictionPort = {
@@ -97,17 +99,17 @@ describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
     return row!.id;
   };
 
-  const setDays = (value: string) =>
-    database.db.execute(sql`
-      UPDATE remote_config SET value = ${value}::text::jsonb WHERE key = ${AGE_CHECK_DUE_DAYS_KEY}`);
-  const setReason = async (present: boolean) => {
+  /** Runs `body` with every age_check reason inactive, and puts them back. */
+  const withoutReasons = async <T>(body: () => Promise<T>): Promise<T> => {
     await database.db.execute(
-      sql`DELETE FROM decision_reasons WHERE domain = 'age_check' AND code = ${CODE}`,
+      sql`UPDATE decision_reasons SET is_active = false WHERE domain = 'age_check'`,
     );
-    if (present) {
-      await database.db.execute(sql`
-        INSERT INTO decision_reasons (domain, code, label_key, member_message_key)
-        VALUES ('age_check', ${CODE}, 'reason.age_check.test', 'age_check.test')`);
+    try {
+      return await body();
+    } finally {
+      await database.db.execute(
+        sql`UPDATE decision_reasons SET is_active = true WHERE domain = 'age_check'`,
+      );
     }
   };
 
@@ -137,20 +139,15 @@ describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
     }
   };
 
-  const request = { reason_code: CODE, member_message_key: 'age_check.test' };
+  const request = { reason_code: CODE, member_message_key: `age_check.${CODE}` };
   let extras: ReturnType<typeof createCaseExtras>;
 
   beforeAll(async () => {
     database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 4 });
     extras = createCaseExtras(database, fakeRestrictions);
-    const [row] = await database.db.execute<{ text: string }>(sql`
-      SELECT value::text AS text FROM remote_config WHERE key = ${AGE_CHECK_DUE_DAYS_KEY}`);
-    savedDays = row!.text;
   });
 
   afterAll(async () => {
-    await setDays(savedDays);
-    await setReason(false);
     await withAdminTx(database, async (tx) => {
       const ids = (list: string[]) => sql`${`{${list.join(',')}}`}::uuid[]`;
       await tx.execute(
@@ -174,13 +171,12 @@ describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
     const me = await admin();
     const subject = await member();
     const caseId = await reportCase(subject, me);
-    await setDays('null');
-    await setReason(true);
-    const noPeriod = await refusal(extras.requestAgeCheck(actor(me), caseId, request));
-    await setDays('14');
-    await setReason(false);
-    const noReason = await refusal(extras.requestAgeCheck(actor(me), caseId, request));
-    await setReason(true);
+    const noPeriod = await withRemoteConfigForTest({ [AGE_CHECK_DUE_DAYS_KEY]: null }, () =>
+      refusal(extras.requestAgeCheck(actor(me), caseId, request)),
+    );
+    const noReason = await withoutReasons(() =>
+      refusal(extras.requestAgeCheck(actor(me), caseId, request)),
+    );
     expect({
       noPeriod,
       noReason,
@@ -194,9 +190,28 @@ describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
     });
   });
 
+  test('as seeded: 7 days to send the ID, and either reason (possible_minor, age_unclear) with its own message', async () => {
+    const me = await admin();
+    const seen: Record<string, unknown>[] = [];
+    for (const code of [CODE, OTHER_CODE]) {
+      const subject = await member();
+      const caseId = await reportCase(subject, me);
+      const view = await extras.requestAgeCheck(actor(me), caseId, {
+        reason_code: code,
+        member_message_key: `age_check.${code}`,
+      });
+      const [row] = await database.db.execute<Record<string, unknown>>(sql`
+        SELECT round(extract(epoch FROM due_at - created_at) / 86400) AS days, member_message_key
+          FROM age_verification_requests WHERE id = ${view.id}::uuid`);
+      seen.push({ ...row });
+    }
+    expect(seen).toEqual([
+      { days: '7', member_message_key: 'age_check.possible_minor' },
+      { days: '7', member_message_key: 'age_check.age_unclear' },
+    ]);
+  });
+
   test('a request hides the profile as age_check, waits the case, writes the ledger and the audit', async () => {
-    await setDays('14');
-    await setReason(true);
     const me = await admin();
     const subject = await member();
     const caseId = await reportCase(subject, me);
@@ -227,7 +242,7 @@ describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
         decided_at: null,
         decided_by: null,
       },
-      row: { days: '14', member_message_key: 'age_check.test', requested_by: me },
+      row: { days: '7', member_message_key: `age_check.${CODE}`, requested_by: me },
       profile: { hidden: true, reason: 'age_check' },
       case: 'awaiting_member',
       ledger: [{ action: 'request_age_check', reason_code: CODE }],
@@ -236,8 +251,6 @@ describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
   });
 
   test('a profile hidden already keeps its reason; a later lift keeps it hidden as age_check', async () => {
-    await setDays('14');
-    await setReason(true);
     const me = await admin();
     const subject = await member('main_photo');
     const caseId = await reportCase(subject, me);
@@ -254,8 +267,6 @@ describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
   });
 
   test('refusals: open already, claimed by another, not claimed, not a report, out of scope', async () => {
-    await setDays('14');
-    await setReason(true);
     const [me, other] = [await admin(), await admin()];
     const asked = await member();
     await extras.requestAgeCheck(actor(me), await reportCase(asked, me), request);
@@ -289,8 +300,6 @@ describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
   });
 
   test('an unknown reason or another member message is 422', async () => {
-    await setDays('14');
-    await setReason(true);
     const me = await admin();
     const caseId = await reportCase(await member(), me);
     expect([
@@ -304,8 +313,6 @@ describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
   });
 
   test('decide: only an open check with an ID sent; passed shows the profile and hands the case back', async () => {
-    await setDays('14');
-    await setReason(true);
     const [asker, decider] = [await admin(), await admin()];
     const subject = await member();
     const caseId = await reportCase(subject, asker);
@@ -332,8 +339,6 @@ describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
   });
 
   test('failed: banned with reason minor through MOD-05; the profile stays hidden; 202 when sent for approval', async () => {
-    await setDays('14');
-    await setReason(true);
     const me = await admin();
     const results: unknown[] = [];
     for (const mode of ['applied', 'pending'] as const) {
@@ -366,8 +371,6 @@ describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
   });
 
   test('failed while MOD-05 is missing: 503 and nothing changes (the check stays open)', async () => {
-    await setDays('14');
-    await setReason(true);
     const me = await admin();
     const subject = await member();
     const caseId = await reportCase(subject, me);
@@ -432,8 +435,6 @@ describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
     };
 
     test('an active, sent ID: a 5-minute link in originals at its key; one audit row naming the field only', async () => {
-      await setDays('14');
-      await setReason(true);
       const me = await admin();
       const { ageCheckId, subject } = await withDocument(me, 'active');
       const link = await createCaseExtras(database, undefined, storage).openAgeCheckDocument(
@@ -467,8 +468,6 @@ describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
     });
 
     test("refusals: no ID, not sent, not processed, another member's media, out of scope, no storage; nothing is signed or audited", async () => {
-      await setDays('14');
-      await setReason(true);
       const me = await admin();
       const extrasWith = createCaseExtras(database, undefined, storage);
       const none = await withDocument(me, null);

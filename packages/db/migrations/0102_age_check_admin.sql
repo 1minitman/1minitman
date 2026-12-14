@@ -1,19 +1,22 @@
 -- 0102 · MOD-09-API-06b (P-0490; TRX-282; GAP-MOD09-06, GAP-MOD09-45 to GAP-MOD09-49;
--- coordinator 14 Dec 2026). Phase: expand. What the console's age check needs: its document
+-- coordinator 14 Dec 2026; owner decision 14 Dec 2026, relayed by api-coordinator, for points 1 to 3).
+-- Phase: expand. What the console's age check needs: its document
 -- permission, its period key, its reason domain, the member's message key, and the visibility
 -- guard that keeps a possible minor hidden until a check passes.
 --
 -- 1. Permission (GAP-MOD09-45): `age_checks.view_document` opens the ID document a member sent.
 --    These may be minors' ID documents, so the key is its own (not `conversations.read_reported`):
---    sensitive, a reason and a fresh MFA (step-up) every time. Held by `super_admin` alone, which
---    holds every permission (rule 25); an owner assigns it to the reviewing roles (owner item).
+--    sensitive, a reason and a fresh MFA (step-up) every time. Held by `super_admin` (rule 25:
+--    it holds every permission) and `trust_safety_lead`, as the owner decided.
 --
--- 2. Period (GAP-MOD09-46, PLACEHOLDER): `cases.age_check_due_days` sets `due_at`. No value is
---    sourced, so it is seeded not set (JSON null); while it is not set the console's request
---    answers 503 `dependency_unavailable`. The owner sets it (owner item).
+-- 2. Period (GAP-MOD09-46): `cases.age_check_due_days` sets `due_at`; the owner set 7 days. Should
+--    it ever be cleared (JSON null), the console's request answers 503 `dependency_unavailable`.
 --
--- 3. Reasons (GAP-MOD09-47, PLACEHOLDER): `decision_reasons` gains the domain `age_check`, with no
---    codes: none is sourced. Until an owner adds one, the request answers 503 (owner item).
+-- 3. Reasons (GAP-MOD09-47): `decision_reasons` gains the domain `age_check`, with the owner's two
+--    codes, `possible_minor` and `age_unclear`. Their copy keys follow the other domains
+--    (`reason.<domain>.<code>` for the console label, `age_check.<code>` for the member's text);
+--    the English copy for them is not written yet (owner copy item). With no active code the
+--    request answers 503.
 --
 -- 4. Member message (GAP-MOD09-48): `age_verification_requests.member_message_key`, the fixed
 --    text the member is shown (admins never write words for the member). The member template
@@ -31,8 +34,8 @@
 --     remote_config would refuse the new row (as for 0007).
 --   * Catalogue rows, a nullable column, a widened CHECK and a trigger: no table rewrite.
 --   * Safe to run a second time.
---   * Down: drop the trigger and its function, the column, the key, the permission and its grant; put the
---     CHECK back without `age_check` (no row uses it until an owner adds a code).
+--   * Down: drop the trigger and its function, the column, the key, the permission and its grants,
+--     and the two age_check reasons; put the CHECK back without `age_check`.
 
 -- 1 ------------------------------------------------------------------------------------------
 INSERT INTO admin_permissions
@@ -43,12 +46,12 @@ VALUES
 ON CONFLICT (key) DO NOTHING;
 
 INSERT INTO admin_role_permissions (role_id, permission_key)
-SELECT id, 'age_checks.view_document' FROM admin_roles WHERE key = 'super_admin'
+SELECT id, 'age_checks.view_document' FROM admin_roles WHERE key IN ('super_admin', 'trust_safety_lead')
 ON CONFLICT DO NOTHING;
 
 -- 2 ------------------------------------------------------------------------------------------
 INSERT INTO remote_config (key, value, value_type, description, is_public, source_ref, unit, group_key) VALUES
-  ('cases.age_check_due_days', 'null', 'int', 'Days a member has to send an ID after an age check is asked for (not set: the console cannot ask yet)', false, 'OD-33', 'days', 'safety')
+  ('cases.age_check_due_days', '7', 'int', 'Days a member has to send an ID after an age check is asked for', false, 'OD-33', 'days', 'safety')
 ON CONFLICT (key) DO NOTHING;
 
 -- 3 ------------------------------------------------------------------------------------------
@@ -56,6 +59,11 @@ ALTER TABLE decision_reasons
   DROP CONSTRAINT IF EXISTS decision_reasons_domain_check,
   ADD CONSTRAINT decision_reasons_domain_check
     CHECK (domain IN ('sanction', 'badge_fix', 'badge_not_approved', 'media_reject', 'age_check'));
+
+INSERT INTO decision_reasons (domain, code, category, label_key, member_message_key, is_permanent, sort) VALUES
+  ('age_check', 'possible_minor', NULL, 'reason.age_check.possible_minor', 'age_check.possible_minor', false, 1),
+  ('age_check', 'age_unclear',    NULL, 'reason.age_check.age_unclear',    'age_check.age_unclear',    false, 2)
+ON CONFLICT (domain, code) DO NOTHING;
 
 -- 4 ------------------------------------------------------------------------------------------
 ALTER TABLE age_verification_requests ADD COLUMN IF NOT EXISTS member_message_key text;
