@@ -60,11 +60,43 @@ REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON entitlement_matrix_version FROM app_a
 -- roles may read every face_templates column but the sealed `vendor_template_ref_enc`. A column
 -- grant cannot narrow a table grant, so the table's SELECT is taken back and the other columns are
 -- granted by name. This runs after the blanket grant above, so every run takes it back again.
+-- The member API does not read `dedupe_fingerprint` either (migration 0077, TRX-252): the
+-- de-duplication runs in the worker. Its writes are PM4's withdrawal alone, which marks the row
+-- deleted (`deleted_at`); creating, rotating and deleting a template are the worker's. The row
+-- policies of 0077 confine both to the member's own row.
 REVOKE SELECT ON face_templates FROM app_api, app_admin_api;
 REVOKE SELECT (vendor_template_ref_enc) ON face_templates FROM app_api, app_admin_api;
+REVOKE SELECT (dedupe_fingerprint) ON face_templates FROM app_api;
 GRANT SELECT (user_id, vendor, dedupe_fingerprint, consent_record_id, created_at, rotated_at,
-              deleted_at, retained_for_ban, vendor_deleted_at)
-  ON face_templates TO app_api, app_admin_api;
+              deleted_at, retained_for_ban, vendor_deleted_at) ON face_templates TO app_admin_api;
+GRANT SELECT (user_id, vendor, consent_record_id, created_at, rotated_at, deleted_at,
+              retained_for_ban, vendor_deleted_at) ON face_templates TO app_api;
+REVOKE INSERT, UPDATE, DELETE ON face_templates FROM app_api;
+GRANT UPDATE (deleted_at) ON face_templates TO app_api;
+-- What a member may write on the MOD-04 profile-detail and MOD-06 verification tables (migration
+-- 0077, TRX-252; its row policies pick the member's own rows). Same pattern as above: the table
+-- privilege is taken back and the columns the member stores write are granted by name. Review,
+-- processing and decision columns are written by the worker and the console (BYPASSRLS roles,
+-- table grants unchanged). Commands no member store performs are taken back whole.
+REVOKE INSERT, UPDATE, DELETE ON media_assets FROM app_api;
+GRANT INSERT (id, user_id, kind, storage_key, mime_type, bytes, sha256) ON media_assets TO app_api;
+GRANT UPDATE (mime_type, bytes, status, face_match, deleted_at, purge_after) ON media_assets TO app_api;
+REVOKE UPDATE ON profile_media, profile_answers, profile_languages, profile_vibes FROM app_api;
+REVOKE INSERT, UPDATE, DELETE ON prompt_answers FROM app_api;
+GRANT INSERT (user_id, prompt_id, position, kind, text_answer, media_id, voice_duration_ms)
+  ON prompt_answers TO app_api;
+GRANT UPDATE (prompt_id, kind, text_answer, media_id, voice_duration_ms, transcript,
+              moderation_status, moderation_labels, removed_at, removed_by_kind, undo_until)
+  ON prompt_answers TO app_api;
+REVOKE DELETE ON partner_preferences FROM app_api;
+REVOKE UPDATE, DELETE ON nickname_history FROM app_api;
+REVOKE INSERT, UPDATE, DELETE ON badge_applications FROM app_api;
+GRANT INSERT (user_id, trigger_surface) ON badge_applications TO app_api;
+GRANT UPDATE (status, steps_done, current_step, submitted_at, payment_transaction_id, sla_due_at,
+              reminder_sent_at, updated_at) ON badge_applications TO app_api;
+REVOKE UPDATE, DELETE ON liveness_sessions FROM app_api;
+GRANT UPDATE (status, completed_at, sent_to_manual_review) ON liveness_sessions TO app_api;
+REVOKE UPDATE, DELETE ON verification_records FROM app_api;
 
 -- Member words (TRX-243, P-0442, GAP-MOD08-17): the admin API reads every column of these tables
 -- but the member-written text (messages.body, intro_messages.body and transcript,
@@ -206,7 +238,27 @@ GRANT EXECUTE ON FUNCTION has_current_consent(uuid, consent_kind_t) TO app_api;
 GRANT EXECUTE ON FUNCTION record_reaction(uuid, uuid, reaction_t, uuid, feed_surface_t) TO app_api, app_worker;
 GRANT EXECUTE ON FUNCTION undo_reaction(uuid, uuid, text) TO app_api, app_worker;
 GRANT EXECUTE ON FUNCTION decide_intro(uuid, uuid, intro_decision_t) TO app_api, app_worker;
+-- MOD-08-API-03 (P-0446, TRX-247, migration 0079): opening the intro, from the member API only.
+GRANT EXECUTE ON FUNCTION open_intro(uuid, uuid, boolean) TO app_api;
 GRANT EXECUTE ON FUNCTION unmatch(uuid, uuid) TO app_api, app_worker;
+-- The intro message write path (migration 0074, TRX-250), same actor guard.
+GRANT EXECUTE ON FUNCTION send_intro_message(uuid, uuid, prompt_answer_kind_t, text, uuid, int, safety_verdict_t)
+  TO app_api, app_worker;
+-- Migration 0075 (TRX-249): the match read's seen flag (member API only), and the quota spend,
+-- which runs as definer with the same actor guard (member API and worker).
+GRANT EXECUTE ON FUNCTION mark_match_seen(uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION spend_spec_view(uuid, date) TO app_api, app_worker;
+-- feed_impressions partitions are reached through the parent only (0075): the table-wide grant at
+-- the top of this file gave them back, so take them off again on every run.
+DO $$
+DECLARE p record;
+BEGIN
+  FOR p IN SELECT c.relname FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
+            WHERE i.inhparent = 'public.feed_impressions'::regclass
+  LOOP
+    PERFORM restrict_partition_privileges('feed_impressions', p.relname);
+  END LOOP;
+END $$;
 -- The identity and profile paths the member API keeps (migration 0076, P-0459).
 GRANT EXECUTE ON FUNCTION member_id_by_email(citext) TO app_api;
 GRANT EXECUTE ON FUNCTION member_email(uuid) TO app_api;
@@ -214,6 +266,13 @@ GRANT EXECUTE ON FUNCTION complete_onboarding(uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION set_profile_strength(uuid, smallint) TO app_api, app_admin_api, app_worker;
 GRANT EXECUTE ON FUNCTION withdraw_verification(uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION refresh_member_role(uuid, text, actor_kind_t, uuid) TO app_api, app_admin_api, app_worker;
+-- Migration 0077 (TRX-252): member_profile_shown() is called by the cross-member read policies
+-- (runs with the caller's rights); dealbreaker_match_count() is the pool count's one way to the
+-- consent-gated answers (definer, with the 0007 actor guard). Only the member API runs either.
+GRANT EXECUTE ON FUNCTION member_profile_shown(uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION dealbreaker_match_count(uuid, uuid[]) TO app_api;
+-- nickname_is_held() answers the nickname change's held check (definer, 0007 actor guard).
+GRANT EXECUTE ON FUNCTION nickname_is_held(text) TO app_api, app_worker;
 GRANT EXECUTE ON FUNCTION grant_entitlement(uuid, grant_source_t, uuid, plan_t, timestamptz, timestamptz, text, actor_kind_t, uuid) TO app_api, app_admin_api, app_worker;
 GRANT EXECUTE ON FUNCTION revoke_entitlement(uuid, text, actor_kind_t, uuid) TO app_api, app_admin_api, app_worker;
 -- Migration 0120 (TRX-301): the role after a lapse, for BL6 (member API) and billing.grace (worker).

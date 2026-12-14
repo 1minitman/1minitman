@@ -45,6 +45,7 @@ export * from './schemas/member-onboarding';
 export * from './schemas/member-setup';
 export * from './schemas/badge';
 export * from './schemas/discovery';
+export * from './schemas/messaging';
 export * from './analytics';
 export * from './schemas/events';
 export * from './schemas/abuse-rules';
