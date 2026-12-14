@@ -103,7 +103,9 @@ import type { IdempotencyStore } from '../platform/idempotency';
 import {
   mountChatListRoutes,
   mountIntroRoutes,
+  mountSendRoutes,
   type ChatReads,
+  type MessageSender,
   type IntroService,
 } from '../modules/messaging';
 import {
@@ -288,6 +290,8 @@ export interface SurfaceDeps {
   memberSetup?: MemberSetup;
   /** MOD-08-API-05: the chat reads (list and search mounted). */
   memberChat?: ChatReads;
+  /** MOD-08-API-06: the chat send. */
+  memberSend?: MessageSender;
   /** MOD-06-API-02: the badge overview and the member's vibes. Absent, the routes answer 503. */
   memberBadge?: BadgeStore;
   /** MOD-06-API-06: PM4; `verificationWithdrawn` runs after a withdrawal commits. */
@@ -396,6 +400,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountChatListRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberChat ? { chat: deps.memberChat } : {}),
+    });
+    // MOD-08-API-06: the chat send.
+    mountSendRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberSend ? { sender: deps.memberSend } : {}),
     });
     // MOD-06-API-02: B0 and B7.
     mountBadgeRoutes(router, {

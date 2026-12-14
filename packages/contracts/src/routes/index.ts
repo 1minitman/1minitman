@@ -32,8 +32,6 @@ export * from './member-profile';
 export * from './member-preferences';
 export * from './member-media';
 export * from './member-setup';
-export * from './discovery';
-export * from './messaging';
 export * from './badge';
 export * from './discovery';
 export * from './messaging';
