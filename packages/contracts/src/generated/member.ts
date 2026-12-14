@@ -8514,7 +8514,7 @@ export interface paths {
         };
         /**
          * The plans and their prices (D15)
-         * @description No sign-in. Prices come from `v_public_plan_prices`; a price whose store product is still a `TBD:` placeholder is never shown, so a plan with no chargeable price has `prices: null` (GAP-MOD10-30). No product id or store product id is returned. `Cache-Control: public, max-age=` `plans.cache_max_age_seconds`; send the `ETag` back as `If-None-Match` for a 304.
+         * @description No sign-in. Prices come from `v_public_plan_prices`; a price whose store product is still a `TBD:` placeholder is never shown, so a plan with no chargeable price has `prices: null` (GAP-MOD10-30). No product id or store product id is returned. `Cache-Control: public, max-age=` `plans.cache_max_age_seconds`; send the `ETag` back as `If-None-Match` for a 304. No member-specific field; a member's own billing is GET /v1/me/billing.
          */
         get: {
             parameters: {
