@@ -26,8 +26,10 @@
 --     OR UPDATE trigger, and the CHECK is dropped, so a completed request outlives the application
 --     a retention purge removes (SET NULL stays).
 --
--- Each key is found by its table and column, dropped, and added again NOT VALID and validated in
--- its own statement, so no table is held under an exclusive lock while its rows are checked.
+-- Each key is found by its table and column, dropped, and added again NOT VALID, then validated in
+-- its own statement. The migrator runs this file in one transaction, so the ADD's lock is still held
+-- until commit; that is acceptable on these small tables. Every key had the default ON UPDATE
+-- NO ACTION and was not DEFERRABLE, which the re-added keys keep.
 --
 -- Run notes
 --   * No data changes: rows that pass the old rules pass the new ones.
