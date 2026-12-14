@@ -402,6 +402,31 @@ describe.skipIf(!url || !ownerUrl)('A14 reports on PostgreSQL', () => {
     return row!.ref;
   };
 
+  test('resolve with an inactive sanction code is 422 not_allowed on resolution_code; the report stays open', async () => {
+    const code = 'zz_p_inactive_code';
+    await owner`
+      INSERT INTO decision_reasons (domain, code, category, label_key, is_active)
+      VALUES ('sanction', ${code}, 'other', 'reason.sanction.zz_p_inactive_code', false)
+      ON CONFLICT (domain, code) DO UPDATE SET is_active = false`;
+    try {
+      const r = await report();
+      const res = await call(global, 'POST', `/reports/${r.id}/resolve`, {
+        resolution: 'dismissed',
+        resolution_code: code,
+        reason,
+      });
+      expect(res.status).toBe(422);
+      const body = await json(res);
+      expect(body.reason).toBe('validation');
+      expect(JSON.stringify(body)).toContain('resolution_code');
+      expect(JSON.stringify(body)).toContain('not_allowed');
+      expect(await reportRow(r.id)).toMatchObject({ resolved: false, notified: false });
+      expect(await caseOf(r.caseId!)).not.toMatchObject({ status: 'closed' });
+    } finally {
+      await owner`DELETE FROM decision_reasons WHERE domain = 'sanction' AND code = ${code}`;
+    }
+  });
+
   test('resolve dismissed: the case closes, no N22; a second resolve is 409', async () => {
     const r = await report();
     const res = await call(global, 'POST', `/reports/${r.id}/resolve`, {
