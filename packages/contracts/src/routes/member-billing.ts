@@ -1,6 +1,7 @@
 import { createRoute } from '@hono/zod-openapi';
 import {
   BillingHistoryPageSchema,
+  BillingRestoreSchema,
   BillingHistoryQuerySchema,
   InvoiceParamSchema,
   InvoicePdfLinkSchema,
@@ -62,5 +63,23 @@ export const memberInvoicePdfRoute = createRoute({
   responses: {
     ...problemResponses(...AUTH_PROBLEMS, 'validation', 'not_found', 'not_rendered'),
     200: { description: 'The link.', content: json(InvoicePdfLinkSchema) },
+  },
+});
+
+export const memberBillingRestoreRoute = createRoute({
+  ...common,
+  /** 5 an hour per member (owner-approved, MOD-10-DB-01; GAP-MOD10-37). */
+  [RATE_LIMIT_POLICY_EXTENSION]: 'billing.restore',
+  method: 'post',
+  path: '/billing/restore',
+  summary: 'Restore store purchases',
+  description:
+    'BL1 "Restore purchases": the member\'s RevenueCat record is re-read by the worker within a ' +
+    'minute and applied as its webhooks would be; the app re-reads BL1 on `entitlements.changed`. ' +
+    'A store subscription is refreshed only if it is already known (GAP-MOD10-54). Idempotent: ' +
+    'a repeat within the hour records nothing new. 202 with BL1 as it stands now.',
+  responses: {
+    ...problemResponses(...AUTH_PROBLEMS, 'restricted'),
+    202: { description: 'The restore is requested.', content: json(BillingRestoreSchema) },
   },
 });

@@ -32,6 +32,9 @@ describe.skipIf(!memberUrl || !ownerUrl)(
     });
     afterAll(async () => {
       if (made.length > 0) {
+        await owner`DELETE FROM webhook_events
+                     WHERE provider = 'revenuecat'
+                       AND event_id LIKE ANY(${made.map((id) => `restore:${id}:%`)}::text[])`;
         await owner.begin(async (tx) => {
           await tx`SET LOCAL session_replication_role = replica`;
           for (const table of [
@@ -328,6 +331,51 @@ describe.skipIf(!memberUrl || !ownerUrl)(
                     ${`x_${run}`}, 'purchase', 'succeeded', 1, 'card')`,
         ),
       ).toBe('42501');
+    });
+
+    test('P-0511 restore: one row per member per hour for billing.sync; a restricted member records none', async () => {
+      const id = await member();
+      let at = new Date('2026-12-14T12:10:00Z');
+      const clocked = createMemberBillingStore(database, {
+        environments: ['production', 'sandbox'],
+        now: () => at,
+      });
+      expect(await clocked.requestRestore(id)).toMatchObject({ plan: 'free', banner: 'none' });
+      at = new Date('2026-12-14T12:50:00Z');
+      await clocked.requestRestore(id);
+      at = new Date('2026-12-14T13:01:00Z');
+      await clocked.requestRestore(id);
+      const rows = await owner<
+        { event_id: string; event_type: string; signed: boolean; status: string; user: string }[]
+      >`SELECT event_id, event_type, signature_valid AS signed, status,
+               payload #>> '{event,app_user_id}' AS user
+          FROM webhook_events WHERE provider = 'revenuecat' AND event_id LIKE ${`restore:${id}:%`}
+         ORDER BY event_id`;
+      const hour = Math.floor(Date.parse('2026-12-14T12:00:00Z') / 3_600_000);
+      expect(rows.map((r) => ({ ...r }))).toEqual([
+        {
+          event_id: `restore:${id}:${hour}`,
+          event_type: 'RESTORE',
+          signed: true,
+          status: 'received',
+          user: id,
+        },
+        {
+          event_id: `restore:${id}:${hour + 1}`,
+          event_type: 'RESTORE',
+          signed: true,
+          status: 'received',
+          user: id,
+        },
+      ]);
+
+      const held = await member();
+      await owner`INSERT INTO account_restrictions (user_id, kind, source, reason_code)
+                VALUES (${held}, 'restricted', 'moderator', 'synthetic_test')`;
+      expect(await clocked.requestRestore(held)).toBe('restricted');
+      const [none] = await owner<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM webhook_events WHERE event_id LIKE ${`restore:${held}:%`}`;
+      expect(none!.n).toBe(0);
     });
 
     test("BL2 PDF: the member's own key; 404 for another's, an erased member's too; null unrendered", async () => {

@@ -509,6 +509,91 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     expect((await state(user)).grants).toEqual([]);
   });
 
+  /** The member API's restore row (P-0511): `restore:<member>:<hour>`, verified by construction. */
+  const restoreRow = async (user: string, eventId = `restore:${user}:${Date.now()}`) => {
+    const [row] = await worker.sql<{ id: string }[]>`
+      INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
+      VALUES ('revenuecat', ${eventId}, 'RESTORE', true,
+              ${JSON.stringify({ event: { id: eventId, type: 'RESTORE', app_user_id: user } })}::jsonb)
+      RETURNING id::text AS id`;
+    events.push(row!.id);
+    return row!.id;
+  };
+
+  test('P-0511 restore: a held subscription is re-read and refreshed; access follows the store', async () => {
+    const user = await member();
+    const base = { app_user_id: user, product_id: PREMIUM, original_transaction_id: `otx-${user}` };
+    provider.set(user, {
+      subscriptions: { [PREMIUM]: sub({ expiresAt: '2026-12-10T00:00:00Z' }) },
+      purchases: {},
+    });
+    await run([await stored({ type: 'EXPIRATION', ...base })]);
+    expect((await state(user)).sub).toMatchObject({ status: 'lapsed' });
+    // Renewed at the store with no webhook reaching us; the member taps Restore.
+    provider.set(user, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
+    notified.length = 0;
+    const id = await restoreRow(user);
+    expect(await run([id])).toEqual({ processed: 1, failed: 0, waiting: false });
+    const after = await state(user);
+    expect(after.sub).toMatchObject({ status: 'active', plan: 'premium' });
+    expect(after.grants.filter((g) => g.live)).toEqual([
+      { plan: 'premium', source: 'subscription', live: true },
+    ]);
+    expect(after.history.at(-1)).toBe('restored');
+    expect(after.money).toEqual([]);
+    expect(notified).toEqual([user]);
+    expect((await eventRow(id)).status).toBe('processed');
+  });
+
+  test('P-0511 restore: a subscription we do not hold is left to its webhook (GAP-MOD10-54)', async () => {
+    const user = await member();
+    provider.set(user, { subscriptions: { [GOLD]: sub() }, purchases: {} });
+    const id = await restoreRow(user);
+    expect(await run([id])).toEqual({ processed: 1, failed: 0, waiting: false });
+    const after = await state(user);
+    expect(after.sub).toBeNull();
+    expect(after.grants).toEqual([]);
+    expect(after.plan).toBe('free');
+  });
+
+  test('P-0511 restore: a store Black Badge is recorded once, as its webhook would', async () => {
+    const user = await member();
+    const badge = {
+      storeTransactionId: `rbb-${user}`,
+      purchasedAt: '2026-12-14T10:00:00Z',
+      store: 'app_store',
+      sandbox: true,
+    };
+    provider.set(user, { subscriptions: {}, purchases: { [BADGE]: [badge] } });
+    await run([await restoreRow(user, `restore:${user}:1`)]);
+    await run([await restoreRow(user, `restore:${user}:2`)]);
+    const rows = await worker.sql<{ kind: string; pending: boolean }[]>`
+      SELECT kind::text AS kind, fulfilment_pending_at IS NOT NULL AS pending
+        FROM transactions WHERE user_id = ${user}::uuid`;
+    expect(rows.map((r) => ({ ...r }))).toEqual([{ kind: 'purchase', pending: true }]);
+  });
+
+  test('P-0511 restore: only a row named for its member acts; another id or member fails it', async () => {
+    const user = await member();
+    const other = await member();
+    provider.set(user, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
+    const foreign = await restoreRow(user, `restore:${other}:1`);
+    const outside = await restoreRow(user, `rc-outside-${user}`);
+    expect(await run([foreign, outside])).toEqual({ processed: 0, failed: 2, waiting: false });
+    expect(await eventRow(foreign)).toMatchObject({ status: 'failed' });
+    expect((await eventRow(outside)).log.at(-1)).toMatchObject({ error: 'unreadable_event' });
+  });
+
+  test('P-0511 restore: without the secret key the request waits as received', async () => {
+    const user = await member();
+    const id = await restoreRow(user);
+    const off: RevenueCatClient = {
+      subscriber: () => Promise.reject(new RevenueCatUnavailableError('unset')),
+    };
+    expect(await run([id], off)).toEqual({ processed: 0, failed: 0, waiting: true });
+    expect(await eventRow(id)).toMatchObject({ status: 'received', attempts: 0 });
+  });
+
   test('the job: no key waits and says so; the Redis opened for the run is closed', async () => {
     const user = await member();
     await stored({ type: 'INITIAL_PURCHASE', app_user_id: user, product_id: PREMIUM });

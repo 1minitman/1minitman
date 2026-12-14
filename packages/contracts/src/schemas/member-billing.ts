@@ -140,3 +140,16 @@ export const InvoicePdfLinkSchema = z
   })
   .openapi('InvoicePdfLink');
 export type InvoicePdfLink = z.infer<typeof InvoicePdfLinkSchema>;
+
+/**
+ * `POST /v1/billing/restore` (MOD-10-API-05b, P-0511; TRX-299): the request is recorded and the
+ * worker re-reads the member's RevenueCat record within a minute; the app re-reads BL1 on the
+ * `entitlements.changed` frame. The body is BL1 as it stands now.
+ */
+export const BillingRestoreSchema = z
+  .object({
+    restore: z.literal('requested'),
+    billing: MemberBillingSchema,
+  })
+  .openapi('BillingRestore');
+export type BillingRestore = z.infer<typeof BillingRestoreSchema>;
