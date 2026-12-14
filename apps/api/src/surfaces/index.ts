@@ -91,6 +91,8 @@ import {
   mountChatListRoutes,
   mountIntroRoutes,
   mountSendRoutes,
+  mountDirectSpecRoutes,
+  type DirectSpecs,
   type ChatReads,
   type MessageSender,
   type IntroService,
@@ -267,6 +269,8 @@ export interface SurfaceDeps {
   memberChat?: ChatReads;
   /** MOD-08-API-06: the chat send. */
   memberSend?: MessageSender;
+  /** MOD-08-API-08: Direct Specs and DM requests. Absent, the four routes answer 503. */
+  memberDirectSpecs?: DirectSpecs;
   /** MOD-06-API-02: the badge overview and the member's vibes. Absent, the routes answer 503. */
   memberBadge?: BadgeStore;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
@@ -370,6 +374,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountSendRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberSend ? { sender: deps.memberSend } : {}),
+    });
+    // MOD-08-API-08: Direct Specs and DM requests.
+    mountDirectSpecRoutes(router, {
+      guards: deps.auth.member,
+      idempotency: deps.idempotency,
+      ...(deps.memberDirectSpecs ? { directSpecs: deps.memberDirectSpecs } : {}),
     });
     // MOD-06-API-02: B0 and B7.
     mountBadgeRoutes(router, {
