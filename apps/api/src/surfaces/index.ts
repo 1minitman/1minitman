@@ -87,6 +87,7 @@ import {
   type ModerationRoutesDeps,
 } from '../modules/media-moderation';
 import type { IdempotencyStore } from '../platform/idempotency';
+import { mountBlockRoutes, type BlockService } from '../modules/safety-blocks';
 import {
   mountChatListRoutes,
   mountIntroRoutes,
@@ -277,6 +278,8 @@ export interface SurfaceDeps {
   memberCloser?: ConversationCloser;
   /** MOD-06-API-02: the badge overview and the member's vibes. Absent, the routes answer 503. */
   memberBadge?: BadgeStore;
+  /** MOD-09-API-03: blocks (H4, H5). Absent, the three routes answer 503. */
+  memberBlocks?: BlockService;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
@@ -394,6 +397,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountBadgeRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberBadge ? { badge: deps.memberBadge } : {}),
+    });
+    // MOD-09-API-03: block, Undo and unblock, the blocked list.
+    mountBlockRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberBlocks ? { blocks: deps.memberBlocks } : {}),
     });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);

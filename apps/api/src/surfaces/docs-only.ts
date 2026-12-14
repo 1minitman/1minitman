@@ -38,9 +38,6 @@ import {
   badgePhoneStartRoute,
   badgeStatusRoute,
   badgeSubmitRoute,
-  blockCreateRoute,
-  blockDeleteRoute,
-  myBlockedRoute,
   myReportsRoute,
   myVerificationRoute,
   reportCreateRoute,
@@ -116,10 +113,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   withdrawFaceRoute,
   // MOD-09-API-02 (the client rule pack, GAP-MOD09-12)
   abuseRulePackRoute,
-  // MOD-09-API-03
-  blockCreateRoute,
-  blockDeleteRoute,
-  myBlockedRoute,
   // MOD-09-API-04
   reportCreateRoute,
   myReportsRoute,

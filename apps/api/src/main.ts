@@ -107,6 +107,7 @@ import {
   postgresChatReader,
   redisIntroPresence,
 } from './modules/messaging';
+import { blockedListCodec, createBlockService, postgresBlockStore } from './modules/safety-blocks';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
 import {
@@ -577,6 +578,12 @@ const memberSignInMethods = memberOAuth
     })
   : null;
 
+// MOD-08-API-09: the one close path; MOD-09-API-03's blocks announce what they close through it.
+const conversationCloser = createConversationCloser({
+  store: postgresCloseStore(database),
+  publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
+  logger,
+});
 const app = createApp({
   env,
   logger,
@@ -700,13 +707,21 @@ const app = createApp({
       logger,
     }),
     // MOD-08-API-09 (TRX-266): unmatch through migration 0091's one close path.
-    memberCloser: createConversationCloser({
-      store: postgresCloseStore(database),
-      publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
-      logger,
-    }),
+    memberCloser: conversationCloser,
     // MOD-06-API-02: B0 and B7.
     memberBadge: postgresBadgeStore(database),
+    // MOD-09-API-03 (TRX-277): blocks through migration 0099 and the close path above.
+    memberBlocks: createBlockService({
+      store: postgresBlockStore(database),
+      announce: conversationCloser.announceClosed,
+      config: {
+        undoSeconds: () => platformConfig.remoteConfig.getOr('block.undo_seconds', 6),
+        rematchHours: () => platformConfig.remoteConfig.getOr('block.rematch_hours', 48),
+      },
+      ...(variantSigner ? { signer: variantSigner } : {}),
+      codec: blockedListCodec(),
+      logger,
+    }),
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
     memberPrompts,

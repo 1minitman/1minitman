@@ -161,6 +161,13 @@ GRANT EXECUTE ON FUNCTION decline_dm_request(uuid, uuid) TO app_api;
 -- has no grant (only the definers call it).
 GRANT EXECUTE ON FUNCTION close_conversation(uuid, text, uuid) TO app_api, app_worker;
 GRANT EXECUTE ON FUNCTION unhide_conversation(uuid, uuid) TO app_api, app_worker;
+-- MOD-09-API-03 (P-0484, TRX-277, migration 0099): blocks. block_member(), unblock_member() and
+-- list_my_blocks() for the member API; finalize_block() for the worker's deferred close only (a
+-- member reaches it through unblock_member(), which runs as definer).
+GRANT EXECUTE ON FUNCTION block_member(uuid, uuid, text, int) TO app_api;
+GRANT EXECUTE ON FUNCTION unblock_member(uuid, uuid, int) TO app_api;
+GRANT EXECUTE ON FUNCTION list_my_blocks(uuid, timestamptz, uuid, int) TO app_api;
+GRANT EXECUTE ON FUNCTION finalize_block(uuid) TO app_worker;
 -- The intro message write path (migration 0074, TRX-250), same actor guard.
 GRANT EXECUTE ON FUNCTION send_intro_message(uuid, uuid, prompt_answer_kind_t, text, uuid, int, safety_verdict_t)
   TO app_api, app_worker;
