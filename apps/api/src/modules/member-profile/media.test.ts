@@ -311,7 +311,10 @@ describe('matchesSignature (evidence on complete, GAP-MOD04-43)', () => {
       matchesSignature('audio/mp4', ogg),
       matchesSignature('audio/opus', mp4),
       matchesSignature('video/quicktime', ogg),
-    ]).toEqual(Array(9).fill(false));
+      // An inherited name is no signature (own keys only).
+      matchesSignature('constructor', mp4),
+      matchesSignature('__proto__', mp4),
+    ]).toEqual(Array(11).fill(false));
   });
 
   test('a renamed, truncated or unknown file does not match', () => {
@@ -374,7 +377,9 @@ describe('hasSignature (P-0518)', () => {
     expect([
       hasSignature(' Image/JPEG '),
       hasSignature('audio/mpeg'),
-      hasSignature('toString'),
-    ]).toEqual([true, false, false]);
+      // Inherited names are no signatures (own keys only).
+      hasSignature('constructor'),
+      hasSignature('__proto__'),
+    ]).toEqual([true, false, false, false]);
   });
 });

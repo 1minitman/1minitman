@@ -172,8 +172,11 @@ const SIGNATURES: Readonly<Record<string, (head: Uint8Array) => boolean>> = {
  * Whether an object's first bytes match its declared type. A type with no known signature does
  * not match: the check fails closed for every kind (coordinator, 14 Dec 2026; GAP-MOD04-43, TRX-304).
  */
-export const matchesSignature = (mime: string, head: Uint8Array): boolean =>
-  SIGNATURES[mime.trim().toLowerCase()]?.(head) ?? false;
+export const matchesSignature = (mime: string, head: Uint8Array): boolean => {
+  const type = mime.trim().toLowerCase();
+  // Own keys only: an inherited name ('constructor') is no signature.
+  return Object.hasOwn(SIGNATURES, type) ? SIGNATURES[type]!(head) : false;
+};
 
 /**
  * Whether a type has a known signature. `media.upload.mime_types` is admin-edited: a type added
