@@ -87,6 +87,11 @@ const EnvSchema = z
      */
     R2_BUCKET_I18N_SNAPSHOTS: z.string().default(''),
     /**
+     * The R2 bucket for invoice PDFs (`<env>-invoice-documents`, P-0515). Only the name for now:
+     * MOD-10's invoice task reads it; empty locally.
+     */
+    R2_BUCKET_INVOICES: z.string().default(''),
+    /**
      * Messaging vendors (MOD-11-API-01, slice A). All optional: without the Resend or Termii
      * settings the sender prints on `local` and refuses every send elsewhere, and a webhook whose
      * signing secret is empty has no route. `infra/README.md` ("Messaging vendors") has the steps.
@@ -107,9 +112,6 @@ const EnvSchema = z
     TERMII_BASE_URL: z.union([z.literal(''), z.url()]).default(''),
     /** The account's secret key: Termii signs its delivery receipts with it. */
     TERMII_SECRET_KEY: z.string().default(''),
-    // MOD-10-API-03 (GAP-MOD10-25, PLACEHOLDER): the Authorization value RevenueCat sends with each
-    // webhook. Unset, /webhooks/revenuecat answers 503 and accepts nothing.
-    REVENUECAT_WEBHOOK_AUTH: z.string().default(''),
     /**
      * Twilio Programmable Messaging (GAP-MOD11-18, TRX-156): the SMS sender when Termii's settings
      * are not set. The Messaging Service is preferred and is the only sender production accepts
