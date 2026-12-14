@@ -13,6 +13,7 @@ import {
 import { pendingRowMediaQueue } from './application/media';
 import {
   isSlotted,
+  limitsOfKind,
   MAX_SLOTS,
   parseUploadLimits,
   planMain,
@@ -42,7 +43,40 @@ describe('parseUploadLimits (GAP-MOD04-10)', () => {
     ).toEqual({
       mimeTypes: { ...TYPES, photo: ['image/jpeg'] },
       maxBytes: { ...SIZES, clip: 104_857_600 },
+      evidence: null,
     });
+  });
+
+  test('evidence (P-0503): its own optional entries; missing or malformed, only evidence has none', () => {
+    const withEvidence = parseUploadLimits(
+      { ...TYPES, evidence: [' Application/PDF ', 'image/jpeg'] },
+      { ...SIZES, evidence: 500_000_000 },
+    );
+    expect(withEvidence?.evidence).toEqual({
+      mimeTypes: ['application/pdf', 'image/jpeg'],
+      maxBytes: 104_857_600,
+    });
+    expect(limitsOfKind(withEvidence!, 'evidence')).toEqual(withEvidence!.evidence);
+    expect(limitsOfKind(withEvidence!, 'clip')).toEqual({ mimeTypes: TYPES.clip, maxBytes: 200 });
+    for (const [types, sizes] of [
+      [TYPES, SIZES],
+      [{ ...TYPES, evidence: ['image/jpeg'] }, SIZES],
+      [
+        { ...TYPES, evidence: 'image/jpeg' },
+        { ...SIZES, evidence: 10 },
+      ],
+      [
+        { ...TYPES, evidence: ['image/jpeg'] },
+        { ...SIZES, evidence: 0 },
+      ],
+    ] as const) {
+      const limits = parseUploadLimits(types, sizes);
+      expect({ photo: limits?.maxBytes.photo, evidence: limits?.evidence }).toEqual({
+        photo: 100,
+        evidence: null,
+      });
+      expect(limitsOfKind(limits!, 'evidence')).toBeNull();
+    }
   });
 
   test('a key not set, a kind missing or a value of the wrong shape is no limits at all', () => {

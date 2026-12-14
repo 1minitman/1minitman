@@ -6,10 +6,17 @@ import {
   type Database,
   type Tx,
 } from '@1minitman/db';
-import { getObjectBytes, putObject, sha256Hex, type ObjectTarget } from '@1minitman/storage';
+import {
+  deleteObject,
+  getObjectBytes,
+  headObject,
+  putObject,
+  sha256Hex,
+  type ObjectTarget,
+} from '@1minitman/storage';
 import { sql } from 'drizzle-orm';
 import { decide, SCHEMA_CLIP_MAX_MS, SCHEMA_VOICE_MAX_MS, type Outcome } from '../media/decide';
-import type { MediaProviders, ProcessedKind, Rendition } from '../media/ports';
+import type { CleanedKind, MediaProviders, ProcessedKind, Rendition } from '../media/ports';
 import type { MediaStorage } from '../media/settings';
 import { defineJob } from '../platform/job';
 
@@ -28,12 +35,12 @@ export const UNPROCESSED = sql`status = 'processing' AND deleted_at IS NULL
 interface AssetRow {
   id: string;
   user_id: string;
-  kind: ProcessedKind;
+  kind: CleanedKind;
   mime_type: string;
   storage_key: string;
 }
 
-const PROCESSED_KINDS = new Set<string>(['photo', 'clip', 'voice_prompt']);
+const PROCESSED_KINDS = new Set<string>(['photo', 'clip', 'voice_prompt', 'evidence']);
 
 const loadAsset = async (database: Database, mediaId: string): Promise<AssetRow | null> => {
   const [row] = await withWorkerTx(database, (tx) =>
@@ -96,6 +103,44 @@ const storeRendition = async (
   );
 };
 
+/**
+ * Evidence (an ID for an age check, an appeal's screenshot; P-0503, TRX-292, GAP-MOD09-61): the
+ * upload is cleaned (metadata stripped), the clean copy stored in `originals` at its
+ * `storage_key`, and the raw upload deleted from quarantine before the asset turns `active`, so
+ * no raw ID outlives the step. No face match and no automated moderation: a human opens it under
+ * `age_checks.view_document` or the appeal's evidence permission. A retry that finds the raw upload
+ * gone but the clean copy stored only finishes the status change.
+ */
+export const processEvidence = async (
+  database: Database,
+  targets: { quarantine: ObjectTarget; originals: ObjectTarget },
+  providers: MediaProviders,
+  asset: { id: string; kind: CleanedKind; mime_type: string; storage_key: string },
+  signal?: AbortSignal,
+): Promise<void> => {
+  const options = signal ? { signal } : {};
+  const upload = await getObjectBytes(targets.quarantine, asset.storage_key, options);
+  if (upload) {
+    const cleaned = await providers.transcoder.process({
+      kind: 'evidence',
+      mime: asset.mime_type,
+      bytes: upload,
+    });
+    const clean = cleaned.renditions[0];
+    if (!clean) throw new Error('the transcoder made no clean copy');
+    await storeRendition(targets.originals, asset.storage_key, clean, signal);
+    await deleteObject(targets.quarantine, asset.storage_key, options);
+  } else if (!(await headObject(targets.originals, asset.storage_key, options))) {
+    throw new Error('the upload is in neither quarantine nor originals');
+  }
+  await withWorkerTx(database, (tx) =>
+    tx.execute(sql`
+      UPDATE media_assets
+         SET status = 'active', face_match = 'not_required'
+       WHERE id = ${asset.id}::uuid AND ${UNPROCESSED}`),
+  );
+};
+
 export interface MediaProcessDeps {
   storage: () => MediaStorage;
   providers: () => MediaProviders;
@@ -112,6 +157,15 @@ export const createMediaProcess = (deps: MediaProcessDeps) =>
       if (!storage.ok)
         throw new Error(`media storage is not configured: ${storage.missing.join(', ')}`);
       const providers = deps.providers();
+      if (asset.kind === 'evidence') {
+        await processEvidence(database, storage.targets, providers, asset, signal);
+        logger.info('media processed', {
+          media_id: asset.id,
+          kind: asset.kind,
+          outcome: 'evidence',
+        });
+        return;
+      }
 
       const upload = await getObjectBytes(
         storage.targets.quarantine,
@@ -145,10 +199,13 @@ export const createMediaProcess = (deps: MediaProcessDeps) =>
           ? { result: 'not_required' as const, score: null, faceCount: null }
           : await providers.faceMatcher.compare({
               userId: asset.user_id,
-              kind: asset.kind,
+              kind: asset.kind as 'photo' | 'clip',
               rendition: first,
             });
-      const moderation = await providers.moderator.review({ kind: asset.kind, rendition: first });
+      const moderation = await providers.moderator.review({
+        kind: asset.kind as ProcessedKind,
+        rendition: first,
+      });
 
       const settled = await withWorkerTx(database, async (tx) => {
         // Taken again under a lock: another attempt may have finished first.
@@ -156,7 +213,7 @@ export const createMediaProcess = (deps: MediaProcessDeps) =>
           SELECT 1 FROM media_assets WHERE id = ${asset.id}::uuid AND ${UNPROCESSED} FOR UPDATE`);
         if (!still) return null;
         const outcome: Outcome = decide({
-          kind: asset.kind,
+          kind: asset.kind as ProcessedKind,
           durationMs: transcoded.durationMs,
           clipMaxSeconds: await configSeconds(tx, 'media.clip_max_seconds', 30),
           voiceMaxSeconds: await configSeconds(tx, 'intro.voice_max_seconds', 20),
@@ -168,7 +225,7 @@ export const createMediaProcess = (deps: MediaProcessDeps) =>
         await tx.execute(sql`
           UPDATE media_assets
              SET variants = ${JSON.stringify(variants)}::jsonb,
-                 duration_ms = ${storableDuration(asset.kind, transcoded.durationMs)},
+                 duration_ms = ${storableDuration(asset.kind as ProcessedKind, transcoded.durationMs)},
                  width = ${transcoded.width}, height = ${transcoded.height},
                  face_match = ${face.result}::face_match_t, face_match_score = ${face.score},
                  face_count = ${face.faceCount},

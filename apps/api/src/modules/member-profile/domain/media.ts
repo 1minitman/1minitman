@@ -1,7 +1,8 @@
 import {
   MEDIA_MAX_BYTES_CEILING,
-  MEDIA_UPLOAD_KINDS,
+  PROFILE_UPLOAD_KINDS,
   type MediaUploadKind,
+  type ProfileUploadKind,
 } from '@1minitman/contracts';
 
 // The member's media (MOD-04-API-04; MOD-04 plan §4.3 rules 6–13; TRX-204). Pure: the limits from
@@ -18,32 +19,62 @@ export const MAX_SLOTS = 20;
 /** The life bounds of `media.upload.url_ttl_seconds` (its seeded min and max). */
 export const URL_TTL_RANGE = { min: 60, max: 3600 } as const;
 
+/** One kind's limits: the accepted types and the size ceiling. */
+export interface KindLimits {
+  mimeTypes: readonly string[];
+  maxBytes: number;
+}
+
 export interface UploadLimits {
-  mimeTypes: Record<MediaUploadKind, readonly string[]>;
-  maxBytes: Record<MediaUploadKind, number>;
+  mimeTypes: Record<ProfileUploadKind, readonly string[]>;
+  maxBytes: Record<ProfileUploadKind, number>;
+  /** The `evidence` entries (P-0503, GAP-MOD04-27, PLACEHOLDER): null while an owner has not set them. */
+  evidence: KindLimits | null;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** One kind's entry of the two keys, or null when either is missing or not of its shape. */
+const kindLimits = (
+  mimeTypes: Record<string, unknown>,
+  maxBytes: Record<string, unknown>,
+  kind: string,
+): KindLimits | null => {
+  const types = mimeTypes[kind];
+  const bytes = maxBytes[kind];
+  if (!Array.isArray(types) || !types.every((type) => typeof type === 'string')) return null;
+  if (typeof bytes !== 'number' || !Number.isInteger(bytes) || bytes < 1) return null;
+  return {
+    mimeTypes: types.map((type: string) => type.trim().toLowerCase()),
+    maxBytes: Math.min(bytes, MEDIA_MAX_BYTES_CEILING),
+  };
+};
+
 /**
  * `media.upload.mime_types` and `media.upload.max_bytes` (GAP-MOD04-10), or null when either is
- * not set or not of its shape: then nothing is signed (503), since no limit is invented. A size
- * above the schema's ceiling is held at the ceiling.
+ * not set or not of its shape for a profile kind: then nothing is signed (503), since no limit is
+ * invented. A size above the schema's ceiling is held at the ceiling. The `evidence` entries are
+ * optional (P-0503): while they are not set, only evidence uploads answer 503.
  */
 export const parseUploadLimits = (mimeTypes: unknown, maxBytes: unknown): UploadLimits | null => {
   if (!isRecord(mimeTypes) || !isRecord(maxBytes)) return null;
-  const limits: UploadLimits = { mimeTypes: {}, maxBytes: {} } as UploadLimits;
-  for (const kind of MEDIA_UPLOAD_KINDS) {
-    const types = mimeTypes[kind];
-    const bytes = maxBytes[kind];
-    if (!Array.isArray(types) || !types.every((type) => typeof type === 'string')) return null;
-    if (typeof bytes !== 'number' || !Number.isInteger(bytes) || bytes < 1) return null;
-    limits.mimeTypes[kind] = types.map((type: string) => type.trim().toLowerCase());
-    limits.maxBytes[kind] = Math.min(bytes, MEDIA_MAX_BYTES_CEILING);
+  const limits = { mimeTypes: {}, maxBytes: {} } as UploadLimits;
+  for (const kind of PROFILE_UPLOAD_KINDS) {
+    const own = kindLimits(mimeTypes, maxBytes, kind);
+    if (!own) return null;
+    limits.mimeTypes[kind] = own.mimeTypes;
+    limits.maxBytes[kind] = own.maxBytes;
   }
+  limits.evidence = kindLimits(mimeTypes, maxBytes, 'evidence');
   return limits;
 };
+
+/** The limits of `kind`, or null for evidence while its entries are not set. */
+export const limitsOfKind = (limits: UploadLimits, kind: MediaUploadKind): KindLimits | null =>
+  kind === 'evidence'
+    ? limits.evidence
+    : { mimeTypes: limits.mimeTypes[kind], maxBytes: limits.maxBytes[kind] };
 
 /** A whole number from config, or `fallback` when the key is not set or not one. */
 export const wholeNumber = (value: unknown, fallback: number, min = 0): number =>

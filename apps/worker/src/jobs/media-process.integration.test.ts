@@ -339,4 +339,75 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
     await expect(runJob(id, providers())).rejects.toThrow('not in quarantine');
     expect((await asset(id)).status).toBe('processing');
   });
+
+  describe('evidence (P-0503, TRX-292, GAP-MOD09-61)', () => {
+    /** An evidence upload the API has completed: in quarantine, `processing`, no slot. */
+    const evidence = async (memberId: string, seed = true) => {
+      const [row] = await worker.db.execute<{ id: string }>(sql`
+        INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status)
+        VALUES (${memberId}::uuid, 'evidence', ${`tmp/${run}/${crypto.randomUUID()}`},
+                'image/jpeg', ${JPEG.length}, 'processing')
+        RETURNING id::text AS id`);
+      const id = row!.id;
+      const key = `u/${memberId}/${id}`;
+      await worker.db.execute(
+        sql`UPDATE media_assets SET storage_key = ${key} WHERE id = ${id}::uuid`,
+      );
+      if (seed) s3.seed('media-quarantine', key, JPEG, 'image/jpeg');
+      return { id, key };
+    };
+
+    test('the clean copy goes to originals at its key, the raw upload is deleted, the asset is active', async () => {
+      const member = await newMember(false);
+      const { id, key } = await evidence(member);
+      await runJob(id, providers({ moderation: 'rejected' }));
+      expect({
+        original: s3.objects.get(`media-originals/${key}`)?.body,
+        quarantine: s3.objects.has(`media-quarantine/${key}`),
+        renditions: [...s3.objects.keys()].filter((k) =>
+          k.startsWith(`media-variants/u/${member}/`),
+        ),
+        asset: await asset(id),
+      }).toEqual({
+        original: STRIPPED,
+        quarantine: false,
+        renditions: [],
+        asset: {
+          status: 'active',
+          face_match: 'not_required',
+          moderation_status: 'pending',
+          duration_ms: null,
+          variants: {},
+          hidden_reason: null,
+          slotted: false,
+          cases: null,
+        },
+      });
+    });
+
+    test('a retry after the raw upload went only finishes the status change; a repeat changes nothing', async () => {
+      const member = await newMember(false);
+      const { id, key } = await evidence(member, false);
+      s3.seed('media-originals', key, STRIPPED, 'image/jpeg');
+      await runJob(id, providers());
+      await runJob(id, providers());
+      expect({
+        status: (await asset(id)).status,
+        original: s3.objects.get(`media-originals/${key}`)?.body,
+      }).toEqual({ status: 'active', original: STRIPPED });
+    });
+
+    test('in neither quarantine nor originals: the job fails and the asset keeps waiting', async () => {
+      const member = await newMember(false);
+      const { id } = await evidence(member, false);
+      const failed = await runJob(id, providers()).then(
+        () => 'ok',
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      );
+      expect({ failed, status: (await asset(id)).status }).toEqual({
+        failed: 'the upload is in neither quarantine nor originals',
+        status: 'processing',
+      });
+    });
+  });
 });

@@ -229,6 +229,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       const body = bodyOf(1000, seed);
       const mime =
         kind === 'clip' ? 'video/mp4' : kind === 'voice_prompt' ? 'audio/ogg' : 'image/jpeg';
+      // Evidence takes the photo's type here: the test's evidence entry accepts image/jpeg.
       const { res } = await askUrl(member, { kind, mime_type: mime }, body);
       expect(res.status).toBe(200);
       const grant = (await res.json()) as Grant;
@@ -487,6 +488,53 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
           200,
         );
         expect(enqueued).toEqual([`media.process:${grant.media_id}`]);
+      });
+
+      test('evidence (P-0503): 503 until its limits are set; then no consent, no slot, queued; not a profile medium', async () => {
+        const member = await newMember({ consent: false });
+        const body = bodyOf(1000, 31);
+        const before = await askUrl(member, { kind: 'evidence', mime_type: 'image/jpeg' }, body);
+        const [saved] = await admin.db.execute<{ types: string; sizes: string }>(sql`
+          SELECT (SELECT value::text FROM remote_config WHERE key = 'media.upload.mime_types') AS types,
+                 (SELECT value::text FROM remote_config WHERE key = 'media.upload.max_bytes') AS sizes`);
+        const setEvidence = (types: string, sizes: string) =>
+          admin.db.execute(sql`
+            UPDATE remote_config SET value = CASE key
+                WHEN 'media.upload.mime_types' THEN ${types}::text::jsonb
+                ELSE ${sizes}::text::jsonb END
+             WHERE key IN ('media.upload.mime_types', 'media.upload.max_bytes')`);
+        try {
+          await setEvidence(
+            JSON.stringify({
+              ...JSON.parse(saved!.types),
+              evidence: ['image/jpeg', 'application/pdf'],
+            }),
+            JSON.stringify({ ...JSON.parse(saved!.sizes), evidence: 5_000_000 }),
+          );
+          const wrongType = await askUrl(
+            member,
+            { kind: 'evidence', mime_type: 'video/mp4' },
+            body,
+          );
+          const id = await upload(member, 'evidence', 32);
+          expect({
+            before: [before.res.status, (await json(before.res)).reason],
+            wrongType: wrongType.res.status,
+            asset: (await assetRow(id)).status,
+            slots: await slotsOf(member),
+            queued: enqueued.includes(`media.process:${id}`),
+            remove: (await call(member, 'DELETE', `/v1/me/media/${id}`)).status,
+          }).toEqual({
+            before: [503, 'dependency_unavailable'],
+            wrongType: 415,
+            asset: 'processing',
+            slots: [],
+            queued: true,
+            remove: 404,
+          });
+        } finally {
+          await setEvidence(saved!.types, saved!.sizes);
+        }
       });
 
       test('a voice prompt moves to processing with no slot', async () => {

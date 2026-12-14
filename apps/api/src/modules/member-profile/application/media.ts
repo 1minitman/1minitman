@@ -15,6 +15,7 @@ import {
 import {
   isSlotted,
   MAX_SLOTS,
+  limitsOfKind,
   parseUploadLimits,
   planMain,
   planOrder,
@@ -133,12 +134,19 @@ export const createMediaService = (deps: MediaServiceDeps) => {
     const cap = isSlotted(request.kind) ? await capOf(memberId, request.kind) : null;
     const { asset, ttlSeconds } = await deps.store.inTransaction(memberId, async (tx) => {
       const limits = await limitsOf(tx);
-      if (!limits.mimeTypes[request.kind].includes(mimeType)) {
+      const own = limitsOfKind(limits, request.kind);
+      if (!own) {
+        // P-0503 (PLACEHOLDER): no evidence limit is invented; an owner sets them.
+        throw new ProblemError('dependency_unavailable', {
+          detail: 'evidence upload limits are not set',
+        });
+      }
+      if (!own.mimeTypes.includes(mimeType)) {
         throw new ProblemError('unsupported_media_type', {
           detail: `this type is not accepted for a ${request.kind}`,
         });
       }
-      const maxBytes = limits.maxBytes[request.kind];
+      const maxBytes = own.maxBytes;
       if (request.bytes > maxBytes) {
         throw new ProblemError('payload_too_large', { limit: maxBytes });
       }
@@ -220,7 +228,7 @@ export const createMediaService = (deps: MediaServiceDeps) => {
       return {
         asset: own,
         slots: own.status === 'quarantine' ? [] : await tx.slots(),
-        maxBytes: limits?.maxBytes[own.kind as MediaUploadKind] ?? 0,
+        maxBytes: limits ? (limitsOfKind(limits, own.kind as MediaUploadKind)?.maxBytes ?? 0) : 0,
       };
     });
     if (asset.status !== 'quarantine') return stateOf(asset, slotOf(slots, asset.id));
