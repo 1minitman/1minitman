@@ -201,7 +201,7 @@ export const introMessages = pgTable('intro_messages', {
   kept: boolean().notNull().default(false),
   deleteAfter: timestamp('delete_after', TIMESTAMPTZ)
     .notNull()
-    .default(sql`now() + interval '30 days'`),
+    .default(sql`(now() + '30 days'::interval)`),
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
 });
 
@@ -243,8 +243,9 @@ export const conversations = pgTable('conversations', {
 
 /**
  * Per-member thread state. `holds_slot` exactly while `slot_acquired_at` is set (CHECK).
- * `send_read_receipts` null inherits `user_settings`. Row-level security (`cp_own`): a member
- * reads and writes only their own row.
+ * `send_read_receipts` null inherits `user_settings`. Row-level security (`cp_member_read`,
+ * `cp_member_update`, migration 0071): a member reads and updates only their own row, and only
+ * the columns roles.sql grants; rows are inserted and deleted by definer functions and the worker.
  */
 export const conversationParticipants = pgTable(
   'conversation_participants',
@@ -369,7 +370,7 @@ export const dmRequests = pgTable('dm_requests', {
   respondedAt: timestamp('responded_at', TIMESTAMPTZ),
   expiresAt: timestamp('expires_at', TIMESTAMPTZ)
     .notNull()
-    .default(sql`now() + interval '14 days'`),
+    .default(sql`(now() + '14 days'::interval)`),
   repliedPromptAnswerId: uuid('replied_prompt_answer_id'),
 });
 

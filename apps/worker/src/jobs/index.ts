@@ -1,10 +1,17 @@
 import { backupSettingsFromProcess } from '../backups/settings';
 import type { JobDefinition } from '../platform/job';
 import { adminBreakGlassExpire } from './admin-break-glass-expire';
+import { adminGrantsExpireAudit } from './admin-grants-expire-audit';
 import { approvalsExpire } from './approvals-expire';
-import { dmExpire } from './dm-expire';
+import { badgeAutodecide } from './badge-autodecide';
+import { spotlightSchedule } from './spotlight-schedule';
+import { spotlightStart } from './spotlight-start';
 import { introExpire } from './intro-expire';
 import { auditVerifyChain } from './audit-verify-chain';
+import { badgeReminders } from './badge-reminders';
+import { badgeRefundsFromProcess, createBadgeRefund } from './badge-refund';
+import { casesReleaseStale } from './cases-release-stale';
+import { createLivenessPurge, livenessVendorFromProcess } from './liveness-purge';
 import { authDeviceChallengesExpire } from './auth-device-challenges-expire';
 import { authOnboardingPurge } from './auth-onboarding-purge';
 import { createBackupsDump } from './backups-dump';
@@ -12,11 +19,22 @@ import { createExportsAdminBuild } from './exports-admin-build';
 import { createExportsAdminPurge } from './exports-admin-purge';
 import { createI18nPublishCheck, snapshotSourceFromProcess } from './i18n-publish';
 import { exportStorageFromProcess } from '../exports/settings';
+import { createFaceTemplateDelete, faceTemplateDeleteFromProcess } from './face-template-delete';
+import {
+  placeholderFaceMatcherFromProcess,
+  placeholderProvidersFromProcess,
+} from '../media/placeholders';
+import { mediaStorageFromProcess } from '../media/settings';
+import { createLivenessTemplate } from './liveness-template';
+import { createMediaProcess } from './media-process';
+import { livenessTemplateSettingsFromProcess } from '../verification/liveness-template';
 import { deliverySettingsFromProcess } from '../notifications/settings';
 import { createNotificationsDeliver } from './notifications-deliver';
 import { partitionsEnsure } from './partitions-ensure';
 import { partitionsRetain } from './partitions-retain';
 import { createVendorHealth } from './vendor-health';
+import { cooldownsPurge } from './cooldowns-purge';
+import { quotaReset } from './quota-reset';
 
 export { pendingJobs } from './pending';
 
@@ -26,6 +44,20 @@ export { pendingJobs } from './pending';
  * `worker_jobs` (A31), not here. Nothing else changes (the runner is closed to modification).
  */
 export const jobs: JobDefinition[] = [
+  // MOD-04-WRK-01: PLACEHOLDER providers (GAP-MOD04-15) until the owner chooses them (GAP-MOD04-04).
+  createMediaProcess({
+    storage: mediaStorageFromProcess,
+    providers: placeholderProvidersFromProcess,
+  }) as JobDefinition,
+  // P-0423: the face template after a passed check (PLACEHOLDER source, GAP-MOD06-19).
+  createLivenessTemplate({
+    settings: livenessTemplateSettingsFromProcess,
+    storage: mediaStorageFromProcess,
+    faceMatcher: placeholderFaceMatcherFromProcess,
+  }) as JobDefinition,
+  // MOD-07-WRK-01 (P-0435): feed.refill waits for the deck's wiring follow-up (pending).
+  cooldownsPurge,
+  quotaReset,
   partitionsEnsure,
   partitionsRetain,
   // Settings are read when the job runs, so a worker without them still starts.
@@ -35,9 +67,13 @@ export const jobs: JobDefinition[] = [
   }),
   auditVerifyChain,
   approvalsExpire,
-  // MOD-08-WRK-01 and -03 (P-0440, P-0441, TRX-242, TRX-245): intro and DM request expiry.
+  // MOD-06-WRK-01 (P-0418, TRX-230): the Black Badge auto-decision sweep.
+  badgeAutodecide,
+  // MOD-07-WRK-02 (P-0436, TRX-240): Spotlight planning and turns.
+  spotlightSchedule,
+  spotlightStart,
+  // MOD-08-WRK-01 (P-0440, TRX-242): intro expiry.
   introExpire,
-  dmExpire,
   // Member auth (MOD-03-WRK-01).
   authDeviceChallengesExpire,
   authOnboardingPurge,
@@ -49,10 +85,21 @@ export const jobs: JobDefinition[] = [
   }),
   // Break-glass closes when its grant ends (MOD-01-API-09 (c), TRX-123).
   adminBreakGlassExpire,
+  // A time-limited role grant's end, in the audit log (TRX-198).
+  adminGrantsExpireAudit,
   // Outbox e-mail (MOD-11-WRK-01a, TRX-149): settings read when each run starts.
   createNotificationsDeliver({ settings: deliverySettingsFromProcess }),
   // MOD-02-WRK-01 (TRX-153): vendor probes and the OTP failover; the snapshot integrity check,
   // whose bucket or directory is read when each run starts.
   createVendorHealth({ fetcher: fetch }),
   createI18nPublishCheck({ source: snapshotSourceFromProcess }),
+  // The shared stale-claim release of every review queue (MOD-04-API-05, TRX-206; R16, R29).
+  casesReleaseStale,
+  // Rule 21 at the vendor after a biometric consent withdrawal (MOD-06-API-06, TRX-225).
+  createFaceTemplateDelete({ deps: faceTemplateDeleteFromProcess }),
+  // Black Badge (MOD-06-WRK-02, TRX-231): the reminders, the refund of a refused application (the
+  // only refund path) and the liveness video purge; each port is read when each run starts.
+  badgeReminders,
+  createBadgeRefund({ refunds: badgeRefundsFromProcess }),
+  createLivenessPurge({ vendor: livenessVendorFromProcess }),
 ];
