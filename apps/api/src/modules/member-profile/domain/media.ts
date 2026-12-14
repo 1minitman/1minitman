@@ -163,3 +163,22 @@ const SIGNATURES: Readonly<Record<string, (head: Uint8Array) => boolean>> = {
  */
 export const matchesSignature = (mime: string, head: Uint8Array): boolean =>
   SIGNATURES[mime.trim().toLowerCase()]?.(head) ?? false;
+
+/**
+ * GAP-MOD04-43 (SECURITY): no transcoder sanitises a PDF yet (scripts, attachments, metadata), so
+ * PDF evidence is refused in production. Closing the gap, with a sanitiser in `media.process`, is
+ * what turns this to true; staging and development take PDFs already, through the placeholder.
+ */
+export const PDF_SANITISER_READY = false;
+
+/** Whether `POST /v1/media/upload-url` refuses this evidence type in this environment (422). */
+export const pdfEvidenceRefused = (
+  appEnv: string | undefined,
+  kind: string,
+  mimeType: string,
+  sanitiserReady = PDF_SANITISER_READY,
+): boolean =>
+  !sanitiserReady &&
+  appEnv === 'production' &&
+  kind === 'evidence' &&
+  mimeType.trim().toLowerCase() === 'application/pdf';

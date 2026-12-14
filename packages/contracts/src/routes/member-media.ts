@@ -34,7 +34,8 @@ export const mediaUploadUrlRoute = createRoute({
   summary: 'Ask for an upload URL (PM1, PM2, PM8, P4, GD4)',
   description:
     'Checks, in order: the `media.upload` rate limit (429); the type against ' +
-    '`media.upload.mime_types` for the kind (415 `unsupported_media_type`); the size against ' +
+    '`media.upload.mime_types` for the kind (415 `unsupported_media_type`); in production, PDF ' +
+    'evidence until it can be sanitised (422 `validation` on `mime_type`, GAP-MOD04-43); the size against ' +
     '`media.upload.max_bytes` (413 `payload_too_large`, with `limit`); for a photo or clip, the ' +
     "member's biometric consent (403 `consent_missing`, rule 7); for a photo or clip, the plan's " +
     'cap, counting the slots and the uploads not yet completed (403 `entitlement` with the ' +
@@ -68,7 +69,7 @@ export const mediaCompleteRoute = createRoute({
     'declared size and type, and its SHA-256, read from the stored object, must equal the ' +
     'declared `sha256`; otherwise 409 `upload_mismatch` (with `cause` `missing`, ' +
     '`size_mismatch`, `type_mismatch` or `hash_mismatch`) and the asset stays as it was. ' +
-    'Evidence must also start with its declared type\'s file signature (JPEG, PNG, HEIC, PDF), ' +
+    "Evidence must also start with its declared type's file signature (JPEG, PNG, HEIC, PDF), " +
     'else `type_mismatch`, so a renamed file is refused. Then the ' +
     'asset moves to `processing`, a photo or clip takes the next free slot of its kind (never ' +
     'the main photo), and `media.process` is queued. Completing again answers the current state.',

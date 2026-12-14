@@ -15,6 +15,8 @@ import {
   isSlotted,
   limitsOfKind,
   matchesSignature,
+  PDF_SANITISER_READY,
+  pdfEvidenceRefused,
   MAX_SLOTS,
   parseUploadLimits,
   planMain,
@@ -295,5 +297,29 @@ describe('matchesSignature (evidence on complete, GAP-MOD04-43)', () => {
       matchesSignature('text/plain', bytes('hello')),
       matchesSignature('image/jpeg', new Uint8Array()),
     ]).toEqual(Array(11).fill(false));
+  });
+});
+
+describe('pdfEvidenceRefused (GAP-MOD04-43)', () => {
+  test('production refuses PDF evidence while the sanitiser is missing; nothing else is refused', () => {
+    expect({
+      ready: PDF_SANITISER_READY,
+      production: pdfEvidenceRefused('production', 'evidence', ' Application/PDF '),
+      staging: pdfEvidenceRefused('staging', 'evidence', 'application/pdf'),
+      local: pdfEvidenceRefused('local', 'evidence', 'application/pdf'),
+      unset: pdfEvidenceRefused(undefined, 'evidence', 'application/pdf'),
+      jpeg: pdfEvidenceRefused('production', 'evidence', 'image/jpeg'),
+      photo: pdfEvidenceRefused('production', 'photo', 'application/pdf'),
+      closed: pdfEvidenceRefused('production', 'evidence', 'application/pdf', true),
+    }).toEqual({
+      ready: false,
+      production: true,
+      staging: false,
+      local: false,
+      unset: false,
+      jpeg: false,
+      photo: false,
+      closed: false,
+    });
   });
 });

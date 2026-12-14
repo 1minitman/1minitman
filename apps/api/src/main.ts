@@ -497,6 +497,7 @@ const memberMedia = exportsStorage
       entitlements: memberEntitlements,
       queue: pendingRowMediaQueue,
       logger,
+      appEnv: env.APP_ENV,
     })
   : null;
 if (!memberMedia) {

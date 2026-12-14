@@ -76,6 +76,8 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
     let enqueued: string[] = [];
     let failEnqueue = false;
     let service: MediaService;
+    let productionService: MediaService;
+    let stagingService: MediaService;
     let app: ReturnType<typeof createRouter>;
     let readOwn: (memberId: string) => Promise<unknown>;
 
@@ -133,7 +135,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
           return Promise.resolve();
         },
       };
-      service = createMediaService({
+      const parts = {
         store: postgresMediaStore(database),
         storage: createR2Storage({
           endpoint: local.endpoint,
@@ -145,7 +147,11 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         queue,
         logger: createLogger('error'),
         now: () => clock,
-      });
+      };
+      service = createMediaService(parts);
+      // The same service as production runs it (GAP-MOD04-43: no PDF evidence there yet).
+      productionService = createMediaService({ ...parts, appEnv: 'production' });
+      stagingService = createMediaService({ ...parts, appEnv: 'staging' });
       const profile = createProfileService({
         store: postgresProfileStore(database),
         entitlements,
@@ -540,6 +546,34 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
           slots: [],
           queued: true,
           remove: 404,
+        });
+      });
+
+      test('GAP-MOD04-43: production refuses PDF evidence (422 on mime_type) and still takes a JPEG; staging takes the PDF', async () => {
+        const member = await newMember({ consent: false });
+        const ask = async (target: typeof service, mime: string, seed: number) => {
+          const body = signedBody(mime, 1500, seed);
+          try {
+            await target.uploadUrl(member, {
+              kind: 'evidence',
+              mime_type: mime,
+              bytes: body.byteLength,
+              sha256: sha(body),
+            });
+            return 'ok';
+          } catch (error) {
+            const problem = error as { code?: string; details?: { errors?: { path: string }[] } };
+            return `${problem.code}:${problem.details?.errors?.map((e) => e.path).join(',') ?? ''}`;
+          }
+        };
+        expect({
+          productionPdf: await ask(productionService, 'application/pdf', 61),
+          productionJpeg: await ask(productionService, 'image/jpeg', 62),
+          stagingPdf: await ask(stagingService, 'application/pdf', 63),
+        }).toEqual({
+          productionPdf: 'validation:mime_type',
+          productionJpeg: 'ok',
+          stagingPdf: 'ok',
         });
       });
 
