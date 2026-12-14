@@ -13,9 +13,7 @@ import {
   BUILD_STATUS_EXTENSION,
   myBlockedRoute,
   myReportsRoute,
-  myVerificationRoute,
   reportCreateRoute,
-  withdrawFaceRoute,
 } from '@1minitman/contracts/routes';
 import type { Router } from '../platform/http/router';
 
@@ -39,9 +37,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   badgeSubmitRoute,
   badgeStatusRoute,
   badgeFixRoute,
-  // MOD-06-API-06
-  myVerificationRoute,
-  withdrawFaceRoute,
   // MOD-09-API-02 (the client rule pack, GAP-MOD09-12)
   abuseRulePackRoute,
   // MOD-09-API-03
