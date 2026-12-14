@@ -2,14 +2,19 @@ import { expect, test, type Page } from '@playwright/test';
 import { WIDTHS, violations } from './support/axe';
 import { fakeConsoleApi, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
+import { OTHER_ADMIN_ID } from './support/console-api';
 import { answerRbac } from './support/rbac';
 import { mockSystem } from './support/shell';
 import { answerSignInLog, signInLogQueries } from './support/sign-in-log';
 
 // Admin spec A03, board A03e: the sign-in log (MOD-01-ADM-followup-sign-in-log, P-0373).
 // `/admin/v1` is answered by `support/console-api.ts` with the made-up attempts of
-// `support/sign-in-log.ts`. Times are read in Lagos (UTC+1), the admin's own zone here.
+// `support/sign-in-log.ts`, which applies the list's filters (TRX-201). Times are read in Lagos
+// (UTC+1), the admin's own zone here. The page's clock stands at 10:00 UTC on 12 Dec 2026, an
+// hour after the newest made-up attempt, so the default "Last 24 hours" holds both pages.
 test.use({ timezoneId: 'Africa/Lagos' });
+
+const NOW = new Date('2026-12-12T10:00:00.000Z');
 
 const READER = ['audit.read', 'admins.read'];
 
@@ -23,6 +28,7 @@ const open = async (
   await page.addInitScript((value) => {
     if (value) localStorage.setItem('mm-theme', value);
   }, theme);
+  await page.clock.install({ time: NOW });
   await mockSystem(page);
   const console = await fakeConsoleApi(page, { permissions: READER, ...initial });
   answerRbac(console);
@@ -52,8 +58,7 @@ test.describe('sign-in log', () => {
     await expect(
       page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Sign-in log' }),
     ).toHaveAttribute('aria-current', 'page');
-    // No filters and no export: the API has neither (GAP-MOD01-64, GAP-MOD01-65).
-    await expect(page.getByRole('search')).toHaveCount(0);
+    // No export: the API has none (GAP-MOD01-65).
     await expect(page.getByRole('button', { name: /export/i })).toHaveCount(0);
 
     const table = page.getByTestId('sign-in-log.table');
@@ -92,10 +97,22 @@ test.describe('sign-in log', () => {
     await expect(deleted).toContainText('Chrome · macOS');
 
     await expect(page.getByText('Showing 4 · newest first')).toBeVisible();
+    await expect(table.locator('caption')).toHaveText(
+      'Last 24 hours · 4 attempts shown · newest first',
+    );
     const [query] = signInLogQueries(console);
     expect(query?.get('sort')).toBe('created_at:desc');
     expect(query?.get('limit')).toBe('50');
     expect(query?.has('cursor')).toBe(false);
+    // The default period, the last 24 hours to the page's clock; no other filter.
+    // The clock runs on from NOW, so `to` is a moment after it and `from` a day before `to`.
+    const to = Date.parse(query?.get('to') ?? '');
+    expect(to - NOW.getTime()).toBeGreaterThanOrEqual(0);
+    expect(to - NOW.getTime()).toBeLessThan(60_000);
+    expect(to - Date.parse(query?.get('from') ?? '')).toBe(86_400_000);
+    for (const name of ['success', 'step', 'admin_id', 'network']) {
+      expect(query?.has(name)).toBe(false);
+    }
   });
 
   test('pages with Previous and Next by the API cursor', async ({ page }) => {
@@ -136,10 +153,22 @@ test.describe('sign-in log', () => {
     await expect.poll(() => signInLogQueries(console).length).toBe(before + 1);
   });
 
-  test('without admins.read, shows "An admin" for every known admin', async ({ page }) => {
+  test('names come from the API first, then the admin list, then "An admin"', async ({ page }) => {
     await open(page, '/access/sign-in-log', { permissions: ['audit.read'] });
-    const first = page.getByTestId('sign-in-log.table').getByRole('row').nth(1);
-    await expect(first).toContainText('An admin');
+    const rows = page.getByTestId('sign-in-log.table').getByRole('row');
+    // The API's name needs no admins.read (GAP-MOD01-66).
+    await expect(rows.nth(1)).toContainText('Bola Admin');
+    // No name from the API and no admin list to look it up in.
+    await expect(rows.nth(2)).toContainText('An admin');
+  });
+
+  test('with admins.read, a row the API sent no name for takes it from the admin list', async ({
+    page,
+  }) => {
+    await open(page, '/access/sign-in-log');
+    await expect(page.getByTestId('sign-in-log.table').getByRole('row').nth(2)).toContainText(
+      'Bola Admin',
+    );
   });
 
   test('the network follows admin.alerts.prefix when the admin may read remote config', async ({
@@ -185,6 +214,198 @@ test.describe('sign-in log', () => {
   });
 });
 
+test.describe('sign-in log filters', () => {
+  const last = (console: Awaited<ReturnType<typeof open>>) => signInLogQueries(console).at(-1);
+
+  test('the toolbar: search, Result, period and step, as the board has them', async ({ page }) => {
+    await open(page, '/access/sign-in-log');
+    const toolbar = page.getByRole('search', { name: 'Filter sign-in attempts' });
+    await expect(
+      toolbar.getByRole('searchbox', { name: 'Search by admin or network' }),
+    ).toHaveAttribute('placeholder', 'Search by admin or network');
+    const result = toolbar.getByRole('group', { name: 'Result' });
+    await expect(result.getByRole('button')).toHaveText(['All', 'Failed', 'Successful']);
+    await expect(result.getByRole('button', { name: 'All' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    const period = toolbar.getByRole('combobox', { name: 'Period' });
+    await expect(period.locator('option:checked')).toHaveText('Last 24 hours');
+    await expect(period.locator('option')).toHaveText([
+      'Last 24 hours',
+      'Today',
+      '7 days',
+      '30 days',
+      'Any time',
+    ]);
+    const step = toolbar.getByRole('combobox', { name: 'Step' });
+    await expect(step.locator('option:checked')).toHaveText('Step: any');
+    await expect(step.locator('option')).toHaveText([
+      'Step: any',
+      'Step: Password',
+      'Step: Second factor',
+      'Step: Invite',
+    ]);
+  });
+
+  test('Result sends success, keeps it in the URL and says so in the caption', async ({ page }) => {
+    const console = await open(page, '/access/sign-in-log');
+    const table = page.getByTestId('sign-in-log.table');
+    const result = page.getByRole('group', { name: 'Result' });
+    await result.getByRole('button', { name: 'Failed' }).click();
+    await expect(page).toHaveURL(/[?&]result=failed/);
+    await expect.poll(() => last(console)?.get('success')).toBe('false');
+    await expect(result.getByRole('button', { name: 'Failed' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(table.getByRole('row')).toHaveCount(3);
+    await expect(table.locator('caption')).toHaveText(
+      'Last 24 hours · 2 attempts shown · failed only · newest first',
+    );
+
+    await result.getByRole('button', { name: 'Successful' }).click();
+    await expect.poll(() => last(console)?.get('success')).toBe('true');
+    await expect(table.getByRole('row')).toHaveCount(3);
+
+    await result.getByRole('button', { name: 'All' }).click();
+    await expect(page).not.toHaveURL(/result=/);
+    await expect.poll(() => last(console)?.has('success')).toBe(false);
+  });
+
+  test('the step and the period are sent, and "Any time" sends no range', async ({ page }) => {
+    const console = await open(page, '/access/sign-in-log');
+    await page.getByRole('combobox', { name: 'Step' }).selectOption('mfa');
+    await expect(page).toHaveURL(/[?&]step=mfa/);
+    await expect.poll(() => last(console)?.get('step')).toBe('mfa');
+    await expect(page.getByTestId('sign-in-log.table').getByRole('row')).toHaveCount(3);
+
+    const period = page.getByRole('combobox', { name: 'Period' });
+    await period.selectOption('7d');
+    await expect(page).toHaveURL(/[?&]period=7d/);
+    // Today and the six days before it, from midnight in Lagos.
+    await expect.poll(() => last(console)?.get('from')).toBe('2026-12-05T23:00:00.000Z');
+    expect(last(console)?.get('step')).toBe('mfa');
+
+    await period.selectOption('any');
+    await expect(page).toHaveURL(/[?&]period=any/);
+    await expect.poll(() => last(console)?.has('from')).toBe(false);
+    expect(last(console)?.has('to')).toBe(false);
+
+    await period.selectOption('24h');
+    await expect(page).not.toHaveURL(/period=/);
+    await page.getByRole('combobox', { name: 'Step' }).selectOption('');
+    await expect(page).not.toHaveURL(/step=/);
+  });
+
+  test('a network searched for is sent as one', async ({ page }) => {
+    const console = await open(page, '/access/sign-in-log');
+    await page
+      .getByRole('searchbox', { name: 'Search by admin or network' })
+      .fill('2001:db8:abcd::/48');
+    await expect.poll(() => last(console)?.get('network')).toBe('2001:db8:abcd::/48');
+    const table = page.getByTestId('sign-in-log.table');
+    await expect(table.getByRole('row')).toHaveCount(2);
+    await expect(table.locator('caption')).toContainText('2001:db8:abcd::/48');
+    expect(last(console)?.has('admin_id')).toBe(false);
+    await expect(page).toHaveURL(/[?&]q=2001/);
+  });
+
+  test('a name sends the one admin it matches; several or none ask before searching', async ({
+    page,
+  }) => {
+    const console = await open(page, '/access/sign-in-log');
+    const box = page.getByRole('searchbox', { name: 'Search by admin or network' });
+    await box.fill('bola');
+    await expect.poll(() => last(console)?.get('admin_id')).toBe(OTHER_ADMIN_ID);
+    expect(last(console)?.has('network')).toBe(false);
+
+    // Every admin's name holds "admin": nothing is sent until one is picked.
+    const before = signInLogQueries(console).length;
+    await box.fill('admin');
+    const several = page.getByTestId('sign-in-log.several');
+    await expect(several).toContainText('“admin” matches more than one admin. Pick one:');
+    const picks = several.getByRole('list', { name: 'Matching admins' }).getByRole('button');
+    await expect(picks).toHaveText(['Bola Admin', 'Kemi Admin', 'Tobi Admin']);
+    await expect(page.getByTestId('sign-in-log.table')).toHaveCount(0);
+    expect(signInLogQueries(console)).toHaveLength(before);
+    await picks.filter({ hasText: 'Bola Admin' }).click();
+    await expect(box).toHaveValue('Bola Admin');
+    await expect.poll(() => last(console)?.get('admin_id')).toBe(OTHER_ADMIN_ID);
+
+    await box.fill('nobody');
+    await expect(page.getByTestId('sign-in-log.no-match')).toContainText(
+      'No admin or network matches “nobody”.',
+    );
+    await expect(page.getByTestId('sign-in-log.table')).toHaveCount(0);
+  });
+
+  test('without admins.read, a name search says names are limited to the admins it can see', async ({
+    page,
+  }) => {
+    await open(page, '/access/sign-in-log?q=bola', { permissions: ['audit.read'] });
+    await expect(page.getByTestId('sign-in-log.no-match')).toContainText(
+      'Search by network, such as 102.89.34.0/24.',
+    );
+  });
+
+  test('the URL round-trips: every filter is read back into the controls and the query', async ({
+    page,
+  }) => {
+    const console = await open(
+      page,
+      '/access/sign-in-log?q=bola&result=failed&step=mfa&period=30d',
+    );
+    await expect(page.getByRole('searchbox', { name: 'Search by admin or network' })).toHaveValue(
+      'bola',
+    );
+    await expect(
+      page.getByRole('group', { name: 'Result' }).getByRole('button', { name: 'Failed' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      page.getByRole('combobox', { name: 'Period' }).locator('option:checked'),
+    ).toHaveText('30 days');
+    await expect(page.getByRole('combobox', { name: 'Step' }).locator('option:checked')).toHaveText(
+      'Step: Second factor',
+    );
+    await expect.poll(() => last(console)?.get('admin_id')).toBe(OTHER_ADMIN_ID);
+    const query = last(console);
+    expect(query?.get('success')).toBe('false');
+    expect(query?.get('step')).toBe('mfa');
+    expect(query?.get('from')).toBe('2026-11-12T23:00:00.000Z');
+    await expect(page.getByTestId('sign-in-log.empty')).toContainText(
+      'No sign-in attempts match these filters.',
+    );
+  });
+
+  test('unknown URL values are dropped, not sent', async ({ page }) => {
+    const console = await open(page, '/access/sign-in-log?result=maybe&step=root&period=1y');
+    await expect(page.getByTestId('sign-in-log.table')).toBeVisible();
+    const query = last(console);
+    for (const name of ['success', 'step']) expect(query?.has(name)).toBe(false);
+    expect(query?.has('from')).toBe(true);
+  });
+
+  test('Clear all takes every filter off', async ({ page }) => {
+    await open(page, '/access/sign-in-log?q=bola&result=failed');
+    await page.getByRole('button', { name: 'Clear all' }).click();
+    await expect(page).toHaveURL(/\/access\/sign-in-log$/);
+  });
+
+  test('changing a filter starts again from the first page', async ({ page }) => {
+    const console = await open(page, '/access/sign-in-log');
+    await page.getByRole('button', { name: 'Next' }).click();
+    await expect.poll(() => last(console)?.get('cursor')).toBe('1');
+    await page
+      .getByRole('group', { name: 'Result' })
+      .getByRole('button', { name: 'Failed' })
+      .click();
+    await expect.poll(() => last(console)?.get('success')).toBe('false');
+    expect(last(console)?.has('cursor')).toBe(false);
+    await expect(page.getByRole('button', { name: 'Previous' })).toBeDisabled();
+  });
+});
+
 test.describe('sessions and security tabs', () => {
   test('link Sessions and the Sign-in log, marking the current page', async ({ page }) => {
     await open(page, '/access/sessions');
@@ -210,7 +431,12 @@ test.describe('sessions and security tabs', () => {
 });
 
 test.describe('sign-in log accessibility', () => {
-  for (const path of ['/access/sign-in-log', '/access/sessions']) {
+  for (const path of [
+    '/access/sign-in-log',
+    '/access/sign-in-log?result=failed&step=mfa&period=7d',
+    '/access/sign-in-log?q=admin',
+    '/access/sessions',
+  ]) {
     for (const theme of ['light', 'dark'] as const) {
       test(`${path} has no violations in the ${theme} theme`, async ({ page }) => {
         for (const width of WIDTHS) {
