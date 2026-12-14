@@ -324,6 +324,8 @@ export const transactions = pgTable('transactions', {
   threeDsResult: text('three_ds_result'),
   deviceId: uuid('device_id'),
   ipCountry: isoCountry('ip_country'),
+  /** GAP-MOD10-29 (0116): set while a paid product waits to be fulfilled. */
+  fulfilmentPendingAt: timestamp('fulfilment_pending_at', TIMESTAMPTZ),
 });
 
 export const paymentMethods = pgTable('payment_methods', {

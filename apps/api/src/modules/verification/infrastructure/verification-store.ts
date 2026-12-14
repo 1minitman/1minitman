@@ -26,7 +26,7 @@ export { ENTITLEMENTS_CHANGED_EVENT } from '@1minitman/entitlements';
 
 /** The `consent_records.screen_code` of PM4's withdrawal sheet. */
 export const WITHDRAW_SCREEN = 'PM4';
-/** `role_history.reason` when withdrawal changes the role (written by withdraw_verification, 0076). */
+/** `role_history.reason` when withdrawal changes the role. */
 export const WITHDRAW_REASON = 'biometric_consent_withdrawn';
 
 export interface VerificationStore {
