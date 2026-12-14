@@ -78,6 +78,27 @@ export {
 } from './otp-sms';
 export type { FailoverState, OtpSmsSettings, QuerySql } from './otp-sms';
 export { PUBLIC_REMOTE_CONFIG_KEYS, REMOTE_CONFIG_KEYS } from './generated/remote-config-keys';
+export {
+  CLAIM_TIMEOUT_DEFAULT_MINUTES,
+  CLAIM_TIMEOUT_KEY,
+  claimTimeoutMinutes,
+  releaseStaleClaims,
+} from './review-claims';
+export type { ReleasedClaim } from './review-claims';
+export {
+  approvalRefusal,
+  approveBadgeApplication,
+  BADGE_REVIEW_CASE_KIND,
+  BADGE_REVIEWABLE_STATUSES,
+  badgeApprovedDedupeKey,
+} from './badge-approval';
+export type {
+  BadgeApprovalInput,
+  BadgeApprovalRefusal,
+  BadgeApprovalResult,
+  BadgeApproved,
+  BadgeDecider,
+} from './badge-approval';
 export type { RemoteConfigKey, RemoteConfigValue } from './generated/remote-config-keys';
 export type {
   RemoteConfigKeySpec,
@@ -94,6 +115,7 @@ export {
   partitionName,
 } from './analytics';
 export type { PartitionCoverage, PartitionMonth } from './analytics';
+export { dealBreakerCount, dealbreakerMatchCountSql } from './dealbreakers';
 export {
   dailySpecCap,
   DiscoveryGuardError,
@@ -111,3 +133,62 @@ export type {
   UndoReactionInput,
   UndoReactionResult,
 } from './discovery';
+export {
+  decideIntro,
+  isBlockedPair,
+  MessagingGuardError,
+  sendIntroMessage,
+  unmatch,
+} from './messaging';
+export type {
+  DecideIntroInput,
+  DecideIntroOutcome,
+  DecideIntroResult,
+  IntroMessageRow,
+  SendIntroMessageInput,
+  SendIntroMessageRefusal,
+  SendIntroMessageResult,
+  UnmatchInput,
+  UnmatchResult,
+} from './messaging';
+export {
+  DEFAULT_STRENGTH_WEIGHTS,
+  parseStrengthWeights,
+  profileStrength,
+  readStrengthInputs,
+  readStrengthWeights,
+  recomputeProfileStrength,
+  STRENGTH_ELEMENTS,
+  STRENGTH_PHOTO_TARGET,
+  STRENGTH_PROMPT_TARGET,
+  strengthPlanOfRole,
+  strengthShares,
+  writeStrength,
+} from './profile-strength';
+export type {
+  Strength,
+  StrengthElement,
+  StrengthInputs,
+  StrengthPlan,
+  StrengthWeights,
+} from './profile-strength';
+// MOD-07-WRK-02 (P-0436, TRX-240): Spotlight's eligibility, on/off switch and live key, shared with
+// MOD-07-API-08.
+export {
+  parsePeakWindow,
+  spotlightConfig,
+  spotlightConfigured,
+  spotlightEligible,
+  spotlightEligibleSql,
+  spotlightLiveKey,
+} from './spotlight';
+export type { PeakWindow, SpotlightConfig } from './spotlight';
+// MOD-08-WRK-01 and -03 (P-0440, P-0441, TRX-242, TRX-245): the intro and DM request expiry
+// writes, shared with MOD-08-API-04.
+export {
+  endLiveIntro,
+  EXPIRED_CLOSE_REASON,
+  expireDmRequest,
+  expireIntroSession,
+} from './messaging-expiry';
+export type { EndedIntro, ExpiredDmRequest, ExpiredIntro } from './messaging-expiry';
