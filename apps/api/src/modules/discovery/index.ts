@@ -115,3 +115,26 @@ export {
 export { postgresDeckReader } from './infrastructure/deck-reader';
 export { redisDeckCache, redisPresence } from './infrastructure/redis-deck';
 export { visibleToViewer } from './infrastructure/visibility';
+
+// MOD-07-API-05 (P-0431, TRX-235): the spec profile (mounted by the follow-up) and the hide list.
+export {
+  createHideList,
+  createSpecProfiles,
+  type HiddenProfiles,
+  type HideList,
+  type SpecProfile,
+  type SpecProfileReader,
+  type SpecProfileRow,
+  type SpecProfiles,
+} from './application/spec-profile';
+export { canOpenFullProfile, FULL_PROFILE_ROLES, incognitoAllows } from './domain/spec-profile';
+export {
+  mountHideRoutes,
+  mountSpecProfileRoute,
+  type HideRoutesDeps,
+  type SpecProfileRoutesDeps,
+} from './http/spec-profile-routes';
+export {
+  postgresHiddenProfiles,
+  postgresSpecProfileReader,
+} from './infrastructure/spec-profile-store';

@@ -14,7 +14,12 @@ import {
   type MemberOptionsSource,
 } from '../modules/catalogues';
 import { mountEventRoutes, type EventIngest } from '../modules/analytics';
-import { mountReactionRoutes, type Reactions } from '../modules/discovery';
+import {
+  mountHideRoutes,
+  mountReactionRoutes,
+  type HideList,
+  type Reactions,
+} from '../modules/discovery';
 import { mountMemberAdminRoutes, type MemberReveals } from '../modules/member-administration';
 import {
   mountMember360Routes,
@@ -309,6 +314,8 @@ export interface SurfaceDeps {
    * reveal naming a row.
    */
   member360?: { reads?: Member360Reads; rowReveals?: RowReveals };
+  /** MOD-07-API-05: the hide list (H5); the spec profile read is mounted by the follow-up. */
+  discoveryHideList?: HideList;
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
@@ -381,6 +388,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       ...(deps.memberVerification ? { verification: deps.memberVerification } : {}),
       ...(deps.verificationWithdrawn ? { afterWithdraw: deps.verificationWithdrawn } : {}),
+    });
+    // MOD-07-API-05: hide and unhide (rule 22).
+    mountHideRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.discoveryHideList ? { hideList: deps.discoveryHideList } : {}),
     });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);
