@@ -6,7 +6,11 @@ import {
 } from '../modules/verification';
 import { registerDocsOnlyMemberRoutes } from './docs-only';
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
-import { mountAdminAccessRoutes, type AdminAccessRoutesDeps } from '../modules/admin-access';
+import {
+  mountAdminAccessRoutes,
+  type AdminAccessRoutesDeps,
+  type Scope,
+} from '../modules/admin-access';
 import {
   mountCatalogueAdminRoutes,
   mountMemberOptionRoutes,
@@ -14,7 +18,6 @@ import {
   type MemberOptionsSource,
 } from '../modules/catalogues';
 import { mountEventRoutes, type EventIngest } from '../modules/analytics';
-import { mountReactionRoutes, type Reactions } from '../modules/discovery';
 import { mountMemberAdminRoutes, type MemberReveals } from '../modules/member-administration';
 import {
   mountMember360Routes,
@@ -92,12 +95,8 @@ import {
   type Moderation,
   type ModerationRoutesDeps,
 } from '../modules/media-moderation';
+import { mountSafetyCaseRoutes, type CaseExtras, type SafetyCases } from '../modules/safety-cases';
 import type { IdempotencyStore } from '../platform/idempotency';
-import {
-  mountBadgeAdminRoutes,
-  type BadgeAdminRoutesDeps,
-  type BadgeReview,
-} from '../modules/verification';
 import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
 import { emptyAdminSearch, mountAdminSearchRoute, type AdminSearch } from '../platform/search';
@@ -123,6 +122,9 @@ import { mountWebhookRoutes, type WebhookIntake } from '../platform/webhooks';
  * Build order for every feature: API route here -> admin console -> website -> app.
  * Register module routers inside the matching function below.
  */
+/** A scoped module left out: its routes answer 503 before any scope is read. */
+const noScopes = (): Promise<Scope[]> => Promise.resolve([]);
+
 /** What modules receive. It grows as modules are added (database, use cases, ...). */
 export interface SurfaceDeps {
   /**
@@ -209,13 +211,14 @@ export interface SurfaceDeps {
     scopesOf: ModerationRoutesDeps['scopesOf'];
   };
   /**
-   * MOD-06-API-07: A12, the Black Badge review. Left out, the routes exist and answer 503;
-   * `adminChecks` (the admin pipeline's ports) decides whether "Also ban" may be asked.
+   * MOD-09-API-06: A14 cases. Left out, the routes exist and answer 503; `scopesOf` reads an
+   * admin's scopes for a permission (`adminScopes`).
    */
-  badgeReview?: {
-    review: BadgeReview;
-    scopesOf: NonNullable<BadgeAdminRoutesDeps['scopesOf']>;
-    adminChecks?: BadgeAdminRoutesDeps['adminChecks'];
+  safetyCases?: {
+    cases: SafetyCases;
+    scopesOf: ModerationRoutesDeps['scopesOf'];
+    /** MOD-09-API-06b (P-0490): watch, QA and the age check. Left out, those routes answer 503. */
+    caseExtras?: CaseExtras;
   };
   /**
    * MOD-00 stage B: the shell's notifications and saved views (GAP-MOD00-07). Left out, those
@@ -296,8 +299,6 @@ export interface SurfaceDeps {
   inboxChanged?: (memberId: string) => Promise<void>;
   /** MOD-18-API-02: `POST /v1/events`. Absent, it answers 503 after its guards. */
   analyticsEvents?: EventIngest;
-  /** MOD-07-API-04: `POST /v1/reactions`, `/undo`, `/rewind`. Absent, each answers 503. */
-  discoveryReactions?: Reactions;
   /**
    * MOD-05 member administration on the admin login. API-01: the PII reveal
    * (`POST /admin/v1/members/{id}/pii/reveal`). Absent, it answers 503 after its guard.
@@ -365,11 +366,6 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountMemberSetupRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberSetup ? { setup: deps.memberSetup } : {}),
-    });
-    mountReactionRoutes(router, {
-      guards: deps.auth.member,
-      rateLimits: deps.rateLimits,
-      ...(deps.discoveryReactions ? { reactions: deps.discoveryReactions } : {}),
     });
     // MOD-06-API-02: B0 and B7.
     mountBadgeRoutes(router, {
@@ -484,15 +480,15 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountModerationRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
-      scopesOf: deps.mediaModeration?.scopesOf ?? (() => Promise.resolve([])),
+      scopesOf: deps.mediaModeration?.scopesOf ?? noScopes,
       ...(deps.mediaModeration ? { moderation: deps.mediaModeration.moderation } : {}),
     });
-    mountBadgeAdminRoutes(router, {
+    mountSafetyCaseRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
-      ...(deps.badgeReview ? { scopesOf: deps.badgeReview.scopesOf } : {}),
-      ...(deps.badgeReview?.adminChecks ? { adminChecks: deps.badgeReview.adminChecks } : {}),
-      ...(deps.badgeReview ? { review: deps.badgeReview.review } : {}),
+      scopesOf: deps.safetyCases?.scopesOf ?? noScopes,
+      ...(deps.safetyCases ? { cases: deps.safetyCases.cases } : {}),
+      ...(deps.safetyCases?.caseExtras ? { caseExtras: deps.safetyCases.caseExtras } : {}),
     });
     mountBroadcastAdminRoutes(router, {
       guards: deps.auth.admin,
