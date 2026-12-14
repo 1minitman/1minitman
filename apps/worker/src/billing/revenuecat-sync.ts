@@ -318,11 +318,23 @@ interface Claimed {
 }
 
 /** Marks a failed event for `webhooks.retry` and the admin, with a payload-free reason. */
-const markFailed = async (database: Database, id: string, code: string) => {
+/**
+ * Marks a failed event for `webhooks.retry` and the admin, with a payload-free reason. A refusal
+ * (`BillingSyncRefusal`) can never succeed on a retry, so its entry says `permanent: true` and the
+ * retry job leaves it to an admin (coordinator, D6 on P-0521); a provider error, a timeout or a
+ * database error carries no such flag and is retried.
+ */
+export const markFailed = async (
+  database: Database,
+  id: string,
+  code: string,
+  permanent: boolean,
+) => {
+  const entry = { at: new Date().toISOString(), error: code, ...(permanent ? { permanent } : {}) };
   await database.sql`
     UPDATE webhook_events
        SET status = 'failed', attempts = attempts + 1,
-           attempt_log = attempt_log || ${JSON.stringify([{ at: new Date().toISOString(), error: code }])}::jsonb
+           attempt_log = attempt_log || ${JSON.stringify([entry])}::jsonb
      WHERE id = ${id}::uuid`;
 };
 
@@ -399,7 +411,9 @@ const processOne = async (
         ? error.code
         : ((error as { code?: string }).code ?? (error as Error).name ?? 'error');
     deps.logger.error('billing.sync could not process an event', { event: claimedId, error: code });
-    if (claimedId) await markFailed(deps.database, claimedId, code);
+    if (claimedId) {
+      await markFailed(deps.database, claimedId, code, error instanceof BillingSyncRefusal);
+    }
     return 'failed';
   }
 };

@@ -9,7 +9,7 @@ import type {
   ProviderSubscription,
   RevenueCatClient,
 } from '@1minitman/billing';
-import { RevenueCatUnavailableError } from '@1minitman/billing';
+import { RevenueCatQueryError, RevenueCatUnavailableError } from '@1minitman/billing';
 import { syncRevenueCatEvents } from './revenuecat-sync';
 import {
   createBillingSync,
@@ -493,9 +493,23 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
         attempts: 1,
         error: code,
       });
+      // D6 (P-0521): a refusal never succeeds on a retry, so webhooks.retry leaves it to an admin.
+      expect((row.log.at(-1) as { permanent?: boolean }).permanent).toBe(true);
     }
     // The log names the code, never the payload.
     expect(JSON.stringify(logger.lines)).not.toContain(user);
+  });
+
+  test('D6: a provider error fails the event for a retry, with no permanent mark', async () => {
+    const user = await member();
+    const id = await stored({ type: 'INITIAL_PURCHASE', app_user_id: user, product_id: PREMIUM });
+    const down: RevenueCatClient = {
+      subscriber: () => Promise.reject(new RevenueCatQueryError(503)),
+    };
+    expect(await run([id], down)).toEqual({ processed: 0, failed: 1, waiting: false });
+    const last = (await eventRow(id)).log.at(-1) as Record<string, unknown>;
+    expect(last.error).toBe('RevenueCatQueryError');
+    expect('permanent' in last).toBe(false);
   });
 
   test('without the secret key every event waits as received; nothing is granted', async () => {
