@@ -556,7 +556,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     expect(after.plan).toBe('free');
   });
 
-  test('P-0511 restore: a store Black Badge is recorded once, as its webhook would', async () => {
+  test('P-0511 restore: a store Black Badge is recorded once, as its webhook would, and never twice', async () => {
     const user = await member();
     const badge = {
       storeTransactionId: `rbb-${user}`,
@@ -564,13 +564,39 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
       store: 'app_store',
       sandbox: true,
     };
-    provider.set(user, { subscriptions: {}, purchases: { [BADGE]: [badge] } });
-    await run([await restoreRow(user, `restore:${user}:1`)]);
-    await run([await restoreRow(user, `restore:${user}:2`)]);
-    const rows = await worker.sql<{ kind: string; pending: boolean }[]>`
-      SELECT kind::text AS kind, fulfilment_pending_at IS NOT NULL AS pending
-        FROM transactions WHERE user_id = ${user}::uuid`;
-    expect(rows.map((r) => ({ ...r }))).toEqual([{ kind: 'purchase', pending: true }]);
+    // A second badge purchase whose webhook never reached us: only the restore finds it.
+    const missed = {
+      ...badge,
+      storeTransactionId: `rbb2-${user}`,
+      purchasedAt: '2026-12-14T11:00:00Z',
+    };
+    provider.set(user, { subscriptions: {}, purchases: { [BADGE]: [badge, missed] } });
+    // The first badge's own webhook, then two restores: one row per store transaction.
+    await run([
+      await stored({
+        type: 'NON_RENEWING_PURCHASE',
+        app_user_id: user,
+        product_id: BADGE,
+        transaction_id: `rbb-${user}`,
+      }),
+    ]);
+    for (const hour of [1, 2]) {
+      expect(await run([await restoreRow(user, `restore:${user}:${hour}`)])).toEqual({
+        processed: 1,
+        failed: 0,
+        waiting: false,
+      });
+    }
+    const rows = await worker.sql<{ id: string; kind: string; pending: boolean }[]>`
+      SELECT provider_transaction_id AS id, kind::text AS kind,
+             fulfilment_pending_at IS NOT NULL AS pending
+        FROM transactions WHERE user_id = ${user}::uuid ORDER BY occurred_at`;
+    expect(rows.map((r) => ({ ...r }))).toEqual([
+      { id: `rbb-${user}`, kind: 'purchase', pending: true },
+      { id: `rbb2-${user}`, kind: 'purchase', pending: true },
+    ]);
+    // A badge is never granted here (MOD-10-API-09 fulfils it): no grant besides the fixture's.
+    expect((await state(user)).grants).toEqual([]);
   });
 
   test('P-0511 restore: only a row named for its member acts; another id or member fails it', async () => {

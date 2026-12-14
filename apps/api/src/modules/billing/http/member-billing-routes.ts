@@ -44,10 +44,11 @@ export const mountMemberBillingRoutes = (router: Router, deps: MemberBillingRout
   router.on('POST', '/billing/restore', rateLimit(deps.rateLimits, BILLING_RESTORE_POLICY));
 
   router.openapi(memberBillingRestoreRoute, async (c) => {
-    const billing = await need(deps.billing).requestRestore(currentMember(c).memberId);
-    if (billing === 'restricted') throw new ProblemError('restricted');
+    const outcome = await need(deps.billing).requestRestore(currentMember(c).memberId);
+    if (outcome === 'restricted') throw new ProblemError('restricted');
     c.header('Cache-Control', 'no-store');
-    return c.json({ restore: 'requested' as const, billing }, 202);
+    const restore = outcome.recorded ? ('requested' as const) : ('already_requested' as const);
+    return c.json({ restore, billing: outcome.billing }, 202);
   });
 
   router.openapi(memberBillingRoute, async (c) => {

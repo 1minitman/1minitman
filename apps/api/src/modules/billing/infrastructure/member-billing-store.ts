@@ -24,10 +24,13 @@ export interface MemberBillingStore {
   invoiceKey(memberId: string, invoiceId: string): Promise<{ key: string | null } | 'not_found'>;
   /**
    * BL1 "Restore purchases" (MOD-10-API-05b, P-0511; TRX-299): records the member's restore for
-   * `billing.sync`, once per member per hour, and answers BL1 as it stands; `restricted` records
+   * `billing.sync`, at most once per member per clock hour (`recorded` false when this hour's was
+   * already recorded: it is not run again), and answers BL1 as it stands; `restricted` records
    * nothing.
    */
-  requestRestore(memberId: string): Promise<MemberBilling | 'restricted'>;
+  requestRestore(
+    memberId: string,
+  ): Promise<{ billing: MemberBilling; recorded: boolean } | 'restricted'>;
 }
 
 /** One restore per member per hour: the stored event id (`webhook_events` is unique on it). */
@@ -255,7 +258,7 @@ export const createMemberBillingStore = (
       // The server names the member; the row's only power is a re-read of that member's record
       // (P-0511). The webhook intake stores an outside RESTORE as ignored, so only these rows act.
       const eventId = restoreEventId(memberId, (options.now ?? (() => new Date()))());
-      await recordWebhookEvent(database, {
+      const stored = await recordWebhookEvent(database, {
         provider: 'revenuecat',
         eventId,
         eventType: 'RESTORE',
@@ -263,7 +266,7 @@ export const createMemberBillingStore = (
         payload: { event: { id: eventId, type: 'RESTORE', app_user_id: memberId } },
         status: 'received',
       });
-      return billing;
+      return { billing, recorded: stored !== null };
     },
   };
   return store;

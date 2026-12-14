@@ -340,11 +340,15 @@ describe.skipIf(!memberUrl || !ownerUrl)(
         environments: ['production', 'sandbox'],
         now: () => at,
       });
-      expect(await clocked.requestRestore(id)).toMatchObject({ plan: 'free', banner: 'none' });
+      expect(await clocked.requestRestore(id)).toMatchObject({
+        billing: { plan: 'free', banner: 'none' },
+        recorded: true,
+      });
+      // The same clock hour: answered, not recorded again, so not run again.
       at = new Date('2026-12-14T12:50:00Z');
-      await clocked.requestRestore(id);
+      expect(await clocked.requestRestore(id)).toMatchObject({ recorded: false });
       at = new Date('2026-12-14T13:01:00Z');
-      await clocked.requestRestore(id);
+      expect(await clocked.requestRestore(id)).toMatchObject({ recorded: true });
       const rows = await owner<
         { event_id: string; event_type: string; signed: boolean; status: string; user: string }[]
       >`SELECT event_id, event_type, signature_valid AS signed, status,

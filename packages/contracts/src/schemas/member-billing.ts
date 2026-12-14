@@ -144,11 +144,13 @@ export type InvoicePdfLink = z.infer<typeof InvoicePdfLinkSchema>;
 /**
  * `POST /v1/billing/restore` (MOD-10-API-05b, P-0511; TRX-299): the request is recorded and the
  * worker re-reads the member's RevenueCat record within a minute; the app re-reads BL1 on the
- * `entitlements.changed` frame. The body is BL1 as it stands now.
+ * `entitlements.changed` frame. At most one restore runs per member per clock hour: `requested`
+ * when this call recorded it, `already_requested` when one was already recorded this hour (it is
+ * not run again). The body is BL1 as it stands now.
  */
 export const BillingRestoreSchema = z
   .object({
-    restore: z.literal('requested'),
+    restore: z.enum(['requested', 'already_requested']),
     billing: MemberBillingSchema,
   })
   .openapi('BillingRestore');

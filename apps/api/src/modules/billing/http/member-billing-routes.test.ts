@@ -89,7 +89,7 @@ const fakes = (over: Partial<MemberBillingStore> = {}) => {
     ),
     requestRestore: (...args) => (
       calls.push(['requestRestore', ...args]),
-      Promise.resolve(BILLING)
+      Promise.resolve({ billing: BILLING, recorded: true })
     ),
     ...over,
   };
@@ -260,6 +260,15 @@ describe('POST /v1/billing/restore (P-0511)', () => {
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(await res.json()).toEqual({ restore: 'requested', billing: BILLING });
     expect(fake.calls).toEqual([['requestRestore', MEMBER]]);
+  });
+
+  test('a restore already recorded this hour is answered already_requested, not run again', async () => {
+    const fake = fakes({
+      requestRestore: () => Promise.resolve({ billing: BILLING, recorded: false }),
+    });
+    const res = await post(appWith(fake));
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ restore: 'already_requested', billing: BILLING });
   });
 
   test('403 restricted; 401 without a token; 503 without a store', async () => {

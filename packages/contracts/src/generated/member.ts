@@ -4811,7 +4811,7 @@ export interface paths {
         put?: never;
         /**
          * Restore store purchases
-         * @description BL1 "Restore purchases": the member's RevenueCat record is re-read by the worker within a minute and applied as its webhooks would be; the app re-reads BL1 on `entitlements.changed`. A store subscription is refreshed only if it is already known (GAP-MOD10-54). Idempotent: a repeat within the hour records nothing new. 202 with BL1 as it stands now.
+         * @description BL1 "Restore purchases": the member's RevenueCat record is re-read by the worker within a minute and applied as its webhooks would be; the app re-reads BL1 on `entitlements.changed`. A store subscription is refreshed only if it is already known (GAP-MOD10-54). At most one restore runs per member per clock hour: a repeat within the hour is answered `already_requested` and not run again. 202 with BL1 as it stands now.
          */
         post: {
             parameters: {
@@ -9838,7 +9838,7 @@ export interface components {
         };
         BillingRestore: {
             /** @enum {string} */
-            restore: "requested";
+            restore: "requested" | "already_requested";
             billing: components["schemas"]["MemberBilling"];
         };
         MemberBilling: {
