@@ -6,6 +6,7 @@ import { approvalsExpire } from './approvals-expire';
 import { badgeAutodecide } from './badge-autodecide';
 import { spotlightSchedule } from './spotlight-schedule';
 import { spotlightStart } from './spotlight-start';
+import { dmExpire } from './dm-expire';
 import { introExpire } from './intro-expire';
 import { auditVerifyChain } from './audit-verify-chain';
 import { badgeReminders } from './badge-reminders';
@@ -72,8 +73,9 @@ export const jobs: JobDefinition[] = [
   // MOD-07-WRK-02 (P-0436, TRX-240): Spotlight planning and turns.
   spotlightSchedule,
   spotlightStart,
-  // MOD-08-WRK-01 (P-0440, TRX-242): intro expiry.
+  // MOD-08-WRK-01 and -03 (P-0440, P-0441, TRX-242, TRX-245): intro and DM request expiry.
   introExpire,
+  dmExpire,
   // Member auth (MOD-03-WRK-01).
   authDeviceChallengesExpire,
   authOnboardingPurge,
