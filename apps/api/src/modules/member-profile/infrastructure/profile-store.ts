@@ -187,6 +187,7 @@ export const profileTx = (tx: Tx, memberId: string, signer?: VariantSigner): Pro
   knownLanguages: (codes) => knownLanguages(tx, codes),
   industryExists: (id) => industryExists(tx, id),
   update: (expected, change) => updateProfile(tx, memberId, expected, change),
+  // Through the guarded set_profile_strength (P-0459, TRX-251).
   writeStrength: (score) => writeStrength(tx, memberId, score),
 });
 
