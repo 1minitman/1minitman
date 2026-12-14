@@ -1,0 +1,286 @@
+// Flutterwave, the web payment vendor (MOD-10-API-04a, P-0512; plan §4.1, rules 2, 5, 6, 19, 20;
+// TRX-302). Members pay only on Flutterwave's hosted checkout (GAP-MOD10-06, closed): we create a
+// payment link and redirect, and our API never receives a card number. A payment is believed only
+// after `verify_by_reference` says it succeeded for our amount, currency and member. REST v3.
+
+const BASE = 'https://api.flutterwave.com/v3';
+
+/** Every call has a timeout (1MM-STD-16 §6). */
+export const FLUTTERWAVE_TIMEOUT_MS = 10_000;
+
+/** Which Flutterwave environment a secret key belongs to: test keys carry `_TEST`. */
+export type FlutterwaveEnvironment = 'sandbox' | 'production';
+export const environmentOfKey = (secretKey: string): FlutterwaveEnvironment =>
+  secretKey.includes('_TEST') ? 'sandbox' : 'production';
+
+export interface PaymentLinkInput {
+  /** Our reference, also the pending transaction's idempotency key. */
+  txRef: string;
+  amountUsdCents: number;
+  /** Where Flutterwave sends the member back (the web app's verify page). */
+  redirectUrl: string;
+  customerEmail: string;
+  /** A Flutterwave payment plan id, for a subscription. */
+  paymentPlan?: string;
+  /**
+   * Who and what the payment is for, stored by Flutterwave and returned by verification. Set here,
+   * server-side with the secret key, so a member cannot change it; `tx_ref` itself stays opaque.
+   */
+  memberId: string;
+  priceId: string;
+  /**
+   * A change to a live web subscription (MOD-10-API-04b, P-0516): an upgrade, whose first payment
+   * is the prorated amount due, or a renewal retried in grace. The subscription it changes and the
+   * amount we asked for travel in `meta`, so the worker checks the payment against them.
+   */
+  change?: { kind: PaymentChangeKind; fromSubscription: string; amountDueUsdCents: number };
+}
+
+/** What a payment changes on a live web subscription (P-0516); absent for a new purchase. */
+export type PaymentChangeKind = 'upgrade' | 'renewal';
+
+/** What `verify_by_reference` says about a payment; card fields only as Flutterwave masks them. */
+export interface VerifiedPayment {
+  id: string;
+  txRef: string;
+  status: string;
+  amountUsdCents: number;
+  currency: string;
+  customerEmail: string | null;
+  paymentType: string | null;
+  card: { token: string; last4: string; brand: string | null; expiry: string | null } | null;
+  /** Our `meta`, as Flutterwave stored it at checkout. */
+  memberId: string | null;
+  priceId: string | null;
+  /** The e-mail address the checkout was made out to (absent on links made before P-0512's fix). */
+  metaEmail?: string | null;
+  /** Set for an upgrade or a renewal retry (P-0516), from our `meta`. */
+  change?: { kind: PaymentChangeKind; fromSubscription: string; amountDueUsdCents: number } | null;
+  createdAt: string | null;
+}
+
+export interface FlutterwaveClient {
+  readonly environment: FlutterwaveEnvironment;
+  /** The hosted checkout URL for a new payment. */
+  createPaymentLink(input: PaymentLinkInput): Promise<string>;
+  /** The payment for our reference, or null when Flutterwave has none. */
+  verifyByReference(txRef: string): Promise<VerifiedPayment | null>;
+  /** The subscription a payment-plan payment started, or null. */
+  subscriptionOf(transactionId: string): Promise<string | null>;
+  /**
+   * Stops a subscription renewing (`PUT /subscriptions/{id}/cancel`; P-0516). When Flutterwave
+   * refuses, the customer's cancelled subscriptions are listed (`GET /subscriptions?email=&status=
+   * cancelled`): one already cancelled counts as done, so a retried cancel always completes.
+   */
+  cancelSubscription(subscriptionId: string, customerEmail?: string | null): Promise<void>;
+}
+
+/** No secret key: nothing is created or believed (503). */
+export class FlutterwaveUnavailableError extends Error {
+  override readonly name = 'FlutterwaveUnavailableError';
+}
+
+/** Flutterwave answered with an error, an unreadable body, or not in time. */
+export class FlutterwaveQueryError extends Error {
+  override readonly name = 'FlutterwaveQueryError';
+  constructor(readonly status: number) {
+    super(`Flutterwave answered ${status}`);
+  }
+}
+
+type Raw = Record<string, unknown>;
+const str = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? v : null);
+
+/** Our change marker from `meta`, or null when it is absent or not ours. */
+const changeOf = (meta: Raw | null): VerifiedPayment['change'] => {
+  const kind = meta?.change;
+  const from = str(meta?.from_subscription);
+  const due = Number(meta?.amount_due);
+  if ((kind !== 'upgrade' && kind !== 'renewal') || !from) return null;
+  if (!Number.isSafeInteger(due) || due <= 0) return null;
+  return { kind, fromSubscription: from, amountDueUsdCents: due };
+};
+
+/** Major units to cents, without float drift (2.5 → 250). */
+export const toCents = (amount: unknown): number | null =>
+  typeof amount === 'number' && Number.isFinite(amount) ? Math.round(amount * 100) : null;
+
+/** Reads `verify_by_reference`'s `data` into the record above; null when it is not a payment. */
+export const parseVerified = (body: unknown): VerifiedPayment | null => {
+  const data = (body as { data?: Raw } | null)?.data;
+  if (!data || typeof data !== 'object') return null;
+  const id = data.id;
+  const txRef = str(data.tx_ref);
+  const status = str(data.status);
+  const cents = toCents(data.amount);
+  const currency = str(data.currency);
+  if (
+    (typeof id !== 'number' && typeof id !== 'string') ||
+    !txRef ||
+    !status ||
+    cents === null ||
+    !currency
+  ) {
+    return null;
+  }
+  const card = (data.card ?? null) as Raw | null;
+  const token = card ? str(card.token) : null;
+  const last4 = card ? str(card.last_4digits) : null;
+  const meta = (data.meta ?? null) as Raw | null;
+  return {
+    id: String(id),
+    txRef,
+    status,
+    amountUsdCents: cents,
+    currency,
+    customerEmail: str((data.customer as Raw | undefined)?.email),
+    paymentType: str(data.payment_type),
+    card:
+      token && last4 && /^[0-9]{4}$/.test(last4)
+        ? { token, last4, brand: str(card!.type), expiry: str(card!.expiry) }
+        : null,
+    memberId: str(meta?.member_id),
+    priceId: str(meta?.price_id),
+    metaEmail: str(meta?.customer_email),
+    change: changeOf(meta),
+    createdAt: str(data.created_at),
+  };
+};
+
+/**
+ * The HTTP client. `secretKey` is `FLUTTERWAVE_SECRET_KEY`; empty, every call throws
+ * `FlutterwaveUnavailableError` and no request is made. `fetch` is injected so tests never reach
+ * the network.
+ */
+export const createFlutterwaveClient = ({
+  secretKey,
+  fetch: fetcher = fetch,
+  timeoutMs = FLUTTERWAVE_TIMEOUT_MS,
+}: {
+  secretKey: string;
+  fetch?: typeof fetch;
+  timeoutMs?: number;
+}): FlutterwaveClient => {
+  const call = async (path: string, init: RequestInit = {}): Promise<Response> => {
+    if (!secretKey) throw new FlutterwaveUnavailableError('FLUTTERWAVE_SECRET_KEY is not set');
+    try {
+      return await fetcher(`${BASE}${path}`, {
+        ...init,
+        headers: {
+          Authorization: `Bearer ${secretKey}`,
+          Accept: 'application/json',
+          ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+        },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch {
+      throw new FlutterwaveQueryError(0);
+    }
+  };
+  /** Whether the customer's cancelled subscriptions include this one (at most 10 pages). */
+  const alreadyCancelled = async (subscriptionId: string, email: string) => {
+    for (let page = 1; page <= 10; page += 1) {
+      const res = await call(
+        `/subscriptions?email=${encodeURIComponent(email)}&status=cancelled&page=${page}`,
+      );
+      if (!res.ok) return false;
+      const body = (await res.json().catch(() => null)) as {
+        data?: unknown;
+        meta?: { page_info?: { total_pages?: unknown } };
+      } | null;
+      const items = Array.isArray(body?.data) ? (body.data as Raw[]) : [];
+      if (items.some((item) => String(item.id) === subscriptionId)) return true;
+      const pages = Number(body?.meta?.page_info?.total_pages ?? 1);
+      if (!(page < pages)) return false;
+    }
+    return false;
+  };
+  return {
+    environment: environmentOfKey(secretKey),
+    async createPaymentLink(input) {
+      const res = await call('/payments', {
+        method: 'POST',
+        body: JSON.stringify({
+          tx_ref: input.txRef,
+          amount: input.amountUsdCents / 100,
+          currency: 'USD',
+          redirect_url: input.redirectUrl,
+          customer: { email: input.customerEmail },
+          meta: {
+            member_id: input.memberId,
+            price_id: input.priceId,
+            customer_email: input.customerEmail,
+            ...(input.change
+              ? {
+                  change: input.change.kind,
+                  from_subscription: input.change.fromSubscription,
+                  amount_due: String(input.change.amountDueUsdCents),
+                }
+              : {}),
+          },
+          payment_options: 'card, banktransfer, ussd',
+          ...(input.paymentPlan ? { payment_plan: input.paymentPlan } : {}),
+        }),
+      });
+      if (!res.ok) throw new FlutterwaveQueryError(res.status);
+      const body = (await res.json().catch(() => null)) as { data?: { link?: unknown } } | null;
+      const link = str(body?.data?.link);
+      if (!link) throw new FlutterwaveQueryError(res.status);
+      return link;
+    },
+    async verifyByReference(txRef) {
+      const res = await call(
+        `/transactions/verify_by_reference?tx_ref=${encodeURIComponent(txRef)}`,
+      );
+      if (res.status === 404) return null;
+      if (!res.ok) throw new FlutterwaveQueryError(res.status);
+      const parsed = parseVerified(await res.json().catch(() => null));
+      if (!parsed) throw new FlutterwaveQueryError(res.status);
+      return parsed;
+    },
+    async cancelSubscription(subscriptionId, customerEmail) {
+      // Flutterwave's subscription ids are integers; anything else was never theirs.
+      if (!/^[0-9]+$/.test(subscriptionId)) throw new FlutterwaveQueryError(404);
+      const res = await call(`/subscriptions/${subscriptionId}/cancel`, { method: 'PUT' });
+      if (res.ok) return;
+      if (customerEmail && (await alreadyCancelled(subscriptionId, customerEmail))) return;
+      throw new FlutterwaveQueryError(res.status);
+    },
+    async subscriptionOf(transactionId) {
+      const res = await call(`/subscriptions?transaction_id=${encodeURIComponent(transactionId)}`);
+      if (!res.ok) throw new FlutterwaveQueryError(res.status);
+      const body = (await res.json().catch(() => null)) as { data?: unknown } | null;
+      const first = Array.isArray(body?.data) ? (body.data[0] as Raw | undefined) : undefined;
+      const id = first?.id;
+      return typeof id === 'number' || typeof id === 'string' ? String(id) : null;
+    },
+  };
+};
+
+/** What our pending row expects of a payment before anything is granted. */
+export interface PendingPayment {
+  txRef: string;
+  amountUsdCents: number;
+  memberEmail: string;
+  environment: FlutterwaveEnvironment;
+}
+
+/**
+ * Why a verified payment does not match what we asked for; null when it does. Every field is
+ * checked: status, reference, amount, currency, the member, and the environment the deployment
+ * runs in (a sandbox payment never grants in production, nor the reverse).
+ */
+export const mismatchOf = (
+  pending: PendingPayment,
+  verified: VerifiedPayment,
+  deployment: FlutterwaveEnvironment,
+): string | null => {
+  if (pending.environment !== deployment) return 'environment';
+  if (verified.status !== 'successful') return 'status';
+  if (verified.txRef !== pending.txRef) return 'reference';
+  if (verified.currency !== 'USD') return 'currency';
+  if (verified.amountUsdCents !== pending.amountUsdCents) return 'amount';
+  if (verified.customerEmail?.toLowerCase() !== pending.memberEmail.toLowerCase())
+    return 'customer';
+  return null;
+};
