@@ -89,14 +89,10 @@ export const postgresMatchReader = (database: Database): MatchReader => {
         } satisfies MatchRow;
       }),
     markSeen: (memberId, matchId) =>
+      // matches has no member UPDATE policy (migration 0075): the definer function writes the
+      // member's own seen column, on a match they are in, and nothing else.
       as(memberId, async (tx) => {
-        await tx.execute(sql`
-          UPDATE matches
-             SET seen_by_a_at = CASE WHEN user_a = ${memberId}::uuid
-                                     THEN coalesce(seen_by_a_at, now()) ELSE seen_by_a_at END,
-                 seen_by_b_at = CASE WHEN user_b = ${memberId}::uuid
-                                     THEN coalesce(seen_by_b_at, now()) ELSE seen_by_b_at END
-           WHERE id = ${matchId}::uuid AND ${memberId}::uuid IN (user_a, user_b)`);
+        await tx.execute(sql`SELECT mark_match_seen(${matchId}::uuid)`);
       }),
     config: async (key) => {
       const [row] = await database.db.execute<{ value: unknown }>(
