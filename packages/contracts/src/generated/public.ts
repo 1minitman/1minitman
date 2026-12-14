@@ -157,6 +157,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/public/v1/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The plans, their prices and the compare table (W12, W22)
+         * @description No sign-in. Prices come from `v_public_plan_prices`; a price whose store product is still a `TBD:` placeholder is never shown, so a plan with no chargeable price has `prices: null` (GAP-MOD10-30). No product id or store product id is returned. `Cache-Control: public, max-age=` `plans.cache_max_age_seconds`; send the `ETag` back as `If-None-Match` for a 304. Adds the active compare rows; each cell is the copy key the row holds, never a value resolved here (GAP-MOD10-31).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "if-none-match"?: string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The active plans and compare rows. */
+                200: {
+                    headers: {
+                        ETag: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PublicPlanList"];
+                    };
+                };
+                /** @description Unchanged since the `If-None-Match` version. */
+                304: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/public/v1/i18n/{locale}": {
         parameters: {
             query?: never;
@@ -361,6 +428,46 @@ export interface components {
             native_name: string;
             /** @description Offered on the website (DEC-011). */
             enabled: boolean;
+        };
+        /** @description The plans, plus the active compare rows by `sort`; a row whose feature flag is off is left out. */
+        PublicPlanList: {
+            plans: components["schemas"]["Plan"][];
+            compare_rows: components["schemas"]["PlanCompareRow"][];
+        };
+        Plan: {
+            /** @enum {string} */
+            code: "free" | "premium" | "gold";
+            rank: number;
+            name_key: string;
+            tagline_key: string | null;
+            key_perk_keys: string[];
+            tier_colour: {
+                light: string;
+                dark: string;
+            };
+            /** @description `[]`: the plan is sold by no product (Free). `null`: the plan is sold, but no price can be charged yet ("price not set": every price is still a store placeholder or none is active; GAP-MOD10-30). */
+            prices: components["schemas"]["PlanPrice"][] | null;
+        };
+        /** @description A current list price a store can charge: active, not ended, and with a real store product (a `TBD:` placeholder id is never shown; GAP-MOD10-30). */
+        PlanPrice: {
+            /** @enum {string} */
+            provider: "app_store" | "google_play" | "stripe" | "flutterwave";
+            amount_usd_cents: number;
+            currency: string;
+            /** @enum {string} */
+            interval: "none" | "month";
+            trial_days: number;
+        };
+        PlanCompareRow: {
+            key: string;
+            label_key: string;
+            note_key: string | null;
+            /** @description The copy key of each plan’s cell, as `plan_compare_rows` holds it; `null` where none is set. Values are never resolved from entitlements here (GAP-MOD10-31). */
+            values: {
+                free: string | null;
+                premium: string | null;
+                gold: string | null;
+            };
         };
         I18nCatalogue: {
             /** @enum {string} */

@@ -40,3 +40,4 @@ export * from './admin-member-360';
 export * from './events';
 export * from './member-safety';
 export * from './admin-safety';
+export * from './plans';

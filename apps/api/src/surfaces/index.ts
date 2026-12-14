@@ -85,6 +85,7 @@ import {
   unwiredTranslations,
   type Translations,
 } from '../modules/translations';
+import { mountPlanRoutes, unwiredPlans, type Plans } from '../modules/billing-plans';
 import type { AdminGuards, MemberGuards } from '../platform/auth';
 import { createRouter, type Router } from '../platform/http/router';
 import {
@@ -227,6 +228,11 @@ export interface SurfaceDeps {
    * (`GET /v1/i18n/{locale}`, `GET /public/v1/i18n/{locale}`). Left out, each answers 503.
    */
   translations?: Translations;
+  /**
+   * MOD-10-API-01 (P-0506): the plans read (`GET /v1/plans`, `GET /public/v1/plans`). Left out,
+   * each answers 503.
+   */
+  plans?: Plans;
   /**
    * MOD-02-API-05: `/admin/v1/config/*` on the admin login. Absent, the routes are listed and
    * refuse with 503. `dropFlagCache` clears `cfg:flags` after a kill.
@@ -417,10 +423,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       rateLimits: deps.rateLimits,
       ...(deps.analyticsEvents ? { ingest: deps.analyticsEvents } : {}),
     });
+    // MOD-10-API-01: the plans read (no sign-in).
+    mountPlanRoutes(router, 'member', deps.plans ?? unwiredPlans);
     return mountCatalogueRoute(router, 'member', deps.translations ?? unwiredTranslations);
   },
   public: (router, deps) => {
     mountSiteConfigRoutes(router, { siteConfig: deps.siteConfig ?? unavailableSiteConfig });
+    mountPlanRoutes(router, 'public', deps.plans ?? unwiredPlans);
     return mountCatalogueRoute(router, 'public', deps.translations ?? unwiredTranslations);
   },
   admin: (router, deps) => {

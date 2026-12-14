@@ -110,6 +110,7 @@ import { createRedisIdempotencyStore } from './platform/idempotency';
 import { createLogger } from './platform/logger';
 import { createR2Storage, r2ConfigFromEnv } from './platform/storage';
 import { createTranslationsModule, snapshotStoreFromEnv, icuProblem } from './modules/translations';
+import { createPlans, postgresPlansStore } from './modules/billing-plans';
 import {
   createRequestMetrics,
   createSentryTelemetry,
@@ -749,6 +750,13 @@ const app = createApp({
     },
     platformAdmin: { repository: createPlatformAdminRepository(adminDatabase) },
     translations,
+    // MOD-10-API-01 (P-0506): the plans read; the max-age and the compare-row flags are read at
+    // each request.
+    plans: createPlans({
+      store: postgresPlansStore(database),
+      maxAgeSeconds: () => platformConfig.remoteConfig.get('plans.cache_max_age_seconds'),
+      flagOn: (key) => platformConfig.flags.isOn(key, { platform: 'web' }),
+    }),
     catalogues: {
       repository: createCatalogueRepository(adminDatabase),
       memberOptions: createMemberOptionsSource(database),

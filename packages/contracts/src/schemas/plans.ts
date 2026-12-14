@@ -1,0 +1,92 @@
+import { z } from 'zod';
+import { HexColourSchema, UsdCentsSchema } from './primitives';
+
+// `GET /v1/plans` and `GET /public/v1/plans` (MOD-10-API-01, P-0506; TRX-297): the plans, their
+// chargeable list prices per provider and, on the public surface, the compare rows. Everything
+// comes from data (`plans`, `v_public_plan_prices`, `plan_compare_rows`); no product id, store
+// product id or other vendor key is ever returned.
+
+/** `plan_t` [SQL]. */
+export const PLAN_CODES = ['free', 'premium', 'gold'] as const;
+export const PlanCodeSchema = z.enum(PLAN_CODES);
+export type PlanCode = z.infer<typeof PlanCodeSchema>;
+
+/** `payment_provider_t` [SQL]; `stripe` is a legacy value no new price uses (OD-14). */
+export const PLAN_PRICE_PROVIDERS = ['app_store', 'google_play', 'stripe', 'flutterwave'] as const;
+
+/** `billing_interval_t` [SQL]. */
+export const PLAN_PRICE_INTERVALS = ['none', 'month'] as const;
+
+export const PlanPriceSchema = z
+  .object({
+    provider: z.enum(PLAN_PRICE_PROVIDERS),
+    amount_usd_cents: UsdCentsSchema,
+    currency: z.string().regex(/^[A-Z]{3}$/),
+    interval: z.enum(PLAN_PRICE_INTERVALS),
+    trial_days: z.number().int().nonnegative(),
+  })
+  .meta({
+    id: 'PlanPrice',
+    description:
+      'A current list price a store can charge: active, not ended, and with a real store product ' +
+      '(a `TBD:` placeholder id is never shown; GAP-MOD10-30).',
+  });
+
+export const PlanSchema = z
+  .object({
+    code: PlanCodeSchema,
+    rank: z.number().int().nonnegative(),
+    name_key: z.string(),
+    tagline_key: z.string().nullable(),
+    key_perk_keys: z.array(z.string()).max(50),
+    tier_colour: z.object({ light: HexColourSchema, dark: HexColourSchema }),
+    prices: z
+      .array(PlanPriceSchema)
+      .max(20)
+      .nullable()
+      .meta({
+        description:
+          '`[]`: the plan is sold by no product (Free). `null`: the plan is sold, but no price can ' +
+          'be charged yet ("price not set": every price is still a store placeholder or none is ' +
+          'active; GAP-MOD10-30).',
+      }),
+  })
+  .meta({ id: 'Plan' });
+export type Plan = z.infer<typeof PlanSchema>;
+
+export const PlanListSchema = z
+  .object({ plans: z.array(PlanSchema).max(10) })
+  .meta({ id: 'PlanList', description: 'Active plans, by rank.' });
+export type PlanList = z.infer<typeof PlanListSchema>;
+
+export const PlanCompareRowSchema = z
+  .object({
+    key: z.string(),
+    label_key: z.string(),
+    note_key: z.string().nullable(),
+    values: z
+      .object({
+        free: z.string().nullable(),
+        premium: z.string().nullable(),
+        gold: z.string().nullable(),
+      })
+      .meta({
+        description:
+          'The copy key of each plan’s cell, as `plan_compare_rows` holds it; `null` where none is ' +
+          'set. Values are never resolved from entitlements here (GAP-MOD10-31).',
+      }),
+  })
+  .meta({ id: 'PlanCompareRow' });
+export type PlanCompareRow = z.infer<typeof PlanCompareRowSchema>;
+
+export const PublicPlanListSchema = z
+  .object({
+    ...PlanListSchema.shape,
+    compare_rows: z.array(PlanCompareRowSchema).max(200),
+  })
+  .meta({
+    id: 'PublicPlanList',
+    description:
+      'The plans, plus the active compare rows by `sort`; a row whose feature flag is off is left out.',
+  });
+export type PublicPlanList = z.infer<typeof PublicPlanListSchema>;
