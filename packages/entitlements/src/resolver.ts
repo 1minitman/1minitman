@@ -72,18 +72,9 @@ export const parseMemberEntitlements = (raw: unknown): MemberEntitlements => {
   };
 };
 
-/** A record as loaded, with the matrix version it was read under (rule 18). */
-export type LoadedEntitlements = MemberEntitlements & { matrixVersion?: number };
-
 /** The stored record of one member; `null` when there is no such member. */
 export interface EntitlementSource {
-  load(memberId: string): Promise<LoadedEntitlements | null>;
-  /**
-   * The current `entitlement_matrix_version` (MOD-10 rule 18, migration 0115). When given, a
-   * cached record kept under another version is reloaded, so a matrix change is visible on the
-   * very next request.
-   */
-  matrixVersion?(): Promise<number>;
+  load(memberId: string): Promise<MemberEntitlements | null>;
 }
 
 /** The cache; every call may reject (the resolver then reads the source). */
@@ -110,31 +101,19 @@ export const createEntitlementResolver = (deps: {
     if (deps.cache) {
       try {
         const cached = await deps.cache.get(key);
-        if (cached !== null) {
-          const raw = JSON.parse(cached) as { matrixVersion?: unknown };
-          const current = deps.source.matrixVersion ? await deps.source.matrixVersion() : undefined;
-          if (current === undefined || raw.matrixVersion === current) {
-            return parseMemberEntitlements(raw);
-          }
-        }
+        if (cached !== null) return parseMemberEntitlements(JSON.parse(cached));
       } catch (error) {
         deps.onCacheError?.('get', error);
       }
     }
     const loaded = await deps.source.load(memberId);
-    if (!loaded) return null;
-    const { matrixVersion, ...record } = loaded;
-    if (deps.cache) {
+    if (loaded && deps.cache) {
       try {
-        await deps.cache.set(
-          key,
-          JSON.stringify(matrixVersion === undefined ? record : { ...record, matrixVersion }),
-          ENTITLEMENT_CACHE_SECONDS,
-        );
+        await deps.cache.set(key, JSON.stringify(loaded), ENTITLEMENT_CACHE_SECONDS);
       } catch (error) {
         deps.onCacheError?.('set', error);
       }
     }
-    return record;
+    return loaded;
   },
 });

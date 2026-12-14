@@ -70,14 +70,14 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         RETURNING id::text AS id`);
       const id = row!.id;
       if (verified) {
-        // Grants only through the entitlement service since 0115 (P-0507, MOD-10 rule 4).
         await admin.db.execute(sql`
-          SELECT grant_entitlement(${id}::uuid, 'badge', NULL, NULL, NULL, NULL, 'test setup')`);
+          INSERT INTO entitlement_grants (user_id, source, grants_verified)
+          VALUES (${id}::uuid, 'badge', true)`);
       }
       if (plan) {
         await admin.db.execute(sql`
-          SELECT grant_entitlement(${id}::uuid, 'subscription', NULL, ${plan}::plan_t, NULL, NULL,
-                                   'test setup')`);
+          INSERT INTO entitlement_grants (user_id, source, plan_code)
+          VALUES (${id}::uuid, 'subscription', ${plan})`);
       }
       await admin.db.execute(sql`SELECT refresh_member_role(${id}::uuid, 'test setup')`);
       if (consent) {

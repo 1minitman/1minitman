@@ -116,7 +116,7 @@ export const createAccountRepository = (database: Database): AccountRepository =
     async me(memberId) {
       return withMemberTx(database, memberId, async (tx) => {
         const [row] = await tx.execute<Record<string, unknown>>(sql`
-          SELECT id::text AS id, member_email(id)::text AS email,
+          SELECT id::text AS id, email::text AS email,
                  email_verified_at::text AS email_verified_at, first_name, last_name,
                  status::text AS status, role::text AS role, plan::text AS plan, is_verified,
                  onboarding_step, onboarding_completed_at::text AS onboarding_completed_at,
@@ -220,31 +220,18 @@ export const postgresEntitlementSource = (database: Database): EntitlementSource
         is_verified: boolean;
         is_restricted: boolean;
         entitlements: unknown;
-        matrix_version: string;
       }>(sql`
-        SELECT e.role::text AS role, e.plan::text AS plan, e.is_verified, e.is_restricted,
-               e.entitlements, v.version::text AS matrix_version
-          FROM v_member_entitlements e CROSS JOIN entitlement_matrix_version v
-         WHERE e.user_id = ${memberId}::uuid`);
+        SELECT role::text AS role, plan::text AS plan, is_verified, is_restricted, entitlements
+          FROM v_member_entitlements WHERE user_id = ${memberId}::uuid`);
       if (!row) return null;
-      return {
-        ...parseMemberEntitlements({
-          role: row.role,
-          plan: row.plan,
-          isVerified: row.is_verified,
-          isRestricted: row.is_restricted,
-          entitlements: row.entitlements,
-        }),
-        matrixVersion: Number(row.matrix_version),
-      };
+      return parseMemberEntitlements({
+        role: row.role,
+        plan: row.plan,
+        isVerified: row.is_verified,
+        isRestricted: row.is_restricted,
+        entitlements: row.entitlements,
+      });
     }),
-  // MOD-10 rule 18 (migration 0115): one primary-key read per cached answer.
-  matrixVersion: async () => {
-    const [row] = await database.db.execute<{ version: string }>(
-      sql`SELECT version::text AS version FROM entitlement_matrix_version`,
-    );
-    return Number(row?.version ?? 0);
-  },
 });
 
 /** Every Redis command on a request has a timeout (1MM-STD-16 §6). */

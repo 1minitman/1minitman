@@ -75,14 +75,6 @@ describe('parseMemberEntitlements', () => {
   });
 });
 
-/** The matrix version kept with a cached record (rule 18), never part of the answer. */
-const cachedVersion = (values: Map<string, string>) =>
-  (
-    JSON.parse(values.get(entitlementCacheKey('0190f0aa-0000-7000-8000-000000000001'))!) as {
-      matrixVersion?: number;
-    }
-  ).matrixVersion;
-
 describe('createEntitlementResolver', () => {
   const memberId = '0190f0aa-0000-7000-8000-000000000001';
   const store = () => {
@@ -151,66 +143,5 @@ describe('createEntitlementResolver', () => {
     expect(sets).toEqual([]);
     const bare = createEntitlementResolver({ source: { load: () => Promise.resolve(record()) } });
     expect(await bare.resolve(memberId)).toEqual(record());
-  });
-
-  test('rule 18: a record cached under another matrix version is reloaded on the next request', async () => {
-    let version = 7;
-    let loads = 0;
-    const { cache, values } = store();
-    const resolver = createEntitlementResolver({
-      source: {
-        load: () => {
-          loads += 1;
-          return Promise.resolve({
-            ...record(),
-            plan: loads > 1 ? 'premium' : 'free',
-            matrixVersion: version,
-          });
-        },
-        matrixVersion: () => Promise.resolve(version),
-      },
-      cache,
-    });
-    expect((await resolver.resolve(memberId))?.plan).toBe('free');
-    // The version travels in the cache only, never in the answer.
-    expect(cachedVersion(values)).toBe(7);
-    expect(await resolver.resolve(memberId)).toEqual(record());
-    expect(loads).toBe(1);
-    version = 8;
-    const next = await resolver.resolve(memberId);
-    expect(next).toEqual({ ...record(), plan: 'premium' });
-    expect(loads).toBe(2);
-    expect(cachedVersion(values)).toBe(8);
-  });
-
-  test('rule 18: a cached record with no version is reloaded once the source has one', async () => {
-    let loads = 0;
-    const { cache, values } = store();
-    values.set(entitlementCacheKey(memberId), JSON.stringify(record()));
-    const resolver = createEntitlementResolver({
-      source: {
-        load: () => ((loads += 1), Promise.resolve({ ...record(), matrixVersion: 1 })),
-        matrixVersion: () => Promise.resolve(1),
-      },
-      cache,
-    });
-    expect(await resolver.resolve(memberId)).toEqual(record());
-    expect(loads).toBe(1);
-  });
-
-  test('a failing version read falls back to the source and is reported', async () => {
-    const seen: string[] = [];
-    const { cache, values } = store();
-    values.set(entitlementCacheKey(memberId), JSON.stringify({ ...record(), matrixVersion: 1 }));
-    const resolver = createEntitlementResolver({
-      source: {
-        load: () => Promise.resolve({ ...record(), isRestricted: true }),
-        matrixVersion: () => Promise.reject(new Error('db down')),
-      },
-      cache,
-      onCacheError: (operation) => seen.push(operation),
-    });
-    expect((await resolver.resolve(memberId))?.isRestricted).toBe(true);
-    expect(seen).toEqual(['get']);
   });
 });

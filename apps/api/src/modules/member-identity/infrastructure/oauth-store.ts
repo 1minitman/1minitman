@@ -2,7 +2,6 @@ import type { Database, Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import type { OAuthAccount, OAuthStore } from '../application/oauth-sign-in';
 import type { AccountStatus } from '../application/sign-in';
-import { insertUnlessEmailTaken } from './new-account';
 
 // The rows of Google and Apple sign-in (MOD-03-API-06a) [SQL]: `oauth_identities`, and for a
 // sign-up `users` and `devices`. No row-level security on these tables; every statement names
@@ -33,12 +32,8 @@ const toAccount = (row: AccountRow): OAuthAccount => ({
 });
 
 /** A live account (rule 2: deleted ones are never found), with its password and links. */
-const accountWhere = (
-  provider: string,
-  where: ReturnType<typeof sql>,
-  email: ReturnType<typeof sql>,
-) => sql`
-  SELECT u.id::text AS id, u.status::text AS status, u.onboarding_step, ${email}::text AS email,
+const accountWhere = (provider: string, where: ReturnType<typeof sql>) => sql`
+  SELECT u.id::text AS id, u.status::text AS status, u.onboarding_step, u.email::text AS email,
          u.locale::text AS locale, p.password_hash, p.must_change,
          EXISTS (SELECT 1 FROM oauth_identities o
                   WHERE o.user_id = u.id AND o.provider = ${provider}::oauth_provider_t
@@ -80,15 +75,14 @@ export const createOAuthStore = (database: Database): OAuthStore => ({
 
   async accountByEmail(email, provider) {
     const [row] = await database.db.execute<AccountRow>(
-      // `users.email` is read through the guarded functions (P-0459, TRX-251).
-      accountWhere(provider, sql`u.id = member_id_by_email(${email})`, sql`${email}`),
+      accountWhere(provider, sql`u.email = ${email}`),
     );
     return row ? toAccount(row) : null;
   },
 
   async accountById(tx, memberId, provider) {
     const [row] = await tx.execute<AccountRow>(
-      accountWhere(provider, sql`u.id = ${memberId}::uuid`, sql`member_email(u.id)`),
+      accountWhere(provider, sql`u.id = ${memberId}::uuid`),
     );
     return row ? toAccount(row) : null;
   },
@@ -99,16 +93,14 @@ export const createOAuthStore = (database: Database): OAuthStore => ({
   },
 
   async createAccount(tx, input) {
-    const created = await insertUnlessEmailTaken<{ id: string }>(
-      tx,
-      sql`
+    const created = await tx.execute<{ id: string }>(sql`
       INSERT INTO users (id, email, email_verified_at, first_name, last_name, status,
                          onboarding_step, signup_path, locale)
       VALUES (${input.memberId}::uuid, ${input.email}, now(), ${input.firstName},
               ${input.lastName}, 'onboarding', 3, ${input.provider}::signup_path_t,
               ${input.locale}::app_locale)
-      RETURNING id::text AS id`,
-    );
+      ON CONFLICT (email) WHERE deleted_at IS NULL DO NOTHING
+      RETURNING id::text AS id`);
     if (created.length === 0) return null;
     const [device] = await tx.execute<{ id: string }>(sql`
       INSERT INTO devices (user_id, fingerprint_hash, platform, integrity_verdict,

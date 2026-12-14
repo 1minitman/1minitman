@@ -117,16 +117,16 @@ export const approveBadgeApplication = async (
            decision_note = ${input.decisionNote ?? null}, is_fraud = false
            ${auto ? sql`, auto_decided = true` : sql``}
      WHERE id = ${applicationId}::uuid`);
-  // The verified flag, then the badge grant through the entitlement service (MOD-10 rule 4,
-  // migration 0115), which recomputes the role from compute_member_role().
+  // The badge grant, the verified flag, then the role from compute_member_role().
+  await tx.execute(sql`
+    INSERT INTO entitlement_grants (user_id, source, source_id, grants_verified, admin_id)
+    VALUES (${app.user_id}::uuid, 'badge', ${applicationId}::uuid, true, ${adminId}::uuid)`);
   await tx.execute(sql`
     UPDATE users SET is_verified = true, verified_at = COALESCE(verified_at, now())
      WHERE id = ${app.user_id}::uuid`);
-  await tx.execute(sql`
-    SELECT grant_entitlement(${app.user_id}::uuid, 'badge', ${applicationId}::uuid, NULL, NULL, NULL,
-                             'badge_approved', ${decidedBy.kind}::actor_kind_t, ${adminId}::uuid)`);
   const [role] = await tx.execute<{ role: string }>(sql`
-    SELECT role::text AS role FROM users WHERE id = ${app.user_id}::uuid`);
+    SELECT refresh_member_role(${app.user_id}::uuid, 'badge_approved', ${decidedBy.kind}::actor_kind_t,
+                               ${adminId}::uuid)::text AS role`);
   await tx.execute(sql`
     UPDATE moderation_cases
        SET status = 'decided', decided_at = now(), decision = 'approve_badge'
