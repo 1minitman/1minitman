@@ -42,11 +42,12 @@ const rows = async (tx: Tx, query: SQL) => (await tx.execute(query)) as unknown 
 /**
  * A stored webhook payload is kept as the provider sent it: Flutterwave's carries the customer's
  * e-mail, phone, name, card digits and IP, and RevenueCat's subscriber attributes may carry an
- * e-mail, phone or display name. A19 shows the payload with every such field masked (review of
+ * e-mail, phone or display name, and device ids (IDFA, IDFV, GPS ad id, Android id, IP). A card
+ * token can be charged again with the e-mail, so it is masked as a secret. A19 shows the payload with every such field masked (review of
  * #513): the identifiers, types and amounts stay.
  */
 const PERSONAL_KEY =
-  /^\$?(e-?mail|customer_?email|phone|phone_?number|mobile|msisdn|name|full_?name|first_?name|last_?name|display_?name|customer_?name|account_?name|account_?number|ip|ip_?address|first_?6_?digits|last_?4_?digits|card_?number|bin|address|bvn|nin|dob|date_?of_?birth|birth_?date)$/i;
+  /^\$?(e-?mail|customer_?email|phone|phone_?number|mobile|msisdn|name|full_?name|first_?name|last_?name|display_?name|customer_?name|account_?name|account_?number|ip|ip_?address|first_?6_?digits|last_?4_?digits|card_?number|bin|address|bvn|nin|dob|date_?of_?birth|birth_?date|token|expiry|idfa|idfv|gps_?ad_?id|android_?id)$/i;
 export const MASKED = '[masked]';
 export const maskPayload = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(maskPayload);
