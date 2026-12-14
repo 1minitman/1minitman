@@ -132,11 +132,21 @@ export type {
   UndoReactionInput,
   UndoReactionResult,
 } from './discovery';
-export { decideIntro, isBlockedPair, MessagingGuardError, unmatch } from './messaging';
+export {
+  decideIntro,
+  isBlockedPair,
+  MessagingGuardError,
+  sendIntroMessage,
+  unmatch,
+} from './messaging';
 export type {
   DecideIntroInput,
   DecideIntroOutcome,
   DecideIntroResult,
+  IntroMessageRow,
+  SendIntroMessageInput,
+  SendIntroMessageRefusal,
+  SendIntroMessageResult,
   UnmatchInput,
   UnmatchResult,
 } from './messaging';
@@ -172,3 +182,12 @@ export {
   spotlightLiveKey,
 } from './spotlight';
 export type { PeakWindow, SpotlightConfig } from './spotlight';
+// MOD-08-WRK-01 and -03 (P-0440, P-0441, TRX-242, TRX-245): the intro and DM request expiry
+// writes, shared with MOD-08-API-04.
+export {
+  endLiveIntro,
+  EXPIRED_CLOSE_REASON,
+  expireDmRequest,
+  expireIntroSession,
+} from './messaging-expiry';
+export type { EndedIntro, ExpiredDmRequest, ExpiredIntro } from './messaging-expiry';
