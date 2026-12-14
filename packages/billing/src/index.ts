@@ -3,21 +3,6 @@
 // it; check:client-bundles fails any bundle that names a server-only setting.
 
 export {
-  createFlutterwaveClient,
-  environmentOfKey,
-  FLUTTERWAVE_TIMEOUT_MS,
-  FlutterwaveQueryError,
-  FlutterwaveUnavailableError,
-  mismatchOf,
-  parseVerified,
-  toCents,
-  type FlutterwaveClient,
-  type FlutterwaveEnvironment,
-  type PaymentLinkInput,
-  type PendingPayment,
-  type VerifiedPayment,
-} from './flutterwave/client';
-export {
   createRevenueCatClient,
   parseSubscriber,
   RevenueCatQueryError,

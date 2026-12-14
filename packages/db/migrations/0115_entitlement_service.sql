@@ -19,8 +19,11 @@
 --      * admin (p_admin required): `badge` (A13 approval), `admin_comp`, `restriction_credit`;
 --      * member: never grants; revokes only their own `badge` grant (PM4 withdrawal).
 --    grant_entitlement() is idempotent on (user, source, source_id, starts_at) for a live grant
---    given an explicit start, so a webhook replay writes nothing. revoke_entitlement() is
---    idempotent; an unknown grant raises P0002.
+--    given an explicit start, so a webhook replay writes nothing. A revoked grant does not block a
+--    new one with the same key: the grace fix (#499) revokes and grants again for one period.
+--    A late purchase replay after a refund is stopped upstream, where billing.sync asks the store
+--    for the subscription's state before it grants. revoke_entitlement() is idempotent; an unknown
+--    grant raises P0002.
 -- 3. refresh_member_role() (0076's definer body) also refuses p_actor 'admin' without p_admin
 --    outside a member context, so every admin row in role_history names its admin.
 -- 4. withdraw_verification() (0076) now revokes the member's badge grant itself, which the member
@@ -124,7 +127,7 @@ BEGIN
   RETURN v_id;
 END $$;
 COMMENT ON FUNCTION grant_entitlement(uuid, grant_source_t, uuid, plan_t, timestamptz, timestamptz, text, actor_kind_t, uuid) IS
-  'MOD-10 rule 4 (P-0507, TRX-295): the only writer of entitlement_grants rows; recomputes the role. System: any source; admin: badge, admin_comp, restriction_credit; member: never. Idempotent for a live grant on (user, source, source_id, starts_at) given a start.';
+  'MOD-10 rule 4 (P-0507, TRX-295): the only writer of entitlement_grants rows; recomputes the role. System: any source; admin: badge, admin_comp, restriction_credit; member: never. Idempotent for a live grant on (user, source, source_id, starts_at) given a start; a revoked one does not block a new grant.';
 
 CREATE OR REPLACE FUNCTION revoke_entitlement(
   p_grant uuid, p_reason text, p_actor actor_kind_t DEFAULT 'system', p_admin uuid DEFAULT NULL)

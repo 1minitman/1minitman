@@ -17,7 +17,6 @@
     "test": "bun --env-file=../../.env.development --env-file=.env.ci-test-database test"
   },
   "dependencies": {
-    "@1minitman/billing": "workspace:*",
     "@1minitman/contracts": "workspace:*",
     "@1minitman/db": "workspace:*",
     "@1minitman/entitlements": "workspace:*",
