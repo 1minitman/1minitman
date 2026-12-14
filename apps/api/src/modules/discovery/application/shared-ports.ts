@@ -25,8 +25,8 @@ export interface CardPhotoSigner {
 }
 
 /**
- * Consent for sensitive option sets (`option_sets.needs_consent`; `has_current_consent`, migration
- * 0054): which sets need a consent, and whether a member holds it now.
+ * Consent for sensitive option sets (`option_sets.needs_consent`; migration 0054's consent check,
+ * which the adapter calls): which sets need a consent, and whether a member holds it now.
  */
 export interface SpecConsent {
   /** `needs_consent` by option-set key, for the sets that need one. */
