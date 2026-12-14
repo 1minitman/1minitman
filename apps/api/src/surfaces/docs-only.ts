@@ -12,20 +12,13 @@ import {
   blockDeleteRoute,
   BUILD_STATUS_EXTENSION,
   discoveryDeckRoute,
-  likesFilterRoute,
   likesListRoute,
-  likesSummaryRoute,
   matchViewRoute,
   memberStatusRoute,
   myBlockedRoute,
   myReportsRoute,
-  reactionCreateRoute,
-  reactionRewindRoute,
-  reactionUndoRoute,
   reportCreateRoute,
-  specHideRoute,
   specProfileRoute,
-  specUnhideRoute,
   spotlightOptOutRoute,
   spotlightViewRoute,
 } from '@1minitman/contracts/routes';
@@ -65,18 +58,10 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   ageCheckSubmitRoute,
   // MOD-07-API-02
   discoveryDeckRoute,
-  // MOD-07-API-04
-  reactionCreateRoute,
-  reactionUndoRoute,
-  reactionRewindRoute,
   // MOD-07-API-05
   specProfileRoute,
-  specHideRoute,
-  specUnhideRoute,
   // MOD-07-API-06
   likesListRoute,
-  likesSummaryRoute,
-  likesFilterRoute,
   matchViewRoute,
   // MOD-07-API-07
   memberStatusRoute,

@@ -14,6 +14,14 @@ import {
   type MemberOptionsSource,
 } from '../modules/catalogues';
 import { mountEventRoutes, type EventIngest } from '../modules/analytics';
+import {
+  mountHideRoutes,
+  mountLikesRoutes,
+  mountReactionRoutes,
+  type HideList,
+  type LikesSettings,
+  type Reactions,
+} from '../modules/discovery';
 import { mountMemberAdminRoutes, type MemberReveals } from '../modules/member-administration';
 import {
   mountMember360Routes,
@@ -295,6 +303,8 @@ export interface SurfaceDeps {
   inboxChanged?: (memberId: string) => Promise<void>;
   /** MOD-18-API-02: `POST /v1/events`. Absent, it answers 503 after its guards. */
   analyticsEvents?: EventIngest;
+  /** MOD-07-API-04: `POST /v1/reactions`, `/undo`, `/rewind`. Absent, each answers 503. */
+  discoveryReactions?: Reactions;
   /**
    * MOD-05 member administration on the admin login. API-01: the PII reveal
    * (`POST /admin/v1/members/{id}/pii/reveal`). Absent, it answers 503 after its guard.
@@ -306,6 +316,10 @@ export interface SurfaceDeps {
    * reveal naming a row.
    */
   member360?: { reads?: Member360Reads; rowReveals?: RowReveals };
+  /** MOD-07-API-05: the hide list (H5); the spec profile read is mounted by the follow-up. */
+  discoveryHideList?: HideList;
+  /** MOD-07-API-06: the likes summary and filter. */
+  discoveryLikesSettings?: LikesSettings;
 }
 
 const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Router> = {
@@ -363,6 +377,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       ...(deps.memberSetup ? { setup: deps.memberSetup } : {}),
     });
+    mountReactionRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.discoveryReactions ? { reactions: deps.discoveryReactions } : {}),
+    });
     // MOD-06-API-02: B0 and B7.
     mountBadgeRoutes(router, {
       guards: deps.auth.member,
@@ -373,6 +392,16 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       ...(deps.memberVerification ? { verification: deps.memberVerification } : {}),
       ...(deps.verificationWithdrawn ? { afterWithdraw: deps.verificationWithdrawn } : {}),
+    });
+    // MOD-07-API-05: hide and unhide (rule 22).
+    mountHideRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.discoveryHideList ? { hideList: deps.discoveryHideList } : {}),
+    });
+    // MOD-07-API-06: the likes summary and filter.
+    mountLikesRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.discoveryLikesSettings ? { settings: deps.discoveryLikesSettings } : {}),
     });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);

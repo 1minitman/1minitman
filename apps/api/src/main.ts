@@ -1,4 +1,13 @@
 import { createAnalyticsModule } from './modules/analytics';
+import {
+  createDiscoveryModule,
+  createHideList,
+  createLikesSettings,
+  postgresLikesReader,
+  postgresHiddenProfiles,
+  noPendingActionCapture,
+  postgresRestrictionCheck,
+} from './modules/discovery';
 import { assertAppEnv, createDatabase } from '@1minitman/db';
 import { INBOX_CHANGED_EVENT } from '@1minitman/contracts';
 import { RedisClient } from 'bun';
@@ -532,6 +541,20 @@ const analytics = createAnalyticsModule({
   logger,
   remoteConfig: platformConfig.remoteConfig,
 });
+// Reactions, Undo and Rewind (MOD-07-API-04): the Redis served set, the restriction read, the
+// N01–N03 outbox and the match events after commit. A refused Like's pending action is not stored until MOD-06's store
+// is wired (PLACEHOLDER, GAP-MOD07-18).
+const discovery = createDiscoveryModule({
+  database,
+  redis,
+  outbox: notifications.outbox,
+  publish: (memberId, frame) =>
+    withTimeout(gateway.publishToUser(memberId, frame), REALTIME_REDIS_TIMEOUT_MS, 'publish'),
+  logger,
+  pendingCapture: noPendingActionCapture,
+  // GAP-MOD07-21: a member restricted from discovery or new conversations cannot react.
+  restrictionCheckFor: postgresRestrictionCheck,
+});
 
 // Google and Apple sign-in (MOD-03-API-06a) on the same core and sign-in step. The S2 code e-mail
 // waits for MOD-11's template (GAP-MOD03-31): `oauth/link/start` answers 503 until it is wired.
@@ -683,6 +706,15 @@ const app = createApp({
       }
     },
     analyticsEvents: analytics.ingest,
+    discoveryReactions: discovery.reactions,
+    // MOD-07-API-05: the hide list (H5).
+    discoveryHideList: createHideList(postgresHiddenProfiles(database)),
+    // MOD-07-API-06: the likes summary and filter (the list and the match read come with the
+    // deck's follow-up, which wires the photo signer and the consent adapter).
+    discoveryLikesSettings: createLikesSettings({
+      reader: postgresLikesReader(database),
+      entitlements: memberEntitlements,
+    }),
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),

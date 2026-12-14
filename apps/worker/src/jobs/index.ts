@@ -7,7 +7,10 @@ import { badgeAutodecide } from './badge-autodecide';
 import { spotlightSchedule } from './spotlight-schedule';
 import { spotlightStart } from './spotlight-start';
 import { auditVerifyChain } from './audit-verify-chain';
+import { badgeReminders } from './badge-reminders';
+import { badgeRefundsFromProcess, createBadgeRefund } from './badge-refund';
 import { casesReleaseStale } from './cases-release-stale';
+import { createLivenessPurge, livenessVendorFromProcess } from './liveness-purge';
 import { authDeviceChallengesExpire } from './auth-device-challenges-expire';
 import { authOnboardingPurge } from './auth-onboarding-purge';
 import { createBackupsDump } from './backups-dump';
@@ -29,6 +32,8 @@ import { createNotificationsDeliver } from './notifications-deliver';
 import { partitionsEnsure } from './partitions-ensure';
 import { partitionsRetain } from './partitions-retain';
 import { createVendorHealth } from './vendor-health';
+import { cooldownsPurge } from './cooldowns-purge';
+import { quotaReset } from './quota-reset';
 
 export { pendingJobs } from './pending';
 
@@ -49,6 +54,9 @@ export const jobs: JobDefinition[] = [
     storage: mediaStorageFromProcess,
     faceMatcher: placeholderFaceMatcherFromProcess,
   }) as JobDefinition,
+  // MOD-07-WRK-01 (P-0435): feed.refill waits for the deck's wiring follow-up (pending).
+  cooldownsPurge,
+  quotaReset,
   partitionsEnsure,
   partitionsRetain,
   // Settings are read when the job runs, so a worker without them still starts.
@@ -86,4 +94,9 @@ export const jobs: JobDefinition[] = [
   casesReleaseStale,
   // Rule 21 at the vendor after a biometric consent withdrawal (MOD-06-API-06, TRX-225).
   createFaceTemplateDelete({ deps: faceTemplateDeleteFromProcess }),
+  // Black Badge (MOD-06-WRK-02, TRX-231): the reminders, the refund of a refused application (the
+  // only refund path) and the liveness video purge; each port is read when each run starts.
+  badgeReminders,
+  createBadgeRefund({ refunds: badgeRefundsFromProcess }),
+  createLivenessPurge({ vendor: livenessVendorFromProcess }),
 ];
