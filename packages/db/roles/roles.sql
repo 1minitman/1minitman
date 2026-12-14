@@ -47,6 +47,16 @@ REVOKE ALL ON admin_recovery_codes, vendor_settings, offer_codes, offer_claims, 
 REVOKE ALL ON admin_test_destinations FROM app_api;
 -- The migration ledger belongs to the migration role alone.
 REVOKE ALL ON schema_migrations FROM app_api, app_admin_api, app_worker;
+-- The biometric template reference is read by the worker alone (TRX-199, P-0382): the two API
+-- roles may read every face_templates column but the sealed `vendor_template_ref_enc`. A column
+-- grant cannot narrow a table grant, so the table's SELECT is taken back and the other columns are
+-- granted by name. This runs after the blanket grant above, so every run takes it back again.
+REVOKE SELECT ON face_templates FROM app_api, app_admin_api;
+REVOKE SELECT (vendor_template_ref_enc) ON face_templates FROM app_api, app_admin_api;
+GRANT SELECT (user_id, vendor, dedupe_fingerprint, consent_record_id, created_at, rotated_at,
+              deleted_at, retained_for_ban, vendor_deleted_at)
+  ON face_templates TO app_api, app_admin_api;
+
 -- Member words (TRX-243, P-0442, GAP-MOD08-17): the admin API reads every column of these tables
 -- but the member-written text (messages.body, intro_messages.body and transcript,
 -- dm_requests.note, conversations.last_message_preview); admin access to member words goes
@@ -85,29 +95,13 @@ BEGIN
 END $$;
 -- What a member may change on their own rows (migration 0071, TRX-243; the row policies
 -- cp_member_update and messages_sender_update pick the row): on a participant row, their read
--- position, unread count, mute, archive and read-receipt choice; on a message they sent, its
--- body and deleted_at (the soft delete). Slot, read-only, hidden and safety columns are set by
--- definer functions and the worker; hidden_at is set by the block and unmatch flows and
--- messages.edited_at has no member action (MOD-08 plan §3.2), so neither is granted (migration
--- 0074, TRX-250). Same pattern: table UPDATE taken back, columns granted by name.
+-- position, unread count, mute, archive, hide and read-receipt choice; on a message they sent, its
+-- body, edited_at and deleted_at (the soft delete). Slot, read-only and safety columns are set by
+-- definer functions and the worker. Same pattern: table UPDATE taken back, columns granted by name.
 REVOKE UPDATE ON conversation_participants, messages FROM app_api;
-GRANT UPDATE (last_read_message_id, last_read_at, unread_count, muted_until, archived_at,
+GRANT UPDATE (last_read_message_id, last_read_at, unread_count, muted_until, archived_at, hidden_at,
               send_read_receipts) ON conversation_participants TO app_api;
-GRANT UPDATE (body, deleted_at) ON messages TO app_api;
--- What a member writes on insert (migration 0074, TRX-250; the row policies messages_send,
--- intro_messages_send and dm_requests_send pick the row): the member-chosen columns only. Server
--- columns take their defaults (created_at, safety_flags, safety_verdict, status, spam_score,
--- is_cross_border, expires_at, delete_after, kept) or are set by definer functions and the worker
--- (transcript, edited_at, deleted_at, responded_at). Messages are inserted through the parent, so
--- the parent's column grant is the one checked. A column named in an INSERT needs the grant even
--- when its value is DEFAULT, so the member API names its columns. A table-wide REVOKE takes the
--- column grants with it, so each run starts from the names below.
-REVOKE INSERT ON messages, intro_messages, dm_requests FROM app_api;
-GRANT INSERT (conversation_id, id, sender_id, kind, body, reply_to_id, effect_key, meetup_id)
-  ON messages TO app_api;
-GRANT INSERT (id, intro_session_id, sender_id, kind, body, media_id, duration_ms) ON intro_messages TO app_api;
-GRANT INSERT (id, conversation_id, sender_id, recipient_id, kind, note, group_id, replied_prompt_answer_id)
-  ON dm_requests TO app_api;
+GRANT UPDATE (body, edited_at, deleted_at) ON messages TO app_api;
 -- The environment marker (migration 0042, TRX-187): every login reads it, only the migration role
 -- writes it, so no app login can change what app_env() reports.
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON app_environment FROM app_api, app_admin_api, app_worker;
@@ -119,10 +113,17 @@ GRANT EXECUTE ON FUNCTION detach_monthly_partition(text, date) TO app_worker;
 -- The onboarding purge (migration 0022, GAP-MOD03-21): deletes an account still in onboarding and
 -- keeps its consent records under a pseudonym. The worker cannot change the ledger otherwise.
 GRANT EXECUTE ON FUNCTION purge_onboarding_user(uuid) TO app_worker;
+-- The international tab's opening-soon count (0066, MOD-07 rule 17): a count, never the rows.
+GRANT EXECUTE ON FUNCTION waitlist_count_outside(iso_country) TO app_api;
+-- mark_likes_seen() (migration 0068, TRX-246): only the member API's likes list calls it.
+GRANT EXECUTE ON FUNCTION mark_likes_seen(uuid[]) TO app_api;
 
 -- Migration 0007 revoked EXECUTE from PUBLIC on the functions below; these are the only callers.
 -- is_blocked_pair() is called by the profiles_read policy, so every role that reads profiles needs it.
 GRANT EXECUTE ON FUNCTION is_blocked_pair(uuid, uuid) TO app_api, app_admin_api, app_worker;
+-- has_current_consent() (migration 0054, TRX-208): only the member API's discovery count calls it,
+-- for deal-breakers on sensitive sets; no other role needs it.
+GRANT EXECUTE ON FUNCTION has_current_consent(uuid, consent_kind_t) TO app_api;
 -- The matching functions run as SECURITY DEFINER with an actor guard: the member API calls them
 -- with app.user_id set to the acting member; the worker calls them with no member context.
 -- The admin API does not call them (no grant).
@@ -130,9 +131,6 @@ GRANT EXECUTE ON FUNCTION record_reaction(uuid, uuid, reaction_t, uuid, feed_sur
 GRANT EXECUTE ON FUNCTION undo_reaction(uuid, uuid, text) TO app_api, app_worker;
 GRANT EXECUTE ON FUNCTION decide_intro(uuid, uuid, intro_decision_t) TO app_api, app_worker;
 GRANT EXECUTE ON FUNCTION unmatch(uuid, uuid) TO app_api, app_worker;
--- The intro message write path (migration 0074, TRX-250), same actor guard.
-GRANT EXECUTE ON FUNCTION send_intro_message(uuid, uuid, prompt_answer_kind_t, text, uuid, int, safety_verdict_t)
-  TO app_api, app_worker;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;
