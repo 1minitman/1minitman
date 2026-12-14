@@ -2,6 +2,8 @@ import { createAnalyticsModule } from './modules/analytics';
 import {
   createDiscoveryModule,
   createHideList,
+  createLikesSettings,
+  postgresLikesReader,
   postgresHiddenProfiles,
   noPendingActionCapture,
   postgresRestrictionCheck,
@@ -707,6 +709,12 @@ const app = createApp({
     discoveryReactions: discovery.reactions,
     // MOD-07-API-05: the hide list (H5).
     discoveryHideList: createHideList(postgresHiddenProfiles(database)),
+    // MOD-07-API-06: the likes summary and filter (the list and the match read come with the
+    // deck's follow-up, which wires the photo signer and the consent adapter).
+    discoveryLikesSettings: createLikesSettings({
+      reader: postgresLikesReader(database),
+      entitlements: memberEntitlements,
+    }),
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),

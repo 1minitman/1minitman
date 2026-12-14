@@ -138,3 +138,51 @@ export {
   postgresHiddenProfiles,
   postgresSpecProfileReader,
 } from './infrastructure/spec-profile-store';
+
+// MOD-07-API-06 (P-0432, TRX-246): likes, the likes filter and the match read.
+export {
+  createLikes,
+  createLikesSettings,
+  type LikeItem,
+  type LikeRow,
+  type Likes,
+  type LikesFilter,
+  type LikesPage,
+  type LikesQuery,
+  type LikesReader,
+  type LikesSettings,
+  type LikesSummary,
+  type UnreadBadge,
+} from './application/likes';
+export {
+  createMatchViews,
+  type MatchCard,
+  type MatchReader,
+  type MatchRow,
+  type MatchView,
+  type MatchViews,
+} from './application/match-view';
+export {
+  decodeLikesCursor,
+  DEFAULT_LIKES_FILTER,
+  encodeLikesCursor,
+  LIKES_PAGE_SIZE,
+  parseKinds,
+  SEE_WHO_ENTITLEMENT,
+  SORT_FILTER_ENTITLEMENT,
+  SORT_FILTER_UPSELL,
+} from './domain/likes';
+export {
+  mountLikesListRoute,
+  mountLikesRoutes,
+  mountMatchViewRoute,
+  type LikesListRoutesDeps,
+  type LikesRoutesDeps,
+  type MatchViewRoutesDeps,
+} from './http/likes-routes';
+export {
+  postgresLikesReader,
+  redisUnreadBadge,
+  unreadBadgeKey,
+} from './infrastructure/likes-store';
+export { postgresMatchReader } from './infrastructure/match-store';
