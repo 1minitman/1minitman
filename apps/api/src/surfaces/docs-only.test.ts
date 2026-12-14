@@ -33,12 +33,8 @@ const EXPECTED = [
   'GET /v1/discovery/deck',
   // MOD-07-API-05
   'GET /v1/specs/{userId}',
-  'POST /v1/specs/{userId}/hide',
-  'DELETE /v1/me/hidden/{userId}',
   // MOD-07-API-06
   'GET /v1/likes',
-  'GET /v1/likes/summary',
-  'PUT /v1/me/likes-filter',
   'GET /v1/matches/{id}',
   // MOD-07-API-07
   'PUT /v1/me/status',
