@@ -10,6 +10,7 @@ import {
 } from '@1minitman/db/schema';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import postgres from 'postgres';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
 import { testAppDeps } from '../../platform/observability/test-support';
@@ -24,12 +25,14 @@ import { postgresSafetyRisk, registerRiskExecutors } from './index';
 // carry this run's own hashes and documentation addresses.
 
 const url = process.env.ADMIN_DATABASE_URL;
+const ownerUrl = process.env.DATABASE_MIGRATION_URL;
 
 type Who = { adminId: string; sessionId: string; cookie: string };
 type Json = Record<string, unknown>;
 
-describe.skipIf(!url)('A17 risk on PostgreSQL', () => {
+describe.skipIf(!url || !ownerUrl)('A17 risk on PostgreSQL', () => {
   let database: Database;
+  let owner: postgres.Sql;
   let access: AdminAccess;
   let app: ReturnType<typeof createApp>;
   const run = crypto.randomUUID().slice(0, 8);
@@ -151,6 +154,7 @@ describe.skipIf(!url)('A17 risk on PostgreSQL', () => {
 
   beforeAll(async () => {
     database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 6 });
+    owner = postgres(ownerUrl ?? '', { max: 1, onnotice: () => {} });
     access = createAdminAccess({ appEnv: 'local', database });
     registerRiskExecutors(access.approvalRegistry);
     global = await makeAdmin('global', VIEWS, { kind: 'global' });
@@ -210,6 +214,7 @@ describe.skipIf(!url)('A17 risk on PostgreSQL', () => {
         }),
       url,
     );
+    await owner.end();
     await database.close();
   });
 
@@ -309,6 +314,62 @@ describe.skipIf(!url)('A17 risk on PostgreSQL', () => {
       money_report_members: [],
       warned_messages: [],
     });
+  });
+
+  test('new Gold abroad: accounts under 7 days old on Gold, their cross-border Direct Specs counted', async () => {
+    /** A member created `days` ago on `plan`, with its first 7 days' Direct Specs. */
+    const aged = async (country: string, days: number, plan: 'gold' | 'free') => {
+      const id = await member(country);
+      // Role, plan and verification are written as the owner, never through an app login (rule of
+      // #495, migration 0115); this moves to `setMemberRoleForTest` from `@1minitman/db/test-support`
+      // at the merge-up that brings it. A SUPER (Gold) member is verified (schema CHECK).
+      const gold = plan === 'gold';
+      await owner`
+        UPDATE users
+           SET plan = ${plan}::plan_t, role = ${gold ? 'SUPER' : 'BASIC'}::member_role_t,
+               is_verified = ${gold}, verified_at = ${gold ? new Date() : null},
+               status = 'active', onboarding_step = 10,
+               created_at = now() - make_interval(days => ${days})
+         WHERE id = ${id}::uuid`;
+      return id;
+    };
+    const ds = async (from: string, to: string, crossBorder: boolean, sentDaysAgo = 0) => {
+      const conv = await conversation(from, to);
+      await database.db.execute(sql`
+        INSERT INTO dm_requests (conversation_id, sender_id, recipient_id, kind, note, status,
+                                 is_cross_border, created_at, expires_at)
+        VALUES (${conv}::uuid, ${from}::uuid, ${to}::uuid, 'direct_spec', 'private note words',
+                'pending', ${crossBorder}, now() - make_interval(days => ${sentDaysAgo}),
+                now() + interval '14 days')`);
+    };
+    const fresh = await aged('GS', 3, 'gold');
+    await ds(fresh, await member('UM'), true);
+    await ds(fresh, await member('UM'), true, 1);
+    await ds(fresh, await member('GS'), false); // domestic: not counted
+    // Eight days old on Gold, its Direct Spec sent in its first week: too old to count.
+    const old = await aged('GS', 8, 'gold');
+    await ds(old, await member('UM'), true, 7);
+    // New, but not on Gold.
+    const plain = await aged('GS', 2, 'free');
+    await ds(plain, await member('UM'), true);
+
+    const view = await json(await call(global, 'GET', '/risk/cross-border?days=7&country=GS'));
+    expect(view.new_gold_abroad_limit).toBe(3);
+    expect(view.new_gold_abroad).toEqual([
+      {
+        member: { user_id: fresh, nickname: expect.any(String), country: 'GS', erased: false },
+        count: 2,
+      },
+    ]);
+    expect(JSON.stringify(view)).not.toContain('private note');
+
+    // Either side counts: a UM admin sees the GS sender, by id only; another country sees none.
+    const receiver = await json(await call(minorOutlying, 'GET', '/risk/cross-border?days=7'));
+    expect(receiver.new_gold_abroad).toEqual([
+      { member: { user_id: fresh, nickname: null, country: null, erased: false }, count: 2 },
+    ]);
+    const none = await json(await call(elsewhere, 'GET', '/risk/cross-border?days=7'));
+    expect(none.new_gold_abroad).toEqual([]);
   });
 
   test('related accounts: either way, highest confidence first; out of scope or unknown is 404', async () => {

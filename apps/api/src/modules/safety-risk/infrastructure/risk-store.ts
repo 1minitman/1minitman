@@ -263,6 +263,25 @@ export const postgresSafetyRisk = (deps: RiskStoreDeps): SafetyRisk => {
          WHERE e.kind = 'money_scam_pattern' AND e.created_at >= ${from}
            AND ${inCountries(filter, sql`u.country`)}
          GROUP BY 1 ORDER BY 1`);
+      // New Gold members sending Direct Specs abroad (owner decision, 14 Dec 2026, relayed by
+      // api-coordinator; GAP-MOD09-67): an account created within the last 7 days whose current
+      // plan is Gold (`users.plan`, the plan the entitlement service keeps for the member's
+      // grants), with its cross-border Direct Specs sent in its first 7 days, top 100. A member
+      // outside the admin's countries (the receiver was theirs) shows its id only.
+      const newGold = await db.execute<MemberRow & { count: number }>(sql`
+        SELECT u.id AS user_id, p.nickname, u.country::text AS country, ${ERASED('u')} AS erased,
+               count(*)::int AS count
+          FROM dm_requests d
+          JOIN users u ON u.id = d.sender_id
+          LEFT JOIN profiles p ON p.user_id = u.id
+          JOIN users r ON r.id = d.recipient_id
+         WHERE u.plan = 'gold' AND u.created_at > now() - interval '7 days'
+           AND d.kind = 'direct_spec' AND d.is_cross_border
+           AND d.created_at < u.created_at + interval '7 days'
+           AND ${inCountries(filter, sql`u.country`, sql`r.country`)}
+         GROUP BY u.id, p.nickname, u.country, u.status, u.deleted_at
+         ORDER BY count(*) DESC, u.id
+         LIMIT 100`);
       const money = await db.execute<MemberRow & { count: number }>(sql`
         SELECT u.id AS user_id, p.nickname, u.country::text AS country, ${ERASED('u')} AS erased,
                count(*)::int AS count
@@ -296,8 +315,13 @@ export const postgresSafetyRisk = (deps: RiskStoreDeps): SafetyRisk => {
          LIMIT 2000`);
       return {
         new_gold_abroad_limit: limit,
-        // No source defines a "new account" or when "Gold" is read (GAP-MOD09-67): none listed.
-        new_gold_abroad: [],
+        new_gold_abroad: newGold.map((row) => ({
+          // Visibility by the admin's own countries: a global admin narrowing to one sees all.
+          member: memberVisible(countryFilter(actor.scopes), row.country)
+            ? memberRef(row)
+            : { user_id: row.user_id, nickname: null, country: null, erased: false },
+          count: row.count,
+        })),
         filtered_dm_requests_by_day: [...filtered],
         money_scam_escalations_by_day: [...scams],
         money_report_members: money.map((row) => ({ member: memberRef(row), count: row.count })),
