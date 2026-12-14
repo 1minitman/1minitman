@@ -838,15 +838,15 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
       expect(leaks(text)).toEqual([]);
       assertNoUnmaskedPii(JSON.parse(text), subject(nigerian));
     }
-    // The search is real: each value is in the database.
-    const [stored] = (await database.db.execute(sql`
+    // The search is real: each value is in the database. Read as the owner: since 0080 (M6,
+    // TRX-253) the admin API has no grant on the hash or the token at all.
+    const owner = postgres(ownerUrl ?? '', { max: 1, onnotice: () => {} });
+    const [stored] = await owner<Record<string, string>[]>`
       SELECT (SELECT password_hash FROM password_credentials WHERE user_id = ${nigerian.id}::uuid) AS hash,
              (SELECT token FROM push_tokens WHERE user_id = ${nigerian.id}::uuid) AS token,
-             (SELECT vendor_session_id FROM liveness_sessions WHERE user_id = ${nigerian.id}::uuid) AS liveness`)) as unknown as Record<
-      string,
-      string
-    >[];
-    expect(stored).toEqual({
+             (SELECT vendor_session_id FROM liveness_sessions WHERE user_id = ${nigerian.id}::uuid) AS liveness`;
+    await owner.end();
+    expect({ ...stored }).toEqual({
       hash: seeded.passwordHash,
       token: seeded.pushToken,
       liveness: seeded.livenessRef,

@@ -1,0 +1,158 @@
+import { describe, expect, test } from 'bun:test';
+import { createMiddleware } from 'hono/factory';
+import type { MemberGuards } from '../../platform/auth/member';
+import type { AppEnv } from '../../platform/http/context';
+import { requestContext } from '../../platform/http/middleware';
+import { errorHandler } from '../../platform/http/problem';
+import { createRouter } from '../../platform/http/router';
+import { createLogger } from '../../platform/logger';
+import { createPolicyStore, staticPolicySource } from '../../platform/rate-limit';
+import { createMemoryRateLimiter } from '../../platform/rate-limit/rate-limiter';
+import { mountIntroRoutes, requestLanguage } from './http/intro-routes';
+import type { IntroService } from './infrastructure/intro-store';
+
+// The intro routes wired to their service (MOD-08-API-03, P-0446): the signed-in member, the path
+// id, the validated body, the request language, the message rate limit and 503 without a service.
+
+const MEMBER = '0190a8a4-0000-7000-8000-000000000001';
+const SESSION = '0190a8a4-0000-7000-8000-0000000000aa';
+const guards: MemberGuards = {
+  requireMember: () =>
+    createMiddleware<AppEnv>(async (c, next) => {
+      c.set('member', { memberId: MEMBER, sessionId: 's' });
+      await next();
+    }),
+  requireRecentAuth: () => createMiddleware<AppEnv>(async (_c, next) => next()),
+};
+
+/** The last router's policy store, loaded by the rate-limit test. */
+let policies: ReturnType<typeof createPolicyStore>;
+
+const appWith = (intros?: IntroService, maxMessages = 30) => {
+  const app = createRouter().basePath('/v1');
+  app.use('*', requestContext(createLogger('error')));
+  app.onError(errorHandler);
+  mountIntroRoutes(app, {
+    guards,
+    rateLimits: {
+      policies: (policies = createPolicyStore(
+        staticPolicySource([
+          {
+            key: 'messages.user',
+            scope: 'account',
+            maxRequests: maxMessages,
+            windowSeconds: 60,
+            lockoutSeconds: null,
+            algorithm: 'sliding_window',
+            isActive: true,
+          },
+        ]),
+      )),
+      limiter: createMemoryRateLimiter(),
+    },
+    ...(intros ? { intros } : {}),
+  });
+  return app;
+};
+
+const session = {
+  id: SESSION,
+  match_id: SESSION,
+  status: 'waiting',
+  my_opened_at: null,
+  other_opened_at: null,
+  started_at: null,
+  ends_at: null,
+  duration_s: 60,
+  untimed: false,
+  expires_at: '2027-03-02T12:00:00.000Z',
+  decide_by: null,
+  outcome: null,
+  messages: [],
+};
+const message = {
+  id: SESSION,
+  intro_session_id: SESSION,
+  sender_id: MEMBER,
+  kind: 'text' as const,
+  body: 'Hi',
+  media_id: null,
+  duration_ms: null,
+  created_at: '2027-03-01T12:00:00.000Z',
+};
+
+describe('the intro routes', () => {
+  test('open and message ask the service for the member, the session, the body and the language', async () => {
+    const calls: unknown[] = [];
+    const intros: IntroService = {
+      open: (member, id) => {
+        calls.push(['open', member, id]);
+        return Promise.resolve(session);
+      },
+      message: (member, id, input, locale) => {
+        calls.push(['message', member, id, input, locale]);
+        return Promise.resolve(message);
+      },
+    };
+    const app = appWith(intros);
+    const opened = await app.request(`/v1/intros/${SESSION}/open`, { method: 'POST' });
+    expect(opened.status).toBe(200);
+    const sent = await app.request(`/v1/intros/${SESSION}/message`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'accept-language': 'fr-FR,fr;q=0.9' },
+      body: JSON.stringify({ kind: 'text', body: 'Hi' }),
+    });
+    expect(sent.status).toBe(200);
+    expect(await sent.json()).toMatchObject({ kind: 'text', body: 'Hi' });
+    expect(calls).toEqual([
+      ['open', MEMBER, SESSION],
+      ['message', MEMBER, SESSION, { kind: 'text', body: 'Hi' }, 'fr'],
+    ]);
+    // An empty body or an unknown kind never reaches the service.
+    for (const body of [{ kind: 'text', body: '' }, { kind: 'gif' }]) {
+      const res = await app.request(`/v1/intros/${SESSION}/message`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(422);
+    }
+    expect(calls).toHaveLength(2);
+  });
+
+  test('the message route is rate limited per member (messages.user)', async () => {
+    const intros: IntroService = {
+      open: () => Promise.resolve(session),
+      message: () => Promise.resolve(message),
+    };
+    const app = appWith(intros, 1);
+    await policies.reload();
+    const send = () =>
+      app.request(`/v1/intros/${SESSION}/message`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ kind: 'text', body: 'Hi' }),
+      });
+    expect((await send()).status).toBe(200);
+    expect((await send()).status).toBe(429);
+  });
+
+  test('without a service both routes answer 503', async () => {
+    const app = appWith();
+    expect((await app.request(`/v1/intros/${SESSION}/open`, { method: 'POST' })).status).toBe(503);
+    const res = await app.request(`/v1/intros/${SESSION}/message`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'text', body: 'Hi' }),
+    });
+    expect(res.status).toBe(503);
+  });
+
+  test('the request language: the first tag’s primary subtag, else English', () => {
+    expect(requestLanguage('fr-FR,fr;q=0.9,en;q=0.8')).toBe('fr');
+    expect(requestLanguage('PCM')).toBe('pcm');
+    expect(requestLanguage('en;q=0.5')).toBe('en');
+    expect(requestLanguage('')).toBe('en');
+    expect(requestLanguage(undefined)).toBe('en');
+  });
+});

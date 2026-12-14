@@ -101,6 +101,14 @@ import {
 } from '../modules/media-moderation';
 import type { IdempotencyStore } from '../platform/idempotency';
 import {
+  mountChatListRoutes,
+  mountIntroRoutes,
+  mountSendRoutes,
+  type ChatReads,
+  type MessageSender,
+  type IntroService,
+} from '../modules/messaging';
+import {
   mountBadgeAdminRoutes,
   type BadgeAdminRoutesDeps,
   type BadgeReview,
@@ -280,11 +288,17 @@ export interface SurfaceDeps {
   /** MOD-03-API-03b: `PATCH /v1/me/onboarding`, `POST /v1/me/onboarding/complete`. Absent, 503. */
   memberOnboarding?: Onboarding;
   memberSetup?: MemberSetup;
+  /** MOD-08-API-05: the chat reads (list and search mounted). */
+  memberChat?: ChatReads;
+  /** MOD-08-API-06: the chat send. */
+  memberSend?: MessageSender;
   /** MOD-06-API-02: the badge overview and the member's vibes. Absent, the routes answer 503. */
   memberBadge?: BadgeStore;
   /** MOD-06-API-06: PM4; `verificationWithdrawn` runs after a withdrawal commits. */
   memberVerification?: VerificationStore;
   verificationWithdrawn?: (memberId: string) => Promise<void>;
+  /** MOD-08-API-03: intro open and message. Absent, both routes answer 503. */
+  memberIntros?: IntroService;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
@@ -382,6 +396,16 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       rateLimits: deps.rateLimits,
       ...(deps.discoveryReactions ? { reactions: deps.discoveryReactions } : {}),
     });
+    // MOD-08-API-05: the chat list and search.
+    mountChatListRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberChat ? { chat: deps.memberChat } : {}),
+    });
+    // MOD-08-API-06: the chat send.
+    mountSendRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberSend ? { sender: deps.memberSend } : {}),
+    });
     // MOD-06-API-02: B0 and B7.
     mountBadgeRoutes(router, {
       guards: deps.auth.member,
@@ -402,6 +426,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountLikesRoutes(router, {
       guards: deps.auth.member,
       ...(deps.discoveryLikesSettings ? { settings: deps.discoveryLikesSettings } : {}),
+    });
+    // MOD-08-API-03: intro open and message.
+    mountIntroRoutes(router, {
+      guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
+      ...(deps.memberIntros ? { intros: deps.memberIntros } : {}),
     });
     // Not built yet: in the document only, 404 at runtime (docs-only.ts).
     registerDocsOnlyMemberRoutes(router);

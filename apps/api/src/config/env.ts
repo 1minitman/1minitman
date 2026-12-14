@@ -87,6 +87,11 @@ const EnvSchema = z
      */
     R2_BUCKET_I18N_SNAPSHOTS: z.string().default(''),
     /**
+     * The R2 bucket for invoice PDFs (`<env>-invoice-documents`, P-0515). Only the name for now:
+     * MOD-10's invoice task reads it; empty locally.
+     */
+    R2_BUCKET_INVOICES: z.string().default(''),
+    /**
      * Messaging vendors (MOD-11-API-01, slice A). All optional: without the Resend or Termii
      * settings the sender prints on `local` and refuses every send elsewhere, and a webhook whose
      * signing secret is empty has no route. `infra/README.md` ("Messaging vendors") has the steps.
