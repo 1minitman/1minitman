@@ -152,6 +152,20 @@ describe.skipIf(!ready)('migration 0113: what MOD-10 rulings accept', () => {
     });
   });
 
+  test('GAP-MOD10-09: the four billing policies, per member (owner, 14 Dec 2026)', async () => {
+    const rows = await owner<
+      { key: string; scope: string; max: number; window: number; lockout: number | null }[]
+    >`
+      SELECT key, scope, max_requests AS max, window_seconds AS window, lockout_seconds AS lockout
+        FROM rate_limit_policies WHERE starts_with(key, 'billing.') ORDER BY key`;
+    expect(rows.map((r) => ({ ...r }))).toEqual([
+      { key: 'billing.checkout', scope: 'account', max: 10, window: 3600, lockout: null },
+      { key: 'billing.reads', scope: 'account', max: 60, window: 60, lockout: null },
+      { key: 'billing.restore', scope: 'account', max: 5, window: 3600, lockout: null },
+      { key: 'billing.trial', scope: 'account', max: 5, window: 86400, lockout: null },
+    ]);
+  });
+
   test('GAP-MOD10-08: the store links are public billing keys', async () => {
     const rows = await owner<{ key: string; value: string; public: boolean; group: string }[]>`
       SELECT key, value #>> '{}' AS value, is_public AS public, group_key AS group
