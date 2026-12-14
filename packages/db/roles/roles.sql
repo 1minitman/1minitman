@@ -54,7 +54,8 @@ REVOKE ALL ON schema_migrations FROM app_api, app_admin_api, app_worker;
 REVOKE SELECT ON face_templates FROM app_api, app_admin_api;
 REVOKE SELECT (vendor_template_ref_enc) ON face_templates FROM app_api, app_admin_api;
 GRANT SELECT (user_id, vendor, dedupe_fingerprint, consent_record_id, created_at, rotated_at,
-              deleted_at, retained_for_ban) ON face_templates TO app_api, app_admin_api;
+              deleted_at, retained_for_ban, vendor_deleted_at)
+  ON face_templates TO app_api, app_admin_api;
 
 -- The environment marker (migration 0042, TRX-187): every login reads it, only the migration role
 -- writes it, so no app login can change what app_env() reports.
@@ -118,10 +119,17 @@ GRANT EXECUTE ON FUNCTION detach_monthly_partition(text, date) TO app_worker;
 -- The onboarding purge (migration 0022, GAP-MOD03-21): deletes an account still in onboarding and
 -- keeps its consent records under a pseudonym. The worker cannot change the ledger otherwise.
 GRANT EXECUTE ON FUNCTION purge_onboarding_user(uuid) TO app_worker;
+-- The international tab's opening-soon count (0066, MOD-07 rule 17): a count, never the rows.
+GRANT EXECUTE ON FUNCTION waitlist_count_outside(iso_country) TO app_api;
+-- mark_likes_seen() (migration 0068, TRX-246): only the member API's likes list calls it.
+GRANT EXECUTE ON FUNCTION mark_likes_seen(uuid[]) TO app_api;
 
 -- Migration 0007 revoked EXECUTE from PUBLIC on the functions below; these are the only callers.
 -- is_blocked_pair() is called by the profiles_read policy, so every role that reads profiles needs it.
 GRANT EXECUTE ON FUNCTION is_blocked_pair(uuid, uuid) TO app_api, app_admin_api, app_worker;
+-- has_current_consent() (migration 0054, TRX-208): only the member API's discovery count calls it,
+-- for deal-breakers on sensitive sets; no other role needs it.
+GRANT EXECUTE ON FUNCTION has_current_consent(uuid, consent_kind_t) TO app_api;
 -- The matching functions run as SECURITY DEFINER with an actor guard: the member API calls them
 -- with app.user_id set to the acting member; the worker calls them with no member context.
 -- The admin API does not call them (no grant).
