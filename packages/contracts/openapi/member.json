@@ -4035,382 +4035,76 @@
           "verified_since"
         ]
       },
-      "MemberBilling": {
+      "LikesSummary": {
         "type": "object",
         "properties": {
-          "plan": {
-            "type": "string",
-            "enum": [
-              "free",
-              "premium",
-              "gold"
-            ]
-          },
-          "banner": {
-            "$ref": "#/components/schemas/BillingBanner"
-          },
-          "subscription": {
-            "$ref": "#/components/schemas/MemberSubscription"
-          },
-          "payment_method": {
-            "$ref": "#/components/schemas/MemberPaymentMethod"
-          },
-          "trial": {
-            "$ref": "#/components/schemas/MemberTrial"
-          },
-          "store_manage_url": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uri"
-          }
-        },
-        "required": [
-          "plan",
-          "banner",
-          "subscription",
-          "payment_method",
-          "trial",
-          "store_manage_url"
-        ]
-      },
-      "BillingBanner": {
-        "type": "string",
-        "enum": [
-          "on_hold",
-          "grace",
-          "trial",
-          "cancelled_ends_soon",
-          "switching_down",
-          "active",
-          "none"
-        ]
-      },
-      "MemberSubscription": {
-        "type": [
-          "object",
-          "null"
-        ],
-        "properties": {
-          "plan": {
-            "type": "string",
-            "enum": [
-              "premium",
-              "gold"
-            ]
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "trialing",
-              "active",
-              "grace",
-              "on_hold",
-              "cancelled",
-              "paused"
-            ]
-          },
-          "billed_via": {
-            "$ref": "#/components/schemas/BilledVia"
-          },
-          "current_period_end": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "cancel_at_period_end": {
-            "type": "boolean"
-          },
-          "grace_ends_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "trial_end": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "scheduled_plan": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "free",
-              "premium",
-              "gold",
-              null
-            ]
-          },
-          "scheduled_change_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "plan",
-          "status",
-          "billed_via",
-          "current_period_end",
-          "cancel_at_period_end",
-          "grace_ends_at",
-          "trial_end",
-          "scheduled_plan",
-          "scheduled_change_at"
-        ]
-      },
-      "BilledVia": {
-        "type": "string",
-        "enum": [
-          "app_store",
-          "google_play",
-          "flutterwave"
-        ]
-      },
-      "MemberPaymentMethod": {
-        "type": [
-          "object",
-          "null"
-        ],
-        "properties": {
-          "brand": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "last4": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "pattern": "^[0-9]{4}$"
-          },
-          "exp_month": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 1,
-            "maximum": 12
-          },
-          "exp_year": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "brand",
-          "last4",
-          "exp_month",
-          "exp_year"
-        ]
-      },
-      "MemberTrial": {
-        "type": [
-          "object",
-          "null"
-        ],
-        "properties": {
-          "started_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "ends_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "converted_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "cancelled_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "started_at",
-          "ends_at",
-          "converted_at",
-          "cancelled_at"
-        ]
-      },
-      "BillingHistoryPage": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/BillingHistoryItem"
-            }
-          },
-          "next_cursor": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "minLength": 1
-          },
-          "prev_cursor": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "minLength": 1
-          },
-          "has_more": {
-            "type": "boolean"
-          },
-          "count_estimate": {
+          "new_likes": {
             "type": "integer",
             "minimum": 0
+          },
+          "counts": {
+            "type": "object",
+            "properties": {
+              "like": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "somewhat": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "direct": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "like",
+              "somewhat",
+              "direct"
+            ]
           }
         },
         "required": [
-          "items",
-          "next_cursor",
-          "prev_cursor",
-          "has_more"
+          "new_likes",
+          "counts"
         ]
       },
-      "BillingHistoryItem": {
+      "LikesFilter": {
         "type": "object",
         "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
+          "sort": {
+            "$ref": "#/components/schemas/LikesSort"
           },
-          "occurred_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "purchase",
-              "renewal",
-              "upgrade",
-              "trial_conversion",
-              "refund",
-              "chargeback",
-              "chargeback_reversal"
-            ]
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "pending",
-              "requires_action",
-              "succeeded",
-              "failed",
-              "refunded",
-              "partially_refunded",
-              "disputed"
-            ]
-          },
-          "product": {
-            "type": "string"
-          },
-          "billed_via": {
-            "$ref": "#/components/schemas/BilledVia"
-          },
-          "amount_usd_cents": {
-            "type": "integer"
-          },
-          "proration_credit_usd_cents": {
-            "type": "integer"
-          },
-          "tax_usd_cents": {
-            "type": "integer"
-          },
-          "charged_amount_minor": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "charged_currency": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "card_brand": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "card_last4": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "invoice_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "invoice_number": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "kinds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LikesKind"
+            },
+            "minItems": 1,
+            "maxItems": 3
           }
         },
         "required": [
-          "id",
-          "occurred_at",
-          "kind",
-          "status",
-          "product",
-          "billed_via",
-          "amount_usd_cents",
-          "proration_credit_usd_cents",
-          "tax_usd_cents",
-          "charged_amount_minor",
-          "charged_currency",
-          "card_brand",
-          "card_last4",
-          "invoice_id",
-          "invoice_number"
+          "sort",
+          "kinds"
+        ],
+        "additionalProperties": false
+      },
+      "LikesSort": {
+        "type": "string",
+        "enum": [
+          "new",
+          "near",
+          "specs"
         ]
       },
-      "InvoicePdfLink": {
-        "type": "object",
-        "properties": {
-          "url": {
-            "type": "string",
-            "format": "uri"
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "url",
-          "expires_at"
+      "LikesKind": {
+        "type": "string",
+        "enum": [
+          "like",
+          "somewhat",
+          "direct"
         ]
       },
       "BadgePhoneChallenge": {
@@ -5487,84 +5181,12 @@
           }
         ]
       },
-      "LikesKind": {
-        "type": "string",
-        "enum": [
-          "like",
-          "somewhat",
-          "direct"
-        ]
-      },
       "LikesDirection": {
         "type": "string",
         "enum": [
           "received",
           "sent"
         ]
-      },
-      "LikesSort": {
-        "type": "string",
-        "enum": [
-          "new",
-          "near",
-          "specs"
-        ]
-      },
-      "LikesSummary": {
-        "type": "object",
-        "properties": {
-          "new_likes": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "counts": {
-            "type": "object",
-            "properties": {
-              "like": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "somewhat": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "direct": {
-                "type": "integer",
-                "minimum": 0
-              }
-            },
-            "required": [
-              "like",
-              "somewhat",
-              "direct"
-            ]
-          }
-        },
-        "required": [
-          "new_likes",
-          "counts"
-        ]
-      },
-      "LikesFilter": {
-        "type": "object",
-        "properties": {
-          "sort": {
-            "$ref": "#/components/schemas/LikesSort"
-          },
-          "kinds": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LikesKind"
-            },
-            "minItems": 1,
-            "maxItems": 3
-          }
-        },
-        "required": [
-          "sort",
-          "kinds"
-        ],
-        "additionalProperties": false
       },
       "MatchView": {
         "type": "object",
@@ -12424,199 +12046,19 @@
         }
       }
     },
-    "/v1/me/billing": {
-      "get": {
+    "/v1/specs/{userId}/hide": {
+      "post": {
         "tags": [
-          "Member billing"
+          "Discovery"
         ],
         "security": [
           {
             "memberToken": []
           }
         ],
-        "x-rate-limit-policy": "billing.reads",
-        "summary": "The member's billing",
-        "description": "BL1: the plan, the live subscription and where it is billed, the banner the app shows, the saved web card (brand, last four and expiry only), the trial and the store link. 403 `restricted` while a restriction is live.",
-        "responses": {
-          "200": {
-            "description": "The billing state.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MemberBilling"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`restricted`: Account restricted",
-            "x-problem-codes": [
-              "restricted"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
-            "x-problem-codes": [
-              "dependency_unavailable"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/me/billing/history": {
-      "get": {
-        "tags": [
-          "Member billing"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": "billing.reads",
-        "summary": "The member's payments",
-        "description": "BL2: the money ledger, newest first, with the receipt of each row once issued. Keyset pages. Only the deployment's own environment: sandbox rows never show in production.",
-        "parameters": [
-          {
-            "schema": {
-              "type": "number",
-              "default": 50
-            },
-            "required": false,
-            "name": "limit",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1
-            },
-            "required": false,
-            "name": "cursor",
-            "in": "query"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "A page of payments.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BillingHistoryPage"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`validation`: Validation failed",
-            "x-problem-codes": [
-              "validation"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
-            "x-problem-codes": [
-              "dependency_unavailable"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/me/invoices/{id}/pdf": {
-      "get": {
-        "tags": [
-          "Member billing"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": "billing.reads",
-        "summary": "A receipt PDF",
-        "description": "A short-lived link to one of the member's own receipts. 404 `not_found` for any other invoice; 409 `not_rendered` while the PDF is being made.",
+        "x-rate-limit-policy": null,
+        "summary": "Hide a member from My Specs (D4)",
+        "description": "The member is not told; reversible in H5 (rule 22). Naturally idempotent.",
         "parameters": [
           {
             "schema": {
@@ -12624,20 +12066,13 @@
               "format": "uuid"
             },
             "required": true,
-            "name": "id",
+            "name": "userId",
             "in": "path"
           }
         ],
         "responses": {
-          "200": {
-            "description": "The link.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InvoicePdfLink"
-                }
-              }
-            }
+          "204": {
+            "description": "Hidden."
           },
           "401": {
             "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
@@ -12666,10 +12101,198 @@
               }
             }
           },
-          "409": {
-            "description": "`not_rendered`: Not rendered",
+          "500": {
+            "description": "`internal`: Internal error",
             "x-problem-codes": [
-              "not_rendered"
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/hidden/{userId}": {
+      "delete": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Show a hidden member again (H5)",
+        "description": "Naturally idempotent.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "userId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Shown again."
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/likes/summary": {
+      "get": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "New likes and counts per kind (D1 tab badge, D7F)",
+        "responses": {
+          "200": {
+            "description": "The summary.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LikesSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/likes-filter": {
+      "put": {
+        "tags": [
+          "Discovery"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Save the likes sort and filter (D7F)",
+        "description": "Needs `likes.sort_filter` (rule 20). Naturally idempotent.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LikesFilter"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LikesFilter"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`entitlement`: Entitlement required",
+            "x-problem-codes": [
+              "entitlement"
             ],
             "content": {
               "application/problem+json": {
@@ -12696,19 +12319,6 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
-            "x-problem-codes": [
-              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {
@@ -14421,150 +14031,6 @@
         }
       }
     },
-    "/v1/specs/{userId}/hide": {
-      "post": {
-        "tags": [
-          "Discovery"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "Hide a member from My Specs (D4)",
-        "description": "The member is not told; reversible in H5 (rule 22). Naturally idempotent.",
-        "x-1mm-status": "not-built",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "userId",
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Hidden."
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`not_found`: Not found",
-            "x-problem-codes": [
-              "not_found"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/me/hidden/{userId}": {
-      "delete": {
-        "tags": [
-          "Discovery"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "Show a hidden member again (H5)",
-        "description": "Naturally idempotent.",
-        "x-1mm-status": "not-built",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "userId",
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Shown again."
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`not_found`: Not found",
-            "x-problem-codes": [
-              "not_found"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/likes": {
       "get": {
         "tags": [
@@ -14622,151 +14088,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LikesPage"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`entitlement`: Entitlement required",
-            "x-problem-codes": [
-              "entitlement"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`validation`: Validation failed",
-            "x-problem-codes": [
-              "validation"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/likes/summary": {
-      "get": {
-        "tags": [
-          "Discovery"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "New likes and counts per kind (D1 tab badge, D7F)",
-        "x-1mm-status": "not-built",
-        "responses": {
-          "200": {
-            "description": "The summary.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LikesSummary"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
-            "x-problem-codes": [
-              "unauthenticated",
-              "session_expired"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "`internal`: Internal error",
-            "x-problem-codes": [
-              "internal"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/me/likes-filter": {
-      "put": {
-        "tags": [
-          "Discovery"
-        ],
-        "security": [
-          {
-            "memberToken": []
-          }
-        ],
-        "x-rate-limit-policy": null,
-        "summary": "Save the likes sort and filter (D7F)",
-        "description": "Needs `likes.sort_filter` (rule 20). Naturally idempotent.",
-        "x-1mm-status": "not-built",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LikesFilter"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Saved.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LikesFilter"
                 }
               }
             }
