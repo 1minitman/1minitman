@@ -262,6 +262,10 @@ GRANT EXECUTE ON FUNCTION member_profile_shown(uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION dealbreaker_match_count(uuid, uuid[]) TO app_api;
 -- nickname_is_held() answers the nickname change's held check (definer, 0007 actor guard).
 GRANT EXECUTE ON FUNCTION nickname_is_held(text) TO app_api, app_worker;
+-- Migration 0123 (TRX-306): shared_spec_keys() is the shared-spec readers' one way to another
+-- member's answers in a shared set, consent-gated ones under both consents (definer, 0007 actor
+-- guard). Only the member API reads shared specs.
+GRANT EXECUTE ON FUNCTION shared_spec_keys(uuid, uuid) TO app_api;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;

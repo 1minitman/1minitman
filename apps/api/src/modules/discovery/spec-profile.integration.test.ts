@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { sql } from 'drizzle-orm';
+import postgres from 'postgres';
 import { postgresHiddenProfiles, postgresSpecProfileReader, visibleToViewer } from './index';
 
 // D4's reads and the hide list on PostgreSQL (MOD-07-API-05, P-0431; rules 18 and 22), as the
@@ -9,12 +10,18 @@ import { postgresHiddenProfiles, postgresSpecProfileReader, visibleToViewer } fr
 
 const memberUrl = process.env.DATABASE_URL;
 const adminUrl = process.env.ADMIN_DATABASE_URL;
+// Clean-up only: `consent_records` is append-only (as in preferences.integration.test.ts).
+const ownerUrl = process.env.DATABASE_MIGRATION_URL;
 const run = crypto.randomUUID().slice(0, 8);
 // Option-set keys take letters and underscores only (`^[a-z_]{2,40}$`): digits become letters.
 const tag = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)]!);
 const SET = `t_${tag}_smoking`;
+/** Consent-gated (faith) and not shown on the profile, like the seeded faith set. */
+const FAITH = `t_${tag}_faith`;
 
-describe.skipIf(!memberUrl || !adminUrl)('the spec profile on PostgreSQL (MOD-07-API-05)', () => {
+const ready = Boolean(memberUrl && adminUrl && ownerUrl);
+
+describe.skipIf(!ready)('the spec profile on PostgreSQL (MOD-07-API-05)', () => {
   let database: Database;
   let admin: Database;
   let n = 0;
@@ -33,19 +40,31 @@ describe.skipIf(!memberUrl || !adminUrl)('the spec profile on PostgreSQL (MOD-07
       INSERT INTO option_sets (key, label_key, needs_consent, multi_select, premium_only,
                                can_be_dealbreaker)
       VALUES (${SET}, 'test.smoking', NULL, false, false, true)`);
+    await admin.db.execute(sql`
+      INSERT INTO option_sets (key, label_key, needs_consent, multi_select, premium_only,
+                               can_be_dealbreaker, show_on_profile)
+      VALUES (${FAITH}, 'test.faith', 'faith', false, false, false, false)`);
     const opts = await admin.db.execute<{ id: number; key: string }>(sql`
       INSERT INTO options (set_key, key, label_key, sort, is_prefer_not_to_say)
       VALUES (${SET}, 'never', 'test.never', 1, false),
-             (${SET}, 'pnts', 'test.pnts', 9, true)
+             (${SET}, 'pnts', 'test.pnts', 9, true),
+             (${FAITH}, 'christian', 'test.christian', 1, false)
       RETURNING id, key`);
     for (const row of opts) options[row.key] = Number(row.id);
   });
   afterAll(async () => {
+    const owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
+    await owner.begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      await tx`DELETE FROM consent_records
+                 WHERE user_id IN (SELECT id FROM users WHERE email LIKE ${`spec.${run}.%`})`;
+    });
+    await owner.end();
     await withSharedTablesLock(
       () => admin.db.execute(sql`DELETE FROM users WHERE email LIKE ${`spec.${run}.%`}`),
       adminUrl,
     );
-    await admin.db.execute(sql`DELETE FROM option_sets WHERE key = ${SET}`);
+    await admin.db.execute(sql`DELETE FROM option_sets WHERE key IN (${SET}, ${FAITH})`);
     await admin.db.execute(sql`DELETE FROM vibe_tags WHERE slug LIKE ${`%-${run}`}`);
     await database.close();
     await admin.close();
@@ -178,6 +197,39 @@ describe.skipIf(!memberUrl || !adminUrl)('the spec profile on PostgreSQL (MOD-07
     }
     expect(await reader().sharedSpecKeys(viewer, target)).toEqual([`${SET}:never`]);
     expect(await reader().config('discovery.distance_bands_km')).toBeDefined();
+  });
+
+  test('a shared consent-gated spec shows only while both members consent now (GAP-MOD04-18)', async () => {
+    const viewer = await member();
+    const target = await member();
+    for (const id of [viewer, target]) {
+      await admin.db.execute(sql`
+        INSERT INTO profile_answers (user_id, option_id, set_key)
+        VALUES (${id}::uuid, ${options.never!}, ${SET}), (${id}::uuid, ${options.christian!}, ${FAITH})`);
+    }
+    // Each record a second after the one before, so the latest never ties.
+    let tick = 0;
+    const consent = (id: string, action: 'granted' | 'withdrawn') => {
+      tick += 1;
+      return admin.db.execute(sql`
+        INSERT INTO consent_records (user_id, kind, action, version, screen_code, created_at)
+        VALUES (${id}::uuid, 'faith', ${action}::consent_action_t, 'v1', 'P2',
+                now() + make_interval(secs => ${tick}::int))`);
+    };
+    const keys = () => reader().sharedSpecKeys(viewer, target);
+    const neither = await keys();
+    await consent(viewer, 'granted');
+    const viewerOnly = await keys();
+    await consent(target, 'granted');
+    const both = await keys();
+    await consent(target, 'withdrawn');
+    const withdrawn = await keys();
+    expect({ neither, viewerOnly, both, withdrawn }).toEqual({
+      neither: [`${SET}:never`],
+      viewerOnly: [`${SET}:never`],
+      both: [`${FAITH}:christian`, `${SET}:never`],
+      withdrawn: [`${SET}:never`],
+    });
   });
 
   test('hide: gone from the spec read and from the deck source; unhide brings both back; repeats are fine', async () => {

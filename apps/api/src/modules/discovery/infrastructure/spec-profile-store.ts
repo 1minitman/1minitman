@@ -95,21 +95,16 @@ export const postgresSpecProfileReader = (database: Database): SpecProfileReader
         ).map((row) => row.slug),
       ),
     sharedSpecKeys: (viewerId, targetId) =>
-      as(viewerId, async (tx) =>
-        (
-          await rows<{ key: string }>(
-            tx,
-            sql`
-            SELECT mine.set_key || ':' || o.key AS key
-              FROM profile_answers mine
-              JOIN profile_answers theirs ON theirs.option_id = mine.option_id
-              JOIN options o ON o.id = mine.option_id
-             WHERE mine.user_id = ${viewerId}::uuid AND theirs.user_id = ${targetId}::uuid
-               AND NOT o.is_prefer_not_to_say
-             ORDER BY mine.set_key, o.sort, o.key`,
-          )
-        ).map((row) => row.key),
-      ),
+      // The other member's consent-gated answers are not readable through profile_answers
+      // (migration 0077): shared_spec_keys() (migration 0123, TRX-306) returns the keys both hold,
+      // a consent-gated one only under both members' current consent, in the order shown.
+      as(viewerId, async (tx) => {
+        const [row] = await rows<{ keys: string[] | null }>(
+          tx,
+          sql`SELECT shared_spec_keys(${viewerId}::uuid, ${targetId}::uuid) AS keys`,
+        );
+        return row?.keys ?? [];
+      }),
     config: async (key) => {
       const [row] = await database.db.execute<{ value: unknown }>(
         sql`SELECT value FROM remote_config WHERE key = ${key}`,

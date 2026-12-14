@@ -3,6 +3,7 @@ import { createDatabase, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
 import { sql } from 'drizzle-orm';
+import postgres from 'postgres';
 import {
   postgresLikesReader,
   postgresMatchReader,
@@ -16,9 +17,11 @@ import {
 const memberUrl = process.env.DATABASE_URL;
 const adminUrl = process.env.ADMIN_DATABASE_URL;
 const redisUrl = process.env.REDIS_URL;
+// Clean-up only: `consent_records` is append-only (as in preferences.integration.test.ts).
+const ownerUrl = process.env.DATABASE_MIGRATION_URL;
 const run = crypto.randomUUID().slice(0, 8);
 
-describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
+describe.skipIf(!memberUrl || !adminUrl || !redisUrl || !ownerUrl)(
   'likes and the match read (MOD-07-API-06)',
   () => {
     let database: Database;
@@ -31,6 +34,13 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       admin = createDatabase({ url: adminUrl!, surface: 'admin', appEnv: 'local' });
     });
     afterAll(async () => {
+      const owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
+      await owner.begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`DELETE FROM consent_records
+                   WHERE user_id IN (SELECT id FROM users WHERE email LIKE ${`likes.${run}.%`})`;
+      });
+      await owner.end();
       await withSharedTablesLock(
         () => admin.db.execute(sql`DELETE FROM users WHERE email LIKE ${`likes.${run}.%`}`),
         adminUrl,
@@ -256,6 +266,63 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       await reader.markSeen(y, m2!.id);
       expect(await seen2()).toEqual({ a: true, b: true });
       expect(await reader.config('discovery.distance_bands_km')).toBeDefined();
+    });
+
+    test('a shared consent-gated spec counts in the specs order and shows on the match only under both consents (GAP-MOD04-18)', async () => {
+      const me = await member();
+      const sharer = await member();
+      const newer = await member();
+      await react(sharer, me, 'like', 20);
+      await react(newer, me, 'like', 10);
+      const [a, b] = me < sharer ? [me, sharer] : [sharer, me];
+      const [m] = await admin.db.execute<{ id: string }>(sql`
+        INSERT INTO matches (user_a, user_b, kind, intro_expires_at)
+        VALUES (${a}::uuid, ${b}::uuid, 'match', now() + interval '1 day')
+        RETURNING id::text AS id`);
+      // Consent-gated (faith) and not shown on the profile, like the seeded faith set.
+      const FAITH = `t_${run.replace(/[0-9]/g, (d) => 'abcdefghij'[Number(d)]!)}_lkfaith`;
+      await admin.db.execute(sql`
+        INSERT INTO option_sets (key, label_key, needs_consent, multi_select, premium_only,
+                                 can_be_dealbreaker, show_on_profile)
+        VALUES (${FAITH}, 'test.faith', 'faith', false, false, false, false)`);
+      try {
+        const [opt] = await admin.db.execute<{ id: number }>(sql`
+          INSERT INTO options (set_key, key, label_key, sort)
+          VALUES (${FAITH}, 'christian', 'test.christian', 1) RETURNING id`);
+        for (const user of [me, sharer]) {
+          await admin.db.execute(sql`
+            INSERT INTO profile_answers (user_id, option_id, set_key)
+            VALUES (${user}::uuid, ${Number(opt!.id)}, ${FAITH})`);
+        }
+        // Each record a second after the one before, so the latest never ties.
+        let tick = 0;
+        const consent = (id: string, action: 'granted' | 'withdrawn') => {
+          tick += 1;
+          return admin.db.execute(sql`
+            INSERT INTO consent_records (user_id, kind, action, version, screen_code, created_at)
+            VALUES (${id}::uuid, 'faith', ${action}::consent_action_t, 'v1', 'P2',
+                    now() + make_interval(secs => ${tick}::int))`);
+        };
+        const seen = async () => ({
+          specs: (await likes().received(me, { ...page, sort: 'specs' })).rows.map((r) => r.userId),
+          match: (await postgresMatchReader(database).match(me, m!.id))!.other.sharedSpecs,
+        });
+        await consent(me, 'granted');
+        const oneSide = await seen();
+        await consent(sharer, 'granted');
+        const both = await seen();
+        await consent(me, 'withdrawn');
+        const withdrawn = await seen();
+        expect({ oneSide, both, withdrawn }).toEqual({
+          // No shared key counts: the newest like first.
+          oneSide: { specs: [newer, sharer], match: [] },
+          both: { specs: [sharer, newer], match: [`${FAITH}:christian`] },
+          withdrawn: { specs: [newer, sharer], match: [] },
+        });
+      } finally {
+        await admin.db.execute(sql`DELETE FROM profile_answers WHERE set_key = ${FAITH}`);
+        await admin.db.execute(sql`DELETE FROM option_sets WHERE key = ${FAITH}`);
+      }
     });
 
     test('the tab badge key goes', async () => {

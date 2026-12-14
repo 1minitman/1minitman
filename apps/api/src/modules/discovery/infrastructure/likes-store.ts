@@ -39,7 +39,8 @@ const ORDER: Record<LikesSort, SQL> = {
   new: sql`l.created_at DESC, l.from_user_id`,
   // From coarse points only; a member who hides distance sorts last, so the order reveals nothing.
   near: sql`distance_km ASC NULLS LAST, l.created_at DESC, l.from_user_id`,
-  // The count orders only: sensitive answers are never shown by it.
+  // The count orders only: sensitive answers are never shown by it. It is shared_spec_keys()
+  // (migration 0123, TRX-306): a consent-gated key counts only under both members' consent.
   specs: sql`shared DESC, l.created_at DESC, l.from_user_id`,
 };
 
@@ -86,11 +87,7 @@ export const postgresLikesReader = (database: Database): LikesReader => {
                  ${cardColumns},
                  CASE WHEN p.show_distance AND p.location IS NOT NULL AND v.location IS NOT NULL
                       THEN ST_Distance(p.location, v.location) END AS distance_km,
-                 (SELECT count(*) FROM profile_answers mine
-                    JOIN profile_answers theirs ON theirs.option_id = mine.option_id
-                    JOIN options o ON o.id = mine.option_id
-                   WHERE mine.user_id = ${memberId}::uuid AND theirs.user_id = l.from_user_id
-                     AND NOT o.is_prefer_not_to_say) AS shared,
+                 cardinality(shared_spec_keys(${memberId}::uuid, l.from_user_id)) AS shared,
                  count(*) OVER ()::int AS total
             FROM v_likes_received l
             JOIN profiles p ON p.user_id = l.from_user_id
