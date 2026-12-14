@@ -3,6 +3,7 @@ import type { JobDefinition } from '../platform/job';
 import { adminBreakGlassExpire } from './admin-break-glass-expire';
 import { adminGrantsExpireAudit } from './admin-grants-expire-audit';
 import { approvalsExpire } from './approvals-expire';
+import { billingSync } from './billing-sync';
 import { badgeAutodecide } from './badge-autodecide';
 import { auditVerifyChain } from './audit-verify-chain';
 import { badgeReminders } from './badge-reminders';
@@ -30,6 +31,8 @@ import { createNotificationsDeliver } from './notifications-deliver';
 import { partitionsEnsure } from './partitions-ensure';
 import { partitionsRetain } from './partitions-retain';
 import { createVendorHealth } from './vendor-health';
+import { cooldownsPurge } from './cooldowns-purge';
+import { quotaReset } from './quota-reset';
 
 export { pendingJobs } from './pending';
 
@@ -50,6 +53,9 @@ export const jobs: JobDefinition[] = [
     storage: mediaStorageFromProcess,
     faceMatcher: placeholderFaceMatcherFromProcess,
   }) as JobDefinition,
+  // MOD-07-WRK-01 (P-0435): feed.refill waits for the deck's wiring follow-up (pending).
+  cooldownsPurge,
+  quotaReset,
   partitionsEnsure,
   partitionsRetain,
   // Settings are read when the job runs, so a worker without them still starts.
@@ -59,6 +65,8 @@ export const jobs: JobDefinition[] = [
   }),
   auditVerifyChain,
   approvalsExpire,
+  // MOD-10-API-03 (P-0508, TRX-296): RevenueCat events, polled every minute (0116).
+  billingSync,
   // MOD-06-WRK-01 (P-0418, TRX-230): the Black Badge auto-decision sweep.
   badgeAutodecide,
   // Member auth (MOD-03-WRK-01).
