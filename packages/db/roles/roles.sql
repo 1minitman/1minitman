@@ -90,6 +90,15 @@ GRANT EXECUTE ON FUNCTION undo_reaction(uuid, uuid, text) TO app_api, app_worker
 GRANT EXECUTE ON FUNCTION decide_intro(uuid, uuid, intro_decision_t) TO app_api, app_worker;
 GRANT EXECUTE ON FUNCTION unmatch(uuid, uuid) TO app_api, app_worker;
 
+-- Age checks (MOD-09-API-05, P-0502, migration 0112): the member API writes nothing here directly
+-- (the ID goes through submit_age_check(), a guarded definer) and reads, under row-level security,
+-- its own requests' columns the member is shown. REVOKE ALL also takes back any column grant, so
+-- the read columns are granted again after it; the admin API and the worker keep the blanket grant.
+REVOKE ALL ON age_verification_requests FROM app_api;
+GRANT SELECT (id, user_id, status, due_at, submitted_at, created_at, member_message_key)
+  ON age_verification_requests TO app_api;
+GRANT EXECUTE ON FUNCTION submit_age_check(uuid, uuid, text) TO app_api;
+
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;
 GRANT SELECT ON mv_admin_daily_kpis_by_country, mv_active_users_daily, store_installs_daily, api_request_ip_rollups TO app_readonly;

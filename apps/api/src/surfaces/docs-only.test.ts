@@ -27,8 +27,6 @@ const EXPECTED = [
   // MOD-09-API-04
   'POST /v1/reports',
   'GET /v1/me/reports',
-  // MOD-09-API-05
-  'POST /v1/me/age-check',
   // MOD-07-API-02
   'GET /v1/discovery/deck',
   // MOD-07-API-05

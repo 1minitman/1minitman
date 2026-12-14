@@ -1699,6 +1699,7 @@
   "admin.config.notification.flag_killed": "Kill switch turned off: {flag}",
   "admin.config.notification.vendor_rotate": "Secret rotation approved: {vendor}",
   "admin.safety.notification.watched_case_decided": "A case you watch was decided",
+  "admin.safety.notification.age_check_submitted": "A member sent the ID for your age check",
   "admin.approvals.action.config.flag.create": "Add a feature flag",
   "admin.approvals.action.config.flag.update": "Change a feature flag",
   "admin.approvals.action.config.flag.kill": "Turn a kill switch off",

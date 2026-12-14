@@ -1,6 +1,5 @@
 import {
   abuseRulePackRoute,
-  ageCheckSubmitRoute,
   badgeFixRoute,
   badgeLivenessResultRoute,
   badgeLivenessSessionRoute,
@@ -58,8 +57,6 @@ export const DOCS_ONLY_MEMBER_ROUTES = [
   // MOD-09-API-04
   reportCreateRoute,
   myReportsRoute,
-  // MOD-09-API-05 (the age-check upload, GAP-MOD09-02)
-  ageCheckSubmitRoute,
   // MOD-07-API-02
   discoveryDeckRoute,
   // MOD-07-API-05

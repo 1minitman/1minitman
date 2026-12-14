@@ -139,6 +139,7 @@ import {
 } from './platform/rate-limit';
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
+import { postgresAgeCheckSubmitter } from './modules/safety-age-check';
 import {
   ENTITLEMENTS_CHANGED_EVENT,
   postgresBadgeStore,
@@ -717,6 +718,8 @@ const app = createApp({
       standing: createStandingService({ store: postgresStandingStore(database) }),
       appeals: createAppealService({ store: postgresStandingStore(database) }),
     },
+    // MOD-09-API-05 (P-0502): the member's ID for an age check, through submit_age_check().
+    memberAgeCheck: postgresAgeCheckSubmitter(database),
     memberAnnouncements: createMemberAnnouncements(database),
     memberPushTokens: createMemberPushTokens(database),
     memberPreferences: createMemberPreferences(database),
