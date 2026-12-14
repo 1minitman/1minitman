@@ -106,6 +106,24 @@ describe.skipIf(!ready)('migration 0105: MOD-09 foreign keys that a deletion can
     });
   });
 
+  test('outside erasure, an update cannot take the member off a person report (23514)', async () => {
+    await rolledBack(async (tx) => {
+      const [reporter, reported] = [await member(tx), await member(tx)];
+      const report = await personReport(tx, reporter, reported);
+      expect(
+        await sqlState(() =>
+          tx.savepoint((sp) => sp`UPDATE reports SET reported_user_id = NULL WHERE id = ${report}`),
+        ),
+      ).toBe('23514');
+      // Other updates of a person report are unaffected.
+      expect(
+        await sqlState(() =>
+          tx.savepoint((sp) => sp`UPDATE reports SET status = 'triaged' WHERE id = ${report}`),
+        ),
+      ).toBe('ok');
+    });
+  });
+
   test("an admin's removal hands their claimed case back to the queue", async () => {
     await rolledBack(async (tx) => {
       const [reviewer, subject] = [await admin(tx), await member(tx)];
@@ -125,6 +143,24 @@ describe.skipIf(!ready)('migration 0105: MOD-09 foreign keys that a deletion can
       >`
         SELECT status::text, claimed_by::text, claimed_at::text FROM moderation_cases WHERE id = ${kase!.id}`;
       expect(row).toEqual({ status: 'queued', claimed_by: null, claimed_at: null });
+    });
+  });
+
+  test('a claim with no claimer is still refused (23514); only a removed claimer is released', async () => {
+    await rolledBack(async (tx) => {
+      const subject = await member(tx);
+      const [kase] = await tx<{ id: string }[]>`
+        INSERT INTO moderation_cases (kind, subject_user_id, source_table, source_id, sla_due_at)
+        VALUES ('report', ${subject}, 'reports', ${crypto.randomUUID()}, now() + interval '1 hour')
+        RETURNING id::text`;
+      expect(
+        await sqlState(() =>
+          tx.savepoint(
+            (sp) => sp`UPDATE moderation_cases SET status = 'claimed', claimed_by = NULL
+                        WHERE id = ${kase!.id}`,
+          ),
+        ),
+      ).toBe('23514');
     });
   });
 
