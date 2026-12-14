@@ -82,7 +82,7 @@ afterAll(async () => {
 });
 
 describe.skipIf(!ready)('0102 · the age check catalogue', () => {
-  test('age_checks.view_document: sensitive, reason and step-up every time, held by super_admin alone (rule 25)', async () => {
+  test('age_checks.view_document: sensitive, reason and step-up every time, held by super_admin (rule 25) and trust_safety_lead (owner, 14 Dec 2026)', async () => {
     const [permission] = await owner`
       SELECT domain, is_sensitive, requires_reason, requires_approval, requires_reauth,
              (SELECT array_agg(r.key ORDER BY r.key) FROM admin_role_permissions rp
@@ -95,16 +95,16 @@ describe.skipIf(!ready)('0102 · the age check catalogue', () => {
       requires_reason: true,
       requires_approval: false,
       requires_reauth: true,
-      roles: ['super_admin'],
+      roles: ['super_admin', 'trust_safety_lead'],
     });
   });
 
-  test('cases.age_check_due_days is not set (JSON null), not public, in group safety', async () => {
+  test('cases.age_check_due_days is 7 (owner, 14 Dec 2026), not public, in group safety', async () => {
     const [key] = await owner`
-      SELECT jsonb_typeof(value) AS type, value_type, is_public, unit, group_key
+      SELECT value::text AS value, value_type, is_public, unit, group_key
         FROM remote_config WHERE key = 'cases.age_check_due_days'`;
     expect({ ...key }).toEqual({
-      type: 'null',
+      value: '7',
       value_type: 'int',
       is_public: false,
       unit: 'days',
@@ -112,20 +112,21 @@ describe.skipIf(!ready)('0102 · the age check catalogue', () => {
     });
   });
 
-  test('decision_reasons takes the age_check domain, one domain CHECK, no codes seeded', async () => {
+  test("decision_reasons takes the age_check domain, one domain CHECK, the owner's two codes seeded", async () => {
     const domains = await owner<{ def: string }[]>`
       SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
        WHERE conrelid = 'decision_reasons'::regclass AND contype = 'c'
          AND pg_get_constraintdef(oid) LIKE '%media_reject%'`;
-    const [codes] = await owner<{ count: number }[]>`
-      SELECT count(*)::int AS count FROM decision_reasons WHERE domain = 'age_check'`;
+    const codes = await owner<Record<string, unknown>[]>`
+      SELECT code, category, label_key, member_message_key, is_permanent, is_active
+        FROM decision_reasons WHERE domain = 'age_check' ORDER BY sort`;
     const inserts = await Promise.all(
       ['age_check', 'not_a_domain'].map(async (domain) => {
         try {
           await rolledBack(
             (tx) => tx`
               INSERT INTO decision_reasons (domain, code, label_key)
-              VALUES (${domain}, 'possible_minor', 'test.label')`,
+              VALUES (${domain}, 'test_only_code', 'test.label')`,
           );
           return 'ok';
         } catch (error) {
@@ -133,9 +134,17 @@ describe.skipIf(!ready)('0102 · the age check catalogue', () => {
         }
       }),
     );
-    expect({ checks: domains.length, codes: codes!.count, inserts }).toEqual({
+    const reason = (code: string) => ({
+      code,
+      category: null,
+      label_key: `reason.age_check.${code}`,
+      member_message_key: `age_check.${code}`,
+      is_permanent: false,
+      is_active: true,
+    });
+    expect({ checks: domains.length, codes: codes.map((row) => ({ ...row })), inserts }).toEqual({
       checks: 1,
-      codes: 0,
+      codes: [reason('possible_minor'), reason('age_unclear')],
       inserts: ['ok', '23514'],
     });
   });

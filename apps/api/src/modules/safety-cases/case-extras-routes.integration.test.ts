@@ -16,7 +16,6 @@ import { adminScopes, createAdminAccess, type AdminAccess } from '../admin-acces
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import { createQueueRegistry } from '../review-queue';
 import { createCaseExtras, createSafetyCasesModule, type RestrictionPort } from './index';
-import { AGE_CHECK_DUE_DAYS_KEY } from './infrastructure/age-check-store';
 
 // MOD-09-API-06b (P-0490; GAP-MOD09-06, TRX-282) through the served app: the watch, QA and
 // age-check routes behind their guards (`cases.read`, `cases.assign`, `cases.claim`), their
@@ -28,7 +27,8 @@ const url = process.env.ADMIN_DATABASE_URL;
 
 type Who = { adminId: string; cookie: string };
 type Json = Record<string, unknown>;
-const CODE = 'possible_minor_r';
+// A seeded age-check reason (migration 0102, owner decision 14 Dec 2026).
+const CODE = 'possible_minor';
 
 describe.skipIf(!url)('A14 watch, QA and age-check routes', () => {
   let database: Database;
@@ -41,7 +41,6 @@ describe.skipIf(!url)('A14 watch, QA and age-check routes', () => {
   const admins: string[] = [];
   const roleIds: string[] = [];
   const members: string[] = [];
-  let savedDays: string;
   let reviewer: Who;
   let decider: Who;
   let readOnly: Who;
@@ -135,15 +134,6 @@ describe.skipIf(!url)('A14 watch, QA and age-check routes', () => {
     ]);
     decider = await makeAdmin('decider', ['cases.read', 'cases.claim', 'cases.assign']);
     readOnly = await makeAdmin('reader', ['cases.read']);
-    const [row] = await database.db.execute<{ text: string }>(sql`
-      SELECT value::text AS text FROM remote_config WHERE key = ${AGE_CHECK_DUE_DAYS_KEY}`);
-    savedDays = row!.text;
-    await database.db.execute(sql`
-      UPDATE remote_config SET value = '14'::jsonb WHERE key = ${AGE_CHECK_DUE_DAYS_KEY}`);
-    await database.db.execute(sql`
-      INSERT INTO decision_reasons (domain, code, label_key, member_message_key)
-      VALUES ('age_check', ${CODE}, 'reason.age_check.test', 'age_check.test')
-      ON CONFLICT DO NOTHING`);
     const base = testAppDeps();
     const scopesOf = (adminId: string, permission: string) =>
       adminScopes(database, adminId, permission);
@@ -187,11 +177,6 @@ describe.skipIf(!url)('A14 watch, QA and age-check routes', () => {
   afterAll(async () => {
     await withAdminTx(database, async (tx) => {
       const ids = sql`${`{${members.join(',')}}`}::uuid[]`;
-      await tx.execute(sql`
-        UPDATE remote_config SET value = ${savedDays}::text::jsonb WHERE key = ${AGE_CHECK_DUE_DAYS_KEY}`);
-      await tx.execute(
-        sql`DELETE FROM decision_reasons WHERE domain = 'age_check' AND code = ${CODE}`,
-      );
       await tx.execute(sql`DELETE FROM age_verification_requests WHERE user_id = ANY(${ids})`);
       await tx.execute(
         sql`DELETE FROM media_assets WHERE kind = 'evidence' AND user_id = ANY(${ids})`,
@@ -277,7 +262,7 @@ describe.skipIf(!url)('A14 watch, QA and age-check routes', () => {
 
   test('the age check through the routes: request 200, decide passed 200, a failed ban sent for approval 202', async () => {
     const asked = await reportCase({ claimedBy: reviewer.adminId });
-    const request = { reason_code: CODE, member_message_key: 'age_check.test', reason };
+    const request = { reason_code: CODE, member_message_key: `age_check.${CODE}`, reason };
     const opened = await call(reviewer, 'POST', `/cases/${asked.caseId}/age-check`, request);
     const view = await json(opened);
     await database.db.execute(sql`
@@ -329,7 +314,7 @@ describe.skipIf(!url)('A14 watch, QA and age-check routes', () => {
           reviewer,
           'POST',
           `/cases/${caseId}/age-check`,
-          { reason_code: CODE, member_message_key: 'age_check.test', reason },
+          { reason_code: CODE, member_message_key: `age_check.${CODE}`, reason },
           bareApp,
         )
       ).status,
@@ -348,7 +333,7 @@ describe.skipIf(!url)('A14 watch, QA and age-check routes', () => {
 
   test('POST /age-checks/{id}/document: the signed link with no-store under age_checks.view_document; a reader and a case reviewer without the key are 403, nothing audited', async () => {
     const asked = await reportCase({ claimedBy: reviewer.adminId });
-    const request = { reason_code: CODE, member_message_key: 'age_check.test', reason };
+    const request = { reason_code: CODE, member_message_key: `age_check.${CODE}`, reason };
     const view = await json(
       await call(reviewer, 'POST', `/cases/${asked.caseId}/age-check`, request),
     );
