@@ -247,6 +247,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: 1500,
     group: 'appeals',
   },
+  'appeals.restricted_text_max': {
+    valueType: 'int',
+    isPublic: true,
+    permissionKey: 'config.remote',
+    unit: 'characters',
+    min: 1,
+    max: 1500,
+    group: 'appeals',
+  },
   'appeals.sla_hours': {
     valueType: 'int',
     isPublic: false,
@@ -1086,6 +1095,15 @@ export const REMOTE_CONFIG_KEYS = {
   },
   'safety.ack_target_minutes': {
     valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'safety',
+  },
+  'safety.sanction_durations': {
+    valueType: 'json',
     isPublic: false,
     permissionKey: 'config.remote',
     unit: null,
