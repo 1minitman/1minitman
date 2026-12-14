@@ -56,8 +56,8 @@ describe.skipIf(!databaseTestsReady)('auth.onboarding.purge', () => {
       INSERT INTO devices (user_id, fingerprint_hash, platform)
       VALUES (${id}, ${digest()}, 'android') RETURNING id`;
     await worker.sql`
-      INSERT INTO sessions (user_id, device_id, auth_method, absolute_expires_at)
-      VALUES (${id}, ${device!.id}, 'password', now() + interval '90 days')`;
+      INSERT INTO sessions (user_id, device_id, auth_method, absolute_expires_at, client_kind)
+      VALUES (${id}, ${device!.id}, 'password', now() + interval '90 days', 'app')`;
     await worker.sql`
       INSERT INTO otp_challenges (purpose, channel, user_id, destination_hash, code_hash,
                                   expires_at, max_attempts)
