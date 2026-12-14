@@ -130,7 +130,9 @@ export interface SendIntroMessageInput {
 /**
  * Why `send_intro_message()` refused. Nothing was written.
  * - `not_participant`: no such session, or the sender is not one of its pair (42501);
- * - `not_live`: the session is not live (55000), the API's 409 `conversation_not_live`;
+ * - `not_live`: the session is not live or its match not active (55000), the API's 409
+ *   `conversation_not_live`; also a pair with an active block (42501 'blocked', migration 0081),
+ *   so a sender never learns they were blocked;
  * - `media_not_owned`: the media is not a `voice_intro` asset of the sender (42501);
  * - `already_sent`: the sender already sent their one intro message (23505, rule 3).
  */
@@ -146,6 +148,8 @@ export type IntroMessageRow = typeof introMessages.$inferSelect;
 const sendRefusalOf = (error: unknown): SendIntroMessageRefusal => {
   const pg = pgError(error);
   if (pg?.code === '55000' && pg.message === 'intro not live') return 'not_live';
+  // A block reads as not live (TRX-254): the sender must never learn they were blocked.
+  if (pg?.code === '42501' && pg.message === 'blocked') return 'not_live';
   if (pg?.code === '42501' && pg.message === 'media not owned') return 'media_not_owned';
   if (pg?.code === '23505' && pg.constraint === 'intro_messages_intro_session_id_sender_id_key')
     return 'already_sent';
@@ -220,7 +224,8 @@ export type UnmatchResult =
 
 /**
  * `unmatch(p_match, p_user)` [TR §8.2], rule 19: ends an active match (`unmatched`), closes its
- * live conversation (`closed_reason` `unmatched`) and writes the `unmatched` pair cooldown both
+ * live conversation (`closed_reason` `unmatched`), expires its waiting, live or ended intro
+ * session (migration 0081) and writes the `unmatched` pair cooldown both
  * ways for `unmatch.cooldown_days`. A match that is no longer active is left as it is (`ok`).
  */
 export const unmatch = async (tx: Tx, input: UnmatchInput): Promise<UnmatchResult> => {
@@ -293,60 +298,6 @@ export const openIntro = async (tx: Tx, input: OpenIntroInput): Promise<OpenIntr
       ? { ok: true, firstOpen: row.first_open, started: row.started }
       : { ok: false, refusal: row.outcome };
   } catch (error) {
-    return { ok: false, refusal: refusalOf(error) };
-  }
-};
-
-// ---- The intro skip (migration 0085, MOD-08-API-04, P-0448; TRX-258) ----
-
-export interface SkipIntroInput {
-  sessionId: string;
-  /** The member skipping: the access token's subject, never a request value. */
-  userId: string;
-  /** The skipper's `chat.open_conversations`; null is unlimited. */
-  slotLimit: number | null;
-}
-
-/**
- * What `skip_intro()` did. On `ok` the match conversation is open with both participant rows and
- * the skipper holds a slot; the intro is settled as `skipped_to_chat`. Otherwise nothing changed:
- * - `blocked`, `match_ended`, `expired`: the intro is no longer there (the API's 404);
- * - `already_decided`: decided, or the pair already has a live thread (409);
- * - `conversation_limit` (53400): the skipper has no slot left (403);
- * - `not_participant`: no such session, or not one of its pair (42501).
- */
-export type SkipIntroResult =
-  | { ok: true; conversationId: string }
-  | {
-      ok: false;
-      refusal:
-        | 'blocked'
-        | 'match_ended'
-        | 'expired'
-        | 'already_decided'
-        | 'conversation_limit'
-        | 'not_participant';
-    };
-
-export const skipIntro = async (tx: Tx, input: SkipIntroInput): Promise<SkipIntroResult> => {
-  try {
-    const rows = await tx.transaction((savepoint) =>
-      savepoint.execute<{
-        outcome: 'skipped_to_chat' | 'blocked' | 'match_ended' | 'expired' | 'already_decided';
-        conversation_id: string | null;
-      }>(sql`
-        SELECT outcome, conversation_id::text AS conversation_id
-          FROM skip_intro(${input.sessionId}::uuid, ${input.userId}::uuid, ${input.slotLimit}::int)`),
-    );
-    const row = rows[0]!;
-    return row.outcome === 'skipped_to_chat'
-      ? { ok: true, conversationId: row.conversation_id! }
-      : { ok: false, refusal: row.outcome };
-  } catch (error) {
-    const pg = pgError(error);
-    if (pg?.code === '53400' && pg.message === 'conversation limit') {
-      return { ok: false, refusal: 'conversation_limit' };
-    }
     return { ok: false, refusal: refusalOf(error) };
   }
 };

@@ -64,10 +64,11 @@ const messagesOf = async (tx: Tx, conversationId: string, where: SQL, limit: num
            ${iso(sql`m.created_at`)} AS created_at, ${micros(sql`m.created_at`)} AS cursor_key,
            ${iso(sql`m.deleted_at`)} AS deleted_at,
            coalesce((SELECT json_agg(json_build_object(
-                      'id', a.id, 'mediaId', a.media_id, 'ownerId', ma.user_id,
+                      'id', a.id, 'mediaId', a.media_id, 'ownerId', m.sender_id,
                       'position', a.position) ORDER BY a.position)
-                       FROM message_attachments a JOIN media_assets ma ON ma.id = a.media_id
-                      WHERE a.conversation_id = m.conversation_id AND a.message_id = m.id),
+                       FROM message_attachments a
+                      WHERE a.conversation_id = m.conversation_id AND a.message_id = m.id
+                        AND m.sender_id IS NOT NULL),
                     '[]'::json) AS attachments,
            coalesce((SELECT json_agg(json_build_object(
                       'messageId', r.message_id, 'userId', r.user_id, 'emoji', r.emoji,
@@ -287,15 +288,15 @@ export const postgresChatReader = (database: Database): ChatReader => {
         }>(
           tx,
           sql`
-          SELECT a.id::text AS id, a.media_id::text AS media_id, ma.user_id::text AS owner_id,
+          SELECT a.id::text AS id, a.media_id::text AS media_id, m.sender_id::text AS owner_id,
                  a.position, a.message_id::text AS message_id, m.kind::text AS kind,
                  ${iso(sql`a.message_created_at`)} AS created_at,
                  ${micros(sql`a.message_created_at`)} AS cursor_key
             FROM message_attachments a
             JOIN messages m ON m.conversation_id = a.conversation_id AND m.id = a.message_id
                            AND m.created_at = a.message_created_at
-            JOIN media_assets ma ON ma.id = a.media_id
            WHERE a.conversation_id = ${conversationId}::uuid AND m.deleted_at IS NULL
+             AND m.sender_id IS NOT NULL
              ${olderThan(sql`a.message_created_at`, sql`a.id`, after)}
            ORDER BY a.message_created_at DESC, a.id DESC
            LIMIT ${limit}`,

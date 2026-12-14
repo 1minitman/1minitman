@@ -47,6 +47,48 @@ REVOKE ALL ON admin_recovery_codes, vendor_settings, offer_codes, offer_claims, 
 REVOKE ALL ON admin_test_destinations FROM app_api;
 -- The migration ledger belongs to the migration role alone.
 REVOKE ALL ON schema_migrations FROM app_api, app_admin_api, app_worker;
+-- The biometric template reference is read by the worker alone (TRX-199, P-0382): the two API
+-- roles may read every face_templates column but the sealed `vendor_template_ref_enc`. A column
+-- grant cannot narrow a table grant, so the table's SELECT is taken back and the other columns are
+-- granted by name. This runs after the blanket grant above, so every run takes it back again.
+-- The member API does not read `dedupe_fingerprint` either (migration 0077, TRX-252): the
+-- de-duplication runs in the worker. Its writes are PM4's withdrawal alone, which marks the row
+-- deleted (`deleted_at`); creating, rotating and deleting a template are the worker's. The row
+-- policies of 0077 confine both to the member's own row.
+REVOKE SELECT ON face_templates FROM app_api, app_admin_api;
+REVOKE SELECT (vendor_template_ref_enc) ON face_templates FROM app_api, app_admin_api;
+REVOKE SELECT (dedupe_fingerprint) ON face_templates FROM app_api;
+GRANT SELECT (user_id, vendor, dedupe_fingerprint, consent_record_id, created_at, rotated_at,
+              deleted_at, retained_for_ban, vendor_deleted_at) ON face_templates TO app_admin_api;
+GRANT SELECT (user_id, vendor, consent_record_id, created_at, rotated_at, deleted_at,
+              retained_for_ban, vendor_deleted_at) ON face_templates TO app_api;
+REVOKE INSERT, UPDATE, DELETE ON face_templates FROM app_api;
+GRANT UPDATE (deleted_at) ON face_templates TO app_api;
+-- What a member may write on the MOD-04 profile-detail and MOD-06 verification tables (migration
+-- 0077, TRX-252; its row policies pick the member's own rows). Same pattern as above: the table
+-- privilege is taken back and the columns the member stores write are granted by name. Review,
+-- processing and decision columns are written by the worker and the console (BYPASSRLS roles,
+-- table grants unchanged). Commands no member store performs are taken back whole.
+REVOKE INSERT, UPDATE, DELETE ON media_assets FROM app_api;
+GRANT INSERT (id, user_id, kind, storage_key, mime_type, bytes, sha256) ON media_assets TO app_api;
+GRANT UPDATE (mime_type, bytes, status, face_match, deleted_at, purge_after) ON media_assets TO app_api;
+REVOKE UPDATE ON profile_media, profile_answers, profile_languages, profile_vibes FROM app_api;
+REVOKE INSERT, UPDATE, DELETE ON prompt_answers FROM app_api;
+GRANT INSERT (user_id, prompt_id, position, kind, text_answer, media_id, voice_duration_ms)
+  ON prompt_answers TO app_api;
+GRANT UPDATE (prompt_id, kind, text_answer, media_id, voice_duration_ms, transcript,
+              moderation_status, moderation_labels, removed_at, removed_by_kind, undo_until)
+  ON prompt_answers TO app_api;
+REVOKE DELETE ON partner_preferences FROM app_api;
+REVOKE UPDATE, DELETE ON nickname_history FROM app_api;
+REVOKE INSERT, UPDATE, DELETE ON badge_applications FROM app_api;
+GRANT INSERT (user_id, trigger_surface) ON badge_applications TO app_api;
+GRANT UPDATE (status, steps_done, current_step, submitted_at, payment_transaction_id, sla_due_at,
+              reminder_sent_at, updated_at) ON badge_applications TO app_api;
+REVOKE UPDATE, DELETE ON liveness_sessions FROM app_api;
+GRANT UPDATE (status, completed_at, sent_to_manual_review) ON liveness_sessions TO app_api;
+REVOKE UPDATE, DELETE ON verification_records FROM app_api;
+
 -- Member words (TRX-243, P-0442, GAP-MOD08-17): the admin API reads every column of these tables
 -- but the member-written text (messages.body, intro_messages.body and transcript,
 -- dm_requests.note, conversations.last_message_preview); admin access to member words goes
@@ -112,6 +154,100 @@ GRANT INSERT (id, conversation_id, sender_id, recipient_id, kind, note, group_id
 -- writes it, so no app login can change what app_env() reports.
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON app_environment FROM app_api, app_admin_api, app_worker;
 
+-- Member identity and profile bounds (P-0459, TRX-251; access review P-0443 H5 and H2). A column
+-- grant cannot narrow a table grant, so each table privilege is taken back and the columns the
+-- member API uses are granted by name; a column added later is granted to nobody until it is
+-- listed here. This runs after the blanket grant above, so every run takes it back again.
+--   users: no `email` for app_api (read it through member_id_by_email / member_email, migration
+--   0076); no write to status, role, plan or is_verified (onboarding ends through
+--   complete_onboarding).
+REVOKE SELECT, INSERT, UPDATE ON users FROM app_api;
+GRANT SELECT (id, email_verified_at, first_name, last_name, status, role, plan, is_verified,
+              verified_at, signup_path, onboarding_step, onboarding_completed_at, onboarding_draft,
+              locale, country, signup_country_hint, last_active_at, deletion_scheduled_for,
+              deleted_at, role_recomputed_at, created_at, updated_at) ON users TO app_api;
+GRANT INSERT (id, email, email_verified_at, first_name, last_name, status, onboarding_step,
+              signup_path, locale) ON users TO app_api;
+GRANT UPDATE (first_name, last_name, onboarding_draft, onboarding_step, locale, email_verified_at,
+              updated_at) ON users TO app_api;
+--   profiles: no write to is_hidden or hidden_reason (moderation and trust and safety, on the admin
+--   and worker logins), birth_date once created, incognito, show_distance, profile_strength
+--   (set_profile_strength, 0076) or premium_sections_done. spotlight_opt_out is the member's own
+--   MF6 switch.
+REVOKE INSERT, UPDATE ON profiles FROM app_api;
+GRANT UPDATE (nickname, nickname_is_default, nickname_changed_at, gender, interested_in, intention,
+              bio, height_cm, relationship_history, job_title, employer, show_employer, industry_id,
+              location, location_source, location_precise_ok, city_id, city_name, country,
+              timezone, location_updated_at, presence_pref, status_note, status_note_expires_at,
+              spotlight_opt_out, version, updated_at) ON profiles TO app_api;
+GRANT INSERT (user_id, nickname, nickname_is_default, birth_date, birth_date_locked_at, gender,
+              interested_in, intention) ON profiles TO app_api;
+
+-- Admin credentials and the audit chain are not the member API's (P-0459; P-0443 H7,
+-- GAP-DB05-07). The partitions of admin_audit_log carry their own grants from the blanket grant,
+-- so each existing one is taken back too; a partition made later is covered when this file runs
+-- again (the partition hygiene of P-0443 L2 is its own task).
+REVOKE ALL ON admin_users, admin_sessions, admin_mfa_factors, admin_trusted_devices,
+              admin_login_attempts, admin_security_alerts, admin_user_roles, admin_roles,
+              admin_role_permissions, admin_permissions, admin_approvals, admin_exports,
+              admin_macros, admin_saved_views, admin_notifications, admin_audit_chain_runs
+  FROM app_api;
+-- (`pending_actions` is the member's own resume state, B0's gates, MOD-06: it stays with app_api.)
+REVOKE INSERT ON admin_audit_log FROM app_api;
+REVOKE SELECT ON v_admin_effective_permissions, v_admin_mfa_gaps, v_role_drift, v_offer_pool_stock
+  FROM app_api;
+REVOKE USAGE, SELECT, UPDATE ON SEQUENCE admin_audit_chain_seq FROM app_api;
+DO $$
+DECLARE part regclass;
+BEGIN
+  FOR part IN SELECT inhrelid::regclass FROM pg_inherits WHERE inhparent = 'admin_audit_log'::regclass LOOP
+    EXECUTE format('REVOKE INSERT, UPDATE, DELETE ON %s FROM app_api', part);
+  END LOOP;
+END $$;
+
+-- Migration 0080 (TRX-253, P-0462): member writes bounded to the columns each member route sets,
+-- and admin reads kept off secret columns. Each pairs with a row policy in 0080; a column grant
+-- cannot narrow a table grant, so the table privilege is taken back first, after the blanket grant.
+-- M1 · Data export requests: the member files one; the worker builds and updates it.
+REVOKE INSERT, UPDATE, DELETE ON data_export_requests FROM app_api;
+GRANT INSERT (user_id, requested_on, privacy_request_id) ON data_export_requests TO app_api;
+-- M5 · Trusted contacts: added waiting for the contact's opt-in; the descriptive fields edited;
+-- removal sets removed_at.
+REVOKE INSERT, UPDATE, DELETE ON trusted_contacts FROM app_api;
+GRANT INSERT (user_id, name, phone, channel, relationship) ON trusted_contacts TO app_api;
+GRANT UPDATE (name, relationship, channel, removed_at, updated_at) ON trusted_contacts TO app_api;
+-- L6 · Blocks are kept: a member ends one by setting unblocked_at. Inbox items are written by the
+-- worker; a member marks them read.
+REVOKE UPDATE, DELETE ON blocks FROM app_api;
+GRANT UPDATE (unblocked_at, unblock_via) ON blocks TO app_api;
+REVOKE INSERT, UPDATE, DELETE ON inbox_items FROM app_api;
+GRANT UPDATE (read_at) ON inbox_items TO app_api;
+-- M6 · The admin API reads no credential hash, token or payment token reference.
+REVOKE SELECT ON password_credentials, refresh_tokens, otp_challenges, push_tokens, payment_methods
+  FROM app_admin_api;
+GRANT SELECT (user_id, set_at, breach_checked_at, must_change, updated_at)
+  ON password_credentials TO app_admin_api;
+GRANT SELECT (id, session_id, issued_at, expires_at, used_at, replaced_by) ON refresh_tokens TO app_admin_api;
+GRANT SELECT (id, purpose, channel, user_id, destination_hash, destination_hint, new_email, expires_at,
+              attempts, max_attempts, sends, last_sent_at, locked_until, consumed_at, provider,
+              provider_msg_id, device_id, ip, created_at)
+  ON otp_challenges TO app_admin_api;
+GRANT SELECT (id, user_id, device_id, provider, platform, os_permission, is_active, last_success_at,
+              invalidated_at, created_at, token_last4)
+  ON push_tokens TO app_admin_api;
+GRANT SELECT (id, user_id, provider, method, card_brand, exp_month, exp_year, is_default, created_at,
+              updated_at, removed_at)
+  ON payment_methods TO app_admin_api;
+-- L3 · The member API takes no numbers from the audit chain sequence.
+REVOKE ALL ON SEQUENCE admin_audit_chain_seq FROM app_api;
+-- L4 · PostGIS's spatial reference table is read-only to every app role.
+DO $$
+BEGIN
+  IF to_regclass('public.spatial_ref_sys') IS NOT NULL THEN
+    REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON spatial_ref_sys FROM app_api, app_admin_api, app_worker;
+  END IF;
+END $$;
+
 -- The two DDL actions the worker may perform, through SECURITY DEFINER functions: creating
 -- partitions (migration 0006) and dropping expired ones (migration 0008, TRX-055).
 GRANT EXECUTE ON FUNCTION ensure_monthly_partitions(text, date, int) TO app_worker;
@@ -119,10 +255,17 @@ GRANT EXECUTE ON FUNCTION detach_monthly_partition(text, date) TO app_worker;
 -- The onboarding purge (migration 0022, GAP-MOD03-21): deletes an account still in onboarding and
 -- keeps its consent records under a pseudonym. The worker cannot change the ledger otherwise.
 GRANT EXECUTE ON FUNCTION purge_onboarding_user(uuid) TO app_worker;
+-- The international tab's opening-soon count (0066, MOD-07 rule 17): a count, never the rows.
+GRANT EXECUTE ON FUNCTION waitlist_count_outside(iso_country) TO app_api;
+-- mark_likes_seen() (migration 0068, TRX-246): only the member API's likes list calls it.
+GRANT EXECUTE ON FUNCTION mark_likes_seen(uuid[]) TO app_api;
 
 -- Migration 0007 revoked EXECUTE from PUBLIC on the functions below; these are the only callers.
 -- is_blocked_pair() is called by the profiles_read policy, so every role that reads profiles needs it.
 GRANT EXECUTE ON FUNCTION is_blocked_pair(uuid, uuid) TO app_api, app_admin_api, app_worker;
+-- has_current_consent() (migration 0054, TRX-208): only the member API's discovery count calls it,
+-- for deal-breakers on sensitive sets; no other role needs it.
+GRANT EXECUTE ON FUNCTION has_current_consent(uuid, consent_kind_t) TO app_api;
 -- The matching functions run as SECURITY DEFINER with an actor guard: the member API calls them
 -- with app.user_id set to the acting member; the worker calls them with no member context.
 -- The admin API does not call them (no grant).
@@ -131,8 +274,6 @@ GRANT EXECUTE ON FUNCTION undo_reaction(uuid, uuid, text) TO app_api, app_worker
 GRANT EXECUTE ON FUNCTION decide_intro(uuid, uuid, intro_decision_t) TO app_api, app_worker;
 -- MOD-08-API-03 (P-0446, TRX-247, migration 0079): opening the intro, from the member API only.
 GRANT EXECUTE ON FUNCTION open_intro(uuid, uuid, boolean) TO app_api;
--- MOD-08-API-04 (P-0448, TRX-258, migration 0085): the intro skip, from the member API only.
-GRANT EXECUTE ON FUNCTION skip_intro(uuid, uuid, int) TO app_api;
 GRANT EXECUTE ON FUNCTION unmatch(uuid, uuid) TO app_api, app_worker;
 -- read_watermark() (migration 0082, TRX-255): only the member API's thread read calls it.
 GRANT EXECUTE ON FUNCTION read_watermark(uuid) TO app_api;
@@ -144,6 +285,35 @@ GRANT EXECUTE ON FUNCTION acquire_conversation_slot(uuid, uuid, int) TO app_api;
 -- The intro message write path (migration 0074, TRX-250), same actor guard.
 GRANT EXECUTE ON FUNCTION send_intro_message(uuid, uuid, prompt_answer_kind_t, text, uuid, int, safety_verdict_t)
   TO app_api, app_worker;
+-- Migration 0075 (TRX-249): the match read's seen flag (member API only), and the quota spend,
+-- which runs as definer with the same actor guard (member API and worker).
+GRANT EXECUTE ON FUNCTION mark_match_seen(uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION spend_spec_view(uuid, date) TO app_api, app_worker;
+-- feed_impressions partitions are reached through the parent only (0075): the table-wide grant at
+-- the top of this file gave them back, so take them off again on every run.
+DO $$
+DECLARE p record;
+BEGIN
+  FOR p IN SELECT c.relname FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
+            WHERE i.inhparent = 'public.feed_impressions'::regclass
+  LOOP
+    PERFORM restrict_partition_privileges('feed_impressions', p.relname);
+  END LOOP;
+END $$;
+-- The identity and profile paths the member API keeps (migration 0076, P-0459).
+GRANT EXECUTE ON FUNCTION member_id_by_email(citext) TO app_api;
+GRANT EXECUTE ON FUNCTION member_email(uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION complete_onboarding(uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION set_profile_strength(uuid, smallint) TO app_api, app_admin_api, app_worker;
+GRANT EXECUTE ON FUNCTION withdraw_verification(uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION refresh_member_role(uuid, text, actor_kind_t, uuid) TO app_api, app_admin_api, app_worker;
+-- Migration 0077 (TRX-252): member_profile_shown() is called by the cross-member read policies
+-- (runs with the caller's rights); dealbreaker_match_count() is the pool count's one way to the
+-- consent-gated answers (definer, with the 0007 actor guard). Only the member API runs either.
+GRANT EXECUTE ON FUNCTION member_profile_shown(uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION dealbreaker_match_count(uuid, uuid[]) TO app_api;
+-- nickname_is_held() answers the nickname change's held check (definer, 0007 actor guard).
+GRANT EXECUTE ON FUNCTION nickname_is_held(text) TO app_api, app_worker;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;
@@ -252,3 +422,22 @@ BEGIN
   END IF;
 END $$;
 RESET ROLE;
+
+-- L2 (migration 0080, TRX-253) · Every partition carries exactly its parent's table privileges for
+-- the app roles: the blanket grant above reaches partitions too, so this runs last, on every run.
+-- New partitions get the same from ensure_monthly_partitions(). Only `public`: pg-boss partitions
+-- its own tables in `pgboss` (owned by app_queue); the admin API reads the queue only through the
+-- SELECT on pgboss.job above, and a partition holds no row its parent does not show.
+DO $$
+DECLARE item record;
+BEGIN
+  FOR item IN
+    SELECT i.inhrelid::regclass AS part
+      FROM pg_inherits i JOIN pg_partitioned_table pt ON pt.partrelid = i.inhparent
+      JOIN pg_class c ON c.oid = i.inhrelid
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'public'
+  LOOP
+    PERFORM match_partition_privileges(item.part);
+  END LOOP;
+END $$;
