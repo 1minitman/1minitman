@@ -1,8 +1,10 @@
 import type { Tx } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
+import { DEFAULT_DOWNLOAD_URL_SECONDS, type ObjectStorage } from '../../../platform/storage';
 import type {
   AgeCheckDecideAnswer,
+  AgeCheckDocumentView,
   AgeCheckRequestInput,
   AgeCheckView,
 } from '../application/case-extras';
@@ -204,4 +206,54 @@ export const decideAgeCheck = async (
     };
   }
   return { ...done, answer: { kind: 'decided', ageCheck: await ageCheckView(tx, ageCheckId) } };
+};
+
+/** The life of a document link: the console's 5-minute download ([ADM A01]). */
+export const AGE_CHECK_DOCUMENT_SECONDS = DEFAULT_DOWNLOAD_URL_SECONDS;
+
+/**
+ * A signed link to the ID a member sent (GAP-MOD09-23, GAP-MOD09-61): the `originals` object at
+ * `media_assets.storage_key`, for 5 minutes. Only while the request holds a sent ID (409
+ * `illegal_state`; the document goes with the decision) whose media is processed and active (409
+ * `media_not_ready`: a raw or unscanned upload is never signed). 404 outside the actor's scope; 503
+ * when object storage is not set, checked last so the request's own state answers first.
+ */
+export const openAgeCheckDocument = async (
+  tx: Tx,
+  actor: CaseActor,
+  ageCheckId: string,
+  storage: Pick<ObjectStorage, 'presignDownload'> | undefined,
+): Promise<AgeCheckDocumentView> => {
+  const [request] = await tx.execute<{
+    case_id: string | null;
+    media_id: string | null;
+    sent: boolean;
+  }>(sql`
+    SELECT case_id::text AS case_id, media_id::text AS media_id, submitted_at IS NOT NULL AS sent
+      FROM age_verification_requests WHERE id = ${ageCheckId}::uuid`);
+  if (!request?.case_id) throw new ProblemError('not_found');
+  await caseInScope(tx, actor, request.case_id);
+  if (!request.media_id || !request.sent) {
+    throw new ProblemError('illegal_state', {
+      detail: 'This age check holds no ID: none was sent, or it went with the decision.',
+    });
+  }
+  const [media] = await tx.execute<{ status: string; key: string; mime: string }>(sql`
+    SELECT status::text AS status, storage_key AS key, mime_type AS mime
+      FROM media_assets WHERE id = ${request.media_id}::uuid`);
+  if (!media || media.status !== 'active') {
+    throw new ProblemError('media_not_ready', {
+      detail: 'The ID has not been processed yet; only a processed file is opened.',
+    });
+  }
+  if (!storage) {
+    throw new ProblemError('dependency_unavailable', {
+      detail: 'Document links are off: object storage is not set.',
+    });
+  }
+  const link = storage.presignDownload(
+    { bucket: 'originals', key: media.key },
+    { expiresInSeconds: AGE_CHECK_DOCUMENT_SECONDS, responseContentType: media.mime },
+  );
+  return { url: link.url, mime_type: media.mime, expires_at: link.expiresAt.toISOString() };
 };

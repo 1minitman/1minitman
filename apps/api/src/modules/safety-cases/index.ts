@@ -131,6 +131,7 @@ export {
 export { unavailableRestrictions } from './infrastructure/restrictions';
 export type {
   AgeCheckDecideAnswer,
+  AgeCheckDocumentView,
   AgeCheckRequestInput,
   AgeCheckView,
   CaseExtras,

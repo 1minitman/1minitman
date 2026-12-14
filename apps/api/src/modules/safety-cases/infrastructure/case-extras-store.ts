@@ -3,10 +3,11 @@ import { CASE_PRIORITY } from '@1minitman/db/schema';
 import { translate } from '@1minitman/i18n';
 import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
+import type { ObjectStorage } from '../../../platform/storage';
 import { withAuditedAdminTx } from '../../admin-access';
 import type { CaseExtras, QaInput } from '../application/case-extras';
 import type { CaseActor, CaseDecidedHook, RestrictionPort } from '../application/ports';
-import { decideAgeCheck, requestAgeCheck } from './age-check-store';
+import { decideAgeCheck, openAgeCheckDocument, requestAgeCheck } from './age-check-store';
 import { caseInScope } from './case-store';
 import { unavailableRestrictions } from './restrictions';
 
@@ -160,6 +161,8 @@ export const recordQa = async (
 export const createCaseExtras = (
   database: Database,
   restrictions: RestrictionPort = unavailableRestrictions,
+  /** The object store for ID links; without it the document route answers 503. */
+  storage?: Pick<ObjectStorage, 'presignDownload'>,
 ): CaseExtras => ({
   // Every admin write is audited in its own transaction (MOD-01 rule 37), watching too.
   watch: (actor, caseId, watching) =>
@@ -221,6 +224,18 @@ export const createCaseExtras = (
         plain: ['status', 'case_id'],
       });
       return decided.answer;
+    }),
+
+  openAgeCheckDocument: (actor, ageCheckId) =>
+    withAuditedAdminTx(database, actor.context, async (tx, audit) => {
+      const link = await openAgeCheckDocument(tx, actor, ageCheckId, storage);
+      await audit({
+        action: 'age_check.document.view',
+        targetType: 'age_verification_request',
+        targetId: ageCheckId,
+        revealed: ['document'],
+      });
+      return link;
     }),
 });
 

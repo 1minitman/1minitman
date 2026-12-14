@@ -2,6 +2,7 @@ import { SURFACES } from '@1minitman/contracts';
 import {
   ADMIN_SAFETY_ROUTES,
   adminAgeCheckDecideRoute,
+  adminAgeCheckDocumentRoute,
   adminCaseAgeCheckRoute,
   adminCaseAssignRoute,
   adminCaseClaimNextRoute,
@@ -39,6 +40,7 @@ const BUILT: ReadonlySet<(typeof ADMIN_SAFETY_ROUTES)[number]> = new Set([
   adminCaseQaRoute,
   adminCaseAgeCheckRoute,
   adminAgeCheckDecideRoute,
+  adminAgeCheckDocumentRoute,
 ]);
 
 /** The planned admin routes, by the task that builds each handler (MOD-09-API-06 to -09). */

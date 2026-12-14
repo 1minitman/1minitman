@@ -127,7 +127,12 @@ describe.skipIf(!url)('A14 watch, QA and age-check routes', () => {
   beforeAll(async () => {
     database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 6 });
     access = createAdminAccess({ appEnv: 'local', database });
-    reviewer = await makeAdmin('reviewer', ['cases.read', 'cases.claim', 'cases.assign']);
+    reviewer = await makeAdmin('reviewer', [
+      'cases.read',
+      'cases.claim',
+      'cases.assign',
+      'age_checks.view_document',
+    ]);
     decider = await makeAdmin('decider', ['cases.read', 'cases.claim', 'cases.assign']);
     readOnly = await makeAdmin('reader', ['cases.read']);
     const [row] = await database.db.execute<{ text: string }>(sql`
@@ -168,7 +173,13 @@ describe.skipIf(!url)('A14 watch, QA and age-check routes', () => {
           safetyCases: { cases, scopesOf, ...(extras ? { caseExtras: extras } : {}) },
         },
       });
-    app = build(createCaseExtras(database));
+    const storage = {
+      presignDownload: (ref: { bucket: string; key: string }) => ({
+        url: `https://r2.test/${ref.bucket}/${ref.key}`,
+        expiresAt: new Date(0),
+      }),
+    };
+    app = build(createCaseExtras(database, undefined, storage));
     pendingApp = build(createCaseExtras(database, pending));
     bareApp = build();
   });
@@ -182,6 +193,9 @@ describe.skipIf(!url)('A14 watch, QA and age-check routes', () => {
         sql`DELETE FROM decision_reasons WHERE domain = 'age_check' AND code = ${CODE}`,
       );
       await tx.execute(sql`DELETE FROM age_verification_requests WHERE user_id = ANY(${ids})`);
+      await tx.execute(
+        sql`DELETE FROM media_assets WHERE kind = 'evidence' AND user_id = ANY(${ids})`,
+      );
       await tx.execute(sql`
         DELETE FROM moderation_cases c
          WHERE (c.subject_user_id = ANY(${ids}) OR c.source_id IN (
@@ -330,5 +344,42 @@ describe.skipIf(!url)('A14 watch, QA and age-check routes', () => {
       ).status,
     ];
     expect(statuses).toEqual([503, 503, 503, 503, 503]);
+  });
+
+  test('POST /age-checks/{id}/document: the signed link with no-store under age_checks.view_document; a reader is 403', async () => {
+    const asked = await reportCase({ claimedBy: reviewer.adminId });
+    const request = { reason_code: CODE, member_message_key: 'age_check.test', reason };
+    const view = await json(
+      await call(reviewer, 'POST', `/cases/${asked.caseId}/age-check`, request),
+    );
+    const [media] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status)
+      VALUES (${asked.memberId}::uuid, 'evidence', ${`u/${asked.memberId}/id`}, 'image/png', 10,
+              'active')
+      RETURNING id::text AS id`);
+    await database.db.execute(sql`
+      UPDATE age_verification_requests SET media_id = ${media!.id}::uuid, submitted_at = now()
+       WHERE id = ${view.id as string}::uuid`);
+    const res = await call(reviewer, 'POST', `/age-checks/${view.id as string}/document`, {
+      reason,
+    });
+    const denied = await call(readOnly, 'POST', `/age-checks/${view.id as string}/document`, {
+      reason,
+    });
+    expect({
+      status: res.status,
+      cache: res.headers.get('cache-control'),
+      body: await json(res),
+      denied: denied.status,
+    }).toEqual({
+      status: 200,
+      cache: 'no-store',
+      body: {
+        url: `https://r2.test/originals/u/${asked.memberId}/id`,
+        mime_type: 'image/png',
+        expires_at: new Date(0).toISOString(),
+      },
+      denied: 403,
+    });
   });
 });

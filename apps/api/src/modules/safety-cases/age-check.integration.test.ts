@@ -156,6 +156,9 @@ describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
       await tx.execute(
         sql`DELETE FROM age_verification_requests WHERE user_id = ANY(${ids(members)})`,
       );
+      await tx.execute(
+        sql`DELETE FROM media_assets WHERE kind = 'evidence' AND user_id = ANY(${ids(members)})`,
+      );
       await tx.execute(sql`
         DELETE FROM moderation_cases c WHERE c.id = ANY(${ids(cases)})
            AND NOT EXISTS (SELECT 1 FROM moderation_actions a WHERE a.case_id = c.id)`);
@@ -378,6 +381,131 @@ describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
       answer: 'dependency_unavailable',
       status: 'open',
       profile: { hidden: true, reason: 'age_check' },
+    });
+  });
+
+  describe('the ID document (GAP-MOD09-23, GAP-MOD09-61)', () => {
+    const signed: { bucket: string; key: string; seconds: number | undefined; mime?: string }[] =
+      [];
+    const storage = {
+      presignDownload: (
+        ref: { bucket: string; key: string },
+        options?: { expiresInSeconds?: number; responseContentType?: string },
+      ) => {
+        signed.push({
+          bucket: ref.bucket,
+          key: ref.key,
+          seconds: options?.expiresInSeconds,
+          mime: options?.responseContentType,
+        });
+        return { url: `https://r2.test/${ref.bucket}/${ref.key}`, expiresAt: new Date(0) };
+      },
+    };
+    const viewer = (adminId: string, scopes: Scope[] = GLOBAL): CaseActor => ({
+      context: {
+        actorKind: 'admin',
+        adminId,
+        permissionKey: 'age_checks.view_document',
+        reason: 'Checking the ID sent',
+      },
+      adminId,
+      scopes,
+    });
+
+    /** An open check whose ID is a media row with `status`, sent when `sent`. */
+    const withDocument = async (me: string, status: string | null, sent = true) => {
+      const subject = await member();
+      const caseId = await reportCase(subject, me);
+      const view = await extras.requestAgeCheck(actor(me), caseId, request);
+      if (status) {
+        const [media] = await database.db.execute<{ id: string }>(sql`
+          INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status)
+          VALUES (${subject}::uuid, 'evidence', ${`u/${subject}/id-${run}`}, 'image/jpeg', 10,
+                  ${status}::media_status_t)
+          RETURNING id::text AS id`);
+        await database.db.execute(sql`
+          UPDATE age_verification_requests
+             SET media_id = ${media!.id}::uuid, submitted_at = ${sent ? sql`now()` : sql`NULL`}
+           WHERE id = ${view.id}::uuid`);
+      }
+      return { ageCheckId: view.id, subject };
+    };
+
+    test('an active, sent ID: a 5-minute link in originals at its key; one audit row naming the field only', async () => {
+      await setDays('14');
+      await setReason(true);
+      const me = await admin();
+      const { ageCheckId, subject } = await withDocument(me, 'active');
+      const link = await createCaseExtras(database, undefined, storage).openAgeCheckDocument(
+        viewer(me),
+        ageCheckId,
+      );
+      const audits = await database.db.execute<Record<string, unknown>>(sql`
+        SELECT action, permission_key, reason, after FROM admin_audit_log
+         WHERE target_type = 'age_verification_request' AND target_id = ${ageCheckId}`);
+      expect({ link, signed: signed.at(-1), audits: [...audits] }).toEqual({
+        link: {
+          url: `https://r2.test/originals/u/${subject}/id-${run}`,
+          mime_type: 'image/jpeg',
+          expires_at: new Date(0).toISOString(),
+        },
+        signed: {
+          bucket: 'originals',
+          key: `u/${subject}/id-${run}`,
+          seconds: 300,
+          mime: 'image/jpeg',
+        },
+        audits: [
+          {
+            action: 'age_check.document.view',
+            permission_key: 'age_checks.view_document',
+            reason: 'Checking the ID sent',
+            after: { revealed: ['document'] },
+          },
+        ],
+      });
+    });
+
+    test('refusals: no ID, not sent, not processed, out of scope, no storage; nothing is signed or audited', async () => {
+      await setDays('14');
+      await setReason(true);
+      const me = await admin();
+      const extrasWith = createCaseExtras(database, undefined, storage);
+      const none = await withDocument(me, null);
+      const unsent = await withDocument(me, 'active', false);
+      const quarantined = await withDocument(me, 'quarantine');
+      const processing = await withDocument(me, 'processing');
+      const ready = await withDocument(me, 'active');
+      const before = signed.length;
+      const ghanaOnly = viewer(me, [{ kind: 'country', value: 'GH' }]);
+      expect([
+        await refusal(extrasWith.openAgeCheckDocument(viewer(me), none.ageCheckId)),
+        await refusal(extrasWith.openAgeCheckDocument(viewer(me), unsent.ageCheckId)),
+        await refusal(extrasWith.openAgeCheckDocument(viewer(me), quarantined.ageCheckId)),
+        await refusal(extrasWith.openAgeCheckDocument(viewer(me), processing.ageCheckId)),
+        await refusal(extrasWith.openAgeCheckDocument(ghanaOnly, ready.ageCheckId)),
+        await refusal(extrasWith.openAgeCheckDocument(viewer(me), crypto.randomUUID())),
+        await refusal(
+          createCaseExtras(database).openAgeCheckDocument(viewer(me), ready.ageCheckId),
+        ),
+      ]).toEqual([
+        'illegal_state',
+        'illegal_state',
+        'media_not_ready',
+        'media_not_ready',
+        'not_found',
+        'not_found',
+        'dependency_unavailable',
+      ]);
+      const [row] = await database.db.execute<{ count: number }>(sql`
+        SELECT count(*)::int AS count FROM admin_audit_log
+         WHERE action = 'age_check.document.view'
+           AND target_id IN (${none.ageCheckId}, ${unsent.ageCheckId}, ${quarantined.ageCheckId},
+                             ${processing.ageCheckId}, ${ready.ageCheckId})`);
+      expect({ signed: signed.length - before, audits: row!.count }).toEqual({
+        signed: 0,
+        audits: 0,
+      });
     });
   });
 });

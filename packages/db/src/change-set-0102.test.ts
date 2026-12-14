@@ -217,12 +217,12 @@ describe.skipIf(!ready)('0102 · the age-check visibility guard (GAP-MOD09-49)',
     expect(seen).toEqual({ hidden: true, reason: 'age_check' });
   });
 
-  test('no age check: an unhide goes through; hiding and other updates are untouched', async () => {
+  test("no age check of one's own (another member has an open one): an unhide goes through; hiding and other updates are untouched", async () => {
     const seen = await rolledBack(async (tx) => {
-      const member = await hiddenMember(tx);
-      const shown = await unhideAs(tx, member, 'app_admin_api');
       const checked = await hiddenMember(tx);
       await ageCheck(tx, checked, 'open');
+      const member = await hiddenMember(tx);
+      const shown = await unhideAs(tx, member, 'app_admin_api');
       await tx`UPDATE profiles SET hidden_reason = 'restricted' WHERE user_id = ${checked}::uuid`;
       await tx`UPDATE profiles SET nickname = 'Renamed' WHERE user_id = ${checked}::uuid`;
       const [other] = await tx<{ hidden: boolean; reason: string | null }[]>`

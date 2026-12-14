@@ -219,6 +219,7 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /cases/{id}/qa': A14_WRITE,
   'POST /cases/{id}/age-check': A14_WRITE,
   'POST /age-checks/{id}/decide': A14_WRITE,
+  'POST /age-checks/{id}/document': A14_WRITE,
 };
 
 /** One argon2 hash of the test password for every fixture in this file: each hash costs

@@ -531,7 +531,8 @@ const safetyCases = createSafetyCasesModule({
 });
 // MOD-09-API-06b (P-0490): watch, QA and the age check. A failed age check bans through the same
 // RestrictionPort as a case decision (unavailable until MOD-05's commands merge, GAP-MOD09-40).
-const caseExtras = createCaseExtras(adminDatabase);
+// The ID links sign in `originals` when storage is set; without it that route answers 503.
+const caseExtras = createCaseExtras(adminDatabase, undefined, exportsStorage ?? undefined);
 // Product events (MOD-18-API-02). Answers 503 until the owner sets `analytics.batch_max_events`
 // (GAP-MOD18-18).
 const analytics = createAnalyticsModule({

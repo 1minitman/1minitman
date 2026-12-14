@@ -483,6 +483,11 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'POST /admin/v1/cases/{id}/qa': { ...mod09(['case.qa']), proof: P0490_PROOF },
   'POST /admin/v1/cases/{id}/age-check': { ...mod09(['case.decide']), proof: P0490_PROOF },
   'POST /admin/v1/age-checks/{id}/decide': { ...mod09(['age_check.decide']), proof: P0490_PROOF },
+  // An ID open writes one evidence-view row, the field names only.
+  'POST /admin/v1/age-checks/{id}/document': {
+    ...mod09(['age_check.document.view']),
+    proof: P0490_PROOF,
+  },
 
   // MOD-11 templates (MOD-11-API-04a, TRX-152): a create, and a PATCH that is either a direct
   // edit or, for `required_channels` alone, an approval request (GAP-MOD11-17).
@@ -649,8 +654,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
   test('every admin write in the OpenAPI document has a row, and every row a write', () => {
     const doc = buildOpenApiDocument(testAppDeps(), 'admin');
     const writes = adminWrites(doc);
-    // 119: P-0490 (MOD-09-API-06b) adds watch, unwatch, QA and the age check's two writes.
-    expect(writes.length).toBe(119);
+    // 120: P-0490 (MOD-09-API-06b) adds watch, unwatch, QA, the age check's two writes and the ID open.
+    expect(writes.length).toBe(120);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

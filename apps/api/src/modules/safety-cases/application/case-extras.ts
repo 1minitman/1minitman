@@ -27,6 +27,13 @@ export interface AgeCheckView {
   decided_by: { admin_id: string; display_name: string } | null;
 }
 
+/** A short-lived signed link to the ID a member sent (`AdminAgeCheckDocument`). */
+export interface AgeCheckDocumentView {
+  url: string;
+  mime_type: string;
+  expires_at: string;
+}
+
 /** A decided age check, or a failed one whose ban waits for a second admin (202, rule 20). */
 export type AgeCheckDecideAnswer =
   | { kind: 'decided'; ageCheck: AgeCheckView }
@@ -54,4 +61,6 @@ export interface CaseExtras {
     ageCheckId: string,
     result: 'passed' | 'failed',
   ): Promise<AgeCheckDecideAnswer>;
+  /** A signed link to the sent ID (audited `age_check.document.view`, the field names only). */
+  openAgeCheckDocument(actor: CaseActor, ageCheckId: string): Promise<AgeCheckDocumentView>;
 }
