@@ -56,6 +56,13 @@ export const REVENUECAT_TIMEOUT_MS = 5_000;
 type Raw = Record<string, unknown>;
 const str = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? v : null);
 
+/**
+ * A store transaction id. RevenueCat's v1 sample shows the App Store's as a JSON number; it is read
+ * as its decimal string while it is an exact integer, and left out otherwise (GAP-MOD10-53).
+ */
+const transactionId = (v: unknown): string | null =>
+  typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? String(v) : str(v);
+
 const toSubscription = (raw: Raw): ProviderSubscription | null => {
   const purchasedAt = str(raw.purchase_date);
   if (!purchasedAt) return null;
@@ -74,7 +81,7 @@ const toSubscription = (raw: Raw): ProviderSubscription | null => {
 };
 
 const toPurchase = (raw: Raw): ProviderPurchase | null => {
-  const storeTransactionId = str(raw.store_transaction_id);
+  const storeTransactionId = transactionId(raw.store_transaction_id);
   const purchasedAt = str(raw.purchase_date);
   if (!storeTransactionId || !purchasedAt) return null;
   return {

@@ -58,6 +58,12 @@ describe('the RevenueCat client', () => {
                     is_sandbox: false,
                   },
                   { purchase_date: '2026-12-02T00:00:00Z' },
+                  // GAP-MOD10-53: the App Store's id as a JSON number reads as its decimal string;
+                  // one past exact integers, negative or fractional is left out.
+                  { store_transaction_id: 1000000652379790, purchase_date: '2026-12-03T00:00:00Z' },
+                  { store_transaction_id: 2 ** 53, purchase_date: '2026-12-04T00:00:00Z' },
+                  { store_transaction_id: -1, purchase_date: '2026-12-04T00:00:00Z' },
+                  { store_transaction_id: 1.5, purchase_date: '2026-12-04T00:00:00Z' },
                 ],
               },
             },
@@ -80,6 +86,12 @@ describe('the RevenueCat client', () => {
         storeTransactionId: 'tx-1',
         purchasedAt: '2026-12-02T00:00:00Z',
         store: 'app_store',
+        sandbox: false,
+      },
+      {
+        storeTransactionId: '1000000652379790',
+        purchasedAt: '2026-12-03T00:00:00Z',
+        store: 'unknown',
         sandbox: false,
       },
     ]);
