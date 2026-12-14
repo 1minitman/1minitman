@@ -1300,6 +1300,24 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'otp',
   },
+  'webhooks.retry_backoff_seconds': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'billing',
+  },
+  'webhooks.retry_max_attempts': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'billing',
+  },
 } as const satisfies Record<string, RemoteConfigKeySpec>;
 
 /** A key the migrations seed. */

@@ -1,0 +1,193 @@
+import { enqueueNotification, withWorkerTx, type Database, type Tx } from '@1minitman/db';
+import { sql } from 'drizzle-orm';
+import type { Logger } from '../platform/logger';
+
+// `billing.grace` (MOD-10-WRK-01, P-0521; plan §4.2, §4.3 rule 9; TRX-309). A renewal that failed
+// leaves the subscription in `grace` until `grace_ends_at` (`billing.grace_days` of full access,
+// written by `billing.sync` or the Flutterwave routes). Hourly, this job:
+// - sends N15 on days 1, 4 and 6 of grace (day 1 is the first 24 hours), once each;
+// - at the end of grace ends access: a store subscription goes to `on_hold` (the store may still
+//   recover it, and its webhook or a restore moves it on), a Flutterwave one to `lapsed`; the live
+//   subscription and trial grants are revoked through `revoke_entitlement` (0115), which
+//   recomputes the role; N17 is sent once; after the commit the cache is cleared and
+//   `entitlements.changed` published, and the lapse port runs (GAP-MOD10-66).
+// The grace grant already ends at `grace_ends_at` (P-0508's `endOfAccess`), so access has ended in
+// the resolver whatever this job does: it makes the stored state and the role match, and needs no
+// provider re-query (rule 3). An erased member's access is ended, but nothing is sent to them.
+
+/** Subscriptions considered per pass and run. */
+export const GRACE_BATCH = 200;
+
+/** The days of grace on which N15 goes out [TR §4.6], [DD §1] ("day 1, 4, 6"). */
+export const REMINDER_DAYS = [1, 4, 6] as const;
+
+const DAY_MS = 86_400_000;
+const STORES = new Set(['app_store', 'google_play']);
+
+export interface GraceDeps {
+  database: Database;
+  logger: Logger;
+  /** After the lapse's commit: clears `ent:{member}` and publishes `entitlements.changed`. */
+  notify(memberId: string): Promise<void>;
+  /**
+   * After the lapse's commit: BL6's defaults (rule 11) belong to MOD-10-API-07 (P-0514), which
+   * wires this port; until then it does nothing (GAP-MOD10-66).
+   */
+  afterLapse(memberId: string, at: Date): Promise<void>;
+  now?: () => Date;
+}
+
+export interface GraceOutcome {
+  reminded: number;
+  lapsed: number;
+  onHold: number;
+}
+
+/** `billing.grace_days`: a whole number from 1 to 30, or the job fails (never a guess). */
+export const parseGraceDays = (value: unknown): number => {
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 30) {
+    return value;
+  }
+  throw new Error('billing.grace_days must be a whole number of days from 1 to 30');
+};
+
+/** The grace day `now` falls on (1 = the first 24 hours), from the end of grace and its length. */
+export const graceDayOf = (graceEndsAt: Date, graceDays: number, now: Date): number =>
+  Math.floor((now.getTime() - (graceEndsAt.getTime() - graceDays * DAY_MS)) / DAY_MS) + 1;
+
+/** The reminder day due now: the latest of days 1, 4 and 6 reached, or null before day 1. */
+export const reminderDayOf = (day: number): number | null =>
+  [...REMINDER_DAYS].reverse().find((d) => d <= day) ?? null;
+
+const planName = (plan: string) => (plan === 'gold' ? 'Gold' : 'Premium');
+const isoDate = (at: Date) => at.toISOString().slice(0, 10);
+
+const graceDays = async (database: Database): Promise<number> => {
+  const rows = await database.sql<{ value: unknown }[]>`
+    SELECT value FROM remote_config WHERE key = 'billing.grace_days'`;
+  if (rows.length === 0) throw new Error('billing.grace_days is missing');
+  return parseGraceDays(rows[0]!.value);
+};
+
+type GraceRow = {
+  id: string;
+  user_id: string;
+  plan: string;
+  provider: string;
+  grace_ends_at: string;
+  alive: boolean;
+};
+
+/** One N15, keyed on the subscription, its grace and the day: a second run sends nothing. */
+const remind = async (tx: Tx, row: GraceRow, day: number, days: number): Promise<boolean> => {
+  const ends = new Date(row.grace_ends_at);
+  const result = await enqueueNotification(tx, {
+    templateCode: 'N15',
+    recipient: { kind: 'member', userId: row.user_id },
+    params: {
+      plan: planName(row.plan),
+      days,
+      date: isoDate(new Date(ends.getTime() - days * DAY_MS)),
+      until: isoDate(ends),
+    },
+    dedupeKey: `n15:${row.id}:${ends.toISOString()}:${day}`,
+  });
+  return result.ids.length > 0;
+};
+
+/** The end of one subscription's grace, in its own transaction; null when another run took it. */
+const lapseOne = async (
+  database: Database,
+  id: string,
+  now: Date,
+): Promise<{ memberId: string; state: 'lapsed' | 'on_hold' } | null> =>
+  withWorkerTx(database, async (tx) => {
+    const [row] = await tx.execute<GraceRow>(sql`
+      SELECT s.id::text AS id, s.user_id::text AS user_id, s.plan_code::text AS plan,
+             s.provider::text AS provider, s.grace_ends_at::text AS grace_ends_at,
+             (u.deleted_at IS NULL AND u.status <> 'deleted') AS alive
+        FROM subscriptions s JOIN users u ON u.id = s.user_id
+       WHERE s.id = ${id}::uuid AND s.status = 'grace' AND s.grace_ends_at <= ${now.toISOString()}::timestamptz
+       FOR UPDATE OF s SKIP LOCKED`);
+    if (!row) return null;
+    const state = STORES.has(row.provider) ? ('on_hold' as const) : ('lapsed' as const);
+    await tx.execute(sql`
+      UPDATE subscriptions
+         SET status = ${state}::subscription_status_t,
+             lapsed_at = CASE WHEN ${state} = 'lapsed' THEN COALESCE(lapsed_at, ${now.toISOString()}::timestamptz) ELSE lapsed_at END,
+             latest_event_at = ${now.toISOString()}::timestamptz, updated_at = ${now.toISOString()}::timestamptz
+       WHERE id = ${id}::uuid`);
+    await tx.execute(sql`
+      INSERT INTO subscription_events (subscription_id, event, from_plan, to_plan, occurred_at, details)
+      VALUES (${id}::uuid, ${state}::subscription_event_t, ${row.plan}::plan_t, NULL, ${now.toISOString()}::timestamptz,
+              ${JSON.stringify({ source: 'billing.grace', grace_ends_at: row.grace_ends_at })}::jsonb)`);
+    const live = await tx.execute<{ id: string }>(sql`
+      SELECT id::text AS id FROM entitlement_grants
+       WHERE source_id = ${id}::uuid AND source IN ('subscription', 'trial') AND revoked_at IS NULL`);
+    for (const grant of live) {
+      await tx.execute(sql`SELECT revoke_entitlement(${grant.id}::uuid, 'grace_ended'::text)`);
+    }
+    if (row.alive) {
+      await enqueueNotification(tx, {
+        templateCode: 'N17',
+        recipient: { kind: 'member', userId: row.user_id },
+        params: { plan: planName(row.plan) },
+        dedupeKey: `n17:${id}:${new Date(row.grace_ends_at).toISOString()}`,
+      });
+    }
+    return { memberId: row.user_id, state };
+  });
+
+/** One run: reminders first, then the ends of grace. */
+export const runBillingGrace = async (
+  deps: GraceDeps,
+  {
+    signal,
+    onlyUsers,
+  }: {
+    signal?: AbortSignal;
+    /** Tests only: consider these members' subscriptions and no others. */
+    onlyUsers?: readonly string[];
+  } = {},
+): Promise<GraceOutcome> => {
+  const { database } = deps;
+  const now = (deps.now ?? (() => new Date()))();
+  const scoped = onlyUsers
+    ? database.sql`AND s.user_id = ANY(${[...onlyUsers]}::uuid[])`
+    : database.sql``;
+  const outcome: GraceOutcome = { reminded: 0, lapsed: 0, onHold: 0 };
+  const days = await graceDays(database);
+
+  const inGrace = await database.sql<GraceRow[]>`
+    SELECT s.id::text AS id, s.user_id::text AS user_id, s.plan_code::text AS plan,
+           s.provider::text AS provider, s.grace_ends_at::text AS grace_ends_at, true AS alive
+      FROM subscriptions s JOIN users u ON u.id = s.user_id
+     WHERE s.status = 'grace' AND s.grace_ends_at > ${now.toISOString()}::timestamptz
+       AND u.deleted_at IS NULL AND u.status <> 'deleted' ${scoped}
+     ORDER BY s.grace_ends_at, s.id LIMIT ${GRACE_BATCH}`;
+  for (const row of inGrace) {
+    if (signal?.aborted) return outcome;
+    const day = reminderDayOf(graceDayOf(new Date(row.grace_ends_at), days, now));
+    if (day === null) continue;
+    if (await withWorkerTx(database, (tx) => remind(tx, row, day, days))) outcome.reminded += 1;
+  }
+
+  const ended = await database.sql<{ id: string }[]>`
+    SELECT s.id::text AS id FROM subscriptions s
+     WHERE s.status = 'grace' AND s.grace_ends_at <= ${now.toISOString()}::timestamptz ${scoped}
+     ORDER BY s.grace_ends_at, s.id LIMIT ${GRACE_BATCH}`;
+  for (const { id } of ended) {
+    if (signal?.aborted) return outcome;
+    const done = await lapseOne(database, id, now);
+    if (!done) continue;
+    if (done.state === 'lapsed') outcome.lapsed += 1;
+    else outcome.onHold += 1;
+    await deps.notify(done.memberId).catch(() => undefined);
+    await deps.afterLapse(done.memberId, now).catch((error: unknown) =>
+      deps.logger.warn('billing.grace lapse port failed', {
+        error: error instanceof Error ? error.name : 'error',
+      }),
+    );
+  }
+  return outcome;
+};
