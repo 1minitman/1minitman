@@ -1,3 +1,5 @@
+import type { Database } from './client';
+
 // Test support for the database behaviour tests (GAP-STD01-09). Away from CI a test file skips
 // itself when its connection variables are absent; in CI that would let a mis-configured run pass
 // with the database tests never run, so there a missing variable fails the test file instead.
@@ -119,6 +121,20 @@ export const withSharedTablesLock = async <T>(run: () => Promise<T>, url?: strin
 
 // The EXPLAIN checks for hot queries (MOD-00-OPS-05) are test support too: one entry,
 // `@1minitman/db/test-support`, for everything tests import from this package.
+/**
+ * A face template row for a test member (MOD-06-API-06, P-0416), written through `database`, whose
+ * role may insert the sealed column. It lives here so that tests in `apps/api` never name the
+ * template column: TRX-199's source scan (`profile-models.test.ts`) covers all of `apps/api`.
+ */
+export const insertTestFaceTemplate = async (
+  database: Pick<Database, 'sql'>,
+  userId: string,
+): Promise<void> => {
+  await database.sql`
+    INSERT INTO face_templates (user_id, vendor, vendor_template_ref_enc)
+    VALUES (${userId}::uuid, 'test', '\\x00'::bytea)`;
+};
+
 export { explain, planNodes, planProblems, recordQueries } from './test-explain';
 export type { PlanExpectation, PlanNode, RecordedQuery } from './test-explain';
 
@@ -126,3 +142,4 @@ export type { PlanExpectation, PlanNode, RecordedQuery } from './test-explain';
 export { insertFaceTemplateFixture } from './test-fixtures';
 // Config values a test needs, set and put back as the owner (P-0480).
 export { withRemoteConfigForTest } from './test-fixtures';
+export { setMemberRoleForTest, type MemberRoleForTest } from './test-fixtures';
