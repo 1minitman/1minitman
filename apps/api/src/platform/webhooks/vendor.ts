@@ -35,12 +35,6 @@ export interface WebhookVendor {
   parse(request: WebhookRequest): ParsedWebhook | null;
   /** True for the event types the owning module processes; any other type is stored as ignored. */
   handles(eventType: string): boolean;
-  /**
-   * False while the vendor cannot verify anything (its secret is not set): the route answers 503
-   * `dependency_unavailable` before reading the body and stores nothing (GAP-MOD10-25). Left out,
-   * the vendor is always available; a vendor with no route instead answers 404.
-   */
-  available?(): boolean;
 }
 
 /** Compares two secrets or digests in constant time; a length difference is simply unequal. */

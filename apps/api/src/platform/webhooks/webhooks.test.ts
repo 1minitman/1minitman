@@ -195,23 +195,6 @@ describe('webhook intake: rule 11 and 1MM-STD-13 §4.7', () => {
     expect(await reasonOf(res)).toBe('not_found');
   });
 
-  test('GAP-MOD10-25: a vendor that is not available answers 503 and stores nothing', async () => {
-    let on = false;
-    const vendor = {
-      ...createFakeVendor({ secret: SECRET, path: 'fake' }),
-      available: () => on,
-    };
-    const { app, enqueued } = setup({ vendor });
-    const res = await post(app, event('evt_off'));
-    expect(res.status).toBe(503);
-    expect(await reasonOf(res)).toBe('dependency_unavailable');
-    expect(enqueued).toHaveLength(0);
-    // Not stored: once available, the same event is new, not a duplicate.
-    on = true;
-    expect((await post(app, event('evt_off'))).status).toBe(200);
-    expect(enqueued).toHaveLength(1);
-  });
-
   test('when the event cannot be stored the vendor gets 503 so it retries', async () => {
     const failure = Object.assign(new Error('Failed query: insert ... params: {"phone":"x"}'), {
       cause: { code: 'ECONNREFUSED' },
