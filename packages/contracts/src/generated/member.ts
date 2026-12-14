@@ -4198,297 +4198,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/reactions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * React to a card: Like, Somewhat or Pass (D1, D4)
-         * @description Written only through `record_reaction()` (rules 1–8). `client_id` is the outbox key: a replay returns the first outcome with `replayed: true` and writes nothing. Pass is open to everyone and returns `undo_until`; Like and Somewhat need the Black Badge (403 `entitlement`, upsell `B0`; the pending action is stored). `match` is set when this reaction completed or upgraded the pair’s match. The target must be a card served to the member that local day or the day before (`feed:served:*`), else 404 `not_found`; 503 `dependency_unavailable` when that cannot be checked. 404 `not_found` too for a target that is not active or is hidden. 403 `restricted` for a member restricted from `discovery` or `new_conversations` (MOD-07-API-04).
-         */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["ReactionRequest"];
-                };
-            };
-            responses: {
-                /** @description The reaction. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ReactionResult"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `entitlement`: Entitlement required; `blocked`: Blocked; `restricted`: Account restricted */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `not_found`: Not found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `rate_limited`: Too many requests */
-                429: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `dependency_unavailable`: Dependency unavailable */
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/reactions/undo": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Undo a Pass inside the Undo window (D1)
-         * @description Inside `undo_until` only; the card returns and the pass cooldown is removed (rule 9). 409 `nothing_to_undo` when the window has passed or there is no Pass. Naturally idempotent.
-         */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["ReactionTarget"];
-                };
-            };
-            responses: {
-                /** @description Undone. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ReactionUndone"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `nothing_to_undo`: Nothing to undo */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `rate_limited`: Too many requests */
-                429: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/reactions/rewind": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Rewind a Pass at any time (Gold)
-         * @description Needs `discovery.rewind` (403 `entitlement`, upsell `D15` Gold); removes the pass cooldown (rule 9). 409 `nothing_to_undo` when there is no Pass. Naturally idempotent.
-         */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["ReactionTarget"];
-                };
-            };
-            responses: {
-                /** @description Rewound. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ReactionUndone"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `entitlement`: Entitlement required */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `nothing_to_undo`: Nothing to undo */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `rate_limited`: Too many requests */
-                429: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/badge": {
         parameters: {
             query?: never;
@@ -6104,6 +5813,279 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * React to a card: Like, Somewhat or Pass (D1, D4)
+         * @description Written only through `record_reaction()` (rules 1–8). `client_id` is the outbox key: a replay returns the first outcome with `replayed: true` and writes nothing. Pass is open to everyone and returns `undo_until`; Like and Somewhat need the Black Badge (403 `entitlement`, upsell `B0`; the pending action is stored). `match` is set when this reaction completed or upgraded the pair’s match.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReactionRequest"];
+                };
+            };
+            responses: {
+                /** @description The reaction. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReactionResult"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `entitlement`: Entitlement required; `blocked`: Blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reactions/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo a Pass inside the Undo window (D1)
+         * @description Inside `undo_until` only; the card returns and the pass cooldown is removed (rule 9). 409 `nothing_to_undo` when the window has passed or there is no Pass. Naturally idempotent.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReactionTarget"];
+                };
+            };
+            responses: {
+                /** @description Undone. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReactionUndone"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `nothing_to_undo`: Nothing to undo */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reactions/rewind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rewind a Pass at any time (Gold)
+         * @description Needs `discovery.rewind` (403 `entitlement`, upsell `D15` Gold); removes the pass cooldown (rule 9). 409 `nothing_to_undo` when there is no Pass. Naturally idempotent.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReactionTarget"];
+                };
+            };
+            responses: {
+                /** @description Rewound. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReactionUndone"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `entitlement`: Entitlement required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `nothing_to_undo`: Nothing to undo */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -9381,43 +9363,6 @@ export interface components {
         };
         /** @enum {string} */
         LegalKind: "terms" | "privacy" | "guidelines" | "biometric_notice" | "cookies" | "accessibility" | "offer_terms" | "refund_policy";
-        ReactionResult: {
-            /** Format: uuid */
-            reaction_id: string;
-            replayed: boolean;
-            match?: components["schemas"]["ReactionMatch"];
-            /** Format: date-time */
-            undo_until?: string;
-        };
-        ReactionMatch: {
-            /** Format: uuid */
-            id: string;
-            kind: components["schemas"]["MatchKind"];
-            /** Format: uuid */
-            intro_session_id: string | null;
-        };
-        /** @enum {string} */
-        MatchKind: "match" | "maybe";
-        ReactionRequest: {
-            /** Format: uuid */
-            target_id: string;
-            kind: components["schemas"]["ReactionKind"];
-            /** Format: uuid */
-            client_id: string;
-            surface: components["schemas"]["FeedSurface"];
-        };
-        /** @enum {string} */
-        ReactionKind: "like" | "somewhat" | "pass";
-        /** @enum {string} */
-        FeedSurface: "for_you" | "nearby" | "new" | "international" | "spotlight" | "likes" | "profile" | "group";
-        ReactionUndone: {
-            /** Format: uuid */
-            reaction_id: string;
-        };
-        ReactionTarget: {
-            /** Format: uuid */
-            target_id: string;
-        };
         BadgeOverview: {
             application: components["schemas"]["BadgeApplication"];
             price: components["schemas"]["BadgePrice"];
@@ -9715,6 +9660,43 @@ export interface components {
         };
         DeckOpeningSoon: {
             waitlist_count: number;
+        };
+        ReactionResult: {
+            /** Format: uuid */
+            reaction_id: string;
+            replayed: boolean;
+            match?: components["schemas"]["ReactionMatch"];
+            /** Format: date-time */
+            undo_until?: string;
+        };
+        ReactionMatch: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["MatchKind"];
+            /** Format: uuid */
+            intro_session_id: string | null;
+        };
+        /** @enum {string} */
+        MatchKind: "match" | "maybe";
+        ReactionRequest: {
+            /** Format: uuid */
+            target_id: string;
+            kind: components["schemas"]["ReactionKind"];
+            /** Format: uuid */
+            client_id: string;
+            surface: components["schemas"]["FeedSurface"];
+        };
+        /** @enum {string} */
+        ReactionKind: "like" | "somewhat" | "pass";
+        /** @enum {string} */
+        FeedSurface: "for_you" | "nearby" | "new" | "international" | "spotlight" | "likes" | "profile" | "group";
+        ReactionUndone: {
+            /** Format: uuid */
+            reaction_id: string;
+        };
+        ReactionTarget: {
+            /** Format: uuid */
+            target_id: string;
         };
         SpecProfile: {
             /** Format: uuid */
