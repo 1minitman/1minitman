@@ -71,16 +71,17 @@ const shared = (viewer: string, target: string, match?: string) =>
     return row!.keys;
   });
 
-/** A match of the two members, made now: live, or ended by an unmatch. */
-const matchOf = async (p: string, q: string, live = true) => {
+/** A match of the two members, made now: live, or ended by an unmatch; a full match or a maybe. */
+const matchOf = async (p: string, q: string, live = true, kind: 'match' | 'maybe' = 'match') => {
   const [lo, hi] = p < q ? [p, q] : [q, p];
   const [row] = live
     ? await owner<{ id: string }[]>`
         INSERT INTO matches (user_a, user_b, kind, intro_expires_at)
-        VALUES (${lo}, ${hi}, 'match', now() + interval '1 day') RETURNING id`
+        VALUES (${lo}, ${hi}, ${kind}::match_kind_t, now() + interval '1 day') RETURNING id`
     : await owner<{ id: string }[]>`
         INSERT INTO matches (user_a, user_b, kind, status, intro_expires_at, ended_at, ended_reason)
-        VALUES (${lo}, ${hi}, 'match', 'unmatched', now() + interval '1 day', now(), 'unmatch')
+        VALUES (${lo}, ${hi}, ${kind}::match_kind_t, 'unmatched', now() + interval '1 day', now(),
+                'unmatch')
         RETURNING id`;
   return row!.id;
 };
@@ -325,6 +326,26 @@ describe.skipIf(!ready)('0123 · shared_spec_keys()', () => {
       ended: [`${PLAIN}:yes`],
       unknown: [`${PLAIN}:yes`],
       live: [`${GATED}:christian`, `${PLAIN}:yes`],
+    });
+  });
+
+  test('a live maybe between a consenting pair shares plain keys only; a full match shares the gated key', async () => {
+    const v = await newMember('v');
+    const t = await newMember('t');
+    for (const user of [v, t]) {
+      await answerAll(user);
+      await consent(user, 'granted');
+    }
+    const maybe = await matchOf(v, t, true, 'maybe');
+    const onMaybe = { viewer: await shared(v, t, maybe), target: await shared(t, v, maybe) };
+    // The same pair, the maybe ended and a full match made: the gated key is shared.
+    await owner`
+      UPDATE matches SET status = 'unmatched', ended_at = now(), ended_reason = 'unmatch'
+       WHERE id = ${maybe}`;
+    const full = await matchOf(v, t);
+    expect({ onMaybe, onMatch: await shared(v, t, full) }).toEqual({
+      onMaybe: { viewer: [`${PLAIN}:yes`], target: [`${PLAIN}:yes`] },
+      onMatch: [`${GATED}:christian`, `${PLAIN}:yes`],
     });
   });
 

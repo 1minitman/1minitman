@@ -14,9 +14,10 @@
 --   * a set that needs no consent only when it is shown on the profile (show_on_profile), exactly
 --     what 0077's cross-member read lets the readers see today; with or without a match;
 --   * a set that needs consent (faith, genotype) only when all of these hold:
---       - a match is named, and it is a live match (status 'active') between exactly the viewer
---         and the target (user_a, user_b as LEAST, GREATEST); the match view passes its match, the
---         spec profile and the likes list pass none, so they never show such a key;
+--       - a match is named, and it is a live full match (kind 'match', never 'maybe'; status
+--         'active') between exactly the viewer and the target (user_a, user_b as LEAST, GREATEST);
+--         the match view passes its match, the spec profile and the likes list pass none, so they
+--         never show such a key;
 --       - both members' latest consent of the set's kind is a grant (has_current_consent(), 0054);
 --       - the viewer's answer in that set was last changed before the match was created. Answers
 --         are written by deleting and re-inserting a changed set (preferences-store
@@ -62,11 +63,12 @@ BEGIN
   THEN
     RETURN '{}'::text[];
   END IF;
-  -- The named match, only when it is live and between exactly these two members.
+  -- The named match, only when it is a live full match (never a maybe) of exactly these two.
   IF p_match IS NOT NULL THEN
     SELECT m.created_at INTO v_matched_at
       FROM matches m
      WHERE m.id = p_match
+       AND m.kind = 'match'
        AND m.status = 'active'
        AND m.user_a = LEAST(p_viewer, p_target) AND m.user_b = GREATEST(p_viewer, p_target);
   END IF;
@@ -80,7 +82,7 @@ BEGIN
        AND NOT o.is_prefer_not_to_say
        -- A set without consent: only one shown on the profile, as 0077's cross-member read.
        AND ((s.needs_consent IS NULL AND s.show_on_profile)
-            -- A set that needs consent: on a live match of the two, both consenting now, and
+            -- A set that needs consent: on a live full match of the two, both consenting now, and
             -- the viewer's answer unchanged since the match was created.
             OR (s.needs_consent IS NOT NULL
                 AND v_matched_at IS NOT NULL
@@ -90,5 +92,5 @@ BEGIN
                 AND has_current_consent(p_target, s.needs_consent)))
      ORDER BY mine.set_key, o.sort, o.key);
 END $$;
-COMMENT ON FUNCTION shared_spec_keys(uuid, uuid, uuid) IS 'The keys (set_key:option_key) of the answers p_viewer and p_target both hold, never prefer-not-to-say: in sets without consent that are shown on the profile; in sets that need consent only for p_match, a live match of exactly the two, while both hold that consent now and the viewer''s answer in the set is older than the match. Empty unless p_target is another member p_viewer may see (not hidden, active, no block either way). 0007 actor guard. Migration 0123 (TRX-306, GAP-MOD04-18).';
+COMMENT ON FUNCTION shared_spec_keys(uuid, uuid, uuid) IS 'The keys (set_key:option_key) of the answers p_viewer and p_target both hold, never prefer-not-to-say: in sets without consent that are shown on the profile; in sets that need consent only for p_match, a live full match (kind match, not maybe) of exactly the two, while both hold that consent now and the viewer''s answer in the set is older than the match. Empty unless p_target is another member p_viewer may see (not hidden, active, no block either way). 0007 actor guard. Migration 0123 (TRX-306, GAP-MOD04-18).';
 REVOKE ALL ON FUNCTION shared_spec_keys(uuid, uuid, uuid) FROM PUBLIC;

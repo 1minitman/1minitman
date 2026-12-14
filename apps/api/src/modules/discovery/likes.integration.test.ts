@@ -269,7 +269,7 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl || !ownerUrl)(
       expect(await reader.config('discovery.distance_bands_km')).toBeDefined();
     });
 
-    test('a shared consent-gated spec never counts in the specs order; on the match only under both consents, while my answer predates the match (GAP-MOD04-18)', async () => {
+    test('a shared consent-gated spec never counts in the specs order; on a full match only under both consents, while my answer predates the match (GAP-MOD04-18)', async () => {
       const me = await member();
       const sharer = await member();
       const newer = await member();
@@ -320,6 +320,14 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl || !ownerUrl)(
         const oneSide = await seen();
         await consent(sharer, 'granted');
         const both = await seen();
+        // The same live match as a maybe: plain keys only (a gated key needs a full match).
+        const kindOf = (kind: 'match' | 'maybe') =>
+          admin.db.execute(
+            sql`UPDATE matches SET kind = ${kind}::match_kind_t WHERE id = ${m!.id}::uuid`,
+          );
+        await kindOf('maybe');
+        const onMaybe = await seen();
+        await kindOf('match');
         await consent(me, 'withdrawn');
         const withdrawn = await seen();
         await consent(me, 'granted');
@@ -332,9 +340,10 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl || !ownerUrl)(
         const changedBack = await seen();
         // The specs order never counts the gated key: the newest like stays first throughout.
         const order = [newer, sharer];
-        expect({ oneSide, both, withdrawn, resaved, changedBack }).toEqual({
+        expect({ oneSide, both, onMaybe, withdrawn, resaved, changedBack }).toEqual({
           oneSide: { specs: order, match: [] },
           both: { specs: order, match: [`${FAITH}:christian`] },
+          onMaybe: { specs: order, match: [] },
           withdrawn: { specs: order, match: [] },
           resaved: { specs: order, match: [`${FAITH}:christian`] },
           changedBack: { specs: order, match: [] },
