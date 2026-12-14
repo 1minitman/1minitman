@@ -1,9 +1,4 @@
 import { createAnalyticsModule } from './modules/analytics';
-import {
-  createDiscoveryModule,
-  noPendingActionCapture,
-  postgresRestrictionCheck,
-} from './modules/discovery';
 import { assertAppEnv, createDatabase } from '@1minitman/db';
 import { INBOX_CHANGED_EVENT } from '@1minitman/contracts';
 import { RedisClient } from 'bun';
@@ -22,7 +17,11 @@ import {
   onAuditCommitted,
 } from './modules/admin-access';
 import { createModerationModule } from './modules/media-moderation';
-import { banRequesterFrom, createBadgeReviewModule } from './modules/verification';
+import {
+  createCaseExtras,
+  createSafetyCasesModule,
+  watchersOnDecide,
+} from './modules/safety-cases';
 import { createQueueRegistry, moderationCaseReassigner } from './modules/review-queue';
 import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
@@ -518,17 +517,22 @@ const mediaModeration = createModerationModule({
   logger,
   registry: reviewQueues,
 });
-// MOD-06-API-07: A12, the Black Badge review, on the same registry and claim rules. "Also ban"
-// goes through A11's approval (`member.ban`), asked only by a decider who holds `users.ban`.
-// Refunds are the worker's `badge.refund` (rule 15), never a decision's.
-const badgeReview = createBadgeReviewModule({
+// MOD-09-API-06: A14 cases on the same registry. Sanctions answer 503 until MOD-05's commands
+// merge (GAP-MOD09-40).
+const safetyCases = createSafetyCasesModule({
   database: adminDatabase,
   config: platformConfig.remoteConfig,
-  adminStream,
-  ban: banRequesterFrom(adminAccess),
-  logger,
+  scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
   registry: reviewQueues,
+  adminStream,
+  // MOD-09-API-06b (P-0490): watchers hear of a decision in its own transaction.
+  onDecided: watchersOnDecide,
+  logger,
 });
+// MOD-09-API-06b (P-0490): watch, QA and the age check. A failed age check bans through the same
+// RestrictionPort as a case decision (unavailable until MOD-05's commands merge, GAP-MOD09-40).
+// The ID links sign in `originals` when storage is set; without it that route answers 503.
+const caseExtras = createCaseExtras(adminDatabase, undefined, exportsStorage ?? undefined);
 // Product events (MOD-18-API-02). Answers 503 until the owner sets `analytics.batch_max_events`
 // (GAP-MOD18-18).
 const analytics = createAnalyticsModule({
@@ -536,20 +540,6 @@ const analytics = createAnalyticsModule({
   redis,
   logger,
   remoteConfig: platformConfig.remoteConfig,
-});
-// Reactions, Undo and Rewind (MOD-07-API-04): the Redis served set, the restriction read, the
-// N01–N03 outbox and the match events after commit. A refused Like's pending action is not stored until MOD-06's store
-// is wired (PLACEHOLDER, GAP-MOD07-18).
-const discovery = createDiscoveryModule({
-  database,
-  redis,
-  outbox: notifications.outbox,
-  publish: (memberId, frame) =>
-    withTimeout(gateway.publishToUser(memberId, frame), REALTIME_REDIS_TIMEOUT_MS, 'publish'),
-  logger,
-  pendingCapture: noPendingActionCapture,
-  // GAP-MOD07-21: a member restricted from discovery or new conversations cannot react.
-  restrictionCheckFor: postgresRestrictionCheck,
 });
 
 // Google and Apple sign-in (MOD-03-API-06a) on the same core and sign-in step. The S2 code e-mail
@@ -627,10 +617,10 @@ const app = createApp({
       moderation: mediaModeration,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
-    badgeReview: {
-      review: badgeReview,
+    safetyCases: {
+      cases: safetyCases,
+      caseExtras,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
-      adminChecks: adminAccess.ports,
     },
     memberIdentity: {
       reset: memberRecovery,
@@ -702,7 +692,6 @@ const app = createApp({
       }
     },
     analyticsEvents: analytics.ingest,
-    discoveryReactions: discovery.reactions,
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),
