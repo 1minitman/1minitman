@@ -1,6 +1,10 @@
 import { createAnalyticsModule } from './modules/analytics';
 import {
   createDiscoveryModule,
+  createHideList,
+  createLikesSettings,
+  postgresLikesReader,
+  postgresHiddenProfiles,
   noPendingActionCapture,
   postgresRestrictionCheck,
 } from './modules/discovery';
@@ -32,6 +36,7 @@ import {
   createMemberOptionsSource,
   registerCatalogueExecutors,
 } from './modules/catalogues';
+import { registerBillingWebhooks } from './modules/billing';
 import {
   createAnnouncementRepository,
   createMemberAnnouncements,
@@ -135,7 +140,6 @@ import {
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
 import { postgresBadgeStore, postgresVerificationStore } from './modules/verification';
-import { createMemberBillingStore } from './modules/billing';
 import { createMemberReveals, createRevealStore } from './modules/member-administration';
 import {
   createMember360Store,
@@ -285,6 +289,9 @@ const webhooks = createWebhookIntake({
 // Notifications (MOD-11-API-01): the enqueue port, the e-mail and SMS senders, and the Resend and
 // Termii webhooks on the intake above.
 const notifications = createNotifications({ env, webhooks, logger });
+
+// MOD-10-API-03: the RevenueCat webhook on the same intake; 503 until its secret is set.
+registerBillingWebhooks({ env, webhooks, logger });
 
 // Field encryption of `_enc` columns (TRX-057, 1MM-ADR-0083): KMS in production, the local
 // master key before it. Without a key every `_enc` read and write refuses (503).
@@ -673,11 +680,6 @@ const app = createApp({
     memberBadge: postgresBadgeStore(database),
     // MOD-06-API-06: PM4; after a withdrawal, the entitlement cache goes and the sockets hear it.
     memberVerification: postgresVerificationStore(database),
-    // MOD-10-API-05a: BL1 and BL2; sandbox rows never show in production (GAP-MOD10-35). The receipt
-    // PDF's bucket is not decided yet (GAP-MOD10-36), so its route answers 503 for a rendered one.
-    memberBilling: createMemberBillingStore(database, {
-      environments: env.APP_ENV === 'production' ? ['production'] : ['production', 'sandbox'],
-    }),
     verificationWithdrawn: (memberId) => entitlementSignal.changed(memberId),
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
@@ -703,6 +705,14 @@ const app = createApp({
     },
     analyticsEvents: analytics.ingest,
     discoveryReactions: discovery.reactions,
+    // MOD-07-API-05: the hide list (H5).
+    discoveryHideList: createHideList(postgresHiddenProfiles(database)),
+    // MOD-07-API-06: the likes summary and filter (the list and the match read come with the
+    // deck's follow-up, which wires the photo signer and the consent adapter).
+    discoveryLikesSettings: createLikesSettings({
+      reader: postgresLikesReader(database),
+      entitlements: memberEntitlements,
+    }),
     adminAccess: {
       readMe: adminAccess.readMe,
       ...(adminAccess.signIn ? { signIn: adminAccess.signIn } : {}),
