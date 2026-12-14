@@ -117,6 +117,7 @@ export {
   partitionName,
 } from './analytics';
 export type { PartitionCoverage, PartitionMonth } from './analytics';
+export { dealBreakerCount, dealbreakerMatchCountSql } from './dealbreakers';
 export {
   dailySpecCap,
   DiscoveryGuardError,
@@ -193,3 +194,6 @@ export {
   expireIntroSession,
 } from './messaging-expiry';
 export type { EndedIntro, ExpiredDmRequest, ExpiredIntro } from './messaging-expiry';
+// MOD-08-API-03 (P-0446, TRX-247): opening the intro through `open_intro()` (migration 0079).
+export { openIntro } from './messaging';
+export type { OpenIntroInput, OpenIntroResult } from './messaging';
