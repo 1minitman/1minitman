@@ -86,3 +86,32 @@ export const createDiscoveryModule = (
     }),
   };
 };
+
+// MOD-07-API-02: the deck (services, ports, cache; mounted by the follow-up) and the shared ports.
+export { createDeck, type Deck, type DeckDeps } from './application/deck';
+export type {
+  CandidateSource,
+  CardRow,
+  DeckCache,
+  DeckReader,
+  DeckTab,
+  EntitlementCheck,
+  PresenceReader,
+  QuotaPort,
+} from './application/deck-ports';
+export {
+  visibleSpecKeys,
+  type CardPhotoSigner,
+  type SpecConsent,
+} from './application/shared-ports';
+export {
+  DECK_CACHE_SIZE,
+  DECK_REFILL_BELOW,
+  distanceBand,
+  parseDistanceBands,
+  rankCandidates,
+  type DeckCandidate,
+} from './domain/deck';
+export { postgresDeckReader } from './infrastructure/deck-reader';
+export { redisDeckCache, redisPresence } from './infrastructure/redis-deck';
+export { visibleToViewer } from './infrastructure/visibility';
