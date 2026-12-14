@@ -1,6 +1,12 @@
 import { z } from '@hono/zod-openapi';
 import { MEMBER_ROLE_VALUES } from './catalogues';
 import { AppLocaleSchema } from './primitives';
+import {
+  MediaSlotSchema,
+  ProfileSchema,
+  PromptsSummarySchema,
+  UpgradeProgressSchema,
+} from './member-profile';
 
 // The member's own account (MOD-03-API-08; plan §4.1; GAP-MOD03-22, TRX-144): `GET /v1/me`,
 // sessions, settings and the read-only entitlements (ruling R2).
@@ -34,6 +40,12 @@ export const MeSchema = z
     country: z.string().nullable(),
     /** Only while `status` is `deletion_pending` (rule 26). */
     deletion_scheduled_for: z.iso.datetime().optional(),
+    /** MOD-04-API-01: the profile; null until the member has one (sign-up before C1). */
+    profile: ProfileSchema.nullable(),
+    /** Photo and clip slots with their processing state, by position (no deleted ones). */
+    media: z.array(MediaSlotSchema),
+    prompts: PromptsSummarySchema,
+    upgrade_progress: UpgradeProgressSchema,
   })
   .openapi('Me');
 
