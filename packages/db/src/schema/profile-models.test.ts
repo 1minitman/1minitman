@@ -412,6 +412,9 @@ describe.skipIf(!ready)('MOD-04 profile models on PostgreSQL', () => {
       expect(await can('app_admin_api', 'vendor_template_ref_enc')).toBe(false);
       expect(await can('app_api', 'user_id')).toBe(true);
       expect(await can('app_admin_api', 'dedupe_fingerprint')).toBe(true);
+      // Migration 0060 (TRX-225): not secret, so both API roles read it.
+      expect(await can('app_api', 'vendor_deleted_at')).toBe(true);
+      expect(await can('app_admin_api', 'vendor_deleted_at')).toBe(true);
       expect(await can('app_worker', 'vendor_template_ref_enc')).toBe(true);
     });
 
