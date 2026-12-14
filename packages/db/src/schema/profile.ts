@@ -280,4 +280,6 @@ export const faceTemplates = pgTable('face_templates', {
   rotatedAt: timestamp('rotated_at', TIMESTAMPTZ),
   deletedAt: timestamp('deleted_at', TIMESTAMPTZ),
   retainedForBan: boolean('retained_for_ban').notNull().default(false),
+  /** When the vendor confirmed the template deleted after a withdrawal (migration 0060, TRX-225). */
+  vendorDeletedAt: timestamp('vendor_deleted_at', TIMESTAMPTZ),
 });
