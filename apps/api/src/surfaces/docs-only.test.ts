@@ -51,6 +51,30 @@ const EXPECTED = [
   'POST /v1/calls/:id/decline',
   'POST /v1/calls/:id/end',
   'POST /v1/calls/:id/feedback',
+  // MOD-06-API-03
+  'POST /v1/verification/phone/start',
+  'POST /v1/verification/phone/confirm',
+  // MOD-06-API-04
+  'POST /v1/verification/liveness/session',
+  'POST /v1/verification/liveness/result',
+  // MOD-06-API-05
+  'POST /v1/badge/submit',
+  'GET /v1/badge/status',
+  'POST /v1/badge/fix',
+  // MOD-06-API-06
+  'GET /v1/me/verification',
+  'DELETE /v1/me/verification/face',
+  // MOD-09-API-02
+  'GET /v1/abuse-rules/pack',
+  // MOD-09-API-03
+  'POST /v1/blocks',
+  'DELETE /v1/blocks/:id',
+  'GET /v1/me/blocked',
+  // MOD-09-API-04
+  'POST /v1/reports',
+  'GET /v1/me/reports',
+  // MOD-09-API-05
+  'POST /v1/me/age-check',
 ];
 
 type Operation = Record<string, unknown>;
