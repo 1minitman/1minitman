@@ -2,7 +2,14 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { createDatabase, type Database } from './client';
-import { decideIntro, isBlockedPair, MessagingGuardError, unmatch } from './messaging';
+import {
+  decideIntro,
+  isBlockedPair,
+  MessagingGuardError,
+  sendIntroMessage,
+  type SendIntroMessageInput,
+  unmatch,
+} from './messaging';
 import { matches, pairCooldowns } from './schema/discovery';
 import { users } from './schema/identity';
 import {
@@ -181,40 +188,45 @@ describe.skipIf(!ready)(
     });
 
     test('messages_read: a participant whose row is hidden reads nothing of that thread', async () => {
-      const seen = await asMemberRolledBack(a, async (tx) => {
-        await tx
-          .update(conversationParticipants)
-          .set({ hiddenAt: new Date() })
-          .where(eq(conversationParticipants.conversationId, thread));
-        return threadOf(tx, thread);
-      });
-      expect(seen).toEqual([]);
+      // hidden_at is set by the block and unmatch flows, not by the member (migration 0074).
+      const own = and(
+        eq(conversationParticipants.conversationId, thread),
+        eq(conversationParticipants.userId, a),
+      );
+      await worker.db.update(conversationParticipants).set({ hiddenAt: new Date() }).where(own);
+      try {
+        expect(await withMemberTx(member, a, (tx) => threadOf(tx, thread))).toEqual([]);
+      } finally {
+        await worker.db.update(conversationParticipants).set({ hiddenAt: null }).where(own);
+      }
     });
 
     test('messages_send: a participant sends as themselves; an outsider and an impersonation are refused (42501)', async () => {
+      // The member API names its insert columns: a Drizzle insert() lists every column (DEFAULT
+      // for those not given), and the member column grant on messages refuses that (migration
+      // 0074), so these inserts are written in SQL.
+      const send = (inner: Tx, conversationId: string, senderId: string | null) =>
+        inner.execute(sql`
+          INSERT INTO messages (conversation_id, sender_id, body)
+          VALUES (${conversationId}::uuid, ${senderId}::uuid, 'Synthetic')`);
       const seen = await asMemberRolledBack(a, async (tx) => ({
-        own: await attempt(tx, (inner) =>
+        own: await attempt(tx, (inner) => send(inner, thread, a)),
+        asOther: await attempt(tx, (inner) => send(inner, thread, b)),
+        notMine: await attempt(tx, (inner) => send(inner, otherThread, a)),
+        noSender: await attempt(tx, (inner) => send(inner, thread, null)),
+        drizzleInsert: await attempt(tx, (inner) =>
           inner.insert(messages).values({ conversationId: thread, senderId: a, body: 'Synthetic' }),
         ),
-        asOther: await attempt(tx, (inner) =>
-          inner.insert(messages).values({ conversationId: thread, senderId: b, body: 'Synthetic' }),
-        ),
-        notMine: await attempt(tx, (inner) =>
-          inner
-            .insert(messages)
-            .values({ conversationId: otherThread, senderId: a, body: 'Synthetic' }),
-        ),
-        noSender: await attempt(tx, (inner) =>
-          inner.insert(messages).values({ conversationId: thread, body: 'Synthetic' }),
-        ),
       }));
-      expect(seen).toEqual({ own: 'ok', asOther: '42501', notMine: '42501', noSender: '42501' });
+      expect(seen).toEqual({
+        own: 'ok',
+        asOther: '42501',
+        notMine: '42501',
+        noSender: '42501',
+        drizzleInsert: '42501',
+      });
       const outsiderSends = await asMemberRolledBack(outsider, (tx) =>
-        attempt(tx, (inner) =>
-          inner
-            .insert(messages)
-            .values({ conversationId: thread, senderId: outsider, body: 'Synthetic' }),
-        ),
+        attempt(tx, (inner) => send(inner, thread, outsider)),
       );
       expect(outsiderSends).toBe('42501');
     });
@@ -431,6 +443,142 @@ describe.skipIf(!ready)('decide_intro() through decideIntro', () => {
       decideIntro(tx, { sessionId, userId: a, decision: 'move_on' }),
     );
     expect(outcome).toEqual({ ok: true, outcome: 'moved_on' });
+  });
+});
+
+describe.skipIf(!ready)('send_intro_message() through sendIntroMessage', () => {
+  /** A match of a and b whose intro is live: both present, as the presence flow makes it. */
+  const newLiveIntro = async (a: string, b: string) => {
+    const { sessionId } = await newMatch(a, b);
+    await worker.db.execute(sql`
+      UPDATE intro_sessions
+         SET a_opened_at = now(), b_opened_at = now(), started_at = now(),
+             ends_at = now() + make_interval(secs => duration_s), status = 'live'
+       WHERE id = ${sessionId}::uuid`);
+    return sessionId;
+  };
+  const newMedia = async (userId: string, kind: 'voice_intro' | 'chat_image') => {
+    const [row] = await worker.db.execute<{ id: string }>(sql`
+      INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, duration_ms)
+      VALUES (${userId}::uuid, ${kind}::media_kind_t, ${`test/mod08/${randomUUID()}`}, 'audio/ogg', 10, 1000)
+      RETURNING id::text AS id`);
+    return row!.id;
+  };
+  const text = (sessionId: string, senderId: string): SendIntroMessageInput => ({
+    sessionId,
+    senderId,
+    kind: 'text',
+    body: 'Synthetic hello',
+    mediaId: null,
+    durationMs: null,
+    safetyVerdict: 'clean',
+  });
+  const send = (memberId: string, input: SendIntroMessageInput) =>
+    withMemberTx(member, memberId, (tx) => sendIntroMessage(tx, input));
+
+  test('a text and a warned voice note are stored, with the server columns set', async () => {
+    const [a, b] = [await newMember(), await newMember()];
+    const sessionId = await newLiveIntro(a, b);
+    const sent = await send(a, text(sessionId, a));
+    expect(sent).toMatchObject({
+      ok: true,
+      message: {
+        introSessionId: sessionId,
+        senderId: a,
+        kind: 'text',
+        body: 'Synthetic hello',
+        mediaId: null,
+        durationMs: null,
+        transcript: null,
+        safetyVerdict: 'clean',
+        kept: false,
+      },
+    });
+    if (!sent.ok) throw new Error('not sent');
+    expect(sent.message.createdAt).toBeInstanceOf(Date);
+    expect(daysFromNow(sent.message.deleteAfter)).toBeCloseTo(30, 0);
+    const media = await newMedia(b, 'voice_intro');
+    const voice = await send(b, {
+      ...text(sessionId, b),
+      kind: 'voice',
+      body: null,
+      mediaId: media,
+      durationMs: 1500,
+      safetyVerdict: 'warned',
+    });
+    expect(voice).toMatchObject({
+      ok: true,
+      message: { kind: 'voice', mediaId: media, durationMs: 1500, safetyVerdict: 'warned' },
+    });
+    const stored = await worker.db
+      .select({ senderId: introMessages.senderId })
+      .from(introMessages)
+      .where(eq(introMessages.introSessionId, sessionId));
+    expect(stored).toHaveLength(2);
+  });
+
+  test('typed refusals: already sent, not live, media not owned, not a participant', async () => {
+    const [a, b, c] = [await newMember(), await newMember(), await newMember()];
+    const live = await newLiveIntro(a, b);
+    const { sessionId: waiting } = await newMatch(a, c);
+    const othersMedia = await newMedia(b, 'voice_intro');
+    const ownImage = await newMedia(a, 'chat_image');
+    const voiceWith = (mediaId: string): SendIntroMessageInput => ({
+      ...text(live, a),
+      kind: 'voice',
+      body: null,
+      mediaId,
+      durationMs: 1000,
+    });
+    expect(await send(a, voiceWith(othersMedia))).toEqual({
+      ok: false,
+      refusal: 'media_not_owned',
+    });
+    expect(await send(a, voiceWith(ownImage))).toEqual({ ok: false, refusal: 'media_not_owned' });
+    expect(await send(a, text(waiting, a))).toEqual({ ok: false, refusal: 'not_live' });
+    expect(await send(c, text(live, c))).toEqual({ ok: false, refusal: 'not_participant' });
+    expect(await send(a, text(randomUUID(), a))).toEqual({
+      ok: false,
+      refusal: 'not_participant',
+    });
+    // One message per sender per intro; the refusal leaves the caller's transaction usable.
+    const twice = await withMemberTx(member, a, async (tx) => {
+      const first = await sendIntroMessage(tx, text(live, a));
+      const second = await sendIntroMessage(tx, text(live, a));
+      const rows = await tx.execute<{ one: number }>(sql`SELECT 1 AS one`);
+      return { first: first.ok, second, one: rows[0]?.one };
+    });
+    expect(twice).toEqual({ first: true, second: { ok: false, refusal: 'already_sent' }, one: 1 });
+  });
+
+  test('the actor guard throws; a verdict outside clean and warned, and any other failure, propagate', async () => {
+    const [a, b] = [await newMember(), await newMember()];
+    const sessionId = await newLiveIntro(a, b);
+    const mismatch = await send(a, text(sessionId, b)).catch((error: unknown) => error);
+    expect(mismatch).toBeInstanceOf(MessagingGuardError);
+    expect(mismatch).toMatchObject({ reason: 'actor_mismatch' });
+    const noContext = await member.db
+      .transaction((tx) => sendIntroMessage(tx, text(sessionId, a)))
+      .catch((error: unknown) => error);
+    expect(noContext).toMatchObject({ reason: 'member_context_required' });
+    const blocked = await send(a, {
+      ...text(sessionId, a),
+      safetyVerdict: 'blocked' as SendIntroMessageInput['safetyVerdict'],
+    }).catch((error: unknown) => error);
+    expect(blocked).not.toBeInstanceOf(MessagingGuardError);
+    expect((blocked as { cause?: { code?: string } }).cause?.code).toBe('22023');
+    const plain = new Error('connection lost');
+    const broken = { transaction: () => Promise.reject(plain) } as unknown as Tx;
+    expect(
+      await sendIntroMessage(broken, text(sessionId, a)).catch((error: unknown) => error),
+    ).toBe(plain);
+  });
+
+  test('the worker sends with no member context', async () => {
+    const [a, b] = [await newMember(), await newMember()];
+    const sessionId = await newLiveIntro(a, b);
+    const sent = await withWorkerTx(worker, (tx) => sendIntroMessage(tx, text(sessionId, b)));
+    expect(sent).toMatchObject({ ok: true, message: { senderId: b } });
   });
 });
 
