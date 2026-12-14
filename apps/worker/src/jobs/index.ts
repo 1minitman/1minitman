@@ -4,6 +4,8 @@ import { adminBreakGlassExpire } from './admin-break-glass-expire';
 import { adminGrantsExpireAudit } from './admin-grants-expire-audit';
 import { approvalsExpire } from './approvals-expire';
 import { badgeAutodecide } from './badge-autodecide';
+import { spotlightSchedule } from './spotlight-schedule';
+import { spotlightStart } from './spotlight-start';
 import { auditVerifyChain } from './audit-verify-chain';
 import { casesReleaseStale } from './cases-release-stale';
 import { authDeviceChallengesExpire } from './auth-device-challenges-expire';
@@ -58,6 +60,9 @@ export const jobs: JobDefinition[] = [
   approvalsExpire,
   // MOD-06-WRK-01 (P-0418, TRX-230): the Black Badge auto-decision sweep.
   badgeAutodecide,
+  // MOD-07-WRK-02 (P-0436, TRX-240): Spotlight planning and turns.
+  spotlightSchedule,
+  spotlightStart,
   // Member auth (MOD-03-WRK-01).
   authDeviceChallengesExpire,
   authOnboardingPurge,
