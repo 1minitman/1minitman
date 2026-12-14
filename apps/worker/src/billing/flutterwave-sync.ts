@@ -88,9 +88,13 @@ export const applyFlutterwave = async (
   tx: Tx,
   client: FlutterwaveClient,
   deployment: FlutterwaveEnvironment,
-  payload: { data?: { tx_ref?: unknown } },
+  payload: StoredFlutterwaveEvent,
   now: Date,
 ): Promise<string> => {
+  if (payload.source === 'cancel' || payload.source === 'downgrade') {
+    return applyPlanChange(tx, client, payload.source, payload.data ?? {});
+  }
+  if (payload.source === 'stop') return applyStop(tx, client, payload.data ?? {});
   const txRef = payload.data?.tx_ref;
   if (typeof txRef !== 'string') throw new BillingSyncRefusal('unreadable_event');
   // Rule 3: Flutterwave is asked again; nothing in the stored body is believed.
@@ -105,10 +109,13 @@ export const applyFlutterwave = async (
   const price = await priceOf(tx, verified.priceId);
   const [user] = await tx<{ email: string | null }[]>`
     SELECT email::text AS email FROM users WHERE id = ${member}::uuid`;
+  // P-0516: an upgrade's first payment is the prorated amount we asked for, kept in meta.
+  const change = verified.change ?? null;
+  const expected = change ? change.amountDueUsdCents : price.amount;
   const mismatch = mismatchOf(
     {
       txRef,
-      amountUsdCents: price.amount,
+      amountUsdCents: expected,
       // The address the checkout was made out to (GAP-MOD10-48): a later change of the member's
       // e-mail leaves a payment made to the earlier one valid. meta.member_id ties it to them.
       memberEmail: verified.metaEmail ?? user?.email ?? '',
@@ -127,7 +134,7 @@ export const applyFlutterwave = async (
                                 idempotency_key, kind, status, amount_usd_cents, payment_method,
                                 failure_code, environment)
       VALUES (${member}::uuid, ${price.product_id}, ${price.price_id}::uuid, 'flutterwave',
-              ${verified.id}, ${key}, 'purchase', 'failed', ${price.amount},
+              ${verified.id}, ${key}, ${change?.kind ?? 'purchase'}, 'failed', ${expected},
               ${methodOf(verified.paymentType)}, ${verified.status.slice(0, 40)}, ${environment})
       ON CONFLICT (idempotency_key) DO NOTHING`;
     return member;
@@ -138,11 +145,13 @@ export const applyFlutterwave = async (
   const card = verified.card;
   const [paid] = await tx<{ id: string }[]>`
     INSERT INTO transactions (user_id, product_id, price_id, provider, provider_transaction_id,
-                              idempotency_key, kind, status, amount_usd_cents, payment_method,
+                              idempotency_key, kind, status, amount_usd_cents,
+                              proration_credit_usd_cents, payment_method,
                               card_brand, card_last4, occurred_at, environment,
                               fulfilment_pending_at)
     VALUES (${member}::uuid, ${price.product_id}, ${price.price_id}::uuid, 'flutterwave',
-            ${verified.id}, ${key}, 'purchase', 'succeeded', ${price.amount},
+            ${verified.id}, ${key}, ${change?.kind ?? 'purchase'}, 'succeeded', ${expected},
+            ${change?.kind === 'upgrade' ? price.amount - expected : 0},
             ${methodOf(verified.paymentType)}, ${card?.brand?.slice(0, 20) ?? null},
             ${card?.last4 ?? null}, ${startOf(verified, now)}::timestamptz, ${environment},
             ${oneOff ? now.toISOString() : null}::timestamptz)
@@ -158,6 +167,19 @@ export const applyFlutterwave = async (
   if (!paid) return member;
   // Rule 1 and GAP-MOD10-29: a Black Badge waits for the BadgePayment adapter.
   if (oneOff || !price.plan_code) return member;
+  if (change) {
+    await applyChangePayment(tx, client, {
+      member,
+      paidId: paid.id,
+      change,
+      plan: price.plan_code,
+      priceId: price.price_id,
+      verified,
+      start: startOf(verified, now),
+      environment,
+    });
+    return member;
+  }
 
   const subscriptionId = (await client.subscriptionOf(verified.id)) ?? `fw-tx:${verified.id}`;
   const start = startOf(verified, now);
@@ -188,6 +210,9 @@ export const applyFlutterwave = async (
     await tx`
       UPDATE transactions SET failure_code = 'subscription_exists', fulfilment_pending_at = now()
        WHERE id = ${paid.id}::uuid`;
+    // The payment started a recurring subscription at Flutterwave: stop it, or the card would be
+    // charged again every month for a plan the member does not get (reviewer, 14 Dec 2026).
+    await queueStop(tx, subscriptionId, member, verified.customerEmail);
     return member;
   }
   await tx`UPDATE transactions SET subscription_id = ${sub.id}::uuid WHERE id = ${paid.id}::uuid`;
@@ -203,3 +228,229 @@ export const applyFlutterwave = async (
                              ${sub.ends}::timestamptz, 'flutterwave:charge.completed'::text)`;
   return member;
 };
+
+// ---------------------------------------------------------------------------------------------
+// MOD-10-API-04b (P-0516; rules 4, 7, 9; TRX-307): changes to a live web plan. The API never writes
+// them: it stores a hand-off event (cancel, downgrade) or makes a checkout (upgrade, renewal
+// retry), and this file applies each once, in the same single path as every other payment.
+// ---------------------------------------------------------------------------------------------
+
+/** A stored Flutterwave event: a webhook or the verify hand-off (a payment), or a P-0516 hand-off. */
+export interface StoredFlutterwaveEvent {
+  source?: string;
+  data?: {
+    tx_ref?: unknown;
+    subscription_id?: unknown;
+    member_id?: unknown;
+    reasons?: unknown;
+    plan?: unknown;
+    provider_subscription_id?: unknown;
+    customer_email?: unknown;
+  };
+}
+
+interface HeldSubscription {
+  id: string;
+  plan: 'premium' | 'gold';
+  status: string;
+  provider_subscription_id: string | null;
+  cancel_at_period_end: boolean;
+  ends: string;
+}
+
+/** The member's web subscription, locked for the change; null when it is not live any more. */
+const heldSubscription = async (tx: Tx, member: string, id: unknown) => {
+  if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const [row] = await tx<HeldSubscription[]>`
+    SELECT id::text AS id, plan_code::text AS plan, status::text AS status,
+           provider_subscription_id, cancel_at_period_end, current_period_end::text AS ends
+      FROM subscriptions
+     WHERE id = ${id}::uuid AND user_id = ${member}::uuid AND provider = 'flutterwave'
+       AND status IN ${tx(LIVE)}
+     FOR UPDATE`;
+  return row ?? null;
+};
+
+/** A Flutterwave subscription id we can act on; our `fw-tx:` fallback is not one (GAP-MOD10-56). */
+const flutterwaveId = (id: string | null) => (id && /^[0-9]+$/.test(id) ? id : null);
+
+/**
+ * A paid upgrade or renewal retry. The plan's subscription row is kept and moved: the new plan (or
+ * the same one, renewed) starts at the payment, on the subscription Flutterwave started for it.
+ * Grants go through the entitlement service only (rule 4): the new one first, then the old ones
+ * revoked. A subscription that is no longer live, or no longer the kind the change expected, keeps
+ * the payment for an admin refund (GAP-MOD10-60), as a paid plan alongside a live one does.
+ */
+const applyChangePayment = async (
+  tx: Tx,
+  client: FlutterwaveClient,
+  input: {
+    member: string;
+    paidId: string;
+    change: NonNullable<VerifiedPayment['change']>;
+    plan: 'premium' | 'gold';
+    priceId: string;
+    verified: VerifiedPayment;
+    start: string;
+    environment: FlutterwaveEnvironment;
+  },
+) => {
+  const { member, change, verified } = input;
+  const held = await heldSubscription(tx, member, change.fromSubscription);
+  const fits =
+    held &&
+    (change.kind === 'upgrade'
+      ? held.status === 'active' && !held.cancel_at_period_end && held.plan !== input.plan
+      : held.status === 'grace' && held.plan === input.plan);
+  const subscriptionId = (await client.subscriptionOf(verified.id)) ?? `fw-tx:${verified.id}`;
+  if (!held || !fits) {
+    await tx`
+      UPDATE transactions SET failure_code = 'subscription_changed', fulfilment_pending_at = now()
+       WHERE id = ${input.paidId}::uuid`;
+    // As for a plan paid while one is live: the subscription this payment started is stopped.
+    await queueStop(tx, subscriptionId, member, verified.customerEmail);
+    return;
+  }
+  const [moved] = await tx<{ ends: string }[]>`
+    UPDATE subscriptions
+       SET plan_code = ${input.plan}, price_id = ${input.priceId}::uuid,
+           provider_subscription_id = ${subscriptionId}, environment = ${input.environment},
+           status = 'active', current_period_start = ${input.start}::timestamptz,
+           current_period_end = ${input.start}::timestamptz + interval '1 month',
+           grace_ends_at = NULL, cancel_at_period_end = false, cancelled_at = NULL,
+           scheduled_plan_code = NULL, scheduled_change_at = NULL, latest_event_at = now(),
+           updated_at = now()
+     WHERE id = ${held.id}::uuid
+    RETURNING current_period_end::text AS ends`;
+  await tx`UPDATE transactions SET subscription_id = ${held.id}::uuid WHERE id = ${input.paidId}::uuid`;
+  await tx`
+    INSERT INTO subscription_events (subscription_id, event, from_plan, to_plan, occurred_at, details)
+    VALUES (${held.id}::uuid, ${change.kind === 'upgrade' ? 'upgraded' : 'recovered'},
+            ${held.plan}, ${input.plan}, now(),
+            ${JSON.stringify({ store: 'flutterwave', environment: input.environment })}::jsonb)`;
+  if (verified.card) await saveCard(tx, member, verified.card);
+  await tx`
+    SELECT grant_entitlement(${member}::uuid, 'subscription'::grant_source_t, ${held.id}::uuid,
+                             ${input.plan}::plan_t, ${input.start}::timestamptz,
+                             ${moved!.ends}::timestamptz, ${`flutterwave:${change.kind}`}::text)`;
+  const stale = await tx<{ id: string }[]>`
+    SELECT id::text AS id FROM entitlement_grants
+     WHERE source = 'subscription' AND source_id = ${held.id}::uuid AND revoked_at IS NULL
+       AND NOT (plan_code = ${input.plan}::plan_t AND starts_at = ${input.start}::timestamptz)`;
+  for (const grant of stale) {
+    await tx`SELECT revoke_entitlement(${grant.id}::uuid, ${`flutterwave:${change.kind}`}::text)`;
+  }
+  // The old plan's Flutterwave subscription stops renewing. Its own event, so a failed or slow
+  // cancel is retried on its own and never undoes the change (coordinator, 14 Dec 2026). A renewal
+  // retry has none to stop: Flutterwave cancels a subscription after its own retries fail.
+  if (change.kind === 'upgrade') {
+    await queueStop(tx, held.provider_subscription_id, member, null);
+  }
+};
+
+/**
+ * Queues the stop of a Flutterwave subscription as its own event (`stop:<id>`, once per id), so a
+ * failed or slow cancel is retried on its own. Our `fw-tx:` fallback names none: nothing to stop.
+ */
+const queueStop = async (
+  tx: Tx,
+  providerSubscriptionId: string | null,
+  member: string,
+  customerEmail: string | null,
+) => {
+  const id = flutterwaveId(providerSubscriptionId);
+  if (!id) return;
+  await tx`
+    INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
+    VALUES ('flutterwave', ${`stop:${id}`}, 'subscription.stop', true,
+            ${JSON.stringify({ source: 'stop', data: { provider_subscription_id: id, member_id: member, customer_email: customerEmail } })}::jsonb)
+    ON CONFLICT (provider, event_id) DO NOTHING`;
+};
+
+/** The member's e-mail, to find a subscription already cancelled at Flutterwave. */
+const emailOf = async (tx: Tx, member: string) => {
+  const [row] = await tx<{ email: string | null }[]>`
+    SELECT email::text AS email FROM users WHERE id = ${member}::uuid`;
+  return row?.email ?? null;
+};
+
+/**
+ * A cancel or a scheduled downgrade the member asked for (rule 7). Flutterwave is told first, then
+ * the row records it; both in this one transaction, so a failure leaves neither and the event is
+ * retried. Access is kept until the period end either way.
+ */
+const applyPlanChange = async (
+  tx: Tx,
+  client: FlutterwaveClient,
+  kind: 'cancel' | 'downgrade',
+  data: NonNullable<StoredFlutterwaveEvent['data']>,
+): Promise<string> => {
+  const member = await memberOf(
+    tx,
+    typeof data.member_id === 'string' ? data.member_id : undefined,
+  );
+  await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`billing.member:${member}`}, 0))`;
+  const held = await heldSubscription(tx, member, data.subscription_id);
+  if (!held) throw new BillingSyncRefusal('subscription_not_live');
+  // Already stopped: a downgrade before, or Flutterwave itself after failed renewals (grace).
+  const stopped =
+    held.cancel_at_period_end || held.status === 'grace' || held.status === 'cancelled';
+  if (!stopped) {
+    const id = flutterwaveId(held.provider_subscription_id);
+    if (!id) throw new BillingSyncRefusal('no_provider_subscription');
+    await client.cancelSubscription(id, await emailOf(tx, member));
+  }
+  if (kind === 'cancel') {
+    const reasons = Array.isArray(data.reasons)
+      ? data.reasons.filter((r): r is string => CANCEL_REASONS.has(r as string))
+      : [];
+    await tx`
+      UPDATE subscriptions
+         SET status = CASE WHEN status = 'grace' THEN status ELSE 'cancelled' END,
+             cancel_at_period_end = true, cancelled_at = coalesce(cancelled_at, now()),
+             cancel_reasons = ${reasons}::text[], scheduled_plan_code = NULL,
+             scheduled_change_at = NULL, latest_event_at = now(), updated_at = now()
+       WHERE id = ${held.id}::uuid`;
+    await tx`
+      INSERT INTO subscription_events (subscription_id, event, from_plan, occurred_at, details)
+      VALUES (${held.id}::uuid, 'cancel_scheduled', ${held.plan}, now(),
+              ${JSON.stringify({ store: 'flutterwave', reasons })}::jsonb)`;
+    return member;
+  }
+  const plan = data.plan === 'premium' || data.plan === 'gold' ? data.plan : null;
+  if (!plan || plan === held.plan) throw new BillingSyncRefusal('unreadable_event');
+  await tx`
+    UPDATE subscriptions
+       SET cancel_at_period_end = true, scheduled_plan_code = ${plan},
+           scheduled_change_at = current_period_end, latest_event_at = now(), updated_at = now()
+     WHERE id = ${held.id}::uuid`;
+  await tx`
+    INSERT INTO subscription_events (subscription_id, event, from_plan, to_plan, occurred_at, details)
+    VALUES (${held.id}::uuid, 'downgrade_scheduled', ${held.plan}, ${plan}, now(),
+            ${JSON.stringify({ store: 'flutterwave', effective_at: held.ends })}::jsonb)`;
+  return member;
+};
+
+/**
+ * Stops a Flutterwave subscription: an upgraded plan's old one, or one a refused payment started.
+ * Tried with the address the payment was made with, else the member's current one.
+ */
+const applyStop = async (
+  tx: Tx,
+  client: FlutterwaveClient,
+  data: NonNullable<StoredFlutterwaveEvent['data']>,
+): Promise<string> => {
+  const id =
+    typeof data.provider_subscription_id === 'string'
+      ? flutterwaveId(data.provider_subscription_id)
+      : null;
+  if (!id || typeof data.member_id !== 'string') throw new BillingSyncRefusal('unreadable_event');
+  const email =
+    typeof data.customer_email === 'string'
+      ? data.customer_email
+      : await emailOf(tx, data.member_id);
+  await client.cancelSubscription(id, email);
+  return data.member_id;
+};
+
+const CANCEL_REASONS = new Set(['cost', 'met', 'few', 'break', 'unsafe', 'other']);
