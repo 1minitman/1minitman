@@ -276,7 +276,6 @@ describe.skipIf(!memberUrl || !ownerUrl)(
         invoice: 'rendered',
       });
       expect(await production.billing(id)).toMatchObject({
-
         banner: 'none',
         subscription: null,
         trial: null,
