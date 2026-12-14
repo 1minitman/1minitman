@@ -141,7 +141,11 @@ import {
 import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
 import { createConsoleRepository } from './modules/console';
 import { postgresBadgeStore, postgresVerificationStore } from './modules/verification';
-import { createMemberBillingStore, invoiceStorageFromEnv } from './modules/billing';
+import {
+  createAdminBillingStore,
+  createMemberBillingStore,
+  invoiceStorageFromEnv,
+} from './modules/billing';
 import { createMemberReveals, createRevealStore } from './modules/member-administration';
 import {
   createMember360Store,
@@ -645,6 +649,8 @@ const app = createApp({
     ...(memberMedia ? { memberMedia } : {}),
     // MOD-10-API-04a: web checkout; 503 until Flutterwave is configured, 403 until GAP-MOD10-50.
     webCheckout: createWebCheckoutModule({ database, env }),
+    // MOD-10-API-10a: A19, A21–A23 reads on the admin login.
+    adminBilling: createAdminBillingStore(adminDatabase),
     mediaModeration: {
       moderation: mediaModeration,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),

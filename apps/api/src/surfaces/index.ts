@@ -5,7 +5,12 @@ import {
   type VerificationStore,
 } from '../modules/verification';
 import { registerDocsOnlyMemberRoutes } from './docs-only';
-import { mountMemberBillingRoutes, type MemberBillingStore } from '../modules/billing';
+import {
+  mountAdminBillingRoutes,
+  mountMemberBillingRoutes,
+  type AdminBillingStore,
+  type MemberBillingStore,
+} from '../modules/billing';
 import type { Bucket, ObjectStorage } from '../platform/storage';
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
 import { mountAdminAccessRoutes, type AdminAccessRoutesDeps } from '../modules/admin-access';
@@ -215,6 +220,8 @@ export interface SurfaceDeps {
    * MOD-04-API-05: A13 media and prompt moderation. Left out, the routes exist and answer 503;
    * `scopesOf` reads an admin's scopes for a permission (`adminScopes`).
    */
+  /** MOD-10-API-10a: the admin billing reads (A19, A21–A23). Absent, each answers 503. */
+  adminBilling?: AdminBillingStore;
   mediaModeration?: {
     moderation: Moderation;
     scopesOf: ModerationRoutesDeps['scopesOf'];
@@ -532,6 +539,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.notificationLogs ? { logs: deps.notificationLogs } : {}),
+    });
+    // MOD-10-API-10a: the admin billing reads.
+    mountAdminBillingRoutes(router, {
+      guards: deps.auth.admin,
+      ...(deps.adminBilling ? { billing: deps.adminBilling } : {}),
+      ...(deps.invoiceStorage ? { invoices: deps.invoiceStorage } : {}),
     });
     mountModerationRoutes(router, {
       guards: deps.auth.admin,

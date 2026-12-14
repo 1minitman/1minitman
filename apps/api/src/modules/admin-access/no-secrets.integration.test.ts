@@ -61,6 +61,7 @@ import {
   createTranslationsModule,
   icuProblem,
 } from '../translations';
+import { createAdminBillingStore } from '../billing';
 import { createModerationModule } from '../media-moderation';
 import { createBadgeReviewModule } from '../verification';
 import { newRecoveryCodes } from './domain/recovery-codes';
@@ -159,6 +160,8 @@ const A13_WRITE =
  * stops succeeding, fails the gate until it is driven to success or named here.
  */
 export const NO_SUCCESS: Record<string, string> = {
+  'POST /offers/{id}/publish':
+    'A22 is deferred (OD-01): publishing always answers 409 offers_disabled (MOD-10-API-10a)',
   'POST /break-glass/close':
     'needs an open break-glass grant on the single break-glass account of the shared database; opening one ends that account’s sessions and opens an incident',
   'POST /exports/{id}/download-link':
@@ -523,6 +526,10 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     // Search needs a term of 2 to 100 characters; with no provider registered it answers
     // `{ groups: [] }`, which is still scanned.
     if (path === '/search') return '?q=scan';
+    // A23 revenue (MOD-10-API-10a): a range of dates, at most 366 days.
+    if (path === '/reports/revenue') {
+      return `?from=${day.toISOString().slice(0, 10)}&to=${now.toISOString().slice(0, 10)}`;
+    }
     if (path === '/saved-views') return '?module=A98';
     if (path === '/config/app-versions/preview') {
       return '?platform=ios&min_supported=1.0.0&latest=1.0.0';
@@ -680,6 +687,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       catalogues: { repository: createCatalogueRepository(database) },
       console: { repository: createConsoleRepository(database) },
       // MOD-04-API-05: A13 on the real store; config at its fallbacks, no stream, no storage.
+      // MOD-10-API-10a: the admin billing reads, scanned like every other read.
+      adminBilling: createAdminBillingStore(database),
       mediaModeration: {
         moderation: createModerationModule({
           database,
