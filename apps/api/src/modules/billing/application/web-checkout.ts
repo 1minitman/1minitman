@@ -41,7 +41,8 @@ export interface LivePlan {
   plan: 'premium' | 'gold';
   /** The price the current period was paid at. */
   priceUsdCents: number;
-  providerSubscriptionId: string | null;
+  /** A Flutterwave subscription id we can act on exists (0124); never the id itself (TRX-298). */
+  flutterwaveActionable: boolean;
   status: string;
   periodStart: Date;
   periodEnd: Date;
@@ -109,9 +110,6 @@ export interface PlanChanged {
 }
 
 const RANK = { premium: 1, gold: 2 } as const;
-
-/** A Flutterwave subscription id we can act on; our `fw-tx:` fallback is not one (GAP-MOD10-56). */
-const flutterwaveId = (id: string | null) => (id && /^[0-9]+$/.test(id) ? id : null);
 
 /** A Flutterwave payment-plan id the owner has not loaded yet (GAP-MOD10-12, GAP-MOD10-49). */
 const notLoaded = (id: string) => id.startsWith('TBD:');
@@ -209,7 +207,7 @@ export const createWebCheckout = (deps: WebCheckoutDeps): WebCheckout => {
       if (RANK[plan] < RANK[live.plan]) {
         // Rule 7: at the period end. Flutterwave cannot move a subscription to a cheaper plan, so
         // the current one stops renewing and the lower plan is offered then (GAP-MOD10-55).
-        if (!flutterwaveId(live.providerSubscriptionId)) {
+        if (!live.flutterwaveActionable) {
           throw new ProblemError('dependency_unavailable');
         }
         await deps.store.handOffChange({
@@ -267,11 +265,7 @@ export const createWebCheckout = (deps: WebCheckoutDeps): WebCheckout => {
       const live = await webPlan(caller.memberId);
       // In grace Flutterwave has stopped the subscription itself after its retries; billing.sync
       // records the cancel without asking it again.
-      if (
-        live.status !== 'grace' &&
-        !live.cancelAtPeriodEnd &&
-        !flutterwaveId(live.providerSubscriptionId)
-      ) {
+      if (live.status !== 'grace' && !live.cancelAtPeriodEnd && !live.flutterwaveActionable) {
         throw new ProblemError('dependency_unavailable');
       }
       await deps.store.handOffChange({
