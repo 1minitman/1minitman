@@ -130,7 +130,9 @@ export interface SendIntroMessageInput {
 /**
  * Why `send_intro_message()` refused. Nothing was written.
  * - `not_participant`: no such session, or the sender is not one of its pair (42501);
- * - `not_live`: the session is not live (55000), the API's 409 `conversation_not_live`;
+ * - `not_live`: the session is not live or its match not active (55000), the API's 409
+ *   `conversation_not_live`; also a pair with an active block (42501 'blocked', migration 0081),
+ *   so a sender never learns they were blocked;
  * - `media_not_owned`: the media is not a `voice_intro` asset of the sender (42501);
  * - `already_sent`: the sender already sent their one intro message (23505, rule 3).
  */
@@ -146,6 +148,8 @@ export type IntroMessageRow = typeof introMessages.$inferSelect;
 const sendRefusalOf = (error: unknown): SendIntroMessageRefusal => {
   const pg = pgError(error);
   if (pg?.code === '55000' && pg.message === 'intro not live') return 'not_live';
+  // A block reads as not live (TRX-254): the sender must never learn they were blocked.
+  if (pg?.code === '42501' && pg.message === 'blocked') return 'not_live';
   if (pg?.code === '42501' && pg.message === 'media not owned') return 'media_not_owned';
   if (pg?.code === '23505' && pg.constraint === 'intro_messages_intro_session_id_sender_id_key')
     return 'already_sent';
@@ -220,7 +224,8 @@ export type UnmatchResult =
 
 /**
  * `unmatch(p_match, p_user)` [TR §8.2], rule 19: ends an active match (`unmatched`), closes its
- * live conversation (`closed_reason` `unmatched`) and writes the `unmatched` pair cooldown both
+ * live conversation (`closed_reason` `unmatched`), expires its waiting, live or ended intro
+ * session (migration 0081) and writes the `unmatched` pair cooldown both
  * ways for `unmatch.cooldown_days`. A match that is no longer active is left as it is (`ok`).
  */
 export const unmatch = async (tx: Tx, input: UnmatchInput): Promise<UnmatchResult> => {
