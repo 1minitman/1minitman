@@ -595,6 +595,48 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
     expect((await ledger(user)).at(-1)?.code).toBe('subscription_changed');
   });
 
+  test('a change payment that no longer fits is kept for a refund: after a scheduled downgrade, or to the same plan', async () => {
+    // Gold with a downgrade scheduled: still active, but set to end; an upgrade paid now no longer fits.
+    const scheduled = await member();
+    const gold = await subscribed(scheduled, 'gold_monthly', 975);
+    expect(
+      await run([await handedOff('downgrade', gold.id, scheduled, { plan: 'premium' })]),
+    ).toMatchObject({ processed: 1 });
+    const late = paid(scheduled, 'premium_monthly', 100, {
+      change: { kind: 'upgrade', fromSubscription: gold.id, amountDueUsdCents: 100 },
+      createdAt: '2026-12-24T10:00:00.000Z',
+    });
+    expect(await run([await stored(late, 'verify')])).toMatchObject({ processed: 1 });
+    expect((await ledger(scheduled)).at(-1)?.code).toBe('subscription_changed');
+    expect((await subRow(scheduled))[0]).toMatchObject({ plan: 'gold', scheduled: 'premium' });
+    // An "upgrade" to the plan the member already has.
+    const same = await member();
+    const premium = await subscribed(same);
+    const ref = paid(same, 'premium_monthly', 120, {
+      change: { kind: 'upgrade', fromSubscription: premium.id, amountDueUsdCents: 120 },
+      createdAt: '2026-12-24T10:00:00.000Z',
+    });
+    expect(await run([await stored(ref, 'verify')])).toMatchObject({ processed: 1 });
+    expect((await ledger(same)).at(-1)?.code).toBe('subscription_changed');
+    expect((await state(same)).grants).toEqual(['premium']);
+  });
+
+  test("a hand-off naming another member's subscription is refused, and that subscription is unchanged", async () => {
+    const owner_ = await member();
+    const theirs = await subscribed(owner_);
+    const other = await member();
+    const before = cancelled.length;
+    const id = await handedOff('cancel', theirs.id, other, { reasons: ['cost'] });
+    expect(await run([id])).toMatchObject({ failed: 1 });
+    expect((await eventRow(id)).log.at(-1)?.error).toBe('subscription_not_live');
+    expect(cancelled).toHaveLength(before);
+    expect((await subRow(owner_))[0]).toMatchObject({
+      status: 'active',
+      ending: false,
+      reasons: [],
+    });
+  });
+
   test('cancel in grace is recorded without asking Flutterwave; grace stays', async () => {
     const user = await member();
     const premium = await subscribed(user);
