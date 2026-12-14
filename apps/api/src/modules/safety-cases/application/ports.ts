@@ -97,3 +97,31 @@ export interface SafetyCases {
   assign(actor: CaseActor, caseId: string, input: { admin_id: string }): Promise<CaseView>;
   decide(actor: CaseActor, caseId: string, input: CaseDecideInput): Promise<CaseDecideAnswer>;
 }
+
+/** What a write tells the service, for the stream events after commit. */
+export interface CaseEffects {
+  queue: string;
+  country: string | null;
+  caseId: string;
+  status: string;
+  claimedBy: string | null;
+  /** The case left or joined a queue's open count. */
+  countsChanged: boolean;
+}
+
+export type CaseOutcome = { case: CaseView; effects: CaseEffects };
+
+export type DecideOutcome =
+  | { kind: 'decided'; case: CaseView; effects: CaseEffects }
+  | { kind: 'pending_approval'; approvalId: string; expiresAt: string; effects: CaseEffects };
+
+/** A14's store (infrastructure/case-store.ts): one admin transaction per call. */
+export interface CaseStore {
+  list(actor: CaseActor, query: CaseListQuery): Promise<CasePage>;
+  detail(actor: CaseActor, caseId: string): Promise<CaseDetailView>;
+  claimNext(actor: CaseActor, kind: string, timeoutMinutes: number): Promise<CaseOutcome>;
+  claim(actor: CaseActor, caseId: string, timeoutMinutes: number): Promise<CaseOutcome>;
+  release(actor: CaseActor, caseId: string): Promise<CaseOutcome>;
+  assign(actor: CaseActor, caseId: string, adminId: string): Promise<CaseOutcome>;
+  decide(actor: CaseActor, caseId: string, input: CaseDecideInput): Promise<DecideOutcome>;
+}

@@ -1,7 +1,11 @@
 import { mountBadgeRoutes, type BadgeStore } from '../modules/verification';
 import { registerDocsOnlyMemberRoutes } from './docs-only';
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
-import { mountAdminAccessRoutes, type AdminAccessRoutesDeps } from '../modules/admin-access';
+import {
+  mountAdminAccessRoutes,
+  type AdminAccessRoutesDeps,
+  type Scope,
+} from '../modules/admin-access';
 import {
   mountCatalogueAdminRoutes,
   mountMemberOptionRoutes,
@@ -86,6 +90,7 @@ import {
   type Moderation,
   type ModerationRoutesDeps,
 } from '../modules/media-moderation';
+import { mountSafetyCaseRoutes, type SafetyCases } from '../modules/safety-cases';
 import type { IdempotencyStore } from '../platform/idempotency';
 import type { RateLimits } from '../platform/rate-limit';
 import type { AdminStreamHub, WebSocketGateway } from '../platform/realtime';
@@ -112,6 +117,9 @@ import { mountWebhookRoutes, type WebhookIntake } from '../platform/webhooks';
  * Build order for every feature: API route here -> admin console -> website -> app.
  * Register module routers inside the matching function below.
  */
+/** A scoped module left out: its routes answer 503 before any scope is read. */
+const noScopes = (): Promise<Scope[]> => Promise.resolve([]);
+
 /** What modules receive. It grows as modules are added (database, use cases, ...). */
 export interface SurfaceDeps {
   /**
@@ -195,6 +203,14 @@ export interface SurfaceDeps {
    */
   mediaModeration?: {
     moderation: Moderation;
+    scopesOf: ModerationRoutesDeps['scopesOf'];
+  };
+  /**
+   * MOD-09-API-06: A14 cases. Left out, the routes exist and answer 503; `scopesOf` reads an
+   * admin's scopes for a permission (`adminScopes`).
+   */
+  safetyCases?: {
+    cases: SafetyCases;
     scopesOf: ModerationRoutesDeps['scopesOf'];
   };
   /**
@@ -448,8 +464,14 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountModerationRoutes(router, {
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
-      scopesOf: deps.mediaModeration?.scopesOf ?? (() => Promise.resolve([])),
+      scopesOf: deps.mediaModeration?.scopesOf ?? noScopes,
       ...(deps.mediaModeration ? { moderation: deps.mediaModeration.moderation } : {}),
+    });
+    mountSafetyCaseRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      scopesOf: deps.safetyCases?.scopesOf ?? noScopes,
+      ...(deps.safetyCases ? { cases: deps.safetyCases.cases } : {}),
     });
     mountBroadcastAdminRoutes(router, {
       guards: deps.auth.admin,
