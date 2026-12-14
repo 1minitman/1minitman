@@ -47,6 +47,15 @@ REVOKE ALL ON admin_recovery_codes, vendor_settings, offer_codes, offer_claims, 
 REVOKE ALL ON admin_test_destinations FROM app_api;
 -- The migration ledger belongs to the migration role alone.
 REVOKE ALL ON schema_migrations FROM app_api, app_admin_api, app_worker;
+-- The invoice counter is one row, read and incremented, never added or removed (MOD-10-DB-01,
+-- P-0504, migration 0113; TRX-080).
+REVOKE INSERT, DELETE, TRUNCATE ON invoice_counter FROM app_api, app_admin_api, app_worker;
+-- MOD-10 rule 4 (P-0507, migration 0115): grants and role history are written only by the
+-- entitlement service's definer functions (grant_entitlement, revoke_entitlement,
+-- refresh_member_role, withdraw_verification); the logins still read them. The matrix version is
+-- raised only by its trigger on role_entitlements.
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON entitlement_grants, role_history FROM app_api, app_admin_api, app_worker;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON entitlement_matrix_version FROM app_api, app_admin_api, app_worker;
 -- The biometric template reference is read by the worker alone (TRX-199, P-0382): the two API
 -- roles may read every face_templates column but the sealed `vendor_template_ref_enc`. A column
 -- grant cannot narrow a table grant, so the table's SELECT is taken back and the other columns are
@@ -264,6 +273,8 @@ GRANT EXECUTE ON FUNCTION member_profile_shown(uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION dealbreaker_match_count(uuid, uuid[]) TO app_api;
 -- nickname_is_held() answers the nickname change's held check (definer, 0007 actor guard).
 GRANT EXECUTE ON FUNCTION nickname_is_held(text) TO app_api, app_worker;
+GRANT EXECUTE ON FUNCTION grant_entitlement(uuid, grant_source_t, uuid, plan_t, timestamptz, timestamptz, text, actor_kind_t, uuid) TO app_api, app_admin_api, app_worker;
+GRANT EXECUTE ON FUNCTION revoke_entitlement(uuid, text, actor_kind_t, uuid) TO app_api, app_admin_api, app_worker;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;
