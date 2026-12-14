@@ -4,6 +4,15 @@
 import type { RemoteConfigKeySpec, RemoteConfigValueOf } from '../remote-config-keys';
 
 export const REMOTE_CONFIG_KEYS = {
+  'abuse_rules.max_active_regex_per_surface': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'rules',
+    min: 1,
+    max: 10,
+    group: 'safety',
+  },
   'admin.alerts.lookback_days': {
     valueType: 'int',
     isPublic: false,

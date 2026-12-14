@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
 import { createLogger } from '../../platform/logger';
 import { createRedisRateLimiter } from '../../platform/rate-limit';
-import { postgresAbuseRuleEvaluator, type AbuseSurface } from './index';
+import { postgresAbuseRuleEvaluator, postgresAbuseRuleSource, type AbuseSurface } from './index';
 
 // MOD-09-API-02 (P-0482) on PostgreSQL and Redis: the evaluator as the API wires it. MOD-09 rule 32
 // (the seeded contact-detail rule on every surface it must cover), rule 31 (the rows written hold
@@ -111,6 +111,12 @@ describe.skipIf(!ready)('MOD-09-API-02: the abuse-rule evaluator on PostgreSQL a
         check: { ok: true },
       });
     }
+  });
+
+  test('rule 29: the source reads the regex cap with the rules', async () => {
+    const rules = await postgresAbuseRuleSource(database!).activeRules('bio', 'en');
+    const contact = rules.find((rule) => rule.key === 'contact_details');
+    expect(contact?.regexCap).toBe(5);
   });
 
   test('rule 31: a hit is stored with ids and enums only, never the text', async () => {

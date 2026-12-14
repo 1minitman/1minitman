@@ -61,6 +61,43 @@ describe('MOD-09 rule 29: regex rules pass a complexity check before they run', 
     }
   });
 
+  test('rule 29: at most four atoms follow the unbounded repeat', () => {
+    // The reviewer's patterns on 27255847 (#472): 295 ms and 822 ms at 4,000 characters.
+    expect(checkRulePattern('\\d*' + '\\d'.repeat(200) + 'x')).toEqual({
+      ok: false,
+      reason: 'too_long_after_unbounded',
+      position: 11,
+    });
+    expect(checkRulePattern('.*' + '.'.repeat(400) + '=')).toEqual({
+      ok: false,
+      reason: 'too_long_after_unbounded',
+      position: 6,
+    });
+    // At the cap; atoms before the repeat are free; `{n}` counts n; groups carry their tail.
+    for (const pattern of [
+      '\\d*\\d\\d\\dx',
+      '.*...',
+      '\\d\\d\\d\\d\\d\\d*x',
+      '\\d*\\d{4}',
+      '(?:\\d*\\d)\\d\\d\\d',
+    ]) {
+      expect(checkRulePattern(pattern)).toEqual({ ok: true });
+    }
+    // Anchors match no character and do not count: the sign-up rule `@temp[a-z]*\.org$`.
+    for (const pattern of ['@temp[a-z]*\\.org$', '^\\w+\\b\\.com\\b$']) {
+      expect(checkRulePattern(pattern)).toEqual({ ok: true });
+    }
+    expect(checkRulePattern('\\d*\\d{5}')).toMatchObject({
+      reason: 'too_long_after_unbounded',
+      position: 3,
+    });
+    expect(checkRulePattern('(?:\\d*\\d\\d)\\d\\dx')).toEqual({
+      ok: false,
+      reason: 'too_long_after_unbounded',
+      position: 15,
+    });
+  });
+
   test('rule 29: bounded repeats stay small', () => {
     expect(checkRulePattern('a{0,20}')).toEqual({ ok: true });
     expect(checkRulePattern('ab{0,21}')).toEqual({

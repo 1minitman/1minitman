@@ -10,12 +10,20 @@
 --    seeded rules are `block_inline`.
 -- 3. Rule 31 [ADM A17], GAP-MOD09-26: `abuse_rule_failures`, one row per rule version the evaluator
 --    could not run (pattern does not compile, refused by the complexity check, over its time
---    budget, unreadable threshold). Like `abuse_rule_hits` it holds no text, and unlike hits no
---    member: a failure belongs to the rule. Retention 12 months, as for hits.
+--    budget, unreadable threshold, past the regex cap of item 5). Like `abuse_rule_hits` it holds
+--    no text, and unlike hits no member: a failure belongs to the rule. Retention 12 months, as for
+--    hits.
 -- 4. Rule 32 [TR §13.4], GAP-MOD09-27: the contact-detail filter covers names, so the seeded
 --    `contact_details` rule gains `first_name`; rule 29: its two unbounded repeats are bounded
 --    (`{4,20}`, `{3}`), which matches the same texts (its version goes up by the trigger).
--- 5. Rule 33 [SQL], GAP-MOD09-28: `trust.signal_weights`, server-only, the weight the writer stores
+-- 5. Rule 29, the total: every active `regex` rule of a surface runs on each text of it, so their
+--    number is capped by `abuse_rules.max_active_regex_per_surface` (5; admin-managed, 1 to 10).
+--    A trigger refuses a rule made active past the cap on any of its surfaces (23514, which the A17
+--    console shows), under a transaction lock so two activations cannot both pass; the evaluator
+--    runs the first rules by key up to the cap and records the rest as a `capacity` failure, for a
+--    cap lowered below what is already active. A rule that is inactive, or not `regex`, does not
+--    count.
+-- 6. Rule 33 [SQL], GAP-MOD09-28: `trust.signal_weights`, server-only, the weight the writer stores
 --    per signal. Every value is 1 until the T&S lead sets them (PLACEHOLDER: nothing reads the score
 --    yet). `app_api` loses SELECT, UPDATE and DELETE on `trust_signals` in roles.sql.
 --
@@ -58,7 +66,7 @@ CREATE TABLE IF NOT EXISTS abuse_rule_failures (
   rule_id      uuid NOT NULL REFERENCES abuse_rules(id) ON DELETE CASCADE,
   rule_version integer NOT NULL,
   surface      text NOT NULL,
-  reason       text NOT NULL CHECK (reason IN ('compile', 'complexity', 'timeout', 'threshold')),
+  reason       text NOT NULL CHECK (reason IN ('compile', 'complexity', 'timeout', 'threshold', 'capacity')),
   created_at   timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_rule_failures_rule ON abuse_rule_failures (rule_id, created_at DESC);
@@ -84,3 +92,43 @@ INSERT INTO remote_config (key, value, value_type, description, is_public, sourc
    'json', 'Weight stored with each trust signal, per signal (internal; never shown to members)', false,
    'SQL trust_signals, TRX-275, GAP-MOD09-28', 'safety')
 ON CONFLICT (key) DO NOTHING;
+
+INSERT INTO remote_config (key, value, value_type, description, is_public, source_ref, min_value, max_value, unit, group_key) VALUES
+  ('abuse_rules.max_active_regex_per_surface', '5', 'int',
+   'Most active regex abuse rules on one surface; each runs on every text of it (console refuses more)',
+   false, 'ADMIN A17, MOD-09 rule 29, TRX-275', 1, 10, 'rules', 'safety')
+ON CONFLICT (key) DO NOTHING;
+
+CREATE OR REPLACE FUNCTION abuse_rules_regex_cap() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+  v_cap integer;
+  v_surface text;
+  v_active integer;
+BEGIN
+  IF NOT NEW.is_active OR NEW.kind <> 'regex' THEN
+    RETURN NEW;
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('abuse_rules.max_active_regex_per_surface', 0));
+  SELECT (value #>> '{}')::integer INTO v_cap
+    FROM remote_config WHERE key = 'abuse_rules.max_active_regex_per_surface';
+  v_cap := COALESCE(v_cap, 5);
+  FOREACH v_surface IN ARRAY NEW.applies_to LOOP
+    SELECT count(*) INTO v_active
+      FROM abuse_rules r
+     WHERE r.is_active AND r.kind = 'regex' AND r.id <> NEW.id AND v_surface = ANY (r.applies_to);
+    IF v_active + 1 > v_cap THEN
+      RAISE EXCEPTION 'abuse_rules: more than % active regex rules on surface %', v_cap, v_surface
+        USING ERRCODE = 'check_violation', HINT = 'abuse_rules.max_active_regex_per_surface';
+    END IF;
+  END LOOP;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION abuse_rules_regex_cap() FROM PUBLIC;
+
+DROP TRIGGER IF EXISTS trg_abuse_rules_regex_cap ON abuse_rules;
+CREATE TRIGGER trg_abuse_rules_regex_cap BEFORE INSERT OR UPDATE OF is_active, kind, applies_to
+  ON abuse_rules FOR EACH ROW EXECUTE FUNCTION abuse_rules_regex_cap();

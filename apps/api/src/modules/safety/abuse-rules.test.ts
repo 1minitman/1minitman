@@ -4,6 +4,7 @@ import type { Logger } from '../../platform/logger';
 import { createMemoryRateLimiter } from '../../platform/rate-limit';
 import {
   createAbuseRuleEvaluator,
+  EVALUATE_TIME_BUDGET_MS,
   MAX_CHECKED_TEXT,
   parseVelocityThreshold,
   RULE_TIME_BUDGET_MS,
@@ -17,6 +18,28 @@ import { loggedRestrictions, rateLimiterVelocityCounter, velocityKeys } from './
 // MOD-09-API-02 (P-0482), unit level: the evaluator with fakes for every port. MOD-09 rules 28–31
 // and the velocity count of GAP-MOD09-29; rule 32 and the tables are in
 // abuse-rules.integration.test.ts, rule 33 in packages/db and packages/contracts.
+
+/**
+ * Rule 29's timings are taken in a fresh `bun` process (abuse-rules.timing.ts), once per file: in
+ * the API suite's own process, work left over from other files (timers, garbage collection) lands
+ * inside the measured runs and the numbers stop describing the patterns.
+ */
+type Timings = {
+  shapes: { pattern: string; ok: boolean; ms: number }[];
+  cap: { rules: number; allAccepted: boolean; matches: number; failures: number; bestMs: number };
+};
+let measured: Timings | undefined;
+const timings = (): Timings => {
+  if (!measured) {
+    const run = Bun.spawnSync([
+      'bun',
+      new URL('./abuse-rules.timing.ts', import.meta.url).pathname,
+    ]);
+    expect(run.exitCode).toBe(0);
+    measured = JSON.parse(run.stdout.toString()) as Timings;
+  }
+  return measured;
+};
 
 const silent: Logger = {
   debug() {},
@@ -130,41 +153,18 @@ describe('MOD-09-API-02: the abuse-rule evaluator', () => {
   });
 
   test('rule 29: every accepted pattern shape finishes under the budget on 4,000 adversarial characters', () => {
-    const digits = '1'.repeat(MAX_CHECKED_TEXT);
-    const letters = 'a'.repeat(MAX_CHECKED_TEXT);
-    const words = 'ab '.repeat(MAX_CHECKED_TEXT / 3);
-    const at = '@a'.repeat(MAX_CHECKED_TEXT / 2);
-    const shapes: [string, string][] = [
-      // One unbounded repeat, the worst accepted case: quadratic in the text.
-      ['\\d*x', digits],
-      ['\\d+x', digits],
-      ['a*b', letters],
-      ['.*=', letters],
-      ['\\w+!', letters],
-      ['[a-z ]*!', words],
-      ['\\d*x|\\w*y', digits],
-      // Bounded repeats only, at the path limit.
-      ['\\d{0,7}\\d{0,7}\\d{0,7}x', digits],
-      ['\\d{0,20}\\d{0,20}x', digits],
-      ['a{0,20}a{0,20}b', letters],
-      // The seeded rules (0098 bounds contact_details).
-      [
-        '(\\+?\\d[\\d\\s-]{4,20}\\d|@[a-z0-9_.]{3}|https?://|www\\.|\\.(com|ng|net|org)(\\W|$)|whatsapp|telegram|instagram|snapchat|wa\\.me|t\\.me)!',
-        digits,
-      ],
-      ['(send (me )?money|bank|account number|gift ?card|crypto|usdt|airtime)!', words],
-      ['@[a-z0-9_.]{3}!', at],
-    ];
-    for (const [pattern, text] of shapes) {
-      expect({ pattern, check: checkRulePattern(pattern) }).toEqual({
-        pattern,
-        check: { ok: true },
+    const { shapes } = timings();
+    expect(shapes.length).toBeGreaterThan(10);
+    for (const shape of shapes) {
+      expect({
+        pattern: shape.pattern,
+        ok: shape.ok,
+        fast: shape.ms < RULE_TIME_BUDGET_MS,
+      }).toEqual({
+        pattern: shape.pattern,
+        ok: true,
+        fast: true,
       });
-      const regex = new RegExp(pattern, 'iu');
-      const started = performance.now();
-      regex.test(text);
-      const took = performance.now() - started;
-      expect({ pattern, fast: took < RULE_TIME_BUDGET_MS }).toEqual({ pattern, fast: true });
     }
   });
 
@@ -184,6 +184,32 @@ describe('MOD-09-API-02: the abuse-rule evaluator', () => {
     const text = `${'a'.repeat(MAX_CHECKED_TEXT)}tail`;
     expect((await h.evaluator.evaluate(check(text))).blocked).toBe(false);
     expect((await h.evaluator.evaluate(check(text.slice(4)))).blocked).toBe(true);
+  });
+
+  test('rule 29: past the regex cap the remaining rules wait and are recorded once as capacity', async () => {
+    const capped = (id: string) => rule({ id, pattern: 'x', regexCap: 2 });
+    const h = harness([
+      capped('a'),
+      capped('b'),
+      capped('c'),
+      rule({ id: 'k', kind: 'keyword', pattern: 'x', regexCap: 2 }),
+    ]);
+    const verdict = await h.evaluator.evaluate(check('x'));
+    // Keyword rules do not count toward the cap.
+    expect(verdict.matches.map((m) => m.ruleId)).toEqual(['a', 'b', 'k']);
+    await h.evaluator.evaluate(check('x'));
+    expect(h.failures).toEqual([
+      { ruleId: 'c', ruleVersion: 1, surface: 'message', reason: 'capacity' },
+    ]);
+  });
+
+  test('rule 29: one evaluate at the regex cap of the slowest accepted shape stays under the total budget', () => {
+    const { cap } = timings();
+    expect(cap.rules).toBe(10);
+    expect(cap.allAccepted).toBe(true);
+    expect(cap.matches).toBe(0);
+    expect(cap.failures).toBe(0);
+    expect(cap.bestMs).toBeLessThan(EVALUATE_TIME_BUDGET_MS);
   });
 
   test('rule 30: auto_restrict on a text rule is ignored; on a velocity rule it reaches the port', async () => {

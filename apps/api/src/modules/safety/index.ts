@@ -5,6 +5,7 @@
 // re-exports these names so its callers are unchanged.
 export {
   createAbuseRuleEvaluator,
+  EVALUATE_TIME_BUDGET_MS,
   RULE_TIME_BUDGET_MS,
   type AbuseCheck,
   type AbuseFailureRecorder,

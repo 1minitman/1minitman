@@ -28,15 +28,20 @@ export const postgresAbuseRuleSource = (database: Database): AbuseRuleSource => 
       action: AbuseRule['action'];
       version: number;
       threshold: unknown;
+      regex_cap: number | null;
     }>(sql`
       SELECT id::text AS id, key, kind::text AS kind, pattern, action::text AS action, version,
-             threshold
+             threshold,
+             (SELECT (value #>> '{}')::int FROM remote_config
+               WHERE key = 'abuse_rules.max_active_regex_per_surface') AS regex_cap
         FROM abuse_rules
        WHERE is_active
          AND ${surface} = ANY (applies_to)
          AND (cardinality(locales) = 0 OR ${locale}::app_locale = ANY (locales))
        ORDER BY key`);
-    return [...rows];
+    return rows.map(({ regex_cap: regexCap, ...rule }) =>
+      regexCap === null ? rule : { ...rule, regexCap },
+    );
   },
 });
 

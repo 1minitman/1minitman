@@ -26,6 +26,11 @@ export interface AbuseRule {
   version?: number;
   /** `abuse_rules.threshold` (jsonb); a `velocity` rule's window and count. */
   threshold?: unknown;
+  /**
+   * `abuse_rules.max_active_regex_per_surface` as the source read it: the most `regex` rules run
+   * on one text (rule 29; 0098). Absent: no cap.
+   */
+  regexCap?: number;
 }
 
 /** A rule whose pattern matched. */
@@ -36,7 +41,8 @@ export interface AbuseRuleMatch {
 }
 
 /** Why a rule version could not run (`abuse_rule_failures.reason`, GAP-MOD09-26). */
-export type AbuseRuleFailureReason = 'compile' | 'complexity' | 'timeout' | 'threshold';
+export type AbuseRuleFailureReason =
+  'compile' | 'complexity' | 'timeout' | 'threshold' | 'capacity';
 
 /**
  * Only the first characters of a text are checked, so one long input cannot hold the event loop

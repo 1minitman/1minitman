@@ -130,6 +130,61 @@ describe.skipIf(!ready)('migration 0098: the abuse-rule evaluator and trust sign
     expect(constraint).toEqual({ validated: true });
   });
 
+  test('rule 29: no more than abuse_rules.max_active_regex_per_surface active regex rules on a surface', async () => {
+    const [key] = await owner<
+      { value: number; is_public: boolean; group_key: string; min: number; max: number }[]
+    >`
+      SELECT value, is_public, group_key, min_value::float8 AS min, max_value::float8 AS max
+        FROM remote_config WHERE key = 'abuse_rules.max_active_regex_per_surface'`;
+    expect(key).toEqual({ value: 5, is_public: false, group_key: 'safety', min: 1, max: 10 });
+    // `report` has no seeded regex rule; the cap is set to 2 for the test.
+    await withRemoteConfigForTest({ 'abuse_rules.max_active_regex_per_surface': 2 }, () =>
+      rolledBack(async (tx) => {
+        const add = (key: string, active: boolean) =>
+          sqlState(() =>
+            tx.savepoint(
+              (sp) => sp`INSERT INTO abuse_rules (key, kind, pattern, applies_to, action, is_active)
+                         VALUES (${key}, 'regex', 'a', '{report}', 'flag', ${active})`,
+            ),
+          );
+        expect(await add('test.0098_cap1', true)).toBe('ok');
+        expect(await add('test.0098_cap2', true)).toBe('ok');
+        expect(await add('test.0098_cap3', true)).toBe('23514');
+        // Inactive rules and other kinds do not count; making one active past the cap is refused.
+        expect(await add('test.0098_cap4', false)).toBe('ok');
+        expect(
+          await sqlState(() =>
+            tx.savepoint(
+              (sp) => sp`INSERT INTO abuse_rules (key, kind, pattern, applies_to, action)
+                         VALUES ('test.0098_cap5', 'keyword', 'a', '{report}', 'flag')`,
+            ),
+          ),
+        ).toBe('ok');
+        expect(
+          await sqlState(() =>
+            tx.savepoint(
+              (sp) => sp`UPDATE abuse_rules SET is_active = true WHERE key = ${'test.0098_cap4'}`,
+            ),
+          ),
+        ).toBe('23514');
+        expect(
+          await sqlState(() =>
+            tx.savepoint(
+              (sp) => sp`UPDATE abuse_rules SET is_active = false WHERE key = ${'test.0098_cap1'}`,
+            ),
+          ),
+        ).toBe('ok');
+        expect(
+          await sqlState(() =>
+            tx.savepoint(
+              (sp) => sp`UPDATE abuse_rules SET is_active = true WHERE key = ${'test.0098_cap4'}`,
+            ),
+          ),
+        ).toBe('ok');
+      }),
+    );
+  });
+
   test('rule 31: failures and hits have no column for text, and a failure names a known reason', async () => {
     const columns = await owner<{ table: string; column: string; type: string }[]>`
       SELECT table_name AS table, column_name AS column, data_type AS type
@@ -162,7 +217,7 @@ describe.skipIf(!ready)('migration 0098: the abuse-rule evaluator and trust sign
                        VALUES (${rule!.id}, 1, 'bio', ${reason})`,
           ),
         );
-      for (const reason of ['compile', 'complexity', 'timeout', 'threshold']) {
+      for (const reason of ['compile', 'complexity', 'timeout', 'threshold', 'capacity']) {
         expect(await failure(reason)).toBe('ok');
       }
       expect(await failure('call me on 0803')).toBe('23514');

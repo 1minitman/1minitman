@@ -104,6 +104,15 @@ export interface AbuseRuleEvaluator {
  */
 export const RULE_TIME_BUDGET_MS = 50;
 
+/**
+ * The most one whole `evaluate` may take with `abuse_rules.max_active_regex_per_surface` at its
+ * highest allowed value (10) and every rule of the slowest accepted shape, on `MAX_CHECKED_TEXT`
+ * adversarial characters: about 150 to 170 ms measured, under half of this (abuse-rules.test.ts
+ * measures it). At the default of 5, and on the 2,000 characters of the longest member text, it is
+ * a quarter of that or less.
+ */
+export const EVALUATE_TIME_BUDGET_MS = 400;
+
 type CacheEntry =
   | { version: number; state: 'ready'; regex: RegExp }
   | { version: number; state: 'failed'; reason: AbuseRuleFailureReason };
@@ -192,9 +201,21 @@ export const createAbuseRuleEvaluator = (deps: {
       const rules = await deps.source.activeRules(check.surface, check.locale);
       const text = check.text.slice(0, MAX_CHECKED_TEXT);
       const matches: AbuseRuleMatch[] = [];
+      let regexRun = 0;
       for (const rule of rules) {
         if (!isAllowedAction(rule)) continue;
         const version = rule.version ?? 1;
+        if (rule.kind === 'regex') {
+          // Rule 29: past the cap (a cap lowered below what is active), the rest wait, recorded.
+          if (rule.regexCap !== undefined && regexRun >= rule.regexCap) {
+            const cached = cache.get(rule.id);
+            if (!(cached?.version === version && cached.state === 'failed')) {
+              await fail(rule, version, check.surface, 'capacity', record);
+            }
+            continue;
+          }
+          regexRun += 1;
+        }
         const matched = isTextRule(rule)
           ? await textMatch(rule, version, text, check.surface, record)
           : rule.kind === 'velocity'
