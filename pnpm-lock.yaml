@@ -582,12 +582,18 @@ importers:
 
   apps/worker:
     dependencies:
+      '@1minitman/billing':
+        specifier: workspace:*
+        version: link:../../packages/billing
       '@1minitman/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
       '@1minitman/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@1minitman/entitlements':
+        specifier: workspace:*
+        version: link:../../packages/entitlements
       '@1minitman/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
@@ -609,6 +615,18 @@ importers:
       zod:
         specifier: 'catalog:'
         version: 4.6.7
+    devDependencies:
+      '@types/bun':
+        specifier: 'catalog:'
+        version: 1.4.5
+      bun:
+        specifier: 'catalog:'
+        version: 1.4.5
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+
+  packages/billing:
     devDependencies:
       '@types/bun':
         specifier: 'catalog:'
