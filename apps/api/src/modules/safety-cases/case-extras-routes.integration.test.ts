@@ -346,7 +346,7 @@ describe.skipIf(!url)('A14 watch, QA and age-check routes', () => {
     expect(statuses).toEqual([503, 503, 503, 503, 503]);
   });
 
-  test('POST /age-checks/{id}/document: the signed link with no-store under age_checks.view_document; a reader is 403', async () => {
+  test('POST /age-checks/{id}/document: the signed link with no-store under age_checks.view_document; a reader and a case reviewer without the key are 403, nothing audited', async () => {
     const asked = await reportCase({ claimedBy: reviewer.adminId });
     const request = { reason_code: CODE, member_message_key: 'age_check.test', reason };
     const view = await json(
@@ -366,11 +366,20 @@ describe.skipIf(!url)('A14 watch, QA and age-check routes', () => {
     const denied = await call(readOnly, 'POST', `/age-checks/${view.id as string}/document`, {
       reason,
     });
+    // `decider` holds cases.read, cases.claim and cases.assign in scope, not age_checks.view_document.
+    const claimer = await call(decider, 'POST', `/age-checks/${view.id as string}/document`, {
+      reason,
+    });
+    const audits = await database.db.execute<{ admin_id: string }>(sql`
+      SELECT admin_id::text AS admin_id FROM admin_audit_log
+       WHERE action = 'age_check.document.view' AND target_id = ${view.id as string}`);
     expect({
       status: res.status,
       cache: res.headers.get('cache-control'),
       body: await json(res),
       denied: denied.status,
+      claimer: claimer.status,
+      audits: audits.map((row) => row.admin_id),
     }).toEqual({
       status: 200,
       cache: 'no-store',
@@ -380,6 +389,8 @@ describe.skipIf(!url)('A14 watch, QA and age-check routes', () => {
         expires_at: new Date(0).toISOString(),
       },
       denied: 403,
+      claimer: 403,
+      audits: [reviewer.adminId],
     });
   });
 });
