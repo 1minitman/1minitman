@@ -1,10 +1,7 @@
 import { FlutterwaveQueryError, FlutterwaveUnavailableError } from '@1minitman/billing';
 import {
   flutterwaveCheckoutRoute,
-  flutterwavePaymentMethodRoute,
   flutterwavePaymentStatusRoute,
-  flutterwaveSubscriptionCancelRoute,
-  flutterwaveSubscriptionChangeRoute,
   flutterwaveSubscriptionRoute,
 } from '@1minitman/contracts/routes';
 import { currentMember, type MemberGuards } from '../../../platform/auth/member';
@@ -48,9 +45,6 @@ export const mountWebBillingRoutes = (router: Router, deps: WebBillingRoutesDeps
   const replay = idempotent(deps.idempotency);
   router.on('POST', '/billing/flutterwave/checkout', member, checkoutLimit, replay);
   router.on('POST', '/billing/flutterwave/subscription', member, checkoutLimit, replay);
-  for (const path of ['change', 'cancel', 'payment-method']) {
-    router.on('POST', `/billing/flutterwave/subscription/${path}`, member, checkoutLimit, replay);
-  }
   router.on(
     'GET',
     '/billing/flutterwave/verify',
@@ -71,20 +65,6 @@ export const mountWebBillingRoutes = (router: Router, deps: WebBillingRoutesDeps
     const { memberId } = currentMember(c);
     const { tx_ref } = c.req.valid('query');
     return c.json(await vendor(() => need().status(memberId, tx_ref)), 200);
-  });
-  router.openapi(flutterwaveSubscriptionChangeRoute, async (c) => {
-    const caller = currentMember(c);
-    const { plan } = c.req.valid('json');
-    return c.json(await vendor(() => need().change(caller, plan)), 200);
-  });
-  router.openapi(flutterwaveSubscriptionCancelRoute, async (c) => {
-    const caller = currentMember(c);
-    const { reasons } = c.req.valid('json');
-    return c.json(await vendor(() => need().cancel(caller, reasons)), 202);
-  });
-  router.openapi(flutterwavePaymentMethodRoute, async (c) => {
-    const caller = currentMember(c);
-    return c.json(await vendor(() => need().retryRenewal(caller)), 200);
   });
   return router;
 };

@@ -103,6 +103,7 @@ import {
   postgresProfileStore,
   createVariantSigner,
 } from './modules/member-profile';
+import { createIntroService, redisIntroPresence } from './modules/messaging';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
 import { MAX_BODY_BYTES } from './platform/body-limit';
 import {
@@ -683,6 +684,22 @@ const app = createApp({
     // MOD-06-API-06: PM4; after a withdrawal, the entitlement cache goes and the sockets hear it.
     memberVerification: postgresVerificationStore(database),
     verificationWithdrawn: (memberId) => entitlementSignal.changed(memberId),
+    // MOD-08-API-03 (TRX-247): intro open and message; presence in Redis, frames on the gateway.
+    memberIntros: createIntroService({
+      database,
+      entitlements: createEntitlementResolver({
+        source: postgresEntitlementSource(database),
+        cache: redisEntitlementCache(redis),
+      }),
+      abuse: createAbuseRuleEvaluator({
+        source: postgresAbuseRuleSource(database),
+        hits: postgresAbuseHitRecorder(database),
+        logger,
+      }),
+      presence: redisIntroPresence(redis),
+      publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
+      logger,
+    }),
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
     memberPrompts,
